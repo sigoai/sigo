@@ -1,3 +1,4 @@
+import { compareTaskPositions } from "../contract/task-sort.ts";
 import type { TaskRow } from "../contract/tasks.ts";
 import { isStatusCategoryClosed, type TaskStatusRow } from "./statuses.ts";
 
@@ -12,6 +13,7 @@ export function indexLiveTaskChildren(
     else children.set(task.parentTaskId, [task]);
   }
 
+  for (const siblings of children.values()) siblings.sort(compareTaskPositions);
   return children;
 }
 
@@ -56,4 +58,45 @@ export function selectTaskDisposition(
       completedCount > 0 &&
       openDescendants.length === 0,
   };
+}
+
+/** Hidden closed rows are transparent to disclosure so their open descendants stay reachable. */
+export function selectVisibleSubTasks(
+  parentId: string,
+  children: ReadonlyMap<string, readonly TaskRow[]>,
+  expanded: ReadonlySet<string>,
+  statuses: readonly TaskStatusRow[],
+  hideCompleted: boolean,
+): {
+  readonly rows: readonly { readonly row: TaskRow; readonly depth: number }[];
+  readonly hidden: number;
+} {
+  const closed = new Set(
+    statuses.filter(({ category }) => isStatusCategoryClosed(category)).map(({ id }) => id),
+  );
+  const rows: { row: TaskRow; depth: number }[] = [];
+  const pending: { row: TaskRow; depth: number }[] = [];
+  const visited = new Set([parentId]);
+  let hidden = 0;
+
+  function pushChildren(id: string, depth: number) {
+    const siblings = children.get(id) ?? [];
+    for (const row of siblings.toReversed()) pending.push({ row, depth });
+  }
+
+  pushChildren(parentId, 0);
+  while (pending.length > 0) {
+    const next = pending.pop();
+    if (!next || visited.has(next.row.id)) continue;
+    const { row, depth } = next;
+    visited.add(row.id);
+    if (hideCompleted && closed.has(row.statusId)) {
+      hidden += 1;
+      pushChildren(row.id, depth);
+    } else {
+      rows.push(next);
+      if (expanded.has(row.id)) pushChildren(row.id, depth + 1);
+    }
+  }
+  return { rows, hidden };
 }

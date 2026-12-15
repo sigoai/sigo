@@ -6,6 +6,7 @@ import * as Y from "yjs";
 import { COLLAB_BLOCK_ID_ATTRIBUTE } from "./block-ids.ts";
 import { COLLAB_XML_FRAGMENT_NAME } from "./schema.ts";
 import type { DescriptionConversionEntry } from "./task-description-conversion-contract.ts";
+import { indexYjsTextblocks, readDescriptionRangeSpans } from "./task-description-range.ts";
 
 export interface SelectedDescriptionEntry {
   readonly source: DescriptionConversionEntry;
@@ -42,6 +43,8 @@ export function readTaskDescriptionSelection(
   const fragment = yDoc?.getXmlFragment(COLLAB_XML_FRAGMENT_NAME);
   const binding = fragment && initProseMirrorDoc(fragment, doc.type.schema);
   const mapping = binding?.doc.eq(doc) ? binding.mapping : undefined;
+  if (yDoc && !mapping) return [];
+  const yBlocks = binding && indexYjsTextblocks(binding);
   const anchor = (pos: number) =>
     fragment && mapping
       ? toBase64(
@@ -85,6 +88,10 @@ export function readTaskDescriptionSelection(
       if (!text.trim()) continue;
       const startAnchor = anchor(blockStart + range.from);
       const endAnchor = anchor(blockStart + range.to);
+      const yBlock = yBlocks?.get(blockId);
+      const spans = !itemId && yBlock && readDescriptionRangeSpans(yBlock, range.from, range.to);
+      if (yDoc && (!startAnchor || !endAnchor || (!itemId && (!spans || spans.length === 0))))
+        continue;
       entries.push({
         source: {
           blockId,
@@ -97,6 +104,7 @@ export function readTaskDescriptionSelection(
               itemChecked: parent.attrs["checked"] === true,
             }),
           ...(startAnchor && endAnchor && { startAnchor, endAnchor }),
+          ...(spans && spans.length > 0 && { spans }),
         },
         text,
         listDepth: Math.max(0, listDepth - 1),

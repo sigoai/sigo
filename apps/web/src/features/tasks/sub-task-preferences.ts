@@ -1,18 +1,29 @@
-const HIDE_COMPLETED_SUB_TASKS_KEY = "sigo:hide-completed-sub-tasks:v1";
+import { createPersistedStore, PersistedStoreError } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
+import { z } from "zod";
 
-export function readHideCompletedSubTasks(): boolean {
-  try {
-    return localStorage.getItem(HIDE_COMPLETED_SUB_TASKS_KEY) === "true";
-  } catch {
-    return false;
-  }
+import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
+
+const hideCompleted = createPersistedStore({
+  key: { name: "sigo:hide-completed-sub-tasks:v1", medium: "localStorage", retention: "device" },
+  schema: z.boolean(),
+  defaultValue: false,
+  storage: localPreferenceStorage,
+  register: true,
+  version: 1,
+  migrate: (value, version) => (version === 0 ? value === true : undefined),
+});
+
+export function useHideCompletedSubTasks(): boolean {
+  return useStore(hideCompleted, (value) => value);
 }
 
-export function writeHideCompletedSubTasks(hidden: boolean): void {
+export function writeHideCompletedSubTasks(hidden: boolean): boolean {
   try {
-    if (hidden) localStorage.setItem(HIDE_COMPLETED_SUB_TASKS_KEY, "true");
-    else localStorage.removeItem(HIDE_COMPLETED_SUB_TASKS_KEY);
-  } catch {
-    // Device storage is optional while the Task is open.
+    hideCompleted.setState(hidden);
+    return true;
+  } catch (error) {
+    if (!(error instanceof PersistedStoreError)) throw error;
+    return false;
   }
 }

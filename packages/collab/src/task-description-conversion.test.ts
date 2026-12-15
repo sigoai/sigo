@@ -1,4 +1,5 @@
 import { initProseMirrorDoc } from "@tiptap/y-tiptap";
+import { toBase64 } from "lib0/buffer";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
@@ -97,4 +98,34 @@ describe("rich range conversion", () => {
       yDoc.destroy();
     }
   });
+});
+
+it("does not replace matching text when both captured Yjs anchors point to missing content", () => {
+  const source = new Y.Doc();
+  const target = new Y.Doc();
+  try {
+    Y.applyUpdate(target, markdownToYjsState("This text still happens to match"));
+    const doc = initProseMirrorDoc(
+      target.getXmlFragment(COLLAB_XML_FRAGMENT_NAME),
+      getCollabProseMirrorSchema(),
+    ).doc;
+    const [selection] = readTaskDescriptionSelection(doc, 1, 10);
+    if (!selection) throw new Error("Expected a selection");
+    const text = source.getText("deleted");
+    text.insert(0, "This text");
+    const encode = (index: number) =>
+      toBase64(Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, index)));
+    const entry = { ...selection.source, startAnchor: encode(0), endAnchor: encode(9) };
+    expect(
+      buildDescriptionConversion(
+        target,
+        [entry],
+        [{ id: "task", title: "This text" }],
+        "operation",
+      ),
+    ).toBeNull();
+  } finally {
+    source.destroy();
+    target.destroy();
+  }
 });

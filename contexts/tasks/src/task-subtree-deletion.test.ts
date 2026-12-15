@@ -12,7 +12,7 @@ import {
   RESTORE_TASK_MUTATION,
   TASK_RESTORE_WINDOW_MS,
 } from "./contract.ts";
-import { createTasksWorkspaceModule } from "./server.ts";
+import { createTasksWorkspaceModule, readTaskDescriptionConversion } from "./server.ts";
 
 const stores: ReturnType<typeof openNodeSqliteStore>[] = [];
 afterEach(() => {
@@ -77,8 +77,13 @@ async function taskWorkspace() {
       mutate(CREATE_TASK_MUTATION, { id, title: id, parentTaskId }),
     info: (taskId: string, accountId = "owner") =>
       kernel.query({ accountId, type: GET_DELETED_TASK_INFO_QUERY, payload: { taskId } }),
-    purge: async () => {
-      now += TASK_RESTORE_WINDOW_MS;
+    readConversion: (taskId: string, operationId: string) =>
+      readTaskDescriptionConversion(store, taskId, operationId),
+    advance: (ms: number) => {
+      now += ms;
+    },
+    purge: async (elapsed = TASK_RESTORE_WINDOW_MS) => {
+      now += elapsed;
       await kernel.onAlarm();
     },
     purged,
@@ -244,6 +249,8 @@ describe("batch creation", () => {
     const entry = {
       blockId: "row",
       itemId: "item",
+      itemType: "listItem",
+      itemChecked: false,
       from: 0,
       to: 3,
       expected: '[{"type":"text","text":"One"}]',
@@ -288,6 +295,78 @@ describe("batch creation", () => {
     await expect(
       h.mutate(CREATE_MANY_TASKS_MUTATION, { undoOperationId: "conversion-owner" }),
     ).rejects.toThrow("from the description");
+  });
+
+  it("redacts purged batch bodies and returns a terminal outcome for both retry IDs", async () => {
+    const h = await taskWorkspace();
+    await h.create("root");
+    const create = (id: string) => ({
+      tasks: [{ id, title: "Private original title", parentTaskId: "root" }],
+      conversion: {
+        taskId: "root",
+        entries: [
+          {
+            blockId: "paragraph",
+            itemId: "checked-item",
+            itemType: "taskItem",
+            itemChecked: true,
+            from: 0,
+            to: 8,
+            expected: '[{"type":"text","text":"Original"}]',
+          },
+        ],
+      },
+    });
+    await h.mutate(CREATE_MANY_TASKS_MUTATION, create("child"), "owner", "original");
+    await h.mutate(DELETE_TASK_MUTATION, { id: "child" });
+    expect(h.readConversion("root", "original")).toMatchObject({ tasksLive: false });
+    h.advance(TASK_RESTORE_WINDOW_MS - 1);
+    await h.mutate(CREATE_MANY_TASKS_MUTATION, create("alias-child"), "member", "alias");
+    await h.purge(1);
+    expect(h.readConversion("root", "original")).toBeNull();
+    for (const retry of ["original", "alias", "late-alias"]) {
+      await expect(
+        h.mutate(
+          CREATE_MANY_TASKS_MUTATION,
+          create("retry-child"),
+          retry === "original" ? "owner" : "member",
+          retry,
+        ),
+      ).resolves.toMatchObject({
+        result: { operationId: "original", tasks: [], purged: true },
+        changes: [],
+      });
+    }
+  });
+
+  it("identifies overlapping range claims by Yjs items after selected offsets shift", async () => {
+    const h = await taskWorkspace();
+    await h.create("root");
+    const reserve = (id: string, from: number, expected: string, start: number, end: number) =>
+      h.mutate(CREATE_MANY_TASKS_MUTATION, {
+        tasks: [{ id, title: expected, parentTaskId: "root" }],
+        conversion: {
+          taskId: "root",
+          entries: [
+            {
+              blockId: "paragraph",
+              from,
+              to: from + expected.length,
+              expected: JSON.stringify([{ type: "text", text: expected }]),
+              startAnchor: "start-" + start,
+              endAnchor: "end-" + end,
+              spans: [{ client: 21, start, end }],
+            },
+          ],
+        },
+      });
+    await reserve("first", 0, "A particularly long phrase", 101, 127);
+    await expect(reserve("overlap", 30, "phrase", 121, 127)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    await expect(reserve("second", 2, "A distinct phrase", 128, 145)).resolves.toMatchObject({
+      result: { tasks: [{ task: { id: "second" } }] },
+    });
   });
 
   it("accepts 50 rows and rejects empty, over-limit, and child-first batches", async () => {

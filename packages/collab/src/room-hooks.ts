@@ -16,7 +16,10 @@ import {
   type CollabRevisionSummary,
   type CollabRoomMetricEvent,
 } from "./schema.ts";
-import type { DescriptionConversionBatch } from "./task-description-conversion-contract.ts";
+import type {
+  DescriptionConversionBatch,
+  DescriptionConversionWriteAdmission,
+} from "./task-description-conversion-contract.ts";
 
 /** Workspace-backed admission, registry, snapshot, and revision hooks implemented by the app room. */
 export abstract class CollabRoomHooks<
@@ -40,6 +43,12 @@ export abstract class CollabRoomHooks<
     identity: CollabRoomIdentity,
     operationId: string,
   ): Promise<DescriptionConversionBatch | null>;
+
+  protected abstract reserveDescriptionConversionWrite(
+    identity: CollabRoomIdentity,
+    accountId: string,
+    operationId: string,
+  ): Promise<DescriptionConversionWriteAdmission>;
 
   protected abstract undoDescriptionConversionBatch(
     identity: CollabRoomIdentity,

@@ -1,4 +1,5 @@
 import {
+  indexLiveTaskChildren,
   TASK_PRIORITY_LABELS,
   selectSubTaskProgress,
   type TaskPriority,
@@ -28,7 +29,7 @@ export type {
   TaskDetailViewProps,
 } from "./task-detail-view-types.ts";
 import { TaskDetailTitle } from "./task-detail-title.tsx";
-import { indexTaskChildren, taskAncestors } from "./task-detail-tree.ts";
+import { taskAncestors } from "./task-detail-tree.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
 import { TaskParentPicker } from "./task-parent-picker.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
@@ -88,7 +89,7 @@ export function TaskDetailView({
   const statuses = statusesQuery.items;
   const ancestors = taskAncestors(task, taskRows);
   const parent = ancestors.at(-1);
-  const childrenByParent = indexTaskChildren(taskRows);
+  const childrenByParent = indexLiveTaskChildren(taskRows);
   const parentPicker = useTaskParentPicker({
     task,
     ancestors,

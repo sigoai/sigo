@@ -8,6 +8,7 @@ import type { CollabRoomStorage } from "./server.ts";
 import type {
   DescriptionConversionBatch,
   DescriptionConversionRequest,
+  DescriptionConversionWriteAdmission,
   DescriptionConversionResponse,
 } from "./task-description-conversion-contract.ts";
 import {
@@ -19,9 +20,13 @@ export interface DescriptionConversionRoomHost {
   readonly storage: CollabRoomStorage;
   readonly document: Y.Doc;
   readonly now: () => number;
+  readonly isPurged: () => boolean;
   readonly maxStateBytes: () => number;
   readonly admit: (accountId: string) => Promise<CollabAdmissionResult>;
-  readonly reserveWrite: (accountId: string) => Promise<boolean>;
+  readonly reserveReplacement: (
+    accountId: string,
+    operationId: string,
+  ) => Promise<DescriptionConversionWriteAdmission>;
   readonly readBatch: (operationId: string) => Promise<DescriptionConversionBatch | null>;
   readonly undoBatch: (input: {
     readonly actorId: string;
@@ -97,8 +102,12 @@ export async function changeDescriptionConversion(
   }
   const { operationId } = request;
   const batch = await host.readBatch(operationId);
-  if (!batch) return { kind: "rejected", message: "This creation batch is no longer available." };
-  const canUndo = accountId === batch.actorId;
+  if (!batch) {
+    return request.action === "replace"
+      ? { kind: "source_conflict", canUndo: false }
+      : { kind: "rejected", message: "This creation batch is no longer available." };
+  }
+  const canUndo = accountId === batch.actorId && batch.tasksLive;
   let receipt = host.storage.descriptionConversions.read(operationId);
   if (receipt?.kind === "undone" || batch.undone) return { kind: "undone" };
 
@@ -107,6 +116,7 @@ export async function changeDescriptionConversion(
       return { kind: receipt.kind, canUndo };
     }
     if (receipt?.kind === "undo_rejected") return { kind: receipt.prior.kind, canUndo: false };
+    if (!batch.tasksLive) return { kind: "source_conflict", canUndo: false };
     const replacement = buildDescriptionConversion(
       host.document,
       batch.source.entries,
@@ -117,7 +127,11 @@ export async function changeDescriptionConversion(
       host.storage.descriptionConversions.save(operationId, { kind: "source_conflict" });
       return { kind: "source_conflict", canUndo };
     }
-    if (!(await host.reserveWrite(accountId))) {
+    // This is the final WorkspaceStore check before the room commits the patch.
+    const write = await host.reserveReplacement(accountId, operationId);
+    if (write === "source_conflict" || host.isPurged())
+      return { kind: "source_conflict", canUndo: false };
+    if (write === "read_only") {
       return { kind: "rejected", message: "You need edit access to convert this description." };
     }
     commit(
@@ -130,13 +144,16 @@ export async function changeDescriptionConversion(
     return { kind: "replaced", canUndo };
   }
 
-  if (!canUndo) {
+  if (accountId !== batch.actorId) {
     return {
       kind: "rejected",
       message: "Only the person who created these Tasks can undo the conversion.",
     };
   }
   if (receipt?.kind === "undo_rejected") return { kind: "rejected", message: receipt.message };
+  if (!batch.tasksLive) {
+    return { kind: "rejected", message: "Could not undo. A created Task was deleted." };
+  }
   if (!receipt) {
     // The source may still be intact if the original request never reached this room.
     receipt = { kind: "source_conflict" };

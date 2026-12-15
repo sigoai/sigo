@@ -179,13 +179,27 @@ export async function handleCollabRoomApi(
         Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
       );
     if (admission.role === "guest") {
-      return respond({ kind: "rejected", message: "Guests have read-only access." }, 403);
+      return respond(
+        {
+          kind: "rejected",
+          code: "guest_read_only",
+          message: "Guests have read-only access.",
+        },
+        403,
+      );
     }
     const parsed = descriptionConversionRequestSchema.safeParse(
       await readBoundedJsonBody(request, 2048),
     );
     if (!parsed.success)
-      return respond({ kind: "rejected", message: "Invalid description conversion." }, 400);
+      return respond(
+        {
+          kind: "rejected",
+          code: "invalid_request",
+          message: "Invalid description conversion.",
+        },
+        400,
+      );
     const result = await collabRooms
       .getByName(objectName)
       .changeTaskDescriptionConversion(accountId, parsed.data);

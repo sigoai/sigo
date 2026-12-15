@@ -1,9 +1,13 @@
 import { moveTasksOptimistically, tasksCollectionDescriptor } from "@sigo/tasks/client";
-import { type MoveTaskPositionInput, type TaskRow } from "@sigo/tasks/contract";
+import {
+  indexLiveTaskChildren,
+  type MoveTaskPositionInput,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 import { projectsCollectionDescriptor } from "@sigo/workspaces/client";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 
-import { indexTaskChildren, taskSubtreeIds } from "./task-detail-tree.ts";
+import { taskSubtreeIds } from "./task-detail-tree.ts";
 import { formatTaskRef, type WorkspaceTasksContextValue } from "./workspace-tasks-sync-helpers.ts";
 
 export function moveWorkspaceTask(
@@ -49,7 +53,7 @@ function formatMoveNotice(
 
   const project = session.getCollection(projectsCollectionDescriptor).get(parent.projectId ?? "");
   const target = project ? `to ${project.name}` : "to no Project";
-  const count = taskSubtreeIds(task.id, indexTaskChildren(rows)).size - 1;
+  const count = taskSubtreeIds(task.id, indexLiveTaskChildren(rows)).size - 1;
   const moved = count > 0 ? `${ref} and ${count} sub-task${count === 1 ? "" : "s"}` : ref;
   return { message: `${moved} moved ${target}`, detail: `${message}.` };
 }

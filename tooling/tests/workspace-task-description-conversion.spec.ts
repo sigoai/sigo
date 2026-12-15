@@ -190,6 +190,38 @@ test("Converts selected description items and undoes them in Electron @desktop",
   await verifyConversion(browser, "desktop");
 });
 
+test("Converts a distinct phrase after an earlier conversion shifts its offsets", async ({
+  browser,
+}) => {
+  const fixture = await startProjectAcceptance(browser, "web");
+  try {
+    const taskId = crypto.randomUUID();
+    const first = "A particularly long phrase";
+    const second = "A distinct phrase";
+    await fixture.client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: CREATE_TASK_MUTATION,
+      payload: {
+        id: taskId,
+        title: "Convert two phrases",
+        descriptionSource: "markdown",
+        descriptionMarkdown: `**${first}** and **${second}**`,
+      },
+    });
+    const page = await fixture.openMember();
+    await openTask(page);
+    for (const [index, phrase] of [first, second].entries()) {
+      await selectText(description(page).getByText(phrase, { exact: true }));
+      await convert(page).click();
+      await expect(taskMentions(page)).toHaveCount(index + 1);
+    }
+    const titles = (await readCreated(fixture, taskId)).flat().map(({ title }) => title);
+    expect(titles.toSorted()).toEqual([second, first]);
+  } finally {
+    await fixture.dispose();
+  }
+});
+
 test("Deduplicates concurrent conversion across members and resumes a lost acknowledgement after reload", async ({
   browser,
 }) => {

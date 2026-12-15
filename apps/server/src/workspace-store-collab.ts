@@ -3,6 +3,7 @@ import {
   COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
   extractWorkspaceAttachmentIds,
   type CollabRevisionSummary,
+  type DescriptionConversionWriteAdmission,
 } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
@@ -105,6 +106,28 @@ export function recordCollabRevisionWithMemberNames(
     editorAccountIds: input.editorAccountIds,
     ...(Object.keys(editorNames).length > 0 && { editorNames }),
     now,
+  });
+}
+
+export interface TaskDescriptionWrite {
+  readonly taskId: string;
+  readonly accountId: string;
+  readonly operationId?: string;
+}
+
+export function reserveCollabTaskDescriptionWrite(
+  store: SqliteStore,
+  kernel: WorkspaceStoreKernel,
+  { taskId, accountId, operationId }: TaskDescriptionWrite,
+): DescriptionConversionWriteAdmission {
+  return store.transaction((tx) => {
+    if (operationId) {
+      const batch = readTaskDescriptionConversion(tx, taskId, operationId);
+      if (!batch?.tasksLive || batch.undone) return "source_conflict";
+    }
+    return kernel.reserveEntityBodyWrite(accountId, "task", taskId, "description")
+      ? "allowed"
+      : "read_only";
   });
 }
 

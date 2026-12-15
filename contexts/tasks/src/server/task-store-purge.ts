@@ -2,6 +2,7 @@ import type { WorkspaceHookContext, WorkspaceSystemTxContext } from "@sigo/works
 import { z } from "zod";
 
 import {
+  CREATE_MANY_TASKS_MUTATION,
   TASK_COMMENTS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
@@ -11,6 +12,34 @@ import { taskCompletionEventJoin, taskCompletionEventPredicate } from "./task-st
 import { taskPurgeAlarmOwner } from "./task-store-schema.ts";
 
 const idSchema = z.object({ id: z.string() });
+const batchSchema = idSchema.extend({ undone_mutation_id: z.string().nullable() });
+
+function redactCreationBatches(ctx: WorkspaceSystemTxContext, rootId: string): void {
+  const rows = ctx.tx.all(
+    `SELECT b.id, b.undone_mutation_id FROM task_create_batches b
+     WHERE b.purged = 0 AND b.id IN (
+       SELECT i.batch_id FROM task_create_batch_items i JOIN tasks t ON t.id = i.task_id
+       WHERE t.delete_root_id = ? AND t.deleted_at IS NOT NULL
+       UNION
+       SELECT c.batch_id FROM task_description_conversions c JOIN tasks t ON t.id = c.source_task_id
+       WHERE t.delete_root_id = ? AND t.deleted_at IS NOT NULL
+     )`,
+    rootId,
+    rootId,
+  );
+  for (const row of rows) {
+    const { id, undone_mutation_id: undoneMutationId } = batchSchema.parse(row);
+    const redacted = { operationId: id, tasks: [], purged: true };
+    ctx.tx.run(
+      "UPDATE task_create_batches SET result_json = ?, purged = 1 WHERE id = ?",
+      JSON.stringify(redacted),
+      id,
+    );
+    ctx.tx.run("UPDATE task_description_conversions SET source_json = '{}' WHERE batch_id = ?", id);
+    ctx.tx.run("DELETE FROM task_create_batch_items WHERE batch_id = ?", id);
+    ctx.redactMutationResult(CREATE_MANY_TASKS_MUTATION, id, redacted, undoneMutationId);
+  }
+}
 
 function purgeTaskBatch(ctx: WorkspaceSystemTxContext, rootId: string) {
   const projectId = readTaskDeletionSnapshot(ctx.tx, rootId)?.project_id ?? null;
@@ -25,6 +54,7 @@ function purgeTaskBatch(ctx: WorkspaceSystemTxContext, rootId: string) {
     rootId,
   );
 
+  redactCreationBatches(ctx, rootId);
   for (const row of rows) {
     const { id } = idSchema.parse(row);
     const comments = ctx.tx.all("SELECT id FROM task_comments WHERE task_id = ?", id);

@@ -44,6 +44,7 @@ export type {
   WorkspaceTasksContextValue,
   WorkspaceTasksSyncProviderProps,
 } from "./workspace-tasks-sync-helpers.ts";
+import { useOfflineTaskEditRecovery } from "./use-offline-task-edit-recovery.ts";
 import { useTaskDescriptionConversions } from "./use-task-description-conversions.ts";
 import { useWorkspaceCollabPrefetch } from "./use-workspace-collab-prefetch.ts";
 import { useWorkspaceSyncState } from "./use-workspace-sync-state.ts";
@@ -243,6 +244,7 @@ function ActiveWorkspaceTasksSyncProvider({
     return createSyncTokenProvider(service, bridge)();
   }
 
+  const offlineEditRecovery = useOfflineTaskEditRecovery(session);
   const descriptionConversion = useTaskDescriptionConversions(
     workspaceId && service && session && currentAccountId && canMutate
       ? { workspaceId, serviceOrigin, session, accountId: currentAccountId, getToken: getAuthToken }
@@ -342,7 +344,7 @@ function ActiveWorkspaceTasksSyncProvider({
           isHydrating,
           isFirstLoad,
           loadProgress: activeState.loadProgress,
-          toastNotice: activeState.toastNotice,
+          toastNotice: activeState.toastNotice ?? offlineEditRecovery.notice,
           newTaskOpen,
           newTaskInitialTitle,
           newTaskInitialProjectId,
@@ -370,7 +372,7 @@ function ActiveWorkspaceTasksSyncProvider({
           moveTask,
           recordWorkspaceUndo,
           showInfoToast,
-          dismissToast,
+          dismissToast: activeState.toastNotice ? dismissToast : offlineEditRecovery.dismiss,
           getAuthToken,
           setCollabRoomActive,
           setCollabPendingCount,

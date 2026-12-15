@@ -10,6 +10,7 @@ import {
   createTaskResultSchema,
   indexLiveTaskChildren,
   selectTaskDisposition,
+  selectVisibleSubTasks,
   taskRowSchema,
   type CreateTaskInput,
 } from "./contract.ts";
@@ -232,6 +233,41 @@ it("prompts only when at least one descendant is completed and none are open at 
     const unfinished = await check();
     expect(unfinished.canAccept).toBe(false);
     expect(unfinished.openDescendants.map(({ id }) => id)).toEqual([grandchild.id]);
+  } finally {
+    fixture.close();
+  }
+});
+
+it("shows open descendants of hidden closed rows, in order and without cycling", async () => {
+  const fixture = await startTaskStore();
+  try {
+    const parent = await fixture.create("parent");
+    const closed = await fixture.create("closed", {
+      parentTaskId: parent.id,
+      statusId: "status_accepted",
+    });
+    const open = await fixture.create("open", { parentTaskId: closed.id });
+    const canceled = await fixture.create("canceled", {
+      parentTaskId: closed.id,
+      statusId: "status_canceled",
+    });
+    const sibling = await fixture.create("sibling", { parentTaskId: parent.id });
+    const children = indexLiveTaskChildren([
+      sibling,
+      open,
+      canceled,
+      closed,
+      { ...parent, parentTaskId: canceled.id },
+    ]);
+    expect(
+      selectVisibleSubTasks(parent.id, children, new Set(), DEFAULT_TASK_STATUSES, true),
+    ).toEqual({
+      rows: [
+        { row: open, depth: 0 },
+        { row: sibling, depth: 0 },
+      ],
+      hidden: 2,
+    });
   } finally {
     fixture.close();
   }

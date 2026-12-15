@@ -1,26 +1,5 @@
 import type { TaskRow } from "@sigo/tasks/contract";
 
-export function indexTaskChildren(
-  rows: readonly TaskRow[],
-): ReadonlyMap<string, readonly TaskRow[]> {
-  const childrenByParent = new Map<string, TaskRow[]>();
-  for (const row of rows) {
-    if (row.deletedAt !== null || row.parentTaskId === null) continue;
-    const children = childrenByParent.get(row.parentTaskId);
-    if (children) children.push(row);
-    else childrenByParent.set(row.parentTaskId, [row]);
-  }
-  for (const children of childrenByParent.values()) {
-    children.sort((a, b) => {
-      if (a.sortKey === b.sortKey) return a.id < b.id ? -1 : Number(a.id !== b.id);
-      if (a.sortKey === null) return 1;
-      if (b.sortKey === null) return -1;
-      return a.sortKey < b.sortKey ? -1 : 1;
-    });
-  }
-  return childrenByParent;
-}
-
 export function taskAncestors(task: TaskRow, rows: readonly TaskRow[]): TaskRow[] {
   if (task.parentTaskId === null) return [];
   const activeById = new Map(

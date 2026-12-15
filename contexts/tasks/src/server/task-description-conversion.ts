@@ -1,5 +1,7 @@
 import {
   descriptionConversionSourceSchema,
+  descriptionConversionSpanSchema,
+  type DescriptionConversionSpan,
   type DescriptionConversionBatch,
   type DescriptionConversionEntry,
   type DescriptionConversionSource,
@@ -21,10 +23,8 @@ function entryKey(entry: DescriptionConversionEntry): string {
 }
 
 const claimSchema = z.object({
-  source_key: z.string(),
   batch_id: z.string(),
-  range_from: z.number(),
-  range_to: z.number(),
+  spans_json: z.string().nullable(),
   whole_item: z.number(),
 });
 
@@ -33,7 +33,18 @@ const batchSchema = z.object({
   result_json: z.string(),
   source_json: z.string(),
   undone_mutation_id: z.string().nullable(),
+  tasks_live: z.number(),
 });
+const spansSchema = z.array(descriptionConversionSpanSchema);
+
+function overlaps(
+  left: readonly DescriptionConversionSpan[],
+  right: readonly DescriptionConversionSpan[],
+): boolean {
+  return left.some((a) =>
+    right.some((b) => a.client === b.client && a.start < b.end && b.start < a.end),
+  );
+}
 
 export function readTaskDescriptionConversion(
   tx: SqliteExecutor,
@@ -41,9 +52,13 @@ export function readTaskDescriptionConversion(
   operationId: string,
 ): DescriptionConversionBatch | null {
   const row = tx.get(
-    `SELECT b.actor_id, b.result_json, b.undone_mutation_id, c.source_json
+    `SELECT b.actor_id, b.result_json, b.undone_mutation_id, c.source_json,
+       NOT EXISTS (
+         SELECT 1 FROM task_create_batch_items i LEFT JOIN tasks t ON t.id = i.task_id
+         WHERE i.batch_id = b.id AND (t.id IS NULL OR t.deleted_at IS NOT NULL)
+       ) AS tasks_live
        FROM task_description_conversions c JOIN task_create_batches b ON b.id = c.batch_id
-       WHERE c.source_task_id = ? AND c.batch_id = ?`,
+       WHERE c.source_task_id = ? AND c.batch_id = ? AND b.purged = 0`,
     taskId,
     operationId,
   );
@@ -55,6 +70,7 @@ export function readTaskDescriptionConversion(
     actorId: batch.actor_id,
     tasks: result.tasks.map(({ task }) => ({ id: task.id, title: task.title })),
     undone: batch.undone_mutation_id !== null,
+    tasksLive: batch.tasks_live === 1,
   };
 }
 
@@ -93,18 +109,26 @@ export function claimTaskDescriptionConversion(
     }
     const nearby = ctx.tx
       .all(
-        `SELECT source_key, batch_id, range_from, range_to, whole_item
+        `SELECT batch_id, spans_json, whole_item
        FROM task_conversion_claims WHERE source_task_id = ? AND block_id = ?`,
         source.taskId,
         entry.blockId,
       )
       .map((row) => claimSchema.parse(row));
+    const spans = entry.spans ? JSON.stringify(entry.spans) : null;
+    const duplicate = spans && nearby.find((claim) => claim.spans_json === spans);
+    if (duplicate) {
+      owners.set(key, duplicate.batch_id);
+      continue;
+    }
     if (
       nearby.some(
         (claim) =>
           entry.itemId ||
           claim.whole_item ||
-          (entry.from < claim.range_to && claim.range_from < entry.to),
+          (entry.spans &&
+            claim.spans_json &&
+            overlaps(entry.spans, spansSchema.parse(JSON.parse(claim.spans_json)))),
       )
     ) {
       throw new WorkspaceStoreError("CONFLICT", "Another conversion overlaps this selection.");
@@ -113,8 +137,11 @@ export function claimTaskDescriptionConversion(
   if (owners.size === 0) return null;
   const owner = owners.get(keys[0] ?? "");
   if (owner && owners.size === keys.length && [...owners.values()].every((id) => id === owner)) {
-    const winner = readTaskDescriptionConversion(ctx.tx, source.taskId, owner);
-    if (winner?.source.entries.length === keys.length) return owner;
+    const winner = ctx.tx.get(
+      "SELECT COUNT(*) AS count FROM task_conversion_claims WHERE batch_id = ?",
+      owner,
+    );
+    if (winner?.["count"] === keys.length) return owner;
   }
   throw new WorkspaceStoreError("CONFLICT", "Another conversion overlaps this selection.");
 }
@@ -132,8 +159,8 @@ export function recordTaskDescriptionConversion(
   for (const entry of source.entries) {
     ctx.tx.run(
       `INSERT INTO task_conversion_claims
-       (source_task_id, source_key, block_id, range_from, range_to, whole_item, batch_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       (source_task_id, source_key, block_id, range_from, range_to, whole_item, batch_id, spans_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       source.taskId,
       entryKey(entry),
       entry.blockId,
@@ -141,6 +168,7 @@ export function recordTaskDescriptionConversion(
       entry.to,
       entry.itemId ? 1 : 0,
       ctx.mutationId,
+      entry.spans ? JSON.stringify(entry.spans) : null,
     );
   }
 }

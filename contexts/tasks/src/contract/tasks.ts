@@ -156,10 +156,14 @@ export const createManyTasksInputSchema: z.ZodUnion<
 export const createManyTasksResultSchema: z.ZodObject<{
   operationId: z.ZodString;
   tasks: z.ZodArray<typeof createTaskResultSchema>;
-}> = z.object({
-  operationId: z.string().min(1),
-  tasks: z.array(createTaskResultSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
-});
+  purged: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z
+  .object({
+    operationId: z.string().min(1),
+    tasks: z.array(createTaskResultSchema).max(MAX_CREATE_TASK_BATCH_SIZE),
+    purged: z.literal(true).optional(),
+  })
+  .refine(({ tasks, purged }) => (purged ? tasks.length === 0 : tasks.length > 0));
 export type CreateManyTasksResult = z.infer<typeof createManyTasksResultSchema>;
 
 export const undoCreatedTasksResultSchema: z.ZodObject<{

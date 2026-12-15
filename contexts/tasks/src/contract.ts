@@ -129,4 +129,8 @@ export type {
   TaskListPresentationRow,
 } from "./domain/task-list-rows.ts";
 
-export { indexLiveTaskChildren, selectTaskDisposition } from "./domain/task-subtree.ts";
+export {
+  indexLiveTaskChildren,
+  selectTaskDisposition,
+  selectVisibleSubTasks,
+} from "./domain/task-subtree.ts";

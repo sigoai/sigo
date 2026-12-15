@@ -37,6 +37,7 @@ import type { TabSyncMessage, WorkspaceTabCoordinator } from "./workspace-tab-co
 // one runtime; every collaborator reads and writes it through this interface.
 
 export interface MutationWaiter {
+  readonly promise: Promise<WorkspaceMutateOutput>;
   readonly resolve: (ack: WorkspaceMutateOutput) => void;
   readonly reject: (error: Error) => void;
 }

@@ -23,6 +23,7 @@ const batchReceiptSchema = z.object({
   actor_id: z.string(),
   result_json: z.string(),
   undone_mutation_id: z.string().nullable(),
+  purged: z.number(),
 });
 
 const conflictSchema = z.enum(["edited", "moved", "deleted", "child", "comment"]);
@@ -160,6 +161,12 @@ function undoBatch(ctx: WorkspaceMutationContext, operationId: string): UndoCrea
   );
   if (conversion && !ctx.internal) {
     throw new WorkspaceStoreError("FORBIDDEN", "Undo this conversion from the description.");
+  }
+  if (receipt.purged) {
+    throw new WorkspaceStoreError(
+      "CONFLICT",
+      "Tasks in this creation batch were permanently deleted.",
+    );
   }
   const { tasks } = createManyTasksResultSchema.parse(JSON.parse(receipt.result_json));
   const deletedTaskIds = tasks.map(({ task }) => task.id);

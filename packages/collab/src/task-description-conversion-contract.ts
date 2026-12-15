@@ -1,6 +1,22 @@
+import { Fragment } from "@tiptap/pm/model";
 import { z } from "zod";
 
+import { getCollabProseMirrorSchema } from "./schema.ts";
+
 const blockIdSchema = z.string().min(1).max(128);
+
+export const descriptionConversionSpanSchema: z.ZodObject<{
+  client: z.ZodNumber;
+  start: z.ZodNumber;
+  end: z.ZodNumber;
+}> = z
+  .strictObject({
+    client: z.number().int().nonnegative().max(0xffff_ffff),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().positive(),
+  })
+  .refine(({ start, end }) => start < end);
+export type DescriptionConversionSpan = z.infer<typeof descriptionConversionSpanSchema>;
 
 export interface DescriptionConversionEntry {
   readonly blockId: string;
@@ -12,6 +28,7 @@ export interface DescriptionConversionEntry {
   readonly expected: string;
   readonly startAnchor?: string | undefined;
   readonly endAnchor?: string | undefined;
+  readonly spans?: readonly DescriptionConversionSpan[] | undefined;
 }
 
 export interface DescriptionConversionSource {
@@ -30,10 +47,36 @@ export const descriptionConversionEntrySchema: z.ZodType<DescriptionConversionEn
     expected: z.string().min(1).max(524_288),
     startAnchor: z.string().min(1).max(256).optional(),
     endAnchor: z.string().min(1).max(256).optional(),
+    spans: z.array(descriptionConversionSpanSchema).min(1).max(1024).optional(),
   })
   .refine(
-    ({ from, to, startAnchor, endAnchor }) =>
-      from < to && Boolean(startAnchor) === Boolean(endAnchor),
+    ({ from, to, startAnchor, endAnchor, spans, expected, itemId, itemType, itemChecked }) => {
+      if (from >= to || Boolean(startAnchor) !== Boolean(endAnchor)) return false;
+      if (
+        itemId
+          ? !itemType || itemChecked === undefined || from !== 0
+          : itemType || itemChecked !== undefined
+      ) {
+        return false;
+      }
+      if (
+        spans &&
+        (!startAnchor ||
+          spans.reduce((size, span) => size + span.end - span.start, 0) !== to - from)
+      ) {
+        return false;
+      }
+      try {
+        const schema = getCollabProseMirrorSchema();
+        const fragment = Fragment.fromJSON(schema, JSON.parse(expected));
+        if (fragment.size !== to - from) return false;
+        const paragraph = schema.nodes["paragraph"]?.createChecked(null, fragment);
+        paragraph?.check();
+        return paragraph !== undefined && JSON.stringify(fragment.toJSON()) === expected;
+      } catch {
+        return false;
+      }
+    },
   );
 
 export const descriptionConversionSourceSchema: z.ZodType<DescriptionConversionSource> = z
@@ -54,7 +97,11 @@ export interface DescriptionConversionRequest {
 export type DescriptionConversionResponse =
   | { readonly kind: "replaced" | "source_conflict"; readonly canUndo: boolean }
   | { readonly kind: "undone" }
-  | { readonly kind: "rejected"; readonly message: string };
+  | {
+      readonly kind: "rejected";
+      readonly message: string;
+      readonly code?: "guest_read_only" | "invalid_request" | undefined;
+    };
 
 export const descriptionConversionRequestSchema: z.ZodType<DescriptionConversionRequest> =
   z.strictObject({
@@ -67,12 +114,19 @@ export const descriptionConversionResponseSchema: z.ZodType<DescriptionConversio
     z.object({ kind: z.literal("replaced"), canUndo: z.boolean() }),
     z.object({ kind: z.literal("source_conflict"), canUndo: z.boolean() }),
     z.object({ kind: z.literal("undone") }),
-    z.object({ kind: z.literal("rejected"), message: z.string() }),
+    z.object({
+      kind: z.literal("rejected"),
+      message: z.string(),
+      code: z.enum(["guest_read_only", "invalid_request"]).optional(),
+    }),
   ]);
+
+export type DescriptionConversionWriteAdmission = "allowed" | "read_only" | "source_conflict";
 
 export interface DescriptionConversionBatch {
   readonly source: DescriptionConversionSource;
   readonly actorId: string;
   readonly tasks: readonly { readonly id: string; readonly title: string }[];
   readonly undone: boolean;
+  readonly tasksLive: boolean;
 }

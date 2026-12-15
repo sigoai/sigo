@@ -51,6 +51,17 @@ export function createHookContext(
           clearProjectReferences: (projectId) => {
             for (const mod of runtime.modules) mod.onClearProjectReferences?.(txCtx, projectId);
           },
+          redactMutationResult: (mutationType, operationId, replacement, exceptMutationId) => {
+            tx.run(
+              `UPDATE ws_mutations SET result_json = ?, changes_json = '[]'
+               WHERE mutation_type = ? AND json_extract(result_json, '$.operationId') = ?
+                 AND mutation_id IS NOT ?`,
+              JSON.stringify(replacement),
+              mutationType,
+              operationId,
+              exceptMutationId,
+            );
+          },
           emitChange: (change) => {
             const record = emitChangeTx(tx, null, now, change);
             emittedChanges.push(record);

@@ -27,6 +27,7 @@ export interface CreateTasksOptimisticallyInput {
   readonly conversion?: DescriptionConversionSource;
   readonly tasks: readonly (Omit<CreateTaskInput, "id"> & { readonly id?: string })[];
   readonly mutationId?: string;
+  readonly resume?: boolean;
   readonly actorAccountId?: string;
   readonly now?: number;
 }
@@ -122,6 +123,7 @@ export function createTasksOptimistically(
   const confirmed = session
     .mutate({
       mutationId,
+      resume: input.resume,
       type: CREATE_MANY_TASKS_MUTATION,
       payload,
       optimistic: [

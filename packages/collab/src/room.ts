@@ -407,7 +407,9 @@ export abstract class BaseCollabRoom<
       now: () => this.now(),
       maxStateBytes: () => this.maxStateBytes(),
       admit: (accountId: string) => this.admitMember(identity, accountId),
-      reserveWrite: (accountId: string) => this.reserveBodyWrite(identity, accountId),
+      isPurged: () => this.purged,
+      reserveReplacement: (accountId: string, operationId: string) =>
+        this.reserveDescriptionConversionWrite(identity, accountId, operationId),
       readBatch: (operationId: string) =>
         this.readDescriptionConversionBatch(identity, operationId),
       undoBatch: (input: { readonly actorId: string; readonly operationId: string }) =>

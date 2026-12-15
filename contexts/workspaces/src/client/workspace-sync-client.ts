@@ -27,6 +27,7 @@ import {
   type WorkspaceClientMutateInput,
   type WorkspaceOutboxStore,
 } from "./workspace-sync-outbox.ts";
+import { enqueuePersistentMutation } from "./workspace-sync-session-outbox.ts";
 import { createSyncRuntime, type SyncSessionRuntime } from "./workspace-sync-session-runtime.ts";
 import { DEFAULT_RECONNECT_BASE_MS, DEFAULT_RECONNECT_MAX_MS } from "./workspace-sync-transport.ts";
 import {
@@ -261,12 +262,9 @@ export function openWorkspaceSyncSession(
       if (runtime.closed || runtime.revoked) {
         throw new Error("Workspace sync session is closed.");
       }
-      const optimisticOps = input.optimistic ?? [];
-      // Apply optimistic updates synchronously in the same tick before any await.
-      runtime.applyOptimisticOps(input.mutationId, optimisticOps);
-
       // Honor explicit custom outbox port if provided.
       if (options.outbox) {
+        runtime.applyOptimisticOps(input.mutationId, input.optimistic ?? []);
         try {
           const ack = await options.outbox.enqueue(input, (wire) => runtime.sendOverSocket(wire));
           const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
@@ -299,32 +297,7 @@ export function openWorkspaceSyncSession(
         }
       }
 
-      // Built-in persistent `@tanstack/offline-transactions` outbox.
-      const completionPromise = new Promise<WorkspaceMutateOutput>((resolve, reject) => {
-        runtime.mutationWaiters.set(input.mutationId, { resolve, reject });
-      });
-
-      try {
-        await outboxStore.enqueue(input);
-      } catch (error) {
-        runtime.mutationWaiters.delete(input.mutationId);
-        runtime.clearOptimisticEverywhere(input.mutationId);
-        throw error;
-      }
-      const count = await outboxStore.count();
-      runtime.setPendingCount(count);
-      runtime.tabCoordinator?.broadcast({
-        type: "outbox_enqueued",
-        senderId: runtime.tabCoordinator.tabId,
-        mutationId: input.mutationId,
-        optimistic: [...optimisticOps],
-        pendingCount: count,
-      });
-
-      if (runtime.leader) {
-        void runtime.drainOutbox();
-      }
-      return completionPromise;
+      return enqueuePersistentMutation(runtime, input);
     },
     mutateOverHttp,
     async query(input: WorkspaceQueryInput): Promise<unknown> {

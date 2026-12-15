@@ -75,8 +75,10 @@ export async function advanceDescriptionConversion(
         conversion: create.source,
         actorAccountId: options.accountId,
         mutationId: intent.id,
+        resume: true,
         now: intent.at,
       }).confirmed;
+      if (confirmed.purged) return { ...existing, phase: "source_conflict", canUndo: false };
       return {
         ...existing,
         phase: "replace",

@@ -43,7 +43,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=deleted-with-parent / deleted-no-restore, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=offline-top-level / offline-no-project, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=progress-tip / siblings, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=convert / converted / convert-conflict, width=wide / narrow, platform=web | web | partial | 1 |
 | state=direct-done / all-done / closed / canceled / completed-all, width=wide / narrow, platform=web | web | partial | 0 |
@@ -55,7 +55,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 0 |
 | state=deleted-with-parent / deleted-no-restore, width=wide / narrow, platform=web | web | partial | 0 |
 | state=offline-top-level / offline-no-project, width=wide / narrow, platform=web | web | partial | 0 |
-| state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=web | web | partial | 0 |
+| state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=web | web | partial | 1 |
 | state=progress-tip / siblings, width=wide / narrow, platform=web | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):

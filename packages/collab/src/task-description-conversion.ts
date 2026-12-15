@@ -15,6 +15,7 @@ import {
   descriptionConversionEntrySchema,
   type DescriptionConversionEntry,
 } from "./task-description-conversion-contract.ts";
+import { indexYjsTextblocks, matchesDescriptionRangeSpans } from "./task-description-range.ts";
 import { descriptionBlockId } from "./task-description-selection.ts";
 
 export interface DescriptionConversionTarget {
@@ -71,10 +72,12 @@ function indexTextblocks(doc: Node): ReadonlyMap<string, Location> {
 
 function resolveAnchor(yDoc: Y.Doc, binding: Binding, raw: string): number | null {
   try {
+    const anchor = Y.decodeRelativePosition(fromBase64(raw));
+    if (anchor.item && Y.getItem(yDoc.store, anchor.item).deleted) return null;
     return relativePositionToAbsolutePosition(
       yDoc,
       yDoc.getXmlFragment(COLLAB_XML_FRAGMENT_NAME),
-      Y.decodeRelativePosition(fromBase64(raw)),
+      anchor,
       binding.mapping,
     );
   } catch {
@@ -130,7 +133,7 @@ function resolveSourceRange(
 
   const start = entry.startAnchor ? resolveAnchor(yDoc, binding, entry.startAnchor) : null;
   const end = entry.endAnchor ? resolveAnchor(yDoc, binding, entry.endAnchor) : null;
-  if ((start === null) !== (end === null)) return null;
+  if ((entry.startAnchor || entry.endAnchor) && (start === null || end === null)) return null;
   const from = start === null ? findRangeInBlock(location, entry) : start - pos - 1;
   if (from === null) return null;
   const to = end === null ? from + entry.to - entry.from : end - pos - 1;
@@ -216,6 +219,7 @@ export function buildDescriptionConversion(
   return scratchEdit(liveDoc, (scratch, binding) => {
     const indexed = indexTextblocks(binding.doc);
     const mention = binding.doc.type.schema.nodes["mentionChip"];
+    const yBlocks = indexYjsTextblocks(binding);
     if (!mention || entries.length !== tasks.length) return null;
 
     const patches: Patch[] = [];
@@ -225,7 +229,18 @@ export function buildDescriptionConversion(
       const task = tasks[index];
       if (!location || !task) return null;
       const range = resolveSourceRange(scratch, binding, location, entry);
-      if (!range) return null;
+      if (
+        !range ||
+        (entry.spans &&
+          !matchesDescriptionRangeSpans(
+            yBlocks.get(entry.blockId),
+            location.node,
+            range.from,
+            range.to,
+            entry.spans,
+          ))
+      )
+        return null;
       let containsConvertedChip = false;
       location.node.content.cut(range.from, range.to).descendants((node) => {
         if (node.type === mention && typeof node.attrs["conversionId"] === "string") {
@@ -291,7 +306,7 @@ export function buildDescriptionConversionUndo(
       if (from === null || JSON.stringify(location.node.nodeAt(from)?.toJSON()) !== owned)
         return null;
       const anchored = resolveAnchor(scratch, binding, anchor);
-      if (anchored !== null && anchored !== location.pos + from + 1) return null;
+      if (anchored !== location.pos + from + 1) return null;
       patches.push({
         location,
         from,

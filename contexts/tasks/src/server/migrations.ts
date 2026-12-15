@@ -221,5 +221,16 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
           ON task_conversion_claims (batch_id);
       `,
     },
+    {
+      version: 12,
+      name: "record_stable_conversion_ranges_and_purged_batches",
+      sql: `
+        ALTER TABLE task_conversion_claims ADD COLUMN spans_json TEXT;
+        ALTER TABLE task_create_batches ADD COLUMN purged INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX task_create_batch_items_batch_idx ON task_create_batch_items (batch_id);
+        CREATE INDEX task_description_conversions_source_idx
+          ON task_description_conversions (source_task_id);
+      `,
+    },
   ],
 };

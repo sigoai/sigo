@@ -35,8 +35,10 @@ import {
   evaluateCollabAdmission,
   recordCollabRevisionWithMemberNames,
   registerCollabAttachmentUpload,
+  reserveCollabTaskDescriptionWrite,
   undoCollabDescriptionConversion,
   type RecordCollabRevisionInput,
+  type TaskDescriptionWrite,
 } from "./workspace-store-collab.ts";
 import {
   adaptStorage,
@@ -283,13 +285,9 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     return undoCollabDescriptionConversion(this.store, this.kernel, taskId, input);
   }
 
-  async reserveTaskDescriptionWrite(
-    workspaceId: string,
-    accountId: string,
-    taskId: string,
-  ): Promise<boolean> {
+  async reserveTaskDescriptionWrite(workspaceId: string, input: TaskDescriptionWrite) {
     await this.ensureReady(workspaceId);
-    return this.kernel.reserveEntityBodyWrite(accountId, "task", taskId, "description");
+    return reserveCollabTaskDescriptionWrite(this.store, this.kernel, input);
   }
 
   /** Reads the optional seed for a cold CollabRoom wake. */

@@ -1,4 +1,9 @@
-import { DEFAULT_TASK_STATUSES, selectSubTaskProgress, type TaskRow } from "@sigo/tasks/contract";
+import {
+  DEFAULT_TASK_STATUSES,
+  indexLiveTaskChildren,
+  selectSubTaskProgress,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 import {
   createWorkspaceProject,
   type Workspace,
@@ -11,7 +16,6 @@ import {
   TaskAncestorBreadcrumbs,
   TaskParentLine,
 } from "../../features/tasks/task-ancestor-navigation.tsx";
-import { indexTaskChildren } from "../../features/tasks/task-detail-tree.ts";
 import { createBlankNewTaskDraft } from "../../features/tasks/task-draft-storage.ts";
 import { cn } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
@@ -145,7 +149,7 @@ function SubTasksGallery() {
               >
                 <SubTasksSection
                   parent={PARENT}
-                  childrenByParent={indexTaskChildren(tasks)}
+                  childrenByParent={indexLiveTaskChildren(tasks)}
                   progressByParent={selectSubTaskProgress(tasks, DEFAULT_TASK_STATUSES)}
                   statuses={DEFAULT_TASK_STATUSES}
                   projects={[PROJECT]}
@@ -192,7 +196,7 @@ function SubTasksGallery() {
         <TaskParentLine
           parent={PARENT}
           taskId={REVIEW.id}
-          siblings={indexTaskChildren(TASKS).get(PARENT.id) ?? []}
+          siblings={indexLiveTaskChildren(TASKS).get(PARENT.id) ?? []}
           statuses={DEFAULT_TASK_STATUSES}
           progress={selectSubTaskProgress(TASKS, DEFAULT_TASK_STATUSES).get(PARENT.id)}
           onOpenTask={noop}

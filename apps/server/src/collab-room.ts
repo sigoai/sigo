@@ -79,6 +79,21 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     ).getTaskDescriptionConversion(identity.workspaceId, identity.entityId, operationId);
   }
 
+  protected override reserveDescriptionConversionWrite(
+    identity: CollabRoomIdentity,
+    accountId: string,
+    operationId: string,
+  ) {
+    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).reserveTaskDescriptionWrite(
+      identity.workspaceId,
+      {
+        accountId,
+        taskId: identity.entityId,
+        operationId,
+      },
+    );
+  }
+
   protected override undoDescriptionConversionBatch(
     identity: CollabRoomIdentity,
     input: { readonly operationId: string; readonly actorId: string },
@@ -88,15 +103,17 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     ).undoTaskDescriptionConversion(identity.workspaceId, identity.entityId, input);
   }
 
-  protected override reserveBodyWrite(
+  protected override async reserveBodyWrite(
     identity: CollabRoomIdentity,
     accountId: string,
   ): Promise<boolean> {
-    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).reserveTaskDescriptionWrite(
+    const admission = await this.roomEnv.WORKSPACE_STORE.getByName(
       identity.workspaceId,
+    ).reserveTaskDescriptionWrite(identity.workspaceId, {
       accountId,
-      identity.entityId,
-    );
+      taskId: identity.entityId,
+    });
+    return admission === "allowed";
   }
 
   protected override async getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null> {

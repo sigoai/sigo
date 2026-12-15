@@ -47,6 +47,7 @@ export {
 export interface WorkspaceSyncOutboxStorageAdapter {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
+  setIfAbsent(key: string, value: string): Promise<boolean>;
   delete(key: string): Promise<void>;
   keys(): Promise<string[]>;
   clear(): Promise<void>;
@@ -141,6 +142,14 @@ export function createIndexedDbWorkspaceStorage(
     async set(key: string, value: string): Promise<void> {
       const db = await getDb();
       await db.put(OUTBOX_STORE, { key, value });
+    },
+    async setIfAbsent(key: string, value: string): Promise<boolean> {
+      const db = await getDb();
+      const tx = db.transaction(OUTBOX_STORE, "readwrite");
+      const exists = await tx.store.getKey(key);
+      if (exists === undefined) await tx.store.add({ key, value });
+      await tx.done;
+      return exists === undefined;
     },
     async delete(key: string): Promise<void> {
       const db = await getDb();

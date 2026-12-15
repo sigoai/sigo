@@ -6499,7 +6499,15 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "gallery:task-sub-tasks",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "hide-completed" },
+          "what": "Open descendants remain visible when a closed ancestor is hidden.",
+          "reason": "A status filter must preserve access to open Tasks in the branch.",
+          "ticket": "SIGO-883"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -6695,7 +6703,15 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "gallery:task-sub-tasks",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": { "state": "hide-completed" },
+          "what": "Open descendants remain visible when a closed ancestor is hidden.",
+          "reason": "A status filter must preserve access to open Tasks in the branch.",
+          "ticket": "SIGO-883"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",

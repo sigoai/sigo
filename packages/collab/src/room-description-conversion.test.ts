@@ -30,12 +30,13 @@ it("keeps an inverse prepared across restart when the WorkspaceStore reply is lo
       storage,
       document: room,
       admit: async () => ({ allowed: true, role: "member", seedMarkdown: null }),
-      reserveWrite: async () => true,
+      reserveReplacement: async () => "allowed",
       readBatch: async () => ({
         source: { taskId: "parent", entries: selection.map(({ source }) => source) },
         actorId: "member",
         tasks: [{ id: "child", title: "Turn me into a Task" }],
         undone,
+        tasksLive: true,
       }),
       undoBatch: async () => {
         commits += 1;
@@ -44,6 +45,7 @@ it("keeps an inverse prepared across restart when the WorkspaceStore reply is lo
       },
       maxStateBytes: () => 524_288,
       now: () => 2,
+      isPurged: () => false,
       scheduleRecovery: async () => {},
       scheduleSnapshot: async () => {},
     };
@@ -76,6 +78,54 @@ it("keeps an inverse prepared across restart when the WorkspaceStore reply is lo
   } finally {
     room.destroy();
     reopened.destroy();
+    sql.close();
+  }
+});
+
+it("preserves the source if a created Task is deleted while resuming replacement", async () => {
+  const sql = openNodeSqliteStore(":memory:");
+  const room = new Y.Doc();
+  try {
+    const storage = new CollabRoomStorage(sql);
+    storage.seedOnceFromMarkdown(room, "Keep the original description", 1);
+    const fragment = room.getXmlFragment(COLLAB_XML_FRAGMENT_NAME);
+    const original = fragment.toString();
+    const root = initProseMirrorDoc(fragment, getCollabProseMirrorSchema()).doc;
+    const selection = readTaskDescriptionSelection(root, 1, root.content.size - 1, room);
+    let tasksLive = true;
+    const host: DescriptionConversionRoomHost = {
+      storage,
+      document: room,
+      admit: async () => ({ allowed: true, role: "member", seedMarkdown: null }),
+      reserveReplacement: async () => {
+        tasksLive = false;
+        return "source_conflict";
+      },
+      readBatch: async () => ({
+        source: { taskId: "parent", entries: selection.map(({ source }) => source) },
+        actorId: "member",
+        tasks: [{ id: "child", title: "Keep the original description" }],
+        undone: false,
+        tasksLive,
+      }),
+      undoBatch: async () => {
+        throw new Error("Unexpected undo");
+      },
+      maxStateBytes: () => 524_288,
+      now: () => 2,
+      isPurged: () => false,
+      scheduleRecovery: async () => {},
+      scheduleSnapshot: async () => {},
+    };
+    await expect(
+      changeDescriptionConversion(host, "member", {
+        operationId: "operation",
+        action: "replace",
+      }),
+    ).resolves.toEqual({ kind: "source_conflict", canUndo: false });
+    expect(fragment.toString()).toBe(original);
+  } finally {
+    room.destroy();
     sql.close();
   }
 });

@@ -67,6 +67,8 @@ export { workspacePatchConditionSchema, type WorkspacePatchCondition };
 
 export interface WorkspaceClientMutateInput extends WorkspaceMutateInput {
   readonly optimistic?: readonly WorkspaceOptimisticOp[] | undefined;
+  /** Resume a durable operation without replacing its originally enqueued intent. */
+  readonly resume?: boolean | undefined;
 }
 
 const syncErrorCodeSchema: z.ZodEnum<{
@@ -201,7 +203,8 @@ export interface PersistedOutboxEntry {
 }
 
 export interface WorkspaceOutboxStore {
-  enqueue(input: WorkspaceClientMutateInput): Promise<PersistedOutboxEntry>;
+  enqueue(input: WorkspaceClientMutateInput): Promise<boolean>;
+  find(mutationId: string): Promise<PersistedOutboxEntry | WorkspaceMutationRejection | null>;
   list(): Promise<PersistedOutboxEntry[]>;
   remove(mutationId: string): Promise<void>;
   archive(rejection: WorkspaceMutationRejection): Promise<void>;
@@ -219,6 +222,11 @@ export function createMemoryOutboxStorage(): WorkspaceSyncOutboxStorageAdapter {
     get: async (key) => entries.get(key) ?? null,
     set: async (key, value) => {
       entries.set(key, value);
+    },
+    setIfAbsent: async (key, value) => {
+      if (entries.has(key)) return false;
+      entries.set(key, value);
+      return true;
     },
     delete: async (key) => {
       entries.delete(key);
@@ -259,7 +267,7 @@ export function createWorkspaceOutboxStore(
   let localEnqueueSeq = 0;
 
   return {
-    async enqueue(input: WorkspaceClientMutateInput): Promise<PersistedOutboxEntry> {
+    async enqueue(input: WorkspaceClientMutateInput): Promise<boolean> {
       const now = Date.now();
       const createdAtMs = Math.max(now, lastCreatedAtMs + 1);
       lastCreatedAtMs = createdAtMs;
@@ -284,17 +292,31 @@ export function createWorkspaceOutboxStore(
         },
         version: 1,
       };
-      await manager.add(tx);
-      return {
-        mutationId: input.mutationId,
-        type: input.type,
-        payload: input.payload,
-        optimistic,
-        enqueueSeq: localEnqueueSeq,
-        createdAtMs,
-        retryCount: 0,
-        nextAttemptAt: 0,
-      };
+      if (!input.resume) {
+        await manager.add(tx);
+        return true;
+      }
+      // Serialize through the library's normal format and atomically keep any entry
+      // another tab added after this tab's lookup.
+      let inserted = false;
+      const conditional = new OutboxManager(
+        {
+          ...storage,
+          set: async (key, value) => {
+            inserted = await storage.setIfAbsent(key, value);
+          },
+        },
+        {},
+      );
+      await conditional.add(tx);
+      return inserted;
+    },
+
+    async find(mutationId) {
+      const existing = await manager.get(mutationId);
+      if (!existing) return null;
+      const parsed = outboxMetadataSchema.safeParse(existing.metadata);
+      return parsed.data?.archivedRejection ?? toPersistedOutboxEntry(existing);
     },
 
     async list(): Promise<PersistedOutboxEntry[]> {
