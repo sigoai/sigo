@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=private / workspace / public / public-behind / no-sources / source-match / search-match / deferred / peek / pane / updated / undo / history / earlier-version / delete-menu / delete-confirm / deleted / restored / loading / offline-cached / offline-uncached / error | desktop | not-started | 0 |
-| view=private / workspace / public / public-behind / no-sources / source-match / search-match / deferred / peek / pane / updated / undo / history / earlier-version / delete-menu / delete-confirm / deleted / restored / loading / offline-cached / offline-uncached / error | web | not-started | 0 |
+| view=private / workspace / public / public-behind / no-sources / source-match / search-match / deferred / peek / pane / updated / undo / history / earlier-version / delete-menu / delete-confirm / deleted / restored / loading / offline-cached / offline-uncached / error | desktop | partial | 2 |
+| view=private / workspace / public / public-behind / no-sources / source-match / search-match / deferred / peek / pane / updated / undo / history / earlier-version / delete-menu / delete-confirm / deleted / restored / loading / offline-cached / offline-uncached / error | web | partial | 3 |
 
 State screenshots (run `pnpm design:render DeskExplainerReader` into `docs/design/export/DeskExplainerReader/`, 2×, not committed):
 

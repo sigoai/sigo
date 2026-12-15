@@ -9,7 +9,7 @@ import {
   type RelayControlPort,
 } from "../../src/api.ts";
 
-export { CloudEnvironmentDO, CollabRoom } from "../../src/api.ts";
+export { CloudEnvironmentDO, CollabRoom, ExplainerStore } from "../../src/api.ts";
 
 // Test-only Worker entry for 10,000-Task performance budget acceptance (SIGO-656, Decision 0124).
 // Runs the 100% unmodified production `WorkspaceStore` and `CollabRoom` classes, adding only a fast

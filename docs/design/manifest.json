@@ -9631,8 +9631,29 @@
         "view": "recent|older|shared|empty|workspace"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-list.tsx#ExplainerList"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "shared|workspace"
+          },
+          "what": "Shared Explainer lists",
+          "reason": "Workspace and incoming sharing are implemented with the sharing workflows.",
+          "ticket": "SIGO-902"
+        },
+        {
+          "state": {
+            "view": "recent|older|empty"
+          },
+          "what": "Personal list tabs and thumbnail artwork",
+          "reason": "The private list shows the Account's own Explainers. It uses a document icon while publish-time thumbnails and repository metadata are unavailable.",
+          "ticket": "SIGO-902"
+        }
+      ]
     },
     {
       "board": "DeskExplainerList",
@@ -9640,8 +9661,37 @@
         "view": "recent|older|shared|empty|workspace"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-list.tsx#ExplainerList"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#publishes into the open list and keeps place through a new version and Undo",
+      "exceptions": [
+        {
+          "state": {
+            "view": "shared|workspace"
+          },
+          "what": "Shared Explainer lists",
+          "reason": "Workspace and incoming sharing are implemented with the sharing workflows.",
+          "ticket": "SIGO-902"
+        },
+        {
+          "state": {
+            "view": "recent|older|empty"
+          },
+          "what": "Personal list tabs and thumbnail artwork",
+          "reason": "The private list shows the Account's own Explainers. It uses a document icon while publish-time thumbnails and repository metadata are unavailable.",
+          "ticket": "SIGO-902"
+        },
+        {
+          "state": {
+            "view": "recent|older|shared|empty|workspace"
+          },
+          "what": "Standalone Web account chrome",
+          "reason": "A signed-in reader without a selected Computer has the account header and its own navigation. A Computer's workbench retains its sidebar.",
+          "ticket": "SIGO-902"
+        }
+      ]
     },
     {
       "board": "DeskExplainerReader",
@@ -9649,8 +9699,29 @@
         "view": "private|workspace|public|public-behind|no-sources|source-match|search-match|deferred|peek|pane|updated|undo|history|earlier-version|delete-menu|delete-confirm|deleted|restored|loading|offline-cached|offline-uncached|error"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-reader.tsx#ExplainerReader"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "workspace|public|public-behind|source-match|search-match|deferred|peek|pane|history|earlier-version|delete-menu|delete-confirm|deleted|restored"
+          },
+          "what": "Sharing, source checking, search, Peek, history and deletion states",
+          "reason": "The private publishing slice implements the Account reader and live version updates. These states require their corresponding workflows.",
+          "ticket": "SIGO-902"
+        },
+        {
+          "state": {
+            "view": "private|no-sources|updated|undo|loading|offline-cached|offline-uncached|error"
+          },
+          "what": "Private toolbar actions and authored content",
+          "reason": "The reader shows its audience, current version, source note, and actions for live updates. The publication provides the page design and the toolbar gains further actions with their workflows.",
+          "ticket": "SIGO-902"
+        }
+      ]
     },
     {
       "board": "DeskExplainerReader",
@@ -9658,8 +9729,37 @@
         "view": "private|workspace|public|public-behind|no-sources|source-match|search-match|deferred|peek|pane|updated|undo|history|earlier-version|delete-menu|delete-confirm|deleted|restored|loading|offline-cached|offline-uncached|error"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-reader.tsx#ExplainerReader"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#publishes into the open list and keeps place through a new version and Undo",
+      "exceptions": [
+        {
+          "state": {
+            "view": "workspace|public|public-behind|source-match|search-match|deferred|peek|pane|history|earlier-version|delete-menu|delete-confirm|deleted|restored"
+          },
+          "what": "Sharing, source checking, search, Peek, history and deletion states",
+          "reason": "The private publishing slice implements the Account reader and live version updates. These states require their corresponding workflows.",
+          "ticket": "SIGO-902"
+        },
+        {
+          "state": {
+            "view": "private|no-sources|updated|undo|loading|offline-cached|offline-uncached|error"
+          },
+          "what": "Private toolbar actions and authored content",
+          "reason": "The reader shows its audience, current version, source note, and actions for live updates. The publication provides the page design and the toolbar gains further actions with their workflows.",
+          "ticket": "SIGO-902"
+        },
+        {
+          "state": {
+            "view": "private|workspace|public|public-behind|no-sources|source-match|search-match|deferred|peek|pane|updated|undo|history|earlier-version|delete-menu|delete-confirm|deleted|restored|loading|offline-cached|offline-uncached|error"
+          },
+          "what": "Standalone Web account chrome",
+          "reason": "A signed-in reader without a selected Computer has the account header and its own navigation. A Computer's workbench retains its sidebar.",
+          "ticket": "SIGO-902"
+        }
+      ]
     },
     {
       "board": "DeskExplainerEntry",

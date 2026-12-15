@@ -3,6 +3,7 @@ import { accountQueryKeys, accountSessionCleanup } from "@sigo/accounts/headless
 import { botCleanup } from "@sigo/bots/headless";
 import { cloudStatusCleanup } from "@sigo/cloud-environments/headless";
 import { clearAllCollabStorage, clearWorkspaceCollabStorage } from "@sigo/collab/client";
+import { eraseExplainerBodies } from "@sigo/explainers/client";
 import {
   createAccessLifecycle,
   createAccessScopeCoordinator,
@@ -32,6 +33,7 @@ import {
   clearExpandedDocumentIds,
 } from "../documents/document-tree-storage.ts";
 import { readRemoteRefusal, RemoteAccessRefused } from "../environment/remote-refusal.ts";
+import { clearExplainerAvailability } from "../explainers/explainer-local-availability.ts";
 import { getBrowserFilesSnapshotCache } from "../files/files-snapshot-idb.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import {
@@ -142,6 +144,10 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
       eraseWebOfflineSnapshots(scope),
       eraseWorkspaceTaskReplicas(scope),
       scope.kind === "service" ? eraseSyncReplicas(scope.origin) : undefined,
+      scope.kind === "service" ? eraseExplainerBodies(scope.origin) : undefined,
+      scope.kind === "service"
+        ? Promise.resolve().then(() => clearExplainerAvailability(scope.origin))
+        : undefined,
       Promise.resolve().then(() => eraseSnapshotKeys(scope, affected)),
       Promise.resolve().then(() => erasePaletteMemory(scope, affected)),
       Promise.resolve().then(() => forgetPaletteFavorites(scope)),

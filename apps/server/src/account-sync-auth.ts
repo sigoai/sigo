@@ -5,13 +5,12 @@ import {
 } from "@sigo/accounts/contract";
 import type { AccountService } from "@sigo/accounts/server";
 
-// Shared authentication, Origin allowlist, and WebSocket subprotocol token helpers for
-// `WorkspaceStore` sync, `CollabRoom`, attachments, and Task resolution routes in `sigo-server`.
+// Account authentication, Origin allowlist, and WebSocket subprotocol helpers for Service sync and collaboration.
 
 const B64U_TOKEN_PREFIX = "b64u.";
 
 /** Checks whether a WebSocket `Origin` header is permitted for Workspace sync and collaboration routes. */
-export function isAllowedWorkspaceOrigin(
+export function isAllowedAccountSyncOrigin(
   webOrigin: string | undefined,
   origin: string | null,
 ): boolean {
@@ -67,7 +66,7 @@ export function readWebSocketCredential(
 }
 
 /** Authenticates a Bearer session token or Desktop Account JWT against `AccountService`. */
-export async function authenticateWorkspaceToken(
+export async function authenticateAccountSyncToken(
   accounts: AccountService,
   token: string,
 ): Promise<string | undefined> {

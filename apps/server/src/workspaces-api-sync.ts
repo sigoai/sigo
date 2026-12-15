@@ -2,13 +2,13 @@ import { WebCors, type AccountService, type AccountServiceConfig } from "@sigo/a
 import { WORKSPACE_SYNC_PROTOCOL } from "@sigo/workspaces/contract";
 import { readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 
-import type { Database } from "./database.ts";
 import {
-  authenticateWorkspaceToken,
-  isAllowedWorkspaceOrigin,
+  authenticateAccountSyncToken,
+  isAllowedAccountSyncOrigin,
   readBearerToken,
   readWebSocketCredential,
-} from "./workspace-auth.ts";
+} from "./account-sync-auth.ts";
+import type { Database } from "./database.ts";
 import {
   WORKSPACE_STORE_HEADER_ACCOUNT_ID,
   WORKSPACE_STORE_HEADER_ROSTER_VERSION,
@@ -41,12 +41,12 @@ export async function handleWorkspaceSyncApi(
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response(null, { status: 426 });
     }
-    if (!isAllowedWorkspaceOrigin(config.webOrigin, request.headers.get("Origin"))) {
+    if (!isAllowedAccountSyncOrigin(config.webOrigin, request.headers.get("Origin"))) {
       return new Response(null, { status: 403 });
     }
     const token = readWebSocketCredential(request, WORKSPACE_SYNC_PROTOCOL);
     if (!token) return new Response(null, { status: 401 });
-    const accountId = await authenticateWorkspaceToken(accounts, token);
+    const accountId = await authenticateAccountSyncToken(accounts, token);
     if (!accountId) return new Response(null, { status: 401 });
 
     // Non-members and deleted/nonexistent Workspaces get the exact same 404 response without instantiating a DO.
@@ -73,7 +73,7 @@ export async function handleWorkspaceSyncApi(
     return rateLimitedResponse(cors, request);
   }
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
   if (!accountId) {
     return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
   }

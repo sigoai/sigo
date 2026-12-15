@@ -27,6 +27,7 @@
     "@sigo/design-tokens": "workspace:*",
     "@sigo/documents": "workspace:*",
     "@sigo/environment": "workspace:*",
+    "@sigo/explainers": "workspace:*",
     "@sigo/files": "workspace:*",
     "@sigo/keymap": "workspace:*",
     "@sigo/layout": "workspace:*",

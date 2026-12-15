@@ -227,6 +227,14 @@ export class SyncStore {
     if (changes.length > 0) this.options.onBroadcastChanges?.(changes, excludeSocketId);
   }
 
+  /** Removes the persisted history while the domain's deletion fence is held. */
+  clearHistory(tx: SqliteExecutor): void {
+    tx.run(`DELETE FROM ${this.tables.meta}`);
+    tx.run(`DELETE FROM ${this.tables.changes}`);
+    tx.run(`DELETE FROM ${this.tables.mutations}`);
+    tx.run(`DELETE FROM ${this.tables.alarms}`);
+  }
+
   hasAlarm(owner: string, tx: SqliteExecutor = this.options.store): boolean {
     return tx.get(`SELECT 1 FROM ${this.tables.alarms} WHERE owner = ?`, owner) !== undefined;
   }

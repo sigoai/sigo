@@ -14,7 +14,10 @@
   // its migrations; Relay binds the same database read-only by convention.
   "d1_databases": [{ "binding": "DB", "database_name": "sigo", "migrations_dir": "migrations" }],
   // R2 bucket for Cloud environment DirectoryBackup archives and zero-wake EncryptedBotReadSnapshot blobs (ADR-0030).
-  "r2_buckets": [{ "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" }],
+  "r2_buckets": [
+    { "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" },
+    { "binding": "EXPLAINER_CONTENT", "bucket_name": "sigo-explainers" },
+  ],
   // Scheduled cleanup for Lock Screen Live Activities (end when counts hit zero, expire after 8 hours).
   "triggers": { "crons": ["*/5 * * * *"] },
   "durable_objects": {
@@ -22,6 +25,7 @@
       { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
       { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
       { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
+      { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
     ],
   },
   // CloudEnvironmentDO is new on sigo-server (it never shipped on sigo-relay in production), so its history starts here.
@@ -31,6 +35,7 @@
     { "tag": "v1", "new_sqlite_classes": ["CloudEnvironmentDO"] },
     { "tag": "v2", "new_sqlite_classes": ["WorkspaceStore"] },
     { "tag": "v3", "new_sqlite_classes": ["CollabRoom"] },
+    { "tag": "v4", "new_sqlite_classes": ["ExplainerStore"] },
   ],
   // Private RPC into live Relay state (statuses, link disconnects, webhook mailbox). Relay deploys first.
   "services": [
@@ -67,12 +72,16 @@
       "d1_databases": [
         { "binding": "DB", "database_name": "sigo", "migrations_dir": "migrations" },
       ],
-      "r2_buckets": [{ "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" }],
+      "r2_buckets": [
+        { "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" },
+        { "binding": "EXPLAINER_CONTENT", "bucket_name": "sigo-explainers" },
+      ],
       "durable_objects": {
         "bindings": [
           { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
           { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
           { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
+          { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
         ],
       },
       "services": [
@@ -99,12 +108,16 @@
       "d1_databases": [
         { "binding": "DB", "database_name": "sigo-staging", "migrations_dir": "migrations" },
       ],
-      "r2_buckets": [{ "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud-staging" }],
+      "r2_buckets": [
+        { "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud-staging" },
+        { "binding": "EXPLAINER_CONTENT", "bucket_name": "sigo-explainers-staging" },
+      ],
       "durable_objects": {
         "bindings": [
           { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
           { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
           { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
+          { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
         ],
       },
       "services": [

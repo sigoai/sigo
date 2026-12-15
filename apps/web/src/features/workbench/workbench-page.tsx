@@ -186,7 +186,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     !legacyEntry &&
     terminalPeek.environmentId === directory?.environmentId;
   useCopyTerminalIdCommand(
-    !currentBot.page && !search.workspaces && !legacyEntry,
+    !currentBot.page && !search.workspaces && !search.explainers && !legacyEntry,
     terminalPeekVisible ? terminalPeek : undefined,
     focusedTerminal?.environmentId === shownEnvironmentId ? focusedTerminal.terminalId : undefined,
     directory,
@@ -302,7 +302,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
       environmentId,
       currentBot,
       hasSidebar,
-      coverViewOpen: Boolean(search.workspaces),
+      coverViewOpen: Boolean(search.workspaces || search.explainers),
       legacyTerminalRoute: Boolean(legacyEntry),
       hasDirectory: Boolean(directory),
     });

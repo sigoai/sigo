@@ -19,7 +19,7 @@ import {
 import { createCollabRoomsWorkspaceModule } from "../../src/collab-rooms-module.ts";
 import type { WorkspaceStoreBindings } from "../../src/workspace-store.ts";
 
-export { CloudEnvironmentDO } from "../../src/api.ts";
+export { CloudEnvironmentDO, ExplainerStore } from "../../src/api.ts";
 
 // Test-only Worker entry for Seam 1 CollabRoom tests: runs the real `CollabRoom` and `WorkspaceStore`
 // classes with a short revision idle alarm (800 ms instead of 5 min) and a test entity host module

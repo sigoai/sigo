@@ -7,8 +7,8 @@ import {
 } from "@sigo/workspaces/contract";
 import { findWorkspacesByKeyOrAlias } from "@sigo/workspaces/server";
 
+import { authenticateAccountSyncToken, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
-import { authenticateWorkspaceToken, readBearerToken } from "./workspace-auth.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { WORKSPACES_RATE_LIMIT } from "./workspaces-api-shared.ts";
 // `GET /v1/workspaces/projects/resolve`: resolves a Project link reference to its owning Workspace,
@@ -34,7 +34,7 @@ export async function handleResolveProjectApi(
     return respond({ error: "rate_limited" }, 429, { "Retry-After": "60" });
   }
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
   if (!accountId) return respond({ error: "unauthorized" }, 401);
 
   const { searchParams } = new URL(request.url);

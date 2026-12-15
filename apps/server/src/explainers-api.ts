@@ -1,0 +1,134 @@
+import { DESKTOP_WORKBENCH_ORIGIN } from "@sigo/accounts/contract";
+import {
+  accountAcceptsRegistration,
+  WebCors,
+  type AccountService,
+  type AccountServiceConfig,
+  type RateLimitRule,
+} from "@sigo/accounts/server";
+import {
+  EXPLAINER_AVAILABILITY_PATH,
+  EXPLAINER_SYNC_PATH,
+  EXPLAINER_SYNC_PROTOCOL,
+  EXPLAINERS_PATH,
+  MAX_EXPLAINER_HTML_BYTES,
+} from "@sigo/explainers/contract";
+import { handleExplainersRequest } from "@sigo/explainers/server";
+import { sql } from "drizzle-orm";
+
+import {
+  authenticateAccountSyncToken,
+  isAllowedAccountSyncOrigin,
+  readWebSocketCredential,
+} from "./account-sync-auth.ts";
+import { readBoundedText } from "./cloud-api-support.ts";
+import type { Database } from "./database.ts";
+import type { ExplainerStore } from "./explainer-store.ts";
+import { rateLimitedResponse } from "./workspaces-api-shared.ts";
+
+// Allow JSON escaping on the wire in addition to the HTML byte limit enforced by the contract.
+const MAX_JSON_PUBLICATION_BYTES = MAX_EXPLAINER_HTML_BYTES * 2 + 64 * 1024;
+
+const EXPLAINER_RATE_LIMIT: RateLimitRule = {
+  bucket: "explainers",
+  max: 120,
+  windowSeconds: 60,
+};
+
+export async function handleExplainersApi(
+  request: Request,
+  deps: {
+    db: Database;
+    accounts: AccountService;
+    config: AccountServiceConfig;
+    stores: DurableObjectNamespace<ExplainerStore>;
+    enabled: boolean;
+  },
+): Promise<Response> {
+  const { db, accounts, config, stores } = deps;
+  const cors = new WebCors(
+    request.headers.get("Origin") === DESKTOP_WORKBENCH_ORIGIN
+      ? DESKTOP_WORKBENCH_ORIGIN
+      : config.webOrigin,
+  );
+  function respond(response: Response) {
+    const headers = new Headers(response.headers);
+    headers.set("Cache-Control", "no-store");
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set(
+      "Content-Security-Policy",
+      "sandbox; default-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+    );
+    headers.set("X-DNS-Prefetch-Control", "off");
+    return cors.apply(request, new Response(response.body, { status: response.status, headers }));
+  }
+
+  if (!deps.enabled) return respond(new Response(null, { status: 404 }));
+  if (request.method === "OPTIONS") {
+    return cors.preflight(request, {
+      methods: "GET, POST",
+      headers: "Authorization, Content-Type",
+    });
+  }
+  if (!(await accounts.consumeRateLimit(request, EXPLAINER_RATE_LIMIT))) {
+    return rateLimitedResponse(cors, request);
+  }
+
+  async function accountIsActive(accountId: string): Promise<boolean> {
+    const check = await db.get<{ eligible: number }>(
+      sql`SELECT ${accountAcceptsRegistration(db, accountId)} AS eligible`,
+    );
+    return check?.eligible === 1;
+  }
+
+  const pathname = new URL(request.url).pathname;
+  if (pathname === EXPLAINER_SYNC_PATH) {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
+      return respond(new Response(null, { status: 426 }));
+    if (!isAllowedAccountSyncOrigin(config.webOrigin, request.headers.get("Origin")))
+      return respond(new Response(null, { status: 403 }));
+    const token = readWebSocketCredential(request, EXPLAINER_SYNC_PROTOCOL);
+    const accountId = token && (await authenticateAccountSyncToken(accounts, token));
+    if (!accountId || !(await accountIsActive(accountId)))
+      return respond(new Response(null, { status: 401 }));
+    return stores.getByName(accountId).fetch(request);
+  }
+
+  const accountId = await accounts.authenticate(request);
+  if (!accountId || !(await accountIsActive(accountId))) {
+    return respond(
+      Response.json(
+        { code: "UNAUTHORIZED", message: "Sign in to read Explainers" },
+        { status: 401 },
+      ),
+    );
+  }
+
+  if (request.method === "GET" && pathname === EXPLAINER_AVAILABILITY_PATH)
+    return respond(new Response(null, { status: 204 }));
+
+  let boundedRequest = request;
+  if (request.method === "POST" && pathname === EXPLAINERS_PATH) {
+    const body = await readBoundedText(request, MAX_JSON_PUBLICATION_BYTES);
+    if (body === undefined) {
+      return respond(
+        Response.json(
+          {
+            code: "HTML_TOO_LARGE",
+            message: "The JSON upload exceeds the Explainer request limit",
+          },
+          { status: 413 },
+        ),
+      );
+    }
+    boundedRequest = new Request(request, { method: "POST", body });
+  }
+  const store = stores.getByName(accountId);
+  return respond(
+    await handleExplainersRequest(boundedRequest, {
+      list: () => store.list(),
+      publish: (input) => store.publish(input),
+      version: (key) => store.version(key),
+    }),
+  );
+}

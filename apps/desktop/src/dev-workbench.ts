@@ -75,6 +75,8 @@ export function devContentSecurityPolicy(webOrigin: string, relay?: URL, service
     IMAGE_SOURCE,
     "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
+    "media-src 'self' data:",
     `connect-src ${connectSources.join(" ")}`,
     "base-uri 'none'",
     "frame-ancestors 'none'",

@@ -4,6 +4,7 @@ import { Link, Outlet } from "@tanstack/react-router";
 import { Button } from "../../ui/index.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentQuery } from "../environment/use-environment.ts";
+import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { TerminalPeek } from "./peek/terminal-peek.tsx";
@@ -137,7 +138,8 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
           </WorkbenchContext>
         );
       })}
-      {search.workspaces && (
+      {search.explainers && <ExplainersView requested={search.explainers} />}
+      {!search.explainers && search.workspaces && (
         <WorkspacesView
           requested={search.workspaces}
           settings={search.workspaceSettings}

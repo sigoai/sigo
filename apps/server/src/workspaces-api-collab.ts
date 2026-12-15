@@ -11,14 +11,14 @@ import {
 } from "@sigo/collab/schema";
 import { readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 
-import type { CollabRoom } from "./collab-room.ts";
-import type { Database } from "./database.ts";
 import {
-  authenticateWorkspaceToken,
-  isAllowedWorkspaceOrigin,
+  authenticateAccountSyncToken,
+  isAllowedAccountSyncOrigin,
   readBearerToken,
   readWebSocketCredential,
-} from "./workspace-auth.ts";
+} from "./account-sync-auth.ts";
+import type { CollabRoom } from "./collab-room.ts";
+import type { Database } from "./database.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import {
   rateLimitedResponse,
@@ -82,12 +82,12 @@ export async function handleCollabRoomApi(
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response(null, { status: 426 });
     }
-    if (!isAllowedWorkspaceOrigin(config.webOrigin, request.headers.get("Origin"))) {
+    if (!isAllowedAccountSyncOrigin(config.webOrigin, request.headers.get("Origin"))) {
       return new Response(null, { status: 403 });
     }
     const token = readWebSocketCredential(request, COLLAB_ROOM_PROTOCOL);
     if (!token) return new Response(null, { status: 401 });
-    const accountId = await authenticateWorkspaceToken(accounts, token);
+    const accountId = await authenticateAccountSyncToken(accounts, token);
     if (!accountId) return new Response(null, { status: 401 });
 
     // Pre-check D1 existence & active membership BEFORE instantiating any DO so forged workspaceIds
@@ -110,7 +110,7 @@ export async function handleCollabRoomApi(
   }
 
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
   if (!accountId) {
     return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
   }

@@ -9,6 +9,7 @@ import { useAccountBots, useBotsSidebarHidden } from "../bots/bots-api.ts";
 import { buildBotsSidebarSection } from "../bots/bots-sidebar.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
+import { ExplainerEntry } from "../explainers/explainer-entry.tsx";
 import { useInboxes } from "../inbox/inbox-api.ts";
 import { InboxBadge, InboxPanel } from "../inbox/inbox-sidebar.tsx";
 import { QueueModeDialog } from "../inbox/queue-mode-dialog.tsx";
@@ -329,6 +330,7 @@ export function WorkbenchSidebar({
             ),
           }}
         />
+        {!sidebarCollapsed && <ExplainerEntry sidebar />}
         <WorkbenchFooter {...chrome} />
         <CommandPalette
           open={paletteOpen && !settingsOpen}

@@ -1,10 +1,12 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 
+import { AccountHeader } from "../account/account-chrome.tsx";
 import { accountSessionQuery } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { selectedService } from "../account/service-choice.ts";
+import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { StandaloneProjectCommandPalette } from "../workspaces/projects/project-command-search.tsx";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
@@ -25,6 +27,16 @@ function SignedInHome({ service }: { service: URL }) {
   const session = useSuspenseQuery(accountSessionQuery(service)).data;
   // Brief moment right after sign-out where the session is cleared before navigating to the login page.
   if (!session) return null;
+  if (search.explainers) {
+    return (
+      <BrowserAccountServiceContext value={service}>
+        <div className="absolute inset-0 flex flex-col text-fg">
+          <AccountHeader service={service} name={session.user.name} image={session.user.image} />
+          <ExplainersView requested={search.explainers} standalone />
+        </div>
+      </BrowserAccountServiceContext>
+    );
+  }
   if (search.workspaces) {
     return (
       <main className="absolute inset-0 m-0 flex max-w-none flex-col p-0">
@@ -40,5 +52,9 @@ function SignedInHome({ service }: { service: URL }) {
       </main>
     );
   }
-  return <MyComputersPage service={service} name={session.user.name} image={session.user.image} />;
+  return (
+    <BrowserAccountServiceContext value={service}>
+      <MyComputersPage service={service} name={session.user.name} image={session.user.image} />
+    </BrowserAccountServiceContext>
+  );
 }
