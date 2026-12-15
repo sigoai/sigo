@@ -24,9 +24,10 @@ use sigo_protocol::terminals::v1::{
 };
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
-    GetDocumentResponse, GetTaskRequest, GetTaskResponse, ListDocumentsRequest,
-    ListDocumentsResponse, ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse,
-    SelectWorkspaceRequest, SelectWorkspaceResponse,
+    GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest, GetTaskResponse,
+    ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest, ListProjectsResponse,
+    ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
+    SelectWorkspaceResponse,
 };
 use sigo_protocol::{
     DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_AGENT_LIST, METHOD_AGENT_REPLY,
@@ -36,8 +37,9 @@ use sigo_protocol::{
     METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
     METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN,
     METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT,
-    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_TASKS,
-    METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS,
+    METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
+    METHOD_WORKSPACES_LIST_PROJECTS, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
+    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -486,6 +488,38 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(METHOD_WORKSPACES_GET_DOCUMENT, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `WorkspaceReplicaService/ListProjects`.
+    pub async fn workspace_list_projects(
+        &self,
+        req: &ListProjectsRequest,
+        timeout: Duration,
+    ) -> Result<ListProjectsResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKSPACES_LIST_PROJECTS, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `WorkspaceReplicaService/GetProject`.
+    pub async fn workspace_get_project(
+        &self,
+        req: &GetProjectRequest,
+        timeout: Duration,
+    ) -> Result<GetProjectResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKSPACES_GET_PROJECT, req, opts)
             .await
             .map_err(map_rpc_error)
     }

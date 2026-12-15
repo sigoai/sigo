@@ -11,6 +11,11 @@ use sigo_protocol::workspaces::v1::{
 };
 use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
 
+use super::projects::{
+    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, RESTORE_PROJECT_MUTATION,
+    UPDATE_PROJECT_MUTATION, WorkspaceProject, is_strict_uuid, validate_project_mutation,
+};
+
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
 
 pub const TASKS_COLLECTION: &str = "tasks";
@@ -651,7 +656,23 @@ pub fn parse_replica_entity(
                 data_json,
             }))
         }
-        PROJECTS_COLLECTION | PROJECT_EVENTS_COLLECTION => {
+        PROJECTS_COLLECTION => {
+            let project: WorkspaceProject = serde_json::from_value::<WorkspaceProject>(value)
+                .map_err(|err| format!("invalid project row: {err}"))?
+                .with_default_short_id();
+            if !is_strict_uuid(&project.id) {
+                return Err("invalid project id".to_owned());
+            }
+            let data_json = serde_json::to_string(&project)
+                .map_err(|err| format!("serialize project: {err}"))?;
+            Ok(Some(ReplicaEntity {
+                collection: collection.to_owned(),
+                id: project.id,
+                number: None,
+                data_json,
+            }))
+        }
+        PROJECT_EVENTS_COLLECTION => {
             let id = value
                 .get("id")
                 .and_then(Value::as_str)
@@ -718,6 +739,12 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Strin
             validate_uuid_field(obj, "parentId", false)?;
             validate_uuid_field(obj, "projectId", false)?;
             Ok(())
+        }
+        CREATE_PROJECT_MUTATION
+        | UPDATE_PROJECT_MUTATION
+        | DELETE_PROJECT_MUTATION
+        | RESTORE_PROJECT_MUTATION => {
+            validate_project_mutation(&mutation.mutation_type, &mutation.payload)
         }
         other => Err(format!("unsupported mutation type: {other}")),
     }

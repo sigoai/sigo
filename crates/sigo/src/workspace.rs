@@ -15,16 +15,22 @@ use sha2::{Digest, Sha256};
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_daemon::loopback::read_local_owner_info;
 use sigo_daemon::paths::SocketPermissionError;
+use sigo_daemon::workspace_replica::projects::{
+    ProjectProgress, WorkspaceProject, matching_workspace_projects, project_from_proto,
+    project_progress_from_proto, sort_workspace_projects, task_project_progress,
+};
 use sigo_daemon::workspace_replica::types::{
-    CacheInfo, ReplicaMutation, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment,
-    TaskFilters, TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
-    WorkspaceDocumentListItem, cache_from_proto, comment_from_proto, document_from_proto,
-    document_list_item_from_proto, project_context_from_proto, select_task_rows, status_from_proto,
-    task_from_proto, workspace_from_proto,
+    CacheInfo, PROJECTS_COLLECTION, ReplicaMutation, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskComment, TaskFilters, TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow,
+    WorkspaceDocument, WorkspaceDocumentListItem, cache_from_proto, comment_from_proto,
+    document_from_proto, document_list_item_from_proto, effective_task_project_id,
+    project_context_from_proto, select_task_rows, status_from_proto, task_from_proto,
+    workspace_from_proto,
 };
 use sigo_protocol::workspaces::v1::{
-    CatalogRequest, GetDocumentRequest, GetTaskRequest, ListDocumentsRequest, ListTasksRequest,
-    MutateRequest, ReplicaScopeCredential, SelectWorkspaceRequest, TaskListFilters,
+    CatalogRequest, GetDocumentRequest, GetProjectRequest, GetTaskRequest, ListDocumentsRequest,
+    ListProjectsRequest, ListTasksRequest, MutateRequest, ReplicaScopeCredential,
+    SelectWorkspaceRequest, TaskListFilters,
 };
 use sigo_service_client::workspaces::{
     ResolvedTask, Workspace, WorkspaceMutateInput, WorkspacePullOutput, WorkspaceQueryInput,
@@ -90,6 +96,21 @@ pub struct DocumentViewData {
 }
 
 #[derive(Debug, Clone)]
+pub struct ProjectListData {
+    pub workspace: Workspace,
+    pub projects: Vec<WorkspaceProject>,
+    pub cache: Option<CacheInfo>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProjectViewData {
+    pub workspace: Workspace,
+    pub project: WorkspaceProject,
+    pub progress: Option<ProjectProgress>,
+    pub cache: Option<CacheInfo>,
+}
+
+#[derive(Debug, Clone)]
 pub enum MutationData {
     Queued { mutation_id: String },
     Confirmed { mutation_id: String, result: Value },
@@ -117,6 +138,13 @@ pub enum WorkspaceOperation {
         workspace_id: String,
         document_id: String,
     },
+    ProjectList {
+        workspace_id: String,
+    },
+    ProjectView {
+        workspace_id: String,
+        reference: String,
+    },
     Mutate {
         workspace_id: String,
         mutation: ReplicaMutation,
@@ -132,6 +160,8 @@ pub enum WorkspaceReply {
     TaskView(Box<TaskViewData>),
     DocumentList(DocumentListData),
     DocumentView(DocumentViewData),
+    ProjectList(ProjectListData),
+    ProjectView(Box<ProjectViewData>),
     Mutation(MutationData),
 }
 
@@ -550,6 +580,56 @@ async fn call_daemon_replica(
                 cache: resp.cache.map(cache_from_proto),
             }))
         }
+        WorkspaceOperation::ProjectList { workspace_id } => {
+            let resp = client
+                .workspace_list_projects(
+                    &ListProjectsRequest {
+                        credential: Some(credential),
+                        workspace_id: workspace_id.clone(),
+                    },
+                    REPLICA_RPC_TIMEOUT,
+                )
+                .await?;
+            let workspace = resp
+                .workspace
+                .map(workspace_from_proto)
+                .ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
+            let projects = resp.projects.into_iter().map(project_from_proto).collect();
+            Ok(WorkspaceReply::ProjectList(ProjectListData {
+                workspace,
+                projects,
+                cache: resp.cache.map(cache_from_proto),
+            }))
+        }
+        WorkspaceOperation::ProjectView {
+            workspace_id,
+            reference,
+        } => {
+            let resp = client
+                .workspace_get_project(
+                    &GetProjectRequest {
+                        credential: Some(credential),
+                        workspace_id: workspace_id.clone(),
+                        reference: reference.clone(),
+                    },
+                    REPLICA_RPC_TIMEOUT,
+                )
+                .await?;
+            let workspace = resp
+                .workspace
+                .map(workspace_from_proto)
+                .ok_or_else(|| LocalClientError::Rpc("missing workspace".to_owned()))?;
+            let project = resp
+                .project
+                .map(project_from_proto)
+                .ok_or_else(|| LocalClientError::Rpc("missing project".to_owned()))?;
+            Ok(WorkspaceReply::ProjectView(Box::new(ProjectViewData {
+                workspace,
+                project,
+                progress: resp.progress.map(project_progress_from_proto),
+                cache: resp.cache.map(cache_from_proto),
+            })))
+        }
         WorkspaceOperation::Mutate {
             workspace_id,
             mutation,
@@ -656,6 +736,8 @@ async fn read_workspace_http(
         | WorkspaceOperation::TaskView { workspace_id, .. }
         | WorkspaceOperation::DocumentList { workspace_id }
         | WorkspaceOperation::DocumentView { workspace_id, .. }
+        | WorkspaceOperation::ProjectList { workspace_id }
+        | WorkspaceOperation::ProjectView { workspace_id, .. }
         | WorkspaceOperation::Mutate { workspace_id, .. } => workspace_id.as_str(),
         WorkspaceOperation::Catalog => unreachable!(),
     };
@@ -679,11 +761,17 @@ async fn read_workspace_http(
             Ok(WorkspaceReply::Ok)
         }
         WorkspaceOperation::Mutate { mutation, wait, .. } => {
+            let project_write = mutation.mutation_type.starts_with("projects.");
+            let next_cmd = if project_write {
+                "sigo project list"
+            } else {
+                "sigo task list"
+            };
             if workspace.role == WorkspaceRole::Guest {
                 return Err(CliError::new(
                     ErrorCode::Usage,
                     "Guests can only view this Workspace.",
-                    "sigo task list",
+                    next_cmd,
                 ));
             }
             if !wait {
@@ -726,46 +814,58 @@ async fn read_workspace_http(
                         Err(CliError::new(
                             ErrorCode::Usage,
                             "Guests can only view this Workspace.",
-                            "sigo task list",
+                            next_cmd,
                         ))
                     } else {
                         Err(CliError::new(
                             ErrorCode::Usage,
                             "The Service rejected the Workspace write. Check the inputs and current data.",
-                            "sigo task list",
+                            next_cmd,
                         ))
                     }
                 }
                 Err(ServiceError::NotFound) => Err(CliError::new(
                     ErrorCode::Usage,
                     "The Service rejected the Workspace write. Check the inputs and current data.",
-                    "sigo task list",
+                    next_cmd,
                 )),
-                Err(ServiceError::Status { code, .. })
-                    if matches!(
-                        code.as_deref(),
-                        Some(
-                            "GUEST_READ_ONLY"
-                                | "INVALID_MUTATION"
-                                | "CONFLICT"
-                                | "NOT_FOUND"
-                                | "FORBIDDEN"
-                                | "BAD_REQUEST"
-                        )
-                    ) =>
+                Err(ServiceError::Status {
+                    status,
+                    code,
+                    message,
+                }) if matches!(
+                    code.as_deref(),
+                    Some(
+                        "GUEST_READ_ONLY"
+                            | "INVALID_MUTATION"
+                            | "CONFLICT"
+                            | "NOT_FOUND"
+                            | "FORBIDDEN"
+                            | "BAD_REQUEST"
+                    )
+                ) || matches!(status, 400 | 403 | 404 | 409) =>
                 {
                     if code.as_deref() == Some("GUEST_READ_ONLY") {
                         Err(CliError::new(
                             ErrorCode::Usage,
                             "Guests can only view this Workspace.",
-                            "sigo task list",
+                            next_cmd,
                         ))
                     } else {
-                        Err(CliError::new(
-                            ErrorCode::Usage,
-                            "The Service rejected the Workspace write. Check the inputs and current data.",
-                            "sigo task list",
-                        ))
+                        let detail = if project_write {
+                            message
+                                .as_deref()
+                                .map(sanitize_display)
+                                .filter(|m| !m.trim().is_empty())
+                                .unwrap_or_else(|| {
+                                    "The Service rejected the Workspace write. Check the inputs and current data."
+                                        .to_owned()
+                                })
+                        } else {
+                            "The Service rejected the Workspace write. Check the inputs and current data."
+                                .to_owned()
+                        };
+                        Err(CliError::new(ErrorCode::Usage, detail, next_cmd))
                     }
                 }
                 Err(_) => Err(CliError {
@@ -984,6 +1084,128 @@ async fn read_workspace_http(
                 document,
                 cache: None,
             }))
+        }
+        WorkspaceOperation::ProjectList { .. } => {
+            let pulled = client
+                .pull_workspace(&account.credential.bearer, &workspace.id, 0)
+                .await
+                .map_err(|err| match err {
+                    ServiceError::Unauthorized => CliError::new(
+                        ErrorCode::SignInRequired,
+                        "Sign in to your Sigo account.",
+                        "sigo login",
+                    ),
+                    _ => CliError::new(
+                        ErrorCode::Failed,
+                        "Could not read your Workspace from the Service.",
+                        "sigo workspace list",
+                    ),
+                })?;
+            let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
+                return Err(CliError::new(
+                    ErrorCode::Failed,
+                    "Could not read your Workspace from the Service.",
+                    "sigo workspace list",
+                ));
+            };
+            let mut projects = Vec::new();
+            for col in collections {
+                if col.collection == PROJECTS_COLLECTION {
+                    for item in col.items {
+                        if let Ok(proj) = serde_json::from_value::<WorkspaceProject>(item) {
+                            let proj = proj.with_default_short_id();
+                            if proj.deleted_at.is_none() {
+                                projects.push(proj);
+                            }
+                        }
+                    }
+                }
+            }
+            sort_workspace_projects(&mut projects);
+            Ok(WorkspaceReply::ProjectList(ProjectListData {
+                workspace,
+                projects,
+                cache: None,
+            }))
+        }
+        WorkspaceOperation::ProjectView { reference, .. } => {
+            let pulled = client
+                .pull_workspace(&account.credential.bearer, &workspace.id, 0)
+                .await
+                .map_err(|err| match err {
+                    ServiceError::Unauthorized => CliError::new(
+                        ErrorCode::SignInRequired,
+                        "Sign in to your Sigo account.",
+                        "sigo login",
+                    ),
+                    _ => CliError::new(
+                        ErrorCode::Failed,
+                        "Could not read your Workspace from the Service.",
+                        "sigo workspace list",
+                    ),
+                })?;
+            let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
+                return Err(CliError::new(
+                    ErrorCode::Failed,
+                    "Could not read your Workspace from the Service.",
+                    "sigo workspace list",
+                ));
+            };
+            let mut projects = Vec::new();
+            let mut tasks = Vec::new();
+            let mut statuses = Vec::new();
+            for col in collections {
+                if col.collection == PROJECTS_COLLECTION {
+                    for item in col.items {
+                        if let Ok(proj) = serde_json::from_value::<WorkspaceProject>(item) {
+                            projects.push(proj.with_default_short_id());
+                        }
+                    }
+                } else if col.collection == TASKS_COLLECTION {
+                    for item in col.items {
+                        if let Ok(task) = serde_json::from_value::<TaskRow>(item) {
+                            tasks.push(task);
+                        }
+                    }
+                } else if col.collection == TASK_STATUSES_COLLECTION {
+                    for item in col.items {
+                        if let Ok(status) = serde_json::from_value::<TaskStatusRow>(item) {
+                            statuses.push(status);
+                        }
+                    }
+                }
+            }
+            let matches = matching_workspace_projects(&projects, &reference);
+            if matches.len() != 1 {
+                return Err(CliError::new(
+                    ErrorCode::Usage,
+                    "No unique Project matches that reference. Use a Project ID from the list.",
+                    "sigo project list",
+                ));
+            }
+            let project = matches[0].clone();
+            let effective_tasks = if tasks.iter().any(|t| t.parent_task_id.is_some()) {
+                let by_id: std::collections::HashMap<String, TaskRow> =
+                    tasks.iter().map(|t| (t.id.clone(), t.clone())).collect();
+                let mut rows = Vec::with_capacity(tasks.len());
+                for mut task in tasks {
+                    if task.parent_task_id.is_some() {
+                        task.project_id =
+                            effective_task_project_id(&task, |id| by_id.get(id).cloned());
+                    }
+                    rows.push(task);
+                }
+                rows
+            } else {
+                tasks
+            };
+            let progress = task_project_progress(&project.id, &effective_tasks, &statuses);
+            Ok(WorkspaceReply::ProjectView(Box::new(ProjectViewData {
+                workspace,
+                project,
+                progress: Some(progress),
+                cache: None,
+            })))
         }
         WorkspaceOperation::Catalog => unreachable!(),
     }
