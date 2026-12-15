@@ -13,6 +13,11 @@ export const CONTROL_DENIED_DOMAIN_CODE = "control_denied";
 export const OUTCOME_UNKNOWN_DOMAIN_CODE = "outcome_unknown";
 export const UNSUPPORTED_INTENT_DOMAIN_CODE = "unsupported_intent";
 export const OWNER_ONLY_DOMAIN_CODE = "owner_only";
+export const CONNECTION_NOT_FOUND_DOMAIN_CODE = "connection_not_found";
+export const AUTH_FAILED_DOMAIN_CODE = "auth_failed";
+export const MANIFEST_CHANGED_DURING_REVIEW_DOMAIN_CODE = "manifest_changed_during_review";
+export const INVALID_OAUTH_STATE_DOMAIN_CODE = "invalid_oauth_state";
+export const UPSTREAM_ERROR_DOMAIN_CODE = "upstream_error";
 
 export class DaemonRpcError extends Error {
   readonly status: StatusCode;

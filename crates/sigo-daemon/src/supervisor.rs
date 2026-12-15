@@ -6,6 +6,8 @@ use std::sync::{Arc, RwLock};
 
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 
+type DegradationProbe = Arc<dyn Fn() -> Vec<DegradedCapability> + Send + Sync>;
+
 /// Thread-safe registry of currently degraded non-core modules.
 ///
 /// Exposed in `EnvironmentService.Hello`, `Status`, and `Diagnostics` so clients and `sigo doctor`
@@ -14,6 +16,7 @@ use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode}
 #[derive(Clone, Default)]
 pub struct SupervisionRegistry {
     modules: Arc<RwLock<BTreeMap<String, DegradedCapability>>>,
+    probes: Arc<RwLock<Vec<DegradationProbe>>>,
 }
 
 impl SupervisionRegistry {
@@ -50,21 +53,49 @@ impl SupervisionRegistry {
             .remove(module);
     }
 
+    /// Registers a dynamic read-only probe whose degraded entries are merged into `snapshot()`.
+    pub fn register_probe(
+        &self,
+        probe: impl Fn() -> Vec<DegradedCapability> + Send + Sync + 'static,
+    ) {
+        self.probes
+            .write()
+            .expect("supervision probes poisoned")
+            .push(Arc::new(probe));
+    }
+
     /// Returns a deterministically ordered snapshot of all degraded capabilities.
     pub fn snapshot(&self) -> Vec<DegradedCapability> {
-        self.modules
+        let mut merged = self
+            .modules
             .read()
             .expect("supervision registry poisoned")
-            .values()
-            .cloned()
-            .collect()
+            .clone();
+        let probes: Vec<DegradationProbe> = self
+            .probes
+            .read()
+            .expect("supervision probes poisoned")
+            .clone();
+        for probe in probes {
+            if let Ok(items) = catch_unwind(AssertUnwindSafe(|| probe())) {
+                for item in items {
+                    merged.insert(item.module.clone(), item);
+                }
+            }
+        }
+        merged.into_values().collect()
     }
 
     pub fn is_degraded(&self, module: &str) -> bool {
-        self.modules
+        if self
+            .modules
             .read()
             .expect("supervision registry poisoned")
             .contains_key(module)
+        {
+            return true;
+        }
+        self.snapshot().iter().any(|item| item.module == module)
     }
 
     /// Runs a fallible non-core initialization or check inside a panic-safe supervision boundary.
