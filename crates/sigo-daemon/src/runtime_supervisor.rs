@@ -31,7 +31,8 @@ use sigo_channel::rpc::{
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 use sigo_protocol::{
-    DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_RUNTIME_INTERNAL_DRAIN,
+    DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_RUNTIME_INTERNAL_BOT_EVENTS,
+    METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS,
     METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
     METHOD_RUNTIME_INTERNAL_RELAY_SYNC, METHOD_RUNTIME_INTERNAL_WAKE,
     METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
@@ -659,6 +660,9 @@ struct SupervisorState {
     shutting_down: bool,
 }
 
+/// Callback notified whenever Bot or Routine state changes inside `sigo-runtime`.
+pub type BotsChangedHook = Arc<dyn Fn() + Send + Sync>;
+
 struct SupervisorInner {
     config: RuntimeSupervisorConfig,
     supervision: SupervisionRegistry,
@@ -667,6 +671,7 @@ struct SupervisorInner {
     next_generation: AtomicU64,
     lifecycle_lock: AsyncMutex<()>,
     state: Mutex<SupervisorState>,
+    on_bots_changed: Mutex<Option<BotsChangedHook>>,
 }
 
 /// On-demand Runtime process supervisor shared by the Host daemon RPC and Relay servers.
@@ -713,6 +718,7 @@ impl RuntimeSupervisor {
                     wake_task: None,
                     shutting_down: false,
                 }),
+                on_bots_changed: Mutex::new(None),
             }),
         }
     }
@@ -720,6 +726,74 @@ impl RuntimeSupervisor {
     /// Returns the Host daemon's lazily-started Live Preview broker.
     pub fn live_preview(&self) -> &LivePreviewBroker {
         &self.inner.live_preview
+    }
+
+    /// Registers a zero-poll callback invoked whenever Bot DecisionCards, Tasks, or Routines
+    /// change in `sigo-runtime` (wired to `NotificationsManager::notify_bots_changed()`).
+    pub fn set_on_bots_changed(&self, hook: BotsChangedHook) {
+        *self
+            .inner
+            .on_bots_changed
+            .lock()
+            .expect("bots changed hook lock") = Some(hook);
+    }
+
+    fn notify_bots_changed(&self) {
+        let hook = self
+            .inner
+            .on_bots_changed
+            .lock()
+            .expect("bots changed hook lock")
+            .clone();
+        if let Some(cb) = hook {
+            cb();
+        }
+    }
+
+    /// Flushes E2E-encrypted Bot snapshots if `sigo-runtime` is ALREADY running.
+    /// Strictly a no-op when Runtime is dormant (NEVER spawns `sigo-runtime`).
+    pub async fn flush_snapshots_if_active(&self) {
+        let active = {
+            let st = self.inner.state.lock().expect("runtime state lock");
+            st.active.clone()
+        };
+        let Some(rt) = active else {
+            return;
+        };
+        let _ = rt
+            .rpc
+            .unary_bytes(
+                METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS,
+                Vec::new(),
+                RpcCallOptions {
+                    deadline_ms: 5_000,
+                    ..Default::default()
+                },
+            )
+            .await;
+    }
+
+    fn spawn_bot_events_watcher(&self, runtime: Arc<ActiveRuntime>) {
+        let sup = self.clone();
+        tokio::spawn(async move {
+            let Ok(mut call) = runtime
+                .rpc
+                .server_stream_bytes(
+                    METHOD_RUNTIME_INTERNAL_BOT_EVENTS,
+                    Vec::new(),
+                    RpcCallOptions {
+                        deadline_ms: 0,
+                        ..Default::default()
+                    },
+                )
+                .await
+            else {
+                return;
+            };
+            while let Ok(Some(_)) = call.recv_response_bytes().await {
+                sup.notify_bots_changed();
+            }
+        });
     }
 
     /// Reconciles durable Runtime demand at daemon startup without spawning Runtime when unused.
@@ -820,6 +894,7 @@ impl RuntimeSupervisor {
                 retry_after_ms: None,
             })?;
         self.schedule_wake_at(ack.next_wake_at_ms);
+        self.notify_bots_changed();
         Ok(ack)
     }
 
@@ -852,6 +927,7 @@ impl RuntimeSupervisor {
                 retry_after_ms: None,
             })?;
         self.schedule_wake_at(ack.next_wake_at_ms);
+        self.notify_bots_changed();
         Ok(ack)
     }
 
@@ -881,6 +957,7 @@ impl RuntimeSupervisor {
                 retry_after_ms: None,
             })?;
         self.schedule_wake_at(ack.next_wake_at_ms);
+        self.notify_bots_changed();
         Ok(ack)
     }
 
@@ -1063,6 +1140,9 @@ impl RuntimeSupervisor {
         c2r.abort();
         if header.method.starts_with("/sigo.routines.v1.") {
             self.refresh_wake_schedule_from_db();
+            self.notify_bots_changed();
+        } else if header.method.starts_with("/sigo.bots.v1.") {
+            self.notify_bots_changed();
         }
     }
 
@@ -1400,6 +1480,7 @@ impl RuntimeSupervisor {
             st.consecutive_failures = 0;
             st.retry_not_before_ms = None;
         }
+        self.spawn_bot_events_watcher(Arc::clone(&runtime));
         self.inner.supervision.recover(RUNTIME_MODULE_NAME);
         emit_runtime_lifecycle_notice(&format!("Runtime process active (pid {pid})."));
         tracing::info!(pid, "Runtime process active (pid {pid}).");

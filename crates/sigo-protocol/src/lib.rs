@@ -160,6 +160,14 @@ pub const METHOD_BOTS_GET_PROOF_DIFF: &str = "/sigo.bots.v1.BotsService/GetProof
 pub const METHOD_BOTS_OPEN_LIVE_PREVIEW: &str = "/sigo.bots.v1.BotsService/OpenLivePreview";
 pub const METHOD_BOTS_WAKE_LIVE_PREVIEW: &str = "/sigo.bots.v1.BotsService/WakeLivePreview";
 
+/// Fully qualified RPC method paths for `sigo.bots.v1.BotSnapshotsService` (served by `sigo-runtime`).
+pub const METHOD_BOT_SNAPSHOTS_GET_KEY: &str = "/sigo.bots.v1.BotSnapshotsService/GetSnapshotKey";
+pub const METHOD_BOT_SNAPSHOTS_PUBLISH: &str = "/sigo.bots.v1.BotSnapshotsService/PublishSnapshots";
+pub const METHOD_BOT_SNAPSHOTS_EXPORT_MIGRATION: &str =
+    "/sigo.bots.v1.BotSnapshotsService/ExportMigration";
+pub const METHOD_BOT_SNAPSHOTS_IMPORT_MIGRATION: &str =
+    "/sigo.bots.v1.BotSnapshotsService/ImportMigration";
+
 /// Fully qualified RPC method paths for `sigo.connectors.v1.ConnectorsService` (served by `sigo-runtime`).
 pub const METHOD_CONNECTORS_LIST: &str = "/sigo.connectors.v1.ConnectorsService/ListConnectors";
 pub const METHOD_CONNECTORS_OAUTH_START: &str =
@@ -287,6 +295,8 @@ pub const METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER: &str = "/sigo.runtime.interna
 pub const METHOD_RUNTIME_INTERNAL_RELAY_SYNC: &str = "/sigo.runtime.internal/RelaySync";
 pub const METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW: &str =
     "/sigo.runtime.internal/PrepareLivePreview";
+pub const METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS: &str = "/sigo.runtime.internal/FlushSnapshots";
+pub const METHOD_RUNTIME_INTERNAL_BOT_EVENTS: &str = "/sigo.runtime.internal/BotEvents";
 
 /// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`
 /// and `sigo.environment.v1.EnvironmentStreamService`.
@@ -535,6 +545,9 @@ pub const DOMAIN_CODE_OUTSIDE_ROOT: &str = "outside_root";
 pub const DOMAIN_CODE_SESSION_ENDED: &str = "session_ended";
 pub const DOMAIN_CODE_DELIVERY_UNAVAILABLE: &str = "delivery_unavailable";
 pub const DOMAIN_CODE_NOT_FOUND: &str = "not_found";
+pub const DOMAIN_CODE_HASH_MISMATCH: &str = "hash_mismatch";
+pub const DOMAIN_CODE_DECRYPTION_FAILED: &str = "decryption_failed";
+pub const DOMAIN_CODE_INVALID_BUNDLE: &str = "invalid_bundle";
 pub const DOMAIN_CODE_SKILL_NOT_FOUND: &str = "skill_not_found";
 pub const DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY: &str = "official_skill_read_only";
 pub const DOMAIN_CODE_CHECKOUT_SKILL_READ_ONLY: &str = "checkout_skill_read_only";

@@ -136,15 +136,37 @@ export function splitConversationArchivePages(
  * using AES-256-GCM so `apps/relay` never sees plaintext and trusted devices can browse offline,
  * hibernated, or 100% quota-exhausted Bots with zero container wakes.
  */
+function parsePositiveIntEnv(name: string): number | undefined {
+  const raw = process.env[name];
+  if (!raw) return undefined;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 export function createBotSnapshotPublisher(
   options: BotSnapshotPublisherOptions,
 ): BotSnapshotPublisher {
   const key = loadOrCreateSnapshotKey(options.stateDirectory);
   const fetchFn = options.fetchFn ?? globalThis.fetch;
   const clock = options.now ?? (() => Date.now());
-  const hotWindowSize = Math.max(1, options.hotWindowSize ?? DEFAULT_HOT_WINDOW_SIZE);
-  const archivePageSize = Math.max(1, options.archivePageSize ?? DEFAULT_ARCHIVE_PAGE_SIZE);
-  const debounceMs = Math.max(10, options.debounceMs ?? DEFAULT_PUBLISH_DEBOUNCE_MS);
+  const hotWindowSize = Math.max(
+    1,
+    options.hotWindowSize ??
+      parsePositiveIntEnv("SIGO_BOT_SNAPSHOT_HOT_WINDOW") ??
+      DEFAULT_HOT_WINDOW_SIZE,
+  );
+  const archivePageSize = Math.max(
+    1,
+    options.archivePageSize ??
+      parsePositiveIntEnv("SIGO_BOT_SNAPSHOT_ARCHIVE_PAGE_SIZE") ??
+      DEFAULT_ARCHIVE_PAGE_SIZE,
+  );
+  const debounceMs = Math.max(
+    10,
+    options.debounceMs ??
+      parsePositiveIntEnv("SIGO_BOT_SNAPSHOT_DEBOUNCE_MS") ??
+      DEFAULT_PUBLISH_DEBOUNCE_MS,
+  );
 
   let presenceSeq = 0;
   const readSeqByBot = new Map<string, number>();

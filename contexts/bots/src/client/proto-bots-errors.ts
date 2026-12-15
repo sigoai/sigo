@@ -4,6 +4,9 @@ import {
   BOT_PAUSED_DOMAIN_CODE,
   BOT_STOP_PENDING_DOMAIN_CODE,
   DECISION_NOT_FOUND_DOMAIN_CODE,
+  DECRYPTION_FAILED_DOMAIN_CODE,
+  HASH_MISMATCH_DOMAIN_CODE,
+  INVALID_BUNDLE_DOMAIN_CODE,
   INVALID_REQUEST_DOMAIN_CODE,
   isDaemonRpcError,
   MODEL_NOT_READY_DOMAIN_CODE,
@@ -184,11 +187,17 @@ export function mapProtoBotErrorToHttpReply(error: unknown): ProtoBotHttpReply {
   }
   if (
     rpcErr.domainCode === INVALID_REQUEST_DOMAIN_CODE ||
+    rpcErr.domainCode === HASH_MISMATCH_DOMAIN_CODE ||
+    rpcErr.domainCode === DECRYPTION_FAILED_DOMAIN_CODE ||
+    rpcErr.domainCode === INVALID_BUNDLE_DOMAIN_CODE ||
     rpcErr.status === StatusCode.INVALID_ARGUMENT
   ) {
     return {
       status: 400,
-      body: { error: INVALID_REQUEST_DOMAIN_CODE, message: rpcErr.rpcMessage },
+      body: {
+        error: rpcErr.domainCode || INVALID_REQUEST_DOMAIN_CODE,
+        message: rpcErr.rpcMessage,
+      },
     };
   }
   if (

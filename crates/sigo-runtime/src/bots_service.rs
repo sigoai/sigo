@@ -138,7 +138,7 @@ impl BotsServiceState {
         self.revision.load(Ordering::Acquire)
     }
 
-    fn build_documents(&self, bot: &BotSummary) -> Result<Vec<BotDocument>, Trailer> {
+    pub(crate) fn build_documents(&self, bot: &BotSummary) -> Result<Vec<BotDocument>, Trailer> {
         let soul = self
             .files
             .read_document(&bot.id, "soul")

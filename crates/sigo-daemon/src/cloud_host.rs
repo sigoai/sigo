@@ -342,8 +342,9 @@ impl CloudHostReporter {
         {
             hook().await;
         }
-        // Only drain/flush Runtime if it is ALREADY running — NEVER wake a dormant Runtime!
+        // Only flush & drain Runtime if it is ALREADY running — NEVER wake a dormant Runtime!
         if self.inner.runtime.active_pid().is_some() {
+            self.inner.runtime.flush_snapshots_if_active().await;
             self.inner.runtime.shutdown().await;
         }
         let _ = self.report_hibernate_now().await;

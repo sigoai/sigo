@@ -9,13 +9,14 @@ use std::os::fd::FromRawFd;
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::{
-    METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
+    METHOD_RUNTIME_INTERNAL_BOT_EVENTS, METHOD_RUNTIME_INTERNAL_DRAIN,
+    METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS, METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
     METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW, METHOD_RUNTIME_INTERNAL_RELAY_SYNC,
     METHOD_RUNTIME_INTERNAL_WAKE, METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::bots_service::{BotsServiceState, register_bots_handlers};
 use crate::connectors::{
@@ -26,6 +27,10 @@ use crate::model_access::{ModelAccessServiceState, register_model_access_handler
 use crate::proofs::RuntimePreparePreviewRequest;
 use crate::routines::{RoutinesServiceState, register_routines_handlers};
 use crate::skills::{SkillsServiceState, register_skills_handlers};
+use crate::snapshots::{
+    BotSnapshotPublisher, BotSnapshotsServiceState, SnapshotPublisherConfig,
+    register_bot_snapshots_handlers,
+};
 use crate::store::BotStore;
 use crate::wake::{
     RuntimeActivityTracker, RuntimeDrainResponse, RuntimeIdleCheckResponse, RuntimeWakeRequest,
@@ -94,6 +99,27 @@ pub async fn serve_runtime_unix_stream(
         .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
     );
 
+    let bot_events_notify = Arc::new(Notify::new());
+    {
+        let notify = Arc::clone(&bot_events_notify);
+        routines_state.set_on_change(Arc::new(move || {
+            notify.notify_waiters();
+        }));
+    }
+
+    let snapshot_publisher = BotSnapshotPublisher::open(
+        config.state_dir.clone(),
+        Arc::clone(&bots_state),
+        Arc::clone(&routines_state),
+        SnapshotPublisherConfig::from_env(),
+    )
+    .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?;
+    let snapshots_state = Arc::new(BotSnapshotsServiceState::new(
+        Arc::clone(&bots_state),
+        Arc::clone(&routines_state),
+        snapshot_publisher.clone(),
+    ));
+
     let connectors_state = match ConnectorStore::open(
         store.sqlite().clone(),
         &config.state_dir,
@@ -126,6 +152,7 @@ pub async fn serve_runtime_unix_stream(
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
     let server = RpcServer::new(session.clone());
     register_bots_handlers(&server, Arc::clone(&bots_state));
+    register_bot_snapshots_handlers(&server, Arc::clone(&snapshots_state));
     register_routines_handlers(&server, Arc::clone(&routines_state));
     register_skills_handlers(&server, Arc::clone(&skills_state));
     if let Some(ref conn_state) = connectors_state {
@@ -134,11 +161,14 @@ pub async fn serve_runtime_unix_stream(
     register_model_access_handlers(&server, Arc::clone(&model_access_state));
 
     let (drain_tx, mut drain_rx) = watch::channel(false);
+    snapshot_publisher.spawn_background_loop(drain_rx.clone());
     register_internal_control_handlers(
         &server,
         store.clone(),
         Arc::clone(&bots_state),
         routines_state,
+        snapshot_publisher,
+        bot_events_notify,
         activity,
         drain_tx,
     );
@@ -218,11 +248,14 @@ pub async fn serve_runtime_inherited_fd(
     serve_runtime_unix_stream(tokio_stream, config).await
 }
 
+#[allow(clippy::too_many_arguments)]
 fn register_internal_control_handlers(
     server: &RpcServer,
     store: BotStore,
     bots: Arc<BotsServiceState>,
     routines: Arc<RoutinesServiceState>,
+    snapshots: BotSnapshotPublisher,
+    bot_events_notify: Arc<Notify>,
     activity: RuntimeActivityTracker,
     drain_tx: watch::Sender<bool>,
 ) {
@@ -347,6 +380,61 @@ fn register_internal_control_handlers(
                         .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
                 }
             },
+        );
+    }
+
+    {
+        server.handle_unary_bytes(
+            METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS,
+            move |_body, _ctx| {
+                let snapshots = snapshots.clone();
+                async move {
+                    let resp = snapshots.publish_all_now().await;
+                    let summary = serde_json::json!({
+                        "published": resp.published,
+                        "botsPublished": resp.bots_published,
+                    });
+                    serde_json::to_vec(&summary)
+                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
+                }
+            },
+        );
+    }
+
+    {
+        let bots = Arc::clone(&bots);
+        let notify = Arc::clone(&bot_events_notify);
+        server.handle(
+            METHOD_RUNTIME_INTERNAL_BOT_EVENTS,
+            Arc::new(move |req_stream, writer, _ctx| {
+                let bots = Arc::clone(&bots);
+                let notify = Arc::clone(&notify);
+                Box::pin(async move {
+                    let _ = req_stream.recv_bytes().await;
+                    let mut rx = bots.turns.subscribe();
+                    loop {
+                        let should_ping = tokio::select! {
+                            _ = notify.notified() => true,
+                            evt = rx.recv() => match evt {
+                                Ok(env) => matches!(
+                                    env.kind.as_str(),
+                                    "decision_card_updated"
+                                        | "task_updated"
+                                        | "bots_updated"
+                                        | "bot_deleted"
+                                        | "turn_finished"
+                                ),
+                                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
+                                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                            },
+                        };
+                        if should_ping && writer.send_bytes(&[1u8]).await.is_err() {
+                            break;
+                        }
+                    }
+                    Ok(())
+                })
+            }),
         );
     }
 

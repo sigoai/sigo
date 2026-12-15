@@ -37,6 +37,7 @@ import {
   type DecodedProtoBotStreamEvent,
 } from "./proto-bots-codec.ts";
 import { callProtoBotProofRoute } from "./proto-bots-proofs.ts";
+import { callProtoBotSnapshotRoute, PROTO_BOT_SNAPSHOT_PATHS } from "./proto-bots-snapshots.ts";
 import { callProtoBotTaskRoute } from "./proto-bots-tasks.ts";
 
 export {
@@ -45,6 +46,14 @@ export {
   decodeProtoOpenLivePreviewResponse,
   decodeProtoSubmitDeliveryProofResponse,
 } from "./proto-bots-proofs.ts";
+
+export {
+  decodeProtoExportMigrationResponse,
+  decodeProtoGetSnapshotKeyResponse,
+  decodeProtoImportMigrationResponse,
+  decodeProtoPublishSnapshotsResponse,
+  PROTO_BOT_SNAPSHOT_PATHS,
+} from "./proto-bots-snapshots.ts";
 
 export {
   decodeProtoCorrectDelegatedAnswerResponse,
@@ -103,6 +112,7 @@ export const PROTO_BOT_PATHS: ReadonlySet<string> = new Set([
   BOT_API_PATHS.getProofDiff,
   BOT_API_PATHS.openPreview,
   BOT_API_PATHS.wakePreview,
+  ...PROTO_BOT_SNAPSHOT_PATHS,
 ]);
 
 /** Invoke a unary `BotsService` Protobuf RPC corresponding to a `/api/bots/*` contract route. */
@@ -257,6 +267,10 @@ export async function callProtoBotRoute(
     const proofOutcome = await callProtoBotProofRoute(rpc, path, body, signal);
     if (proofOutcome.matched) {
       return proofOutcome.result;
+    }
+    const snapshotOutcome = await callProtoBotSnapshotRoute(rpc, path, body, signal);
+    if (snapshotOutcome.matched) {
+      return snapshotOutcome.result;
     }
   } catch (error) {
     mapBotRpcError(path, error);
