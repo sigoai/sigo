@@ -68,6 +68,7 @@ use crate::access::rpc::register_access_handlers;
 use crate::access::{AccessManager, SessionCaller};
 use crate::agents::projection::AgentProjectionManager;
 use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
+use crate::conversations::register_conversations_handlers;
 use crate::core_manage::register_core_management_handlers;
 use crate::core_probe::CoreConfig;
 #[cfg(unix)]
@@ -331,6 +332,7 @@ pub async fn serve_authenticated_mux_session(
     register_agent_handlers(&server, Arc::clone(&state), peer.clone());
     register_workbench_handlers(&server, Arc::clone(&state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&state), peer.clone());
+    register_conversations_handlers(&server, Arc::clone(&state), peer.clone());
     register_workspace_replica_handlers(&server, Arc::clone(&state), peer.clone());
 
     let dispatch_session = session.clone();

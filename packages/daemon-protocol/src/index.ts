@@ -26,6 +26,7 @@ export {
   FRAME_TRAILER,
   type DecodedResponseFrame,
 } from "./framing.ts";
+export * from "./conversations.ts";
 export * from "./layout.ts";
 export * from "./model-access.ts";
 export {

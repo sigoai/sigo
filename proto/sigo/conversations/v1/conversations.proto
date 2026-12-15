@@ -1,0 +1,463 @@
+syntax = "proto3";
+
+package sigo.conversations.v1;
+
+// Bidirectional multiplexed Chat channel for observing and interacting with
+// Claude Code and Codex conversations running in local herdr-core terminals
+// (ADR-0012, ADR-0072, SIGO-845).
+service ConversationsService {
+  rpc Channel(stream ChannelRequest) returns (stream ChannelResponse);
+}
+
+message ConversationTerminalRef {
+  string environment_id = 1;
+  string core_id = 2;
+  string address = 3;
+}
+
+message TopicCursor {
+  string generation = 1;
+  uint64 seq = 2 [jstype = JS_NUMBER];
+}
+
+enum DisplayMode {
+  DISPLAY_MODE_UNSPECIFIED = 0;
+  DISPLAY_MODE_METADATA = 1;
+  DISPLAY_MODE_TEXT = 2;
+}
+
+message DisplayResume {
+  DisplayMode mode = 1;
+  optional TopicCursor cursor = 2;
+}
+
+message ConversationResume {
+  optional TopicCursor cursor = 1;
+  optional DisplayResume display = 2;
+}
+
+message OpenConversation {
+  ConversationTerminalRef reference = 1;
+  optional ConversationResume resume = 2;
+}
+
+message CloseConversation {}
+
+message SendMessage {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  string text = 2;
+}
+
+message ImageSlice {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  string media_type = 2;
+  uint32 total = 3;
+  uint32 offset = 4;
+  bytes data = 5;
+  bool last = 6;
+}
+
+message ImageCancel {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+}
+
+message ReadSuggestion {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+}
+
+message LoadOlder {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+}
+
+message StopTurn {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+}
+
+message ChannelRequest {
+  uint64 id = 1 [jstype = JS_NUMBER];
+  oneof payload {
+    OpenConversation open = 2;
+    CloseConversation close = 3;
+    SendMessage send = 4;
+    ImageSlice image = 5;
+    ImageCancel image_cancel = 6;
+    ReadSuggestion suggestion = 7;
+    LoadOlder older = 8;
+    StopTurn stop = 9;
+  }
+}
+
+message ConversationUsage {
+  string message = 1;
+  uint32 output = 2;
+}
+
+enum MessageKind {
+  MESSAGE_KIND_UNSPECIFIED = 0;
+  MESSAGE_KIND_USER = 1;
+  MESSAGE_KIND_ASSISTANT = 2;
+  MESSAGE_KIND_COMPACTION = 3;
+  MESSAGE_KIND_NEW_CONVERSATION = 4;
+}
+
+message MessageEntry {
+  string id = 1;
+  MessageKind kind = 2;
+  string text = 3;
+  optional string at = 4;
+  optional ConversationUsage usage = 5;
+  bool continues = 6;
+}
+
+message ThinkingEntry {
+  string id = 1;
+  string text = 2;
+  optional string at = 3;
+  optional ConversationUsage usage = 4;
+  bool continues = 5;
+}
+
+enum ToolKind {
+  TOOL_KIND_UNSPECIFIED = 0;
+  TOOL_KIND_COMMAND = 1;
+  TOOL_KIND_FILE = 2;
+  TOOL_KIND_EDIT = 3;
+  TOOL_KIND_SEARCH = 4;
+  TOOL_KIND_AGENT = 5;
+  TOOL_KIND_OTHER = 6;
+}
+
+message ToolInputPair {
+  string key = 1;
+  string value = 2;
+}
+
+message AskOption {
+  string label = 1;
+  optional string description = 2;
+}
+
+message ConversationAsk {
+  optional string header = 1;
+  string question = 2;
+  repeated AskOption options = 3;
+  bool several = 4;
+}
+
+message ToolCallEntry {
+  string id = 1;
+  string tool_use_id = 2;
+  ToolKind tool = 3;
+  string name = 4;
+  string text = 5;
+  optional string scope = 6;
+  optional string file = 7;
+  repeated ToolInputPair input = 8;
+  bool has_input = 9;
+  optional string description = 10;
+  optional string agent_type = 11;
+  optional ConversationAsk ask = 12;
+  optional string parent = 13;
+  optional string at = 14;
+  optional ConversationUsage usage = 15;
+}
+
+message ToolHunk {
+  uint32 old_start = 1;
+  uint32 new_start = 2;
+  repeated string lines = 3;
+}
+
+enum ToolResultStatus {
+  TOOL_RESULT_STATUS_UNSPECIFIED = 0;
+  TOOL_RESULT_STATUS_DONE = 1;
+  TOOL_RESULT_STATUS_FAILED = 2;
+  TOOL_RESULT_STATUS_INTERRUPTED = 3;
+}
+
+message ToolResultEntry {
+  string id = 1;
+  string tool_use_id = 2;
+  ToolResultStatus status = 3;
+  string text = 4;
+  uint32 line_count = 5;
+  optional int32 exit_code = 6;
+  optional uint32 first_line = 7;
+  optional uint32 total_lines = 8;
+  repeated ToolHunk hunks = 9;
+  bool has_hunks = 10;
+  optional uint32 added = 11;
+  optional uint32 removed = 12;
+  optional bool background = 13;
+  optional string task_id = 14;
+  optional uint32 tool_count = 15;
+  bool has_duration_ms = 16;
+  uint64 duration_ms = 17 [jstype = JS_NUMBER];
+  optional string parent = 18;
+  optional string at = 19;
+}
+
+message CommandEntry {
+  string id = 1;
+  string text = 2;
+  optional string at = 3;
+}
+
+message CommandOutputEntry {
+  string id = 1;
+  string text = 2;
+  optional string at = 3;
+}
+
+enum NoticeTone {
+  NOTICE_TONE_UNSPECIFIED = 0;
+  NOTICE_TONE_DONE = 1;
+  NOTICE_TONE_FAILED = 2;
+  NOTICE_TONE_STOPPED = 3;
+}
+
+message NoticeEntry {
+  string id = 1;
+  string text = 2;
+  NoticeTone tone = 3;
+  optional bool mid_turn = 4;
+  optional string tool_use_id = 5;
+  optional string result = 6;
+  optional uint32 tool_count = 7;
+  bool has_duration_ms = 8;
+  uint64 duration_ms = 9 [jstype = JS_NUMBER];
+  optional string at = 10;
+}
+
+message PermissionOption {
+  string key = 1;
+  string text = 2;
+}
+
+message PermissionEntry {
+  string id = 1;
+  string tool_use_id = 2;
+  string question = 3;
+  repeated PermissionOption options = 4;
+  optional string escape = 5;
+  optional string command = 6;
+  repeated ToolHunk hunks = 7;
+  bool has_hunks = 8;
+  optional uint32 added = 9;
+  optional uint32 removed = 10;
+  optional string at = 11;
+}
+
+enum PlanTaskStatus {
+  PLAN_TASK_STATUS_UNSPECIFIED = 0;
+  PLAN_TASK_STATUS_PENDING = 1;
+  PLAN_TASK_STATUS_IN_PROGRESS = 2;
+  PLAN_TASK_STATUS_COMPLETED = 3;
+}
+
+message PlanTask {
+  string key = 1;
+  optional string text = 2;
+  optional string active = 3;
+  PlanTaskStatus status = 4;
+}
+
+message PlanEntry {
+  string id = 1;
+  bool replace = 2;
+  repeated PlanTask tasks = 3;
+  optional string at = 4;
+}
+
+message ConversationEntry {
+  oneof kind {
+    MessageEntry message = 1;
+    ThinkingEntry thinking = 2;
+    ToolCallEntry tool_call = 3;
+    ToolResultEntry tool_result = 4;
+    NoticeEntry notice = 5;
+    CommandEntry command = 6;
+    CommandOutputEntry command_output = 7;
+    PermissionEntry permission = 8;
+    PlanEntry plan = 9;
+  }
+}
+
+enum DisplayMessageKind {
+  DISPLAY_MESSAGE_KIND_UNSPECIFIED = 0;
+  DISPLAY_MESSAGE_KIND_USER = 1;
+  DISPLAY_MESSAGE_KIND_ASSISTANT = 2;
+}
+
+message ConversationDisplayMessage {
+  string id = 1;
+  DisplayMessageKind kind = 2;
+  string text = 3;
+  optional string at = 4;
+}
+
+message ConversationDisplaySnapshot {
+  string conversation_id = 1;
+  repeated ConversationDisplayMessage entries = 2;
+  uint32 count = 3;
+}
+
+enum UnavailableReason {
+  UNAVAILABLE_REASON_UNSPECIFIED = 0;
+  UNAVAILABLE_REASON_NOT_AGENT_TERMINAL = 1;
+  UNAVAILABLE_REASON_UNSUPPORTED_AGENT = 2;
+  UNAVAILABLE_REASON_NO_FOREGROUND_PROCESS = 3;
+  UNAVAILABLE_REASON_NO_SESSION_FOR_PID = 4;
+  UNAVAILABLE_REASON_INVALID_SESSION_FILE = 5;
+  UNAVAILABLE_REASON_TRANSCRIPT_NOT_FOUND = 6;
+  UNAVAILABLE_REASON_REMOTE_MACHINE = 7;
+  UNAVAILABLE_REASON_UNSUPPORTED_AGENT_VERSION = 8;
+  UNAVAILABLE_REASON_UNREADABLE_TRANSCRIPT = 9;
+  UNAVAILABLE_REASON_NOT_LAUNCHED_BY_SIGO = 10;
+  UNAVAILABLE_REASON_AGENT_SIGNED_OUT = 11;
+}
+
+enum ChannelErrorCode {
+  CHANNEL_ERROR_CODE_UNSPECIFIED = 0;
+  CHANNEL_ERROR_CODE_INVALID_REQUEST = 1;
+  CHANNEL_ERROR_CODE_TERMINAL_NOT_FOUND = 2;
+  CHANNEL_ERROR_CODE_LIMIT_EXCEEDED = 3;
+  CHANNEL_ERROR_CODE_INTERNAL_ERROR = 4;
+}
+
+enum ChannelEndReason {
+  CHANNEL_END_REASON_UNSPECIFIED = 0;
+  CHANNEL_END_REASON_PROTOCOL_ERROR = 1;
+  CHANNEL_END_REASON_ACCESS_REVOKED = 2;
+  CHANNEL_END_REASON_SESSION_ENDED = 3;
+  CHANNEL_END_REASON_CORE_CHANGED = 4;
+  CHANNEL_END_REASON_SHUTDOWN = 5;
+}
+
+enum SendFailureReason {
+  SEND_FAILURE_REASON_UNSPECIFIED = 0;
+  SEND_FAILURE_REASON_BLOCKED = 1;
+  SEND_FAILURE_REASON_FORBIDDEN = 2;
+  SEND_FAILURE_REASON_UNAVAILABLE = 3;
+  SEND_FAILURE_REASON_NOT_OPEN = 4;
+  SEND_FAILURE_REASON_UNKNOWN = 5;
+}
+
+enum StopFailureReason {
+  STOP_FAILURE_REASON_UNSPECIFIED = 0;
+  STOP_FAILURE_REASON_NOT_STOPPED = 1;
+  STOP_FAILURE_REASON_FORBIDDEN = 2;
+  STOP_FAILURE_REASON_UNAVAILABLE = 3;
+  STOP_FAILURE_REASON_NOT_OPEN = 4;
+  STOP_FAILURE_REASON_UNKNOWN = 5;
+}
+
+enum ImageFailureReason {
+  IMAGE_FAILURE_REASON_UNSPECIFIED = 0;
+  IMAGE_FAILURE_REASON_FORBIDDEN = 1;
+  IMAGE_FAILURE_REASON_INVALID = 2;
+  IMAGE_FAILURE_REASON_UNAVAILABLE = 3;
+  IMAGE_FAILURE_REASON_NOT_OPEN = 4;
+  IMAGE_FAILURE_REASON_FAILED = 5;
+}
+
+message OpenedEvent {
+  string conversation_id = 1;
+  repeated ConversationEntry entries = 2;
+  bool more = 3;
+  bool refuses_images = 4;
+  optional TopicCursor cursor = 5;
+  optional TopicCursor from = 6;
+}
+
+message EntriesEvent {
+  repeated ConversationEntry entries = 1;
+  optional TopicCursor cursor = 2;
+  optional TopicCursor from = 3;
+}
+
+message DisplayEvent {
+  ConversationDisplaySnapshot value = 1;
+  TopicCursor cursor = 2;
+  optional TopicCursor from = 3;
+}
+
+message NotStartedEvent {}
+
+message UnavailableEvent {
+  UnavailableReason reason = 1;
+}
+
+message ErrorEvent {
+  ChannelErrorCode code = 1;
+}
+
+message EndEvent {
+  ChannelEndReason reason = 1;
+}
+
+message SentEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+}
+
+message SendFailedEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  SendFailureReason reason = 2;
+}
+
+message StoppedEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+}
+
+message StopFailedEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  StopFailureReason reason = 2;
+}
+
+message ImageSavedEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  string path = 2;
+}
+
+message ImageFailedEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  ImageFailureReason reason = 2;
+}
+
+message SuggestionEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  optional string text = 2;
+}
+
+message OlderEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  repeated ConversationEntry entries = 2;
+  bool more = 3;
+}
+
+message UnsupportedEvent {
+  bool has_seq = 1;
+  uint64 seq = 2 [jstype = JS_NUMBER];
+}
+
+message ChannelResponse {
+  uint64 id = 1 [jstype = JS_NUMBER];
+  oneof payload {
+    OpenedEvent opened = 2;
+    EntriesEvent entries = 3;
+    DisplayEvent display = 4;
+    NotStartedEvent not_started = 5;
+    UnavailableEvent unavailable = 6;
+    ErrorEvent error = 7;
+    EndEvent end = 8;
+    SentEvent sent = 9;
+    SendFailedEvent send_failed = 10;
+    StoppedEvent stopped = 11;
+    StopFailedEvent stop_failed = 12;
+    ImageSavedEvent image_saved = 13;
+    ImageFailedEvent image_failed = 14;
+    SuggestionEvent suggestion = 15;
+    OlderEvent older = 16;
+    UnsupportedEvent unsupported = 17;
+  }
+}
