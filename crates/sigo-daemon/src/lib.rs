@@ -1,6 +1,7 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072).
 
 pub mod client;
+pub mod computer;
 pub mod core_probe;
 pub mod daemon;
 pub mod handoff;
@@ -10,6 +11,7 @@ pub mod loopback;
 pub mod paths;
 pub mod peer;
 pub mod relay_link;
+pub mod relay_responder;
 pub mod resume_ring;
 pub mod rpc_server;
 pub mod service;
@@ -213,6 +215,7 @@ mod tests {
                 },
             ),
             restart_tx: None,
+            allow_remote_writes: false,
         });
 
         let foreign_peer = PeerCredentials {
