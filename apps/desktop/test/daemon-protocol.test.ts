@@ -89,8 +89,8 @@ describe("desktop build-time daemon protocol switch", () => {
     }
   });
 
-  it("defaults to orpc when VITE_SIGO_DAEMON_PROTOCOL is unset", () => {
-    expect(daemonProtocol()).toBe("orpc");
+  it("defaults to proto when VITE_SIGO_DAEMON_PROTOCOL is unset", () => {
+    expect(daemonProtocol()).toBe("proto");
   });
 
   it("forwards requests directly in default orpc mode without invoking proto hello", async () => {

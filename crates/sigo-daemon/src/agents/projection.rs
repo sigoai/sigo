@@ -10,13 +10,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use herdr_client::events::{CoreEventNotification, CoreEventType};
-use herdr_client::session::{CoreRpcCallOptions, CoreSession, CoreSessionOptions};
+use herdr_client::events::CoreEventType;
+use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
-    EventsSubscribeParams, Foreground, InterruptOutcome, InterruptResult, KeysResult,
-    METHOD_TERMINAL_INTERRUPT, METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, MachineState,
-    MachineView, SendResult, Terminal as CoreTerminal, TerminalInterruptParams, TerminalKeysParams,
-    TerminalListParams, TerminalSendParams,
+    Foreground, InterruptOutcome, InterruptResult, KeysResult, METHOD_TERMINAL_INTERRUPT,
+    METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, MachineState, MachineView, SendResult,
+    Terminal as CoreTerminal, TerminalInterruptParams, TerminalKeysParams, TerminalListParams,
+    TerminalSendParams,
 };
 use sigo_channel::rpc::{RpcContext, RpcResponseWriter, StatusCode, Trailer};
 use sigo_protocol::terminals::v1::{
@@ -33,6 +33,7 @@ use crate::agents::inbox::{
     ProjectedInbox, TerminalReference, entry_to_proto, project_inbox,
 };
 use crate::core_probe::CoreConfig;
+use crate::environment_projection::{SharedCoreFeedEvent, SharedFeedOrigin};
 use crate::streams::TerminalStreamManager;
 
 /// Maximum wait timeout allowed for `AgentService/WaitAgent` (1 hour, matching TS `MAX_AGENT_WAIT_MS`).
@@ -61,12 +62,6 @@ const INTERRUPT_WATCH_SECONDS: f64 = 5.0;
 
 /// Coalescing window for writing `cli-cache/local-agents.json`, matching TS `cli-agent-cache.ts`.
 const CACHE_COALESCE_DELAY: Duration = Duration::from_millis(50);
-
-/// Initial retry delay when reconnecting to `herdr-core` events.
-const RETRY_MIN: Duration = Duration::from_millis(200);
-
-/// Maximum retry delay when `herdr-core` is unreachable.
-const RETRY_MAX: Duration = Duration::from_secs(3);
 
 /// Bounded takeover/reply handler history size.
 const MAX_HANDLER_RECORDS: usize = 512;
@@ -160,7 +155,6 @@ pub struct AgentProjectionManager {
 
 struct AgentProjectionInner {
     state_dir: PathBuf,
-    core_config: CoreConfig,
     streams: TerminalStreamManager,
     hosts: StdMutex<HashMap<String, HostCoreState>>,
     projected: StdRwLock<Option<(ProjectedInbox, ProjectionOrigin)>>,
@@ -176,7 +170,7 @@ struct AgentProjectionInner {
 impl AgentProjectionManager {
     pub fn new(
         state_dir: PathBuf,
-        core_config: CoreConfig,
+        _core_config: CoreConfig,
         streams: TerminalStreamManager,
     ) -> Self {
         let (version_tx, _) = watch::channel(0u64);
@@ -184,7 +178,6 @@ impl AgentProjectionManager {
         Self {
             inner: Arc::new(AgentProjectionInner {
                 state_dir,
-                core_config,
                 streams,
                 hosts: StdMutex::new(HashMap::new()),
                 projected: StdRwLock::new(None),
@@ -245,27 +238,49 @@ impl AgentProjectionManager {
     }
 
     /// Returns known terminal `cwd` values for `core_id` (preferring foreground cwd when present).
+    /// Supports both local host cores and connected `hc machine` target `core_id`s.
     pub fn terminal_cwds(&self, core_id: &str) -> HashMap<String, String> {
         let hosts = self.inner.hosts.lock().expect("hosts lock");
-        let Some(host) = hosts.get(core_id) else {
-            return HashMap::new();
+        let extract_cwd = |tracked: &TrackedTerminal| -> Option<String> {
+            tracked
+                .terminal
+                .foreground
+                .as_ref()
+                .map(|fg| fg.cwd.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| {
+                    let c = tracked.terminal.cwd.trim();
+                    (!c.is_empty()).then_some(c)
+                })
+                .map(ToOwned::to_owned)
         };
-        host.terminals
-            .iter()
-            .filter_map(|(address, tracked)| {
-                let cwd = tracked
-                    .terminal
-                    .foreground
-                    .as_ref()
-                    .map(|fg| fg.cwd.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .or_else(|| {
-                        let c = tracked.terminal.cwd.trim();
-                        (!c.is_empty()).then_some(c)
-                    })?;
-                Some((address.clone(), cwd.to_owned()))
-            })
-            .collect()
+        if let Some(host) = hosts.get(core_id) {
+            return host
+                .terminals
+                .iter()
+                .filter(|(address, _)| !address.contains('/'))
+                .filter_map(|(address, tracked)| Some((address.clone(), extract_cwd(tracked)?)))
+                .collect();
+        }
+        // Check connected machine targets whose permanent ID matches `core_id`.
+        for host in hosts.values() {
+            if let Some(machine) = host
+                .machines
+                .iter()
+                .find(|m| m.id == core_id && !m.name.is_empty())
+            {
+                let prefix = format!("{}/", machine.name);
+                return host
+                    .terminals
+                    .iter()
+                    .filter_map(|(address, tracked)| {
+                        let stripped = address.strip_prefix(&prefix)?;
+                        Some((stripped.to_owned(), extract_cwd(tracked)?))
+                    })
+                    .collect();
+            }
+        }
+        HashMap::new()
     }
 
     /// Spawns the background `herdr-core` event-subscription watcher and coalesced cache writer.
@@ -294,11 +309,13 @@ impl AgentProjectionManager {
             });
         }
 
-        // 2. Background `herdr-core` event-subscription supervisor.
+        // 2. Shared single-connection `herdr-core` event-feed consumer (reuses
+        //    `TerminalStreamManager`'s single `CoreSession` and `EnvironmentProjectionHub`'s
+        //    single `events.subscribe` channel per core).
         {
             let mgr = self.clone();
             tokio::spawn(async move {
-                mgr.run_socket_supervisor(shutdown).await;
+                mgr.run_shared_feed(shutdown).await;
             });
         }
     }
@@ -333,242 +350,94 @@ impl AgentProjectionManager {
             .expect("last_cached_agents lock") = Some(next);
     }
 
-    async fn run_socket_supervisor(&self, mut shutdown: watch::Receiver<bool>) {
-        let mut active_tasks: HashMap<PathBuf, (watch::Sender<bool>, tokio::task::JoinHandle<()>)> =
-            HashMap::new();
-        let mut scan_delay = RETRY_MIN;
+    async fn run_shared_feed(&self, mut shutdown: watch::Receiver<bool>) {
+        let mut feed_rx = self
+            .inner
+            .streams
+            .environment_projection()
+            .subscribe_core_feed(
+                &self.inner.streams,
+                self.local_environment_id(),
+                shutdown.clone(),
+            )
+            .await;
 
         loop {
-            if *shutdown.borrow() {
-                break;
-            }
-            let sockets = self.inner.core_config.resolved_sockets();
-            let desired: HashSet<PathBuf> = sockets.into_iter().collect();
-
-            // Stop watchers for sockets that disappeared.
-            let stale: Vec<PathBuf> = active_tasks
-                .keys()
-                .filter(|path| !desired.contains(*path))
-                .cloned()
-                .collect();
-            for path in stale {
-                if let Some((stop_tx, handle)) = active_tasks.remove(&path) {
-                    let _ = stop_tx.send(true);
-                    handle.abort();
-                }
-            }
-
-            // Spawn watchers for any new sockets.
-            for path in desired {
-                if active_tasks.contains_key(&path) {
-                    continue;
-                }
-                let (stop_tx, stop_rx) = watch::channel(false);
-                let mgr = self.clone();
-                let watch_path = path.clone();
-                let shutdown_child = shutdown.clone();
-                let handle = tokio::spawn(async move {
-                    mgr.watch_core_socket(watch_path, stop_rx, shutdown_child)
-                        .await;
-                });
-                active_tasks.insert(path, (stop_tx, handle));
-            }
-
-            // Steady state: explicit sockets never need polling; scanned mode checks occasionally
-            // only while no sockets are found.
-            if !active_tasks.is_empty()
-                && self.inner.core_config.source
-                    == sigo_protocol::environment::v1::CoreSourceKind::Explicit
-            {
-                let _ = shutdown.wait_for(|&v| v).await;
-                break;
-            }
-
-            let wait = if active_tasks.is_empty() {
-                let d = scan_delay;
-                scan_delay = (scan_delay * 2).min(RETRY_MAX);
-                d
-            } else {
-                scan_delay = RETRY_MIN;
-                Duration::from_secs(5)
-            };
-
-            tokio::select! {
-                _ = tokio::time::sleep(wait) => {}
+            let next = tokio::select! {
                 _ = shutdown.wait_for(|&v| v) => break,
-            }
-        }
-
-        for (_, (stop_tx, handle)) in active_tasks {
-            let _ = stop_tx.send(true);
-            handle.abort();
-        }
-    }
-
-    async fn watch_core_socket(
-        &self,
-        socket_path: PathBuf,
-        mut stop: watch::Receiver<bool>,
-        mut shutdown: watch::Receiver<bool>,
-    ) {
-        let mut backoff = RETRY_MIN;
-        loop {
-            if *stop.borrow() || *shutdown.borrow() {
+                ev = feed_rx.recv() => ev,
+            };
+            let Some(event) = next else {
                 break;
-            }
-            let opts = CoreSessionOptions {
-                framed: true,
-                idle_heartbeat: Some(Duration::from_secs(15)),
-                ..Default::default()
             };
-            let connect_res = tokio::select! {
-                res = CoreSession::connect(&socket_path, opts) => res,
-                _ = stop.wait_for(|&v| v) => break,
-                _ = shutdown.wait_for(|&v| v) => break,
-            };
-            let session = match connect_res {
-                Ok(s) => s,
-                Err(err) => {
-                    tracing::debug!(socket = %socket_path.display(), error = %err, "agent projection connect retry");
-                    tokio::select! {
-                        _ = tokio::time::sleep(backoff) => {}
-                        _ = stop.wait_for(|&v| v) => break,
-                        _ = shutdown.wait_for(|&v| v) => break,
-                    }
-                    backoff = (backoff * 2).min(RETRY_MAX);
-                    continue;
-                }
-            };
-
-            let core_id = session.core_id().to_owned();
-            let core_name = session.core_name().map(ToOwned::to_owned);
-
-            let subscribe_res = tokio::select! {
-                res = session.subscribe_events(EventsSubscribeParams::default(), None) => res,
-                _ = stop.wait_for(|&v| v) => {
-                    session.close("watcher stopped");
-                    break;
-                }
-                _ = shutdown.wait_for(|&v| v) => {
-                    session.close("daemon shutting down");
-                    break;
-                }
-            };
-
-            let mut event_stream = match subscribe_res {
-                Ok(stream) => stream,
-                Err(err) => {
-                    tracing::debug!(core_id = %core_id, error = %err, "events.subscribe failed");
-                    session.close("subscribe failed");
-                    tokio::select! {
-                        _ = tokio::time::sleep(backoff) => {}
-                        _ = stop.wait_for(|&v| v) => break,
-                        _ = shutdown.wait_for(|&v| v) => break,
-                    }
-                    backoff = (backoff * 2).min(RETRY_MAX);
-                    continue;
-                }
-            };
-
-            backoff = RETRY_MIN;
-            let machines = session
-                .machine_list()
-                .await
-                .map(|res| res.machines)
-                .unwrap_or_default();
-            let placed = read_placed_terminals(&session).await;
-
-            let initial = event_stream.initial().clone();
-            self.replace_host_snapshot(
-                &core_id,
-                core_name.clone(),
-                initial.seq,
-                initial.terminals,
-                machines,
-                placed,
-                ProjectionOrigin::Snapshot,
-            );
-            let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
-                core_id: core_id.clone(),
-                doc_name: herdr_client::layout::HERDR_APP_DOC_NAME.to_owned(),
-                version: None,
-                reason: DocInvalidationReason::Reconnect,
-            });
-
-            loop {
-                let next = tokio::select! {
-                    ev = event_stream.next_event() => ev,
-                    _ = stop.wait_for(|&v| v) => {
-                        event_stream.close();
-                        session.close("watcher stopped");
-                        self.remove_host(&core_id);
-                        return;
-                    }
-                    _ = shutdown.wait_for(|&v| v) => {
-                        event_stream.close();
-                        session.close("daemon shutting down");
-                        return;
-                    }
-                };
-
-                match next {
-                    Some(Ok(CoreEventNotification::Heartbeat)) => {}
-                    Some(Ok(CoreEventNotification::Unknown { method, .. })) => {
-                        tracing::debug!(core_id = %core_id, method = %method, "ignoring unknown core notification");
-                    }
-                    Some(Ok(CoreEventNotification::Missed { seq, terminals })) => {
-                        let machines = session
-                            .machine_list()
-                            .await
-                            .map(|res| res.machines)
-                            .unwrap_or_default();
-                        let placed = read_placed_terminals(&session).await;
-                        self.replace_host_snapshot(
-                            &core_id,
-                            core_name.clone(),
-                            seq,
-                            terminals,
-                            machines,
-                            placed,
-                            ProjectionOrigin::Missed,
-                        );
+            match event {
+                SharedCoreFeedEvent::Snapshot {
+                    core_id,
+                    core_name,
+                    session,
+                    seq,
+                    terminals,
+                    machines,
+                    machine_ids,
+                    origin,
+                } => {
+                    let placed = read_placed_terminals(&session).await;
+                    let proj_origin = match origin {
+                        SharedFeedOrigin::Initial => ProjectionOrigin::Snapshot,
+                        SharedFeedOrigin::Missed => ProjectionOrigin::Missed,
+                    };
+                    let doc_reason = match origin {
+                        SharedFeedOrigin::Initial => DocInvalidationReason::Reconnect,
+                        SharedFeedOrigin::Missed => DocInvalidationReason::Missed,
+                    };
+                    self.replace_host_snapshot(
+                        &core_id,
+                        core_name,
+                        seq,
+                        terminals,
+                        machines,
+                        placed,
+                        proj_origin,
+                    );
+                    let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
+                        core_id,
+                        doc_name: herdr_client::layout::HERDR_APP_DOC_NAME.to_owned(),
+                        version: None,
+                        reason: doc_reason,
+                    });
+                    for machine_core_id in machine_ids {
                         let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
-                            core_id: core_id.clone(),
+                            core_id: machine_core_id,
                             doc_name: herdr_client::layout::HERDR_APP_DOC_NAME.to_owned(),
                             version: None,
-                            reason: DocInvalidationReason::Missed,
+                            reason: doc_reason,
                         });
                     }
-                    Some(Ok(CoreEventNotification::Event {
+                }
+                SharedCoreFeedEvent::Event {
+                    core_id,
+                    session,
+                    seq,
+                    event_type,
+                    terminal,
+                    data,
+                    prefetched,
+                } => {
+                    self.apply_event(
+                        &session,
+                        &core_id,
                         seq,
                         event_type,
-                        terminal: address,
+                        terminal,
                         data,
-                    })) => {
-                        self.apply_event(&session, &core_id, seq, event_type, address, data)
-                            .await;
-                    }
-                    Some(Err(err)) => {
-                        tracing::debug!(core_id = %core_id, error = %err, "core event stream error");
-                        break;
-                    }
-                    None => {
-                        tracing::debug!(core_id = %core_id, "core event stream closed");
-                        break;
-                    }
+                        prefetched.map(|t| *t),
+                    )
+                    .await;
+                }
+                SharedCoreFeedEvent::Removed { core_id } => {
+                    self.remove_host(&core_id);
                 }
             }
-
-            event_stream.close();
-            session.close("reconnecting");
-            self.remove_host(&core_id);
-
-            tokio::select! {
-                _ = tokio::time::sleep(backoff) => {}
-                _ = stop.wait_for(|&v| v) => break,
-                _ = shutdown.wait_for(|&v| v) => break,
-            }
-            backoff = (backoff * 2).min(RETRY_MAX);
         }
     }
 
@@ -615,6 +484,7 @@ impl AgentProjectionManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn apply_event(
         &self,
         session: &CoreSession,
@@ -623,6 +493,7 @@ impl AgentProjectionManager {
         event_type: CoreEventType,
         address: String,
         data: serde_json::Value,
+        prefetched: Option<CoreTerminal>,
     ) {
         if matches!(event_type, CoreEventType::Doc) {
             let doc_name = data
@@ -631,8 +502,21 @@ impl AgentProjectionManager {
                 .unwrap_or(herdr_client::layout::HERDR_APP_DOC_NAME)
                 .to_owned();
             let version = data.get("version").and_then(serde_json::Value::as_u64);
+            let target_machine_core_id = data
+                .get("on")
+                .or_else(|| data.get("machine"))
+                .and_then(serde_json::Value::as_str)
+                .and_then(|machine_name| {
+                    let hosts = self.inner.hosts.lock().expect("hosts lock");
+                    hosts.get(core_id).and_then(|host| {
+                        host.machines
+                            .iter()
+                            .find(|m| m.name == machine_name && !m.id.is_empty())
+                            .map(|m| m.id.clone())
+                    })
+                });
             let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
-                core_id: core_id.to_owned(),
+                core_id: target_machine_core_id.unwrap_or_else(|| core_id.to_owned()),
                 doc_name: doc_name.clone(),
                 version,
                 reason: DocInvalidationReason::Event,
@@ -793,8 +677,13 @@ impl AgentProjectionManager {
         }
 
         // Lazily backfill complete terminal facts (`status_ms`, `foreground`, `labels`, `turn`)
-        // via `terminal.get` with tombstone and sequence guards.
-        match session.terminal_get(&address).await {
+        // via `terminal.get` with tombstone and sequence guards, reusing any terminal already
+        // fetched by `EnvironmentProjectionHub` to avoid duplicate RPCs on the shared connection.
+        let backfill = match prefetched {
+            Some(term) => Ok(term),
+            None => session.terminal_get(&address).await,
+        };
+        match backfill {
             Ok(mut terminal) => {
                 if terminal.address.is_empty() {
                     terminal.address = address.clone();

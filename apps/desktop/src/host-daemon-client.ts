@@ -103,7 +103,7 @@ export class HostDaemonUnavailable extends Error {
 export interface HostDaemonClientOptions {
   stateDirectory: string;
   appVersion?: string;
-  /** Build-time daemon protocol mode (defaults to `"orpc"`). */
+  /** Build-time daemon protocol mode (defaults to `"proto"`). */
   protocol?: DaemonProtocol;
   /** Optional local mux carrier factory used when `protocol === "proto"`. */
   openProtoCarrier?: DesktopProtoCarrierFactory;

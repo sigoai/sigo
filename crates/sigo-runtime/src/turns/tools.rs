@@ -130,14 +130,89 @@ pub fn builtin_tool_specs() -> Vec<BrainToolSpec> {
                 "required": ["slug", "name", "description", "body"]
             }),
         },
+        BrainToolSpec {
+            name: "list_routines".to_owned(),
+            description: "List standing Routines configured for this Bot.".to_owned(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {}
+            }),
+        },
+        BrainToolSpec {
+            name: "propose_routine_create".to_owned(),
+            description: "Propose creating a Schedule, Condition, or Webhook Routine via an inline SettingsCard requiring explicit human confirmation.".to_owned(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+                    "instructions": { "type": "string", "minLength": 1, "maxLength": 4000 },
+                    "trigger": { "type": "object" },
+                    "modelSlot": { "type": "string", "enum": ["routineCheap", "brain"] },
+                    "cooldownMs": { "type": "number" },
+                    "enabled": { "type": "boolean" }
+                },
+                "required": ["name", "instructions", "trigger"]
+            }),
+        },
+        BrainToolSpec {
+            name: "propose_routine_update".to_owned(),
+            description: "Propose updating an existing Routine via an inline SettingsCard requiring explicit human confirmation.".to_owned(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "routineId": { "type": "string" },
+                    "expectedVersion": { "type": "number" },
+                    "name": { "type": "string" },
+                    "instructions": { "type": "string" },
+                    "trigger": { "type": "object" },
+                    "modelSlot": { "type": "string" },
+                    "cooldownMs": { "type": "number" },
+                    "enabled": { "type": "boolean" }
+                },
+                "required": ["routineId"]
+            }),
+        },
+        BrainToolSpec {
+            name: "propose_routine_delete".to_owned(),
+            description: "Propose deleting an existing Routine via an inline SettingsCard requiring explicit human confirmation.".to_owned(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "routineId": { "type": "string" },
+                    "expectedVersion": { "type": "number" }
+                },
+                "required": ["routineId"]
+            }),
+        },
+        BrainToolSpec {
+            name: "connectors_open_settings_card".to_owned(),
+            description: "Show an inline Connect services SettingsCard in the Bot conversation so the user can authorize GitHub, Linear, Sentry, or Slack.".to_owned(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "connectorIds": {
+                        "type": "array",
+                        "items": { "type": "string", "enum": ["github", "linear", "sentry", "slack"] }
+                    },
+                    "preset": { "type": "string" }
+                }
+            }),
+        },
     ]
 }
 
 /// Returns the side-effect class for a registered tool, or `None` if the tool is unknown.
 pub fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
     match name {
-        "bot_read_materials" | "read_skill" => Some(ToolEffect::Read),
-        "bot_update_memory" | "bot_create_task" | "save_skill" => Some(ToolEffect::OwnWrite),
+        "bot_read_materials" | "read_skill" | "list_routines" | "connectors_open_settings_card" => {
+            Some(ToolEffect::Read)
+        }
+        "bot_update_memory"
+        | "bot_create_task"
+        | "save_skill"
+        | "propose_routine_create"
+        | "propose_routine_update"
+        | "propose_routine_delete" => Some(ToolEffect::OwnWrite),
         "bot_external_send" => Some(ToolEffect::ExternalSend),
         _ => None,
     }

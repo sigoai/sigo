@@ -10,10 +10,8 @@ import { workbenchClient, type ContractCaseId, type WorkbenchTransport } from ".
 
 // A real Host daemon and Account fixture with a Secure channel for each Trusted device.
 
-// Only structural Protobuf mux framing differences remain in Stage 8 (SIGO-856 removed the Stage 7 route deviations).
-const PROTO_RELAY_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
-  "oversized-body": "Oversized JSON request body limit is enforced per-RPC in Protobuf mux framing",
-};
+// Zero deviations on the Rust proto backend (SIGO-873).
+const PROTO_RELAY_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {};
 
 const useProtoRustDaemon = isProtoTestBackend();
 

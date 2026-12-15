@@ -17,6 +17,7 @@ import {
   trayStatus,
 } from "./desktop-fixture.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/switch.ts";
 
 // Desktop built-in Host daemon: sign-in uses @better-auth/electron (system browser handled by test stub, GitHub by fixture),
 // then this computer appears online in Web "My computers"; Host daemon stays online after window close and stops when the app quits.
@@ -42,7 +43,7 @@ test.afterEach(async () => {
 
 /** Host daemon process hosted by the main process (utility process under orpc; Desktop-owned Rust daemon under proto). */
 async function hostDaemonPids(electron: ElectronApplication): Promise<number[]> {
-  if (process.env.VITE_SIGO_DAEMON_PROTOCOL === "proto") {
+  if (isProtoTestBackend()) {
     if (!root) return [];
     const holder = await findServingHostDaemon(
       join(root, "state"),

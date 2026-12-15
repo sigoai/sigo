@@ -21,7 +21,8 @@ import {
 } from "../../contexts/terminals/src/contract.ts";
 import { startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
-import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/switch.ts";
 import { startRustDesktopContract } from "./workbench-contract/desktop.ts";
 
 // Desktop Unix socket proto lane smoke spec (SIGO-831, ADR-0072):
@@ -35,8 +36,15 @@ import { startRustDesktopContract } from "./workbench-contract/desktop.ts";
 // 4. Restarting the Rust daemon triggers silent auto-reconnect with zero renderer disconnect events.
 // 5. The `workbench-contract` Desktop adapter drives the Rust binary over the Unix socket.
 
-const isProtoLane = process.env.VITE_SIGO_DAEMON_PROTOCOL === "proto";
-const rustCli = process.env.SIGO_TEST_CLI;
+const isProtoLane = isProtoTestBackend();
+const rustCli = (() => {
+  if (!isProtoLane) return undefined;
+  try {
+    return compiledSigo();
+  } catch {
+    return undefined;
+  }
+})();
 
 interface DaemonBridgeHello {
   protocolVersion: number;

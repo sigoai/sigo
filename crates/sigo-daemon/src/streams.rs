@@ -18,7 +18,7 @@ use herdr_client::framing::Grid as CoreGrid;
 use herdr_client::handoff::{CoreConnectionHandoff, CoreHandoffMetadata};
 use herdr_client::session::{
     AdoptedAttachSpec, AttachFrame, CoreSession, CoreSessionOptions, CoreTerminalChannel,
-    CoreTerminalWriter,
+    CoreTerminalWriter, HeartbeatOutcome,
 };
 use herdr_client::types::{
     Display as CoreDisplay, MachineState, Terminal as CoreTerminal, TerminalAttachParams,
@@ -1063,14 +1063,95 @@ impl TerminalStreamManager {
             if already {
                 continue;
             }
+            let idle_heartbeat_ms = std::env::var("SIGO_CORE_IDLE_HEARTBEAT_MS")
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .filter(|&v| v > 0)
+                .unwrap_or(15_000);
+            let probe_timeout_ms = std::env::var("SIGO_CORE_PROBE_TIMEOUT_MS")
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .filter(|&v| v > 0)
+                .unwrap_or(2_000);
             let opts = CoreSessionOptions {
                 framed: true,
-                idle_heartbeat: None,
+                idle_heartbeat: Some(Duration::from_millis(idle_heartbeat_ms)),
+                probe_timeout: Duration::from_millis(probe_timeout_ms),
                 ..Default::default()
             };
             match CoreSession::connect(socket, opts).await {
                 Ok(session) => {
                     let core_id = session.core_id().to_owned();
+                    if self.inner.core_manager.is_suspended() {
+                        session.pause_heartbeat();
+                    }
+                    let power_session = session.clone();
+                    let mut power_rx = self.inner.core_manager.subscribe_power();
+                    let core_mgr_for_hb = self.inner.core_manager.clone();
+                    let socket_for_hb = socket.clone();
+                    let mut hb_rx = session.subscribe_heartbeats();
+                    let proj_for_hb = self.inner.environment_projection.clone();
+                    tokio::spawn(async move {
+                        let mut last_suspended = power_rx.borrow().suspended;
+                        loop {
+                            if !power_session.is_open() {
+                                break;
+                            }
+                            tokio::select! {
+                                changed = power_rx.changed() => {
+                                    if changed.is_err() {
+                                        break;
+                                    }
+                                    let suspended = power_rx.borrow().suspended;
+                                    if suspended != last_suspended {
+                                        last_suspended = suspended;
+                                        if suspended {
+                                            power_session.pause_heartbeat();
+                                        } else {
+                                            let _ = power_session.resume_heartbeat(true).await;
+                                        }
+                                    }
+                                }
+                                ev = hb_rx.recv() => {
+                                    match ev {
+                                        Ok(hb) => {
+                                            let elapsed = hb.duration.as_millis().min(u128::from(u32::MAX)) as u32;
+                                            match hb.outcome {
+                                                HeartbeatOutcome::Ok => {}
+                                                HeartbeatOutcome::IdentityChanged => {
+                                                    if !core_mgr_for_hb.is_suspended() {
+                                                        core_mgr_for_hb.log().record_unreachable(
+                                                            std::slice::from_ref(&socket_for_hb),
+                                                            "identity",
+                                                            "identity_changed",
+                                                            Some(elapsed),
+                                                        );
+                                                    }
+                                                    proj_for_hb.notify_core_lost("identity", "identity_changed");
+                                                    break;
+                                                }
+                                                HeartbeatOutcome::Failed(code) => {
+                                                    let code_str = format!("{code:?}").to_lowercase();
+                                                    if !core_mgr_for_hb.is_suspended() {
+                                                        core_mgr_for_hb.log().record_unreachable(
+                                                            std::slice::from_ref(&socket_for_hb),
+                                                            "heartbeat",
+                                                            &code_str,
+                                                            Some(elapsed),
+                                                        );
+                                                    }
+                                                    proj_for_hb.notify_core_lost("heartbeat", &code_str);
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                                    }
+                                }
+                            }
+                        }
+                    });
                     guard.insert(
                         core_id,
                         CoreConnectionEntry {

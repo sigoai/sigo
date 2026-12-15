@@ -4,10 +4,12 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
+import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/switch.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // Persisted core choice: desktop scans two isolated cores locally; after picking one in "Change", the workbench lists only that core's terminals,
@@ -29,8 +31,18 @@ test.afterEach(async () => {
   root = undefined;
 });
 
-/** Host daemon utility process hosted by the main process. */
-function hostDaemonPids(electron: ElectronApplication) {
+/** Host daemon process managed by the Desktop main process (Rust daemon in proto mode; utility process in legacy orpc mode). */
+async function hostDaemonPids(electron: ElectronApplication): Promise<number[]> {
+  if (isProtoTestBackend()) {
+    if (!root) return [];
+    const holder = await findServingHostDaemon(
+      join(root, "state"),
+      AbortSignal.timeout(1_500),
+      undefined,
+      "proto",
+    ).catch(() => undefined);
+    return holder?.host === "desktop" ? [holder.pid] : [];
+  }
   return electron.evaluate(({ app: electronApp }) =>
     electronApp
       .getAppMetrics()
@@ -105,7 +117,8 @@ test("desktop core switch updates workbench and managed Host daemon and persists
   // Host daemon remains the exact same process as before switching cores.
   const before = coreB.monitor ? await readProbe(coreB.monitor) : undefined;
   await terminalLink(page, "core-b").click();
-  await page.getByRole("region", { name: "Terminal screen" }).press("Enter");
+  await expect.poll(screen).toContain("KEYS[]");
+  await page.getByRole("region", { name: "Terminal screen" }).click();
   await page.keyboard.type("a");
   await page.keyboard.press("Enter");
   await expect.poll(screen).toContain("KEYS[610d]");

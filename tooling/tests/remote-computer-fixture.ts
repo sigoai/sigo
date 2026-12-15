@@ -207,37 +207,90 @@ export async function fixtureSecureChannel(
           }
           if (topic.path === "/api/layout/watch") {
             return (async function* () {
-              const { watchProtoLayout } =
+              const { watchProtoLayoutFrames } =
                 await import("../../contexts/layout/src/client/proto-layout.ts");
               const { parseLayoutView } = await import("../../contexts/layout/src/client.ts");
               const { layoutWatchTargetSchema } =
                 await import("../../contexts/layout/src/contract.ts");
+              const { applyTopicPatch } = await import("../../contexts/relay/src/contract.ts");
               const { createDaemonRpcClient } =
                 await import("../../packages/daemon-protocol/src/index.ts");
               const parsed = layoutWatchTargetSchema.safeParse(topic.request?.(cursor) ?? {});
               if (!parsed.success) return;
               const coreIds = "coreIds" in parsed.data ? parsed.data.coreIds : [parsed.data.coreId];
               const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-              const generation = crypto.randomUUID();
-              const snapshots: Record<string, unknown> = {};
-              let seq = 0;
+              let lastCursor: TopicCursor | undefined = cursor;
+              let pendingFull: Record<string, unknown> | undefined;
               let caughtUp = false;
               try {
-                for await (const event of watchProtoLayout(rpc, coreIds, signal)) {
-                  const coreId = event.coreId ?? coreIds[0];
+                for await (const frame of watchProtoLayoutFrames(rpc, coreIds, cursor, signal)) {
+                  if (frame.kind === "caught-up") {
+                    if (pendingFull) {
+                      const value = pendingFull;
+                      pendingFull = undefined;
+                      lastCursor = frame.cursor;
+                      yield { kind: "snapshot" as const, cursor: frame.cursor, apply: () => value };
+                    }
+                    if (!caughtUp) {
+                      caughtUp = true;
+                      lastCursor = frame.cursor;
+                      yield { kind: "caught-up" as const, cursor: frame.cursor };
+                    }
+                    continue;
+                  }
+                  if (frame.kind === "patch") {
+                    const coreId = frame.coreId || coreIds[0];
+                    if (!coreId || !lastCursor) continue;
+                    const patchOps: unknown = JSON.parse(frame.patchJson);
+                    const from = lastCursor;
+                    lastCursor = frame.cursor;
+                    yield {
+                      kind: "changes" as const,
+                      from,
+                      cursor: frame.cursor,
+                      apply(previous: unknown) {
+                        const map = (previous as Record<string, unknown> | undefined) ?? {};
+                        const before = map[coreId];
+                        if (!before) return map;
+                        return {
+                          ...map,
+                          [coreId]: parseLayoutView(applyTopicPatch(before, patchOps)),
+                        };
+                      },
+                    };
+                    continue;
+                  }
+                  const coreId = frame.event.coreId ?? coreIds[0];
                   if (!coreId) continue;
-                  snapshots[coreId] = parseLayoutView({
-                    ...event.snapshot,
-                    ...(event.places && { places: event.places }),
-                    ...(event.home && { home: event.home }),
+                  const view = parseLayoutView({
+                    ...frame.event.snapshot,
+                    ...(frame.event.places && { places: frame.event.places }),
+                    ...(frame.event.home && { home: frame.event.home }),
                   });
-                  seq += 1;
-                  const nextCursor: TopicCursor = { generation, seq };
-                  const value = { ...snapshots };
-                  yield { kind: "snapshot" as const, cursor: nextCursor, apply: () => value };
-                  if (!caughtUp && coreIds.every((id) => id in snapshots)) {
-                    caughtUp = true;
-                    yield { kind: "caught-up" as const, cursor: nextCursor };
+                  if (!caughtUp) {
+                    pendingFull ??= {};
+                    pendingFull[coreId] = view;
+                    if (frame.cursor) lastCursor = frame.cursor;
+                  } else if (frame.cursor) {
+                    const from = lastCursor;
+                    lastCursor = frame.cursor;
+                    if (from) {
+                      yield {
+                        kind: "changes" as const,
+                        from,
+                        cursor: frame.cursor,
+                        apply(previous: unknown) {
+                          const map = (previous as Record<string, unknown> | undefined) ?? {};
+                          return { ...map, [coreId]: view };
+                        },
+                      };
+                    } else {
+                      yield {
+                        kind: "snapshot" as const,
+                        cursor: frame.cursor,
+                        apply: () => ({ [coreId]: view }),
+                      };
+                    }
                   }
                 }
               } finally {
@@ -254,36 +307,70 @@ export async function fixtureSecureChannel(
               const parsed = terminalPreviewsRequestSchema.safeParse(topic.request?.(cursor) ?? {});
               if (!parsed.success) return;
               const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-              const generation = crypto.randomUUID();
-              let current: Record<string, string> = {};
-              let seq = 0;
-              let initial = true;
+              let lastCursor: TopicCursor | undefined = cursor;
+              let caughtUp = false;
               try {
                 for await (const frame of rpc.serverStream(
                   TerminalDirectoryService.method.streamTerminalPreviews,
                   {
                     references: parsed.data.references,
                     ...(parsed.data.lines !== undefined && { lines: parsed.data.lines }),
+                    resumeCursor: cursor
+                      ? { generation: cursor.generation, seq: cursor.seq }
+                      : { generation: "", seq: 0 },
                   },
-                  { signal, priority: "metadata" },
+                  { signal, priority: "metadata", compressible: true },
                 )) {
-                  if (frame.event.case === "snapshot") {
-                    current = { ...frame.event.value.previews };
-                  } else if (frame.event.case === "delta") {
-                    const next = { ...current };
-                    for (const removed of frame.event.value.removes) delete next[removed];
-                    for (const [k, v] of Object.entries(frame.event.value.upserts)) next[k] = v;
-                    current = next;
-                  } else {
+                  const frameCursor: TopicCursor | undefined =
+                    frame.cursor && frame.cursor.generation && frame.cursor.seq > 0
+                      ? { generation: frame.cursor.generation, seq: frame.cursor.seq }
+                      : undefined;
+                  if (frame.event.case === "caughtUp") {
+                    const c =
+                      frame.event.value.cursor &&
+                      frame.event.value.cursor.generation &&
+                      frame.event.value.cursor.seq > 0
+                        ? {
+                            generation: frame.event.value.cursor.generation,
+                            seq: frame.event.value.cursor.seq,
+                          }
+                        : (frameCursor ?? lastCursor);
+                    if (!caughtUp && c) {
+                      caughtUp = true;
+                      lastCursor = c;
+                      yield { kind: "caught-up" as const, cursor: c };
+                    }
                     continue;
                   }
-                  seq += 1;
-                  const nextCursor: TopicCursor = { generation, seq };
-                  const value = { ...current };
-                  yield { kind: "snapshot" as const, cursor: nextCursor, apply: () => value };
-                  if (initial) {
-                    initial = false;
-                    yield { kind: "caught-up" as const, cursor: nextCursor };
+                  if (frame.event.case === "snapshot") {
+                    const c = frameCursor ?? {
+                      generation: crypto.randomUUID(),
+                      seq: frame.revision,
+                    };
+                    lastCursor = c;
+                    const value = { ...frame.event.value.previews };
+                    yield { kind: "snapshot" as const, cursor: c, apply: () => value };
+                    continue;
+                  }
+                  if (frame.event.case === "delta") {
+                    if (!frameCursor || !lastCursor) continue;
+                    const from = lastCursor;
+                    lastCursor = frameCursor;
+                    const removes = [...frame.event.value.removes];
+                    const upserts = { ...frame.event.value.upserts };
+                    yield {
+                      kind: "changes" as const,
+                      from,
+                      cursor: frameCursor,
+                      apply(previous: unknown) {
+                        const next: Record<string, string> = {
+                          ...(previous as Record<string, string> | undefined),
+                        };
+                        for (const removed of removes) delete next[removed];
+                        for (const [k, v] of Object.entries(upserts)) next[k] = v;
+                        return next;
+                      },
+                    };
                   }
                 }
               } finally {

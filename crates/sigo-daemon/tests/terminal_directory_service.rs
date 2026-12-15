@@ -402,6 +402,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
                 address: cat_addr.clone(),
             }],
             lines: Some(10),
+            resume_cursor: None,
         })
         .await
         .expect("send StreamTerminalPreviewsRequest");

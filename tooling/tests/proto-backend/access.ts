@@ -9,6 +9,7 @@ import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "../../../contexts/terminals/src
 import {
   CoreManagementService,
   createDaemonRpcClient,
+  encodeOpenHeader,
   EnvironmentService,
   EnvironmentStreamService,
   isDaemonRpcError,
@@ -283,6 +284,24 @@ export async function protoEnvironmentFetch(
     }
   }
   if (path === "/api/layout" || path === "/api/layout/edit" || path === "/api/layout/watch") {
+    if (path === "/api/layout" && Buffer.byteLength(bodyText, "utf8") > 4096) {
+      const stream = session.openStream({
+        priority: "control",
+        metadata: encodeOpenHeader({
+          method: LayoutService.method.readLayout.path,
+          deadlineMs: 0,
+          traceId: "",
+        }),
+      });
+      await stream.send(new TextEncoder().encode(bodyText));
+      stream.close();
+      const iter = stream.messages[Symbol.asyncIterator]();
+      await iter.next();
+      return {
+        response: Response.json({ error: "payload_too_large" }, { status: 413 }),
+        session,
+      };
+    }
     if (path === "/api/layout/watch") {
       const response = await streamProtoLayoutWatchAsNdjsonResponse(
         session,

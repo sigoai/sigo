@@ -248,8 +248,23 @@ message EditLayoutResponse {
   }
 }
 
+message LayoutTopicCursor {
+  string generation = 1;
+  uint64 seq = 2 [jstype = JS_NUMBER];
+}
+
+message LayoutCaughtUp {
+  LayoutTopicCursor cursor = 1;
+}
+
+message LayoutPatch {
+  string core_id = 1;
+  string patch_json = 2;
+}
+
 message WatchLayoutRequest {
   repeated string core_ids = 1;
+  optional LayoutTopicCursor resume_cursor = 2;
 }
 
 message WatchLayoutResponse {
@@ -257,4 +272,7 @@ message WatchLayoutResponse {
   VersionedLayoutDocument snapshot = 2;
   map<string, string> places = 3;
   optional string home = 4;
+  optional LayoutTopicCursor cursor = 5;
+  optional LayoutCaughtUp caught_up = 6;
+  optional LayoutPatch patch = 7;
 }

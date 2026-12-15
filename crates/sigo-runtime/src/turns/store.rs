@@ -276,6 +276,13 @@ pub struct TurnStore {
     sqlite: SqliteStore,
 }
 
+pub struct OpenDecisionCardOutcome {
+    pub created: bool,
+    pub card: DecisionCardView,
+    pub card_item: Option<BotConversationItem>,
+    pub bot: BotSummary,
+}
+
 impl TurnStore {
     pub fn new(sqlite: SqliteStore) -> Self {
         Self { sqlite }
@@ -837,6 +844,101 @@ impl TurnStore {
                 bot,
                 created_card,
             }))
+        })
+    }
+
+    pub fn open_decision_card(
+        &self,
+        bot_id: &str,
+        kind: &str,
+        intent_hash: &str,
+        payload: &Value,
+        expires_at: Option<i64>,
+        now_ms: i64,
+    ) -> Result<Option<OpenDecisionCardOutcome>, StoreError> {
+        let bot_id = bot_id.to_owned();
+        let kind = kind.to_owned();
+        let intent_hash = intent_hash.to_owned();
+        let payload = payload.clone();
+        self.sqlite.write(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            if query_bot_by_id(&tx, &bot_id)?.is_none() {
+                return Ok(None);
+            }
+            let (created_card, card) = create_or_dedupe_card_tx(
+                &tx,
+                &bot_id,
+                &kind,
+                &intent_hash,
+                &payload,
+                expires_at,
+                now_ms,
+            )?;
+            let card_item = if created_card {
+                let item_payload = serde_json::json!({
+                    "kind": "decision_card",
+                    "cardId": card.id,
+                });
+                let (item, _) = append_conversation_item_tx(
+                    &tx,
+                    &bot_id,
+                    "decision_card",
+                    None,
+                    &item_payload,
+                    now_ms,
+                    None,
+                    false,
+                )?;
+                Some(item)
+            } else {
+                None
+            };
+            recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
+            let bot = query_bot_by_id(&tx, &bot_id)?
+                .ok_or_else(|| StoreError::Io(std::io::Error::other("bot disappeared")))?;
+            tx.commit()?;
+            Ok(Some(OpenDecisionCardOutcome {
+                created: created_card,
+                card,
+                card_item,
+                bot,
+            }))
+        })
+    }
+
+    pub fn mark_decision_card_stale(
+        &self,
+        bot_id: &str,
+        card_id: &str,
+        expected_version: u32,
+        stale_reason: &str,
+        now_ms: i64,
+    ) -> Result<Option<(DecisionCardView, BotSummary)>, StoreError> {
+        let bot_id = bot_id.to_owned();
+        let card_id = card_id.to_owned();
+        let stale_reason = stale_reason.to_owned();
+        self.sqlite.write(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            let changed = tx.execute(
+                "UPDATE bot_decision_cards
+                 SET status = 'stale',
+                     version = version + 1,
+                     stale_reason = ?1,
+                     updated_at = ?2,
+                     settled_at = ?2
+                 WHERE id = ?3 AND scope_id = ?4 AND status = 'pending' AND version = ?5",
+                params![stale_reason, now_ms, card_id, bot_id, expected_version],
+            )?;
+            if changed == 0 {
+                return Ok(None);
+            }
+            recompute_needs_you_count_tx(&tx, &bot_id, now_ms)?;
+            let card = query_card_by_id(&tx, &card_id)?
+                .ok_or_else(|| StoreError::Io(std::io::Error::other("card disappeared")))?;
+            let bot = query_bot_by_id(&tx, &bot_id)?
+                .ok_or_else(|| StoreError::Io(std::io::Error::other("bot disappeared")))?;
+            tx.commit()?;
+            Ok(Some((card, bot)))
         })
     }
 

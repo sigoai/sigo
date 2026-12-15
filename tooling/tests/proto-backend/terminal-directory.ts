@@ -221,6 +221,7 @@ export async function streamProtoTerminalPreviewsAsNdjsonResponse(
     return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
   }
 
+  const resumeCursor = topic.data.cursor;
   const controller = new AbortController();
   const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
   const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
@@ -229,24 +230,48 @@ export async function streamProtoTerminalPreviewsAsNdjsonResponse(
     {
       references: parsed.data.references,
       ...(parsed.data.lines !== undefined && { lines: parsed.data.lines }),
+      resumeCursor: resumeCursor
+        ? { generation: resumeCursor.generation, seq: resumeCursor.seq }
+        : { generation: "", seq: 0 },
     },
-    { signal: active, priority: "metadata" },
+    { signal: active, priority: "metadata", compressible: true },
   );
   const iterator = iterable[Symbol.asyncIterator]();
 
-  let current: Record<string, string>;
-  let firstCursor: { epoch: string; seq: number };
-  const epoch = `proto-preview-${Date.now()}`;
+  type PreviewTopicCursor = { generation: string; seq: number };
+  const extractCursor = (frame: {
+    revision: number;
+    cursor?: { generation: string; seq: number } | undefined;
+  }): PreviewTopicCursor | undefined =>
+    frame.cursor && frame.cursor.generation && frame.cursor.seq > 0
+      ? { generation: frame.cursor.generation, seq: frame.cursor.seq }
+      : undefined;
+
+  const deltaToPatch = (delta: {
+    readonly upserts: Record<string, string>;
+    readonly removes: readonly string[];
+  }) => [
+    ...delta.removes.map((key) => ({ op: "remove" as const, path: [key] })),
+    ...Object.entries(delta.upserts).map(([key, value]) => ({
+      op: "set" as const,
+      path: [key],
+      value,
+    })),
+  ];
+
+  let current: Record<string, string> = {};
+  let lastCursor: PreviewTopicCursor | undefined = resumeCursor;
+  let firstFrame: IteratorResult<
+    Awaited<ReturnType<typeof iterator.next>> extends IteratorResult<infer V> ? V : never
+  >;
 
   try {
-    const first = await iterator.next();
-    if (first.done || first.value.event.case !== "snapshot") {
+    firstFrame = await iterator.next();
+    if (firstFrame.done) {
       rpc.dispose();
       onClose();
       return Response.json({ error: PREVIEW_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
     }
-    current = { ...first.value.event.value.previews };
-    firstCursor = { epoch, seq: first.value.revision };
   } catch (error) {
     rpc.dispose();
     onClose();
@@ -254,46 +279,60 @@ export async function streamProtoTerminalPreviewsAsNdjsonResponse(
   }
 
   const encoder = new TextEncoder();
+  const encodeFrame = (
+    frame: Awaited<ReturnType<typeof iterator.next>> extends IteratorResult<infer V> ? V : never,
+  ): Uint8Array | undefined => {
+    const cursor = extractCursor(frame);
+    if (frame.event.case === "caughtUp") {
+      const c =
+        frame.event.value.cursor &&
+        frame.event.value.cursor.generation &&
+        frame.event.value.cursor.seq > 0
+          ? { generation: frame.event.value.cursor.generation, seq: frame.event.value.cursor.seq }
+          : (cursor ?? lastCursor);
+      if (!c) return undefined;
+      lastCursor = c;
+      return encoder.encode(JSON.stringify({ kind: "caught-up", cursor: c }) + "\n");
+    }
+    if (frame.event.case === "snapshot") {
+      const c = cursor ?? { generation: crypto.randomUUID(), seq: frame.revision };
+      current = { ...frame.event.value.previews };
+      lastCursor = c;
+      return encoder.encode(JSON.stringify({ kind: "snapshot", cursor: c, value: current }) + "\n");
+    }
+    if (frame.event.case === "delta") {
+      const c = cursor;
+      const from = lastCursor;
+      if (!c || !from) return undefined;
+      const changes = deltaToPatch(frame.event.value);
+      const updated: Record<string, string> = { ...current };
+      for (const removed of frame.event.value.removes) delete updated[removed];
+      for (const [k, v] of Object.entries(frame.event.value.upserts)) updated[k] = v;
+      current = updated;
+      lastCursor = c;
+      return encoder.encode(
+        JSON.stringify({
+          kind: "changes",
+          from,
+          cursor: c,
+          changes: changes.length > 0 ? changes : diffTopicValue(current, updated),
+        }) + "\n",
+      );
+    }
+    return undefined;
+  };
+
   const stream = new ReadableStream<Uint8Array>({
     start(sink) {
-      sink.enqueue(
-        encoder.encode(
-          JSON.stringify({ kind: "snapshot", cursor: firstCursor, value: current }) + "\n",
-        ),
-      );
+      const encodedFirst = encodeFrame(firstFrame.value);
+      if (encodedFirst) sink.enqueue(encodedFirst);
       void (async () => {
         try {
           while (!active.aborted) {
             const next = await iterator.next();
             if (next.done) break;
-            const { event, revision } = next.value;
-            if (event.case === "snapshot") {
-              current = { ...event.value.previews };
-              sink.enqueue(
-                encoder.encode(
-                  JSON.stringify({
-                    kind: "snapshot",
-                    cursor: { epoch, seq: revision },
-                    value: current,
-                  }) + "\n",
-                ),
-              );
-            } else if (event.case === "delta") {
-              const updated: Record<string, string> = { ...current };
-              for (const removed of event.value.removes) delete updated[removed];
-              for (const [k, v] of Object.entries(event.value.upserts)) updated[k] = v;
-              const changes = diffTopicValue(current, updated);
-              current = updated;
-              sink.enqueue(
-                encoder.encode(
-                  JSON.stringify({
-                    kind: "delta",
-                    cursor: { epoch, seq: revision },
-                    changes,
-                  }) + "\n",
-                ),
-              );
-            }
+            const encoded = encodeFrame(next.value);
+            if (encoded) sink.enqueue(encoded);
           }
         } catch {
           // Stream cancelled or daemon closed.

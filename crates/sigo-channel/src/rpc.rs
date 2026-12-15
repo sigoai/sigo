@@ -248,6 +248,11 @@ impl RpcResponseWriter {
     pub async fn send<M: Message>(&self, message: &M) -> Result<(), RpcError> {
         self.send_bytes(&message.encode_to_vec()).await
     }
+
+    /// Aborts the underlying mux stream with `RESET` (e.g. for oversized control-plane frames).
+    pub fn reset(&self) {
+        self.stream.reset();
+    }
 }
 
 /// Server-side handle for reading raw request messages from a client-initiated RPC stream.

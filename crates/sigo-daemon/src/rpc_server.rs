@@ -700,6 +700,7 @@ fn response_revision_and_gen(resp: &StreamEnvironmentResponse) -> Option<(u64, u
         stream_environment_response::Event::Delta(d) => Some((d.revision, d.generation)),
         stream_environment_response::Event::Status(s) => Some((s.revision, s.generation)),
         stream_environment_response::Event::Heartbeat(h) => Some((h.revision, h.generation)),
+        stream_environment_response::Event::CaughtUp(_) => None,
     }
 }
 
@@ -725,7 +726,7 @@ async fn handle_environment_stream_rpc(
             "Missing StreamEnvironmentRequest message.",
         ));
     };
-    let _parsed = StreamEnvironmentRequest::decode(first.as_slice()).map_err(|err| {
+    let parsed = StreamEnvironmentRequest::decode(first.as_slice()).map_err(|err| {
         Trailer::error(
             StatusCode::InvalidArgument,
             "",
@@ -735,7 +736,13 @@ async fn handle_environment_stream_rpc(
 
     let environment_id = state.environment_id();
     let hub = state.streams.environment_projection().clone();
-    let Some((initial_snap, mut event_rx)) = hub.subscribe(&state.streams, &environment_id).await
+    let Some((initial_frames, mut last_revision, mut last_generation, mut event_rx)) = hub
+        .subscribe_with_resume(
+            &state.streams,
+            &environment_id,
+            parsed.resume_cursor.as_ref(),
+        )
+        .await
     else {
         return Err(Trailer::error(
             StatusCode::Unavailable,
@@ -744,13 +751,10 @@ async fn handle_environment_stream_rpc(
         ));
     };
 
-    let mut last_revision = initial_snap.revision;
-    let mut last_generation = initial_snap.generation;
-    let initial = StreamEnvironmentResponse {
-        event: Some(stream_environment_response::Event::Snapshot(initial_snap)),
-    };
-    if resp.send(&initial).await.is_err() {
-        return Ok(());
+    for frame in initial_frames {
+        if resp.send(&frame).await.is_err() {
+            return Ok(());
+        }
     }
 
     let mut heartbeat = tokio::time::interval(ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL);

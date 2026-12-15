@@ -22,7 +22,7 @@ import { openLocalSession, type Carrier } from "@sigo/secure-channel";
 
 import { createDesktopUnixSocketCarrier } from "./unix-socket-carrier.ts";
 
-// Replaced at build time by tsdown from `VITE_SIGO_DAEMON_PROTOCOL` (defaults to "orpc").
+// Replaced at build time by tsdown from `VITE_SIGO_DAEMON_PROTOCOL` (defaults to "proto"; "orpc" is explicit opt-out until SIGO-874).
 declare const __SIGO_DAEMON_PROTOCOL__: string | undefined;
 
 export type DaemonProtocol = "orpc" | "proto";
@@ -47,11 +47,11 @@ export class InvalidProtoHelloError extends Error {
 
 const FEATURE_NAME_RE = /^[a-z][a-z0-9_-]{0,63}$/;
 
-/** Resolve the build-time daemon protocol for Desktop (defaults to `"orpc"`). */
+/** Resolve the build-time daemon protocol for Desktop (defaults to `"proto"`). */
 export function daemonProtocol(): DaemonProtocol {
-  return typeof __SIGO_DAEMON_PROTOCOL__ === "string" && __SIGO_DAEMON_PROTOCOL__ === "proto"
-    ? "proto"
-    : "orpc";
+  return typeof __SIGO_DAEMON_PROTOCOL__ === "string" && __SIGO_DAEMON_PROTOCOL__ === "orpc"
+    ? "orpc"
+    : "proto";
 }
 
 function mapHelloRpcError(error: unknown): never {

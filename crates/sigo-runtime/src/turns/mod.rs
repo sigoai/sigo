@@ -71,6 +71,8 @@ use crate::model_access::catalog::{
 use crate::model_access::readiness::bot_model_readiness;
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
 use crate::proofs::ProofCoordinator;
+use crate::routines::RoutinesServiceState;
+use crate::routines::crypto::scrub_webhook_tokens;
 use crate::skills::SkillsServiceState;
 use crate::store::BotStore;
 use crate::tasks::{TaskCoordinator, list_bot_tasks_for_snapshot};
@@ -169,6 +171,7 @@ pub struct TurnEngine {
     model_access: Option<Arc<ModelAccessServiceState>>,
     skills: Arc<OnceLock<Arc<SkillsServiceState>>>,
     connectors: Arc<OnceLock<Arc<ConnectorsServiceState>>>,
+    routines: Arc<OnceLock<Arc<RoutinesServiceState>>>,
     activity: RuntimeActivityTracker,
     revision: Arc<AtomicI64>,
     events_tx: broadcast::Sender<StreamEventEnvelope>,
@@ -199,6 +202,7 @@ impl TurnEngine {
             model_access,
             skills: Arc::new(OnceLock::new()),
             connectors: Arc::new(OnceLock::new()),
+            routines: Arc::new(OnceLock::new()),
             activity,
             revision,
             events_tx,
@@ -274,6 +278,71 @@ impl TurnEngine {
     /// and execute granted first-party Connectors and owner-approved remote MCP servers.
     pub fn set_connectors(&self, connectors: Arc<ConnectorsServiceState>) {
         let _ = self.connectors.set(connectors);
+    }
+
+    /// Wires `RoutinesServiceState` into the turn engine for conversational automation proposals
+    /// and SettingsCard settlement hooks.
+    pub fn set_routines(&self, routines: Arc<RoutinesServiceState>) {
+        let _ = self.routines.set(routines);
+    }
+
+    /// Opens (or deduplicates) a standalone `DecisionCard` for a Bot, optionally marking the Bot
+    /// read immediately (used for first-run onboarding `Connect services` SettingsCards).
+    pub fn open_decision_card(
+        &self,
+        bot_id: &str,
+        kind: &str,
+        intent_key: &str,
+        payload: &Value,
+        mark_read_after: bool,
+    ) -> Result<Option<DecisionCardView>, sigo_store::StoreError> {
+        let now_ms = now_unix_ms();
+        let Some(outcome) = self
+            .turn_store
+            .open_decision_card(bot_id, kind, intent_key, payload, None, now_ms)?
+        else {
+            return Ok(None);
+        };
+        let created = outcome.created;
+        let card = outcome.card;
+        let card_item = outcome.card_item;
+        let mut bot = outcome.bot;
+        if mark_read_after
+            && let Ok(Some(marked)) =
+                self.turn_store
+                    .mark_bot_read(bot_id, bot.last_message_seq, now_ms)
+        {
+            bot = marked;
+        }
+        if created && let Some(ref item) = card_item {
+            let rev = self.next_revision();
+            self.emit_event(
+                "conversation_item",
+                rev,
+                Some(bot_id),
+                &serde_json::json!({
+                    "kind": "conversation_item",
+                    "revision": rev,
+                    "botId": bot_id,
+                    "item": bot_item_to_json(item),
+                }),
+            );
+        }
+        let rev = self.next_revision();
+        self.emit_event(
+            "decision_card_updated",
+            rev,
+            Some(bot_id),
+            &serde_json::json!({
+                "kind": "decision_card_updated",
+                "revision": rev,
+                "botId": bot_id,
+                "card": card,
+                "bot": bot_summary_to_json(&bot),
+            }),
+        );
+        self.emit_bots_updated();
+        Ok(Some(card))
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<StreamEventEnvelope> {
@@ -806,7 +875,7 @@ impl TurnEngine {
 
         let now_ms = now_unix_ms();
         let turn_id = format!("turn_{}", short_hex_12());
-        let (prompt_text, tainted, taint_source) = if !untrusted_source.is_empty() {
+        let (raw_prompt_text, tainted, taint_source) = if !untrusted_source.is_empty() {
             let wrapped = wrap_untrusted_content(text, Some(untrusted_source));
             (wrapped.wrapped, true, Some(wrapped.source))
         } else if let Some(preprocessed) = self
@@ -822,6 +891,8 @@ impl TurnEngine {
         } else {
             (text.to_owned(), false, None)
         };
+        let (display_text, _) = scrub_webhook_tokens(text);
+        let (prompt_text, _) = scrub_webhook_tokens(&raw_prompt_text);
 
         let steered_turn_id = {
             let active = self.active_turns.lock().expect("active turns lock");
@@ -836,7 +907,7 @@ impl TurnEngine {
             bot_id: bot_id.to_owned(),
             turn_id: turn_id.clone(),
             operation_id: op_id.to_owned(),
-            display_text: text.to_owned(),
+            display_text,
             prompt_text,
             steered_turn_id: steered_turn_id.clone(),
             tainted,
@@ -1074,6 +1145,61 @@ impl TurnEngine {
             self.require_ready_model(&bot).await?;
         }
 
+        // Preflight: if this is an automation SettingsCard Confirm, apply the routine proposal
+        // before settling the card so version conflicts mark the card stale atomically.
+        if answer.get("decision").and_then(Value::as_str) == Some("confirm")
+            && let Some(routines) = self.routines.get()
+            && let Some(card) = self
+                .turn_store
+                .get_decision_card(card_id)
+                .map_err(internal_err)?
+            && card.bot_id == bot_id
+            && card.kind == "setting"
+            && card.status == "pending"
+            && card.version == req.expected_version
+            && card.payload.get("settingKind").and_then(Value::as_str) == Some("automation")
+            && let Err(stale_reason) = routines.apply_proposal_by_card_id(card_id).await
+        {
+            let ts_stale = self.turn_store.clone();
+            let bid = bot_id.to_owned();
+            let cid = card_id.to_owned();
+            let reason_owned = stale_reason.clone();
+            let expected_v = req.expected_version;
+            let stale_now = now_unix_ms();
+            let updated = tokio::task::spawn_blocking(move || {
+                ts_stale.mark_decision_card_stale(&bid, &cid, expected_v, &reason_owned, stale_now)
+            })
+            .await
+            .map_err(internal_err)?
+            .map_err(internal_err)?;
+            let mut card_json = String::new();
+            if let Some((stale_card, stale_bot)) = updated {
+                let rev = self.next_revision();
+                self.emit_event(
+                    "decision_card_updated",
+                    rev,
+                    Some(bot_id),
+                    &serde_json::json!({
+                        "kind": "decision_card_updated",
+                        "revision": rev,
+                        "botId": bot_id,
+                        "card": stale_card,
+                        "bot": bot_summary_to_json(&stale_bot),
+                    }),
+                );
+                self.emit_bots_updated();
+                card_json = serde_json::to_string(&stale_card).unwrap_or_default();
+            }
+            return Ok(AnswerDecisionCardResponse {
+                ok: false,
+                reason: "stale".to_owned(),
+                detail: stale_reason,
+                card_json,
+                bot: None,
+                task_json: String::new(),
+            });
+        }
+
         let answered_by = if req.device_label.trim().is_empty() {
             "This computer".to_owned()
         } else {
@@ -1178,6 +1304,13 @@ impl TurnEngine {
                     coord
                         .on_decision_answered(&card, &answer, updated_task.as_deref(), &bot)
                         .await;
+                }
+                if card.kind == "setting"
+                    && card.payload.get("settingKind").and_then(Value::as_str) == Some("automation")
+                    && answer.get("decision").and_then(Value::as_str) == Some("later")
+                    && let Some(routines) = self.routines.get()
+                {
+                    routines.reject_proposal_by_card_id(&card.id);
                 }
                 self.emit_bots_updated();
 
@@ -2200,6 +2333,18 @@ impl TurnEngine {
                 tainted_output: out.tainted_output,
             };
         }
+        if tool_name == "connectors_open_settings_card" {
+            return self.execute_connect_services_card_tool(bot_id, args);
+        }
+        if matches!(
+            tool_name,
+            "list_routines"
+                | "propose_routine_create"
+                | "propose_routine_update"
+                | "propose_routine_delete"
+        ) {
+            return self.execute_routine_tool(bot_id, tool_name, args);
+        }
         let tasks_ref = self.tasks();
         execute_builtin_tool(
             &self.bot_store,
@@ -2211,6 +2356,200 @@ impl TurnEngine {
             args,
         )
         .await
+    }
+
+    fn execute_routine_tool(
+        &self,
+        bot_id: &str,
+        tool_name: &str,
+        args: &Value,
+    ) -> self::tools::ExecutedToolOutcome {
+        let Some(routines) = self.routines.get() else {
+            return self::tools::ExecutedToolOutcome {
+                result: ToolExecutionResult {
+                    text: format!("Routines service is unavailable for tool \"{tool_name}\"."),
+                    is_error: true,
+                    details: None,
+                },
+                memory_receipt: None,
+                documents_updated: false,
+                tainted_output: false,
+            };
+        };
+        let open_card = |proposal_id: &str, payload: &Value| -> Result<String, String> {
+            let intent_key = format!("automation:{proposal_id}");
+            let card = self
+                .open_decision_card(bot_id, "setting", &intent_key, payload, false)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Bot not found.".to_owned())?;
+            Ok(card.id)
+        };
+        let result = match tool_name {
+            "list_routines" => match routines.store.list_routines(Some(bot_id)) {
+                Ok(list) if list.is_empty() => ToolExecutionResult {
+                    text: "This Bot has no standing routines configured yet.".to_owned(),
+                    is_error: false,
+                    details: None,
+                },
+                Ok(list) => {
+                    let lines: Vec<String> = list
+                        .iter()
+                        .map(|r| {
+                            format!(
+                                "- {} ({}) [{}]",
+                                r.name,
+                                crate::routines::service::routine_trigger_kind(r),
+                                if r.enabled { "enabled" } else { "paused" }
+                            )
+                        })
+                        .collect();
+                    ToolExecutionResult {
+                        text: format!("Configured routines:\n{}", lines.join("\n")),
+                        is_error: false,
+                        details: None,
+                    }
+                }
+                Err(err) => ToolExecutionResult {
+                    text: format!("Failed to list routines: {err}"),
+                    is_error: true,
+                    details: None,
+                },
+            },
+            "propose_routine_create" => {
+                match routines.propose_create_from_tool(bot_id, args, open_card) {
+                    Ok((proposal_id, card_id)) => ToolExecutionResult {
+                        text: format!(
+                            "Opened an automation confirmation card ({}) for this routine. Confirm it to activate.",
+                            card_id.as_deref().unwrap_or(&proposal_id)
+                        ),
+                        is_error: false,
+                        details: None,
+                    },
+                    Err(err) => ToolExecutionResult {
+                        text: err,
+                        is_error: true,
+                        details: None,
+                    },
+                }
+            }
+            "propose_routine_update" => match routines.propose_update_from_tool(args, open_card) {
+                Ok((proposal_id, card_id)) => ToolExecutionResult {
+                    text: format!(
+                        "Opened an automation update confirmation card ({}).",
+                        card_id.as_deref().unwrap_or(&proposal_id)
+                    ),
+                    is_error: false,
+                    details: None,
+                },
+                Err(err) => ToolExecutionResult {
+                    text: err,
+                    is_error: true,
+                    details: None,
+                },
+            },
+            "propose_routine_delete" => match routines.propose_delete_from_tool(args, open_card) {
+                Ok((proposal_id, card_id)) => ToolExecutionResult {
+                    text: format!(
+                        "Opened an automation delete confirmation card ({}).",
+                        card_id.as_deref().unwrap_or(&proposal_id)
+                    ),
+                    is_error: false,
+                    details: None,
+                },
+                Err(err) => ToolExecutionResult {
+                    text: err,
+                    is_error: true,
+                    details: None,
+                },
+            },
+            _ => ToolExecutionResult {
+                text: format!("Unknown routine tool \"{tool_name}\"."),
+                is_error: true,
+                details: None,
+            },
+        };
+        self::tools::ExecutedToolOutcome {
+            result,
+            memory_receipt: None,
+            documents_updated: false,
+            tainted_output: false,
+        }
+    }
+
+    fn execute_connect_services_card_tool(
+        &self,
+        bot_id: &str,
+        args: &Value,
+    ) -> self::tools::ExecutedToolOutcome {
+        let allowed = ["github", "linear", "sentry", "slack"];
+        let requested: Vec<String> = args
+            .get("connectorIds")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .filter(|s| allowed.contains(s))
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let connector_ids: Vec<String> = if requested.is_empty() {
+            allowed.iter().map(|s| (*s).to_owned()).collect()
+        } else {
+            requested
+        };
+        let preset = args.get("preset").and_then(Value::as_str);
+        let mut details = serde_json::Map::new();
+        details.insert(
+            "connectorIds".to_owned(),
+            Value::Array(
+                connector_ids
+                    .iter()
+                    .map(|s| Value::String(s.clone()))
+                    .collect(),
+            ),
+        );
+        if let Some(p) = preset {
+            details.insert("preset".to_owned(), Value::String(p.to_owned()));
+        }
+        details.insert(
+            "requestedBy".to_owned(),
+            Value::String("conversation".to_owned()),
+        );
+        let payload = serde_json::json!({
+            "title": "Connect services",
+            "prompt": "Connect the external services you want this Bot to access. Credentials stay encrypted on this computer.",
+            "settingKind": "connect",
+            "primaryLabel": "Done",
+            "secondaryLabel": "Later",
+            "details": Value::Object(details),
+        });
+        let intent_key = format!("conversation:connect:{bot_id}:{}", short_hex_12());
+        let names = connector_ids.join(", ");
+        let result = match self.open_decision_card(bot_id, "setting", &intent_key, &payload, false)
+        {
+            Ok(Some(card)) => ToolExecutionResult {
+                text: format!("Opened Connect services card ({}) for: {names}.", card.id),
+                is_error: false,
+                details: None,
+            },
+            Ok(None) => ToolExecutionResult {
+                text: format!("Prepared Connect services prompt for: {names}."),
+                is_error: false,
+                details: None,
+            },
+            Err(err) => ToolExecutionResult {
+                text: format!("Failed to open Connect services card: {err}"),
+                is_error: true,
+                details: None,
+            },
+        };
+        self::tools::ExecutedToolOutcome {
+            result,
+            memory_receipt: None,
+            documents_updated: false,
+            tainted_output: false,
+        }
     }
 
     fn build_completed_history_prompt(

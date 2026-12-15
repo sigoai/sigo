@@ -105,8 +105,8 @@ describe("mobile build-time daemon protocol switch", () => {
     }
   });
 
-  it("defaults to orpc when EXPO_PUBLIC_SIGO_DAEMON_PROTOCOL is unset", () => {
-    expect(daemonProtocol).toBe("orpc");
+  it("defaults to proto when EXPO_PUBLIC_SIGO_DAEMON_PROTOCOL is unset", () => {
+    expect(daemonProtocol).toBe("proto");
   });
 
   it("negotiates hello over local mux cleanly", async () => {

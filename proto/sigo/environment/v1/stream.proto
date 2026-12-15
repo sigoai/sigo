@@ -7,7 +7,14 @@ service EnvironmentStreamService {
   rpc StreamEnvironment(StreamEnvironmentRequest) returns (stream StreamEnvironmentResponse);
 }
 
-message StreamEnvironmentRequest {}
+message EnvironmentTopicCursor {
+  string generation = 1;
+  uint64 seq = 2 [jstype = JS_NUMBER];
+}
+
+message StreamEnvironmentRequest {
+  optional EnvironmentTopicCursor resume_cursor = 1;
+}
 
 enum EnvironmentSnapshotReason {
   ENVIRONMENT_SNAPSHOT_REASON_UNSPECIFIED = 0;
@@ -162,11 +169,16 @@ message EnvironmentHeartbeat {
   int64 at_ms = 3 [jstype = JS_NUMBER];
 }
 
+message EnvironmentCaughtUp {
+  EnvironmentTopicCursor cursor = 1;
+}
+
 message StreamEnvironmentResponse {
   oneof event {
     EnvironmentSnapshot snapshot = 1;
     EnvironmentDelta delta = 2;
     EnvironmentStatusUpdate status = 3;
     EnvironmentHeartbeat heartbeat = 4;
+    EnvironmentCaughtUp caught_up = 5;
   }
 }

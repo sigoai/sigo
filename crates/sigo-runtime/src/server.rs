@@ -150,6 +150,7 @@ pub async fn serve_runtime_unix_stream(
             .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
     );
     bots_state.set_skills(Arc::clone(&skills_state));
+    bots_state.turns.set_routines(Arc::clone(&routines_state));
 
     let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;

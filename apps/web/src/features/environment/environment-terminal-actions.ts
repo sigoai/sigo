@@ -12,11 +12,6 @@ import {
 } from "@sigo/terminals/contract";
 
 import type { EnvironmentClient } from "./environment-api.ts";
-import {
-  readProtoLocalFinishedScreen,
-  rerunProtoLocalTerminal,
-  shouldUseProtoLocalTerminalDirectory,
-} from "./terminal-directory-proto.ts";
 
 /** Reruns an exited program: the Environment starts a new terminal and updates the layout pane to display it, returning the new terminal address. */
 export async function rerunTerminal(
@@ -24,9 +19,6 @@ export async function rerunTerminal(
   reference: TerminalReference,
   signal?: AbortSignal,
 ) {
-  if (shouldUseProtoLocalTerminalDirectory(client)) {
-    return rerunProtoLocalTerminal(reference, signal);
-  }
   const reply = await client.api
     .post("/api/terminal/rerun", { json: { reference }, ...(signal && { signal }) })
     .json();
@@ -66,9 +58,6 @@ export async function finishedTerminalScreen(
   reference: TerminalReference,
   signal: AbortSignal,
 ): Promise<string | null> {
-  if (shouldUseProtoLocalTerminalDirectory(client)) {
-    return readProtoLocalFinishedScreen(reference, signal);
-  }
   const reply = await client.api.post(FINISHED_TERMINAL_SCREEN_PATH, {
     json: { reference },
     signal,

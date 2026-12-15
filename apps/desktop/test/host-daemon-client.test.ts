@@ -123,7 +123,7 @@ function echo(client: ReturnType<HostDaemonClient["session"]>, text: string) {
 test("每个会话各兑换一次本机主人 cookie，之后的请求复用它", async () => {
   const directory = stateDirectory();
   const fake = await startFake(directory);
-  const client = new HostDaemonClient({ stateDirectory: directory });
+  const client = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" });
   const window = client.session();
   const host = client.session();
   for (const [session, text] of [
@@ -145,7 +145,7 @@ test.each([false, true])(
   async (reusePort) => {
     const directory = stateDirectory();
     const before = await startFake(directory);
-    const window = new HostDaemonClient({ stateDirectory: directory }).session();
+    const window = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" }).session();
     const offer = () => window.owner(AbortSignal.timeout(5_000));
     const original = await offer();
     expect(await offer()).toEqual(original);
@@ -164,7 +164,7 @@ test.each([false, true])(
 test("retries a refused connection after the Host daemon restarts on a different port", async () => {
   const directory = stateDirectory();
   const before = await startFake(directory);
-  const client = new HostDaemonClient({ stateDirectory: directory });
+  const client = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" });
   const window = client.session();
   expect((await echo(window, "x")).status).toBe(200);
   await stopFake(before);
@@ -178,7 +178,7 @@ test("exchanges credentials again after a same-port restart and sends the reques
   const directory = stateDirectory();
   const before = await startFake(directory);
   const port = Number(new URL(before.origin).port);
-  const client = new HostDaemonClient({ stateDirectory: directory });
+  const client = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" });
   const window = client.session();
   expect((await echo(window, "x")).status).toBe(200);
   await stopFake(before);
@@ -191,7 +191,7 @@ test("exchanges credentials again after a same-port restart and sends the reques
 test("调用方取消回复流体：loopback 连接断开，服务端的流随之结束", async () => {
   const directory = stateDirectory();
   const fake = await startFake(directory);
-  const window = new HostDaemonClient({ stateDirectory: directory }).session();
+  const window = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" }).session();
   const reply = await window.fetch({
     method: "POST",
     path: "/api/stream",
@@ -205,10 +205,11 @@ test("调用方取消回复流体：loopback 连接断开，服务端的流随�
 
 test("returns unavailable without sending a request when the Host daemon or credentials are missing", async () => {
   const directory = stateDirectory();
-  const missing = new HostDaemonClient({ stateDirectory: directory }).session();
+  const missing = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" }).session();
   await expect(echo(missing, "x")).rejects.toBeInstanceOf(HostDaemonUnavailable);
   const waiting = new HostDaemonClient({
     stateDirectory: directory,
+    protocol: "orpc",
     whenServing: (signal) =>
       new Promise((_resolve, reject) =>
         signal.addEventListener("abort", () => reject(signal.reason)),
@@ -225,19 +226,19 @@ test("returns unavailable without sending a request when the Host daemon or cred
 test("discovers the existing holder through local credentials and returns none when it cannot connect", async () => {
   const directory = stateDirectory();
   const signal = () => AbortSignal.timeout(5_000);
-  expect(await findServingHostDaemon(directory, signal())).toBeUndefined();
+  expect(await findServingHostDaemon(directory, signal(), undefined, "orpc")).toBeUndefined();
   const fake = await startFake(directory);
-  expect(await findServingHostDaemon(directory, signal())).toEqual(HOLDER);
+  expect(await findServingHostDaemon(directory, signal(), undefined, "orpc")).toEqual(HOLDER);
   // Credentials file still lingers after stopping (left over from the previous run): unreachable, so still treat as none.
   await stopFake(fake);
-  expect(await findServingHostDaemon(directory, signal())).toBeUndefined();
+  expect(await findServingHostDaemon(directory, signal(), undefined, "orpc")).toBeUndefined();
 });
 
 test("the CLI-hosted carrier capability check distinguishes an older Host daemon", async () => {
   const directory = stateDirectory();
   const older = await startFake(directory, 0, false);
   const signal = AbortSignal.timeout(5_000);
-  const session = new HostDaemonClient({ stateDirectory: directory }).session();
+  const session = new HostDaemonClient({ stateDirectory: directory, protocol: "orpc" }).session();
   expect(await session.hasSecureChannel(await session.owner(signal), signal)).toBe(false);
   await stopFake(older);
   const current = await startFake(directory);

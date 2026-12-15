@@ -1369,6 +1369,122 @@ impl RoutineStore {
             Ok(has_queued.is_some())
         })
     }
+
+    pub fn insert_proposal(&self, proposal: InsertRoutineProposal) -> Result<(), StoreError> {
+        self.sqlite.write(move |conn| {
+            conn.execute(
+                "INSERT INTO routine_proposals (
+                    id, bot_id, card_id, action, target_routine_id, expected_version,
+                    proposal_json, status, stale_reason, created_at, settled_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', NULL, ?8, NULL)",
+                params![
+                    proposal.id,
+                    proposal.bot_id,
+                    proposal.card_id,
+                    proposal.action,
+                    proposal.target_routine_id,
+                    proposal.expected_version,
+                    proposal.proposal_json,
+                    proposal.now_ms,
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn attach_proposal_card_id(
+        &self,
+        proposal_id: &str,
+        card_id: &str,
+    ) -> Result<(), StoreError> {
+        let proposal_id = proposal_id.to_owned();
+        let card_id = card_id.to_owned();
+        self.sqlite.write(move |conn| {
+            conn.execute(
+                "UPDATE routine_proposals SET card_id = ?1 WHERE id = ?2",
+                params![card_id, proposal_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_proposal_by_card_id(
+        &self,
+        card_id: &str,
+    ) -> Result<Option<RoutineProposalRecord>, StoreError> {
+        let card_id = card_id.to_owned();
+        self.sqlite.read(move |conn| {
+            conn.query_row(
+                "SELECT id, bot_id, card_id, action, target_routine_id, expected_version,
+                        proposal_json, status, stale_reason
+                 FROM routine_proposals
+                 WHERE card_id = ?1
+                 LIMIT 1",
+                params![card_id],
+                |row| {
+                    Ok(RoutineProposalRecord {
+                        id: row.get(0)?,
+                        bot_id: row.get(1)?,
+                        card_id: row.get(2)?,
+                        action: row.get(3)?,
+                        target_routine_id: row.get(4)?,
+                        expected_version: row.get(5)?,
+                        proposal_json: row.get(6)?,
+                        status: row.get(7)?,
+                        stale_reason: row.get(8)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })
+    }
+
+    pub fn settle_proposal(
+        &self,
+        proposal_id: &str,
+        status: &str,
+        now_ms: i64,
+        stale_reason: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        let proposal_id = proposal_id.to_owned();
+        let status = status.to_owned();
+        let stale_reason = stale_reason.map(str::to_owned);
+        self.sqlite.write(move |conn| {
+            let changed = conn.execute(
+                "UPDATE routine_proposals
+                 SET status = ?1, stale_reason = ?2, settled_at = ?3
+                 WHERE id = ?4 AND status = 'pending'",
+                params![status, stale_reason, now_ms, proposal_id],
+            )?;
+            Ok(changed > 0)
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct InsertRoutineProposal {
+    pub id: String,
+    pub bot_id: String,
+    pub card_id: Option<String>,
+    pub action: String,
+    pub target_routine_id: Option<String>,
+    pub expected_version: Option<u32>,
+    pub proposal_json: String,
+    pub now_ms: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct RoutineProposalRecord {
+    pub id: String,
+    pub bot_id: String,
+    pub card_id: Option<String>,
+    pub action: String,
+    pub target_routine_id: Option<String>,
+    pub expected_version: Option<u32>,
+    pub proposal_json: String,
+    pub status: String,
+    pub stale_reason: Option<String>,
 }
 
 fn upsert_webhook_tx(

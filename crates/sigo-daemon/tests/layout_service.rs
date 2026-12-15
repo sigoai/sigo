@@ -222,6 +222,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     watch1
         .send_request(&WatchLayoutRequest {
             core_ids: vec![core_id.clone()],
+            resume_cursor: None,
         })
         .await
         .expect("send WatchLayoutRequest 1");
@@ -233,6 +234,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     watch2
         .send_request(&WatchLayoutRequest {
             core_ids: vec![core_id.clone()],
+            resume_cursor: None,
         })
         .await
         .expect("send WatchLayoutRequest 2");

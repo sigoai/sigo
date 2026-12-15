@@ -22,6 +22,7 @@ import {
   RUNTIME_UNAVAILABLE_DOMAIN_CODE,
 } from "../../../packages/daemon-protocol/src/index.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
+import { redeemProtoLocalOwnerCookie } from "./local-owner.ts";
 import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -97,6 +98,10 @@ async function handleLocalOwnerModelAccessRoute(
 }
 
 const MODEL_ACCESS_LOCAL_OWNER_ROUTES: readonly string[] = Object.values(MODEL_ACCESS_API_PATHS);
+const REMOVED_LEGACY_MODEL_ROUTES: readonly string[] = [
+  "/api/models/credentials/upsert",
+  "/api/models/credentials/delete",
+];
 
 /**
  * Register SIGO-848 Model Access Protobuf routes onto the shared proto test-helper registry
@@ -107,5 +112,16 @@ export function registerProtoModelAccessRoutes(registry: ProtoBackendRegistry): 
     registry.registerLocalOwnerRoute(route, (context, body) =>
       handleLocalOwnerModelAccessRoute(route, context, body),
     );
+  }
+  for (const route of REMOVED_LEGACY_MODEL_ROUTES) {
+    registry.registerLocalOwnerRoute(route, async (context, body) => {
+      const cookie = await redeemProtoLocalOwnerCookie(context.stateDirectory, context.origin);
+      return fetch(new URL(route, context.origin), {
+        method: "POST",
+        headers: { Origin: context.origin, "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify(body ?? {}),
+        ...(context.signal && { signal: context.signal }),
+      });
+    });
   }
 }
