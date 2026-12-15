@@ -9,9 +9,13 @@ import {
   isDaemonRpcError,
   StatusCode,
   TicketState,
+  type ProtoAccountLinkLogin,
+  type ProtoLinkedAccountInfo,
   type ProtoPendingApproval,
   type ProtoTrustedDevice,
 } from "@sigo/daemon-protocol";
+
+import { accountLinkStatusSchema, type AccountLinkStatus } from "../contract.ts";
 
 export interface ProtoHttpReply {
   readonly status: number;
@@ -86,6 +90,32 @@ export function mapTicketState(
     default:
       return { state: "expired" };
   }
+}
+
+export function decodeProtoAccountLinkStatus(
+  linked: ProtoLinkedAccountInfo | undefined,
+  login: ProtoAccountLinkLogin | undefined,
+): AccountLinkStatus {
+  return accountLinkStatusSchema.parse({
+    linked: linked
+      ? {
+          service: linked.service,
+          accountId: linked.accountId,
+          ...(linked.accountName ? { accountName: linked.accountName } : {}),
+        }
+      : null,
+    login: login
+      ? {
+          state: login.state,
+          service: login.service,
+          userCode: login.userCode ?? null,
+          verificationUri: login.verificationUri ?? null,
+          expiresAt: login.expiresAtMs ?? null,
+          ...(login.quota !== undefined ? { quota: login.quota } : {}),
+          ...(login.reason !== undefined ? { reason: login.reason } : {}),
+        }
+      : null,
+  });
 }
 
 /** Map a Protobuf `DaemonRpcError` from Access/Workbench RPCs to its HTTP status and error body. */

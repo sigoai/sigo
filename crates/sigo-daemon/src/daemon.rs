@@ -506,8 +506,10 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         let _ = record_startup_serving(&options.state_dir, &options.app_version, now_unix_ms());
     }
 
-    // 6. Supervise non-core SQLite stores, Agent projection, Inbox marks loop, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
+    // 6. Supervise non-core SQLite stores, clean up any legacy local-pairing access schema,
+    //    and spawn Agent projection, Inbox marks loop, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
     supervise_non_core_stores(&options.state_dir, &supervision);
+    rpc_state.access.store().migrate_legacy_if_existing();
     agents.spawn(shutdown_rx.clone());
     let _marks_loop = inbox_marks.spawn_loop(agents.clone(), shutdown_rx.clone());
     workspace_replica.resume_pending_outboxes_at_boot();

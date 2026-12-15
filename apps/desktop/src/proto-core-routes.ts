@@ -33,6 +33,7 @@ import {
 } from "@sigo/environment/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 
+import { dispatchProtoAccessRoute } from "./proto-access-routes.ts";
 import { dispatchProtoTerminalDirectoryRoute } from "./proto-terminal-directory.ts";
 import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
 
@@ -178,6 +179,9 @@ export async function dispatchProtoOwnerRoute(
 ): Promise<Response | undefined> {
   const screenshotReply = await dispatchProtoTerminalDirectoryRoute(unix, request);
   if (screenshotReply) return screenshotReply;
+
+  const accessReply = await dispatchProtoAccessRoute(unix, request);
+  if (accessReply) return accessReply;
 
   const pathname = request.path.split("?", 1)[0] ?? request.path;
   if (request.body && request.body.byteLength > MAX_LOCAL_API_BODY_BYTES) {
