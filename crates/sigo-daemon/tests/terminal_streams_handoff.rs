@@ -173,6 +173,7 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         managed: false,
         core_config: CoreConfig::from_env(Some(Vec::new())),
         handoff_path: Some(handoff_path.clone()),
+        replica_credential_reader: None,
     })
     .await
     {
@@ -241,6 +242,7 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
+        replica_credential_reader: None,
     })
     .await
     {
@@ -461,6 +463,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
+        replica_credential_reader: None,
     })
     .await
     {

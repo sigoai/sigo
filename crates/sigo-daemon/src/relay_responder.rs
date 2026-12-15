@@ -1114,6 +1114,10 @@ mod tests {
             supervision: SupervisionRegistry::new(),
             streams,
             agents,
+            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
+                state_dir.clone(),
+                None,
+            ),
             restart_tx: None,
             allow_remote_writes: false,
         });

@@ -16,10 +16,12 @@ pub mod local_state;
 pub mod output;
 pub mod status;
 pub mod table;
+pub mod task;
 pub mod terminal;
 pub mod terminal_attach;
 pub mod version;
 pub mod workbench;
+pub mod workspace;
 
 use std::io::{IsTerminal, Write};
 

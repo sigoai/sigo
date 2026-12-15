@@ -4,11 +4,16 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use sigo_daemon::core_probe::{
     CoreConfig, CoreReportJson, describe_core_human, format_core_report_json,
 };
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, record_failure_and_backoff, start_daemon};
+use sigo_daemon::daemon::{
+    DaemonOptions, ReplicaCredentialProvider, StartOutcome, record_failure_and_backoff,
+    start_daemon,
+};
 use sigo_daemon::handoff::ENV_HANDOFF_PATH;
 use sigo_daemon::loopback::read_local_owner_info;
 use sigo_daemon::service::{
@@ -16,10 +21,12 @@ use sigo_daemon::service::{
     query_service_status, read_service_logs, restart_service, start_service, stop_service,
     uninstall_service,
 };
+use sigo_daemon::workspace_replica::StoredReplicaCredential;
 use sigo_store::{HolderRecord, read_instance_holder};
 use tokio::sync::watch;
 
 use crate::codes::{ErrorCode, ExitCode};
+use crate::credential_store::AccountCredentialStore;
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter};
 
@@ -230,6 +237,17 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
         let (stop_tx, mut stop_rx) = watch::channel(false);
         spawn_signal_watcher(stop_tx);
 
+        let cred_state_dir = state_dir.clone();
+        let replica_credential_reader = Some(ReplicaCredentialProvider(Arc::new(move |service| {
+            let store = AccountCredentialStore::open(&cred_state_dir, service);
+            let saved = store.read().ok()??;
+            Some(StoredReplicaCredential {
+                receipt_id: saved.receipt_id().to_owned(),
+                bearer: saved.bearer,
+                account_id: saved.account_id,
+            })
+        })));
+
         match start_daemon(DaemonOptions {
             state_dir: state_dir.clone(),
             app_version: APP_VERSION.to_owned(),
@@ -238,6 +256,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
             managed,
             core_config: core_config.clone(),
             handoff_path,
+            replica_credential_reader,
         })
         .await
         {

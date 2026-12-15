@@ -7,8 +7,8 @@ use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
 use crate::{
-    account, agent, api, computer, daemon, doctor, inbox, status, terminal, terminal_attach,
-    version, workbench,
+    account, agent, api, computer, daemon, doctor, inbox, status, task, terminal, terminal_attach,
+    version, workbench, workspace,
 };
 
 #[derive(Debug, Parser)]
@@ -729,6 +729,108 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             } => workbench::run_space_open(reference, print, web, output),
         },
         Command::Api { procedure, yes } => api::run_api(procedure, yes, output),
+        Command::Workspace { command } => match command {
+            WorkspaceCommand::List => workspace::run_list(output),
+            WorkspaceCommand::Use {
+                workspace_arg,
+                workspace,
+            } => workspace::run_use(workspace_arg, workspace, output),
+            WorkspaceCommand::View {
+                workspace_arg,
+                workspace,
+                web,
+            } => workspace::run_view(workspace_arg, workspace, web, output),
+        },
+        Command::Task { command } => match command {
+            TaskCommand::List {
+                workspace,
+                status,
+                priority,
+                owner,
+                search,
+            } => task::run_list(
+                task::TaskListOptions {
+                    workspace,
+                    status,
+                    priority,
+                    owner,
+                    search,
+                },
+                output,
+            ),
+            TaskCommand::View {
+                task: selector,
+                workspace,
+                web,
+            } => task::run_view(selector, workspace, web, output),
+            TaskCommand::Create {
+                title,
+                workspace,
+                no_wait,
+                status,
+                priority,
+                owner,
+                due_date,
+            } => task::run_create(
+                title,
+                task::TaskCreateOptions {
+                    workspace,
+                    no_wait,
+                    status,
+                    priority,
+                    owner,
+                    due_date,
+                },
+                output,
+            ),
+            TaskCommand::Edit {
+                task: selector,
+                workspace,
+                no_wait,
+                title,
+                status,
+                priority,
+                owner,
+                due_date,
+            } => task::run_edit(
+                selector,
+                task::TaskEditOptions {
+                    workspace,
+                    no_wait,
+                    title,
+                    status,
+                    priority,
+                    owner,
+                    due_date,
+                },
+                output,
+            ),
+            TaskCommand::Close {
+                task: selector,
+                workspace,
+                no_wait,
+            } => task::run_close(selector, workspace, no_wait, output),
+            TaskCommand::Comment {
+                task: selector,
+                text,
+                workspace,
+                no_wait,
+            } => task::run_comment(selector, text, workspace, no_wait, output),
+        },
+        Command::Document {
+            command: DocumentCommand::View { document: None, .. },
+        } => output.failure(&CliError::new(
+            ErrorCode::Usage,
+            "Use a Document title or ID.",
+            "sigo document list",
+        )),
+        Command::Project {
+            command: ProjectCommand::View { project: None, .. },
+        } => output.failure(&CliError::new(
+            ErrorCode::Usage,
+            "Use a Project name or ID.",
+            "sigo project list",
+        )),
         Command::Agent { command } => match command {
             AgentCommand::List { computer } => agent::run_list(computer, output),
             AgentCommand::View {
