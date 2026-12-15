@@ -21,18 +21,19 @@ use sigo_channel::rpc::{
 };
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{
-    DaemonDescriptor, DiagnosticsRequest, DiagnosticsResponse, EnvironmentHeartbeat,
-    EnvironmentSnapshotReason, HelloRequest, HelloResponse, ListLocalDevicesRequest,
-    MutateComputerRequest, RefreshLinkRequest, StatusRequest, StatusResponse,
-    StreamEnvironmentRequest, StreamEnvironmentResponse, stream_environment_response,
+    ComputerMutationAction, ComputerMutationOutcome, DaemonDescriptor, DiagnosticsRequest,
+    DiagnosticsResponse, EnvironmentHeartbeat, EnvironmentSnapshotReason, HelloRequest,
+    HelloResponse, ListLocalDevicesRequest, MutateComputerRequest, MutateComputerResponse,
+    RefreshLinkRequest, StatusRequest, StatusResponse, StreamEnvironmentRequest,
+    StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::terminal::v1::{
-    ExecProgramRequest, ListCatalogRequest, PrepareRestartRequest, PrepareRestartResponse,
-    SendInputRequest,
+    ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, PrepareRestartRequest,
+    PrepareRestartResponse, SendInputRequest, SendInputResponse,
 };
 use sigo_protocol::terminals::v1::{
-    GetCatalogRequest, ListAgentsRequest, ReadScreenRequest, ReplyAgentRequest, StopAgentRequest,
-    WaitAgentRequest,
+    GetCatalogRequest, ListAgentsRequest, ReadScreenRequest, ReplyAgentRequest, ReplyAgentResponse,
+    StopAgentRequest, StopAgentResponse, WaitAgentRequest,
 };
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, ForgetRequest, GetDocumentRequest, GetProjectRequest, GetTaskRequest,
@@ -41,17 +42,17 @@ use sigo_protocol::workspaces::v1::{
 };
 use sigo_protocol::{
     DOMAIN_CODE_ACCOUNT_MISMATCH, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_PERMISSION_DENIED,
-    DOMAIN_CODE_SIGN_IN_REQUIRED, DOMAIN_CODE_SYNC_PENDING, DOMAIN_CODE_USAGE, METHOD_AGENT_LIST,
-    METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
-    METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
-    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_ENVIRONMENT_STREAM,
-    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
-    METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT,
-    METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG,
-    METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT,
-    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
-    METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
-    SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method, negotiate_hello,
+    DOMAIN_CODE_REMOTE_WRITE_DISABLED, DOMAIN_CODE_SIGN_IN_REQUIRED, DOMAIN_CODE_SYNC_PENDING,
+    DOMAIN_CODE_USAGE, METHOD_AGENT_LIST, METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT,
+    METHOD_COMPUTER_LIST_LOCAL_DEVICES, METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK,
+    METHOD_ENVIRONMENT_DIAGNOSTICS, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
+    METHOD_ENVIRONMENT_STREAM, METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM,
+    METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
+    METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN,
+    METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT,
+    METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
+    METHOD_WORKSPACES_LIST_PROJECTS, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
+    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method, negotiate_hello,
 };
 use tokio::net::UnixListener;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
@@ -71,6 +72,9 @@ use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
 use crate::layout::{LayoutManager, register_layout_handlers};
 use crate::notifications::NotificationsManager;
 use crate::notifications::rpc::register_notifications_handlers;
+use crate::operation_approvals::{
+    ApprovalExecutionOutcome, OperationApprovalFacts, OperationApprovals,
+};
 use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
@@ -110,6 +114,7 @@ pub struct DaemonRpcState {
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
     pub inbox: InboxService,
+    pub operation_approvals: OperationApprovals,
     pub notifications: NotificationsManager,
     pub layout: LayoutManager,
     pub terminal_directory: TerminalDirectoryManager,
@@ -420,8 +425,9 @@ pub async fn serve_authenticated_mux_session_with_options(
                     continue;
                 }
                 let attach_state = Arc::clone(&dispatch_state);
+                let attach_peer = dispatch_peer.clone();
                 tokio::spawn(async move {
-                    handle_remote_attach_stream(mux_stream, attach_state).await;
+                    handle_remote_attach_stream(mux_stream, attach_state, attach_peer).await;
                 });
             } else if let Some(hdr) = decoded_header
                 && is_runtime_method(&hdr.method)
@@ -856,7 +862,7 @@ pub fn register_terminal_handlers_for_caller(
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
-                caller.require_owner_access()?;
+                let peer = caller.require_owner_peer()?.clone();
                 let req = SendInputRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -864,7 +870,61 @@ pub fn register_terminal_handlers_for_caller(
                         format!("Invalid SendInputRequest: {err}"),
                     )
                 })?;
-                let resp = state.streams.send_input(req).await;
+                let is_machine = match req.reference.as_ref() {
+                    Some(r) => {
+                        state
+                            .streams
+                            .is_machine_target(&r.core_id, &r.address)
+                            .await
+                    }
+                    None => false,
+                };
+                let resp = if is_machine {
+                    if !state.allow_remote_writes {
+                        return Err(Trailer::error(
+                            StatusCode::PermissionDenied,
+                            DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                            "Cross-Computer writes are disabled by the Computer service.",
+                        ));
+                    }
+                    let target_label = req
+                        .reference
+                        .as_ref()
+                        .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.address))
+                        .unwrap_or_else(|| "Terminal".to_owned());
+                    let facts = OperationApprovalFacts {
+                        action: "terminal send".to_owned(),
+                        target: target_label,
+                    };
+                    let immediate_state = Arc::clone(&state);
+                    let immediate_req = req.clone();
+                    let deferred_state = Arc::clone(&state);
+                    let deferred_req = req;
+                    state
+                        .operation_approvals
+                        .admit(
+                            &peer,
+                            facts,
+                            move || async move {
+                                immediate_state.streams.send_input(immediate_req).await
+                            },
+                            move || async move {
+                                let res: SendInputResponse =
+                                    deferred_state.streams.send_input(deferred_req).await;
+                                if res.accepted {
+                                    ApprovalExecutionOutcome::Succeeded
+                                } else if res.error_code == "outcome_unknown" {
+                                    ApprovalExecutionOutcome::OutcomeUnknown
+                                } else {
+                                    ApprovalExecutionOutcome::Unavailable
+                                }
+                            },
+                        )
+                        .await
+                        .map_err(|err| err.into_trailer())?
+                } else {
+                    state.streams.send_input(req).await
+                };
                 Ok(resp.encode_to_vec())
             }
         });
@@ -877,7 +937,7 @@ pub fn register_terminal_handlers_for_caller(
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
-                caller.require_owner_access()?;
+                let peer = caller.require_owner_peer()?.clone();
                 let req = ExecProgramRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -885,7 +945,61 @@ pub fn register_terminal_handlers_for_caller(
                         format!("Invalid ExecProgramRequest: {err}"),
                     )
                 })?;
-                let resp = state.streams.exec_program(req).await;
+                let is_machine = match req.reference.as_ref() {
+                    Some(r) => {
+                        state
+                            .streams
+                            .is_machine_target(&r.core_id, &r.address)
+                            .await
+                    }
+                    None => false,
+                };
+                let resp = if is_machine {
+                    if !state.allow_remote_writes {
+                        return Err(Trailer::error(
+                            StatusCode::PermissionDenied,
+                            DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                            "Cross-Computer writes are disabled by the Computer service.",
+                        ));
+                    }
+                    let target_label = req
+                        .reference
+                        .as_ref()
+                        .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.address))
+                        .unwrap_or_else(|| "Terminal".to_owned());
+                    let facts = OperationApprovalFacts {
+                        action: "terminal exec".to_owned(),
+                        target: target_label,
+                    };
+                    let immediate_state = Arc::clone(&state);
+                    let immediate_req = req.clone();
+                    let deferred_state = Arc::clone(&state);
+                    let deferred_req = req;
+                    state
+                        .operation_approvals
+                        .admit(
+                            &peer,
+                            facts,
+                            move || async move {
+                                immediate_state.streams.exec_program(immediate_req).await
+                            },
+                            move || async move {
+                                let res: ExecProgramResponse =
+                                    deferred_state.streams.exec_program(deferred_req).await;
+                                if res.error_code.is_empty() {
+                                    ApprovalExecutionOutcome::Succeeded
+                                } else if res.error_code == "outcome_unknown" {
+                                    ApprovalExecutionOutcome::OutcomeUnknown
+                                } else {
+                                    ApprovalExecutionOutcome::Unavailable
+                                }
+                            },
+                        )
+                        .await
+                        .map_err(|err| err.into_trailer())?
+                } else {
+                    state.streams.exec_program(req).await
+                };
                 Ok(resp.encode_to_vec())
             }
         });
@@ -1294,7 +1408,62 @@ pub fn register_agent_handlers(
                         format!("Invalid ReplyAgentRequest: {err}"),
                     )
                 })?;
-                let resp = state.agents.reply_agent(req).await;
+                let is_machine = match req.request.as_ref().and_then(|r| r.reference.as_ref()) {
+                    Some(r) => {
+                        state
+                            .streams
+                            .is_machine_target(&r.core_id, &r.address)
+                            .await
+                    }
+                    None => false,
+                };
+                let resp = if is_machine {
+                    if !state.allow_remote_writes {
+                        return Err(Trailer::error(
+                            StatusCode::PermissionDenied,
+                            DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                            "Cross-Computer writes are disabled by the Computer service.",
+                        ));
+                    }
+                    let target_label = req
+                        .request
+                        .as_ref()
+                        .and_then(|r| r.reference.as_ref())
+                        .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.address))
+                        .unwrap_or_else(|| "Agent".to_owned());
+                    let facts = OperationApprovalFacts {
+                        action: "Reply to agent".to_owned(),
+                        target: target_label,
+                    };
+                    let immediate_state = Arc::clone(&state);
+                    let immediate_req = req.clone();
+                    let deferred_state = Arc::clone(&state);
+                    let deferred_req = req;
+                    state
+                        .operation_approvals
+                        .admit(
+                            &peer,
+                            facts,
+                            move || async move {
+                                immediate_state.agents.reply_agent(immediate_req).await
+                            },
+                            move || async move {
+                                let res: ReplyAgentResponse =
+                                    deferred_state.agents.reply_agent(deferred_req).await;
+                                if res.status == "sent" {
+                                    ApprovalExecutionOutcome::Succeeded
+                                } else if res.error_code == "outcome_unknown" {
+                                    ApprovalExecutionOutcome::OutcomeUnknown
+                                } else {
+                                    ApprovalExecutionOutcome::Unavailable
+                                }
+                            },
+                        )
+                        .await
+                        .map_err(|err| err.into_trailer())?
+                } else {
+                    state.agents.reply_agent(req).await
+                };
                 Ok(resp.encode_to_vec())
             }
         });
@@ -1314,7 +1483,61 @@ pub fn register_agent_handlers(
                         format!("Invalid StopAgentRequest: {err}"),
                     )
                 })?;
-                let resp = state.agents.stop_agent(req).await;
+                let is_machine = match req.reference.as_ref() {
+                    Some(r) => {
+                        state
+                            .streams
+                            .is_machine_target(&r.core_id, &r.address)
+                            .await
+                    }
+                    None => false,
+                };
+                let resp = if is_machine {
+                    if !state.allow_remote_writes {
+                        return Err(Trailer::error(
+                            StatusCode::PermissionDenied,
+                            DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                            "Cross-Computer writes are disabled by the Computer service.",
+                        ));
+                    }
+                    let target_label = req
+                        .reference
+                        .as_ref()
+                        .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.address))
+                        .unwrap_or_else(|| "Agent".to_owned());
+                    let facts = OperationApprovalFacts {
+                        action: "Stop agent".to_owned(),
+                        target: target_label,
+                    };
+                    let immediate_state = Arc::clone(&state);
+                    let immediate_req = req.clone();
+                    let deferred_state = Arc::clone(&state);
+                    let deferred_req = req;
+                    state
+                        .operation_approvals
+                        .admit(
+                            &peer,
+                            facts,
+                            move || async move {
+                                immediate_state.agents.stop_agent(immediate_req).await
+                            },
+                            move || async move {
+                                let res: StopAgentResponse =
+                                    deferred_state.agents.stop_agent(deferred_req).await;
+                                if res.stopped {
+                                    ApprovalExecutionOutcome::Succeeded
+                                } else if res.error_code == "outcome_unknown" {
+                                    ApprovalExecutionOutcome::OutcomeUnknown
+                                } else {
+                                    ApprovalExecutionOutcome::Unavailable
+                                }
+                            },
+                        )
+                        .await
+                        .map_err(|err| err.into_trailer())?
+                } else {
+                    state.agents.stop_agent(req).await
+                };
                 Ok(resp.encode_to_vec())
             }
         });
@@ -1342,13 +1565,87 @@ pub fn register_computer_handlers(
                         format!("Invalid MutateComputerRequest: {err}"),
                     )
                 })?;
-                let resp = handle_mutate_computer(
-                    &state.state_dir,
-                    state.allow_remote_writes,
-                    &state.relay_state,
-                    req,
-                )
-                .await;
+                let action = ComputerMutationAction::try_from(req.action)
+                    .unwrap_or(ComputerMutationAction::Unspecified);
+                let is_local = req.computer_id == state.environment_id();
+                let resp = if is_local && action == ComputerMutationAction::Rename {
+                    handle_mutate_computer(
+                        &state.state_dir,
+                        state.allow_remote_writes,
+                        &state.relay_state,
+                        req,
+                    )
+                    .await
+                } else if !is_local && !state.allow_remote_writes {
+                    MutateComputerResponse {
+                        outcome: ComputerMutationOutcome::Error as i32,
+                        error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                    }
+                } else if matches!(
+                    action,
+                    ComputerMutationAction::Rename | ComputerMutationAction::Unlink
+                ) {
+                    let action_label = if action == ComputerMutationAction::Rename {
+                        format!("Rename Computer to {}", req.name)
+                    } else {
+                        "Unlink Computer".to_owned()
+                    };
+                    let facts = OperationApprovalFacts {
+                        action: action_label,
+                        target: req.computer_id.clone(),
+                    };
+                    let immediate_state = Arc::clone(&state);
+                    let immediate_req = req.clone();
+                    let deferred_state = Arc::clone(&state);
+                    let deferred_req = req;
+                    state
+                        .operation_approvals
+                        .admit(
+                            &peer,
+                            facts,
+                            move || async move {
+                                handle_mutate_computer(
+                                    &immediate_state.state_dir,
+                                    immediate_state.allow_remote_writes,
+                                    &immediate_state.relay_state,
+                                    immediate_req,
+                                )
+                                .await
+                            },
+                            move || async move {
+                                let res = handle_mutate_computer(
+                                    &deferred_state.state_dir,
+                                    deferred_state.allow_remote_writes,
+                                    &deferred_state.relay_state,
+                                    deferred_req,
+                                )
+                                .await;
+                                let outcome = ComputerMutationOutcome::try_from(res.outcome)
+                                    .unwrap_or(ComputerMutationOutcome::Unspecified);
+                                if matches!(
+                                    outcome,
+                                    ComputerMutationOutcome::Renamed
+                                        | ComputerMutationOutcome::Unlinked
+                                ) {
+                                    ApprovalExecutionOutcome::Succeeded
+                                } else if res.error_code == "unconfirmed" {
+                                    ApprovalExecutionOutcome::OutcomeUnknown
+                                } else {
+                                    ApprovalExecutionOutcome::Unavailable
+                                }
+                            },
+                        )
+                        .await
+                        .map_err(|err| err.into_trailer())?
+                } else {
+                    handle_mutate_computer(
+                        &state.state_dir,
+                        state.allow_remote_writes,
+                        &state.relay_state,
+                        req,
+                    )
+                    .await
+                };
                 Ok(resp.encode_to_vec())
             }
         });

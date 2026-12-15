@@ -23,20 +23,24 @@ use sigo_channel::rpc::{
     Trailer,
 };
 use sigo_protocol::terminals::v1::{
-    AgentRequest, AgentTerminalRef, GetInboxRequest, GetInboxResponse, InboxAgentSummary,
+    AgentRequest, AgentTerminalRef, DecideOperationApprovalRequest,
+    DecideOperationApprovalResponse, GetInboxRequest, GetInboxResponse, InboxAgentSummary,
     InboxControlHolder, InboxControlHolderKind, InboxCursor, InboxDisplayEntry,
     InboxDisplaySnapshot, InboxEntry as ProtoInboxEntry,
     InboxEntryIdentity as ProtoInboxEntryIdentity, InboxFallbackTerminal, InboxHandlerInfo,
     InboxHandoff as ProtoInboxHandoff, InboxMark as ProtoInboxMark,
     InboxMarkAction as ProtoInboxMarkAction, InboxQuickReplyInput, InboxQuickReplyInputKind,
     InboxRemoved, InboxRequestStatus, InboxResumed, InboxSnapshot, MarkInboxRequest,
-    MarkInboxResponse, PreviewInboxRequest, PreviewInboxResponse, ReplyInboxRequest,
-    ReplyInboxResponse, StreamInboxDisplayRequest, StreamInboxDisplayResponse, StreamInboxRequest,
-    StreamInboxResponse, stream_inbox_display_response, stream_inbox_response,
+    MarkInboxResponse, OperationApproval as ProtoOperationApproval,
+    OperationApprovalDecision as ProtoOperationApprovalDecision, PreviewInboxRequest,
+    PreviewInboxResponse, ReplyInboxRequest, ReplyInboxResponse, StreamInboxDisplayRequest,
+    StreamInboxDisplayResponse, StreamInboxRequest, StreamInboxResponse,
+    stream_inbox_display_response, stream_inbox_response,
 };
 use sigo_protocol::{
     DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_OUTCOME_UNKNOWN,
-    DOMAIN_CODE_SESSION_ENDED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_INBOX_GET, METHOD_INBOX_MARK,
+    DOMAIN_CODE_REQUEST_UNAVAILABLE, DOMAIN_CODE_SESSION_ENDED, DOMAIN_CODE_SESSION_REQUIRED,
+    METHOD_INBOX_DECIDE_OPERATION_APPROVAL, METHOD_INBOX_GET, METHOD_INBOX_MARK,
     METHOD_INBOX_PREVIEW, METHOD_INBOX_REPLY, METHOD_INBOX_STREAM, METHOD_INBOX_STREAM_DISPLAY,
 };
 use sigo_records::records::ControlHolder;
@@ -54,6 +58,9 @@ use crate::agents::projection::{
 };
 use crate::notifications::NotificationsManager;
 use crate::notifications::handoff::DesktopHandoffTracker;
+use crate::operation_approvals::{
+    ApprovalAuthority, OperationApproval, OperationApprovalDecision, OperationApprovals,
+};
 use crate::peer::PeerCredentials;
 use crate::rpc_server::DaemonRpcState;
 
@@ -150,7 +157,7 @@ pub enum InboxDiff {
 }
 
 pub fn diff_inbox(previous: &TerminalInbox, next: &TerminalInbox) -> Vec<InboxDiff> {
-    if previous.handoff != next.handoff {
+    if previous.handoff != next.handoff || previous.approvals != next.approvals {
         return vec![InboxDiff::Snapshot(next.clone())];
     }
     if previous.fallback.is_some() || next.fallback.is_some() {
@@ -223,6 +230,22 @@ pub fn inbox_entry_to_proto(entry: &InboxEntry) -> ProtoInboxEntry {
     }
 }
 
+pub fn operation_approval_to_proto(approval: &OperationApproval) -> ProtoOperationApproval {
+    ProtoOperationApproval {
+        id: approval.id.clone(),
+        origin: approval.origin.clone(),
+        agent: approval.agent.clone(),
+        terminal: Some(ref_to_proto(&approval.terminal)),
+        action: approval.action.clone(),
+        target: approval.target.clone(),
+        created_at: approval.created_at,
+        expires_at: approval.expires_at,
+        state: approval.state.to_proto(),
+        has_decided_by: approval.decided_by.is_some(),
+        decided_by: approval.decided_by.clone().unwrap_or_default(),
+    }
+}
+
 /// Converts a domain `TerminalInbox` to `sigo.terminals.v1.InboxSnapshot`.
 pub fn inbox_to_proto(inbox: &TerminalInbox) -> InboxSnapshot {
     let entries = inbox.entries.iter().map(inbox_entry_to_proto).collect();
@@ -248,6 +271,11 @@ pub fn inbox_to_proto(inbox: &TerminalInbox) -> InboxSnapshot {
             left_at: h.left_at,
             expires_at: h.expires_at,
         }),
+        approvals: inbox
+            .approvals
+            .iter()
+            .map(operation_approval_to_proto)
+            .collect(),
     }
 }
 
@@ -669,6 +697,7 @@ pub struct InboxService {
     marks: InboxMarksStore,
     handoff: Arc<StdMutex<Option<DesktopHandoffTracker>>>,
     notifications: Arc<StdMutex<Option<NotificationsManager>>>,
+    approvals: Arc<StdMutex<Option<OperationApprovals>>>,
     replay: Arc<StdMutex<InboxReplay>>,
     display_replay: Arc<StdMutex<InboxDisplayReplay>>,
     handlers: Arc<StdMutex<HashMap<String, InboxHandlerRecord>>>,
@@ -682,6 +711,7 @@ impl InboxService {
             marks,
             handoff: Arc::new(StdMutex::new(None)),
             notifications: Arc::new(StdMutex::new(None)),
+            approvals: Arc::new(StdMutex::new(None)),
             replay: Arc::new(StdMutex::new(InboxReplay::new())),
             display_replay: Arc::new(StdMutex::new(InboxDisplayReplay::new())),
             handlers: Arc::new(StdMutex::new(HashMap::new())),
@@ -701,12 +731,35 @@ impl InboxService {
         *self.notifications.lock().expect("inbox notifications lock") = Some(notifications);
     }
 
+    /// Attaches `OperationApprovals` so pending/settled Agent-context approval Requests surface
+    /// in `GetInbox` and `StreamInbox` and can be decided via `DecideOperationApproval`.
+    pub fn attach_operation_approvals(&self, approvals: OperationApprovals) {
+        *self.approvals.lock().expect("inbox approvals lock") = Some(approvals);
+    }
+
     fn subscribe_handoff(&self) -> Option<watch::Receiver<u64>> {
         self.handoff
             .lock()
             .expect("inbox handoff lock")
             .as_ref()
             .map(DesktopHandoffTracker::subscribe)
+    }
+
+    fn subscribe_approvals(&self) -> Option<watch::Receiver<u64>> {
+        self.approvals
+            .lock()
+            .expect("inbox approvals lock")
+            .as_ref()
+            .map(OperationApprovals::subscribe)
+    }
+
+    fn current_approvals(&self) -> Vec<OperationApproval> {
+        self.approvals
+            .lock()
+            .expect("inbox approvals lock")
+            .as_ref()
+            .map(OperationApprovals::snapshot)
+            .unwrap_or_default()
     }
 
     fn decorate_with_handoff(&self, inbox: &TerminalInbox) -> TerminalInbox {
@@ -717,6 +770,7 @@ impl InboxService {
             .expect("inbox handoff lock")
             .as_ref()
             .and_then(DesktopHandoffTracker::current);
+        decorated.approvals = self.current_approvals();
         decorated
     }
 
@@ -724,16 +778,42 @@ impl InboxService {
         &self.marks
     }
 
-    /// Returns the latest marks-and-handoff-decorated `TerminalInbox`, or `None` if no core is connected.
+    /// Returns the latest marks-, handoff-, and approvals-decorated `TerminalInbox`, or `None` if
+    /// no core is connected and no operation approvals are pending.
     pub fn current_decorated(&self) -> Option<TerminalInbox> {
-        let projected = self.agents.current()?;
-        Some(self.decorate_with_handoff(&projected.inbox))
+        if let Some(projected) = self.agents.current() {
+            return Some(self.decorate_with_handoff(&projected.inbox));
+        }
+        let approvals = self.current_approvals();
+        if approvals.is_empty() {
+            None
+        } else {
+            Some(TerminalInbox {
+                entries: Vec::new(),
+                fallback: None,
+                handoff: None,
+                approvals,
+            })
+        }
     }
 
-    /// Waits briefly for initial projection (or reads fresh from core) and applies marks and handoff.
+    /// Waits briefly for initial projection (or reads fresh from core) and applies marks, handoff,
+    /// and operation approvals.
     pub async fn ensure_decorated(&self) -> Option<TerminalInbox> {
-        let projected = self.agents.ensure_projected().await?;
-        Some(self.decorate_with_handoff(&projected.inbox))
+        if let Some(projected) = self.agents.ensure_projected().await {
+            return Some(self.decorate_with_handoff(&projected.inbox));
+        }
+        let approvals = self.current_approvals();
+        if approvals.is_empty() {
+            None
+        } else {
+            Some(TerminalInbox {
+                entries: Vec::new(),
+                fallback: None,
+                handoff: None,
+                approvals,
+            })
+        }
     }
 
     /// Handles `InboxService/GetInbox`.
@@ -1175,6 +1255,7 @@ impl InboxService {
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
         let mut handoff_rx = self.subscribe_handoff();
+        let mut approvals_rx = self.subscribe_approvals();
 
         let Some(mut previous) = self.ensure_decorated().await else {
             return Err(Trailer::error(
@@ -1230,6 +1311,17 @@ impl InboxService {
                         std::future::pending().await
                     }
                 }, if handoff_rx.is_some() => {
+                    if res.is_err() {
+                        return Ok(());
+                    }
+                }
+                res = async {
+                    if let Some(ref mut rx) = approvals_rx {
+                        rx.changed().await
+                    } else {
+                        std::future::pending().await
+                    }
+                }, if approvals_rx.is_some() => {
                     if res.is_err() {
                         return Ok(());
                     }
@@ -1839,6 +1931,7 @@ impl InboxService {
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
         let mut handoff_rx = self.subscribe_handoff();
+        let mut approvals_rx = self.subscribe_approvals();
 
         // Wait for the first available snapshot (immediate if core is already connected).
         let mut previous = if let Some(current) = self.current_decorated() {
@@ -1874,6 +1967,13 @@ impl InboxService {
                     _ = push.cancelled() => 0u8,
                     _ = close_rx.wait_for(|&v| v) => 1u8,
                     res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
+                    res = async {
+                        if let Some(ref mut rx) = approvals_rx {
+                            rx.changed().await
+                        } else {
+                            std::future::pending().await
+                        }
+                    }, if approvals_rx.is_some() => if res.is_err() { 1u8 } else { 2u8 },
                 };
                 match wait_outcome {
                     0 => return,
@@ -1913,6 +2013,13 @@ impl InboxService {
                         std::future::pending().await
                     }
                 }, if handoff_rx.is_some() => if res.is_err() { 1u8 } else { 2u8 },
+                res = async {
+                    if let Some(ref mut rx) = approvals_rx {
+                        rx.changed().await
+                    } else {
+                        std::future::pending().await
+                    }
+                }, if approvals_rx.is_some() => if res.is_err() { 1u8 } else { 2u8 },
             };
             match wait_outcome {
                 0 => return,
@@ -2093,6 +2200,80 @@ pub fn register_inbox_handlers_for_caller(
     }
 
     {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(METHOD_INBOX_DECIDE_OPERATION_APPROVAL, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            async move {
+                caller.require_workbench_access(&state.access)?;
+                let req =
+                    DecideOperationApprovalRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            format!("Invalid DecideOperationApprovalRequest: {err}"),
+                        )
+                    })?;
+                if Uuid::parse_str(&req.request_id).is_err() {
+                    return Err(Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        "Invalid approval request ID.",
+                    ));
+                }
+                let decision = match ProtoOperationApprovalDecision::try_from(req.decision) {
+                    Ok(ProtoOperationApprovalDecision::Approve) => {
+                        OperationApprovalDecision::Approve
+                    }
+                    Ok(ProtoOperationApprovalDecision::Decline) => {
+                        OperationApprovalDecision::Decline
+                    }
+                    _ => {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Decision must be approve or decline.",
+                        ));
+                    }
+                };
+                let authority = match &caller {
+                    SessionCaller::Local(_) => ApprovalAuthority::local_owner(),
+                    SessionCaller::Relay(ctx) => {
+                        let holder = resolve_caller_holder(&caller, &state.access);
+                        let label = match holder {
+                            ControlHolder::Device { name: Some(name) } if !name.is_empty() => name,
+                            _ => "Trusted device".to_owned(),
+                        };
+                        let ctx_check = Arc::clone(ctx);
+                        let access_check = state.access.clone();
+                        ApprovalAuthority {
+                            label,
+                            revocation_rx: ctx.revocation_receiver(),
+                            is_active: Box::new(move || ctx_check.is_active_trusted(&access_check)),
+                        }
+                    }
+                };
+                let Some(approval) = state
+                    .operation_approvals
+                    .decide(&req.request_id, decision, authority)
+                    .await
+                else {
+                    return Err(Trailer::error(
+                        StatusCode::NotFound,
+                        DOMAIN_CODE_REQUEST_UNAVAILABLE,
+                        "Operation approval request is unavailable.",
+                    ));
+                };
+                Ok(DecideOperationApprovalResponse {
+                    approval: Some(operation_approval_to_proto(&approval)),
+                }
+                .encode_to_vec())
+            }
+        });
+    }
+
+    {
         server.handle(
             METHOD_INBOX_STREAM_DISPLAY,
             Arc::new(
@@ -2186,6 +2367,7 @@ mod tests {
                 title: "plain".to_owned(),
             }]),
             handoff: None,
+            approvals: Vec::new(),
         };
         assert!(diff_inbox(&fallback, &fallback).is_empty());
 
@@ -2193,6 +2375,7 @@ mod tests {
             entries: vec![sample_entry("t1", AgentState::Blocked, false)],
             fallback: None,
             handoff: None,
+            approvals: Vec::new(),
         };
         assert_eq!(
             diff_inbox(&fallback, &one),
@@ -2206,6 +2389,7 @@ mod tests {
             ],
             fallback: None,
             handoff: None,
+            approvals: Vec::new(),
         };
         let diffs = diff_inbox(&one, &updated);
         assert_eq!(diffs.len(), 2);
@@ -2218,6 +2402,7 @@ mod tests {
             entries: vec![sample_entry("t2", AgentState::Working, false)],
             fallback: None,
             handoff: None,
+            approvals: Vec::new(),
         };
         let rem_diffs = diff_inbox(&updated, &removed);
         assert_eq!(rem_diffs.len(), 1);
@@ -2231,6 +2416,7 @@ mod tests {
             entries: vec![sample_entry("t1", AgentState::Blocked, false)],
             fallback: None,
             handoff: None,
+            approvals: Vec::new(),
         };
         let c1 = replay.checkpoint(&snap1);
         let c1_again = replay.checkpoint(&snap1);
@@ -2244,6 +2430,7 @@ mod tests {
                 entries: vec![e],
                 fallback: None,
                 handoff: None,
+                approvals: Vec::new(),
             };
             let _ = replay.checkpoint(&snap);
         }
@@ -2272,6 +2459,7 @@ mod tests {
                 title: "fallback".to_owned(),
             }]),
             handoff: None,
+            approvals: Vec::new(),
         };
 
         let snap = build_display_snapshot(&inbox);
@@ -2299,6 +2487,7 @@ mod tests {
             entries: many,
             fallback: None,
             handoff: None,
+            approvals: Vec::new(),
         });
         assert_eq!(bounded.entries.len(), MAX_DISPLAY_ENTRIES);
         // Oldest 5 idle entries (`t0`..`t4`) evicted; `t5`..`t54` remain in original order.
@@ -2316,6 +2505,7 @@ mod tests {
             entries: vec![sample_entry("t1", AgentState::Blocked, false)],
             fallback: None,
             handoff: None,
+            approvals: Vec::new(),
         });
         let c1 = replay.checkpoint(&snap);
         let c2 = replay.checkpoint(&snap);

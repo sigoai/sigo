@@ -33,6 +33,7 @@ use crate::layout::LayoutManager;
 use crate::loopback::{RunningLoopback, bind_loopback_listener};
 use crate::notifications::NotificationsManager;
 use crate::notifications::handoff::DesktopHandoffTracker;
+use crate::operation_approvals::OperationApprovals;
 use crate::relay_link::{RelayState, spawn_relay_supervisor};
 use crate::rpc_server::{
     DaemonRpcState, ListenerStartMode, LocalRpcListener, RestartRequest,
@@ -392,6 +393,12 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     );
     inbox.attach_handoff(desktop_handoff);
     inbox.attach_notifications(notifications.clone());
+    let operation_approvals = OperationApprovals::new(
+        options.state_dir.clone(),
+        streams.clone(),
+        shutdown_rx.clone(),
+    );
+    inbox.attach_operation_approvals(operation_approvals.clone());
     let layout = LayoutManager::new(streams.clone(), agents.clone());
     let terminal_directory = TerminalDirectoryManager::new(streams.clone(), layout.clone());
     let worktree = WorktreeManager::new(
@@ -476,6 +483,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             "files".to_owned(),
             "inbox".to_owned(),
             "layout".to_owned(),
+            "native-operation-approval".to_owned(),
             "notifications".to_owned(),
             "remote-computer".to_owned(),
             "runtime-ondemand".to_owned(),
@@ -494,6 +502,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         streams: streams.clone(),
         agents: agents.clone(),
         inbox: inbox.clone(),
+        operation_approvals,
         notifications: notifications.clone(),
         layout,
         terminal_directory,

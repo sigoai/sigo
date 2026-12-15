@@ -1029,6 +1029,16 @@ async fn mutate_computer(
 
 fn map_local_rpc_err(err: LocalClientError) -> CliError {
     match err {
+        LocalClientError::Domain {
+            code,
+            message,
+            request_id,
+        } => {
+            if let Some(mapped) = CliError::operation_approval_error(&code, request_id) {
+                return mapped;
+            }
+            CliError::new(ErrorCode::Failed, message, "sigo computer list")
+        }
         LocalClientError::UpdateClient { .. } => CliError::new(
             ErrorCode::Failed,
             "The local Computer service and this Sigo CLI could not negotiate remote Computer access.",

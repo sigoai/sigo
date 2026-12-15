@@ -4,6 +4,8 @@ import {
   InboxMarkAction as ProtoInboxMarkAction,
   INVALID_REQUEST_DOMAIN_CODE,
   isDaemonRpcError,
+  OperationApprovalDecision as ProtoOperationApprovalDecision,
+  OperationApprovalState as ProtoOperationApprovalState,
   OUTCOME_UNKNOWN_DOMAIN_CODE,
   StatusCode,
   type ProtoAgentRequest,
@@ -11,6 +13,7 @@ import {
   type ProtoInboxCursor,
   type ProtoInboxEntry,
   type ProtoInboxSnapshot,
+  type ProtoOperationApproval,
   type ProtoStreamInboxResponse,
 } from "@sigo/daemon-protocol";
 
@@ -28,10 +31,17 @@ import {
   type InboxRequest,
   type TerminalInbox,
 } from "../inbox.ts";
+import {
+  operationApprovalSchema,
+  type OperationApproval,
+  type OperationApprovalDecision,
+  type OperationApprovalState,
+} from "../operation-approval.ts";
 import type { TerminalReference } from "../reference.ts";
 
 export const INBOX_CORE_UNAVAILABLE_DOMAIN_CODE = "core_unavailable";
 export const INBOX_SESSION_ENDED_DOMAIN_CODE = "session_ended";
+export const INBOX_REQUEST_UNAVAILABLE_DOMAIN_CODE = "request_unavailable";
 
 export type { ExtendedInboxMarkAction };
 
@@ -67,6 +77,13 @@ export class ProtoInboxSessionEndedError extends Error {
   constructor(message = "Session ended after quick reply was sent.") {
     super(message);
     this.name = "ProtoInboxSessionEndedError";
+  }
+}
+
+export class ProtoInboxRequestUnavailableError extends Error {
+  constructor(message = "Operation approval Request is no longer available.") {
+    super(message);
+    this.name = "ProtoInboxRequestUnavailableError";
   }
 }
 
@@ -172,6 +189,51 @@ export function decodeProtoInboxEntry(entry: ProtoInboxEntry): InboxEntry {
   });
 }
 
+function mapOperationApprovalStateFromProto(
+  state: ProtoOperationApprovalState,
+): OperationApprovalState {
+  switch (state) {
+    case ProtoOperationApprovalState.PENDING:
+      return "pending";
+    case ProtoOperationApprovalState.EXECUTING:
+      return "executing";
+    case ProtoOperationApprovalState.APPROVED:
+      return "approved";
+    case ProtoOperationApprovalState.DECLINED:
+      return "declined";
+    case ProtoOperationApprovalState.EXPIRED:
+      return "expired";
+    case ProtoOperationApprovalState.OUTCOME_UNKNOWN:
+      return "outcome_unknown";
+    default:
+      return "unavailable";
+  }
+}
+
+/** Decode a Protobuf `OperationApproval` into a schema-validated contract `OperationApproval`. */
+export function decodeProtoOperationApproval(approval: ProtoOperationApproval): OperationApproval {
+  return operationApprovalSchema.parse({
+    id: approval.id,
+    origin: approval.origin,
+    agent: approval.agent,
+    terminal: mapRefFromProto(approval.terminal),
+    action: approval.action,
+    target: approval.target,
+    createdAt: approval.createdAt,
+    expiresAt: approval.expiresAt,
+    state: mapOperationApprovalStateFromProto(approval.state),
+    ...(approval.decidedBy.length > 0 && { decidedBy: approval.decidedBy }),
+  });
+}
+
+export function encodeProtoOperationApprovalDecision(
+  decision: OperationApprovalDecision,
+): ProtoOperationApprovalDecision {
+  return decision === "approve"
+    ? ProtoOperationApprovalDecision.APPROVE
+    : ProtoOperationApprovalDecision.DECLINE;
+}
+
 /** Decode a Protobuf `InboxSnapshot` into a schema-validated contract `TerminalInbox`. */
 export function decodeProtoInboxSnapshot(snapshot: ProtoInboxSnapshot): TerminalInbox {
   return terminalInboxSchema.parse({
@@ -189,6 +251,9 @@ export function decodeProtoInboxSnapshot(snapshot: ProtoInboxSnapshot): Terminal
         leftAt: snapshot.handoff.leftAt,
         expiresAt: snapshot.handoff.expiresAt,
       },
+    }),
+    ...(snapshot.approvals.length > 0 && {
+      approvals: snapshot.approvals.map(decodeProtoOperationApproval),
     }),
   });
 }
@@ -297,6 +362,14 @@ export function mapInboxRpcError(error: unknown): never {
       error.status === StatusCode.UNAUTHENTICATED
     ) {
       throw new ProtoInboxUnauthorizedError(error.message || "Unauthorized Inbox access.");
+    }
+    if (
+      error.domainCode === INBOX_REQUEST_UNAVAILABLE_DOMAIN_CODE ||
+      error.status === StatusCode.NOT_FOUND
+    ) {
+      throw new ProtoInboxRequestUnavailableError(
+        error.message || "Operation approval Request is no longer available.",
+      );
     }
     if (
       error.domainCode === INVALID_REQUEST_DOMAIN_CODE ||

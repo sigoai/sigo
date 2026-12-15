@@ -373,6 +373,8 @@ pub const METHOD_INBOX_MARK: &str = "/sigo.terminals.v1.InboxService/MarkInbox";
 pub const METHOD_INBOX_PREVIEW: &str = "/sigo.terminals.v1.InboxService/PreviewInbox";
 pub const METHOD_INBOX_REPLY: &str = "/sigo.terminals.v1.InboxService/ReplyInbox";
 pub const METHOD_INBOX_STREAM_DISPLAY: &str = "/sigo.terminals.v1.InboxService/StreamInboxDisplay";
+pub const METHOD_INBOX_DECIDE_OPERATION_APPROVAL: &str =
+    "/sigo.terminals.v1.InboxService/DecideOperationApproval";
 
 /// Fully qualified RPC method paths for `sigo.terminals.v1.TerminalDirectoryService`.
 pub const METHOD_TERMINAL_DIRECTORY_LIST: &str =
@@ -495,6 +497,10 @@ pub const DOMAIN_CODE_OUTSIDE_ROOT: &str = "outside_root";
 pub const DOMAIN_CODE_SESSION_ENDED: &str = "session_ended";
 pub const DOMAIN_CODE_DELIVERY_UNAVAILABLE: &str = "delivery_unavailable";
 pub const DOMAIN_CODE_NOT_FOUND: &str = "not_found";
+pub const DOMAIN_CODE_APPROVAL_REQUIRED: &str = "approval_required";
+pub const DOMAIN_CODE_CALLER_IDENTITY_UNAVAILABLE: &str = "caller_identity_unavailable";
+pub const DOMAIN_CODE_APPROVAL_UNAVAILABLE: &str = "approval_unavailable";
+pub const DOMAIN_CODE_REQUEST_UNAVAILABLE: &str = "request_unavailable";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

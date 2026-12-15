@@ -240,7 +240,8 @@ export async function protoEnvironmentFetch(
     path === "/api/inbox" ||
     path === "/api/inbox/mark" ||
     path === "/api/inbox/preview" ||
-    path === "/api/inbox/reply"
+    path === "/api/inbox/reply" ||
+    path === "/api/inbox/approval"
   ) {
     const response = await callProtoInboxUnaryAsResponse(session, path, parsedBody, signal);
     return { response, session };

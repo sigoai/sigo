@@ -1211,6 +1211,27 @@ impl TerminalStreamManager {
         self.refresh_cores().await
     }
 
+    /// Returns true when `(core_id, address)` addresses an `hc machine` target rather than a local
+    /// `herdr-core` terminal.
+    pub async fn is_machine_target(&self, core_id: &str, address: &str) -> bool {
+        if address.contains('/') {
+            return true;
+        }
+        let cores = self.refresh_cores().await;
+        if cores.iter().any(|(id, _, _)| id == core_id) {
+            return false;
+        }
+        for (_, _, control_session) in cores {
+            let Ok(machines) = control_session.machine_list().await else {
+                continue;
+            };
+            if machines.machines.iter().any(|m| m.id == core_id) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Handles `TerminalService/ListCatalog` RPC.
     pub async fn list_catalog(&self) -> ListCatalogResponse {
         let environment_id = self.local_environment_id();

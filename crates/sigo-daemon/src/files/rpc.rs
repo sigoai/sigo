@@ -1577,9 +1577,14 @@ mod tests {
             supervision: SupervisionRegistry::new(),
             access,
             files: crate::files::FilesManager::new(),
-            streams,
+            streams: streams.clone(),
             agents,
             inbox,
+            operation_approvals: crate::operation_approvals::OperationApprovals::new(
+                state_dir.to_path_buf(),
+                streams,
+                tokio::sync::watch::channel(false).1,
+            ),
             notifications,
             layout,
             terminal_directory,
@@ -1798,6 +1803,7 @@ mod tests {
                 pid: 1,
                 start_time_us: 1,
                 is_local_owner: true,
+                origin: crate::peer::PeerOrigin::UnixSocket,
             }),
         );
         let dispatch = server.spawn_dispatch();

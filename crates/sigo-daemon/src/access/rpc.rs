@@ -44,9 +44,30 @@ use crate::access::store::{
     ApprovalPollStatus, StoredDevice, StoredPendingApproval, StoredRevokedDevice, TicketPollStatus,
     TicketRedemptionOutcome,
 };
-use crate::access::{ApprovalDecisionResult, ChannelGrantResult, SessionCaller};
+use crate::access::{AccessManager, ApprovalDecisionResult, ChannelGrantResult, SessionCaller};
 use crate::account_link::resolve_environment_name;
+use crate::operation_approvals::{ApprovalExecutionOutcome, OperationApprovalFacts};
 use crate::rpc_server::DaemonRpcState;
+
+fn device_target_label(access: &AccessManager, device_id: &str) -> String {
+    let store = access.store();
+    let name = store
+        .list_devices()
+        .into_iter()
+        .find(|d| d.id == device_id)
+        .and_then(|d| d.name)
+        .or_else(|| {
+            store
+                .pending_approvals()
+                .into_iter()
+                .find(|p| p.device_id == device_id)
+                .and_then(|p| p.name)
+        });
+    match name.filter(|n| !n.is_empty()) {
+        Some(n) => format!("{n} ({})", &device_id[..device_id.len().min(8)]),
+        None => device_id.to_owned(),
+    }
+}
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
     Trailer::error(
@@ -655,18 +676,49 @@ fn register_owner_access_handlers(
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
-                caller.require_owner_access()?;
+                let peer = caller.require_owner_peer()?;
                 let req = SetOwnerPolicyRequest::decode(body.as_slice()).map_err(|err| {
                     invalid_request(format!("Invalid SetOwnerPolicyRequest: {err}"))
                 })?;
                 if !is_valid_policy(&req.policy) {
                     return Err(invalid_request("Policy must be 'trust' or 'approve'."));
                 }
+                if req.policy == "approve" {
+                    state
+                        .access
+                        .store()
+                        .set_policy(&req.policy)
+                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err))?;
+                    return Ok(SetOwnerPolicyResponse { policy: req.policy }.encode_to_vec());
+                }
+                let policy_imm = req.policy.clone();
+                let policy_def = req.policy.clone();
+                let state_imm = Arc::clone(&state);
+                let state_def = Arc::clone(&state);
                 state
-                    .access
-                    .store()
-                    .set_policy(&req.policy)
-                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err))?;
+                    .operation_approvals
+                    .admit(
+                        peer,
+                        OperationApprovalFacts {
+                            action: "Allow new devices automatically".to_owned(),
+                            target: resolve_environment_name(),
+                        },
+                        move || async move {
+                            state_imm
+                                .access
+                                .store()
+                                .set_policy(&policy_imm)
+                                .map_err(|err| Trailer::error(StatusCode::Internal, "", err))
+                        },
+                        move || async move {
+                            match state_def.access.store().set_policy(&policy_def) {
+                                Ok(()) => ApprovalExecutionOutcome::Succeeded,
+                                Err(_) => ApprovalExecutionOutcome::Unavailable,
+                            }
+                        },
+                    )
+                    .await
+                    .map_err(|adm| adm.into_trailer())??;
                 Ok(SetOwnerPolicyResponse { policy: req.policy }.encode_to_vec())
             }
         });
@@ -680,34 +732,56 @@ fn register_owner_access_handlers(
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
-                caller.require_owner_access()?;
+                let peer = caller.require_owner_peer()?;
                 let req = ApproveOwnerDeviceRequest::decode(body.as_slice()).map_err(|err| {
                     invalid_request(format!("Invalid ApproveOwnerDeviceRequest: {err}"))
                 })?;
                 if !is_valid_device_id(&req.device_id) {
                     return Err(invalid_request("Invalid device ID."));
                 }
-                let applied = if req.has_expected_approval {
-                    match state.access.store().pending_approval_link(&req.device_id) {
-                        Some(pending)
-                            if pending.code == req.expected_code
-                                && pending.expires_at_ms == req.expected_expires_at_ms =>
-                        {
-                            state
-                                .access
-                                .store()
-                                .approve(&req.device_id, Some(&pending.receipt_digest))
-                                .map_err(|err| Trailer::error(StatusCode::Internal, "", err))?
+                let target = device_target_label(&state.access, &req.device_id);
+                let apply_approve = |access: &AccessManager, r: &ApproveOwnerDeviceRequest| {
+                    if r.has_expected_approval {
+                        match access.store().pending_approval_link(&r.device_id) {
+                            Some(pending)
+                                if pending.code == r.expected_code
+                                    && pending.expires_at_ms == r.expected_expires_at_ms =>
+                            {
+                                access
+                                    .store()
+                                    .approve(&r.device_id, Some(&pending.receipt_digest))
+                            }
+                            _ => Ok(false),
                         }
-                        _ => false,
+                    } else {
+                        access.store().approve(&r.device_id, None)
                     }
-                } else {
-                    state
-                        .access
-                        .store()
-                        .approve(&req.device_id, None)
-                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err))?
                 };
+                let state_imm = Arc::clone(&state);
+                let req_imm = req.clone();
+                let state_def = Arc::clone(&state);
+                let req_def = req;
+                let applied = state
+                    .operation_approvals
+                    .admit(
+                        peer,
+                        OperationApprovalFacts {
+                            action: "Approve new device".to_owned(),
+                            target,
+                        },
+                        move || async move {
+                            apply_approve(&state_imm.access, &req_imm)
+                                .map_err(|err| Trailer::error(StatusCode::Internal, "", err))
+                        },
+                        move || async move {
+                            match apply_approve(&state_def.access, &req_def) {
+                                Ok(true) => ApprovalExecutionOutcome::Succeeded,
+                                _ => ApprovalExecutionOutcome::Unavailable,
+                            }
+                        },
+                    )
+                    .await
+                    .map_err(|adm| adm.into_trailer())??;
                 if !applied {
                     return Err(Trailer::error(
                         StatusCode::NotFound,
@@ -732,18 +806,42 @@ fn register_owner_access_handlers(
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
-                caller.require_owner_access()?;
+                let peer = caller.require_owner_peer()?;
                 let req = DenyOwnerDeviceRequest::decode(body.as_slice()).map_err(|err| {
                     invalid_request(format!("Invalid DenyOwnerDeviceRequest: {err}"))
                 })?;
                 if !is_valid_device_id(&req.device_id) {
                     return Err(invalid_request("Invalid device ID."));
                 }
+                let target = device_target_label(&state.access, &req.device_id);
+                let state_imm = Arc::clone(&state);
+                let id_imm = req.device_id.clone();
+                let state_def = Arc::clone(&state);
+                let id_def = req.device_id;
                 let applied = state
-                    .access
-                    .store()
-                    .deny(&req.device_id)
-                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err))?;
+                    .operation_approvals
+                    .admit(
+                        peer,
+                        OperationApprovalFacts {
+                            action: "Decline new device".to_owned(),
+                            target,
+                        },
+                        move || async move {
+                            state_imm
+                                .access
+                                .store()
+                                .deny(&id_imm)
+                                .map_err(|err| Trailer::error(StatusCode::Internal, "", err))
+                        },
+                        move || async move {
+                            match state_def.access.store().deny(&id_def) {
+                                Ok(true) => ApprovalExecutionOutcome::Succeeded,
+                                _ => ApprovalExecutionOutcome::Unavailable,
+                            }
+                        },
+                    )
+                    .await
+                    .map_err(|adm| adm.into_trailer())??;
                 if !applied {
                     return Err(Trailer::error(
                         StatusCode::NotFound,
@@ -768,18 +866,42 @@ fn register_owner_access_handlers(
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
-                caller.require_owner_access()?;
+                let peer = caller.require_owner_peer()?;
                 let req = ConfirmOwnerDeviceRequest::decode(body.as_slice()).map_err(|err| {
                     invalid_request(format!("Invalid ConfirmOwnerDeviceRequest: {err}"))
                 })?;
                 if !is_valid_device_id(&req.device_id) {
                     return Err(invalid_request("Invalid device ID."));
                 }
+                let target = device_target_label(&state.access, &req.device_id);
+                let state_imm = Arc::clone(&state);
+                let id_imm = req.device_id.clone();
+                let state_def = Arc::clone(&state);
+                let id_def = req.device_id;
                 let applied = state
-                    .access
-                    .store()
-                    .confirm_device(&req.device_id)
-                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err))?;
+                    .operation_approvals
+                    .admit(
+                        peer,
+                        OperationApprovalFacts {
+                            action: "Confirm device".to_owned(),
+                            target,
+                        },
+                        move || async move {
+                            state_imm
+                                .access
+                                .store()
+                                .confirm_device(&id_imm)
+                                .map_err(|err| Trailer::error(StatusCode::Internal, "", err))
+                        },
+                        move || async move {
+                            match state_def.access.store().confirm_device(&id_def) {
+                                Ok(true) => ApprovalExecutionOutcome::Succeeded,
+                                _ => ApprovalExecutionOutcome::Unavailable,
+                            }
+                        },
+                    )
+                    .await
+                    .map_err(|adm| adm.into_trailer())??;
                 if !applied {
                     return Err(Trailer::error(
                         StatusCode::NotFound,
@@ -804,17 +926,41 @@ fn register_owner_access_handlers(
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
-                caller.require_owner_access()?;
+                let peer = caller.require_owner_peer()?;
                 let req = RevokeOwnerDeviceRequest::decode(body.as_slice()).map_err(|err| {
                     invalid_request(format!("Invalid RevokeOwnerDeviceRequest: {err}"))
                 })?;
                 if !is_valid_device_id(&req.device_id) {
                     return Err(invalid_request("Invalid device ID."));
                 }
+                let target = device_target_label(&state.access, &req.device_id);
+                let state_imm = Arc::clone(&state);
+                let id_imm = req.device_id.clone();
+                let state_def = Arc::clone(&state);
+                let id_def = req.device_id;
                 let applied = state
-                    .access
-                    .revoke_known_device(&req.device_id)
-                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err))?;
+                    .operation_approvals
+                    .admit(
+                        peer,
+                        OperationApprovalFacts {
+                            action: "Revoke device access".to_owned(),
+                            target,
+                        },
+                        move || async move {
+                            state_imm
+                                .access
+                                .revoke_known_device(&id_imm)
+                                .map_err(|err| Trailer::error(StatusCode::Internal, "", err))
+                        },
+                        move || async move {
+                            match state_def.access.revoke_known_device(&id_def) {
+                                Ok(true) => ApprovalExecutionOutcome::Succeeded,
+                                _ => ApprovalExecutionOutcome::Unavailable,
+                            }
+                        },
+                    )
+                    .await
+                    .map_err(|adm| adm.into_trailer())??;
                 if !applied {
                     return Err(Trailer::error(
                         StatusCode::NotFound,
@@ -839,18 +985,42 @@ fn register_owner_access_handlers(
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
-                caller.require_owner_access()?;
+                let peer = caller.require_owner_peer()?;
                 let req = RestoreOwnerDeviceRequest::decode(body.as_slice()).map_err(|err| {
                     invalid_request(format!("Invalid RestoreOwnerDeviceRequest: {err}"))
                 })?;
                 if !is_valid_device_id(&req.device_id) {
                     return Err(invalid_request("Invalid device ID."));
                 }
+                let target = device_target_label(&state.access, &req.device_id);
+                let state_imm = Arc::clone(&state);
+                let id_imm = req.device_id.clone();
+                let state_def = Arc::clone(&state);
+                let id_def = req.device_id;
                 let applied = state
-                    .access
-                    .store()
-                    .restore_device(&req.device_id)
-                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err))?;
+                    .operation_approvals
+                    .admit(
+                        peer,
+                        OperationApprovalFacts {
+                            action: "Restore device access".to_owned(),
+                            target,
+                        },
+                        move || async move {
+                            state_imm
+                                .access
+                                .store()
+                                .restore_device(&id_imm)
+                                .map_err(|err| Trailer::error(StatusCode::Internal, "", err))
+                        },
+                        move || async move {
+                            match state_def.access.store().restore_device(&id_def) {
+                                Ok(true) => ApprovalExecutionOutcome::Succeeded,
+                                _ => ApprovalExecutionOutcome::Unavailable,
+                            }
+                        },
+                    )
+                    .await
+                    .map_err(|adm| adm.into_trailer())??;
                 if !applied {
                     return Err(Trailer::error(
                         StatusCode::NotFound,
@@ -1074,9 +1244,14 @@ mod tests {
             supervision: SupervisionRegistry::new(),
             access,
             files: crate::files::FilesManager::new(),
-            streams,
+            streams: streams.clone(),
             agents,
             inbox,
+            operation_approvals: crate::operation_approvals::OperationApprovals::new(
+                state_dir.to_path_buf(),
+                streams,
+                tokio::sync::watch::channel(false).1,
+            ),
             notifications,
             layout,
             terminal_directory,
@@ -1142,12 +1317,7 @@ mod tests {
                 SessionOptions::default(),
             ),
             Arc::clone(&rpc_state),
-            PeerCredentials {
-                uid: 0,
-                pid: 0,
-                start_time_us: 0,
-                is_local_owner: true,
-            },
+            PeerCredentials::loopback_owner(0),
             owner_disc_rx,
         ));
         let owner_session = MuxSession::open_local(

@@ -67,7 +67,10 @@ use sigo_protocol::{
     METHOD_REMOTE_COMPUTER_TARGET_WAIT_AGENT, METHOD_REMOTE_COMPUTER_WAIT_AGENT,
     METHOD_REMOTE_COMPUTER_WORKBENCH, SUPPORTED_PROTOCOL_VERSIONS,
 };
-use sigo_records::records::{MAX_TERMINAL_INPUT_CHUNK_BYTES, RecordDecoder, UpstreamRecord};
+use sigo_records::records::{
+    DownstreamRecord, MAX_TERMINAL_INPUT_CHUNK_BYTES, RecordDecoder, TakeResult, UpstreamRecord,
+    encode_upstream,
+};
 use sigo_service_client::environments::AccountEnvironment;
 use sigo_service_client::relay::RelayDataChannel;
 use sigo_service_client::signing::{
@@ -75,13 +78,17 @@ use sigo_service_client::signing::{
     channel_key_certificate_message, random_token_b64u,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
 use crate::access::SessionCaller;
 use crate::access::grant::verification_code;
 use crate::agents::inbox::{InboxRequest, TerminalReference};
 use crate::agents::projection::MAX_AGENT_WAIT_MS;
 use crate::health::now_unix_ms;
+use crate::operation_approvals::{
+    ApprovalExecutionOutcome, OperationAdmissionError, OperationApprovalFacts,
+};
+use crate::peer::PeerCredentials;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 use crate::relay_responder::relay_data_channel_to_carrier;
 use crate::rpc_server::DaemonRpcState;
@@ -1673,7 +1680,7 @@ pub fn register_remote_computer_handlers(
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
-                caller.require_owner_access()?;
+                let peer = caller.require_owner_peer()?.clone();
                 let req = ReplyRemoteAgentRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1707,103 +1714,57 @@ pub fn register_remote_computer_handlers(
                     }
                     .encode_to_vec());
                 }
-                let resp = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
-                    PrepareOutcome::Ready(ready) => {
-                        if !ready.status.allow_remote_writes {
-                            ReplyRemoteAgentResponse {
-                                outcome: RemoteComputerOutcome::Error as i32,
-                                status: String::new(),
-                                agent: None,
-                                agent_error_code: String::new(),
-                                verification_code: String::new(),
-                                pending_expires_at_ms: 0,
-                                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
-                            }
-                        } else {
-                            let target_req = ReplyTargetAgentRequest {
-                                request: Some(agent_req),
-                                input_kind: req.input_kind,
-                                input_value: req.input_value,
-                            };
-                            let opts = RpcCallOptions {
-                                deadline_ms: 20_000,
-                                ..Default::default()
-                            };
-                            match ready
-                                .peer
-                                .rpc
-                                .unary::<ReplyTargetAgentRequest, ReplyTargetAgentResponse>(
-                                    METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT,
-                                    &target_req,
-                                    opts,
-                                )
-                                .await
-                            {
-                                Ok(replied) => ReplyRemoteAgentResponse {
-                                    outcome: RemoteComputerOutcome::AgentReply as i32,
-                                    status: replied.status,
-                                    agent: replied.agent,
-                                    agent_error_code: replied.error_code,
-                                    verification_code: String::new(),
-                                    pending_expires_at_ms: 0,
-                                    error_code: String::new(),
-                                },
-                                Err(err) => {
-                                    if let Some(code) = classify_inflight_write_error(&err) {
-                                        if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
-                                            manager_for_state_dir(&state.state_dir)
-                                                .evict_peer(&ready.scope, &ready.peer)
-                                                .await;
-                                        }
-                                        ReplyRemoteAgentResponse {
-                                            outcome: RemoteComputerOutcome::Error as i32,
-                                            status: String::new(),
-                                            agent: None,
-                                            agent_error_code: String::new(),
-                                            verification_code: String::new(),
-                                            pending_expires_at_ms: 0,
-                                            error_code: code.to_owned(),
-                                        }
-                                    } else {
-                                        manager_for_state_dir(&state.state_dir)
-                                            .evict_peer(&ready.scope, &ready.peer)
-                                            .await;
-                                        ReplyRemoteAgentResponse {
-                                            outcome: RemoteComputerOutcome::AgentReply as i32,
-                                            status: String::new(),
-                                            agent: None,
-                                            agent_error_code: "outcome_unknown".to_owned(),
-                                            verification_code: String::new(),
-                                            pending_expires_at_ms: 0,
-                                            error_code: String::new(),
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    PrepareOutcome::Pending {
-                        code,
-                        expires_at_ms,
-                    } => ReplyRemoteAgentResponse {
-                        outcome: RemoteComputerOutcome::Pending as i32,
-                        status: String::new(),
-                        agent: None,
-                        agent_error_code: String::new(),
-                        verification_code: code,
-                        pending_expires_at_ms: expires_at_ms,
-                        error_code: String::new(),
-                    },
-                    PrepareOutcome::Error(code) => ReplyRemoteAgentResponse {
-                        outcome: RemoteComputerOutcome::Error as i32,
-                        status: String::new(),
-                        agent: None,
-                        agent_error_code: String::new(),
-                        verification_code: String::new(),
-                        pending_expires_at_ms: 0,
-                        error_code: code.to_owned(),
-                    },
+                let target_label = agent_req
+                    .reference
+                    .as_ref()
+                    .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.address))
+                    .unwrap_or_else(|| target.computer_id.clone());
+                let facts = OperationApprovalFacts {
+                    action: "Reply to agent".to_owned(),
+                    target: target_label,
                 };
+                let input_kind = req.input_kind;
+                let input_value = req.input_value;
+                let immediate_state = Arc::clone(&state);
+                let immediate_target = target.clone();
+                let immediate_req = agent_req.clone();
+                let immediate_value = input_value.clone();
+                let deferred_state = Arc::clone(&state);
+                let resp = state
+                    .operation_approvals
+                    .admit(
+                        &peer,
+                        facts,
+                        move || async move {
+                            execute_reply_remote_agent(
+                                &immediate_state,
+                                &immediate_target,
+                                immediate_req,
+                                input_kind,
+                                immediate_value,
+                            )
+                            .await
+                        },
+                        move || async move {
+                            let res = execute_reply_remote_agent(
+                                &deferred_state,
+                                &target,
+                                agent_req,
+                                input_kind,
+                                input_value,
+                            )
+                            .await;
+                            if res.status == "sent" {
+                                ApprovalExecutionOutcome::Succeeded
+                            } else if res.agent_error_code == "outcome_unknown" {
+                                ApprovalExecutionOutcome::OutcomeUnknown
+                            } else {
+                                ApprovalExecutionOutcome::Unavailable
+                            }
+                        },
+                    )
+                    .await
+                    .map_err(|err| err.into_trailer())?;
                 Ok(resp.encode_to_vec())
             }
         });
@@ -1817,7 +1778,7 @@ pub fn register_remote_computer_handlers(
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
-                caller.require_owner_access()?;
+                let peer = caller.require_owner_peer()?.clone();
                 let req = StopRemoteAgentRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1825,14 +1786,14 @@ pub fn register_remote_computer_handlers(
                         format!("Invalid StopRemoteAgentRequest: {err}"),
                     )
                 })?;
-                let Some(target) = req.target else {
+                let Some(target) = req.target.clone() else {
                     return Err(Trailer::error(
                         StatusCode::InvalidArgument,
                         DOMAIN_CODE_INVALID_REQUEST,
                         "Missing RemoteComputerTarget.",
                     ));
                 };
-                let Some(reference) = req.reference else {
+                let Some(reference) = req.reference.clone() else {
                     return Err(Trailer::error(
                         StatusCode::InvalidArgument,
                         DOMAIN_CODE_INVALID_REQUEST,
@@ -1850,101 +1811,54 @@ pub fn register_remote_computer_handlers(
                     }
                     .encode_to_vec());
                 }
-                let resp = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
-                    PrepareOutcome::Ready(ready) => {
-                        if !ready.status.allow_remote_writes {
-                            StopRemoteAgentResponse {
-                                outcome: RemoteComputerOutcome::Error as i32,
-                                stopped: false,
-                                agent_error_code: String::new(),
-                                verification_code: String::new(),
-                                pending_expires_at_ms: 0,
-                                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
-                            }
-                        } else {
-                            let target_req = StopTargetAgentRequest {
-                                reference: Some(reference),
-                                has_created_at: req.has_created_at,
-                                created_at: req.created_at,
-                                turn: req.turn,
-                                state: req.state,
-                                has_since: req.has_since,
-                                since: req.since,
-                            };
-                            let opts = RpcCallOptions {
-                                deadline_ms: 20_000,
-                                ..Default::default()
-                            };
-                            match ready
-                                .peer
-                                .rpc
-                                .unary::<StopTargetAgentRequest, StopTargetAgentResponse>(
-                                    METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT,
-                                    &target_req,
-                                    opts,
-                                )
-                                .await
-                            {
-                                Ok(stopped) => StopRemoteAgentResponse {
-                                    outcome: RemoteComputerOutcome::AgentStopped as i32,
-                                    stopped: stopped.stopped,
-                                    agent_error_code: stopped.error_code,
-                                    verification_code: String::new(),
-                                    pending_expires_at_ms: 0,
-                                    error_code: String::new(),
-                                },
-                                Err(err) => {
-                                    if let Some(code) = classify_inflight_write_error(&err) {
-                                        if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
-                                            manager_for_state_dir(&state.state_dir)
-                                                .evict_peer(&ready.scope, &ready.peer)
-                                                .await;
-                                        }
-                                        StopRemoteAgentResponse {
-                                            outcome: RemoteComputerOutcome::Error as i32,
-                                            stopped: false,
-                                            agent_error_code: String::new(),
-                                            verification_code: String::new(),
-                                            pending_expires_at_ms: 0,
-                                            error_code: code.to_owned(),
-                                        }
-                                    } else {
-                                        manager_for_state_dir(&state.state_dir)
-                                            .evict_peer(&ready.scope, &ready.peer)
-                                            .await;
-                                        StopRemoteAgentResponse {
-                                            outcome: RemoteComputerOutcome::AgentStopped as i32,
-                                            stopped: false,
-                                            agent_error_code: "outcome_unknown".to_owned(),
-                                            verification_code: String::new(),
-                                            pending_expires_at_ms: 0,
-                                            error_code: String::new(),
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    PrepareOutcome::Pending {
-                        code,
-                        expires_at_ms,
-                    } => StopRemoteAgentResponse {
-                        outcome: RemoteComputerOutcome::Pending as i32,
-                        stopped: false,
-                        agent_error_code: String::new(),
-                        verification_code: code,
-                        pending_expires_at_ms: expires_at_ms,
-                        error_code: String::new(),
-                    },
-                    PrepareOutcome::Error(code) => StopRemoteAgentResponse {
-                        outcome: RemoteComputerOutcome::Error as i32,
-                        stopped: false,
-                        agent_error_code: String::new(),
-                        verification_code: String::new(),
-                        pending_expires_at_ms: 0,
-                        error_code: code.to_owned(),
-                    },
+                let facts = OperationApprovalFacts {
+                    action: "Stop agent".to_owned(),
+                    target: format!(
+                        "{} / {} / {}",
+                        reference.environment_id, reference.core_id, reference.address
+                    ),
                 };
+                let target_req = StopTargetAgentRequest {
+                    reference: Some(reference),
+                    has_created_at: req.has_created_at,
+                    created_at: req.created_at,
+                    turn: req.turn,
+                    state: req.state,
+                    has_since: req.has_since,
+                    since: req.since,
+                };
+                let immediate_state = Arc::clone(&state);
+                let immediate_target = target.clone();
+                let immediate_req = target_req.clone();
+                let deferred_state = Arc::clone(&state);
+                let resp = state
+                    .operation_approvals
+                    .admit(
+                        &peer,
+                        facts,
+                        move || async move {
+                            execute_stop_remote_agent(
+                                &immediate_state,
+                                &immediate_target,
+                                immediate_req,
+                            )
+                            .await
+                        },
+                        move || async move {
+                            let res =
+                                execute_stop_remote_agent(&deferred_state, &target, target_req)
+                                    .await;
+                            if res.stopped {
+                                ApprovalExecutionOutcome::Succeeded
+                            } else if res.agent_error_code == "outcome_unknown" {
+                                ApprovalExecutionOutcome::OutcomeUnknown
+                            } else {
+                                ApprovalExecutionOutcome::Unavailable
+                            }
+                        },
+                    )
+                    .await
+                    .map_err(|err| err.into_trailer())?;
                 Ok(resp.encode_to_vec())
             }
         });
@@ -1960,7 +1874,7 @@ pub fn register_remote_computer_handlers(
                 let state = Arc::clone(&state);
                 let caller = caller.clone();
                 async move {
-                    caller.require_owner_access()?;
+                    let peer = caller.require_owner_peer()?.clone();
                     let req =
                         SendRemoteTerminalInputRequest::decode(body.as_slice()).map_err(|err| {
                             Trailer::error(
@@ -2012,99 +1926,52 @@ pub fn register_remote_computer_handlers(
                         }
                         .encode_to_vec());
                     }
-                    let resp = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
-                        PrepareOutcome::Ready(ready) => {
-                            if !ready.status.allow_remote_writes {
-                                SendRemoteTerminalInputResponse {
-                                    outcome: RemoteComputerOutcome::Error as i32,
-                                    accepted: false,
-                                    terminal_error_code: String::new(),
-                                    verification_code: String::new(),
-                                    pending_expires_at_ms: 0,
-                                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
-                                }
-                            } else {
-                                let target_req = SendTargetTerminalInputRequest {
-                                    reference: Some(reference),
-                                    data: req.data,
-                                };
-                                let opts = RpcCallOptions {
-                                    deadline_ms: 15_000,
-                                    ..Default::default()
-                                };
-                                match ready
-                                    .peer
-                                    .rpc
-                                    .unary::<
-                                        SendTargetTerminalInputRequest,
-                                        SendTargetTerminalInputResponse,
-                                    >(
-                                        METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT,
-                                        &target_req,
-                                        opts,
-                                    )
-                                    .await
-                                {
-                                    Ok(sent) => SendRemoteTerminalInputResponse {
-                                        outcome: RemoteComputerOutcome::TerminalSent as i32,
-                                        accepted: sent.accepted,
-                                        terminal_error_code: sent.error_code,
-                                        verification_code: String::new(),
-                                        pending_expires_at_ms: 0,
-                                        error_code: String::new(),
-                                    },
-                                    Err(err) => {
-                                        if let Some(code) = classify_inflight_write_error(&err) {
-                                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
-                                                manager_for_state_dir(&state.state_dir)
-                                                    .evict_peer(&ready.scope, &ready.peer)
-                                                    .await;
-                                            }
-                                            SendRemoteTerminalInputResponse {
-                                                outcome: RemoteComputerOutcome::Error as i32,
-                                                accepted: false,
-                                                terminal_error_code: String::new(),
-                                                verification_code: String::new(),
-                                                pending_expires_at_ms: 0,
-                                                error_code: code.to_owned(),
-                                            }
-                                        } else {
-                                            manager_for_state_dir(&state.state_dir)
-                                                .evict_peer(&ready.scope, &ready.peer)
-                                                .await;
-                                            SendRemoteTerminalInputResponse {
-                                                outcome: RemoteComputerOutcome::TerminalSent as i32,
-                                                accepted: false,
-                                                terminal_error_code: "outcome_unknown".to_owned(),
-                                                verification_code: String::new(),
-                                                pending_expires_at_ms: 0,
-                                                error_code: String::new(),
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        PrepareOutcome::Pending {
-                            code,
-                            expires_at_ms,
-                        } => SendRemoteTerminalInputResponse {
-                            outcome: RemoteComputerOutcome::Pending as i32,
-                            accepted: false,
-                            terminal_error_code: String::new(),
-                            verification_code: code,
-                            pending_expires_at_ms: expires_at_ms,
-                            error_code: String::new(),
-                        },
-                        PrepareOutcome::Error(code) => SendRemoteTerminalInputResponse {
-                            outcome: RemoteComputerOutcome::Error as i32,
-                            accepted: false,
-                            terminal_error_code: String::new(),
-                            verification_code: String::new(),
-                            pending_expires_at_ms: 0,
-                            error_code: code.to_owned(),
-                        },
+                    let facts = OperationApprovalFacts {
+                        action: "terminal send".to_owned(),
+                        target: format!(
+                            "{}/{}/{}",
+                            reference.environment_id, reference.core_id, reference.address
+                        ),
                     };
+                    let data = req.data;
+                    let immediate_state = Arc::clone(&state);
+                    let immediate_target = target.clone();
+                    let immediate_ref = reference.clone();
+                    let immediate_data = data.clone();
+                    let deferred_state = Arc::clone(&state);
+                    let resp = state
+                        .operation_approvals
+                        .admit(
+                            &peer,
+                            facts,
+                            move || async move {
+                                execute_send_remote_terminal_input(
+                                    &immediate_state,
+                                    &immediate_target,
+                                    immediate_ref,
+                                    immediate_data,
+                                )
+                                .await
+                            },
+                            move || async move {
+                                let res = execute_send_remote_terminal_input(
+                                    &deferred_state,
+                                    &target,
+                                    reference,
+                                    data,
+                                )
+                                .await;
+                                if res.accepted {
+                                    ApprovalExecutionOutcome::Succeeded
+                                } else if res.terminal_error_code == "outcome_unknown" {
+                                    ApprovalExecutionOutcome::OutcomeUnknown
+                                } else {
+                                    ApprovalExecutionOutcome::Unavailable
+                                }
+                            },
+                        )
+                        .await
+                        .map_err(|err| err.into_trailer())?;
                     Ok(resp.encode_to_vec())
                 }
             },
@@ -2120,7 +1987,7 @@ pub fn register_remote_computer_handlers(
                 let state = Arc::clone(&state);
                 let caller = caller.clone();
                 async move {
-                    caller.require_owner_access()?;
+                    let peer = caller.require_owner_peer()?.clone();
                     let req = ExecRemoteTerminalProgramRequest::decode(body.as_slice()).map_err(
                         |err| {
                             Trailer::error(
@@ -2183,142 +2050,495 @@ pub fn register_remote_computer_handlers(
                         }
                         .encode_to_vec());
                     }
-                    let resp = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
-                        PrepareOutcome::Ready(ready) => {
-                            if !ready.status.allow_remote_writes {
-                                ExecRemoteTerminalProgramResponse {
-                                    outcome: RemoteComputerOutcome::Error as i32,
-                                    stdout: Vec::new(),
-                                    stderr: Vec::new(),
-                                    has_exit_code: false,
-                                    exit_code: 0,
-                                    timed_out: false,
-                                    truncated: false,
-                                    terminal_error_code: String::new(),
-                                    verification_code: String::new(),
-                                    pending_expires_at_ms: 0,
-                                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
-                                }
-                            } else {
-                                let timeout_secs = if req.timeout_seconds == 0 {
-                                    10
-                                } else {
-                                    req.timeout_seconds
-                                };
-                                let target_req = ExecTargetTerminalProgramRequest {
-                                    reference: Some(reference),
-                                    argv: req.argv,
-                                    timeout_seconds: timeout_secs,
-                                };
-                                let opts = RpcCallOptions {
-                                    deadline_ms: u64::from(timeout_secs)
-                                        .saturating_add(12)
-                                        .saturating_mul(1_000),
-                                    ..Default::default()
-                                };
-                                match ready
-                                    .peer
-                                    .rpc
-                                    .unary::<
-                                        ExecTargetTerminalProgramRequest,
-                                        ExecTargetTerminalProgramResponse,
-                                    >(
-                                        METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM,
-                                        &target_req,
-                                        opts,
-                                    )
-                                    .await
-                                {
-                                    Ok(executed) => ExecRemoteTerminalProgramResponse {
-                                        outcome: RemoteComputerOutcome::TerminalExecuted as i32,
-                                        stdout: executed.stdout,
-                                        stderr: executed.stderr,
-                                        has_exit_code: executed.has_exit_code,
-                                        exit_code: executed.exit_code,
-                                        timed_out: executed.timed_out,
-                                        truncated: executed.truncated,
-                                        terminal_error_code: executed.error_code,
-                                        verification_code: String::new(),
-                                        pending_expires_at_ms: 0,
-                                        error_code: String::new(),
-                                    },
-                                    Err(err) => {
-                                        if let Some(code) = classify_inflight_write_error(&err) {
-                                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
-                                                manager_for_state_dir(&state.state_dir)
-                                                    .evict_peer(&ready.scope, &ready.peer)
-                                                    .await;
-                                            }
-                                            ExecRemoteTerminalProgramResponse {
-                                                outcome: RemoteComputerOutcome::Error as i32,
-                                                stdout: Vec::new(),
-                                                stderr: Vec::new(),
-                                                has_exit_code: false,
-                                                exit_code: 0,
-                                                timed_out: false,
-                                                truncated: false,
-                                                terminal_error_code: String::new(),
-                                                verification_code: String::new(),
-                                                pending_expires_at_ms: 0,
-                                                error_code: code.to_owned(),
-                                            }
-                                        } else {
-                                            manager_for_state_dir(&state.state_dir)
-                                                .evict_peer(&ready.scope, &ready.peer)
-                                                .await;
-                                            ExecRemoteTerminalProgramResponse {
-                                                outcome: RemoteComputerOutcome::TerminalExecuted
-                                                    as i32,
-                                                stdout: Vec::new(),
-                                                stderr: Vec::new(),
-                                                has_exit_code: false,
-                                                exit_code: 0,
-                                                timed_out: false,
-                                                truncated: false,
-                                                terminal_error_code: "outcome_unknown".to_owned(),
-                                                verification_code: String::new(),
-                                                pending_expires_at_ms: 0,
-                                                error_code: String::new(),
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        PrepareOutcome::Pending {
-                            code,
-                            expires_at_ms,
-                        } => ExecRemoteTerminalProgramResponse {
-                            outcome: RemoteComputerOutcome::Pending as i32,
-                            stdout: Vec::new(),
-                            stderr: Vec::new(),
-                            has_exit_code: false,
-                            exit_code: 0,
-                            timed_out: false,
-                            truncated: false,
-                            terminal_error_code: String::new(),
-                            verification_code: code,
-                            pending_expires_at_ms: expires_at_ms,
-                            error_code: String::new(),
-                        },
-                        PrepareOutcome::Error(code) => ExecRemoteTerminalProgramResponse {
-                            outcome: RemoteComputerOutcome::Error as i32,
-                            stdout: Vec::new(),
-                            stderr: Vec::new(),
-                            has_exit_code: false,
-                            exit_code: 0,
-                            timed_out: false,
-                            truncated: false,
-                            terminal_error_code: String::new(),
-                            verification_code: String::new(),
-                            pending_expires_at_ms: 0,
-                            error_code: code.to_owned(),
-                        },
+                    let facts = OperationApprovalFacts {
+                        action: "terminal exec".to_owned(),
+                        target: format!(
+                            "{}/{}/{}",
+                            reference.environment_id, reference.core_id, reference.address
+                        ),
                     };
+                    let argv = req.argv;
+                    let timeout_seconds = req.timeout_seconds;
+                    let immediate_state = Arc::clone(&state);
+                    let immediate_target = target.clone();
+                    let immediate_ref = reference.clone();
+                    let immediate_argv = argv.clone();
+                    let deferred_state = Arc::clone(&state);
+                    let resp = state
+                        .operation_approvals
+                        .admit(
+                            &peer,
+                            facts,
+                            move || async move {
+                                execute_exec_remote_terminal_program(
+                                    &immediate_state,
+                                    &immediate_target,
+                                    immediate_ref,
+                                    immediate_argv,
+                                    timeout_seconds,
+                                )
+                                .await
+                            },
+                            move || async move {
+                                let res = execute_exec_remote_terminal_program(
+                                    &deferred_state,
+                                    &target,
+                                    reference,
+                                    argv,
+                                    timeout_seconds,
+                                )
+                                .await;
+                                if res.outcome == RemoteComputerOutcome::TerminalExecuted as i32
+                                    && res.terminal_error_code.is_empty()
+                                {
+                                    ApprovalExecutionOutcome::Succeeded
+                                } else if res.terminal_error_code == "outcome_unknown" {
+                                    ApprovalExecutionOutcome::OutcomeUnknown
+                                } else {
+                                    ApprovalExecutionOutcome::Unavailable
+                                }
+                            },
+                        )
+                        .await
+                        .map_err(|err| err.into_trailer())?;
                     Ok(resp.encode_to_vec())
                 }
             },
         );
+    }
+}
+
+async fn execute_reply_remote_agent(
+    state: &DaemonRpcState,
+    target: &RemoteComputerTarget,
+    agent_req: RemoteAgentRequest,
+    input_kind: i32,
+    input_value: String,
+) -> ReplyRemoteAgentResponse {
+    match prepare_peer(state, target, PREPARE_TIMEOUT).await {
+        PrepareOutcome::Ready(ready) => {
+            if !ready.status.allow_remote_writes {
+                ReplyRemoteAgentResponse {
+                    outcome: RemoteComputerOutcome::Error as i32,
+                    status: String::new(),
+                    agent: None,
+                    agent_error_code: String::new(),
+                    verification_code: String::new(),
+                    pending_expires_at_ms: 0,
+                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                }
+            } else {
+                let target_req = ReplyTargetAgentRequest {
+                    request: Some(agent_req),
+                    input_kind,
+                    input_value,
+                };
+                let opts = RpcCallOptions {
+                    deadline_ms: 20_000,
+                    ..Default::default()
+                };
+                match ready
+                    .peer
+                    .rpc
+                    .unary::<ReplyTargetAgentRequest, ReplyTargetAgentResponse>(
+                        METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT,
+                        &target_req,
+                        opts,
+                    )
+                    .await
+                {
+                    Ok(replied) => ReplyRemoteAgentResponse {
+                        outcome: RemoteComputerOutcome::AgentReply as i32,
+                        status: replied.status,
+                        agent: replied.agent,
+                        agent_error_code: replied.error_code,
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: String::new(),
+                    },
+                    Err(err) => {
+                        if let Some(code) = classify_inflight_write_error(&err) {
+                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                                manager_for_state_dir(&state.state_dir)
+                                    .evict_peer(&ready.scope, &ready.peer)
+                                    .await;
+                            }
+                            ReplyRemoteAgentResponse {
+                                outcome: RemoteComputerOutcome::Error as i32,
+                                status: String::new(),
+                                agent: None,
+                                agent_error_code: String::new(),
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: code.to_owned(),
+                            }
+                        } else {
+                            manager_for_state_dir(&state.state_dir)
+                                .evict_peer(&ready.scope, &ready.peer)
+                                .await;
+                            ReplyRemoteAgentResponse {
+                                outcome: RemoteComputerOutcome::AgentReply as i32,
+                                status: String::new(),
+                                agent: None,
+                                agent_error_code: "outcome_unknown".to_owned(),
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: String::new(),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        PrepareOutcome::Pending {
+            code,
+            expires_at_ms,
+        } => ReplyRemoteAgentResponse {
+            outcome: RemoteComputerOutcome::Pending as i32,
+            status: String::new(),
+            agent: None,
+            agent_error_code: String::new(),
+            verification_code: code,
+            pending_expires_at_ms: expires_at_ms,
+            error_code: String::new(),
+        },
+        PrepareOutcome::Error(code) => ReplyRemoteAgentResponse {
+            outcome: RemoteComputerOutcome::Error as i32,
+            status: String::new(),
+            agent: None,
+            agent_error_code: String::new(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            error_code: code.to_owned(),
+        },
+    }
+}
+
+async fn execute_stop_remote_agent(
+    state: &DaemonRpcState,
+    target: &RemoteComputerTarget,
+    target_req: StopTargetAgentRequest,
+) -> StopRemoteAgentResponse {
+    match prepare_peer(state, target, PREPARE_TIMEOUT).await {
+        PrepareOutcome::Ready(ready) => {
+            if !ready.status.allow_remote_writes {
+                StopRemoteAgentResponse {
+                    outcome: RemoteComputerOutcome::Error as i32,
+                    stopped: false,
+                    agent_error_code: String::new(),
+                    verification_code: String::new(),
+                    pending_expires_at_ms: 0,
+                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                }
+            } else {
+                let opts = RpcCallOptions {
+                    deadline_ms: 20_000,
+                    ..Default::default()
+                };
+                match ready
+                    .peer
+                    .rpc
+                    .unary::<StopTargetAgentRequest, StopTargetAgentResponse>(
+                        METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT,
+                        &target_req,
+                        opts,
+                    )
+                    .await
+                {
+                    Ok(stopped) => StopRemoteAgentResponse {
+                        outcome: RemoteComputerOutcome::AgentStopped as i32,
+                        stopped: stopped.stopped,
+                        agent_error_code: stopped.error_code,
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: String::new(),
+                    },
+                    Err(err) => {
+                        if let Some(code) = classify_inflight_write_error(&err) {
+                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                                manager_for_state_dir(&state.state_dir)
+                                    .evict_peer(&ready.scope, &ready.peer)
+                                    .await;
+                            }
+                            StopRemoteAgentResponse {
+                                outcome: RemoteComputerOutcome::Error as i32,
+                                stopped: false,
+                                agent_error_code: String::new(),
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: code.to_owned(),
+                            }
+                        } else {
+                            manager_for_state_dir(&state.state_dir)
+                                .evict_peer(&ready.scope, &ready.peer)
+                                .await;
+                            StopRemoteAgentResponse {
+                                outcome: RemoteComputerOutcome::AgentStopped as i32,
+                                stopped: false,
+                                agent_error_code: "outcome_unknown".to_owned(),
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: String::new(),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        PrepareOutcome::Pending {
+            code,
+            expires_at_ms,
+        } => StopRemoteAgentResponse {
+            outcome: RemoteComputerOutcome::Pending as i32,
+            stopped: false,
+            agent_error_code: String::new(),
+            verification_code: code,
+            pending_expires_at_ms: expires_at_ms,
+            error_code: String::new(),
+        },
+        PrepareOutcome::Error(code) => StopRemoteAgentResponse {
+            outcome: RemoteComputerOutcome::Error as i32,
+            stopped: false,
+            agent_error_code: String::new(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            error_code: code.to_owned(),
+        },
+    }
+}
+
+async fn execute_send_remote_terminal_input(
+    state: &DaemonRpcState,
+    target: &RemoteComputerTarget,
+    reference: RemoteWorkbenchTerminalRef,
+    data: Vec<u8>,
+) -> SendRemoteTerminalInputResponse {
+    match prepare_peer(state, target, PREPARE_TIMEOUT).await {
+        PrepareOutcome::Ready(ready) => {
+            if !ready.status.allow_remote_writes {
+                SendRemoteTerminalInputResponse {
+                    outcome: RemoteComputerOutcome::Error as i32,
+                    accepted: false,
+                    terminal_error_code: String::new(),
+                    verification_code: String::new(),
+                    pending_expires_at_ms: 0,
+                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                }
+            } else {
+                let target_req = SendTargetTerminalInputRequest {
+                    reference: Some(reference),
+                    data,
+                };
+                let opts = RpcCallOptions {
+                    deadline_ms: 15_000,
+                    ..Default::default()
+                };
+                match ready
+                    .peer
+                    .rpc
+                    .unary::<SendTargetTerminalInputRequest, SendTargetTerminalInputResponse>(
+                        METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT,
+                        &target_req,
+                        opts,
+                    )
+                    .await
+                {
+                    Ok(sent) => SendRemoteTerminalInputResponse {
+                        outcome: RemoteComputerOutcome::TerminalSent as i32,
+                        accepted: sent.accepted,
+                        terminal_error_code: sent.error_code,
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: String::new(),
+                    },
+                    Err(err) => {
+                        if let Some(code) = classify_inflight_write_error(&err) {
+                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                                manager_for_state_dir(&state.state_dir)
+                                    .evict_peer(&ready.scope, &ready.peer)
+                                    .await;
+                            }
+                            SendRemoteTerminalInputResponse {
+                                outcome: RemoteComputerOutcome::Error as i32,
+                                accepted: false,
+                                terminal_error_code: String::new(),
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: code.to_owned(),
+                            }
+                        } else {
+                            manager_for_state_dir(&state.state_dir)
+                                .evict_peer(&ready.scope, &ready.peer)
+                                .await;
+                            SendRemoteTerminalInputResponse {
+                                outcome: RemoteComputerOutcome::TerminalSent as i32,
+                                accepted: false,
+                                terminal_error_code: "outcome_unknown".to_owned(),
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: String::new(),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        PrepareOutcome::Pending {
+            code,
+            expires_at_ms,
+        } => SendRemoteTerminalInputResponse {
+            outcome: RemoteComputerOutcome::Pending as i32,
+            accepted: false,
+            terminal_error_code: String::new(),
+            verification_code: code,
+            pending_expires_at_ms: expires_at_ms,
+            error_code: String::new(),
+        },
+        PrepareOutcome::Error(code) => SendRemoteTerminalInputResponse {
+            outcome: RemoteComputerOutcome::Error as i32,
+            accepted: false,
+            terminal_error_code: String::new(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            error_code: code.to_owned(),
+        },
+    }
+}
+
+async fn execute_exec_remote_terminal_program(
+    state: &DaemonRpcState,
+    target: &RemoteComputerTarget,
+    reference: RemoteWorkbenchTerminalRef,
+    argv: Vec<String>,
+    timeout_seconds: u32,
+) -> ExecRemoteTerminalProgramResponse {
+    match prepare_peer(state, target, PREPARE_TIMEOUT).await {
+        PrepareOutcome::Ready(ready) => {
+            if !ready.status.allow_remote_writes {
+                ExecRemoteTerminalProgramResponse {
+                    outcome: RemoteComputerOutcome::Error as i32,
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                    has_exit_code: false,
+                    exit_code: 0,
+                    timed_out: false,
+                    truncated: false,
+                    terminal_error_code: String::new(),
+                    verification_code: String::new(),
+                    pending_expires_at_ms: 0,
+                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                }
+            } else {
+                let timeout_secs = if timeout_seconds == 0 {
+                    10
+                } else {
+                    timeout_seconds
+                };
+                let target_req = ExecTargetTerminalProgramRequest {
+                    reference: Some(reference),
+                    argv,
+                    timeout_seconds: timeout_secs,
+                };
+                let opts = RpcCallOptions {
+                    deadline_ms: u64::from(timeout_secs)
+                        .saturating_add(12)
+                        .saturating_mul(1_000),
+                    ..Default::default()
+                };
+                match ready
+                    .peer
+                    .rpc
+                    .unary::<ExecTargetTerminalProgramRequest, ExecTargetTerminalProgramResponse>(
+                        METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM,
+                        &target_req,
+                        opts,
+                    )
+                    .await
+                {
+                    Ok(executed) => ExecRemoteTerminalProgramResponse {
+                        outcome: RemoteComputerOutcome::TerminalExecuted as i32,
+                        stdout: executed.stdout,
+                        stderr: executed.stderr,
+                        has_exit_code: executed.has_exit_code,
+                        exit_code: executed.exit_code,
+                        timed_out: executed.timed_out,
+                        truncated: executed.truncated,
+                        terminal_error_code: executed.error_code,
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: String::new(),
+                    },
+                    Err(err) => {
+                        if let Some(code) = classify_inflight_write_error(&err) {
+                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                                manager_for_state_dir(&state.state_dir)
+                                    .evict_peer(&ready.scope, &ready.peer)
+                                    .await;
+                            }
+                            ExecRemoteTerminalProgramResponse {
+                                outcome: RemoteComputerOutcome::Error as i32,
+                                stdout: Vec::new(),
+                                stderr: Vec::new(),
+                                has_exit_code: false,
+                                exit_code: 0,
+                                timed_out: false,
+                                truncated: false,
+                                terminal_error_code: String::new(),
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: code.to_owned(),
+                            }
+                        } else {
+                            manager_for_state_dir(&state.state_dir)
+                                .evict_peer(&ready.scope, &ready.peer)
+                                .await;
+                            ExecRemoteTerminalProgramResponse {
+                                outcome: RemoteComputerOutcome::TerminalExecuted as i32,
+                                stdout: Vec::new(),
+                                stderr: Vec::new(),
+                                has_exit_code: false,
+                                exit_code: 0,
+                                timed_out: false,
+                                truncated: false,
+                                terminal_error_code: "outcome_unknown".to_owned(),
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: String::new(),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        PrepareOutcome::Pending {
+            code,
+            expires_at_ms,
+        } => ExecRemoteTerminalProgramResponse {
+            outcome: RemoteComputerOutcome::Pending as i32,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            has_exit_code: false,
+            exit_code: 0,
+            timed_out: false,
+            truncated: false,
+            terminal_error_code: String::new(),
+            verification_code: code,
+            pending_expires_at_ms: expires_at_ms,
+            error_code: String::new(),
+        },
+        PrepareOutcome::Error(code) => ExecRemoteTerminalProgramResponse {
+            outcome: RemoteComputerOutcome::Error as i32,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            has_exit_code: false,
+            exit_code: 0,
+            timed_out: false,
+            truncated: false,
+            terminal_error_code: String::new(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            error_code: code.to_owned(),
+        },
     }
 }
 
@@ -2705,11 +2925,43 @@ pub fn register_remote_computer_target_handlers(
     }
 }
 
+/// 4-byte zero sentinel prefixing JSON control notices from daemon to CLI on the
+/// `AttachTerminal` stream. Valid rev-7 binary terminal records always have `length >= 1`,
+/// so `[0, 0, 0, 0]` is collision-free and requires no proto changes.
+pub const ATTACH_NOTICE_SENTINEL: [u8; 4] = [0, 0, 0, 0];
+
+fn encode_attach_notice(payload: &serde_json::Value) -> Vec<u8> {
+    let json = payload.to_string();
+    let mut frame = Vec::with_capacity(ATTACH_NOTICE_SENTINEL.len() + json.len());
+    frame.extend_from_slice(&ATTACH_NOTICE_SENTINEL);
+    frame.extend_from_slice(json.as_bytes());
+    frame
+}
+
+struct DeferredApprovalDropGuard {
+    fired: bool,
+    notify_tx: Option<oneshot::Sender<bool>>,
+}
+
+impl Drop for DeferredApprovalDropGuard {
+    fn drop(&mut self) {
+        if !self.fired
+            && let Some(tx) = self.notify_tx.take()
+        {
+            let _ = tx.send(false);
+        }
+    }
+}
+
 /// Handles a local Unix socket raw mux stream (`METHOD_REMOTE_COMPUTER_ATTACH`) for remote
 /// CLI `sigo terminal attach`: performs the `RemoteTerminalAttachInit` / `RemoteTerminalAttachReply`
 /// handshake, then bridges rev-7 binary terminal records bidirectionally over the cached Relay
-/// Noise NK session while enforcing both source and destination `allow_remote_writes` gates.
-pub async fn handle_remote_attach_stream(client_stream: MuxStream, state: Arc<DaemonRpcState>) {
+/// Noise NK session while enforcing both `allow_remote_writes` and Operation Approval gates.
+pub async fn handle_remote_attach_stream(
+    client_stream: MuxStream,
+    state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+) {
     let init_bytes =
         match tokio::time::timeout(ATTACH_HANDSHAKE_TIMEOUT, client_stream.recv()).await {
             Ok(Ok(Some(bytes))) => bytes,
@@ -2738,6 +2990,10 @@ pub async fn handle_remote_attach_stream(client_stream: MuxStream, state: Arc<Da
         client_stream.close();
         return;
     };
+    let target_label = format!(
+        "{} / {} / {}",
+        init.environment_id, init.core_id, init.address
+    );
 
     let ready = match prepare_peer(&state, &target, ATTACH_HANDSHAKE_TIMEOUT).await {
         PrepareOutcome::Ready(r) => r,
@@ -2813,44 +3069,249 @@ pub async fn handle_remote_attach_stream(client_stream: MuxStream, state: Arc<Da
 
     let client_arc = Arc::new(client_stream);
     let remote_arc = Arc::new(remote_stream);
+    let admitted = Arc::new(AtomicBool::new(false));
+    let closed = Arc::new(AtomicBool::new(false));
+    type PendingAttachTake = Arc<StdMutex<Option<(u32, oneshot::Sender<bool>)>>>;
+    let pending_take: PendingAttachTake = Arc::new(StdMutex::new(None));
 
     // Bridge upstream (CLI -> target) and downstream (target -> CLI) in dedicated tasks so
     // `MuxStream::recv()` is never cancelled mid-frame inside a `select!`.
     let up_client = Arc::clone(&client_arc);
     let up_remote = Arc::clone(&remote_arc);
+    let up_admitted = Arc::clone(&admitted);
+    let up_closed = Arc::clone(&closed);
+    let up_pending_take = Arc::clone(&pending_take);
+    let up_approvals = state.operation_approvals.clone();
     let up_task = tokio::spawn(async move {
         let mut decoder = RecordDecoder::upstream();
         while let Ok(Some(bytes)) = up_client.recv().await {
-            if !writable {
-                let Ok(records) = decoder.push(&bytes) else {
-                    break;
-                };
-                let forbidden = records.iter().any(|rec| {
-                    matches!(
-                        rec,
-                        UpstreamRecord::Take { .. }
-                            | UpstreamRecord::Input { .. }
-                            | UpstreamRecord::Resize { .. }
-                    )
-                });
-                if forbidden {
-                    break;
+            let Ok(records) = decoder.push(&bytes) else {
+                break;
+            };
+            let mut should_close = false;
+            for rec in records {
+                match rec {
+                    UpstreamRecord::Take { take_id, .. } => {
+                        if !writable {
+                            let _ = up_client
+                                .send(encode_attach_notice(&serde_json::json!({
+                                    "kind": "error",
+                                    "code": DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                                })))
+                                .await;
+                            should_close = true;
+                            break;
+                        }
+                        let Ok(encoded) = encode_upstream(&rec) else {
+                            should_close = true;
+                            break;
+                        };
+                        if up_admitted.load(Ordering::Acquire) {
+                            if up_remote.send(encoded).await.is_err() {
+                                should_close = true;
+                                break;
+                            }
+                            continue;
+                        }
+                        let facts = OperationApprovalFacts {
+                            action: "Take control of Terminal".to_owned(),
+                            target: target_label.clone(),
+                        };
+                        let immediate_remote = Arc::clone(&up_remote);
+                        let immediate_admitted = Arc::clone(&up_admitted);
+                        let immediate_bytes = encoded.clone();
+
+                        let deferred_remote = Arc::clone(&up_remote);
+                        let deferred_closed = Arc::clone(&up_closed);
+                        let deferred_pending = Arc::clone(&up_pending_take);
+                        let (decision_tx, decision_rx) = oneshot::channel::<bool>();
+                        let mut drop_guard = DeferredApprovalDropGuard {
+                            fired: false,
+                            notify_tx: Some(decision_tx),
+                        };
+
+                        let admit_res = up_approvals
+                            .admit(
+                                &peer,
+                                facts,
+                                move || async move {
+                                    immediate_admitted.store(true, Ordering::Release);
+                                    immediate_remote.send(immediate_bytes).await.is_ok()
+                                },
+                                move || async move {
+                                    drop_guard.fired = true;
+                                    if let Some(tx) = drop_guard.notify_tx.take() {
+                                        let _ = tx.send(true);
+                                    }
+                                    if deferred_closed.load(Ordering::Acquire) {
+                                        return ApprovalExecutionOutcome::Unavailable;
+                                    }
+                                    let (take_tx, take_rx) = oneshot::channel::<bool>();
+                                    {
+                                        let mut guard = deferred_pending
+                                            .lock()
+                                            .expect("attach pending take lock");
+                                        *guard = Some((take_id, take_tx));
+                                    }
+                                    if deferred_remote.send(encoded).await.is_err() {
+                                        let mut guard = deferred_pending
+                                            .lock()
+                                            .expect("attach pending take lock");
+                                        if guard.as_ref().is_some_and(|(id, _)| *id == take_id) {
+                                            *guard = None;
+                                        }
+                                        return ApprovalExecutionOutcome::Unavailable;
+                                    }
+                                    match tokio::time::timeout(Duration::from_secs(8), take_rx)
+                                        .await
+                                    {
+                                        Ok(Ok(true)) => ApprovalExecutionOutcome::Succeeded,
+                                        _ => {
+                                            let mut guard = deferred_pending
+                                                .lock()
+                                                .expect("attach pending take lock");
+                                            if guard.as_ref().is_some_and(|(id, _)| *id == take_id)
+                                            {
+                                                *guard = None;
+                                            }
+                                            ApprovalExecutionOutcome::Unavailable
+                                        }
+                                    }
+                                },
+                            )
+                            .await;
+
+                        match admit_res {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                should_close = true;
+                                break;
+                            }
+                            Err(OperationAdmissionError::ApprovalRequired { request_id }) => {
+                                if up_client
+                                    .send(encode_attach_notice(&serde_json::json!({
+                                        "kind": "approval_required",
+                                        "requestId": request_id,
+                                    })))
+                                    .await
+                                    .is_err()
+                                {
+                                    should_close = true;
+                                    break;
+                                }
+                                let reject_client = Arc::clone(&up_client);
+                                let reject_closed = Arc::clone(&up_closed);
+                                tokio::spawn(async move {
+                                    if matches!(decision_rx.await, Ok(false))
+                                        && !reject_closed.load(Ordering::Acquire)
+                                    {
+                                        let _ = reject_client
+                                            .send(encode_attach_notice(&serde_json::json!({
+                                                "kind": "approval_rejected",
+                                            })))
+                                            .await;
+                                    }
+                                });
+                            }
+                            Err(OperationAdmissionError::CallerIdentityUnavailable) => {
+                                let _ = up_client
+                                    .send(encode_attach_notice(&serde_json::json!({
+                                        "kind": "error",
+                                        "code": "caller_identity_unavailable",
+                                    })))
+                                    .await;
+                                should_close = true;
+                                break;
+                            }
+                            Err(OperationAdmissionError::ApprovalUnavailable) => {
+                                let _ = up_client
+                                    .send(encode_attach_notice(&serde_json::json!({
+                                        "kind": "error",
+                                        "code": "approval_unavailable",
+                                    })))
+                                    .await;
+                                should_close = true;
+                                break;
+                            }
+                        }
+                    }
+                    UpstreamRecord::Input { .. } | UpstreamRecord::Resize { .. } => {
+                        if !writable || !up_admitted.load(Ordering::Acquire) {
+                            should_close = true;
+                            break;
+                        }
+                        let Ok(encoded) = encode_upstream(&rec) else {
+                            should_close = true;
+                            break;
+                        };
+                        if up_remote.send(encoded).await.is_err() {
+                            should_close = true;
+                            break;
+                        }
+                    }
+                    other => {
+                        let Ok(encoded) = encode_upstream(&other) else {
+                            should_close = true;
+                            break;
+                        };
+                        if up_remote.send(encoded).await.is_err() {
+                            should_close = true;
+                            break;
+                        }
+                    }
                 }
             }
-            if up_remote.send(bytes).await.is_err() {
+            if should_close {
                 break;
             }
         }
+        up_closed.store(true, Ordering::Release);
         up_remote.close();
     });
 
     let down_client = Arc::clone(&client_arc);
     let down_remote = Arc::clone(&remote_arc);
+    let down_admitted = Arc::clone(&admitted);
+    let down_closed = Arc::clone(&closed);
+    let down_pending_take = Arc::clone(&pending_take);
     let down_task = tokio::spawn(async move {
+        let mut decoder = RecordDecoder::downstream();
         while let Ok(Some(bytes)) = down_remote.recv().await {
+            if let Ok(records) = decoder.push(&bytes) {
+                for rec in records {
+                    if let DownstreamRecord::Control { take_id, take, .. } = rec
+                        && take_id != 0
+                    {
+                        let resolved = {
+                            let mut guard =
+                                down_pending_take.lock().expect("attach pending take lock");
+                            if guard.as_ref().is_some_and(|(id, _)| *id == take_id) {
+                                guard.take().map(|(_, tx)| tx)
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some(tx) = resolved {
+                            let taken = take == TakeResult::Taken;
+                            if taken {
+                                down_admitted.store(true, Ordering::Release);
+                            }
+                            let _ = tx.send(taken);
+                        }
+                    }
+                }
+            }
             if down_client.send(bytes).await.is_err() {
                 break;
             }
+        }
+        down_closed.store(true, Ordering::Release);
+        if let Some((_, tx)) = down_pending_take
+            .lock()
+            .expect("attach pending take lock")
+            .take()
+        {
+            let _ = tx.send(false);
         }
         down_client.close();
     });
@@ -2935,6 +3396,13 @@ mod tests {
             streams.clone(),
             handoff,
         );
+        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let operation_approvals = crate::operation_approvals::OperationApprovals::new(
+            state_dir_buf.clone(),
+            streams.clone(),
+            shutdown_rx,
+        );
+        inbox.attach_operation_approvals(operation_approvals.clone());
         Arc::new(DaemonRpcState {
             state_dir: state_dir_buf.clone(),
             app_version: "1.2.3".to_owned(),
@@ -2951,6 +3419,7 @@ mod tests {
             streams,
             agents,
             inbox,
+            operation_approvals,
             notifications,
             layout,
             terminal_directory,
@@ -2989,12 +3458,7 @@ mod tests {
         )
         .unwrap();
 
-        let owner = SessionCaller::Local(PeerCredentials {
-            uid: 501,
-            pid: 1,
-            start_time_us: 1,
-            is_local_owner: true,
-        });
+        let owner = SessionCaller::Local(PeerCredentials::loopback_owner(501));
         let server = RpcServer::new(server_session);
         register_remote_computer_target_handlers(&server, rpc_state, owner);
         let dispatch = server.spawn_dispatch();
@@ -3322,12 +3786,7 @@ mod tests {
         )
         .unwrap();
 
-        let owner = SessionCaller::Local(PeerCredentials {
-            uid: 501,
-            pid: 1,
-            start_time_us: 1,
-            is_local_owner: true,
-        });
+        let owner = SessionCaller::Local(PeerCredentials::loopback_owner(501));
         let server = RpcServer::new(server_session);
         register_remote_computer_target_handlers(&server, rpc_state, owner);
         let dispatch = server.spawn_dispatch();
@@ -3457,12 +3916,7 @@ mod tests {
         )
         .unwrap();
 
-        let owner = SessionCaller::Local(PeerCredentials {
-            uid: 501,
-            pid: 1,
-            start_time_us: 1,
-            is_local_owner: true,
-        });
+        let owner = SessionCaller::Local(PeerCredentials::loopback_owner(501));
         let server = RpcServer::new(server_session);
         register_remote_computer_handlers(&server, rpc_state, owner);
         let dispatch = server.spawn_dispatch();

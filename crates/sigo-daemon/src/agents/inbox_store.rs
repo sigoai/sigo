@@ -496,6 +496,7 @@ impl InboxMarksStore {
             entries,
             fallback: inbox.fallback.clone(),
             handoff: inbox.handoff.clone(),
+            approvals: inbox.approvals.clone(),
         }
     }
 

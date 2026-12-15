@@ -1552,9 +1552,14 @@ mod tests {
             supervision,
             access,
             files: crate::files::FilesManager::new(),
-            streams,
+            streams: streams.clone(),
             agents,
             inbox,
+            operation_approvals: crate::operation_approvals::OperationApprovals::new(
+                dir.clone(),
+                streams,
+                tokio::sync::watch::channel(false).1,
+            ),
             notifications,
             layout,
             terminal_directory,
@@ -1686,6 +1691,7 @@ mod tests {
                 pid: std::process::id(),
                 start_time_us: 1,
                 is_local_owner: true,
+                origin: crate::peer::PeerOrigin::UnixSocket,
             };
             register_core_management_handlers(
                 &server,

@@ -1585,12 +1585,7 @@ async fn handle_local_channel_upgrade(
     let session =
         MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
 
-    let peer = PeerCredentials {
-        uid: current_uid(),
-        pid: std::process::id(),
-        start_time_us: 0,
-        is_local_owner: true,
-    };
+    let peer = PeerCredentials::loopback_owner(current_uid());
     let early_inbox = req
         .target
         .split_once('?')

@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sigo_daemon::client::LocalDaemonClient;
+use sigo_daemon::remote_computer::ATTACH_NOTICE_SENTINEL;
 use sigo_protocol::terminals::v1::GetCatalogResponse;
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, InputRejection,
@@ -76,7 +77,19 @@ struct AttachStatusRecord<'a> {
     record_type: &'static str,
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    request_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachDaemonNotice {
+    kind: String,
+    #[serde(default)]
+    request_id: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
 }
 
 /// RAII guard that switches stdin into raw mode and unconditionally restores the original
@@ -186,6 +199,7 @@ fn report_cloud_progress(output: &mut OutputWriter<'_>, state: &'static str, mes
         output.record(&AttachStatusRecord {
             record_type: "terminal_attach_status",
             state,
+            request_id: None,
             message: Some(message),
         });
     }
@@ -804,10 +818,20 @@ impl AttachState {
     }
 
     fn report(output: &mut OutputWriter<'_>, state: &'static str, message: Option<&str>) {
+        Self::report_with_request(output, state, None, message);
+    }
+
+    fn report_with_request(
+        output: &mut OutputWriter<'_>,
+        state: &'static str,
+        request_id: Option<&str>,
+        message: Option<&str>,
+    ) {
         if output.is_json() {
             output.record(&AttachStatusRecord {
                 record_type: "terminal_attach_status",
                 state,
+                request_id,
                 message,
             });
         } else if let Some(msg) = message {
@@ -1180,6 +1204,52 @@ async fn run_single_connection(
                     Some(Ok(bytes)) => bytes,
                     Some(Err(())) | None => break AttemptOutcome::Disconnected,
                 };
+                if raw.len() > ATTACH_NOTICE_SENTINEL.len()
+                    && raw[..ATTACH_NOTICE_SENTINEL.len()] == ATTACH_NOTICE_SENTINEL
+                {
+                    let Ok(notice) = serde_json::from_slice::<AttachDaemonNotice>(
+                        &raw[ATTACH_NOTICE_SENTINEL.len()..],
+                    ) else {
+                        break AttemptOutcome::Fatal(CliError::new(
+                            ErrorCode::Failed,
+                            "The Computer sent an invalid control notice.",
+                            "sigo status",
+                        ));
+                    };
+                    match notice.kind.as_str() {
+                        "approval_required" => {
+                            let req_id = notice.request_id.as_deref();
+                            state.queue_expires = Some(Instant::now() + Duration::from_secs(125));
+                            AttachState::report_with_request(
+                                output,
+                                "approval_required",
+                                req_id,
+                                Some("Waiting for approval in Inbox."),
+                            );
+                        }
+                        "approval_rejected" => {
+                            state.pending_take = None;
+                            state.drop_queue(
+                                output,
+                                Some("Control request was declined or expired."),
+                            );
+                        }
+                        "error" => {
+                            let code = notice.code.as_deref().unwrap_or("");
+                            let err = CliError::operation_approval_error(code, notice.request_id)
+                                .unwrap_or_else(|| {
+                                    CliError::new(
+                                        ErrorCode::Failed,
+                                        "Could not take control of the Terminal.",
+                                        "sigo status",
+                                    )
+                                });
+                            break AttemptOutcome::Fatal(err);
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
                 let records = match decoder.push(&raw) {
                     Ok(recs) => recs,
                     Err(_) => {

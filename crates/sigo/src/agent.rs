@@ -12,7 +12,7 @@ use sigo_daemon::agents::inbox::{
 use sigo_daemon::agents::projection::{
     MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text,
 };
-use sigo_daemon::client::LocalDaemonClient;
+use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::environment::v1::{
     RemoteAgentWaitEventKind, RemoteComputerOutcome, WaitRemoteAgentResponse,
 };
@@ -823,7 +823,13 @@ pub fn run_reply(
             let r = client
                 .reply_agent(&reply_req, AGENT_REQUEST_TIMEOUT)
                 .await
-                .map_err(|_| agent_failure("outcome_unknown"));
+                .map_err(|err| match err {
+                    LocalClientError::Domain {
+                        code, request_id, ..
+                    } => CliError::operation_approval_error(&code, request_id)
+                        .unwrap_or_else(|| agent_failure("outcome_unknown")),
+                    _ => agent_failure("outcome_unknown"),
+                });
             client.close();
             r?
         } else {
@@ -963,7 +969,13 @@ pub fn run_stop(
             let r = client
                 .stop_agent(&stop_req, AGENT_REQUEST_TIMEOUT)
                 .await
-                .map_err(|_| agent_failure("outcome_unknown"));
+                .map_err(|err| match err {
+                    LocalClientError::Domain {
+                        code, request_id, ..
+                    } => CliError::operation_approval_error(&code, request_id)
+                        .unwrap_or_else(|| agent_failure("outcome_unknown")),
+                    _ => agent_failure("outcome_unknown"),
+                });
             client.close();
             r?
         } else {

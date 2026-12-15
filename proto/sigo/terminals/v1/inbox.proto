@@ -17,6 +17,8 @@ service InboxService {
   }
   rpc ReplyInbox(ReplyInboxRequest) returns (ReplyInboxResponse);
   rpc StreamInboxDisplay(StreamInboxDisplayRequest) returns (stream StreamInboxDisplayResponse);
+  rpc DecideOperationApproval(DecideOperationApprovalRequest)
+      returns (DecideOperationApprovalResponse);
 }
 
 message InboxMark {
@@ -69,6 +71,7 @@ message InboxSnapshot {
   bool has_fallback = 2;
   repeated InboxFallbackTerminal fallback = 3;
   InboxHandoff handoff = 4;
+  repeated OperationApproval approvals = 5;
 }
 
 message InboxCursor {
@@ -236,4 +239,44 @@ message StreamInboxDisplayResponse {
     InboxDisplaySnapshot snapshot = 2;
     InboxResumed resumed = 3;
   }
+}
+
+enum OperationApprovalState {
+  OPERATION_APPROVAL_STATE_UNSPECIFIED = 0;
+  OPERATION_APPROVAL_STATE_PENDING = 1;
+  OPERATION_APPROVAL_STATE_EXECUTING = 2;
+  OPERATION_APPROVAL_STATE_APPROVED = 3;
+  OPERATION_APPROVAL_STATE_DECLINED = 4;
+  OPERATION_APPROVAL_STATE_EXPIRED = 5;
+  OPERATION_APPROVAL_STATE_UNAVAILABLE = 6;
+  OPERATION_APPROVAL_STATE_OUTCOME_UNKNOWN = 7;
+}
+
+enum OperationApprovalDecision {
+  OPERATION_APPROVAL_DECISION_UNSPECIFIED = 0;
+  OPERATION_APPROVAL_DECISION_APPROVE = 1;
+  OPERATION_APPROVAL_DECISION_DECLINE = 2;
+}
+
+message OperationApproval {
+  string id = 1;
+  string origin = 2;
+  string agent = 3;
+  AgentTerminalRef terminal = 4;
+  string action = 5;
+  string target = 6;
+  uint64 created_at = 7 [jstype = JS_NUMBER];
+  uint64 expires_at = 8 [jstype = JS_NUMBER];
+  OperationApprovalState state = 9;
+  bool has_decided_by = 10;
+  string decided_by = 11;
+}
+
+message DecideOperationApprovalRequest {
+  string request_id = 1;
+  OperationApprovalDecision decision = 2;
+}
+
+message DecideOperationApprovalResponse {
+  OperationApproval approval = 1;
 }

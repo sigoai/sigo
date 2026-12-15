@@ -8,6 +8,8 @@ import {
   InboxQuickReplyInputKind,
   InboxRequestStatus,
   InboxService,
+  OperationApprovalDecision,
+  OperationApprovalState,
   StatusCode,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
@@ -18,6 +20,7 @@ import { describe, expect, it } from "vitest";
 import {
   acceptProtoEarlyInboxTopic,
   callProtoInboxChannelRoute,
+  decideProtoOperationApproval,
   getProtoInbox,
   markProtoInbox,
   openProtoInboxDisplayChannelRead,
@@ -26,6 +29,7 @@ import {
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
   ProtoInboxOutcomeUnknownError,
+  ProtoInboxRequestUnavailableError,
   ProtoInboxUnauthorizedError,
   replyProtoInbox,
   streamProtoInboxEvents,
@@ -489,6 +493,138 @@ describe("proto-inbox client", () => {
         topicFrames.push(frame);
       }
       expect(topicFrames.map((f) => f.kind)).toEqual(["snapshot", "caught-up"]);
+    } finally {
+      session.close();
+      await endpoint.close();
+    }
+  });
+
+  it("decodes Inbox approvals and dispatches DecideOperationApproval RPC and channel route", async () => {
+    const requestId = "11111111-1111-4111-8111-111111111111";
+    const missingId = "22222222-2222-4222-8222-222222222222";
+    const sampleApproval = {
+      id: requestId,
+      origin: "Work Mac",
+      agent: "claude-code",
+      terminal: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      action: "Allow new devices automatically",
+      target: "Work Mac",
+      createdAt: 1000,
+      expiresAt: 121_000,
+      state: OperationApprovalState.PENDING,
+      decidedBy: "",
+    };
+
+    const seenDecisions: OperationApprovalDecision[] = [];
+    const endpoint = createTestProtoEndpoint((server) => {
+      server.handleUnary(InboxService.method.getInbox, () => ({
+        inbox: {
+          entries: [],
+          hasFallback: false,
+          fallback: [],
+          approvals: [sampleApproval],
+        },
+      }));
+      server.handleUnary(InboxService.method.decideOperationApproval, (req) => {
+        if (req.requestId !== requestId) {
+          throw new DaemonRpcError(StatusCode.NOT_FOUND, "request_unavailable", "Missing");
+        }
+        seenDecisions.push(req.decision);
+        return {
+          approval: {
+            ...sampleApproval,
+            state:
+              req.decision === OperationApprovalDecision.APPROVE
+                ? OperationApprovalState.APPROVED
+                : OperationApprovalState.DECLINED,
+            decidedBy: "This computer",
+          },
+        };
+      });
+    });
+
+    const session = await openLocalSession(endpoint.carrier, "initiator");
+    try {
+      const inbox = await getProtoInbox(session, AbortSignal.timeout(5_000));
+      expect(inbox.approvals).toEqual([
+        {
+          id: requestId,
+          origin: "Work Mac",
+          agent: "claude-code",
+          terminal: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+          action: "Allow new devices automatically",
+          target: "Work Mac",
+          createdAt: 1000,
+          expiresAt: 121_000,
+          state: "pending",
+        },
+      ]);
+
+      const approved = await decideProtoOperationApproval(
+        session,
+        requestId,
+        "approve",
+        AbortSignal.timeout(5_000),
+      );
+      expect(approved).toMatchObject({
+        id: requestId,
+        state: "approved",
+        decidedBy: "This computer",
+      });
+
+      const routeFlat = await callProtoInboxChannelRoute(
+        session,
+        "/api/inbox/approval",
+        { requestId, decision: "decline" },
+        AbortSignal.timeout(5_000),
+      );
+      expect(routeFlat).toMatchObject({
+        status: 200,
+        body: { id: requestId, state: "declined", decidedBy: "This computer" },
+      });
+
+      const routeNested = await callProtoInboxChannelRoute(
+        session,
+        "/api/inbox/approval",
+        { approval: { requestId, decision: "approve" } },
+        AbortSignal.timeout(5_000),
+      );
+      expect(routeNested).toMatchObject({
+        status: 200,
+        body: { id: requestId, state: "approved" },
+      });
+
+      await expect(
+        decideProtoOperationApproval(session, missingId, "approve", AbortSignal.timeout(5_000)),
+      ).rejects.toBeInstanceOf(ProtoInboxRequestUnavailableError);
+
+      const routeMissing = await callProtoInboxChannelRoute(
+        session,
+        "/api/inbox/approval",
+        { requestId: missingId, decision: "approve" },
+        AbortSignal.timeout(5_000),
+      );
+      expect(routeMissing).toEqual({
+        status: 404,
+        body: { error: "request_unavailable" },
+      });
+
+      const routeInvalid = await callProtoInboxChannelRoute(
+        session,
+        "/api/inbox/approval",
+        { requestId: "not-a-uuid", decision: "approve" },
+        AbortSignal.timeout(5_000),
+      );
+      expect(routeInvalid).toEqual({
+        status: 400,
+        body: { error: "invalid_request" },
+      });
+
+      expect(seenDecisions).toEqual([
+        OperationApprovalDecision.APPROVE,
+        OperationApprovalDecision.DECLINE,
+        OperationApprovalDecision.APPROVE,
+      ]);
     } finally {
       session.close();
       await endpoint.close();
