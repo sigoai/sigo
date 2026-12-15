@@ -5,12 +5,27 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { botsSqlitePath } from "../../apps/host-daemon/src/bot-state.ts";
-import { openSqliteReader } from "../../packages/sqlite-store/src/index.ts";
 import { cleanUp } from "./core-fixture.ts";
+import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
-import { localOwnerFetch } from "./local-environment.ts";
+import { localOwnerFetch, type LocalOwnerFetch } from "./local-environment.ts";
 import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
+
+const routineDetailResponseSchema = z.object({
+  routine: z.object({
+    id: z.string(),
+    nextRunAt: z.number().nullable(),
+    lastFiredAt: z.number().nullable(),
+    conditionState: z
+      .object({
+        state: z.string(),
+        lastValue: z.number().nullable(),
+        triggeredAt: z.number().nullable(),
+      })
+      .optional(),
+  }),
+  outputs: z.array(z.object({ id: z.string(), routineId: z.string() })),
+});
 
 function idleStopCount(output: string): number {
   return output.match(/Runtime worker idle; stopped/g)?.length ?? 0;
@@ -35,55 +50,10 @@ function createTempGitRepo(dir: string): void {
   execFileSync("git", ["commit", "-q", "-m", "initial"], { cwd: dir });
 }
 
-function readConditionState(stateDirectory: string, routineId: string) {
-  const db = openSqliteReader(botsSqlitePath(stateDirectory));
-  try {
-    const raw = db
-      .prepare(
-        "SELECT state, last_value, triggered_at FROM routine_condition_states WHERE routine_id = ?",
-      )
-      .get(routineId);
-    return z
-      .object({
-        state: z.string(),
-        last_value: z.number().nullable(),
-        triggered_at: z.number().nullable(),
-      })
-      .optional()
-      .parse(raw);
-  } finally {
-    db.close();
-  }
-}
-
-function readRoutineTiming(stateDirectory: string, routineId: string) {
-  const db = openSqliteReader(botsSqlitePath(stateDirectory));
-  try {
-    const raw = db
-      .prepare("SELECT next_run_at, last_fired_at FROM routine_routines WHERE id = ?")
-      .get(routineId);
-    return z
-      .object({
-        next_run_at: z.number().nullable(),
-        last_fired_at: z.number().nullable(),
-      })
-      .optional()
-      .parse(raw);
-  } finally {
-    db.close();
-  }
-}
-
-function readWebhookDeliveryCount(stateDirectory: string, routineId: string): number {
-  const db = openSqliteReader(botsSqlitePath(stateDirectory));
-  try {
-    const raw = db
-      .prepare("SELECT COUNT(*) AS count FROM routine_inbound_deliveries WHERE routine_id = ?")
-      .get(routineId);
-    return z.object({ count: z.number() }).parse(raw).count;
-  } finally {
-    db.close();
-  }
+async function fetchRoutineDetail(owner: LocalOwnerFetch, routineId: string) {
+  const response = await owner("/api/routines/get", { routineId });
+  expect(response.status).toBe(200);
+  return routineDetailResponseSchema.parse(await response.json());
 }
 
 test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and conditions, preserves baselines and dedup across exits and restarts, and returns to idle", async ({
@@ -94,6 +64,7 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
   const stateDirectory = join(root, "state");
   const repoDir = join(root, "repo");
   createTempGitRepo(repoDir);
+  installScriptedCodingAgent(root);
   let linked: LinkedEnvironment | undefined;
 
   try {
@@ -110,8 +81,12 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     // 1. Fresh boot has zero Runtime workers running.
     expect(runtimePids()).toEqual([]);
 
-    // 2. User request entrypoint wakes Runtime; create a Bot plus Webhook, Condition, and Schedule Routines.
-    const owner = await localOwnerFetch(stateDirectory, await linked.hostDaemon.origin);
+    // 2. User request entrypoint wakes Runtime; discover the scripted model and create a Bot + Routines.
+    let owner = await localOwnerFetch(stateDirectory, await linked.hostDaemon.origin);
+    const detected = await owner("/api/models/cli/detect", {});
+    expect(detected.status).toBe(200);
+    await expect.poll(() => runtimePids().length).toBe(1);
+
     const createdBotRes = await owner("/api/bots/create", {
       name: "Sentinel",
       preset: "blank",
@@ -122,7 +97,6 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
       .object({ bot: z.object({ id: z.string() }) })
       .parse(await createdBotRes.json());
     const botId = createdBot.bot.id;
-    await expect.poll(() => runtimePids().length).toBe(1);
 
     // Create a Webhook Routine registered on the real disposable Service/Relay.
     const createdWhRes = await owner("/api/routines/create", {
@@ -142,7 +116,7 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     const rawWebhookToken = createdWh.oneTimeWebhookUrl.split("/wh/")[1];
     if (!rawWebhookToken) throw new Error("Missing webhook token.");
 
-    // Create a Condition Routine watching `dirty_files >= 1` on `repoDir` (3s poll) and arm its baseline at 0.
+    // Create a Condition Routine watching `dirty_files >= 1` on `repoDir` (3.5s poll) and arm its baseline at 0.
     const createdCondRes = await owner("/api/routines/create", {
       botId,
       name: "Dirty Repo Watch",
@@ -165,9 +139,10 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
       force: true,
     });
     expect(initialCheckRes.status).toBe(200);
-    expect(readConditionState(stateDirectory, condRoutineId)).toMatchObject({
+    const armedDetail = await fetchRoutineDetail(owner, condRoutineId);
+    expect(armedDetail.routine.conditionState).toMatchObject({
       state: "armed",
-      last_value: 0,
+      lastValue: 0,
     });
 
     // Wait for Runtime to idle-exit after setup!
@@ -180,10 +155,13 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     const pidsBeforeCondWake = runtimePids().length;
     writeFileSync(join(repoDir, "untracked.txt"), "changed while Runtime was stopped\n");
     await expect
-      .poll(() => readConditionState(stateDirectory, condRoutineId)?.state, { timeout: 15_000 })
-      .toBe("triggered");
-    expect(runtimePids().length).toBeGreaterThan(pidsBeforeCondWake);
-    expect(readConditionState(stateDirectory, condRoutineId)?.last_value).toBe(1);
+      .poll(() => runtimePids().length, { timeout: 15_000 })
+      .toBeGreaterThan(pidsBeforeCondWake);
+    await expect
+      .poll(async () => (await fetchRoutineDetail(owner, condRoutineId)).routine.conditionState, {
+        timeout: 15_000,
+      })
+      .toMatchObject({ state: "triggered", lastValue: 1 });
 
     // Disable condition routine (back to idle) and wait for Runtime idle exit.
     await owner("/api/routines/toggle", { routineId: condRoutineId, enabled: false });
@@ -209,13 +187,15 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsBeforeSched);
     const pidsBeforeSchedWake = runtimePids().length;
 
-    // Supervisor wake timer wakes Runtime when next_run_at arrives and advances the schedule!
+    // Supervisor wake timer wakes Runtime when nextRunAt arrives and advances the schedule!
     await expect
-      .poll(() => readRoutineTiming(stateDirectory, schedRoutine.id)?.next_run_at, {
+      .poll(() => runtimePids().length, { timeout: 15_000 })
+      .toBeGreaterThan(pidsBeforeSchedWake);
+    await expect
+      .poll(async () => (await fetchRoutineDetail(owner, schedRoutine.id)).routine.nextRunAt, {
         timeout: 15_000,
       })
       .toBeGreaterThan(initialNextRunAt ?? 0);
-    expect(runtimePids().length).toBeGreaterThan(pidsBeforeSchedWake);
 
     // Disable schedule routine so computer is fully idle except for the Webhook Routine.
     await owner("/api/routines/toggle", { routineId: schedRoutine.id, enabled: false });
@@ -223,7 +203,7 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsBeforeWebhook);
     const pidsBeforeWebhook = runtimePids().length;
 
-    // 5. Real Relay Webhook wakes stopped Runtime, records delivery, deduplicates across exit AND Host daemon restart!
+    // 5. Real Relay Webhook wakes stopped Runtime, records output, deduplicates across exit AND Host daemon restart!
     const sendWebhook = (deliveryHeader: string) =>
       linked!.site.service.fetch(`/wh/${rawWebhookToken}`, {
         method: "POST",
@@ -237,37 +217,46 @@ test("on-demand Runtime wakes for requests, Relay webhooks, schedules, and condi
     const wh1 = await sendWebhook("wh-e2e-dedup-1");
     expect(wh1.status).toBe(202);
     await expect
-      .poll(() => readWebhookDeliveryCount(stateDirectory, webhookRoutineId), { timeout: 15_000 })
+      .poll(() => runtimePids().length, { timeout: 15_000 })
+      .toBeGreaterThan(pidsBeforeWebhook);
+    await expect
+      .poll(async () => (await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length, {
+        timeout: 15_000,
+      })
       .toBe(1);
-    expect(runtimePids().length).toBeGreaterThan(pidsBeforeWebhook);
 
     // Wait for Runtime to return to idle exit after processing the webhook.
     const stopsAfterWh1 = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterWh1);
 
-    // Replay the exact same webhook delivery after Runtime exited -> deduplicated (still 1 row!).
+    // Replay the exact same webhook delivery after Runtime exited -> deduplicated (still 1 output!).
     const wh1Replay = await sendWebhook("wh-e2e-dedup-1");
     expect(wh1Replay.status).toBe(202);
     const stopsAfterReplay = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterReplay);
-    expect(readWebhookDeliveryCount(stateDirectory, webhookRoutineId)).toBe(1);
+    expect((await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length).toBe(1);
 
     // 6. Restart the entire Host daemon: Runtime drains/syncs webhook endpoints cleanly, returns to idle,
     //    and still deduplicates the previously processed delivery across Host daemon restart!
     await linked.restartHostDaemon();
+    owner = await localOwnerFetch(stateDirectory, await linked.hostDaemon.origin);
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
 
     const wh1AfterRestart = await sendWebhook("wh-e2e-dedup-1");
     expect(wh1AfterRestart.status).toBe(202);
     const stopsAfterRestartReplay = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterRestartReplay);
-    expect(readWebhookDeliveryCount(stateDirectory, webhookRoutineId)).toBe(1);
+    expect((await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length).toBe(1);
+    const stopsBeforeWh2 = stops();
+    await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsBeforeWh2);
 
-    // A brand-new webhook delivery after Host daemon restart wakes Runtime and IS processed (count -> 2).
+    // A brand-new webhook delivery after Host daemon restart wakes Runtime and IS processed (outputs -> 2).
     const wh2 = await sendWebhook("wh-e2e-new-2");
     expect(wh2.status).toBe(202);
     await expect
-      .poll(() => readWebhookDeliveryCount(stateDirectory, webhookRoutineId), { timeout: 15_000 })
+      .poll(async () => (await fetchRoutineDetail(owner, webhookRoutineId)).outputs.length, {
+        timeout: 15_000,
+      })
       .toBe(2);
     const stopsAfterWh2 = stops();
     await expect.poll(stops, { timeout: 15_000 }).toBeGreaterThan(stopsAfterWh2);

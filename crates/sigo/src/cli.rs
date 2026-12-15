@@ -6,7 +6,9 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
-use crate::{account, agent, daemon, doctor, inbox, status, terminal, terminal_attach, version};
+use crate::{
+    account, agent, computer, daemon, doctor, inbox, status, terminal, terminal_attach, version,
+};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -647,14 +649,57 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
         } => account::run_login(token, token_stdin, no_browser, output),
         Command::Whoami => account::run_whoami(output),
         Command::Logout => account::run_logout(output),
-        Command::Computer {
-            command:
-                ComputerCommand::Link {
-                    token,
-                    token_stdin,
-                    device_code,
-                },
-        } => account::run_computer_link(token, token_stdin, device_code, output),
+        Command::Computer { command } => match command {
+            ComputerCommand::List => computer::run_list(output),
+            ComputerCommand::View {
+                computer: target,
+                web,
+            } => computer::run_view(target, web, output),
+            ComputerCommand::Rename {
+                computer_or_name,
+                name,
+            } => computer::run_rename(computer_or_name, name, output),
+            ComputerCommand::Unlink {
+                computer: target,
+                yes,
+            } => computer::run_computer_unlink(target, yes, output),
+            ComputerCommand::Link {
+                token,
+                token_stdin,
+                device_code,
+            } => computer::run_link(token, token_stdin, device_code, output),
+            ComputerCommand::Connect { .. } | ComputerCommand::Update { .. } => {
+                output.failure(&CliError::new(
+                    ErrorCode::Failed,
+                    "This command is not yet implemented in the Rust CLI.",
+                    "sigo --help",
+                ))
+            }
+        },
+        Command::Unlink { yes } => computer::run_unlink(yes, output),
+        Command::Device { command } => match command {
+            DeviceCommand::List { computer: target } => computer::run_device_list(target, output),
+            DeviceCommand::Approve {
+                computer: target, ..
+            } => computer::run_device_change("approve", target, output),
+            DeviceCommand::Revoke {
+                computer: target, ..
+            } => computer::run_device_change("revoke", target, output),
+            DeviceCommand::Confirm {
+                computer: target, ..
+            } => computer::run_device_change("confirm", target, output),
+            DeviceCommand::Deny {
+                computer: target, ..
+            } => computer::run_device_change("deny", target, output),
+            DeviceCommand::Restore {
+                computer: target, ..
+            } => computer::run_device_change("restore", target, output),
+            DeviceCommand::Approval { .. } => output.failure(&CliError::new(
+                ErrorCode::Failed,
+                "This command is not yet implemented in the Rust CLI.",
+                "sigo --help",
+            )),
+        },
         Command::Version => {
             version::run(output);
             ExitCode::Success

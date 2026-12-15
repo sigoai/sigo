@@ -30,6 +30,12 @@ pub const METHOD_ENVIRONMENT_STATUS: &str = "/sigo.environment.v1.EnvironmentSer
 pub const METHOD_ENVIRONMENT_DIAGNOSTICS: &str =
     "/sigo.environment.v1.EnvironmentService/Diagnostics";
 
+/// Fully qualified RPC method paths for `sigo.environment.v1.ComputerService`.
+pub const METHOD_COMPUTER_MUTATE: &str = "/sigo.environment.v1.ComputerService/MutateComputer";
+pub const METHOD_COMPUTER_REFRESH_LINK: &str = "/sigo.environment.v1.ComputerService/RefreshLink";
+pub const METHOD_COMPUTER_LIST_LOCAL_DEVICES: &str =
+    "/sigo.environment.v1.ComputerService/ListLocalDevices";
+
 /// Fully qualified RPC method paths for `sigo.terminal.v1.TerminalService`.
 pub const METHOD_TERMINAL_LIST_CATALOG: &str = "/sigo.terminal.v1.TerminalService/ListCatalog";
 pub const METHOD_TERMINAL_SEND_INPUT: &str = "/sigo.terminal.v1.TerminalService/SendInput";

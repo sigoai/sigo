@@ -21,6 +21,7 @@ import {
   type TestDevice,
   type TestEnvironmentChannel,
 } from "./environment-client.ts";
+import { defaultProtoBackendRegistry, isProtoTestBackend } from "./proto-backend/index.ts";
 
 // Node-side Files channel test helpers across all three transports (ADR-0038, SIGO-420):
 // loopback WebSocket, Desktop MessagePort (`openLocalFiles` + `serveRecordPort`), and the Secure channel over Relay.
@@ -112,6 +113,12 @@ export async function openLoopbackFilesChannel(
   cookie: string | undefined,
   options?: { readonly originHeader?: string; readonly protocol?: string },
 ): Promise<{ status: number; channel?: TestFilesChannel }> {
+  if (isProtoTestBackend()) {
+    return (await defaultProtoBackendRegistry.openLoopbackFiles(origin, cookie, options)) as {
+      status: number;
+      channel?: TestFilesChannel;
+    };
+  }
   const url = new URL(FILES_CHANNEL_PATH, origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const headers: Record<string, string> = {
@@ -201,6 +208,12 @@ export async function openRelayFilesChannel(
   session: TestEnvironmentChannel | null,
   proof?: unknown,
 ): Promise<{ status: number; channel?: TestFilesChannel }> {
+  if (isProtoTestBackend()) {
+    return (await defaultProtoBackendRegistry.openRelayFiles(target, device, session, proof)) as {
+      status: number;
+      channel?: TestFilesChannel;
+    };
+  }
   const stream = await openTestStream(target, device, session, FILES_CHANNEL_PATH, "bulk", proof);
 
   if (stream.head.status !== 200) {

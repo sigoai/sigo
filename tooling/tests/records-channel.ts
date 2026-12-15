@@ -18,6 +18,11 @@ import {
   type TestDevice,
   type TestEnvironmentChannel,
 } from "./environment-client.ts";
+import {
+  defaultProtoBackendRegistry,
+  isProtoTestBackend,
+  ProtoBackendNotImplementedError,
+} from "./proto-backend/index.ts";
 
 // Node-side terminal data channel client (ADR-0028, `/api/terminal/records`): acts as "another viewer" in acceptance tests,
 // mounting terminals, taking control, and sending input through the real Host daemon (since SIGO-295, take control goes exclusively over this channel).
@@ -85,6 +90,9 @@ function recordsClient(transport: {
 
 /** Open the data channel on `origin` using `cookie` (Node's WebSocket supports Cookie and Origin headers). */
 export async function openRecordsChannel(origin: string, cookie: string): Promise<RecordsChannel> {
+  if (isProtoTestBackend()) {
+    return defaultProtoBackendRegistry.openLocalRecords(origin, cookie);
+  }
   const url = new URL(TERMINAL_RECORDS_PATH, origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(url, {
@@ -119,6 +127,9 @@ export async function openDeviceRecords(
   session: TestEnvironmentChannel | null,
   proof?: unknown,
 ): Promise<{ status: number; channel?: RecordsChannel }> {
+  if (isProtoTestBackend()) {
+    throw new ProtoBackendNotImplementedError("openDeviceRecords", TERMINAL_RECORDS_PATH);
+  }
   const stream = await openTestStream(
     target,
     device,
