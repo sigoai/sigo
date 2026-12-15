@@ -218,7 +218,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       path: join(evidence, "cross-computer-signed-out.png"),
     });
 
-    // Signed into the same Account: two groups in sidebar with local first; remote header shows Account name and online dot, and Spaces show branch and behind count.
+    // The signed-in sidebar starts on This computer. All computers shows both groups with local first.
     await signInDesktop(app, window, service, github);
     await expect(
       window.getByRole("region", {
@@ -227,6 +227,31 @@ test.describe("桌面汇总账号下的电脑", () => {
     ).toContainText("Ada Lovelace");
     await window.goto(new URL("/", window.url()).href);
     const localPath = await localWorkbench(window);
+    const filter = window.getByRole("button", { name: "Filter by computer" });
+    await expect(filter).toHaveText("This computer");
+    await expect(spaceRow(spaces, "alpha")).toBeVisible();
+    await expect(spaces.locator('[data-slot="computer-spaces"]')).toHaveCount(1);
+    const palette = window.getByRole("dialog", { name: "Command palette" });
+    const paletteSearch = palette.getByRole("combobox");
+    const searchScope = palette.getByRole("button", { name: /^Search scope:/ });
+    await nativeKey(app, "K", ["meta"]);
+    await expect(searchScope).toHaveText("This computer");
+    await paletteSearch.fill("alpha");
+    await searchScope.focus();
+    await window.keyboard.press("ArrowDown");
+    await window.getByRole("menuitemradio", { name: "All computers" }).click();
+    await expect(paletteSearch).toHaveValue("alpha");
+    await expect(paletteSearch).toBeFocused();
+    await expect(searchScope).toHaveText("All computers");
+    await window.keyboard.press("Escape");
+    await window.keyboard.press("Escape");
+    await expect(palette).toHaveCount(0);
+    await nativeKey(app, "K", ["meta"]);
+    await expect(searchScope).toHaveText("This computer");
+    await window.keyboard.press("Escape");
+    await expect(palette).toHaveCount(0);
+    await filter.click();
+    await window.getByRole("menuitemradio", { name: "All computers" }).click();
     await expect(spaces.locator('[data-slot="computer-spaces"]')).toHaveCount(2, {
       timeout: 30_000,
     });
@@ -275,10 +300,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       path: join(evidence, "cross-computer-all.png"),
     });
 
-    // Filter to vps-tokyo: Inbox and Spaces show only that computer; Cmd+K still searches every authorized computer.
-    const filter = window.getByRole("button", {
-      name: "Filter by computer",
-    });
+    // Filter to vps-tokyo: Inbox and Spaces show only that computer, and Cmd+K starts in the same scope.
     await expect(filter).toHaveText("All computers");
     await filter.click();
     await window
@@ -297,14 +319,17 @@ test.describe("桌面汇总账号下的电脑", () => {
     });
     // Root search is Cmd+K (SIGO-738).
     await nativeKey(app, "K", ["meta"]);
-    const palette = window.getByRole("dialog", {
-      name: "Command palette",
-    });
-    // SIGO-736: the filter only raises vps-tokyo's items; the other computer's snapshot stays searchable.
-    const paletteSearch = palette.getByRole("combobox");
+    await expect(searchScope).toHaveText("vps-tokyo");
     await paletteSearch.fill("beta");
     await expect(palette.getByRole("option").first()).toContainText("beta");
     await paletteSearch.fill("alpha");
+    const alphaSpace = palette.locator('[data-kind="space"]').filter({ hasText: "alpha" });
+    await expect(alphaSpace).toHaveCount(0);
+    await searchScope.click();
+    await window.getByRole("menuitemradio", { name: "All computers" }).click();
+    await expect(paletteSearch).toHaveValue("alpha");
+    await expect(paletteSearch).toBeFocused();
+    await expect(searchScope).toHaveText("All computers");
     await expect(
       palette
         .getByRole("option", {
@@ -312,11 +337,7 @@ test.describe("桌面汇总账号下的电脑", () => {
         })
         .first(),
     ).toBeVisible();
-    await expect(
-      palette.locator('[data-kind="space"]').filter({
-        hasText: "alpha",
-      }),
-    ).toHaveCount(1);
+    await expect(alphaSpace).toHaveCount(1);
     // SIGO-741: a terminal on another computer cannot open beside the local focused pane: no Cmd+Enter hint, no
     // such action, and Cmd+Enter opens nothing instead of falling back to a normal open.
     // A local terminal can open beside the focused local pane, so the hint below is absent only because of the computer.

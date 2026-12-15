@@ -461,3 +461,21 @@ test("Cmd-click preserves rawValue for literal :digits filenames and omits it wh
   });
   expect(fileLinks.mock.calls[2]?.[1].rawValue).toBeUndefined();
 });
+
+test("Cmd-hover and click resolve an absolute path immediately after a fullwidth colon", async () => {
+  stubPlatform("MacIntel");
+  const path = "/tmp/preview.png";
+  const fileLinks = vi.fn<TerminalFileAction>(async (_, link) => link.target.value === path);
+  mounted = await mountForTest({ cols: 40, initial: `设计图：${path}`, fileLinks });
+
+  mouseAt(canvasOf(mounted), "mousemove", cellPoint(mounted, 10, 0), { metaKey: true });
+  await nextFrame();
+  expect.soft(hasUnderline(mounted, 10, 0)).toBe(true);
+
+  click(mounted, 10, 0, { metaKey: true });
+  expect(fileLinks).toHaveBeenCalledWith(
+    "open",
+    expect.objectContaining({ target: { kind: "path", value: path } }),
+    expect.any(AbortSignal),
+  );
+});

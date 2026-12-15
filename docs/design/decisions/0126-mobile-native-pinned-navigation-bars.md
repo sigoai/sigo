@@ -9,6 +9,8 @@ date: 2026-12-11
 
 > 2026-12-11: replaces the hidden-header clause of [0118](./0118-mobile-root-tabs-push-navigation-stack.md) §2 (`headerConfig={{ hidden: true }}` with Sigo's own headers inside the screen) with system navigation bars that stay pinned while content scrolls (`SIGO-657`).
 
+> Partly superseded by [0139](./0139-ios-view-switch-in-more-menu.md) (2026-12-15): the Terminal bar has no view menu or panes action; both moved to `More`.
+
 ## Background
 
 Since 0118 every Mobile screen hid the native header and drew its own header row (Computer filter, Settings gear, title, back button) as the first rows of the scroll content. The header scrolled away with the list: after scrolling Inbox cards or the Bots list, the user had to scroll back to the top to switch Computer, open Settings or go back, and nothing showed which screen they were on. iOS 26 and later draw Liquid Glass bars with a scroll edge effect, large titles collapse into the bar, and Material 3 pins its top app bar; Sigo's headers matched none of it.

@@ -104,7 +104,7 @@ export function PaneDragOverlay({ active }: { readonly active: ActivePaneDrag | 
             exit={{ opacity: 0 }}
             transition={transitions.fast}
           >
-            <AgentMark agent={active.agent} aria-hidden="true" />
+            {active.icon ?? <AgentMark agent={active.agent} aria-hidden="true" />}
             <span className="min-w-0 truncate">{active.title}</span>
           </m.div>
         )}

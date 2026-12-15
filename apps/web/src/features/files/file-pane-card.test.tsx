@@ -85,7 +85,10 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
 
     const card = screen.getByRole("region", { name: "workbench-layout.tsx file pane" });
     expect(card).toHaveAttribute("data-slot", "file-pane-card");
+    expect(card).toHaveAttribute("data-pane-frame", "");
     expect(card).toHaveAttribute("data-focused", "true");
+    expect(card).toHaveClass("bg-surface-pane", "rounded-panel", "z-1");
+    expect(card).not.toHaveClass("shadow-rest", "ring-1");
     expect(screen.getByRole("heading", { name: "workbench-layout.tsx" })).toBeTruthy();
     expect(screen.getByText("sigo-13 · feat/sigo-13")).toBeTruthy();
     expect(screen.getByLabelText("18 lines added, 4 removed")).toBeTruthy();
@@ -155,11 +158,38 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
     expect(screen.getByRole("heading", { name: "README.md" })).toBeTruthy();
   });
 
-  test("UnknownPaneCard renders a clean non-destructive placeholder for unsupported block content", () => {
-    render(
+  test("UnknownPaneCard renders a clean non-destructive placeholder on shared PaneCardFrame tokens", () => {
+    const { rerender } = render(
       <UnknownPaneCard
         title={null}
         focused={false}
+        expanded={false}
+        zoomDisabled={false}
+        closeDisabled={false}
+        draggable
+        onFocus={() => undefined}
+        onToggleExpand={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    const card = screen.getByRole("region", { name: "Unsupported pane" });
+    expect(card).toHaveAttribute("data-slot", "unknown-pane-card");
+    expect(card).toHaveAttribute("data-pane-frame", "");
+    expect(card).toHaveClass("bg-surface-pane-dim", "rounded-panel");
+    expect(card).not.toHaveClass("shadow-rest");
+    expect(screen.getByRole("img", { name: "Drag to move pane" })).toBeTruthy();
+    expect(
+      screen.getByText(
+        "This version of Sigo cannot display this pane. Its layout position is preserved.",
+      ),
+    ).toBeTruthy();
+
+    rerender(
+      <UnknownPaneCard
+        title={null}
+        focused
+        solo
         expanded={false}
         zoomDisabled={false}
         closeDisabled={false}
@@ -168,13 +198,8 @@ describe("FilePaneView & UnknownPaneCard (SIGO-432)", () => {
         onClose={() => undefined}
       />,
     );
-
-    expect(screen.getByRole("region", { name: "Unsupported pane" })).toBeTruthy();
-    expect(
-      screen.getByText(
-        "This version of Sigo cannot display this pane. Its layout position is preserved.",
-      ),
-    ).toBeTruthy();
+    expect(card).toHaveClass("bg-surface-pane-solo");
+    expect(card).toHaveAttribute("data-solo", "true");
   });
 
   test("pinFileTargetAsPane rejects binary files across triggers and pins text files via absolute path", async () => {

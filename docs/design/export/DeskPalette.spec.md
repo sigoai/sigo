@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=empty / results / spaces / spaces-switching / actions / inside | desktop | partial | 0 |
+| view=empty / results / spaces / spaces-switching / actions / inside | desktop | partial | 1 |
 | view=empty / results / spaces / actions / inside | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):

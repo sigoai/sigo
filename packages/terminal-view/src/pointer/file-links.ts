@@ -4,8 +4,9 @@ import { cellText, lineAt, type CellPoint } from "./cells.ts";
 
 // Consume quoted fields and URI tokens before looking for a path.
 // URI token boundaries are broader than the set of clickable web URLs.
+// A fullwidth colon can introduce a path without intervening whitespace.
 const FIELD_START =
-  /(?:^|[\s=([{<])(?:(["'`])|([a-z][a-z\d+.-]*:[^\s"'`]+)|((?:~?|[\p{L}\p{N}._-]+)\/(?!\/)))/giu;
+  /(?:^|[\s=([{<\uFF1A])(?:(["'`])|([a-z][a-z\d+.-]*:[^\s"'`]+)|((?:~?|[\p{L}\p{N}._-]+)\/(?!\/)))/giu;
 const PATH_PREFIX = /^(?:~?|[\p{L}\p{N}._-]+)\/(?!\/)/u;
 const PATH_BREAK = /\p{Cc}|\s+(?=(?:~?\/|\.{1,2}\/|["'`]))/u;
 const CLOSERS: Readonly<Record<string, string>> = { "(": ")", "[": "]", "{": "}", "<": ">" };

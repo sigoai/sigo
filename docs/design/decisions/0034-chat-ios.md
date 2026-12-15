@@ -7,7 +7,7 @@ date: 2026-11-27
 
 # 0034 iOS chat view
 
-> Partly superseded by [0095](./0095-ios-view-switch-in-title-menu.md) (2026-12-09): the `Terminal | Chat` segmented control below the navigation bar is gone; the title opens a view menu.
+> Partly superseded by [0095](./0095-ios-view-switch-in-title-menu.md) (2026-12-09): the `Terminal | Chat` segmented control below the navigation bar is gone; the title opens a view menu. Since [0139](./0139-ios-view-switch-in-more-menu.md) (2026-12-15), the choice is at the top of the `More` menu.
 
 ## Background
 

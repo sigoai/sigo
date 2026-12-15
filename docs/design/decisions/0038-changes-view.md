@@ -7,7 +7,7 @@ date: 2026-11-27
 
 # 0038 Changes view: add "Changes" to the card body
 
-> Partly superseded by [0095](./0095-ios-view-switch-in-title-menu.md) (2026-12-09): on the phone, `Terminal | Chat | Changes` moved from a segmented control into the title menu. Desktop is unchanged.
+> Partly superseded by [0095](./0095-ios-view-switch-in-title-menu.md) (2026-12-09): on the phone, `Terminal | Chat | Changes` moved from a segmented control into the title menu. Desktop is unchanged. Since [0139](./0139-ios-view-switch-in-more-menu.md) (2026-12-15), the phone opens `Changes` from `More`.
 
 ## Background
 

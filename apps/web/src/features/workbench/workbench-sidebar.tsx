@@ -96,8 +96,8 @@ function ComputerLayoutLive({
 // DeskShell board sidebar (decisions 0055 / 0058 / 0084): 44px header with collapse + new-terminal buttons,
 // capsule Search bar, upper Spaces (max 45%), lower Inbox (fills remaining height), and borderless footer.
 // Both sections collapse and scroll independently; collapsed state is saved by the shell.
-// Spaces group by computer (ComputerSpaces), not by core. When signed in, desktop aggregates all computers on the account (SIGO-112),
-// and the "All computers" dropdown in the Spaces header filters Inbox, Spaces, and Cmd+K to a single computer.
+// Spaces group by computer (ComputerSpaces), not by core. The signed-in sidebar can aggregate every computer on the account (SIGO-112).
+// The computer filter scopes Spaces, terminal Inbox, and Bots, and sets the default desktop search scope.
 
 export function WorkbenchSidebar({
   directory,
@@ -146,8 +146,12 @@ export function WorkbenchSidebar({
     : workbench.service !== undefined && browserSession.data === null;
   const nextHint = useShortcutHint("next-attention", desktop);
   const { computers, signedIn, settled } = useComputers(directory, directoryError);
-  const { filter, setFilter } = useComputerFilter();
-  const visible = visibleComputers(computers, signedIn ? filter : "all");
+  const { filter, setFilter } = useComputerFilter(
+    desktop ? workbench.localEnvironmentId : undefined,
+  );
+  const activeFilter =
+    signedIn && computers.some(({ environmentId }) => environmentId === filter) ? filter : "all";
+  const visible = visibleComputers(computers, activeFilter);
   const visibleEnvIds = visible.map(({ environmentId }) => environmentId);
   const inboxes = useInboxes(visibleEnvIds, workbench.environmentId);
   const {
@@ -250,7 +254,12 @@ export function WorkbenchSidebar({
             title: "Spaces",
             // Hide computer filter when signed out because only the local computer exists.
             action: signedIn && (
-              <ComputerFilter computers={computers} filter={filter} onChange={setFilter} />
+              <ComputerFilter
+                computers={computers}
+                filter={activeFilter}
+                labelLocal={desktop}
+                onChange={setFilter}
+              />
             ),
             content: visible.some(({ directory: shown, local }) => shown || !local) ? (
               visible.map((computer, index) => (
@@ -327,7 +336,8 @@ export function WorkbenchSidebar({
           initialScope={paletteScope}
           onOpenChange={closePalette}
           computers={computers}
-          filter={signedIn ? filter : "all"}
+          filter={activeFilter}
+          scopeByComputer={desktop && signedIn}
           botsHidden={botsHidden && !botsSignedOut}
           onNewBot={openNewBot}
           onShowBots={showBots}

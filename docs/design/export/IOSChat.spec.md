@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:24277690d546a317`
+- Source hash: `sha256:022f73c70dd031ce`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -23,19 +23,19 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `activity` | enum | none / agents / collapsed | "none" |
 | `loadingOlder` | boolean | true / false | false |
 | `jumpToLatest` | boolean | true / false | false |
-| `viewMenu` | boolean | true / false | false |
+| `moreMenu` | boolean | true / false | false |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | implemented | 1 |
+| requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | implemented | 2 |
 | status=loading / notStarted / unavailable / error | ios | implemented | 0 |
 | scene=tools / subagents / blocks | ios | implemented | 0 |
 | composer=typing / mention / image | ios | partial | 0 |
 | activity=agents / collapsed | ios | not-started | 0 |
 | loadingOlder=true / false, jumpToLatest=true / false | ios | implemented | 0 |
-| viewMenu=true / false | ios | implemented | 0 |
+| moreMenu=true / false | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOSChat/`, 2×, not committed):
 
@@ -77,10 +77,10 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | loadingOlder=false, jumpToLatest=true | light | `IOSChat/loadingOlder-false__jumpToLatest-true.light.png` |
 | loadingOlder=false, jumpToLatest=false | dark | `IOSChat/loadingOlder-false__jumpToLatest-false.dark.png` |
 | loadingOlder=false, jumpToLatest=false | light | `IOSChat/loadingOlder-false__jumpToLatest-false.light.png` |
-| viewMenu=true | dark | `IOSChat/viewMenu-true.dark.png` |
-| viewMenu=true | light | `IOSChat/viewMenu-true.light.png` |
-| viewMenu=false | dark | `IOSChat/viewMenu-false.dark.png` |
-| viewMenu=false | light | `IOSChat/viewMenu-false.light.png` |
+| moreMenu=true | dark | `IOSChat/moreMenu-true.dark.png` |
+| moreMenu=true | light | `IOSChat/moreMenu-true.light.png` |
+| moreMenu=false | dark | `IOSChat/moreMenu-false.dark.png` |
+| moreMenu=false | light | `IOSChat/moreMenu-false.light.png` |
 
 ## Shared components
 
@@ -88,7 +88,7 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-card-plain`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--syntax-keyword`, `--syntax-string`
+`--accent`, `--danger`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-card-plain`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--syntax-keyword`, `--syntax-string`
 
 ## Structure
 
@@ -96,28 +96,29 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - a aria-label=“Back to Inbox” → IOSInbox
   - svg
-- button aria-label=“SIGO-13 wrap-up, Chat view. Switch view” aria-expanded=“{{viewMenuAttr}}” type=“button”
+- a aria-label=“SIGO-13 wrap-up, claude in sigo-13. Pane 1 of 3. Show panes” → IOSPaneMap
   - “SIGO-13 wrap-up”
-  - “Chat”
-  - “· claude · sigo-13”
+  - “claude · sigo-13”
+- button aria-label=“More” aria-expanded=“{{moreMenuAttr}}” type=“button”
   - svg
-- span aria-label=“Pane 1 of 3”
-- a aria-label=“Panes in tab: 3, current is left” → IOSPaneMap
-- button aria-label=“More” type=“button”
-  - svg
-- if `{{viewMenu}}`
-  - div role=“menu” aria-label=“View”
-    - a role=“menuitemradio” aria-checked=“false” → IOSTerminal
-      - svg
-      - “Terminal”
-    - span role=“menuitemradio” aria-checked=“true”
-      - svg
-      - “Chat”
-      - svg
-    - a role=“menuitemradio” aria-checked=“false” → IOSChanges
+- if `{{moreMenu}}`
+  - div role=“menu” aria-label=“More”
+    - div role=“group” aria-label=“View”
+      - a role=“menuitemradio” aria-checked=“false” → IOSTerminal
+        - svg
+        - “Terminal”
+      - span role=“menuitemradio” aria-checked=“true”
+        - svg
+        - “Chat”
+    - div role=“separator”
+    - a role=“menuitem” → IOSChanges
       - svg
       - “Changes”
       - “4 files”
+    - a role=“menuitem” → IOSPaneMap
+      - svg
+      - “Panes”
+      - “3”
 - if `{{showLoadingOlder}}`
   - div role=“status”
     - svg
@@ -313,17 +314,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Back to Inbox”
-- “SIGO-13 wrap-up, Chat view. Switch view”
+- “SIGO-13 wrap-up, claude in sigo-13. Pane 1 of 3. Show panes”
 - “SIGO-13 wrap-up”
-- “Chat”
-- “· claude · sigo-13”
-- “Pane 1 of 3”
-- “Panes in tab: 3, current is left”
+- “claude · sigo-13”
 - “More”
 - “View”
 - “Terminal”
+- “Chat”
 - “Changes”
 - “4 files”
+- “Panes”
+- “3”
 - “Loading earlier messages”
 - “New conversation”
 - “New conversation · 10:12”
