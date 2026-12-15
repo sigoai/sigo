@@ -2419,9 +2419,14 @@ dependencies = [
 name = "sigo-runtime"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "herdr-client",
  "libc",
  "prost",
+ "reqwest",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sigo-channel",
@@ -2430,7 +2435,9 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "url",
  "uuid",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

@@ -17,6 +17,7 @@ use tokio::sync::watch;
 
 use crate::bots_service::{BotsServiceState, register_bots_handlers};
 use crate::files::BotFileStore;
+use crate::model_access::{ModelAccessServiceState, register_model_access_handlers};
 use crate::store::BotStore;
 use crate::wake::{
     RuntimeActivityTracker, RuntimeDrainResponse, RuntimeIdleCheckResponse, RuntimeWakeRequest,
@@ -36,6 +37,8 @@ pub struct RuntimeHostConfig {
 pub enum RuntimeHostError {
     #[error("failed to open bots store: {0}")]
     Store(#[from] sigo_store::StoreError),
+    #[error("failed to initialize model access store: {0}")]
+    ModelAccess(#[from] crate::model_access::ModelStoreError),
     #[error("failed to attach runtime transport: {0}")]
     Io(#[from] std::io::Error),
     #[error("failed to initialize runtime mux session: {0}")]
@@ -52,17 +55,24 @@ pub async fn serve_runtime_unix_stream(
     let files = BotFileStore::new(config.state_dir.join("bots"));
     let activity = RuntimeActivityTracker::new();
     let bots_state = Arc::new(BotsServiceState::new(
-        config.environment_id,
+        config.environment_id.clone(),
         config.environment_name,
         store.clone(),
         files,
         activity.clone(),
     ));
+    let model_access_state = Arc::new(ModelAccessServiceState::open(
+        store.clone(),
+        &config.state_dir,
+        config.environment_id,
+        activity.clone(),
+    )?);
 
     let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
     let server = RpcServer::new(session.clone());
     register_bots_handlers(&server, Arc::clone(&bots_state));
+    register_model_access_handlers(&server, Arc::clone(&model_access_state));
 
     let (drain_tx, mut drain_rx) = watch::channel(false);
     register_internal_control_handlers(&server, store.clone(), activity, drain_tx);
@@ -116,6 +126,7 @@ pub async fn serve_runtime_unix_stream(
     }
 
     dispatch.abort();
+    model_access_state.shutdown();
     store.close();
     Ok(())
 }
