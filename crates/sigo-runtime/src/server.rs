@@ -9,7 +9,9 @@ use std::os::fd::FromRawFd;
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::{
-    METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_WAKE,
+    METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
+    METHOD_RUNTIME_INTERNAL_RELAY_SYNC, METHOD_RUNTIME_INTERNAL_WAKE,
+    METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -21,10 +23,11 @@ use crate::connectors::{
 };
 use crate::files::BotFileStore;
 use crate::model_access::{ModelAccessServiceState, register_model_access_handlers};
+use crate::routines::{RoutinesServiceState, register_routines_handlers};
 use crate::store::BotStore;
 use crate::wake::{
     RuntimeActivityTracker, RuntimeDrainResponse, RuntimeIdleCheckResponse, RuntimeWakeRequest,
-    RuntimeWakeResponse,
+    RuntimeWakeResponse, RuntimeWakeSource,
 };
 
 /// Configuration for running an on-demand Runtime host process.
@@ -65,6 +68,15 @@ pub async fn serve_runtime_unix_stream(
         files,
         activity.clone(),
     ));
+    let routines_state = Arc::new(
+        RoutinesServiceState::open(
+            config.state_dir.clone(),
+            config.environment_id.clone(),
+            store.clone(),
+            activity.clone(),
+        )
+        .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
+    );
     let model_access_state = Arc::new(ModelAccessServiceState::open(
         store.clone(),
         &config.state_dir,
@@ -98,13 +110,14 @@ pub async fn serve_runtime_unix_stream(
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
     let server = RpcServer::new(session.clone());
     register_bots_handlers(&server, Arc::clone(&bots_state));
+    register_routines_handlers(&server, Arc::clone(&routines_state));
     if let Some(ref conn_state) = connectors_state {
         register_connectors_handlers(&server, Arc::clone(conn_state));
     }
     register_model_access_handlers(&server, Arc::clone(&model_access_state));
 
     let (drain_tx, mut drain_rx) = watch::channel(false);
-    register_internal_control_handlers(&server, store.clone(), activity, drain_tx);
+    register_internal_control_handlers(&server, store.clone(), routines_state, activity, drain_tx);
 
     let dispatch = server.spawn_dispatch();
 
@@ -183,13 +196,16 @@ pub async fn serve_runtime_inherited_fd(
 fn register_internal_control_handlers(
     server: &RpcServer,
     store: BotStore,
+    routines: Arc<RoutinesServiceState>,
     activity: RuntimeActivityTracker,
     drain_tx: watch::Sender<bool>,
 ) {
     {
         let activity = activity.clone();
+        let routines = Arc::clone(&routines);
         server.handle_unary_bytes(METHOD_RUNTIME_INTERNAL_WAKE, move |body, _ctx| {
             let activity = activity.clone();
+            let routines = Arc::clone(&routines);
             async move {
                 let req: RuntimeWakeRequest = serde_json::from_slice(&body).map_err(|err| {
                     Trailer::error(
@@ -199,6 +215,14 @@ fn register_internal_control_handlers(
                     )
                 })?;
                 activity.record_wake(req.source);
+                if matches!(
+                    req.source,
+                    RuntimeWakeSource::Schedule | RuntimeWakeSource::ConditionCheck
+                ) {
+                    routines.tick_due_work().await;
+                } else {
+                    routines.refresh_next_wake();
+                }
                 let resp = RuntimeWakeResponse {
                     accepted: true,
                     pid: std::process::id(),
@@ -212,19 +236,58 @@ fn register_internal_control_handlers(
     }
 
     {
+        let routines = Arc::clone(&routines);
+        server.handle_unary_bytes(
+            METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
+            move |body, _ctx| {
+                let routines = Arc::clone(&routines);
+                async move {
+                    let raw_json = std::str::from_utf8(&body).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            "invalid_request",
+                            format!("Webhook delivery payload must be UTF-8: {err}"),
+                        )
+                    })?;
+                    let resp = routines.deliver_relay_webhook_json(raw_json).await?;
+                    serde_json::to_vec(&resp)
+                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
+                }
+            },
+        );
+    }
+
+    {
+        let routines = Arc::clone(&routines);
+        server.handle_unary_bytes(METHOD_RUNTIME_INTERNAL_RELAY_SYNC, move |_body, _ctx| {
+            let routines = Arc::clone(&routines);
+            async move {
+                let resp = routines.sync_relay_webhooks().await?;
+                serde_json::to_vec(&resp)
+                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
+            }
+        });
+    }
+
+    {
+        let routines = Arc::clone(&routines);
         server.handle_unary_bytes(METHOD_RUNTIME_INTERNAL_IDLE_CHECK, move |_body, _ctx| {
             let store = store.clone();
+            let routines = Arc::clone(&routines);
             let activity = activity.clone();
             async move {
                 let leases = activity.active_leases();
-                let pending = tokio::task::spawn_blocking(move || store.has_pending_durable_work())
-                    .await
-                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
-                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?;
+                let next_wake = routines.refresh_next_wake();
+                let pending_routines = routines.has_pending_durable_work();
+                let pending_bots =
+                    tokio::task::spawn_blocking(move || store.has_pending_durable_work())
+                        .await
+                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
+                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?;
                 let resp = RuntimeIdleCheckResponse {
-                    idle: leases == 0 && !pending,
+                    idle: leases == 0 && !pending_bots && !pending_routines,
                     active_leases: leases,
-                    next_wake_at_ms: activity.next_wake_at_ms(),
+                    next_wake_at_ms: next_wake,
                 };
                 serde_json::to_vec(&resp)
                     .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))

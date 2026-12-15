@@ -18,9 +18,12 @@ use sigo_service_client::relay::{
     RELAY_V2_POOL_SIZE, RelayControlEvent, RelayDataChannel, RelayHostConnection, is_relay_id,
 };
 use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::webhooks::{
+    RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DELIVER, RELAY_WEBHOOK_DRAIN,
+};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::open_query_only_existing;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
 use crate::computer::mark_account_link_unlinked_cas;
 use crate::health::now_unix_ms;
@@ -28,6 +31,7 @@ use crate::relay_responder::{
     accept_relay_channel, load_or_rotate_channel_keys, relay_data_channel_to_carrier,
 };
 use crate::rpc_server::DaemonRpcState;
+use crate::runtime_supervisor::has_webhook_endpoints;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
@@ -653,7 +657,23 @@ async fn connect_and_hold(
     );
 
     let (conn_disc_tx, conn_disc_rx) = watch::channel(false);
+    let (webhook_ack_tx, mut webhook_ack_rx) = mpsc::unbounded_channel::<String>();
     let active_tunnels: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
+
+    // On Relay ready, only drain/sync webhook routes if this Computer has persisted Webhook
+    // Routines (preserves ADR-0072 zero-boot on unconfigured Computers).
+    if has_webhook_endpoints(&rpc_state.state_dir) {
+        if conn.send_text(RELAY_WEBHOOK_DRAIN).await.is_err() {
+            return HoldOutcome::Disconnected {
+                was_connected: true,
+                reason: "Relay control socket write failed during webhook drain.".to_owned(),
+            };
+        }
+        let runtime = rpc_state.runtime.clone();
+        tokio::spawn(async move {
+            let _ = runtime.sync_relay_webhooks().await;
+        });
+    }
 
     let mut heartbeat_tick = tokio::time::interval_at(
         tokio::time::Instant::now() + timing.heartbeat_interval,
@@ -718,6 +738,14 @@ async fn connect_and_hold(
                 tracing::info!("Relay heartbeat pong timed out; reconnecting immediately");
                 break HoldOutcome::WakeReconnect;
             }
+            Some(frame) = webhook_ack_rx.recv() => {
+                if conn.send_text(frame).await.is_err() {
+                    break HoldOutcome::Disconnected {
+                        was_connected: true,
+                        reason: "Relay control socket write failed.".to_owned(),
+                    };
+                }
+            }
             event = conn.next_event() => {
                 match event {
                     Ok(RelayControlEvent::Pong) => {
@@ -757,7 +785,30 @@ async fn connect_and_hold(
                             conn_disc_rx.clone(),
                         );
                     }
-                    Ok(RelayControlEvent::Text(_)) => {}
+                    Ok(RelayControlEvent::Text(text)) => {
+                        if let Some(raw_json) = text.strip_prefix(RELAY_WEBHOOK_DELIVER) {
+                            let payload = raw_json.to_owned();
+                            let runtime = rpc_state.runtime.clone();
+                            let ack_tx = webhook_ack_tx.clone();
+                            tokio::spawn(async move {
+                                match runtime.deliver_relay_webhook(&payload).await {
+                                    Ok(res) if res.ack && is_relay_id(&res.delivery_id) => {
+                                        let _ = ack_tx.send(format!(
+                                            "{RELAY_WEBHOOK_ACK}{}",
+                                            res.delivery_id
+                                        ));
+                                    }
+                                    Ok(_) => {}
+                                    Err(err) => {
+                                        tracing::warn!(
+                                            error = %err.message,
+                                            "Relay webhook delivery deferred; leaving unacked for retry"
+                                        );
+                                    }
+                                }
+                            });
+                        }
+                    }
                     Ok(RelayControlEvent::Closed) => {
                         break HoldOutcome::Disconnected {
                             was_connected: true,

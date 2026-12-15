@@ -44,6 +44,12 @@ pub mod model_access {
     }
 }
 
+pub mod routines {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.routines.v1.rs"));
+    }
+}
+
 pub mod rpc {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.rpc.v1.rs"));
@@ -174,6 +180,22 @@ pub const METHOD_MODEL_ACCESS_CLEAR_QUOTA: &str =
 pub const METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN: &str =
     "/sigo.model_access.v1.ModelAccessService/StartCodingPlanSignIn";
 
+/// Fully qualified RPC method paths for `sigo.routines.v1.RoutinesService` (served by `sigo-runtime`).
+pub const METHOD_ROUTINES_LIST: &str = "/sigo.routines.v1.RoutinesService/ListRoutines";
+pub const METHOD_ROUTINES_GET: &str = "/sigo.routines.v1.RoutinesService/GetRoutine";
+pub const METHOD_ROUTINES_CREATE: &str = "/sigo.routines.v1.RoutinesService/CreateRoutine";
+pub const METHOD_ROUTINES_UPDATE: &str = "/sigo.routines.v1.RoutinesService/UpdateRoutine";
+pub const METHOD_ROUTINES_TOGGLE: &str = "/sigo.routines.v1.RoutinesService/ToggleRoutine";
+pub const METHOD_ROUTINES_DELETE: &str = "/sigo.routines.v1.RoutinesService/DeleteRoutine";
+pub const METHOD_ROUTINES_RUN_NOW: &str = "/sigo.routines.v1.RoutinesService/RunRoutineNow";
+pub const METHOD_ROUTINES_CHECK_CONDITIONS: &str =
+    "/sigo.routines.v1.RoutinesService/CheckConditions";
+pub const METHOD_ROUTINES_INGEST_WEBHOOK: &str =
+    "/sigo.routines.v1.RoutinesService/IngestSealedWebhook";
+pub const METHOD_ROUTINES_SET_MUTE: &str = "/sigo.routines.v1.RoutinesService/SetBotRoutineMute";
+pub const METHOD_ROUTINES_CLAIM_PROPOSAL_URL: &str =
+    "/sigo.routines.v1.RoutinesService/ClaimProposalWebhookUrl";
+
 /// Service method prefixes owned by the on-demand `sigo-runtime` process and transparently
 /// forwarded by `sigo-daemon` over the private daemon <-> runtime mux.
 pub const RUNTIME_SERVICE_PREFIXES: &[&str] = &[
@@ -196,6 +218,8 @@ pub fn is_runtime_method(method: &str) -> bool {
 pub const METHOD_RUNTIME_INTERNAL_IDLE_CHECK: &str = "/sigo.runtime.internal/IdleCheck";
 pub const METHOD_RUNTIME_INTERNAL_WAKE: &str = "/sigo.runtime.internal/Wake";
 pub const METHOD_RUNTIME_INTERNAL_DRAIN: &str = "/sigo.runtime.internal/Drain";
+pub const METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER: &str = "/sigo.runtime.internal/WebhookDeliver";
+pub const METHOD_RUNTIME_INTERNAL_RELAY_SYNC: &str = "/sigo.runtime.internal/RelaySync";
 
 /// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`
 /// and `sigo.environment.v1.EnvironmentStreamService`.
@@ -296,6 +320,10 @@ pub const DOMAIN_CODE_RUNTIME_UNAVAILABLE: &str = "runtime_unavailable";
 pub const DOMAIN_CODE_BOT_NOT_FOUND: &str = "bot_not_found";
 pub const DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
 pub const DOMAIN_CODE_INVALID_REQUEST: &str = "invalid_request";
+pub const DOMAIN_CODE_ROUTINE_NOT_FOUND: &str = "routine_not_found";
+pub const DOMAIN_CODE_PROPOSAL_NOT_FOUND: &str = "proposal_not_found";
+pub const DOMAIN_CODE_VERSION_CONFLICT: &str = "version_conflict";
+pub const DOMAIN_CODE_INVALID_SCHEDULE: &str = "invalid_schedule";
 pub const DOMAIN_CODE_DEVICE_ONLY: &str = "device_only";
 pub const DOMAIN_CODE_SESSION_REQUIRED: &str = "session_required";
 pub const DOMAIN_CODE_INVALID_PROOF: &str = "invalid_proof";

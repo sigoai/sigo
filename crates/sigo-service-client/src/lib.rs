@@ -6,6 +6,7 @@ pub mod origin;
 pub mod pat;
 pub mod relay;
 pub mod signing;
+pub mod webhooks;
 pub mod workspaces;
 
 use std::sync::{Arc, OnceLock};

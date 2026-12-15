@@ -28,6 +28,7 @@ serde_json = "1"
 sha2 = "0.10"
 sigo-channel = { version = "0.1.0", path = "../sigo-channel" }
 sigo-protocol = { version = "0.1.0", path = "../sigo-protocol" }
+sigo-service-client = { version = "0.1.0", path = "../sigo-service-client" }
 sigo-store = { version = "0.1.0", path = "../sigo-store" }
 thiserror = "2"
 tokio = { version = "1", features = [

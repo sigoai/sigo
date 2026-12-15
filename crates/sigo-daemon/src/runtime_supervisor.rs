@@ -32,7 +32,8 @@ use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 use sigo_protocol::{
     DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_RUNTIME_INTERNAL_DRAIN,
-    METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_WAKE,
+    METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_RELAY_SYNC,
+    METHOD_RUNTIME_INTERNAL_WAKE, METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
 };
 use sigo_store::open_query_only_existing;
 use tokio::net::UnixStream;
@@ -97,6 +98,23 @@ struct InternalIdleCheckResponse {
     idle: bool,
     active_leases: usize,
     next_wake_at_ms: Option<i64>,
+}
+
+/// Acknowledgement returned by Runtime after ingesting a Relay `webhook:deliver` control frame.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeWebhookDeliverAck {
+    pub ack: bool,
+    pub outcome: String,
+    pub delivery_id: String,
+    pub next_wake_at_ms: Option<i64>,
+}
+
+/// Summary returned by Runtime after Relay-ready webhook route sync and mailbox drain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeRelaySyncAck {
+    pub routes_synced: usize,
+    pub deliveries_processed: usize,
+    pub next_wake_at_ms: Option<i64>,
 }
 
 /// Classified Runtime child exit categories (ADR-0068).
@@ -242,6 +260,34 @@ pub fn inspect_runtime_demand(state_dir: &Path, now_ms: i64) -> RuntimeDemand {
         wake_now,
         next_wake_at_ms,
     }
+}
+
+/// Lightweight read-only check for whether `<state_dir>/bots.sqlite` has any persisted
+/// Routine webhook endpoints (never creates the DB and never starts Runtime).
+pub fn has_webhook_endpoints(state_dir: &Path) -> bool {
+    let db_path = state_dir.join(BOTS_SQLITE_FILE);
+    if !db_path.exists() {
+        return false;
+    }
+    let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_millis(500)) else {
+        return false;
+    };
+    let has_table = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'routine_webhook_endpoints'",
+            [],
+            |_| Ok(true),
+        )
+        .unwrap_or(false);
+    if !has_table {
+        return false;
+    }
+    conn.query_row(
+        "SELECT 1 FROM routine_webhook_endpoints LIMIT 1",
+        [],
+        |_| Ok(true),
+    )
+    .unwrap_or(false)
 }
 
 const CONNECTORS_VAULT_KEY_FILE: &str = "connectors-vault.key";
@@ -736,10 +782,81 @@ impl RuntimeSupervisor {
                 message: format!("Invalid Runtime wake response: {err}"),
                 retry_after_ms: None,
             })?;
-        if ack.next_wake_at_ms.is_some() {
-            self.schedule_wake_at(ack.next_wake_at_ms);
-        }
+        self.schedule_wake_at(ack.next_wake_at_ms);
         Ok(ack)
+    }
+
+    /// Wakes Runtime (if stopped) and delivers a Relay `webhook:deliver` JSON payload to
+    /// `sigo-runtime`, returning the SQLite-committed acknowledgement before `webhook:ack` is sent.
+    pub async fn deliver_relay_webhook(
+        &self,
+        delivery_json: &str,
+    ) -> Result<RuntimeWebhookDeliverAck, RuntimeUnavailable> {
+        let _guard = self.enter_in_flight();
+        let active = self.ensure_active(RuntimeWakeSource::Webhook).await?;
+        let raw = active
+            .rpc
+            .unary_bytes(
+                METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
+                delivery_json.as_bytes().to_vec(),
+                RpcCallOptions {
+                    deadline_ms: 15_000,
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(|err| RuntimeUnavailable {
+                message: format!("Runtime webhook delivery failed: {err}"),
+                retry_after_ms: None,
+            })?;
+        let ack: RuntimeWebhookDeliverAck =
+            serde_json::from_slice(&raw).map_err(|err| RuntimeUnavailable {
+                message: format!("Invalid Runtime webhook delivery response: {err}"),
+                retry_after_ms: None,
+            })?;
+        self.schedule_wake_at(ack.next_wake_at_ms);
+        Ok(ack)
+    }
+
+    /// Wakes Runtime (if stopped) on Relay reconnect to register any unsynced webhook routes and
+    /// drain the signed HTTP fallback mailbox.
+    pub async fn sync_relay_webhooks(&self) -> Result<RuntimeRelaySyncAck, RuntimeUnavailable> {
+        let _guard = self.enter_in_flight();
+        let active = self.ensure_active(RuntimeWakeSource::Webhook).await?;
+        let raw = active
+            .rpc
+            .unary_bytes(
+                METHOD_RUNTIME_INTERNAL_RELAY_SYNC,
+                Vec::new(),
+                RpcCallOptions {
+                    deadline_ms: 15_000,
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(|err| RuntimeUnavailable {
+                message: format!("Runtime relay webhook sync failed: {err}"),
+                retry_after_ms: None,
+            })?;
+        let ack: RuntimeRelaySyncAck =
+            serde_json::from_slice(&raw).map_err(|err| RuntimeUnavailable {
+                message: format!("Invalid Runtime relay sync response: {err}"),
+                retry_after_ms: None,
+            })?;
+        self.schedule_wake_at(ack.next_wake_at_ms);
+        Ok(ack)
+    }
+
+    /// Refreshes the supervisor wake timer from persisted `bots.sqlite` Routine schedules without
+    /// spawning Runtime (zero-boot compliant).
+    pub fn refresh_wake_schedule_from_db(&self) {
+        let now = now_unix_ms();
+        let demand = inspect_runtime_demand(&self.inner.config.state_dir, now);
+        if demand.wake_now {
+            self.schedule_wake_at(Some(now.saturating_add(50)));
+        } else {
+            self.schedule_wake_at(demand.next_wake_at_ms);
+        }
     }
 
     /// Transparently forwards any Runtime-owned Protobuf RPC stream (unary or streaming) over the
@@ -855,6 +972,9 @@ impl RuntimeSupervisor {
 
         let _ = r2c.await;
         c2r.abort();
+        if header.method.starts_with("/sigo.routines.v1.") {
+            self.refresh_wake_schedule_from_db();
+        }
     }
 
     /// Gracefully drains and stops the active Runtime process (if any) and cancels timers.
@@ -958,15 +1078,10 @@ impl RuntimeSupervisor {
             .and_then(|bytes| serde_json::from_slice::<InternalIdleCheckResponse>(&bytes).ok());
 
         if let Some(ref info) = check {
+            self.schedule_wake_at(info.next_wake_at_ms);
             if !info.idle || self.inner.in_flight.load(Ordering::Acquire) > 0 {
-                if info.next_wake_at_ms.is_some() {
-                    self.schedule_wake_at(info.next_wake_at_ms);
-                }
                 self.arm_idle_timer_if_needed();
                 return;
-            }
-            if info.next_wake_at_ms.is_some() {
-                self.schedule_wake_at(info.next_wake_at_ms);
             }
         }
 
@@ -985,6 +1100,7 @@ impl RuntimeSupervisor {
 
         let pid = target.pid;
         self.stop_runtime_gracefully(target, "idle exit").await;
+        emit_runtime_lifecycle_notice(&format!("Runtime worker idle; stopped (pid {pid})."));
         tracing::info!(pid, "Runtime worker idle; stopped (pid {pid}).");
     }
 
@@ -1131,8 +1247,11 @@ impl RuntimeSupervisor {
         let rpc = RpcClient::new(session.clone());
 
         // Verify Runtime finishes booting and opens its SQLite store before admitting traffic.
+        // Use `Request` for the readiness handshake so scheduled work runs once in the caller's
+        // wake/RPC handler without delaying process readiness.
+        let _ = source;
         let boot_payload = serde_json::to_vec(&InternalWakeRequest {
-            source,
+            source: RuntimeWakeSource::Request,
             detail: Some("boot".to_owned()),
         })
         .unwrap_or_default();
@@ -1192,6 +1311,7 @@ impl RuntimeSupervisor {
             st.retry_not_before_ms = None;
         }
         self.inner.supervision.recover(RUNTIME_MODULE_NAME);
+        emit_runtime_lifecycle_notice(&format!("Runtime process active (pid {pid})."));
         tracing::info!(pid, "Runtime process active (pid {pid}).");
 
         // Dedicated reaper task detects unexpected Runtime exits / SIGKILL immediately.
@@ -1280,6 +1400,7 @@ impl RuntimeSupervisor {
                     ),
                     "sigo doctor",
                 );
+                emit_runtime_lifecycle_notice(&format!("Runtime worker exited (pid {pid})."));
                 tracing::warn!(
                     pid,
                     exit_code = ?exit_code,
@@ -1329,6 +1450,40 @@ async fn send_trailer_and_close(stream: &MuxStream, trailer: &Trailer) {
     }
     let _ = stream.send(encode_trailer_frame(trailer)).await;
     stream.close();
+}
+
+/// Emits human-readable Runtime lifecycle notices to stdout when running foreground
+/// `sigo daemon run` without `--json` (matching TS Host daemon stdout diagnostics).
+///
+/// Writes directly to fd 1 on Unix because `sigo::run_env()` holds Rust's reentrant
+/// `std::io::stdout().lock()` on the main thread for the lifetime of `daemon run`.
+fn emit_runtime_lifecycle_notice(line: &str) {
+    let mut is_daemon_run = false;
+    let mut is_json = false;
+    for arg in std::env::args_os() {
+        if arg == "run" || arg == "start" {
+            is_daemon_run = true;
+        } else if arg == "--json" {
+            is_json = true;
+        }
+    }
+    if is_daemon_run && !is_json {
+        #[cfg(unix)]
+        {
+            let mut msg = String::with_capacity(line.len() + 1);
+            msg.push_str(line);
+            msg.push('\n');
+            let bytes = msg.as_bytes();
+            // SAFETY: writing a short (< PIPE_BUF) valid UTF-8 byte slice to `STDOUT_FILENO`.
+            unsafe {
+                let _ = libc::write(
+                    libc::STDOUT_FILENO,
+                    bytes.as_ptr().cast::<libc::c_void>(),
+                    bytes.len(),
+                );
+            }
+        }
+    }
 }
 
 #[cfg(test)]

@@ -2433,6 +2433,7 @@ dependencies = [
  "sha2 0.10.9",
  "sigo-channel",
  "sigo-protocol",
+ "sigo-service-client",
  "sigo-store",
  "thiserror",
  "tokio",
