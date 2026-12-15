@@ -960,6 +960,10 @@ pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>
     }
 
     let state_dir = cli_state_dir();
+    if let Err(err) = crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output)
+    {
+        return output.failure(&err);
+    }
     let rt = match build_current_thread_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
@@ -1032,6 +1036,10 @@ pub fn run_terminal_view(
     }
 
     let state_dir = cli_state_dir();
+    if let Err(err) = crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output)
+    {
+        return output.failure(&err);
+    }
     let rt = match build_current_thread_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
@@ -1181,6 +1189,10 @@ pub fn run_space_list(computer: Option<String>, output: &mut OutputWriter<'_>) -
     }
 
     let state_dir = cli_state_dir();
+    if let Err(err) = crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output)
+    {
+        return output.failure(&err);
+    }
     let rt = match build_current_thread_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
@@ -1255,6 +1267,10 @@ pub fn run_space_open(
     }
 
     let state_dir = cli_state_dir();
+    if let Err(err) = crate::update::maybe_update_older_local_daemon_if_running(&state_dir, output)
+    {
+        return output.failure(&err);
+    }
     let rt = match build_current_thread_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),

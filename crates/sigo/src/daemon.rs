@@ -254,6 +254,20 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
             Ok("desktop") => "desktop".to_owned(),
             _ => "cli".to_owned(),
         };
+        let _remote_updater_guard = if crate::update::resolve_release_feed_config().is_some() {
+            let update_state_dir = state_dir.clone();
+            Some(sigo_daemon::updater::register_remote_updater(
+                &state_dir,
+                Arc::new(move |listening_port| {
+                    let dir = update_state_dir.clone();
+                    Box::pin(async move {
+                        crate::update::trigger_remote_signed_update(dir, listening_port).await
+                    })
+                }),
+            ))
+        } else {
+            None
+        };
         match start_daemon(DaemonOptions {
             state_dir: state_dir.clone(),
             app_version: app_version.clone(),

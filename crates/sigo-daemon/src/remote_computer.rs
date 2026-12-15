@@ -28,15 +28,15 @@ use sigo_protocol::access::v1::{
 };
 use sigo_protocol::environment::v1::call_remote_workbench_request::Operation as WorkbenchOp;
 use sigo_protocol::environment::v1::{
-    CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ConnectRemoteComputerRequest,
-    ConnectRemoteComputerResponse, ExecRemoteTerminalProgramRequest,
-    ExecRemoteTerminalProgramResponse, ExecTargetTerminalProgramRequest,
-    ExecTargetTerminalProgramResponse, GetRemoteStatusRequest, GetRemoteStatusResponse,
-    GetRemoteWorkbenchCatalogRequest, GetRemoteWorkbenchCatalogResponse, ListRemoteAgentsRequest,
-    ListRemoteAgentsResponse, ListRemoteDevicesRequest, ListRemoteDevicesResponse,
-    ListTargetAgentsRequest, ListTargetAgentsResponse, ReadRemoteWorkbenchScreenRequest,
-    ReadRemoteWorkbenchScreenResponse, RemoteAgentEntry, RemoteAgentRequest,
-    RemoteAgentWaitEventKind, RemoteComputerOutcome, RemoteComputerTarget,
+    ApplyRemoteUpdateRequest, ApplyRemoteUpdateResponse, CallRemoteWorkbenchRequest,
+    CallRemoteWorkbenchResponse, ConnectRemoteComputerRequest, ConnectRemoteComputerResponse,
+    ExecRemoteTerminalProgramRequest, ExecRemoteTerminalProgramResponse,
+    ExecTargetTerminalProgramRequest, ExecTargetTerminalProgramResponse, GetRemoteStatusRequest,
+    GetRemoteStatusResponse, GetRemoteWorkbenchCatalogRequest, GetRemoteWorkbenchCatalogResponse,
+    ListRemoteAgentsRequest, ListRemoteAgentsResponse, ListRemoteDevicesRequest,
+    ListRemoteDevicesResponse, ListTargetAgentsRequest, ListTargetAgentsResponse,
+    ReadRemoteWorkbenchScreenRequest, ReadRemoteWorkbenchScreenResponse, RemoteAgentEntry,
+    RemoteAgentRequest, RemoteAgentWaitEventKind, RemoteComputerOutcome, RemoteComputerTarget,
     RemoteTerminalAttachInit, RemoteTerminalAttachReply, RemoteWorkbenchCatalog,
     RemoteWorkbenchPane, RemoteWorkbenchScreen, RemoteWorkbenchSpace, RemoteWorkbenchTab,
     RemoteWorkbenchTarget, RemoteWorkbenchTerminal, RemoteWorkbenchTerminalRef,
@@ -44,8 +44,8 @@ use sigo_protocol::environment::v1::{
     ReplyTargetAgentResponse, SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse,
     SendTargetTerminalInputRequest, SendTargetTerminalInputResponse, StopRemoteAgentRequest,
     StopRemoteAgentResponse, StopTargetAgentRequest, StopTargetAgentResponse,
-    WaitRemoteAgentRequest, WaitRemoteAgentResponse, WaitTargetAgentRequest,
-    WaitTargetAgentResponse,
+    UpdateRemoteComputerRequest, UpdateRemoteComputerResponse, WaitRemoteAgentRequest,
+    WaitRemoteAgentResponse, WaitTargetAgentRequest, WaitTargetAgentResponse,
 };
 use sigo_protocol::terminal::v1::{ExecProgramRequest, SendInputRequest, TerminalRef};
 use sigo_protocol::terminals::v1::{
@@ -53,22 +53,24 @@ use sigo_protocol::terminals::v1::{
     ReplyAgentRequest, StopAgentRequest, WaitAgentRequest, WaitAgentResponse, WorkbenchTerminalRef,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_REMOTE_WRITE_DISABLED,
-    DOMAIN_CODE_SESSION_REQUIRED, METHOD_DEVICE_ACCESS_GET_APPROVAL_STATUS,
+    DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_LINK_CHANGED,
+    DOMAIN_CODE_REMOTE_WRITE_DISABLED, DOMAIN_CODE_SESSION_REQUIRED,
+    DOMAIN_CODE_UPDATE_UNAVAILABLE, METHOD_DEVICE_ACCESS_GET_APPROVAL_STATUS,
     METHOD_DEVICE_ACCESS_LIST_DEVICES, METHOD_DEVICE_ACCESS_REDEEM_GRANT,
     METHOD_REMOTE_COMPUTER_CONNECT, METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM,
     METHOD_REMOTE_COMPUTER_LIST_AGENTS, METHOD_REMOTE_COMPUTER_LIST_DEVICES,
     METHOD_REMOTE_COMPUTER_REPLY_AGENT, METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT,
-    METHOD_REMOTE_COMPUTER_STOP_AGENT, METHOD_REMOTE_COMPUTER_TARGET_CATALOG,
-    METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM, METHOD_REMOTE_COMPUTER_TARGET_LIST_AGENTS,
-    METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT, METHOD_REMOTE_COMPUTER_TARGET_SCREEN,
-    METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT, METHOD_REMOTE_COMPUTER_TARGET_STATUS,
-    METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
-    METHOD_REMOTE_COMPUTER_TARGET_WAIT_AGENT, METHOD_REMOTE_COMPUTER_WAIT_AGENT,
+    METHOD_REMOTE_COMPUTER_STOP_AGENT, METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE,
+    METHOD_REMOTE_COMPUTER_TARGET_CATALOG, METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM,
+    METHOD_REMOTE_COMPUTER_TARGET_LIST_AGENTS, METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT,
+    METHOD_REMOTE_COMPUTER_TARGET_SCREEN, METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT,
+    METHOD_REMOTE_COMPUTER_TARGET_STATUS, METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT,
+    METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS, METHOD_REMOTE_COMPUTER_TARGET_WAIT_AGENT,
+    METHOD_REMOTE_COMPUTER_UPDATE, METHOD_REMOTE_COMPUTER_WAIT_AGENT,
     METHOD_REMOTE_COMPUTER_WORKBENCH, SUPPORTED_PROTOCOL_VERSIONS,
 };
 use sigo_records::records::{MAX_TERMINAL_INPUT_CHUNK_BYTES, RecordDecoder, UpstreamRecord};
-use sigo_service_client::environments::AccountEnvironment;
+use sigo_service_client::environments::{AccountEnvironment, EnvironmentLinkStatusRequest};
 use sigo_service_client::relay::RelayDataChannel;
 use sigo_service_client::signing::{
     CHANNEL_KEY_PROTOCOL_VERSION, ChannelKeyCertificate, EnvironmentSigner,
@@ -85,6 +87,7 @@ use crate::health::now_unix_ms;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 use crate::relay_responder::relay_data_channel_to_carrier;
 use crate::rpc_server::DaemonRpcState;
+use crate::updater::{REMOTE_RUNTIME_UPDATE_FEATURE, get_remote_updater};
 use crate::workbench::{
     DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_TERMINAL_UNAVAILABLE, handle_get_catalog_for_caller,
     handle_read_screen,
@@ -232,6 +235,9 @@ struct ReadyRemotePeer {
     scope: PeerScopeKey,
     peer: Arc<CachedRemotePeer>,
     status: GetRemoteStatusResponse,
+    source_id: String,
+    source_generation: String,
+    target_generation: String,
 }
 
 enum PrepareOutcome {
@@ -825,6 +831,9 @@ async fn prepare_peer(
                     scope,
                     peer,
                     status,
+                    source_id: source_env.id.clone(),
+                    source_generation: source_gen.clone(),
+                    target_generation: target.generation.clone(),
                 }));
             }
             Err(RpcError::Status { status, .. }) if status == StatusCode::Unimplemented as i32 => {
@@ -1024,6 +1033,117 @@ fn classify_inflight_write_error(err: &RpcError) -> Option<&'static str> {
     match map_remote_call_rpc_error(err) {
         "failed" => None,
         specific => Some(specific),
+    }
+}
+
+fn classify_remote_update_rpc_error(err: &RpcError) -> (&'static str, bool) {
+    match err {
+        RpcError::Status { domain_code, .. }
+            if domain_code == DOMAIN_CODE_REMOTE_WRITE_DISABLED =>
+        {
+            ("remote_write_disabled", false)
+        }
+        RpcError::Status { domain_code, .. } if domain_code == DOMAIN_CODE_LINK_CHANGED => {
+            ("link_changed", true)
+        }
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } if domain_code == DOMAIN_CODE_UPDATE_UNAVAILABLE
+            || *status == StatusCode::Unimplemented as i32
+            || *status == StatusCode::NotFound as i32 =>
+        {
+            ("update_unavailable", false)
+        }
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } if *status == StatusCode::Unauthenticated as i32
+            || *status == StatusCode::PermissionDenied as i32
+            || domain_code == DOMAIN_CODE_SESSION_REQUIRED
+            || domain_code == DOMAIN_CODE_DEVICE_REVOKED =>
+        {
+            ("device_revoked", true)
+        }
+        _ => ("unconfirmed", true),
+    }
+}
+
+/// Revalidates both enrolled Computer identities against the Account link on Service,
+/// matching `apps/host-daemon/src/remote-computer-access.ts#checkRemoteComputerLink`.
+async fn check_remote_computer_link(
+    state: &DaemonRpcState,
+    target_generation: &str,
+    source_computer_id: &str,
+    source_generation: &str,
+    source_public_key: &[u8; POINT_SIZE],
+) -> Result<LinkedEnvironmentSnapshot, Trailer> {
+    let link_changed_err = || {
+        Trailer::error(
+            StatusCode::FailedPrecondition,
+            DOMAIN_CODE_LINK_CHANGED,
+            "The Computer's account link changed.",
+        )
+    };
+
+    let Some(link) = read_environment_snapshot(&state.state_dir)
+        .ok()
+        .flatten()
+        .filter(|s| s.unlinked_at.is_none())
+    else {
+        return Err(link_changed_err());
+    };
+    if source_computer_id == link.environment_id {
+        return Err(link_changed_err());
+    }
+    let Some(local_public_key) = state.access.environment_public_key_b64u() else {
+        return Err(link_changed_err());
+    };
+    let source_public_key_b64u = URL_SAFE_NO_PAD.encode(source_public_key);
+
+    let Ok(service_origin) = ServiceOrigin::parse(&link.service_origin) else {
+        return Err(link_changed_err());
+    };
+    let Ok(client) = ServiceClient::with_timeout(service_origin, Duration::from_secs(4)) else {
+        return Err(link_changed_err());
+    };
+
+    let dest_req = EnvironmentLinkStatusRequest {
+        environment_id: link.environment_id.clone(),
+        account_id: link.account_id.clone(),
+        include_active: Some(true),
+        public_key: Some(local_public_key),
+    };
+    let src_req = EnvironmentLinkStatusRequest {
+        environment_id: source_computer_id.to_owned(),
+        account_id: link.account_id.clone(),
+        include_active: Some(true),
+        public_key: Some(source_public_key_b64u),
+    };
+
+    let (dest_res, src_res) = tokio::join!(
+        client.environment_link_status(&dest_req),
+        client.environment_link_status(&src_req),
+    );
+    let (Ok(dest), Ok(src)) = (dest_res, src_res) else {
+        return Err(link_changed_err());
+    };
+
+    let dest_ok = dest.linked
+        && dest.active == Some(true)
+        && dest.key_matches == Some(true)
+        && dest.generation.as_deref() == Some(target_generation);
+    let src_ok = src.linked
+        && src.active == Some(true)
+        && src.key_matches == Some(true)
+        && src.generation.as_deref() == Some(source_generation);
+
+    if dest_ok && src_ok && link_still_current(&state.state_dir, &link) {
+        Ok(link)
+    } else {
+        Err(link_changed_err())
     }
 }
 
@@ -2114,6 +2234,7 @@ pub fn register_remote_computer_handlers(
     // RemoteComputerService/ExecRemoteTerminalProgram
     {
         let state = Arc::clone(&state);
+        let caller = caller.clone();
         server.handle_unary_bytes(
             METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM,
             move |body, _ctx| {
@@ -2319,6 +2440,130 @@ pub fn register_remote_computer_handlers(
                 }
             },
         );
+    }
+
+    // RemoteComputerService/UpdateRemoteComputer
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_REMOTE_COMPUTER_UPDATE, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            async move {
+                caller.require_owner_access()?;
+                let req = UpdateRemoteComputerRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        format!("Invalid UpdateRemoteComputerRequest: {err}"),
+                    )
+                })?;
+                let Some(target) = req.target else {
+                    return Err(Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        "Missing RemoteComputerTarget.",
+                    ));
+                };
+                if !state.allow_remote_writes {
+                    return Ok(UpdateRemoteComputerResponse {
+                        outcome: RemoteComputerOutcome::Error as i32,
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                    }
+                    .encode_to_vec());
+                }
+                let resp = match prepare_peer(&state, &target, PREPARE_TIMEOUT).await {
+                    PrepareOutcome::Ready(ready) => {
+                        if !ready.status.allow_remote_writes {
+                            UpdateRemoteComputerResponse {
+                                outcome: RemoteComputerOutcome::Error as i32,
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                            }
+                        } else if !ready
+                            .status
+                            .features
+                            .iter()
+                            .any(|f| f == REMOTE_RUNTIME_UPDATE_FEATURE)
+                        {
+                            UpdateRemoteComputerResponse {
+                                outcome: RemoteComputerOutcome::Error as i32,
+                                verification_code: String::new(),
+                                pending_expires_at_ms: 0,
+                                error_code: DOMAIN_CODE_UPDATE_UNAVAILABLE.to_owned(),
+                            }
+                        } else {
+                            let target_req = ApplyRemoteUpdateRequest {
+                                target_generation: ready.target_generation,
+                                source_computer_id: ready.source_id,
+                                source_generation: ready.source_generation,
+                                admission: 1,
+                            };
+                            let opts = RpcCallOptions {
+                                deadline_ms: RPC_TIMEOUT.as_millis() as u64,
+                                ..Default::default()
+                            };
+                            match ready
+                                .peer
+                                .rpc
+                                .unary::<ApplyRemoteUpdateRequest, ApplyRemoteUpdateResponse>(
+                                    METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE,
+                                    &target_req,
+                                    opts,
+                                )
+                                .await
+                            {
+                                Ok(reply) if reply.started => UpdateRemoteComputerResponse {
+                                    outcome: RemoteComputerOutcome::UpdateStarted as i32,
+                                    verification_code: String::new(),
+                                    pending_expires_at_ms: 0,
+                                    error_code: String::new(),
+                                },
+                                Ok(_) => UpdateRemoteComputerResponse {
+                                    outcome: RemoteComputerOutcome::Error as i32,
+                                    verification_code: String::new(),
+                                    pending_expires_at_ms: 0,
+                                    error_code: "unconfirmed".to_owned(),
+                                },
+                                Err(err) => {
+                                    let (code, should_evict) =
+                                        classify_remote_update_rpc_error(&err);
+                                    if should_evict {
+                                        manager_for_state_dir(&state.state_dir)
+                                            .evict_peer(&ready.scope, &ready.peer)
+                                            .await;
+                                    }
+                                    UpdateRemoteComputerResponse {
+                                        outcome: RemoteComputerOutcome::Error as i32,
+                                        verification_code: String::new(),
+                                        pending_expires_at_ms: 0,
+                                        error_code: code.to_owned(),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    PrepareOutcome::Pending {
+                        code,
+                        expires_at_ms,
+                    } => UpdateRemoteComputerResponse {
+                        outcome: RemoteComputerOutcome::Pending as i32,
+                        verification_code: code,
+                        pending_expires_at_ms: expires_at_ms,
+                        error_code: String::new(),
+                    },
+                    PrepareOutcome::Error(code) => UpdateRemoteComputerResponse {
+                        outcome: RemoteComputerOutcome::Error as i32,
+                        verification_code: String::new(),
+                        pending_expires_at_ms: 0,
+                        error_code: code.to_owned(),
+                    },
+                };
+                Ok(resp.encode_to_vec())
+            }
+        });
     }
 }
 
@@ -2657,6 +2902,7 @@ pub fn register_remote_computer_target_handlers(
     // RemoteComputerTargetService/ExecTargetTerminalProgram
     {
         let state = Arc::clone(&state);
+        let caller = caller.clone();
         server.handle_unary_bytes(
             METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM,
             move |body, _ctx| {
@@ -2699,6 +2945,91 @@ pub fn register_remote_computer_target_handlers(
                         error_code: executed.error_code,
                     };
                     Ok(resp.encode_to_vec())
+                }
+            },
+        );
+    }
+
+    // RemoteComputerTargetService/ApplyRemoteUpdate
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(
+            METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    let relay_ctx = caller.require_trusted_relay_device(&state.access)?;
+                    let req = ApplyRemoteUpdateRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            format!("Invalid ApplyRemoteUpdateRequest: {err}"),
+                        )
+                    })?;
+                    if req.admission != 1
+                        || req.target_generation.is_empty()
+                        || req.source_computer_id.is_empty()
+                        || req.source_generation.is_empty()
+                    {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Invalid ApplyRemoteUpdateRequest fields.",
+                        ));
+                    }
+                    if !state.allow_remote_writes {
+                        return Err(remote_write_disabled_trailer());
+                    }
+                    let Some((updater, in_flight)) = get_remote_updater(&state.state_dir) else {
+                        return Err(Trailer::error(
+                            StatusCode::FailedPrecondition,
+                            DOMAIN_CODE_UPDATE_UNAVAILABLE,
+                            "Remote signed updates are unavailable on this Computer.",
+                        ));
+                    };
+
+                    let verified_link = check_remote_computer_link(
+                        &state,
+                        &req.target_generation,
+                        &req.source_computer_id,
+                        &req.source_generation,
+                        &relay_ctx.public_key,
+                    )
+                    .await?;
+                    if !link_still_current(&state.state_dir, &verified_link) {
+                        return Err(Trailer::error(
+                            StatusCode::FailedPrecondition,
+                            DOMAIN_CODE_LINK_CHANGED,
+                            "The Computer's account link changed.",
+                        ));
+                    }
+                    if !relay_ctx.is_active_trusted(&state.access) {
+                        return Err(Trailer::error(
+                            StatusCode::Unauthenticated,
+                            DOMAIN_CODE_SESSION_REQUIRED,
+                            "Trusted device session required.",
+                        ));
+                    }
+
+                    if in_flight
+                        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                        .is_ok()
+                    {
+                        let listening_port = url::Url::parse(&state.workbench_origin)
+                            .ok()
+                            .and_then(|u| u.port())
+                            .filter(|&p| p > 0);
+                        tokio::spawn(async move {
+                            let res = updater(listening_port).await;
+                            if let Err(err) = res {
+                                tracing::warn!(error = %err, "signed remote runtime update failed");
+                            }
+                            in_flight.store(false, Ordering::Release);
+                        });
+                    }
+
+                    Ok(ApplyRemoteUpdateResponse { started: true }.encode_to_vec())
                 }
             },
         );
@@ -3571,5 +3902,383 @@ mod tests {
             classify_relay_close_reason("relay closed (4404): environment_offline"),
             "computer_offline"
         );
+    }
+
+    #[tokio::test]
+    async fn apply_remote_update_enforces_device_only_trust_write_gate_and_link_validation() {
+        use std::sync::atomic::AtomicUsize;
+
+        use rusqlite::{Connection, params};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let state_dir = temp_state_dir("sigo-remote-apply-update");
+        let valid_req = ApplyRemoteUpdateRequest {
+            target_generation: "gen-target".to_owned(),
+            source_computer_id: "env-source".to_owned(),
+            source_generation: "gen-source".to_owned(),
+            admission: 1,
+        };
+
+        // 1. Local owner MUST receive `device_only`.
+        {
+            let rpc_state = build_test_rpc_state(&state_dir, true);
+            let (server_sock, client_sock) = UnixStream::pair().unwrap();
+            let server_session = MuxSession::open_local_unix(
+                server_sock,
+                SessionRole::Responder,
+                SessionOptions::default(),
+            )
+            .unwrap();
+            let client_session = MuxSession::open_local_unix(
+                client_sock,
+                SessionRole::Initiator,
+                SessionOptions::default(),
+            )
+            .unwrap();
+            let owner = SessionCaller::Local(PeerCredentials {
+                uid: 501,
+                pid: 1,
+                start_time_us: 1,
+                is_local_owner: true,
+            });
+            let server = RpcServer::new(server_session);
+            register_remote_computer_target_handlers(&server, rpc_state, owner);
+            let dispatch = server.spawn_dispatch();
+            let client = RpcClient::new(client_session);
+
+            let err = client
+                .unary::<ApplyRemoteUpdateRequest, ApplyRemoteUpdateResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE,
+                    &valid_req,
+                    Default::default(),
+                )
+                .await
+                .unwrap_err();
+            assert!(matches!(
+                err,
+                RpcError::Status { status, ref domain_code, .. }
+                    if status == StatusCode::PermissionDenied as i32
+                        && domain_code == DOMAIN_CODE_DEVICE_ONLY
+            ));
+            dispatch.abort();
+        }
+
+        // 2. Initiator `UpdateRemoteComputer` rejects Relay caller with `owner_only` and local write gate off.
+        {
+            let rpc_state = build_test_rpc_state(&state_dir, false);
+            let (server_sock, client_sock) = UnixStream::pair().unwrap();
+            let server_session = MuxSession::open_local_unix(
+                server_sock,
+                SessionRole::Responder,
+                SessionOptions::default(),
+            )
+            .unwrap();
+            let client_session = MuxSession::open_local_unix(
+                client_sock,
+                SessionRole::Initiator,
+                SessionOptions::default(),
+            )
+            .unwrap();
+            let owner = SessionCaller::Local(PeerCredentials {
+                uid: 501,
+                pid: 1,
+                start_time_us: 1,
+                is_local_owner: true,
+            });
+            let server = RpcServer::new(server_session);
+            register_remote_computer_handlers(&server, rpc_state, owner);
+            let dispatch = server.spawn_dispatch();
+            let client = RpcClient::new(client_session);
+
+            let resp: UpdateRemoteComputerResponse = client
+                .unary(
+                    METHOD_REMOTE_COMPUTER_UPDATE,
+                    &UpdateRemoteComputerRequest {
+                        target: Some(RemoteComputerTarget {
+                            service_origin: "http://127.0.0.1:1".to_owned(),
+                            computer_id: "env-target".to_owned(),
+                            generation: "gen-target".to_owned(),
+                            bearer: "tok".to_owned(),
+                        }),
+                    },
+                    Default::default(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.outcome, RemoteComputerOutcome::Error as i32);
+            assert_eq!(resp.error_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+            dispatch.abort();
+        }
+
+        // 3. Trusted Relay device checks: write gate, invalid admission, missing updater, link check, single-flight.
+        let device_id = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        let target_signer = EnvironmentSigner::generate().unwrap();
+        let source_signer = EnvironmentSigner::generate().unwrap();
+        let source_pub_bytes: [u8; POINT_SIZE] = source_signer
+            .public_key_bytes()
+            .try_into()
+            .expect("65-byte point");
+
+        // Start minimal local HTTP mock Service for `POST /v1/environment-link`.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let service_origin = format!("http://127.0.0.1:{}", addr.port());
+        let expected_target_pub = target_signer.public_key_b64u().to_owned();
+        let expected_source_pub = source_signer.public_key_b64u().to_owned();
+        let mock_service = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let target_pub = expected_target_pub.clone();
+                let source_pub = expected_source_pub.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 2048];
+                    let body_start = loop {
+                        let n = sock.read(&mut chunk).await.unwrap_or(0);
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break pos + 4;
+                        }
+                    };
+                    let headers = String::from_utf8_lossy(&buf[..body_start]);
+                    let content_len: usize = headers
+                        .lines()
+                        .find_map(|line| {
+                            let (name, val) = line.split_once(':')?;
+                            if name.eq_ignore_ascii_case("content-length") {
+                                val.trim().parse().ok()
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or(0);
+                    while buf.len() < body_start + content_len {
+                        let n = sock.read(&mut chunk).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                    }
+                    let body = String::from_utf8_lossy(&buf[body_start..]);
+                    let json: serde_json::Value =
+                        serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
+                    let env_id = json["environmentId"].as_str().unwrap_or("");
+                    let pub_key = json["publicKey"].as_str().unwrap_or("");
+                    let (etag, key_matches) = if env_id == "env-target" {
+                        ("\"gen-target\"", pub_key == target_pub)
+                    } else if env_id == "env-source" {
+                        ("\"gen-source\"", pub_key == source_pub)
+                    } else {
+                        ("\"gen-other\"", false)
+                    };
+                    let resp_body =
+                        format!("{{\"linked\":true,\"active\":true,\"keyMatches\":{key_matches}}}");
+                    let http = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: {etag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                        resp_body.len()
+                    );
+                    let _ = sock.write_all(http.as_bytes()).await;
+                });
+            }
+        });
+
+        // Seed `environment.sqlite` with local environment identity & account link.
+        {
+            let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE environment (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);
+                 CREATE TABLE relay_identity (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), secret BLOB NOT NULL, public TEXT NOT NULL);
+                 CREATE TABLE account_link (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), service TEXT NOT NULL, account_id TEXT NOT NULL, account_name TEXT, linked_at INTEGER NOT NULL, unlinked_at INTEGER);",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO environment (singleton, id) VALUES (1, 'env-target')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
+                params![target_signer.pkcs8_der(), target_signer.public_key_b64u()],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO account_link (singleton, service, account_id, account_name, linked_at, unlinked_at) VALUES (1, ?1, 'acct-1', 'Tester', 1000, NULL)",
+                params![service_origin],
+            )
+            .unwrap();
+        }
+
+        // Enroll trusted Relay device on target AccessStore.
+        let rpc_state_disabled = build_test_rpc_state(&state_dir, false);
+        let (ticket, _) = rpc_state_disabled.access.store().issue_ticket().unwrap();
+        assert_eq!(
+            rpc_state_disabled
+                .access
+                .redeem_channel_ticket(device_id, &ticket, None),
+            crate::access::store::TicketRedemptionOutcome::Trusted
+        );
+
+        let open_trusted_client = |rpc_state: Arc<DaemonRpcState>| {
+            let watch = rpc_state.access.watch_device(device_id);
+            let enrollment = rpc_state
+                .access
+                .store()
+                .device_enrollment(device_id)
+                .unwrap();
+            let (server_sock, client_sock) = UnixStream::pair().unwrap();
+            let server_session = MuxSession::open_local_unix(
+                server_sock,
+                SessionRole::Responder,
+                SessionOptions::default(),
+            )
+            .unwrap();
+            let client_session = MuxSession::open_local_unix(
+                client_sock,
+                SessionRole::Initiator,
+                SessionOptions::default(),
+            )
+            .unwrap();
+            let (relay_ctx, _, _) = RelayDeviceContext::new(
+                device_id.to_owned(),
+                source_pub_bytes,
+                target_signer.public_key_b64u().to_owned(),
+                None,
+                None,
+                Some((watch, enrollment)),
+            );
+            let server = RpcServer::new(server_session);
+            register_remote_computer_target_handlers(
+                &server,
+                rpc_state,
+                SessionCaller::Relay(relay_ctx),
+            );
+            let dispatch = server.spawn_dispatch();
+            (RpcClient::new(client_session), dispatch)
+        };
+
+        // 3a. Target `allow_remote_writes = false` -> `remote_write_disabled`.
+        {
+            let (client, dispatch) = open_trusted_client(rpc_state_disabled);
+            let err = client
+                .unary::<ApplyRemoteUpdateRequest, ApplyRemoteUpdateResponse>(
+                    METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE,
+                    &valid_req,
+                    Default::default(),
+                )
+                .await
+                .unwrap_err();
+            assert!(matches!(
+                err,
+                RpcError::Status { status, ref domain_code, .. }
+                    if status == StatusCode::PermissionDenied as i32
+                        && domain_code == DOMAIN_CODE_REMOTE_WRITE_DISABLED
+            ));
+            dispatch.abort();
+        }
+
+        // 3b. Enabled write gate, invalid admission -> `invalid_request`; no updater -> `update_unavailable`.
+        let rpc_state = build_test_rpc_state(&state_dir, true);
+        let (client, dispatch) = open_trusted_client(rpc_state);
+
+        let bad_admission = client
+            .unary::<ApplyRemoteUpdateRequest, ApplyRemoteUpdateResponse>(
+                METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE,
+                &ApplyRemoteUpdateRequest {
+                    admission: 2,
+                    ..valid_req.clone()
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            bad_admission,
+            RpcError::Status { status, ref domain_code, .. }
+                if status == StatusCode::InvalidArgument as i32
+                    && domain_code == DOMAIN_CODE_INVALID_REQUEST
+        ));
+
+        let no_updater = client
+            .unary::<ApplyRemoteUpdateRequest, ApplyRemoteUpdateResponse>(
+                METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE,
+                &valid_req,
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            no_updater,
+            RpcError::Status { ref domain_code, .. }
+                if domain_code == DOMAIN_CODE_UPDATE_UNAVAILABLE
+        ));
+
+        // 3c. Register updater: stale generation -> `link_changed`; valid request -> starts once!
+        let runs = Arc::new(AtomicUsize::new(0));
+        let (gate_tx, gate_rx) = tokio::sync::watch::channel(false);
+        let runs_cb = Arc::clone(&runs);
+        let _guard = crate::updater::register_remote_updater(
+            &state_dir,
+            Arc::new(move |_port| {
+                let runs_cb = Arc::clone(&runs_cb);
+                let mut gate_rx = gate_rx.clone();
+                Box::pin(async move {
+                    runs_cb.fetch_add(1, Ordering::SeqCst);
+                    let _ = gate_rx.wait_for(|&done| done).await;
+                    Ok(())
+                })
+            }),
+        );
+
+        let stale_gen = client
+            .unary::<ApplyRemoteUpdateRequest, ApplyRemoteUpdateResponse>(
+                METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE,
+                &ApplyRemoteUpdateRequest {
+                    target_generation: "stale-gen".to_owned(),
+                    ..valid_req.clone()
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            stale_gen,
+            RpcError::Status { ref domain_code, .. }
+                if domain_code == DOMAIN_CODE_LINK_CHANGED
+        ));
+
+        let started_1: ApplyRemoteUpdateResponse = client
+            .unary(
+                METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE,
+                &valid_req,
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert!(started_1.started);
+
+        // Concurrent second call deduplicates while first is in flight.
+        let started_2: ApplyRemoteUpdateResponse = client
+            .unary(
+                METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE,
+                &valid_req,
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert!(started_2.started);
+
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        let _ = gate_tx.send(true);
+
+        dispatch.abort();
+        mock_service.abort();
+        let _ = fs::remove_dir_all(&state_dir);
     }
 }

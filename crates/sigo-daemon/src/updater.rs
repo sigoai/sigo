@@ -1,11 +1,15 @@
 //! Signed runtime store management, consistent SQLite snapshot migration rehearsal,
 //! seamless `PrepareRestart` upgrade cutover, and automatic rollback (ADR-0062, ADR-0068, ADR-0072).
 
+use std::collections::HashMap;
 use std::fs::{self, File};
+use std::future::Future;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,6 +39,14 @@ pub const INTERNAL_MIGRATE_ARGUMENT: &str = "--internal-rehearse-migrations";
 
 /// Internal CLI flag for detached seamless cutover handoff after staging and rehearsal succeed.
 pub const INTERNAL_CUTOVER_ARGUMENT: &str = "--internal-runtime-cutover";
+
+/// Optional fallback executable path passed to `--internal-runtime-cutover` so automatic rollback
+/// can restart the prior daemon even when `<runtime_store>/current` was not previously populated.
+pub const ENV_CUTOVER_FALLBACK_EXE: &str = "SIGO_CUTOVER_FALLBACK_EXE";
+
+/// Feature flag advertised in `EnvironmentService/Hello` and `RemoteComputerTargetService/GetRemoteStatus`
+/// when this daemon can execute signed remote updates (ADR-0063, ADR-0072).
+pub const REMOTE_RUNTIME_UPDATE_FEATURE: &str = "remote-runtime-update";
 
 /// Line prefix emitted on stderr by the candidate rehearsal subprocess when migrations exceed 2000 ms.
 pub const MIGRATION_PROGRESS_PREFIX: &str = "SIGO_MIGRATION_PROGRESS:";
@@ -122,6 +134,88 @@ pub fn noop_platform_verifier() -> PlatformVerifier {
 pub struct MigrationRehearsalResult {
     pub duration_ms: u64,
     pub checked_stores: Vec<String>,
+}
+
+/// Outcome of staging and rehearsing a verified archive before detached cutover.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagedCandidateHandoff {
+    pub version: String,
+    pub previous_rel: Option<String>,
+    pub changed: bool,
+    pub migration_duration_ms: Option<u64>,
+}
+
+/// Async callback invoked on a target daemon to fetch, verify, stage, rehearse, and trigger
+/// detached cutover of a signed release update.
+pub type RemoteUpdateCallback = Arc<
+    dyn Fn(Option<u16>) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync,
+>;
+
+struct RegisteredRemoteUpdater {
+    callback: RemoteUpdateCallback,
+    in_flight: Arc<AtomicBool>,
+}
+
+fn remote_updater_registry() -> &'static Mutex<HashMap<PathBuf, RegisteredRemoteUpdater>> {
+    static REGISTRY: OnceLock<Mutex<HashMap<PathBuf, RegisteredRemoteUpdater>>> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// RAII guard unregistering a per-`state_dir` signed remote updater when the daemon stops.
+pub struct RemoteUpdaterGuard {
+    state_dir: PathBuf,
+}
+
+impl Drop for RemoteUpdaterGuard {
+    fn drop(&mut self) {
+        unregister_remote_updater(&self.state_dir);
+    }
+}
+
+/// Registers a signed remote updater callback for `state_dir`, returning an RAII guard.
+pub fn register_remote_updater(
+    state_dir: &Path,
+    callback: RemoteUpdateCallback,
+) -> RemoteUpdaterGuard {
+    let mut guard = remote_updater_registry()
+        .lock()
+        .expect("remote updater registry poisoned");
+    guard.insert(
+        state_dir.to_path_buf(),
+        RegisteredRemoteUpdater {
+            callback,
+            in_flight: Arc::new(AtomicBool::new(false)),
+        },
+    );
+    RemoteUpdaterGuard {
+        state_dir: state_dir.to_path_buf(),
+    }
+}
+
+/// Unregisters any signed remote updater associated with `state_dir`.
+pub fn unregister_remote_updater(state_dir: &Path) {
+    let mut guard = remote_updater_registry()
+        .lock()
+        .expect("remote updater registry poisoned");
+    guard.remove(state_dir);
+}
+
+/// Returns `true` when `state_dir` has a signed remote updater registered.
+pub fn has_remote_updater(state_dir: &Path) -> bool {
+    let guard = remote_updater_registry()
+        .lock()
+        .expect("remote updater registry poisoned");
+    guard.contains_key(state_dir)
+}
+
+/// Returns the registered signed remote updater and its single-flight flag for `state_dir`.
+pub fn get_remote_updater(state_dir: &Path) -> Option<(RemoteUpdateCallback, Arc<AtomicBool>)> {
+    let guard = remote_updater_registry()
+        .lock()
+        .expect("remote updater registry poisoned");
+    guard
+        .get(state_dir)
+        .map(|entry| (Arc::clone(&entry.callback), Arc::clone(&entry.in_flight)))
 }
 
 /// Outcome of staging and activating a runtime release.
@@ -632,6 +726,8 @@ fn run_candidate_rehearsal_subprocess(
 #[derive(Debug, Clone)]
 pub struct CutoverOptions {
     pub health_timeout: Duration,
+    /// Optional fallback executable to respawn on rollback if `<runtime_store>/current` was unset.
+    pub fallback_previous_executable: Option<PathBuf>,
 }
 
 impl Default for CutoverOptions {
@@ -642,8 +738,12 @@ impl Default for CutoverOptions {
             .filter(|&ms| ms >= 100)
             .map(Duration::from_millis)
             .unwrap_or(DEFAULT_CUTOVER_HEALTH_TIMEOUT);
+        let fallback_previous_executable = std::env::var_os(ENV_CUTOVER_FALLBACK_EXE)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
         Self {
             health_timeout: timeout,
+            fallback_previous_executable,
         }
     }
 }
@@ -763,6 +863,30 @@ pub async fn activate_staged_candidate(
                 .await;
             }
         }
+    } else {
+        // No previous `current` symlink existed; remove the newly installed symlink so the runtime
+        // store never stays pointed at an unhealthy candidate, and restore fallback_previous_executable.
+        let _ = fs::remove_file(tx.current_link_path());
+        let old_still_serving = is_process_alive(old_pid)
+            && probe_daemon_hello(state_dir, Duration::from_millis(400))
+                .await
+                .is_ok();
+        if !old_still_serving
+            && let Some(fallback_exe) = options.fallback_previous_executable.as_deref()
+            && fallback_exe.is_file()
+        {
+            wait_for_process_exit(old_pid, Duration::from_secs(3)).await;
+            if let Ok(restored_pid) = spawn_daemon_process(fallback_exe, state_dir, previous_port) {
+                let _ = wait_for_healthy_daemon(
+                    state_dir,
+                    0,
+                    Some(restored_pid),
+                    None,
+                    options.health_timeout,
+                )
+                .await;
+            }
+        }
     }
 
     Err(UpdateError::CutoverFailed {
@@ -770,6 +894,105 @@ pub async fn activate_staged_candidate(
         rolled_back_to: previous_version,
         detail: failure_reason,
     })
+}
+
+/// Stages and rehearses a verified release archive under the exclusive runtime store lock without
+/// switching `current` yet, returning the handoff metadata for a detached cutover subprocess.
+#[allow(clippy::too_many_arguments)]
+pub fn stage_and_rehearse_verified_archive(
+    home: &Path,
+    state_dir: &Path,
+    version: &str,
+    minimum_version: Option<SemVer>,
+    archive_path: &Path,
+    artifact: &ReleaseArtifact,
+    verify_platform: &PlatformVerifier,
+    on_progress: Option<&mut dyn FnMut(&str)>,
+) -> Result<StagedCandidateHandoff, UpdateError> {
+    let candidate_semver = SemVer::parse(version)?;
+    if let Some(min_ver) = minimum_version
+        && candidate_semver < min_ver
+    {
+        return Err(UpdateError::DowngradeRejected {
+            installed: min_ver,
+            candidate: candidate_semver,
+        });
+    }
+
+    let tx = RuntimeStoreTransaction::acquire(home)?;
+    if let Some(installed) = installed_runtime_version(home)
+        && candidate_semver < installed
+    {
+        return Err(UpdateError::DowngradeRejected {
+            installed,
+            candidate: candidate_semver,
+        });
+    }
+
+    let previous_rel = tx.read_current_link()?;
+    let target_rel = format!("versions/{candidate_semver}");
+    let changed = previous_rel.as_deref() != Some(target_rel.as_str());
+
+    let candidate_exe = stage_verified_archive(
+        &tx,
+        &candidate_semver.to_string(),
+        archive_path,
+        artifact,
+        verify_platform,
+    )?;
+
+    let migration_duration_ms = if changed {
+        let mut opts = MigrationRehearsalOptions::new(state_dir, &candidate_exe);
+        opts.on_progress = on_progress;
+        let rehearsal = rehearse_store_migrations_on_copy(opts)?;
+        Some(rehearsal.duration_ms)
+    } else {
+        None
+    };
+
+    Ok(StagedCandidateHandoff {
+        version: candidate_semver.to_string(),
+        previous_rel,
+        changed,
+        migration_duration_ms,
+    })
+}
+
+/// Spawns a detached `--internal-runtime-cutover` helper process after staging, verification,
+/// migration rehearsal, and `update.lock` release have completed (remote daemon-initiated updates).
+pub fn spawn_detached_runtime_cutover(
+    helper_executable: &Path,
+    version: &str,
+    previous_rel: Option<&str>,
+    state_dir: &Path,
+    listening_port: Option<u16>,
+    fallback_previous_executable: Option<&Path>,
+) -> Result<(), UpdateError> {
+    let semver = SemVer::parse(version)?;
+    if let Some(prev) = previous_rel
+        && !is_valid_version_link(prev)
+    {
+        return Err(UpdateError::InvalidRuntimeStore(
+            "Invalid previous runtime link for cutover.".to_owned(),
+        ));
+    }
+    let mut cmd = Command::new(helper_executable);
+    cmd.arg(INTERNAL_CUTOVER_ARGUMENT).arg(semver.to_string());
+    if let Some(prev) = previous_rel {
+        cmd.arg(prev);
+    }
+    cmd.env("SIGO_STATE_DIR", state_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(port) = listening_port.filter(|&p| p > 0) {
+        cmd.env("SIGO_PORT", port.to_string());
+    }
+    if let Some(fallback) = fallback_previous_executable {
+        cmd.env(ENV_CUTOVER_FALLBACK_EXE, fallback);
+    }
+    let _child = cmd.spawn()?;
+    Ok(())
 }
 
 /// Runs the detached `--internal-runtime-cutover <version> [previousTarget]` flow.
@@ -1460,5 +1683,96 @@ printf 'SIGO_MIGRATION_PROGRESS:Migrating bots (1/1, 2.3s)...\n' >&2
         );
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stage_and_rehearse_verified_archive_stages_without_switching_current_and_rejects_downgrade()
+    {
+        let root = temp_root("sigo-stage-rehearse");
+        let home = root.join("home");
+        let state_dir = root.join("state");
+        create_private_dir_exact(&home).unwrap();
+        create_private_dir_exact(&state_dir).unwrap();
+
+        let web_dir = root.join("web");
+        create_private_dir_exact(&web_dir).unwrap();
+        fs::write(web_dir.join("index.html"), b"<html>sigo</html>").unwrap();
+
+        let exe = root.join("sigo-1.2.0");
+        write_script(&exe, "#!/bin/sh\nexit 0\n");
+        let archive_path = root.join("sigo-1.2.0.tar.gz");
+        let packed = pack_release_archive(&PackOptions {
+            executable_path: exe,
+            web_assets_dir: web_dir,
+            output_path: archive_path.clone(),
+        })
+        .unwrap();
+        let artifact = ReleaseArtifact {
+            platform: TargetPlatform::current().unwrap(),
+            arch: TargetArch::current().unwrap(),
+            filename: "sigo-1.2.0.tar.gz".to_owned(),
+            format: "tar.gz".to_owned(),
+            bytes: packed.bytes,
+            sha256: packed.sha256,
+        };
+        let verifier = noop_platform_verifier();
+
+        // Downgrade against minimum_version is rejected immediately.
+        let err = stage_and_rehearse_verified_archive(
+            &home,
+            &state_dir,
+            "1.2.0",
+            Some(SemVer::parse("1.3.0").unwrap()),
+            &archive_path,
+            &artifact,
+            &verifier,
+            None,
+        )
+        .unwrap_err();
+        assert!(matches!(err, UpdateError::DowngradeRejected { .. }));
+
+        // Valid candidate stages into versions/1.2.0 and rehearses WITHOUT touching `current`.
+        let staged = stage_and_rehearse_verified_archive(
+            &home,
+            &state_dir,
+            "1.2.0",
+            Some(SemVer::parse("1.0.0").unwrap()),
+            &archive_path,
+            &artifact,
+            &verifier,
+            None,
+        )
+        .unwrap();
+        assert_eq!(staged.version, "1.2.0");
+        assert!(staged.changed);
+        assert_eq!(staged.previous_rel, None);
+        assert!(staged.migration_duration_ms.is_some());
+        assert_eq!(installed_runtime_version(&home), None);
+        assert!(
+            runtime_store_dir(&home)
+                .join("versions/1.2.0/sigo")
+                .is_file()
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remote_updater_guard_registers_and_cleans_up_on_drop() {
+        let dir = temp_root("sigo-remote-updater-reg");
+        assert!(!has_remote_updater(&dir));
+        assert!(get_remote_updater(&dir).is_none());
+
+        {
+            let _guard = register_remote_updater(&dir, Arc::new(|_| Box::pin(async { Ok(()) })));
+            assert!(has_remote_updater(&dir));
+            let (_cb, in_flight) = get_remote_updater(&dir).unwrap();
+            assert!(!in_flight.load(std::sync::atomic::Ordering::Acquire));
+        }
+
+        assert!(!has_remote_updater(&dir));
+        assert!(get_remote_updater(&dir).is_none());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

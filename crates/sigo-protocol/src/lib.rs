@@ -300,6 +300,8 @@ pub const METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT: &str =
     "/sigo.environment.v1.RemoteComputerService/SendRemoteTerminalInput";
 pub const METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM: &str =
     "/sigo.environment.v1.RemoteComputerService/ExecRemoteTerminalProgram";
+pub const METHOD_REMOTE_COMPUTER_UPDATE: &str =
+    "/sigo.environment.v1.RemoteComputerService/UpdateRemoteComputer";
 /// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
 pub const METHOD_REMOTE_COMPUTER_ATTACH: &str =
     "/sigo.environment.v1.RemoteComputerService/AttachTerminal";
@@ -324,6 +326,8 @@ pub const METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT: &str =
     "/sigo.environment.v1.RemoteComputerTargetService/SendTargetTerminalInput";
 pub const METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM: &str =
     "/sigo.environment.v1.RemoteComputerTargetService/ExecTargetTerminalProgram";
+pub const METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/ApplyRemoteUpdate";
 /// Dedicated raw Relay mux stream for CLI-originated remote terminal attach (`device_only`, write-gated).
 pub const METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS: &str =
     "/sigo.environment.v1.RemoteComputerTargetService/TerminalRecords";
@@ -446,6 +450,8 @@ pub const DOMAIN_CODE_VERSION_CONFLICT: &str = "version_conflict";
 pub const DOMAIN_CODE_INVALID_SCHEDULE: &str = "invalid_schedule";
 pub const DOMAIN_CODE_DEVICE_ONLY: &str = "device_only";
 pub const DOMAIN_CODE_REMOTE_WRITE_DISABLED: &str = "remote_write_disabled";
+pub const DOMAIN_CODE_LINK_CHANGED: &str = "link_changed";
+pub const DOMAIN_CODE_UPDATE_UNAVAILABLE: &str = "update_unavailable";
 pub const DOMAIN_CODE_SESSION_REQUIRED: &str = "session_required";
 pub const DOMAIN_CODE_INVALID_PROOF: &str = "invalid_proof";
 pub const DOMAIN_CODE_INVALID_GRANT: &str = "invalid_grant";

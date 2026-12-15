@@ -12,6 +12,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
 use reqwest::redirect::Policy;
 use serde::Serialize;
+use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_daemon::loopback::resolve_web_assets_dir;
 use sigo_daemon::service::{
     ServiceState, daemon_registration, has_service_definition, query_service_status,
@@ -21,7 +22,8 @@ use sigo_daemon::updater::{
     CutoverOptions, MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES, RuntimeInstallResult,
     default_platform_verifier, install_bundled_runtime, install_verified_archive_release,
     installed_runtime_version, noop_platform_verifier,
-    run_internal_runtime_cutover as execute_internal_cutover,
+    run_internal_runtime_cutover as execute_internal_cutover, spawn_detached_runtime_cutover,
+    stage_and_rehearse_verified_archive,
 };
 use sigo_daemon::workspace_replica::store::REPLICA_SCHEMA_PLAN;
 use sigo_release::{
@@ -29,7 +31,7 @@ use sigo_release::{
     verify_manifest,
 };
 use sigo_runtime::store::BOTS_SCHEMA_PLAN;
-use sigo_store::{SqliteStore, StoreConfig, verify_existing_wal_database};
+use sigo_store::{SqliteStore, StoreConfig, read_instance_holder, verify_existing_wal_database};
 use url::Url;
 use uuid::Uuid;
 
@@ -443,6 +445,105 @@ async fn perform_signed_update(
     install_res.map_err(|err| err.to_string())
 }
 
+/// Executes a remote-triggered signed runtime update on the target Host daemon:
+/// verifies the signed manifest and archive, rehearses SQLite WAL migrations on a copy,
+/// releases the runtime store lock, and spawns a detached `--internal-runtime-cutover` helper
+/// so the serving daemon can hand off live terminals and automatically roll back unhealthy candidates.
+pub async fn trigger_remote_signed_update(
+    state_dir: PathBuf,
+    listening_port: Option<u16>,
+) -> Result<(), String> {
+    let home = std::env::var("HOME")
+        .ok()
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| "HOME is not set.".to_owned())?;
+    let cfg = resolve_release_feed_config()
+        .ok_or_else(|| "This Sigo build has no release signing key.".to_owned())?;
+
+    let installed = installed_runtime_version(&home);
+    let minimum = SemVer::parse(&cfg.version).ok();
+
+    let envelope = fetch_signed_manifest(&cfg.origin).await?;
+    let manifest = verify_manifest(
+        &envelope,
+        &cfg.public_key,
+        &VerifyOptions {
+            now_unix_secs: None,
+            installed_version: installed,
+        },
+    )
+    .map_err(|err| err.to_string())?;
+
+    let platform = TargetPlatform::current().map_err(|err| err.to_string())?;
+    let arch = TargetArch::current().map_err(|err| err.to_string())?;
+    let artifact: &ReleaseArtifact = manifest
+        .artifact_for(platform, arch)
+        .map_err(|err| err.to_string())?;
+
+    let download_path = artifact
+        .download_path(&manifest.version)
+        .map_err(|err| err.to_string())?;
+
+    let temp_archive = std::env::temp_dir().join(format!(
+        "sigo-remote-release-dl-{}.tar.gz",
+        &Uuid::new_v4().simple().to_string()[..12]
+    ));
+    download_archive_bounded(&cfg.origin, &download_path, &temp_archive, artifact.bytes).await?;
+
+    let verifier = if cfg.is_loopback_feed {
+        noop_platform_verifier()
+    } else {
+        default_platform_verifier()
+    };
+
+    let stage_home = home.clone();
+    let stage_state_dir = state_dir.clone();
+    let stage_version = manifest.version.clone();
+    let stage_archive = temp_archive.clone();
+    let stage_artifact = artifact.clone();
+    let staged_res = tokio::task::spawn_blocking(move || {
+        let res = stage_and_rehearse_verified_archive(
+            &stage_home,
+            &stage_state_dir,
+            &stage_version,
+            minimum,
+            &stage_archive,
+            &stage_artifact,
+            &verifier,
+            None,
+        );
+        let _ = fs::remove_file(&stage_archive);
+        res
+    })
+    .await
+    .map_err(|err| format!("Remote update staging task panicked: {err}"))?;
+
+    let staged = staged_res.map_err(|err| err.to_string())?;
+    let running_older = match (
+        SemVer::parse(&cfg.version).ok(),
+        SemVer::parse(&staged.version).ok(),
+    ) {
+        (Some(cur), Some(cand)) => cur < cand,
+        _ => false,
+    };
+    if !staged.changed && !running_older {
+        return Ok(());
+    }
+
+    let helper_exe = std::env::current_exe()
+        .map_err(|err| format!("Could not locate the running Sigo executable: {err}"))?;
+    spawn_detached_runtime_cutover(
+        &helper_exe,
+        &staged.version,
+        staged.previous_rel.as_deref(),
+        &state_dir,
+        listening_port,
+        Some(&helper_exe),
+    )
+    .map_err(|err| err.to_string())
+}
+
 fn refresh_inactive_service_definition_best_effort(state_dir: &Path, home: &Path) {
     let Ok(reg) = daemon_registration(state_dir) else {
         return;
@@ -459,13 +560,24 @@ fn refresh_inactive_service_definition_best_effort(state_dir: &Path, home: &Path
     }
 }
 
-/// Executes `sigo update [--bootstrap] [--install-command] [--bin-dir <dir>]`.
+/// Executes `sigo update [--bootstrap] [--install-command] [--bin-dir <dir>] [--computer <computer>]`.
 pub fn run_update(
     bootstrap: bool,
     install_command: bool,
     bin_dir: Option<String>,
+    computer: Option<String>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
+    if let Some(target_computer) = computer {
+        if bootstrap || install_command || bin_dir.is_some() {
+            return output.failure(&CliError::new(
+                ErrorCode::Usage,
+                "--computer cannot be combined with --bootstrap, --install-command, or --bin-dir.",
+                "sigo computer update --help",
+            ));
+        }
+        return crate::computer::run_update_remote(target_computer, output);
+    }
     if bin_dir.is_some() && !install_command {
         return output.failure(&CliError::new(
             ErrorCode::Usage,
@@ -629,6 +741,83 @@ pub fn maybe_update_older_local_daemon(
     let home = home_dir()?;
     output.progress("Updating the Host daemon.");
     let rt = build_cli_runtime()?;
+    let mut progress_msgs = Vec::<String>::new();
+    let res = rt.block_on(async {
+        perform_signed_update(&home, state_dir, &cfg, |msg| {
+            progress_msgs.push(msg.to_owned());
+        })
+        .await
+    });
+    for msg in progress_msgs {
+        output.progress(&msg);
+    }
+    res.map(|_| true)
+        .map_err(|err| CliError::new(ErrorCode::Failed, err, UPDATE_NEXT))
+}
+
+/// Probes a running local CLI-hosted daemon over its Unix socket and automatically triggers a
+/// signed update when this CLI is newer (parity with `apps/cli/src/update-command.ts#updateOlderLocalDaemon`).
+pub fn maybe_update_older_local_daemon_if_running(
+    state_dir: &Path,
+    output: &mut OutputWriter<'_>,
+) -> Result<bool, CliError> {
+    let Some(cfg) = resolve_release_feed_config() else {
+        return Ok(false);
+    };
+    let Ok(cli_ver) = SemVer::parse(&cfg.version) else {
+        return Ok(false);
+    };
+    let Some(holder) = read_instance_holder(state_dir, false).ok().flatten() else {
+        return Ok(false);
+    };
+    if holder.host != "cli" {
+        return Ok(false);
+    }
+
+    let rt = build_cli_runtime()?;
+    let probe: Result<Option<String>, ()> = rt.block_on(async {
+        let Ok(client) = LocalDaemonClient::connect(state_dir, Duration::from_secs(1)).await else {
+            return Err(());
+        };
+        let hello = client
+            .hello(
+                &cfg.version,
+                vec!["status".to_owned()],
+                Duration::from_secs(1),
+            )
+            .await;
+        client.close();
+        match hello {
+            Ok(resp) => {
+                let daemon_pid = resp.daemon.as_ref().map(|d| d.pid as u32).unwrap_or(0);
+                if daemon_pid != holder.pid {
+                    return Err(());
+                }
+                let ver = resp
+                    .daemon
+                    .as_ref()
+                    .map(|d| d.app_version.as_str())
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or(resp.app_version.as_str())
+                    .to_owned();
+                Ok(Some(ver))
+            }
+            Err(LocalClientError::UpdateDaemon { .. }) => Ok(None),
+            Err(_) => Err(()),
+        }
+    });
+
+    let should_update = match probe {
+        Ok(Some(daemon_version)) => SemVer::parse(&daemon_version).is_ok_and(|v| v < cli_ver),
+        Ok(None) => true,
+        Err(()) => false,
+    };
+    if !should_update {
+        return Ok(false);
+    }
+
+    let home = home_dir()?;
+    output.progress("Updating the Host daemon.");
     let mut progress_msgs = Vec::<String>::new();
     let res = rt.block_on(async {
         perform_signed_update(&home, state_dir, &cfg, |msg| {
