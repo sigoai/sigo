@@ -35,7 +35,7 @@ use unicode_width::UnicodeWidthStr;
 use url::Url;
 use uuid::Uuid;
 
-use crate::account::{ResolvedAccount, read_service_origin, resolve_account_for_cli};
+use crate::account::{ResolvedAccount, read_service_origin, resolve_account};
 use crate::child_env::launch_browser;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
@@ -532,7 +532,7 @@ async fn read_workspace_http(
     state_dir: &Path,
     action: WorkspaceOperation,
 ) -> Result<WorkspaceReply, CliError> {
-    let account: ResolvedAccount = resolve_account_for_cli(state_dir, true).await?;
+    let account: ResolvedAccount = resolve_account(state_dir, true).await?;
     let client =
         ServiceClient::with_timeout(account.service.clone(), LIVE_HTTP_TIMEOUT).map_err(|_| {
             CliError::new(
@@ -542,7 +542,7 @@ async fn read_workspace_http(
             )
         })?;
 
-    let workspaces = match client.list_workspaces(&account.bearer).await {
+    let workspaces = match client.list_workspaces(&account.credential.bearer).await {
         Ok(list) => list,
         Err(ServiceError::Unauthorized) => {
             return Err(CliError::new(
@@ -561,7 +561,8 @@ async fn read_workspace_http(
     };
 
     if matches!(action, WorkspaceOperation::Catalog) {
-        let saved = read_workspace_default(state_dir, account.service.as_str(), &account.user.id);
+        let saved =
+            read_workspace_default(state_dir, account.service.as_str(), &account.account.id);
         let default_id = saved.filter(|id| workspaces.iter().any(|w| &w.id == id));
         return Ok(WorkspaceReply::Catalog(CatalogData {
             workspaces,
@@ -591,7 +592,7 @@ async fn read_workspace_http(
             save_workspace_default(
                 state_dir,
                 account.service.as_str(),
-                &account.user.id,
+                &account.account.id,
                 &workspace.id,
             )?;
             Ok(WorkspaceReply::Ok)
@@ -617,7 +618,7 @@ async fn read_workspace_http(
                 payload: mutation.payload,
             };
             match client
-                .mutate_workspace(&account.bearer, &workspace.id, &input)
+                .mutate_workspace(&account.credential.bearer, &workspace.id, &input)
                 .await
             {
                 Ok(ack) if ack.mutation_id == mutation.mutation_id => {
@@ -712,7 +713,7 @@ async fn read_workspace_http(
             };
             let output = client
                 .query_workspace(
-                    &account.bearer,
+                    &account.credential.bearer,
                     &workspace.id,
                     &WorkspaceQueryInput {
                         query_type: GET_TASK_CONTEXT_QUERY.to_owned(),
@@ -773,7 +774,7 @@ async fn read_workspace_http(
         }
         WorkspaceOperation::TaskList { filters, .. } => {
             let pulled = client
-                .pull_workspace(&account.bearer, &workspace.id, 0)
+                .pull_workspace(&account.credential.bearer, &workspace.id, 0)
                 .await
                 .map_err(|err| match err {
                     ServiceError::Unauthorized => CliError::new(
@@ -811,7 +812,7 @@ async fn read_workspace_http(
                     }
                 }
             }
-            let selected = select_task_rows(tasks, &statuses, &filters, &account.user.id)
+            let selected = select_task_rows(tasks, &statuses, &filters, &account.account.id)
                 .into_iter()
                 .map(TaskListRow::from)
                 .collect();
@@ -831,7 +832,7 @@ pub async fn resolve_live_task(
     identifier: &str,
     workspace_id: Option<&str>,
 ) -> Result<Option<ResolvedTask>, CliError> {
-    let account = resolve_account_for_cli(state_dir, true).await?;
+    let account = resolve_account(state_dir, true).await?;
     let client = ServiceClient::with_timeout(account.service, LIVE_HTTP_TIMEOUT).map_err(|_| {
         CliError::new(
             ErrorCode::Failed,
@@ -840,7 +841,7 @@ pub async fn resolve_live_task(
         )
     })?;
     client
-        .resolve_task_by_identifier(&account.bearer, identifier, workspace_id)
+        .resolve_task_by_identifier(&account.credential.bearer, identifier, workspace_id)
         .await
         .map_err(|_| {
             CliError::new(

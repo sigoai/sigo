@@ -18,6 +18,12 @@ pub mod terminal {
     }
 }
 
+pub mod terminals {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.terminals.v1.rs"));
+    }
+}
+
 pub mod workspaces {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.workspaces.v1.rs"));
@@ -30,6 +36,12 @@ pub const METHOD_ENVIRONMENT_STATUS: &str = "/sigo.environment.v1.EnvironmentSer
 pub const METHOD_ENVIRONMENT_DIAGNOSTICS: &str =
     "/sigo.environment.v1.EnvironmentService/Diagnostics";
 
+/// Fully qualified RPC method paths for `sigo.environment.v1.ComputerService`.
+pub const METHOD_COMPUTER_MUTATE: &str = "/sigo.environment.v1.ComputerService/MutateComputer";
+pub const METHOD_COMPUTER_REFRESH_LINK: &str = "/sigo.environment.v1.ComputerService/RefreshLink";
+pub const METHOD_COMPUTER_LIST_LOCAL_DEVICES: &str =
+    "/sigo.environment.v1.ComputerService/ListLocalDevices";
+
 /// Fully qualified RPC method paths for `sigo.terminal.v1.TerminalService`.
 pub const METHOD_TERMINAL_LIST_CATALOG: &str = "/sigo.terminal.v1.TerminalService/ListCatalog";
 pub const METHOD_TERMINAL_SEND_INPUT: &str = "/sigo.terminal.v1.TerminalService/SendInput";
@@ -39,6 +51,12 @@ pub const METHOD_TERMINAL_PREPARE_RESTART: &str =
 
 /// Dedicated raw mux stream path for revision 7 binary terminal records (`InteractiveTerminal`, uncompressed).
 pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminal.v1.TerminalService/Records";
+
+/// Fully qualified RPC method paths for `sigo.terminals.v1.AgentService`.
+pub const METHOD_AGENT_LIST: &str = "/sigo.terminals.v1.AgentService/ListAgents";
+pub const METHOD_AGENT_WAIT: &str = "/sigo.terminals.v1.AgentService/WaitAgent";
+pub const METHOD_AGENT_REPLY: &str = "/sigo.terminals.v1.AgentService/ReplyAgent";
+pub const METHOD_AGENT_STOP: &str = "/sigo.terminals.v1.AgentService/StopAgent";
 
 /// Fully qualified RPC method paths for `sigo.workspaces.v1.WorkspaceReplicaService`.
 pub const METHOD_WORKSPACES_CATALOG: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Catalog";

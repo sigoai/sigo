@@ -16,11 +16,15 @@ use sigo_channel::rpc::{RpcServer, StatusCode, Trailer, decode_open_header};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{
     DaemonDescriptor, DiagnosticsRequest, DiagnosticsResponse, HelloRequest, HelloResponse,
-    StatusRequest, StatusResponse,
+    ListLocalDevicesRequest, MutateComputerRequest, RefreshLinkRequest, StatusRequest,
+    StatusResponse,
 };
 use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ListCatalogRequest, PrepareRestartRequest, PrepareRestartResponse,
     SendInputRequest,
+};
+use sigo_protocol::terminals::v1::{
+    ListAgentsRequest, ReplyAgentRequest, StopAgentRequest, WaitAgentRequest,
 };
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, ForgetRequest, GetTaskRequest, ListTasksRequest, MutateRequest,
@@ -28,7 +32,9 @@ use sigo_protocol::workspaces::v1::{
 };
 use sigo_protocol::{
     DOMAIN_CODE_ACCOUNT_MISMATCH, DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SIGN_IN_REQUIRED,
-    DOMAIN_CODE_SYNC_PENDING, DOMAIN_CODE_USAGE, METHOD_ENVIRONMENT_DIAGNOSTICS,
+    DOMAIN_CODE_SYNC_PENDING, DOMAIN_CODE_USAGE, METHOD_AGENT_LIST, METHOD_AGENT_REPLY,
+    METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
+    METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
     METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_TERMINAL_EXEC_PROGRAM,
     METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
     METHOD_TERMINAL_SEND_INPUT, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
@@ -38,6 +44,8 @@ use sigo_protocol::{
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::agents::projection::AgentProjectionManager;
+use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
 use crate::core_probe::{CoreConfig, probe_core};
 #[cfg(unix)]
 use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
@@ -68,8 +76,10 @@ pub struct DaemonRpcState {
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
     pub streams: TerminalStreamManager,
+    pub agents: AgentProjectionManager,
     pub workspace_replica: WorkspaceReplicaManager,
     pub restart_tx: Option<mpsc::UnboundedSender<RestartRequest>>,
+    pub allow_remote_writes: bool,
 }
 
 impl DaemonRpcState {
@@ -267,6 +277,8 @@ async fn handle_unix_connection(
     let server = Arc::new(RpcServer::new(session.clone()));
     register_environment_handlers(&server, Arc::clone(&state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
+    register_agent_handlers(&server, Arc::clone(&state), peer.clone());
+    register_computer_handlers(&server, Arc::clone(&state), peer.clone());
     register_workspace_replica_handlers(&server, Arc::clone(&state), peer.clone());
 
     let dispatch_session = session.clone();
@@ -717,6 +729,184 @@ pub fn register_workspace_replica_handlers(
                     .handle_forget(req)
                     .await
                     .map_err(replica_error_to_trailer)?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+}
+
+/// Registers `AgentService` handlers (`ListAgents`, `WaitAgent`, `ReplyAgent`, `StopAgent`).
+pub fn register_agent_handlers(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+) {
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_AGENT_LIST, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let _req = ListAgentsRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid ListAgentsRequest: {err}"),
+                    )
+                })?;
+                let resp = state.agents.list_agents().await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle(
+            METHOD_AGENT_WAIT,
+            Arc::new(move |req_reader, resp_writer, ctx| {
+                let state = Arc::clone(&state);
+                let peer = peer.clone();
+                Box::pin(async move {
+                    require_local_owner(&peer)?;
+                    let Some(body) = req_reader
+                        .recv_bytes()
+                        .await
+                        .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?
+                    else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            "",
+                            "Missing WaitAgentRequest.",
+                        ));
+                    };
+                    let req = WaitAgentRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            "",
+                            format!("Invalid WaitAgentRequest: {err}"),
+                        )
+                    })?;
+                    state.agents.wait_agent(req, resp_writer, ctx).await
+                })
+            }),
+        );
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_AGENT_REPLY, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = ReplyAgentRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid ReplyAgentRequest: {err}"),
+                    )
+                })?;
+                let resp = state.agents.reply_agent(req).await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_AGENT_STOP, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = StopAgentRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid StopAgentRequest: {err}"),
+                    )
+                })?;
+                let resp = state.agents.stop_agent(req).await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+}
+
+/// Registers `ComputerService` handlers (`MutateComputer`, `RefreshLink`, `ListLocalDevices`).
+pub fn register_computer_handlers(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+) {
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_COMPUTER_MUTATE, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = MutateComputerRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid MutateComputerRequest: {err}"),
+                    )
+                })?;
+                let resp = handle_mutate_computer(
+                    &state.state_dir,
+                    state.allow_remote_writes,
+                    &state.relay_state,
+                    req,
+                )
+                .await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_COMPUTER_REFRESH_LINK, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let _req = RefreshLinkRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid RefreshLinkRequest: {err}"),
+                    )
+                })?;
+                let resp = handle_refresh_link(&state.state_dir, &state.relay_state);
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_COMPUTER_LIST_LOCAL_DEVICES, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let _req = ListLocalDevicesRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid ListLocalDevicesRequest: {err}"),
+                    )
+                })?;
+                let resp = read_local_devices_snapshot(&state.state_dir);
                 Ok(resp.encode_to_vec())
             }
         });

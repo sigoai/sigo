@@ -1,13 +1,16 @@
 pub mod account;
+pub mod agent;
 pub mod browser_sign_in;
 pub mod child_env;
 pub mod cli;
 pub mod codes;
 pub mod completion;
 pub mod completion_scripts;
+pub mod computer;
 pub mod credential_store;
 pub mod daemon;
 pub mod doctor;
+pub mod inbox;
 pub mod local_state;
 pub mod output;
 pub mod status;

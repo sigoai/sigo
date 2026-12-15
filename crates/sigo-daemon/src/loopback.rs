@@ -4,6 +4,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -13,6 +14,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use uuid::Uuid;
+
+use crate::relay_responder::{LOCAL_CHANNEL_PATH, handle_local_channel_upgrade};
+use crate::rpc_server::DaemonRpcState;
 
 /// Persisted owner-only loopback credential file (`0600`) so `sigo open` and restarted daemons
 /// agree on the Local workbench origin and secret.
@@ -29,24 +33,28 @@ const DIAGNOSTIC_HTML: &str = "<!doctype html><html lang=\"en\"><head><meta char
 const DIAGNOSTIC_BOOT_JS: &str = "/* Sigo diagnostic appearance boot */\n";
 
 /// Binds the loopback HTTP listener on `127.0.0.1:<port>` (0 picks an ephemeral port)
-/// and spawns the lightweight HTTP/1.1 accept loop.
+/// and spawns the lightweight HTTP/1.1 accept loop (including `/api/channel/local` WebSocket upgrade).
 pub async fn start_loopback_listener(
     state_dir: &Path,
     port: u16,
+    rpc_state_slot: Arc<OnceLock<Arc<DaemonRpcState>>>,
     shutdown: watch::Receiver<bool>,
 ) -> std::io::Result<(SocketAddr, LocalOwnerInfo)> {
     let listener = TcpListener::bind(("127.0.0.1", port)).await?;
     let addr = listener.local_addr()?;
     let origin = format!("http://127.0.0.1:{}", addr.port());
     let secret = load_or_create_secret(state_dir)?;
-    let info = LocalOwnerInfo { origin, secret };
+    let info = LocalOwnerInfo {
+        origin,
+        secret: secret.clone(),
+    };
     write_local_owner_info(state_dir, &info)?;
 
     let assets_dir = resolve_web_assets_dir();
     let expected_host = format!("127.0.0.1:{}", addr.port());
 
     tokio::spawn(async move {
-        let mut shutdown = shutdown;
+        let mut loop_shutdown = shutdown.clone();
         loop {
             tokio::select! {
                 accepted = listener.accept() => {
@@ -55,11 +63,22 @@ pub async fn start_loopback_listener(
                     };
                     let assets = assets_dir.clone();
                     let host = expected_host.clone();
+                    let owner_secret = secret.clone();
+                    let rpc_slot = Arc::clone(&rpc_state_slot);
+                    let conn_shutdown = shutdown.clone();
                     tokio::spawn(async move {
-                        let _ = handle_http_connection(stream, &host, assets.as_deref()).await;
+                        let _ = handle_http_connection(
+                            stream,
+                            &host,
+                            &owner_secret,
+                            assets.as_deref(),
+                            rpc_slot.get().cloned(),
+                            conn_shutdown,
+                        )
+                        .await;
                     });
                 }
-                _ = shutdown.wait_for(|&v| v) => break,
+                _ = loop_shutdown.wait_for(|&v| v) => break,
             }
         }
     });
@@ -146,7 +165,10 @@ fn resolve_web_assets_dir() -> Option<PathBuf> {
 async fn handle_http_connection(
     mut stream: TcpStream,
     expected_host: &str,
+    expected_secret: &str,
     assets_dir: Option<&Path>,
+    rpc_state: Option<Arc<DaemonRpcState>>,
+    shutdown: watch::Receiver<bool>,
 ) -> std::io::Result<()> {
     let mut buf = [0u8; 4096];
     let n = stream.read(&mut buf).await?;
@@ -161,16 +183,21 @@ async fn handle_http_connection(
     let raw_target = parts.next().unwrap_or("/");
 
     let mut host_ok = false;
+    let mut is_ws_upgrade = false;
     for line in lines {
         if line.is_empty() {
             break;
         }
-        if let Some((name, value)) = line.split_once(':')
-            && name.eq_ignore_ascii_case("host")
-        {
-            let h = value.trim();
-            if h == expected_host || h.starts_with("localhost:") {
-                host_ok = true;
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("host") {
+                let h = value.trim();
+                if h == expected_host || h.starts_with("localhost:") {
+                    host_ok = true;
+                }
+            } else if name.eq_ignore_ascii_case("upgrade")
+                && value.trim().eq_ignore_ascii_case("websocket")
+            {
+                is_ws_upgrade = true;
             }
         }
     }
@@ -180,6 +207,28 @@ async fn handle_http_connection(
             "403 Forbidden",
             "text/plain; charset=utf-8",
             b"Invalid Host header.",
+        )
+        .await;
+    }
+
+    let path_only = raw_target.split('?').next().unwrap_or("/");
+    if method == "GET" && is_ws_upgrade && path_only == LOCAL_CHANNEL_PATH {
+        if let Some(state) = rpc_state {
+            return handle_local_channel_upgrade(
+                stream,
+                &req,
+                expected_host,
+                expected_secret,
+                state,
+                shutdown,
+            )
+            .await;
+        }
+        return write_response(
+            &mut stream,
+            "503 Service Unavailable",
+            "text/plain; charset=utf-8",
+            b"Local channel unavailable.",
         )
         .await;
     }
@@ -194,7 +243,6 @@ async fn handle_http_connection(
         .await;
     }
 
-    let path_only = raw_target.split('?').next().unwrap_or("/");
     let (status, content_type, body): (&str, &str, Vec<u8>) =
         if let Some((ct, bytes)) = read_static_asset(assets_dir, path_only) {
             ("200 OK", ct, bytes)

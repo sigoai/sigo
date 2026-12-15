@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -13,6 +13,7 @@ use sigo_protocol::terminal::v1::PrepareRestartResponse;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal_database};
 use tokio::sync::{mpsc, watch};
 
+use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::{CoreConfig, probe_core};
 use crate::handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
@@ -77,6 +78,7 @@ pub struct RunningDaemon {
     pub supervision: SupervisionRegistry,
     pub relay_state: RelayState,
     pub streams: TerminalStreamManager,
+    pub agents: AgentProjectionManager,
     pub workspace_replica: WorkspaceReplicaManager,
     state_dir: PathBuf,
     shutdown_tx: watch::Sender<bool>,
@@ -274,6 +276,11 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         options.state_dir.clone(),
         options.replica_credential_reader.map(|p| p.0),
     );
+    let agents = AgentProjectionManager::new(
+        options.state_dir.clone(),
+        options.core_config.clone(),
+        streams.clone(),
+    );
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (restart_tx, restart_rx) = mpsc::unbounded_channel();
 
@@ -297,9 +304,11 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     let listener_mode = ListenerStartMode::Fresh;
 
     // 3. Bind loopback HTTP listener (fast, pure Tokio TCP bind, zero aws-lc-rs RNG).
+    let loopback_rpc_slot: Arc<OnceLock<Arc<DaemonRpcState>>> = Arc::new(OnceLock::new());
     let (_addr, owner_info) = match start_loopback_listener(
         &options.state_dir,
         options.port,
+        Arc::clone(&loopback_rpc_slot),
         shutdown_rx.clone(),
     )
     .await
@@ -317,6 +326,9 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     };
 
     // 4. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
+    let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES")
+        .map(|v| v == "1")
+        .unwrap_or(true);
     let rpc_state = Arc::new(DaemonRpcState {
         state_dir: options.state_dir.clone(),
         app_version: options.app_version.clone(),
@@ -324,9 +336,11 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         pid: u64::from(holder.pid),
         started_at_ms: holder.started_at,
         features: vec![
+            "cli-agent".to_owned(),
             "diagnostics".to_owned(),
             "status".to_owned(),
             "terminal_records_v7".to_owned(),
+            "computer".to_owned(),
             "workspace_replica".to_owned(),
         ],
         workbench_origin: owner_info.origin.clone(),
@@ -334,24 +348,30 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
         streams: streams.clone(),
+        agents: agents.clone(),
         workspace_replica: workspace_replica.clone(),
         restart_tx: Some(restart_tx),
+        allow_remote_writes,
     });
+    let _ = loopback_rpc_slot.set(Arc::clone(&rpc_state));
 
-    let rpc_listener =
-        match start_local_rpc_listener_with_mode(rpc_state, shutdown_rx.clone(), listener_mode) {
-            Ok(listener) => listener,
-            Err(err) => {
-                let _ = shutdown_tx.send(true);
-                let mut lock = instance_lock;
-                lock.release();
-                return StartOutcome::Failed {
-                    code: "socket_bind_failed",
-                    message: format!("Could not bind native Unix socket: {err}"),
-                    exit_class: DaemonExitClass::RestartableFailure,
-                };
-            }
-        };
+    let rpc_listener = match start_local_rpc_listener_with_mode(
+        Arc::clone(&rpc_state),
+        shutdown_rx.clone(),
+        listener_mode,
+    ) {
+        Ok(listener) => listener,
+        Err(err) => {
+            let _ = shutdown_tx.send(true);
+            let mut lock = instance_lock;
+            lock.release();
+            return StartOutcome::Failed {
+                code: "socket_bind_failed",
+                message: format!("Could not bind native Unix socket: {err}"),
+                exit_class: DaemonExitClass::RestartableFailure,
+            };
+        }
+    };
 
     let socket_path = rpc_listener.socket_path().to_path_buf();
 
@@ -360,15 +380,11 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         let _ = record_startup_serving(&options.state_dir, &options.app_version, now_unix_ms());
     }
 
-    // 6. Supervise non-core SQLite stores, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
+    // 6. Supervise non-core SQLite stores, Agent projection, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
     supervise_non_core_stores(&options.state_dir, &supervision);
+    agents.spawn(shutdown_rx.clone());
     workspace_replica.resume_pending_outboxes_at_boot();
-    spawn_relay_supervisor(
-        options.state_dir.clone(),
-        relay_state.clone(),
-        supervision.clone(),
-        shutdown_rx,
-    );
+    spawn_relay_supervisor(rpc_state, shutdown_rx);
 
     let workbench_url = format!("{}/?token={}", owner_info.origin, owner_info.secret);
     // Log only the loopback origin and socket path, never the local owner secret or workbench URL.
@@ -390,6 +406,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         supervision,
         relay_state,
         streams,
+        agents,
         workspace_replica,
         state_dir: options.state_dir,
         shutdown_tx,
