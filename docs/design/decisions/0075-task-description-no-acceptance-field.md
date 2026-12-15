@@ -1,5 +1,7 @@
 # 0075 Task description replaces goal and acceptance criteria fields
 
+> **Revised 2026-12-15 by [0145](./0145-sub-tasks.md)**: selected description items can be converted to sub-tasks and then leave the acceptance checklist.
+
 > 2026-12-06, decided by the owner. Amends [0065](./0065-task-first-class.md) and [0066](./0066-task-detail.md).
 
 ## Background

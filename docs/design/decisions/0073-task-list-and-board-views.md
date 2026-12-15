@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0073 Task list has List and Kanban layouts, display options, and bulk edit
 
+> **Revised 2026-12-15 by [0145](./0145-sub-tasks.md)**: `Show sub-tasks` becomes `Sub-tasks` (`Nested`, `Flat`, `Hidden`), and setting the parent moves from `⌘⇧P` to `⇧P`.
+
 > 2026-12-06, decided by the owner: Workspace Tasks align with Linear issues, including the Kanban layout.
 
 ## Background

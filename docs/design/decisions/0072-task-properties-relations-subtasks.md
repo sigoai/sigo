@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0072 Task properties align with Linear: priority, labels, due date, relations, sub-tasks, threaded comments
 
+> **Revised 2026-12-15 by [0145](./0145-sub-tasks.md)**: how sub-tasks are written, ordered, shown in lists, closed, and deleted; Bots' sub-tasks no longer copy labels; rows carry the parent's title, not its number.
+
 > 2026-12-06, decided by the owner: Workspace Tasks align with Linear issues. This revises [ADR-0033](../../adr/0033-personal-accounts-and-boards.md)'s "no labels" rule. Estimates, cycles, and Projects stay out.
 
 ## Background

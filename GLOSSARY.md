@@ -328,8 +328,20 @@ The Owner's offer to make one existing Member the Owner. The recipient accepts o
 _Avoid_: Promote to Owner, hand-off
 
 **Task**:
-A unit of work on one Workspace, numbered within it (for example `PAY-41`), with a title, description (a `- [ ]` checklist in it is the acceptance checklist), optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), optional parent Task and sub-tasks, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Workspace Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-workspace-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A unit of work on one Workspace, numbered within it (for example `PAY-41`), with a title, description (which may hold an **Acceptance checklist**), optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Workspace Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-workspace-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
+
+**Sub-task**:
+A Task that is part of another Task, its parent. It is a full Task with its own number, status, and Task owner; it follows its parent's Project, has a shared place among its siblings, and may have sub-tasks of its own. The tree says what a Task consists of, never what must finish first; that is `Blocked by`. A parent's status and its sub-tasks' statuses never change each other ([ADR-0074](./docs/adr/0074-sub-task-tree-in-workspace-store.md)).
+_Avoid_: Child issue, step, stage, checklist item
+
+**Sub-task progress**:
+The completed direct sub-tasks of a Task out of those that are not canceled, for example `2/4`.
+_Avoid_: Completion percentage, roll-up
+
+**Acceptance checklist**:
+The `- [ ]` items in a Task's description that say how to tell the Task is done. An item has no owner, status, or number; work that needs those is a Sub-task.
+_Avoid_: Sub-tasks (for checklist items), acceptance criteria field
 
 **Task owner**:
 The Workspace member with the `Owner` or `Member` role who answers for a Task; Guests are never Task owners. A Task without one is unassigned. When the Task owner leaves the Workspace, the Task becomes unassigned.
@@ -340,7 +352,7 @@ One settled version of a Task's description, listed in `Show description history
 _Avoid_: Description version, edit (as a noun)
 
 **Deleted Task**:
-A Task removed from every list and kept in its Workspace's trash for 30 days, during which the person who deleted it or the Workspace Owner can restore it with the same number. Its number is never reused.
+A Task removed from every list and kept in its Workspace's trash for 30 days, during which the person who deleted it or the Workspace Owner can restore it with the same number. Deleting a Task deletes its sub-tasks with it, and restoring it brings the same ones back. Its number is never reused.
 _Avoid_: Archived Task, trashed Task
 
 **Project**:
