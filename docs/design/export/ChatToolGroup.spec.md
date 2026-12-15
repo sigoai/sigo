@@ -3,7 +3,7 @@
 # Component · ChatToolGroup chat tool group (ChatToolGroup)
 
 - Source: [ChatToolGroup.dc.html](../ChatToolGroup.dc.html)
-- Source hash: `sha256:8347ac20054226aa`
+- Source hash: `sha256:34b81c41c58b9b7c`
 - Page title: Component · Chat tool group
 - Group: Shared components
 - Preview size: 640 × 360
@@ -49,36 +49,27 @@ Does not reference shared components.
 
 ## Token
 
-`--danger`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-hover`, `--font-mono`, `--font-sans`, `--line`, `--radius-row`, `--status-active`, `--surface-card`
+`--danger`, `--fg`, `--fg-muted`, `--fg-subtle`, `--font-mono`, `--font-sans`, `--line`, `--surface-card`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - button aria-expanded=“{{expandedAttr}}” type=“button”
-  - svg
-  - if `{{isRunning}}`
-    - svg
-  - if `{{isSettled}}`
-    - svg
   - “{{label}}”
   - if `{{isRunning}}` “{{current}}”
   - if `{{isFailed}}` “· 1 failed”
+  - if `{{isRunning}}`
+    - svg
+  - svg
   - “{{statusText}}”
 - if `{{expanded}}`
   - div role=“group” aria-label=“{{label}}”
     - each `{{rows}}` as `r`
-      - svg
-      - if `{{r.isCmd}}`
-        - svg
-      - if `{{r.isFile}}`
-        - svg
-      - if `{{r.isThink}}`
-        - svg
-      - if `{{r.isSpin}}`
-        - svg
       - “{{r.label}}”
       - “{{r.summary}}”
+      - if `{{r.isSpin}}`
+        - svg
 
 ## Copy
 

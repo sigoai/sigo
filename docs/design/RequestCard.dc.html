@@ -46,7 +46,8 @@ body{margin:0}
   </sc-if>
   <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
   <div style="{{s.head}}">
-    <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--fg-muted)" stroke-width="1.6"></circle><circle cx="8" cy="8" r="2.4" fill="var(--fg-muted)"></circle></svg>
+    <!-- Decision 0146: Desk drops the wait icon, the words say it; iOS keeps it until the mobile pass -->
+    <sc-if value="{{isIos}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--fg-muted)" stroke-width="1.6"></circle><circle cx="8" cy="8" r="2.4" fill="var(--fg-muted)"></circle></svg></sc-if>
     <span style="{{s.waited}}">{{waited}}</span>
     <!-- Decision 0116: desktop drops "N more needs you ⌘J" (sidebar and Inbox count them); iOS keeps its link -->
     <sc-if value="{{isIos}}" hint-placeholder-val="{{ false }}">
@@ -57,7 +58,7 @@ body{margin:0}
   <p style="{{s.question}}">{{question}}</p>
   <!-- Claude Code's question tool (decision 0119): header, question and each option's label and description come from the tool call in its transcript -->
   <sc-if value="{{isOptions}}" hint-placeholder-val="{{ true }}">
-    <div role="group" aria-label="Options" style="display: flex; flex-direction: column; gap: 6px">
+    <div role="group" aria-label="Options" style="{{optionGroup}}">
       <sc-for list="{{options}}" as="o" hint-placeholder-count="3">
         <button type="button" aria-label="{{o.label}}" style="{{o.style}}"><span aria-hidden="true" style="{{s.pointer}}">{{o.pointer}}</span><span style="{{s.keycap}}">{{o.key}}</span><span style="{{s.optionBody}}"><span style="{{s.optionText}}">{{o.text}}</span><sc-if value="{{o.hasDescription}}" hint-placeholder-val="{{ false }}"><span style="{{s.optionDescription}}">{{o.description}}</span></sc-if></span></button>
       </sc-for>
@@ -65,7 +66,7 @@ body{margin:0}
   </sc-if>
   <!-- In Chat, unknown option text leaves the terminal link as the only action (decision 0057). -->
   <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ false }}">
-    <p style="{{s.hint}}">The options are in the terminal; check them there, then come back</p>
+    <p style="{{s.hint}}">{{terminalHint}}</p>
   </sc-if>
   <!-- Decision 0116: on desktop the title row's Terminal switch replaces "Handle in terminal" while options are readable -->
   <sc-if value="{{deskTerminal}}" hint-placeholder-val="{{ false }}">
@@ -112,10 +113,11 @@ class Component extends DCLogic {
       // Decision 0117: on desktop the card's content sits inside the composer, above its text field; the composer draws the frame
       box: 'padding: 0; display: flex; flex-direction: column; gap: 8px; color: var(--fg); font-family: var(--font-sans);',
       head: 'display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 12px; line-height: 16px;',
-      waited: 'color: var(--fg-muted); font-weight: 500;',
-      question: 'margin: 0; padding: 0 4px; font-size: 14px; line-height: 22px; font-weight: 500;',
+      waited: 'color: var(--fg-subtle); font-weight: 500;',
+      question: 'margin: 0; padding: 0 4px; font-size: 15px; line-height: 22px; font-weight: 500;',
       hint: 'margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
-      toTerminal: 'height: 26px; margin-left: -4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 500;',
+      // Decision 0146: the terminal fallback is a plain secondary button, as on the Bot decision card
+      toTerminal: 'height: 28px; margin-left: 4px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 13px; font-weight: 500;',
       optionText: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
       optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;',
       optionDescription: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: normal;',
@@ -157,7 +159,10 @@ class Component extends DCLogic {
       approval, approvalHead, approvalOpen, approvalUnavailable: mode === 'approval-unavailable',
       label: approval ? 'Operation approval' : settled ? 'Answered' : 'Waiting for reply',
       answer: options[0],
-      isDesk: !ios, isIos: ios, isOptions: mode === 'options' || asked, isTerminal: mode === 'terminal', deskTerminal: !ios && mode === 'terminal',
+      isDesk: !ios, isIos: ios,
+      // Decision 0146: Desk options sit 2px apart, a list rather than cards; only a Codex question with several questions or more than nine options still needs the terminal
+      optionGroup: 'display: flex; flex-direction: column; gap: ' + (ios ? '6px' : '2px') + ';',
+      terminalHint: ios ? 'The options are in the terminal; check them there, then come back' : 'This one can only be answered in the terminal', isOptions: mode === 'options' || asked, isTerminal: mode === 'terminal', deskTerminal: !ios && mode === 'terminal',
       themeClass: (ios ? 'si-' : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
       // Question mode puts the tool's header before the wait
       waited: this.props.waited ?? (asked ? 'Acceptance · Waiting for reply · 4 min' : 'Waiting for reply · 4 min'),

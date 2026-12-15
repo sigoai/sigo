@@ -11,10 +11,16 @@ import { ChevronRight, X } from "lucide-react";
 import { useState } from "react";
 
 import { ChatSubagentDetail } from "./chat-subagent-group.tsx";
-import { CHAT_TOOL_ROW_CLASS, ChatToolBody } from "./chat-tool-row.tsx";
+import {
+  CHAT_TOOL_ROW_ACTION,
+  CHAT_TOOL_ROW_CLASS,
+  ChatRowChevron,
+  ChatToolBody,
+} from "./chat-tool-row.tsx";
 import { INSET_GROUP_DIVIDER_CLASS } from "./lib/inset-group.ts";
 import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
+import { Spinner } from "./spinner.tsx";
 import { statusTone } from "./status-badge.tsx";
 
 // Background work in Chat (decision 0136, board ChatThread `activity`): the strip above the composer lists the
@@ -23,15 +29,6 @@ import { statusTone } from "./status-badge.tsx";
 /** Running items from this many on fold to one summary row (decision 0136). */
 const FOLD_AT = 3;
 
-/** The board's bare 16-unit marks for a subagent, a command and a monitor. */
-const MARKS = {
-  agent:
-    "M2 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0M2 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 6v4M6 12h4M5.4 5.4L10.6 10.6",
-  command:
-    "M3.5 2.5h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM4.5 6l2 2-2 2M8.5 10h3",
-  monitor: "M1.5 8h3l2-4.5 3 9 2-4.5h3",
-} as const;
-
 const STATUS_TEXT: Record<ChatSubagentStatus, string> = {
   running: "running",
   done: "done",
@@ -39,33 +36,7 @@ const STATUS_TEXT: Record<ChatSubagentStatus, string> = {
   interrupted: "stopped",
 };
 
-function BackgroundMark({ kind, className }: { kind: keyof typeof MARKS; className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={cn("flex-none", className)}
-    >
-      <path d={MARKS[kind]} />
-    </svg>
-  );
-}
-
-function RunningDot() {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn("size-1.5 flex-none rounded-capsule bg-current", statusTone("active"))}
-    />
-  );
-}
-
-/** What a strip row says: its mark, name, description, facts and the line under it. */
+/** What a strip row says: its name, description, facts and the line under it. */
 function rowOf(item: ChatBackgroundItem) {
   const status = statusOf(item);
   const ended = (ms: number | undefined) =>
@@ -80,7 +51,6 @@ function rowOf(item: ChatBackgroundItem) {
     const count = agent.toolCount ?? agent.tools.length;
     const tools = `${count} ${count === 1 ? "tool" : "tools"}`;
     return {
-      kind: "agent" as const,
       name: agent.type,
       description: agent.task,
       facts:
@@ -98,7 +68,6 @@ function rowOf(item: ChatBackgroundItem) {
   const { tool } = item;
   const command = tool.kind === "command";
   return {
-    kind: command ? ("command" as const) : ("monitor" as const),
     name: command ? "Command" : tool.label,
     description: tool.backgroundTask?.description ?? "",
     // shortcut: a running command shows no time, as Chat has no clock of its own; tick one if users ask.
@@ -110,7 +79,8 @@ function rowOf(item: ChatBackgroundItem) {
 
 /**
  * Background work above the composer (decision 0136, board ChatThread `activity`): flat like the task board, one row
- * per item with its mark, name, description, facts and a running dot, its latest action under it in mono. A row opens
+ * per item with its name, then its task in a lighter color, facts and a small spinner while it runs (decision 0146), its
+ * latest action under it in mono. A row opens
  * to what the item did. From three running items the strip folds to one summary row; open, about three rows show and
  * the rest scroll.
  */
@@ -138,10 +108,8 @@ function ChatBackgroundStrip({
           onClick={() => setListOpen(!listOpen)}
           className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-card border-0 bg-transparent px-3 text-left text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
         >
-          <span aria-hidden="true" className="grid w-4 flex-none place-items-center">
-            <RunningDot />
-          </span>
           <span className="min-w-0 flex-1 font-medium">{`${running} running in the background`}</span>
+          <Spinner className="size-3 flex-none text-fg-subtle" />
           <ChevronRight
             aria-hidden="true"
             strokeWidth={2}
@@ -204,12 +172,8 @@ function BackgroundRow({
           className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 border-0 bg-transparent px-0 py-2 text-left text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
         >
           <span className="flex h-5.5 w-full items-center gap-2">
-            <BackgroundMark
-              kind={row.kind}
-              className={cn("size-3.5", failed ? "text-danger" : "text-fg-subtle")}
-            />
-            <span className="flex-none font-semibold text-fg">{row.name}</span>{" "}
-            <span className="min-w-0 flex-1 truncate">{row.description}</span>{" "}
+            <span className="flex-none font-medium text-fg">{row.name}</span>{" "}
+            <span className="min-w-0 flex-1 truncate text-fg-subtle">{row.description}</span>{" "}
             {row.facts && (
               <span
                 className={cn(
@@ -222,7 +186,7 @@ function BackgroundRow({
             )}{" "}
             {status === "running" && (
               <>
-                <RunningDot />
+                <Spinner className="size-3 flex-none text-fg-subtle" />
                 <span className="sr-only">running</span>
               </>
             )}
@@ -255,7 +219,7 @@ function BackgroundRow({
             )}
           </span>{" "}
           {row.latest && (
-            <span className="block truncate pl-5.5 font-mono text-body-sm text-fg-subtle">
+            <span className="block truncate font-mono text-body-sm text-fg-subtle">
               {row.latest}
             </span>
           )}
@@ -275,7 +239,7 @@ function BackgroundRow({
       {open && row.expandable && (
         <div className="flex flex-col gap-1 pb-2 text-body-lg">
           {"agent" in item ? (
-            <ChatSubagentDetail agent={item.agent} className="ml-5.5" />
+            <ChatSubagentDetail agent={item.agent} />
           ) : (
             item.tool.block && (
               <ChatToolBody
@@ -293,34 +257,20 @@ function BackgroundRow({
 }
 
 /**
- * Where a background subagent started, in the turn's calls (decision 0136): one plain tool row naming it, a running dot
- * while it runs. Its progress is in the strip; the row opens to what it did.
+ * Where a background subagent started, in the turn's calls (decision 0136): one plain tool line naming it, a spinner
+ * while it runs (decision 0146). Its progress is in the strip; the line opens to what it did.
  */
 function ChatBackgroundStartRow({ agent }: { agent: ChatSubagent }) {
   const [expanded, setExpanded] = useState(false);
   const expandable = agent.tools.length > 0 || agent.result !== undefined;
   const content = (
     <>
-      <ChevronRight
-        aria-hidden="true"
-        strokeWidth={2}
-        className={cn(
-          "size-2.5 flex-none text-fg-subtle",
-          expanded && "rotate-90",
-          !expandable && "invisible",
-        )}
-      />
-      <BackgroundMark
-        kind="agent"
-        className={cn("size-3.25", agent.status === "failed" ? "text-danger" : "text-fg-subtle")}
-      />
-      <span className="flex-none">Started in background</span>{" "}
-      <span
-        className={cn("min-w-0 flex-1 truncate", expanded ? "text-fg-muted" : "text-fg-subtle")}
-      >
-        {`${agent.type} · ${agent.task}`}
-      </span>
-      {agent.status === "running" && <RunningDot />}
+      <span className={cn("flex-none", agent.status === "failed" && "text-danger")}>
+        Started in background
+      </span>{" "}
+      <span className="min-w-0 truncate">{`${agent.type} · ${agent.task}`}</span>
+      {agent.status === "running" && <Spinner className="size-3 flex-none" />}
+      {expandable && <ChatRowChevron open={expanded} />}
       <span className="sr-only">{`, ${STATUS_TEXT[agent.status]}`}</span>
     </>
   );
@@ -331,18 +281,14 @@ function ChatBackgroundStartRow({ agent }: { agent: ChatSubagent }) {
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
-          className={cn(
-            CHAT_TOOL_ROW_CLASS,
-            "cursor-pointer hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
-            expanded ? "bg-fill-hover" : "bg-transparent",
-          )}
+          className={cn(CHAT_TOOL_ROW_CLASS, CHAT_TOOL_ROW_ACTION, expanded && "text-fg-muted")}
         >
           {content}
         </button>
       ) : (
         <div className={CHAT_TOOL_ROW_CLASS}>{content}</div>
       )}
-      {expanded && <ChatSubagentDetail agent={agent} className="ml-6.5" />}
+      {expanded && <ChatSubagentDetail agent={agent} className="ml-3" />}
     </div>
   );
 }

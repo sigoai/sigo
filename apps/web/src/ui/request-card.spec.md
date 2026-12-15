@@ -10,10 +10,11 @@ The question an agent is blocked on, or one it asked without stopping while it s
 ## Structure
 
 - Root: `section aria-label="Waiting for reply"`, no frame of its own: the composer draws it and separates the question from its text field with a `line-hair` rule. Vertical gap 8.
-- Header (12 / 16, 4px inset): an icon of a dot inside a ring and the wait label (`Waiting for reply · 4 min`, computed from `waitedSince` and `now`), both `fg-muted`, the label weight 500. Desktop shows no count of other waiting terminals: the sidebar and Inbox count them (0116).
-- Question: 14 / 22, weight 500, 4px inset.
-- `options` mode: one 32px row per option (`radius-row`, transparent, `fill-hover` on hover): padded 8, the key in a 20px keycap (`radius-inner`, `fill-faint`, mono 11px `fg-subtle`), then the truncated option text at 14px. The focused row has `fill-hover`: focus, never a recommendation (decision [0146](../../../../docs/design/decisions/0146-chat-quality-pass-light-composer-and-copy-check.md) dropped the `›`).
+- Header (12 / 16, 4px inset): the wait label alone (`Waiting for reply · 4 min`, computed from `waitedSince` and `now`), `fg-subtle`, weight 500; no icon (decision [0146](../../../../docs/design/decisions/0146-chat-quality-pass-light-composer-and-copy-check.md)). Desktop shows no count of other waiting terminals: the sidebar and Inbox count them (0116).
+- Question: 15 / 22 (`body-xl`, the reply's size), weight 500, 4px inset.
+- `options` mode: one 32px row per option, 2px apart (`radius-row`, transparent, `fill-hover` on hover): padded 8, the key in a 20px keycap (`radius-inner`, `fill-faint`, mono 11px `fg-subtle`), then the truncated option text at 14px. The focused row has `fill-hover`: focus, never a recommendation (decision [0146](../../../../docs/design/decisions/0146-chat-quality-pass-light-composer-and-copy-check.md) dropped the `›`).
 - Keys mode (no `options`): the terminal's last lines on `surface-terminal` (Quick reply's 12 fit without scrolling; a longer read stays scrolled to its end), read again every second while the card shows so an answered prompt never stays on it; when the agent gave no prompt text, only its window title (Codex's `Action Required | …`), the question line is left out once the lines are there. Then keycap buttons `1` `2` `3` `⏎` `esc`, the hint `Keys go directly to the terminal` (12 / 16, `fg-subtle`), and `Open in terminal` on the right (capsule text button, `accent`, 12px weight 500).
+- Terminal mode (`inTerminal`): only for a question Chat cannot answer, a Codex question with several questions or more than nine options: `This one can only be answered in the terminal` (12 / 16 `fg-subtle`), then `Open in terminal` as a secondary button (28px, `radius-capsule`, `fill-regular`, 13px `fg` 500, `fill-strong` on hover; decision [0146](../../../../docs/design/decisions/0146-chat-quality-pass-light-composer-and-copy-check.md)).
 
 ## Variants
 
@@ -60,8 +61,9 @@ The Inbox places `OperationApprovalCard` under Needs you. The neutral card shows
 ## Tokens
 
 - `fg`: question and option text
-- `fg-muted`: header icon and wait label, keycap text
-- `fg-subtle`: keys mode hint
+- `fg-muted`: keycap text
+- `fg-subtle`: wait label, keys mode and terminal mode hints
+- `fill-regular` / `fill-strong`: terminal mode's `Open in terminal` and its hover
 - `fill-faint`: keycaps
 - `fill-hover`: focused and hovered option, `Open in terminal` hover
 - `radius-row`: option rows

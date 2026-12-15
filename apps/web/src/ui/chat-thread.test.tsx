@@ -297,7 +297,7 @@ describe("ChatThread", () => {
         entries={[]}
         status="notStarted"
         agent="claude"
-        where="~/sigo · main"
+        where={{ folder: "/a/sigo", branch: "main" }}
         composer={{ agentName: "Claude Code", listCommands, searchFiles }}
         onSend={() => Promise.resolve(true)}
         onKey={vi.fn()}
@@ -305,7 +305,8 @@ describe("ChatThread", () => {
       />,
     );
     const intro = screen.getByRole("status", { name: "What should we work on?" });
-    expect(intro).toHaveTextContent("Claude Code in this terminal · ~/sigo · main");
+    // Agent, folder by name (its path as the tooltip) and branch, in one line.
+    expect(screen.getByTitle("/a/sigo").parentElement).toHaveTextContent(/^Claude Codesigomain$/);
     expect(intro.querySelector('[data-agent="claude"]')).not.toBeNull();
     const input = screen.getByRole("textbox", { name: "Message Claude Code" });
     fireEvent.click(screen.getByRole("button", { name: "Commands and skills" }));

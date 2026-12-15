@@ -205,14 +205,14 @@ function WorkFold({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className="flex h-6 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent p-0 text-body text-fg-subtle hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        className="flex h-5 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent p-0 text-body-lg text-fg-subtle hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
-        <span className="flex flex-none items-center gap-1">
+        <span className="flex flex-none items-center gap-1.5">
           {entry.label}
           <ChevronRight
             aria-hidden="true"
             strokeWidth={2}
-            className={cn("size-2.25", expanded && "rotate-90")}
+            className={cn("size-2.5", expanded && "rotate-90")}
           />
         </span>
         <span aria-hidden="true" className="h-px flex-1 bg-line-hair" />

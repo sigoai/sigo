@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:6213518f12994d62`
+- Source hash: `sha256:1a82182a63c34246`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620
@@ -103,7 +103,7 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-done`, `--surface-card`, `--surface-float`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`
 
 ## Structure
 
@@ -123,20 +123,18 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “. Standards and Spec reviews are running in parallel.”
     - if `{{quietRun}}`
       - button aria-expanded=“false” type=“button”
-        - svg
-        - svg
         - “Ran 1 command, read 1 file, edited 1 file”
+        - svg
   - if `{{planDone}}`
     - button aria-expanded=“false” type=“button”
       - “{{workedFor}}”
       - svg
     - button aria-expanded=“false” type=“button”
-      - svg
-      - svg
       - “Edit”
       - “apps/web/src/ui/chat-thread.tsx”
       - “+4”
       - “−2”
+      - svg
     - div role=“region” aria-label=“Changes to chat-thread.tsx, first 6 lines”
       - each `{{diff}}` as `d`
         - “{{d.num}}”
@@ -146,22 +144,18 @@ Only semantic elements, control flow (if / each) and component references are ke
   - p “All four sub-tickets are done:”
   - ul
     - each `{{tickets}}` as `k`
-      - li
-        - “{{k.id}}”
-        - “{{k.name}}”
+      - li “{{k.id}}: {{k.name}}”
   - if `{{planDone}}`
     - button aria-expanded=“false” type=“button”
-      - svg
-      - svg
       - “Completed 4 tasks”
+      - svg
   - p “Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.”
   - if `{{planDone}}`
     - button aria-expanded=“false” type=“button”
-      - svg
-      - svg
       - “2 files changed”
       - “+18”
       - “−4”
+      - svg
   - if `{{planOpen}}`
     - “Queued”
     - “Also add a CHANGELOG entry when you're done.”
@@ -174,15 +168,13 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - if `{{activityOpen}}`
         - button aria-expanded=“false” type=“button”
-          - svg
-          - svg
           - “Ran 1 command, read 1 file, edited 1 file”
+          - svg
         - each `{{bgStarted}}` as `a`
           - button aria-label=“{{a.label}}” aria-expanded=“false” type=“button”
-            - svg
-            - svg
             - “Started in background”
             - “{{a.type}} · {{a.task}}”
+            - svg
   - if `{{jumpToLatest}}`
     - button type=“button”
       - svg
@@ -200,8 +192,11 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{isNotStarted}}`
       - img
       - “What should we work on?”
-      - “Claude Code in this terminal ·”
-      - “~/Documents/GitHub/sigo · feat/sigo-13”
+      - “Claude Code”
+      - svg
+      - “sigo”
+      - svg
+      - “feat/sigo-13”
       - button type=“button”
         - “/”
         - “Commands and skills”
@@ -246,10 +241,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{bgItems}}` as `b`
         - li
           - button aria-label=“{{b.label}}” type=“button”
-            - svg
             - “{{b.name}}”
             - “{{b.desc}}”
             - “{{b.meta}}”
+            - svg
             - svg
             - svg
             - “{{b.latest}}”
@@ -259,6 +254,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - section aria-label=“Background work”
     - button aria-expanded=“false” type=“button”
       - “{{bgSummary}}”
+      - svg
       - svg
 - if `{{hasComposer}}`
   - if `{{showRequest}}`
@@ -297,6 +293,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Changes to chat-thread.tsx, first 6 lines”
 - “Show 3 more lines”
 - “All four sub-tickets are done:”
+- “{{k.id}}: {{k.name}}”
 - “Completed 4 tasks”
 - “Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.”
 - “2 files changed”
@@ -313,8 +310,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Thinking”
 - “0s”
 - “What should we work on?”
-- “Claude Code in this terminal ·”
-- “~/Documents/GitHub/sigo · feat/sigo-13”
+- “Claude Code”
+- “~/Documents/GitHub/sigo”
+- “sigo”
+- “feat/sigo-13”
 - “/”
 - “Commands and skills”
 - “@”

@@ -33,16 +33,11 @@ export const GALLERY_CHAT_ENTRIES = [
       { id: "think", kind: "thinking", label: "Thinking · 12 s" },
     ],
   },
+  // The agent's own Markdown list, as the ChatThread board draws it (decision 0146).
   {
-    kind: "checklist",
+    kind: "markdown",
     id: "tickets",
-    title: "All four sub-tickets are done:",
-    items: [
-      { id: "SIGO-19", label: "mobile forms" },
-      { id: "SIGO-20", label: "mobile overlays" },
-      { id: "SIGO-21", label: "mobile display" },
-      { id: "SIGO-22", label: "completeness" },
-    ],
+    text: "All four sub-tickets are done:\n\n- SIGO-19: mobile forms\n- SIGO-20: mobile overlays\n- SIGO-21: mobile display\n- SIGO-22: completeness",
   },
   {
     kind: "agent",

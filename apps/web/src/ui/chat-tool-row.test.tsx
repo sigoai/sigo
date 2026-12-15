@@ -26,21 +26,25 @@ describe("ChatToolRow", () => {
     expect(screen.getByText("Exit 1")).toHaveClass("text-danger");
   });
 
-  test("shows status on the kind icon, never as a mark at the end of the row", () => {
+  test("starts with its words; a running call ends with a spinner, a failed one names itself in danger", () => {
     const row = (status: ChatTool["status"]) => {
       const { container, unmount } = render(
         <ChatToolRow tool={{ id: "c", kind: "command", label: "pnpm test", status }} />,
       );
-      // The chevron comes first; the kind icon (or the spinner in its place) second.
-      const icon = container.querySelectorAll("svg")[1]?.getAttribute("class") ?? "";
-      const dot = container.querySelector(".size-1\\.5");
+      // Decision 0146: no chevron or kind icon before the words.
+      // Wrapper, then the row, then its first part.
+      const first = container.firstElementChild?.firstElementChild?.firstElementChild;
+      const result = {
+        startsWithWords: first?.textContent === "pnpm test",
+        spinner: container.querySelector(".animate-spin") !== null,
+        danger: screen.getByText("pnpm test").classList.contains("text-danger"),
+      };
       unmount();
-      return { icon, dot };
+      return result;
     };
-    expect(row("running").icon).toContain("animate-spin");
-    expect(row("failed").icon).toContain("text-danger");
-    expect(row("done").icon).toContain("text-fg-muted");
-    expect(row("done").dot).toBeNull();
+    expect(row("running")).toEqual({ startsWithWords: true, spinner: true, danger: false });
+    expect(row("failed")).toEqual({ startsWithWords: true, spinner: false, danger: true });
+    expect(row("done")).toEqual({ startsWithWords: true, spinner: false, danger: false });
   });
 
   test("cuts a long body at twelve lines until Show all", () => {

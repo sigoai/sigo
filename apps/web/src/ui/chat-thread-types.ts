@@ -8,6 +8,12 @@ import type { RequestCardProps } from "./request-card.tsx";
 // Presentation shape for the chat view: describes only what the UI renders; callers map it from conversation logs (ADR-0012 data layer) or fixtures.
 
 /** What the thread shows in place of the message list (decision 0091); `open` is the conversation itself. */
+/** The folder an agent runs in, shown by its name with the full path as a tooltip, and the branch checked out there. */
+export interface ChatWhere {
+  readonly folder?: string | undefined;
+  readonly branch?: string | undefined;
+}
+
 export type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
 
 /** Data for the Request card; callbacks are supplied by ChatThread's `onKey` / `onTerminal`. */
@@ -27,8 +33,8 @@ export interface ChatThreadProps {
   status?: ChatStatus | undefined;
   /** The agent's identifier as core reports it (`status.app`), for its mark when no conversation has started. */
   agent?: string | null | undefined;
-  /** Where the agent runs, said when no conversation has started: its folder and branch, such as `~/sigo · main`. */
-  where?: string | undefined;
+  /** Where the agent runs, said when no conversation has started: its folder and branch (decision 0146). */
+  where?: ChatWhere | undefined;
   /** Body line of the `unavailable` / `error` message, such as the reason; each status has a default. */
   statusDetail?: string | undefined;
   /** `error` state's `Try again`; the button is hidden without it. */

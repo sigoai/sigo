@@ -98,8 +98,8 @@ describe("ChatToolGroup", () => {
       />,
     );
     expect(screen.getByText("· 1 failed")).toHaveClass("text-danger");
-    // Open, the failed row carries the danger; the count steps back for contrast on the open line.
+    // Open, the line has no fill (decision 0146), so the count keeps its danger above the failed row.
     fireEvent.click(screen.getByRole("button", { name: /^Ran 2 commands/ }));
-    expect(screen.getByText("· 1 failed")).toHaveClass("text-fg-muted");
+    expect(screen.getByText("· 1 failed")).toHaveClass("text-danger");
   });
 });

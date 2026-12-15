@@ -220,9 +220,7 @@ describe("RequestCard", () => {
     );
     const card = screen.getByRole("region", { name: "Waiting for reply" });
     expect(card).toHaveAttribute("data-request-mode", "terminal");
-    expect(card).toHaveTextContent(
-      "The options are in the terminal; check them there, then come back",
-    );
+    expect(card).toHaveTextContent("This one can only be answered in the terminal");
     expect(screen.queryByRole("button", { name: "Send key 1" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open in terminal" }));
     expect(onTerminal).toHaveBeenCalledOnce();

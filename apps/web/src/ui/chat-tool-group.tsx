@@ -1,8 +1,9 @@
-import { ChevronRight, Layers } from "lucide-react";
 import { useState } from "react";
 
 import {
+  CHAT_TOOL_ROW_ACTION,
   CHAT_TOOL_ROW_CLASS,
+  ChatRowChevron,
   ChatToolRow,
   type ChatTool,
   type ChatToolOpen,
@@ -10,7 +11,6 @@ import {
 } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
-import { statusTone } from "./status-badge.tsx";
 
 /** Kinds a group counts, in the order its line names them (decision 0101). Thinking is never counted. */
 const COUNTED = [
@@ -66,8 +66,8 @@ export function chatToolGroupSummary(tools: readonly ChatTool[]): ChatToolGroupS
 }
 
 /**
- * Two or more tool calls in a row as one line (ChatToolGroup board, decision 0101), live and finished alike. Status sits
- * on the icon as on a tool row (decision 0098); open, the calls list underneath as ordinary tool rows.
+ * Two or more tool calls in a row as one line (ChatToolGroup board, decision 0101), live and finished alike: words first,
+ * then a spinner while a call runs and the chevron (decision 0146); open, the calls list underneath as ordinary tool rows.
  */
 export function ChatToolGroup({
   tools,
@@ -84,59 +84,25 @@ export function ChatToolGroup({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const { label, current, currentIsCommand, failed, interrupted } = chatToolGroupSummary(tools);
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex flex-col gap-1">
       <button
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className={cn(
-          CHAT_TOOL_ROW_CLASS,
-          "cursor-pointer hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
-          expanded ? "bg-fill-hover" : "bg-transparent",
-        )}
+        className={cn(CHAT_TOOL_ROW_CLASS, CHAT_TOOL_ROW_ACTION, expanded && "text-fg-muted")}
       >
-        <ChevronRight
-          aria-hidden="true"
-          strokeWidth={2}
-          className={cn("size-2.5 flex-none text-fg-subtle", expanded && "rotate-90")}
-        />
-        {current === undefined ? (
-          <Layers
-            aria-hidden="true"
-            strokeWidth={1.75}
-            className={cn("size-3.25 flex-none", failed > 0 ? "text-danger" : "text-fg-muted")}
-          />
-        ) : (
-          <Spinner className={cn("size-3.25 flex-none", statusTone("active"))} />
-        )}
-        <span className="min-w-0 shrink-0 truncate text-fg">{label}</span>
+        <span className="min-w-0 shrink-0 truncate">{label}</span>
         {current !== undefined && (
-          // On an open row's fill-hover, fg-subtle is too faint in dark (WCAG 1.4.3); fg-muted keeps it legible.
-          <span
-            className={cn(
-              "min-w-0 truncate",
-              currentIsCommand && "font-mono",
-              expanded ? "text-fg-muted" : "text-fg-subtle",
-            )}
-          >
-            {current}
-          </span>
+          <span className={cn("min-w-0 truncate", currentIsCommand && "font-mono")}>{current}</span>
         )}
-        {failed > 0 && (
-          // Danger on an open line's fill-hover reads 4.46:1 in light; open, the failed row below carries the danger.
-          <span className={cn("flex-none", expanded ? "text-fg-muted" : "text-danger")}>
-            · {failed} failed
-          </span>
-        )}
-        {interrupted > 0 && (
-          <span className={cn("flex-none", expanded ? "text-fg-muted" : "text-fg-subtle")}>
-            · {interrupted} interrupted
-          </span>
-        )}
+        {failed > 0 && <span className="flex-none text-danger">· {failed} failed</span>}
+        {interrupted > 0 && <span className="flex-none">· {interrupted} interrupted</span>}
+        {current !== undefined && <Spinner className="size-3 flex-none" />}
+        <ChatRowChevron open={expanded} />
         {current !== undefined && <span className="sr-only">, running</span>}
       </button>
       {expanded && (
-        <div role="group" aria-label={label} className="ml-4.5 flex flex-col gap-0.5">
+        <div role="group" aria-label={label} className="ml-3 flex flex-col gap-1">
           {tools.map((tool) => (
             <ChatToolRow key={tool.id} tool={tool} renderLines={renderLines} onOpen={onOpen} />
           ))}

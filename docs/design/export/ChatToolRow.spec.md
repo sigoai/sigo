@@ -3,7 +3,7 @@
 # Component · ChatToolRow chat tool row (ChatToolRow)
 
 - Source: [ChatToolRow.dc.html](../ChatToolRow.dc.html)
-- Source hash: `sha256:fa379a62c7fd72d0`
+- Source hash: `sha256:4a67e15b9399a016`
 - Page title: Component · Chat tool row
 - Group: Shared components
 - Preview size: 640 × 360
@@ -76,33 +76,21 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-segment`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-row`, `--status-active`, `--surface-card`, `--syntax-`
+`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-segment`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-row`, `--surface-card`, `--syntax-`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - button aria-expanded=“{{expandedAttr}}” type=“button”
-  - svg
-  - if `{{isCommand}}`
-    - svg
-  - if `{{isFile}}`
-    - svg
-  - if `{{isEdit}}`
-    - svg
-  - if `{{isSearch}}`
-    - svg
-  - if `{{isThinking}}`
-    - svg
-  - if `{{isOther}}`
-    - svg
-  - if `{{isRunning}}`
-    - svg
   - “{{label}}”
   - “{{summary}}”
   - if `{{hasCounts}}`
     - “+4”
     - “−2”
+  - if `{{isRunning}}`
+    - svg
+  - svg
   - “{{statusText}}”
 - if `{{hasPreview}}`
   - div role=“region” aria-label=“Changes, first 6 lines”

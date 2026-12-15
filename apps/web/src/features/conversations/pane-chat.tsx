@@ -200,7 +200,7 @@ export function PaneChatBody({
   /** The agent's identifier as core reports it (`status.app`), for its mark when no conversation has started. */
   readonly agentApp?: string | null | undefined;
   /** The terminal's folder and branch, said when no conversation has started. */
-  readonly where?: string | undefined;
+  readonly where?: ChatThreadProps["where"];
   /** The agent's limits for the ring under the composer (`useChatUsage`). */
   readonly usage?: ChatUsage | undefined;
   /** The conversation the composer's draft belongs to, so it survives switching tabs (`ChatComposerOptions.draftKey`). */

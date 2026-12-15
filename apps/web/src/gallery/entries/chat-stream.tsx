@@ -36,6 +36,11 @@ import { BACKGROUND_AGENTS } from "./chat-background.tsx";
 const noop = () => undefined;
 const copied = () => true;
 
+/** Agent Markdown as the pane draws it, so the Gallery shows lists and code as Chat does. */
+export function galleryMarkdown(text: string) {
+  return <MarkdownContent path="" text={text} variant="chat" onCopyCode={copied} />;
+}
+
 export const REQUEST_MODES = [
   { mode: "keys", options: undefined },
   { mode: "options", options: GALLERY_REQUEST_OPTIONS },
@@ -48,6 +53,7 @@ function ChatThreadGallery() {
         <GalleryState key={mode} title="Desk chat view" code={`requestMode=${mode}`}>
           <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
             <ChatThread
+              renderMarkdown={galleryMarkdown}
               entries={GALLERY_CHAT_ENTRIES}
               request={{ ...GALLERY_REQUEST, options }}
               composer={GALLERY_CHAT_COMPOSER}
@@ -61,6 +67,7 @@ function ChatThreadGallery() {
       <GalleryState title="Messages and composer without request" code="request=undefined">
         <div className="h-100 w-160 overflow-hidden rounded-card border border-line">
           <ChatThread
+            renderMarkdown={galleryMarkdown}
             entries={GALLERY_CHAT_ENTRIES}
             composer={GALLERY_CHAT_COMPOSER}
             onSend={noop}
@@ -75,6 +82,7 @@ function ChatThreadGallery() {
       >
         <div className="h-100 w-160 overflow-hidden rounded-card border border-line">
           <ChatThread
+            renderMarkdown={galleryMarkdown}
             entries={GALLERY_CHAT_ENTRIES}
             activity={{ step: "Editing request-card.tsx", detail: "1m 02s" }}
             composer={GALLERY_CHAT_COMPOSER}
@@ -212,12 +220,13 @@ function ChatThreadStatesGallery() {
         <GalleryState key={status} title="Desk chat view" code={`status=${status}`}>
           <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
             <ChatThread
+              renderMarkdown={galleryMarkdown}
               entries={[]}
               status={status}
               statusDetail={detail}
               // The board's terminal: Claude Code in its worktree.
               agent="claude"
-              where="~/Documents/GitHub/sigo · feat/sigo-13"
+              where={{ folder: "~/Documents/GitHub/sigo", branch: "feat/sigo-13" }}
               composer={{ ...GALLERY_CHAT_COMPOSER, agentName: "Claude Code" }}
               onRetry={noop}
               onSend={noop}
@@ -230,6 +239,7 @@ function ChatThreadStatesGallery() {
       <GalleryState title="Earlier messages on their way" code="loadingOlder=true">
         <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
           <ChatThread
+            renderMarkdown={galleryMarkdown}
             entries={GALLERY_CHAT_ENTRIES.slice(0, 3)}
             loadingOlder
             onSend={noop}
@@ -346,6 +356,7 @@ function ChatTaskBoardGallery() {
     <GalleryState key={plan} title="Task board" code={`plan=${plan}`}>
       <div className="h-155 w-160 overflow-hidden rounded-card border border-line">
         <ChatThread
+          renderMarkdown={galleryMarkdown}
           entries={entries}
           request={request}
           activity={plan === "open" ? { step: "Running the reviews", detail: "1m 02s" } : undefined}
@@ -387,13 +398,11 @@ function ChatBlocksGallery() {
       {/* The board draws message actions as hovered; show them so the snapshot and axe cover them. */}
       <div className="h-145 w-160 overflow-hidden rounded-card border border-line [&_[data-slot=message-actions]]:opacity-100">
         <ChatThread
+          renderMarkdown={galleryMarkdown}
           entries={entries}
           onCopy={block === "turn" ? copied : undefined}
           onOpenFile={block === "attachments" ? noop : undefined}
           renderImage={(path) => <GalleryScreenshot wide={path.endsWith("2.png")} />}
-          renderMarkdown={(text) => (
-            <MarkdownContent path="" text={text} variant="chat" onCopyCode={copied} />
-          )}
           onKey={noop}
           onTerminal={noop}
         />
