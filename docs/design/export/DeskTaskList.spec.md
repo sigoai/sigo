@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:92250da03874f234`
+- Source hash: `sha256:79ed0ac8e62e3681`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -18,7 +18,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
 | `tab` | enum | tasks / documents / designs | "tasks" |
-| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError / pending-number / offline-pending / undo-toast / guest / first-load / project-filter / project-group | "all" |
+| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError / pending-number / offline-pending / undo-toast / guest / first-load / project-filter / project-group / nested / flat / hidden / parent-filtered / progress-tip / sub-tasks-board / sub-tasks-display / parent-deleted | "all" |
+| `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -36,6 +37,8 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=web | web | implemented | 0 |
 | tab=tasks, state=pending-number / offline-pending / undo-toast / guest / first-load, platform=desktop | desktop | partial | 1 |
 | tab=tasks, state=pending-number / offline-pending / undo-toast / guest / first-load, platform=web | web | partial | 1 |
+| tab=tasks, state=nested / flat / hidden / parent-filtered / progress-tip / sub-tasks-board / sub-tasks-display / parent-deleted, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=nested / flat / hidden / parent-filtered / progress-tip / sub-tasks-board / sub-tasks-display / parent-deleted, width=wide / narrow, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -197,6 +200,70 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=tasks, state=guest | light | `DeskTaskList/platform-web__tab-tasks__state-guest.light.png` |
 | platform=web, tab=tasks, state=first-load | dark | `DeskTaskList/platform-web__tab-tasks__state-first-load.dark.png` |
 | platform=web, tab=tasks, state=first-load | light | `DeskTaskList/platform-web__tab-tasks__state-first-load.light.png` |
+| platform=desktop, tab=tasks, state=nested, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-nested__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=nested, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-nested__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=nested, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-nested__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=nested, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-nested__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=flat, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-flat__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=flat, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-flat__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=flat, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-flat__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=flat, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-flat__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=hidden, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-hidden__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=hidden, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-hidden__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=hidden, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-hidden__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=hidden, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-hidden__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=parent-filtered, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-parent-filtered__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=parent-filtered, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-parent-filtered__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=parent-filtered, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-parent-filtered__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=parent-filtered, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-parent-filtered__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=progress-tip, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-progress-tip__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=progress-tip, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-progress-tip__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=progress-tip, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-progress-tip__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=progress-tip, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-progress-tip__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=sub-tasks-board, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-sub-tasks-board__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=sub-tasks-board, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-sub-tasks-board__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=sub-tasks-board, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-sub-tasks-board__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=sub-tasks-board, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-sub-tasks-board__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=sub-tasks-display, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-sub-tasks-display__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=sub-tasks-display, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-sub-tasks-display__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=sub-tasks-display, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-sub-tasks-display__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=sub-tasks-display, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-sub-tasks-display__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=parent-deleted, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-parent-deleted__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=parent-deleted, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-parent-deleted__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=parent-deleted, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-parent-deleted__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=parent-deleted, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-parent-deleted__width-narrow.light.png` |
+| platform=web, tab=tasks, state=nested, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-nested__width-wide.dark.png` |
+| platform=web, tab=tasks, state=nested, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-nested__width-wide.light.png` |
+| platform=web, tab=tasks, state=nested, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-nested__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=nested, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-nested__width-narrow.light.png` |
+| platform=web, tab=tasks, state=flat, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-flat__width-wide.dark.png` |
+| platform=web, tab=tasks, state=flat, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-flat__width-wide.light.png` |
+| platform=web, tab=tasks, state=flat, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-flat__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=flat, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-flat__width-narrow.light.png` |
+| platform=web, tab=tasks, state=hidden, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-hidden__width-wide.dark.png` |
+| platform=web, tab=tasks, state=hidden, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-hidden__width-wide.light.png` |
+| platform=web, tab=tasks, state=hidden, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-hidden__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=hidden, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-hidden__width-narrow.light.png` |
+| platform=web, tab=tasks, state=parent-filtered, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-parent-filtered__width-wide.dark.png` |
+| platform=web, tab=tasks, state=parent-filtered, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-parent-filtered__width-wide.light.png` |
+| platform=web, tab=tasks, state=parent-filtered, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-parent-filtered__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=parent-filtered, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-parent-filtered__width-narrow.light.png` |
+| platform=web, tab=tasks, state=progress-tip, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-progress-tip__width-wide.dark.png` |
+| platform=web, tab=tasks, state=progress-tip, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-progress-tip__width-wide.light.png` |
+| platform=web, tab=tasks, state=progress-tip, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-progress-tip__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=progress-tip, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-progress-tip__width-narrow.light.png` |
+| platform=web, tab=tasks, state=sub-tasks-board, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-sub-tasks-board__width-wide.dark.png` |
+| platform=web, tab=tasks, state=sub-tasks-board, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-sub-tasks-board__width-wide.light.png` |
+| platform=web, tab=tasks, state=sub-tasks-board, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-sub-tasks-board__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=sub-tasks-board, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-sub-tasks-board__width-narrow.light.png` |
+| platform=web, tab=tasks, state=sub-tasks-display, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-sub-tasks-display__width-wide.dark.png` |
+| platform=web, tab=tasks, state=sub-tasks-display, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-sub-tasks-display__width-wide.light.png` |
+| platform=web, tab=tasks, state=sub-tasks-display, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-sub-tasks-display__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=sub-tasks-display, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-sub-tasks-display__width-narrow.light.png` |
+| platform=web, tab=tasks, state=parent-deleted, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-parent-deleted__width-wide.dark.png` |
+| platform=web, tab=tasks, state=parent-deleted, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-parent-deleted__width-wide.light.png` |
+| platform=web, tab=tasks, state=parent-deleted, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-parent-deleted__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=parent-deleted, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-parent-deleted__width-narrow.light.png` |
 
 ## Shared components
 
@@ -205,7 +272,7 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-on-tile-3`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-blue`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-on-tile-3`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -262,6 +329,9 @@ Only semantic elements, control flow (if / each) and component references are ke
             - each `{{g.rows}}` as `r`
               - li
                 - a aria-label=“{{r.aria}}”
+                  - if `{{r.canExpand}}`
+                    - span role=“button” aria-label=“{{r.toggleLabel}}” aria-expanded=“{{r.expanded}}”
+                      - svg
                   - if `{{bulk}}`
                     - span role=“checkbox” aria-label=“Select {{r.num}}” aria-checked=“{{r.checked}}”
                       - if `{{r.selected}}`
@@ -270,7 +340,9 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - svg
                   - span aria-label=“{{r.numLabel}}” “{{r.num}}”
                   - svg
-                  - if `{{r.hasParent}}` “{{r.parent}} ›”
+                  - if `{{r.hasParent}}`
+                    - “{{r.parentTitle}}”
+                    - “›”
                   - “{{r.title}}”
                   - each `{{r.labels}}` as `l` “{{l.name}}”
                   - if `{{r.hasMore}}` “{{r.more}}”
@@ -279,9 +351,15 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - svg
                       - “{{r.blocked}}”
                   - if `{{r.hasSubs}}`
-                    - span role=“img” aria-label=“Sub-tasks {{r.subs}} accepted” title=“Sub-tasks”
+                    - span role=“img” aria-label=“{{r.ring.label}}”
                       - svg
-                      - “{{r.subs}}”
+                      - “{{r.ring.text}}”
+                      - if `{{r.tipOpen}}`
+                        - span role=“tooltip”
+                          - each `{{tipRows}}` as `q`
+                            - svg
+                            - “{{q.name}}”
+                            - “{{q.count}}”
                   - if `{{r.hasDue}}`
                     - svg
                     - “{{r.due}}”
@@ -313,10 +391,10 @@ Only semantic elements, control flow (if / each) and component references are ke
               - li
                 - a aria-label=“{{r.aria}}”
                   - span aria-label=“{{r.numLabel}}” “{{r.num}}”
-                  - if `{{r.hasParent}}` “› {{r.parentTitle}}”
                   - if `{{r.hasBot}}`
                     - svg role=“img” aria-label=“{{r.botLabel}}”
                   - span role=“img” aria-label=“{{r.ownerLabel}}” title=“{{r.ownerLabel}}” “{{r.ownerLetter}}”
+                  - if `{{r.hasParent}}` “{{r.parentTitle}}”
                   - “{{r.title}}”
                   - span role=“img” aria-label=“{{r.p.label}}” title=“{{r.p.label}}”
                     - svg
@@ -327,9 +405,15 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - each `{{r.labels}}` as `l` “{{l.name}}”
                   - if `{{r.hasMore}}` “{{r.more}}”
                   - if `{{r.hasSubs}}`
-                    - span role=“img” aria-label=“Sub-tasks {{r.subs}} accepted”
+                    - span role=“img” aria-label=“{{r.ring.label}}”
                       - svg
-                      - “{{r.subs}}”
+                      - “{{r.ring.text}}”
+                      - if `{{r.tipOpen}}`
+                        - span role=“tooltip”
+                          - each `{{tipRows}}` as `q`
+                            - svg
+                            - “{{q.name}}”
+                            - “{{q.count}}”
                   - if `{{r.hasDue}}`
                     - svg
                     - “{{r.due}}”
@@ -347,17 +431,22 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button role=“radio” aria-checked=“{{boardChecked}}” type=“button” “Kanban”
       - each `{{displayRows}}` as `d`
         - “{{d.label}}”
-        - if `{{d.isMenu}}`
-          - button aria-label=“{{d.label}}: {{d.value}}” type=“button”
-            - “{{d.value}}”
-            - svg
-        - if `{{d.isSwitch}}`
-          - button role=“switch” aria-label=“{{d.label}}” aria-checked=“{{d.on}}” type=“button”
+        - button aria-label=“{{d.label}}: {{d.value}}” aria-expanded=“{{d.expanded}}” type=“button”
+          - “{{d.value}}”
+          - svg
       - div role=“separator”
       - “Display properties”
       - div role=“group” aria-label=“Display properties”
         - each `{{displayProps}}` as `q`
           - button aria-pressed=“{{q.on}}” type=“button” “{{q.label}}”
+  - if `{{subtaskMenuOpen}}`
+    - div role=“menu” aria-label=“Sub-tasks”
+      - each `{{subtaskModes}}` as `m`
+        - button role=“menuitemradio” aria-checked=“{{m.on}}” type=“button”
+          - “{{m.label}}”
+          - “{{m.hint}}”
+          - if `{{m.isOn}}`
+            - svg
   - if `{{bulk}}`
     - div role=“toolbar” aria-label=“Selected Tasks”
       - “3 selected”
@@ -423,16 +512,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Display”
 - “Task groups”
 - “Select {{r.num}}”
-- “{{r.parent}} ›”
-- “Sub-tasks {{r.subs}} accepted”
-- “Sub-tasks”
+- “›”
 - “Due date”
 - “New Task in {{c.label}}”
-- “› {{r.parentTitle}}”
 - “Hidden columns”
 - “Display options”
 - “{{d.label}}: {{d.value}}”
 - “Display properties”
+- “Sub-tasks”
 - “Selected Tasks”
 - “3 selected”
 - “Clear selection”
@@ -488,6 +575,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Low”
 - “No priority”
 - “Safari checkout fixes”
+- “Fix Safari pay click”
+- “Replace the passive click listener on the pay button”
+- “Rebind the listener after the pay window closes”
+- “Move invoices to the new PDF renderer”
+- “Refund flow for partial captures”
+- “completed,”
 - “L”
 - “Payments v2”
 - “M2.5 4.5h11v7h-11zM2.5 7h11”
@@ -501,7 +594,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Unassigned”
 - “, waiting for its owner to accept”
 - “New Task, number pending”
-- “Fix Safari pay click”
 - “Mei”
 - “Ada”
 - “Bug”
@@ -512,8 +604,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy”
 - “Dec 5”
 - “Checkout”
-- “Refund flow for partial captures”
-- “Move invoices to the new PDF renderer”
 - “Safari 16 Apple Pay sheet fallback”
 - “Apple Pay on web checkout”
 - “Dec 8”
@@ -523,7 +613,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remove the legacy coupon table”
 - “Saved cards for returning customers”
 - “Audit payout CSV export”
+- “Cover the rebind with a WebKit test”
+- “Refund one line of an order”
+- “Keep the old invoice numbers when a PDF is generated again”
+- “Add a VoiceOver label with the price”
 - “Show the card brand while typing”
+- “Started”
+- “Unstarted”
+- “Collapse”
+- “Expand”
 - “No Project”
 - “Canceled and Duplicate”
 - “Owner”
@@ -535,8 +633,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Project”
 - “Group by”
 - “Grouping”
+- “Status category”
 - “Ordering”
-- “Show sub-tasks”
+- “Sub-tasks”
+- “Nested”
 - “Completed Tasks”
 - “All”
 - “Due date”
@@ -548,6 +648,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Move to another Workspace”
 - “Delete”
 - “Meta+Backspace”
+- “Canceled, not counted”
+- “Indented under their parent”
+- “Flat”
+- “One row each, with the parent's title”
+- “Hidden”
+- “Only top-level Tasks”
+- “PAY-40 and 10 sub-tasks deleted”
 - “PAY-38 moved to Accepted”
 - “Tasks”
 - “Documents”

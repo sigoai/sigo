@@ -3,7 +3,7 @@
 # Desktop · New Task (DeskNewTask)
 
 - Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
-- Source hash: `sha256:6420ee5db9b65188`
+- Source hash: `sha256:23c81abd58450cf1`
 - Page title: Desktop · New Task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | blank / filled / create-more / draft-restored / project | "filled" |
+| `state` | enum | blank / filled / create-more / draft-restored / project / sub-task | "filled" |
+| `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -29,6 +30,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=blank / filled, platform=web | web | partial | 1 |
 | state=create-more / draft-restored, platform=desktop | desktop | partial | 1 |
 | state=create-more / draft-restored, platform=web | web | partial | 1 |
+| state=sub-task, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=sub-task, width=wide / narrow, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export/DeskNewTask/`, 2×, not committed):
 
@@ -54,26 +57,42 @@ State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export
 | platform=web, state=create-more | light | `DeskNewTask/platform-web__state-create-more.light.png` |
 | platform=web, state=draft-restored | dark | `DeskNewTask/platform-web__state-draft-restored.dark.png` |
 | platform=web, state=draft-restored | light | `DeskNewTask/platform-web__state-draft-restored.light.png` |
+| platform=desktop, state=sub-task, width=wide | dark | `DeskNewTask/platform-desktop__state-sub-task__width-wide.dark.png` |
+| platform=desktop, state=sub-task, width=wide | light | `DeskNewTask/platform-desktop__state-sub-task__width-wide.light.png` |
+| platform=desktop, state=sub-task, width=narrow | dark | `DeskNewTask/platform-desktop__state-sub-task__width-narrow.dark.png` |
+| platform=desktop, state=sub-task, width=narrow | light | `DeskNewTask/platform-desktop__state-sub-task__width-narrow.light.png` |
+| platform=web, state=sub-task, width=wide | dark | `DeskNewTask/platform-web__state-sub-task__width-wide.dark.png` |
+| platform=web, state=sub-task, width=wide | light | `DeskNewTask/platform-web__state-sub-task__width-wide.light.png` |
+| platform=web, state=sub-task, width=narrow | dark | `DeskNewTask/platform-web__state-sub-task__width-narrow.dark.png` |
+| platform=web, state=sub-task, width=narrow | light | `DeskNewTask/platform-web__state-sub-task__width-narrow.light.png` |
 
 ## Shared components
 
-- **DeskTaskList** (theme={{theme}}, platform={{platform}}, state={{listState}})
+- **DeskTaskList** (theme={{theme}}, platform={{platform}}, state={{listState}}, width={{width}})
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-red`, `--label-teal`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-done`, `--surface-card`, `--surface-ground`
+`--accent`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-red`, `--label-teal`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-done`, `--surface-card`, `--surface-ground`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskTaskList**
-- div role=“dialog” aria-label=“New Task”
+- div role=“dialog” aria-label=“{{dialogTitle}}”
   - button aria-label=“Workspace: Payments” type=“button” title=“Visible to 3 Workspace members”
     - “Payments”
     - svg
   - svg
-  - “New Task”
+  - if `{{hasParent}}`
+    - button aria-label=“Parent: PAY-40 Safari checkout fixes” type=“button”
+      - svg
+      - “PAY-40”
+      - “Safari checkout fixes”
+    - button aria-label=“Remove parent” type=“button”
+      - svg
+    - svg
+  - “{{dialogTitle}}”
   - button aria-label=“Close” type=“button”
     - svg
   - input aria-label=“Title” type=“text” placeholder=“Task title”
@@ -85,6 +104,9 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“Status: Planned” type=“button”
       - svg
       - “Planned”
+    - if `{{hasParent}}`
+      - svg
+      - “Payments v2”
     - if `{{showProject}}`
       - button aria-label=“Project: Payments v2” type=“button”
         - svg
@@ -95,7 +117,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{noPriority}}`
         - svg
       - “{{priorityText}}”
-    - button aria-label=“Owner: Unassigned” type=“button” “Unassigned”
+    - button aria-label=“Owner: {{ownerText}}” type=“button”
+      - if `{{noOwner}}`
+      - if `{{hasOwner}}` “M”
+      - “{{ownerText}}”
     - button aria-label=“Labels: {{labelsText}}” type=“button”
       - each `{{labels}}` as `l`
       - if `{{noLabels}}`
@@ -119,17 +144,20 @@ Only semantic elements, control flow (if / each) and component references are ke
     - span role=“switch” aria-label=“Create more” aria-checked=“{{createMoreOn}}”
     - “Create more”
   - button type=“button”
-    - “Create Task”
+    - “{{createText}}”
     - kbd “⌘↵”
 
 ## Copy
 
 ### Template
 
-- “New Task”
 - “Workspace: Payments”
 - “Visible to 3 Workspace members”
 - “Payments”
+- “Parent: PAY-40 Safari checkout fixes”
+- “PAY-40”
+- “Safari checkout fixes”
+- “Remove parent”
 - “Close”
 - “Title”
 - “Task title”
@@ -137,11 +165,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Properties”
 - “Status: Planned”
 - “Planned”
-- “Project: Payments v2”
+- “Follows PAY-40”
 - “Payments v2”
+- “Project: Payments v2”
 - “Priority: {{priorityText}}”
-- “Owner: Unassigned”
-- “Unassigned”
+- “Owner: {{ownerText}}”
+- “M”
 - “Labels: {{labelsText}}”
 - “Due date”
 - “More properties: parent Task, blocked by, related”
@@ -151,7 +180,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Draft restored”
 - “Discard”
 - “Create more”
-- “Create Task”
 - “⌘↵”
 
 ### Script (default data and state-switched copy)
@@ -161,10 +189,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Chrome and Firefox behavior unchanged”
 - “VoiceOver reads the button label and price”
 - “Add description... use - [ ] for what done looks like”
+- “Mei”
+- “Unassigned”
+- “New sub-task”
+- “New Task”
+- “Create sub-task”
+- “Create Task”
 - “Bug, Safari”
 - “Labels”
 - “High”
 - “Priority”
 - “Dec 12”
 - “Due date”
+- “Say what to do when pop-ups are blocked”
 - “Fix Safari pay click”

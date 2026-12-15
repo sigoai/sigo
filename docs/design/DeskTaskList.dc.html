@@ -16,6 +16,8 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
+  <!-- width=narrow draws an 1100-wide window (main area about 836) on the same canvas, like DeskTaskDetail -->
+  <div style="{{windowStyle}}">
   <!-- Sidebar reuses DeskShell with the footer Workspaces entry active (decision 0069); the main area swaps in the Workspace's Task list (decisions 0065 / 0073, ADR-0033) -->
   <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="{{shellWorkspaces}}" workspaces-active="true" hint-size="100%,900px"></dc-import>
@@ -109,8 +111,12 @@ body{margin:0}
             </h2>
             <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 1px">
               <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
-                <li>
+                <li aria-level="{{r.level}}">
+                  <!-- Nested (decision 0145): a sub-task is indented under its parent only when the parent is in the same group and also matches the filters; siblings keep their own order. The indent stops growing after three levels, the level is still announced. The disclosure sits in the row's left padding, so columns of unnested rows do not move -->
                   <a href="#" aria-label="{{r.aria}}" style="{{r.rowStyle}}">
+                    <sc-if value="{{r.canExpand}}" hint-placeholder-val="{{ false }}">
+                      <span role="button" aria-expanded="{{r.expanded}}" aria-label="{{r.toggleLabel}}" style="{{r.toggleStyle}}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{r.chevron}}"><path d="M4 6l4 4 4-4"></path></svg></span>
+                    </sc-if>
                     <!-- Bulk edit (decision 0073): the checkbox shows on hover, and on every row once something is selected -->
                     <sc-if value="{{bulk}}" hint-placeholder-val="{{ false }}">
                       <span role="checkbox" aria-checked="{{r.checked}}" aria-label="Select {{r.num}}" style="{{r.checkStyle}}">
@@ -127,7 +133,9 @@ body{margin:0}
                     <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{r.s.ring}}" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}"></circle><path d="{{r.s.pie}}" style="{{r.s.pieStyle}}"></path><path d="{{r.s.mark}}" fill="none" style="{{r.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                     <span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden">
                       <sc-if value="{{r.hasParent}}" hint-placeholder-val="{{ false }}">
-                        <span style="flex: none; font-size: 13px; color: var(--fg-subtle)">{{r.parent}} ›</span>
+                        <!-- A sub-task on a row of its own carries its parent's title, not its number (the number is in the tooltip). Without room the parent's title is cut first, down to a few letters, before the Task's own title -->
+                        <span title="{{r.parent}} {{r.parentTitle}}" style="flex: 0 100000 auto; min-width: 28px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--fg-subtle)">{{r.parentTitle}}</span>
+                        <span aria-hidden="true" style="flex: none; font-size: 13px; color: var(--fg-subtle)">›</span>
                       </sc-if>
                       <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px">{{r.title}}</span>
                     </span>
@@ -145,8 +153,16 @@ body{margin:0}
                         </span>
                       </sc-if>
                       <sc-if value="{{r.hasSubs}}" hint-placeholder-val="{{ false }}">
-                        <span role="img" aria-label="Sub-tasks {{r.subs}} accepted" title="Sub-tasks" style="{{metaChip}}">
-                          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--line-control)"></circle><path d="{{r.subPie}}" style="fill: var(--fg-muted)"></path></svg>{{r.subs}}
+                        <!-- Progress ring: the same drawing, count, and tooltip as on the Task page and on cards (decision 0145) -->
+                        <span role="img" aria-label="{{r.ring.label}}" style="position: relative; {{metaChip}}">
+                          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" style="stroke: var(--fill-strong)"></circle><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" transform="rotate(-90 8 8)" style="{{r.ring.light}}"></circle><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" transform="rotate(-90 8 8)" style="{{r.ring.solid}}"></circle></svg>{{r.ring.text}}
+                          <sc-if value="{{r.tipOpen}}" hint-placeholder-val="{{ false }}">
+                            <span role="tooltip" style="position: absolute; z-index: 6; top: 24px; right: 0; width: 220px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 12px; line-height: 18px; font-weight: 400">
+                              <sc-for list="{{tipRows}}" as="q" hint-placeholder-count="4">
+                                <span style="{{q.style}}"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{q.s.ring}}" stroke-width="1.5" stroke-dasharray="{{q.s.dash}}"></circle><path d="{{q.s.pie}}" style="{{q.s.pieStyle}}"></path><path d="{{q.s.mark}}" fill="none" style="{{q.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg><span style="flex: 1">{{q.name}}</span><span style="color: var(--fg-muted)">{{q.count}}</span></span>
+                              </sc-for>
+                            </span>
+                          </sc-if>
                         </span>
                       </sc-if>
                       <sc-if value="{{r.hasDue}}" hint-placeholder-val="{{ false }}">
@@ -209,15 +225,16 @@ body{margin:0}
                   <a href="#" aria-label="{{r.aria}}" style="display: flex; flex-direction: column; gap: 6px; padding: 9px 10px 10px; border-radius: var(--radius-inner); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); text-decoration: none; color: var(--fg)">
                     <span style="display: flex; align-items: center; gap: 6px; min-width: 0; height: 20px">
                       <span aria-label="{{r.numLabel}}" style="{{r.numCard}}">{{r.num}}</span>
-                      <sc-if value="{{r.hasParent}}" hint-placeholder-val="{{ false }}">
-                        <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">› {{r.parentTitle}}</span>
-                      </sc-if>
                       <span style="flex: 1"></span>
                       <sc-if value="{{r.hasBot}}" hint-placeholder-val="{{ false }}">
                         <svg role="img" aria-label="{{r.botLabel}}" width="18" height="18" viewBox="0 0 24 24" style="flex: none; {{r.botWrap}}"><title>{{r.botLabel}}</title><path d="{{r.botDots}}" style="{{r.botFill}}"></path></svg>
                       </sc-if>
                       <span role="img" aria-label="{{r.ownerLabel}}" title="{{r.ownerLabel}}" style="{{r.ownerSmall}}">{{r.ownerLetter}}</span>
                     </span>
+                    <!-- Kanban is always flat (decision 0145): a sub-task's card has its parent's title on a line of its own, above its own title -->
+                    <sc-if value="{{r.hasParent}}" hint-placeholder-val="{{ false }}">
+                      <span title="{{r.parent}} {{r.parentTitle}}" style="margin-bottom: -4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{r.parentTitle}}</span>
+                    </sc-if>
                     <span style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 18px; font-weight: 500">{{r.title}}</span>
                     <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px">
                       <span role="img" aria-label="{{r.p.label}}" title="{{r.p.label}}" style="{{metaChip}} width: 22px; justify-content: center; padding: 0">
@@ -235,8 +252,15 @@ body{margin:0}
                         <span style="{{labelChip}}">{{r.more}}</span>
                       </sc-if>
                       <sc-if value="{{r.hasSubs}}" hint-placeholder-val="{{ false }}">
-                        <span role="img" aria-label="Sub-tasks {{r.subs}} accepted" style="{{metaChip}}">
-                          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" style="stroke: var(--line-control)"></circle><path d="{{r.subPie}}" style="fill: var(--fg-muted)"></path></svg>{{r.subs}}
+                        <span role="img" aria-label="{{r.ring.label}}" style="position: relative; {{metaChip}}">
+                          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" style="stroke: var(--fill-strong)"></circle><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" transform="rotate(-90 8 8)" style="{{r.ring.light}}"></circle><circle cx="8" cy="8" r="6" fill="none" stroke-width="2" transform="rotate(-90 8 8)" style="{{r.ring.solid}}"></circle></svg>{{r.ring.text}}
+                          <sc-if value="{{r.tipOpen}}" hint-placeholder-val="{{ false }}">
+                            <span role="tooltip" style="position: absolute; z-index: 6; top: 24px; left: 0; width: 220px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 12px; line-height: 18px; font-weight: 400">
+                              <sc-for list="{{tipRows}}" as="q" hint-placeholder-count="4">
+                                <span style="{{q.style}}"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{q.s.ring}}" stroke-width="1.5" stroke-dasharray="{{q.s.dash}}"></circle><path d="{{q.s.pie}}" style="{{q.s.pieStyle}}"></path><path d="{{q.s.mark}}" fill="none" style="{{q.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg><span style="flex: 1">{{q.name}}</span><span style="color: var(--fg-muted)">{{q.count}}</span></span>
+                              </sc-for>
+                            </span>
+                          </sc-if>
                         </span>
                       </sc-if>
                       <sc-if value="{{r.hasDue}}" hint-placeholder-val="{{ false }}">
@@ -277,15 +301,10 @@ body{margin:0}
         <sc-for list="{{displayRows}}" as="d" hint-placeholder-count="4">
           <div style="height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 14px">
             <span style="flex: 1; color: var(--fg-muted)">{{d.label}}</span>
-            <sc-if value="{{d.isMenu}}" hint-placeholder-val="{{ true }}">
-              <button type="button" aria-haspopup="menu" aria-label="{{d.label}}: {{d.value}}" style="height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border: 0; border-radius: var(--radius-inner); background: var(--fill-regular); color: inherit; font: inherit; font-size: 12px; font-weight: 500">
-                {{d.value}}
-                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
-              </button>
-            </sc-if>
-            <sc-if value="{{d.isSwitch}}" hint-placeholder-val="{{ false }}">
-              <button type="button" role="switch" aria-checked="{{d.on}}" aria-label="{{d.label}}" style="{{d.track}}"><span aria-hidden="true" style="{{d.thumb}}"></span></button>
-            </sc-if>
+            <button type="button" aria-haspopup="menu" aria-expanded="{{d.expanded}}" aria-label="{{d.label}}: {{d.value}}" style="height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border: 0; border-radius: var(--radius-inner); background: var(--fill-regular); color: inherit; font: inherit; font-size: 12px; font-weight: 500">
+              {{d.value}}
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
+            </button>
           </div>
         </sc-for>
         <div role="separator" style="height: 1px; margin: 6px 0; background: var(--line-overlay)"></div>
@@ -295,6 +314,23 @@ body{margin:0}
             <button type="button" aria-pressed="{{q.on}}" style="{{q.style}}">{{q.label}}</button>
           </sc-for>
         </div>
+      </div>
+    </sc-if>
+
+    <!-- Sub-tasks option (decision 0145), in place of Show sub-tasks. Hidden leaves sub-tasks out of rows, cards, and counts only; search, the Command palette, the Task page, and progress ignore it. Kanban is flat for both Nested and Flat -->
+    <sc-if value="{{subtaskMenuOpen}}" hint-placeholder-val="{{ false }}">
+      <div role="menu" aria-label="Sub-tasks" style="position: absolute; z-index: 5; top: 238px; right: 26px; width: 268px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
+        <sc-for list="{{subtaskModes}}" as="m" hint-placeholder-count="3">
+          <button type="button" role="menuitemradio" aria-checked="{{m.on}}" style="{{m.style}}">
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+              <span style="font-weight: 500">{{m.label}}</span>
+              <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span>
+            </span>
+            <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.5 8.5l3 3 6-7"></path></svg>
+            </sc-if>
+          </button>
+        </sc-for>
       </div>
     </sc-if>
 
@@ -313,7 +349,7 @@ body{margin:0}
 
     <!-- Undo toast (decision 0124): every Task change applies in the same frame, then offers Undo; ⌘Z undoes the last Task change in this window. Same toast as DeskShell -->
     <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
-      <div role="status" aria-live="polite" style="position: absolute; z-index: 4; bottom: 24px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+      <div role="status" aria-live="polite" style="position: absolute; z-index: 4; bottom: 24px; left: 0; right: 0; width: fit-content; margin: 0 auto; max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
         <span style="min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{toastText}}</span>
         <button type="button" aria-keyshortcuts="Meta+Z" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 12px; font-weight: 600">Undo<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘Z</kbd></button>
         <button type="button" aria-label="Dismiss notice" style="flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
@@ -402,9 +438,10 @@ body{margin:0}
       </section>
     </sc-if>
   </main>
+  </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError","pending-number","offline-pending","undo-toast","guest","first-load","project-filter","project-group"],"default":"all"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError","pending-number","offline-pending","undo-toast","guest","first-load","project-filter","project-group","nested","flat","hidden","parent-filtered","progress-tip","sub-tasks-board","sub-tasks-display","parent-deleted"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -421,14 +458,19 @@ class Component extends DCLogic {
     const isStatus = rawState in STATUS || rawState === 'loading';
     const status = STATUS[rawState];
     const state = isStatus ? 'all' : onTasks ? rawState : 'all';
-    const mine = state === 'mine';
+    const narrow = (this.props.width ?? 'wide') === 'narrow';
+    // Sub-task states (decision 0145) share one sample tree and group by status category, as the first release does (decision 0124): an In review sub-task is indented under its In progress parent because both are Started
+    const SUBTASK_MODE = { nested: 'nested', flat: 'flat', hidden: 'hidden', 'parent-filtered': 'nested', 'progress-tip': 'nested', 'sub-tasks-board': 'flat', 'sub-tasks-display': 'nested', 'parent-deleted': 'nested' };
+    const subtaskMode = SUBTASK_MODE[state] ?? '';
+    const tipState = state === 'progress-tip' || state === 'sub-tasks-board';
+    const mine = state === 'mine' || state === 'parent-filtered';
     const isEmpty = state === 'empty';
-    const isBoard = state === 'board';
+    const isBoard = state === 'board' || state === 'sub-tasks-board';
     const bulk = state === 'bulk';
     const projectFilter = state === 'project-filter';
     const projectGroup = state === 'project-group';
     const showProjects = projectFilter || projectGroup;
-    const displayOpen = state === 'display' || projectGroup;
+    const displayOpen = state === 'display' || state === 'sub-tasks-display' || projectGroup;
     // First-release states (decision 0124): a just-created Task with its pending number, offline with changes waiting to sync, the undo toast after a status move, and a Guest's view
     const pendingNumber = state === 'pending-number';
     const offlinePending = state === 'offline-pending';
@@ -501,7 +543,12 @@ class Component extends DCLogic {
     const LABELS = { Bug: 'var(--label-red)', Safari: 'var(--label-teal)', Checkout: 'var(--label-blue)', Infra: 'var(--label-violet)', Payouts: 'var(--label-green)', Copy: 'var(--label-orange)' };
     const lab = (name) => ({ name, dot: 'width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: ' + LABELS[name] + ';' });
 
-    const parents = { 40: 'Safari checkout fixes' };
+    const parents = { 40: 'Safari checkout fixes', 41: 'Fix Safari pay click', 51: 'Replace the passive click listener on the pay button', 56: 'Rebind the listener after the pay window closes', 43: 'Move invoices to the new PDF renderer', 39: 'Refund flow for partial captures' };
+    // Two-segment ring, the same drawing as DeskTaskDetail: solid for Completed, the same color at 40% for Started; r=6, so the circumference is 37.7
+    const RING = 37.7;
+    const ringOf = ([done, started, total]) => ({ text: done + '/' + total, label: 'Sub-tasks: ' + done + ' of ' + total + ' completed, ' + started + ' started',
+      solid: 'stroke: var(--accent); stroke-dasharray: ' + (RING * done / total).toFixed(2) + ' ' + RING + ';' + (done ? '' : ' display: none;'),
+      light: 'stroke: var(--accent); stroke-opacity: .4; stroke-dasharray: ' + (RING * (done + started) / total).toFixed(2) + ' ' + RING + ';' + (started ? '' : ' display: none;') });
     const people = { You: 'Z', Mei: 'M', Leen: 'L' };
     const selectedNums = [41, 36, 39];
     const projects = {
@@ -524,10 +571,11 @@ class Component extends DCLogic {
         numLabel: o.pendingNum ? 'Number pending' : id,
         numStyle: 'width: 52px; flex: none; font-size: 12px; color: ' + numColor + '; font-variant-numeric: tabular-nums;',
         numCard: 'flex: none; font-size: 12px; color: ' + numColor + '; font-variant-numeric: tabular-nums;', status, s: S[status][1], p: prio(o.prio || 'none'),
-        hasParent: !!o.parent, parent: o.parent ? workspace.key + '-' + o.parent : '', parentTitle: o.parent ? parents[o.parent] : '',
+        parentNum: o.parent || 0, n: num, hasParent: !!o.parent, parent: o.parent ? workspace.key + '-' + o.parent : '', parentTitle: o.parent ? parents[o.parent] : '',
         labels, hasMore: more > 0, more: '+' + more,
         isBlocked: !!o.blocked, blocked: String(o.blocked || ''), blockedLabel: 'Blocked by ' + (o.blocked || 0) + ' open Task' + (o.blocked > 1 ? 's' : ''),
-        hasSubs: !!o.subs, subs: o.subs ? o.subs.join('/') : '', subPie: o.subs ? pie(o.subs[0] / o.subs[1], 3.5) : '',
+        hasSubs: !!o.subs, ring: o.subs ? ringOf(o.subs) : { text: '', label: '', solid: '', light: '' }, tipOpen: tipState && num === 40,
+        level: '1', canExpand: false, expanded: 'false', toggleLabel: '', toggleStyle: '', chevron: '',
         hasDue: !!due, due: due ? due[0] : '',
         dueStyle: 'height: 20px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; box-sizing: border-box; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 12px; color: ' + (due && due[1] ? 'var(--status-attention)' : 'var(--fg-muted)') + ';',
         hasProject: !!project, project: project?.name ?? '', projectIcon: project?.icon ?? '', projectIconStyle: project?.iconStyle ?? '',
@@ -541,7 +589,7 @@ class Component extends DCLogic {
         aria: (o.pendingNum ? 'New Task, number pending' : id) + ' ' + title + ', ' + S[status][0] + ', ' + PRIO[o.prio || 'none'] + (project ? ', Project: ' + project.name : ''),
         selected, checked: String(selected),
         checkStyle: 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); ' + (selected ? 'background: var(--accent); color: var(--fg-on-accent);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);'),
-        rowStyle: 'height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (selected ? ' background: var(--fill-selected);' : '')
+        rowStyle: 'position: relative; height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (selected ? ' background: var(--fill-selected);' : '')
       };
     };
 
@@ -550,7 +598,7 @@ class Component extends DCLogic {
       task(41, 'review', 'Fix Safari pay click', 'Mei', 'Ada', '18m', { project: 'payments', prio: 'urgent', parent: 40, labels: ['Bug', 'Safari'] }),
       task(36, 'review', 'Retry webhook deliveries with backoff', 'You', 'PR acceptance', '3h', { prio: 'high', labels: ['Infra'] }),
       task(38, 'changes', 'Update pricing copy', 'You', '', '1h', { prio: 'medium', labels: ['Copy'], due: ['Dec 5', true] }),
-      task(40, 'progress', 'Safari checkout fixes', 'Mei', '', '18m', { project: 'payments', prio: 'high', labels: ['Safari', 'Checkout', 'Bug'], subs: [2, 4] }),
+      task(40, 'progress', 'Safari checkout fixes', 'Mei', '', '18m', { project: 'payments', prio: 'high', labels: ['Safari', 'Checkout', 'Bug'], subs: [2, 1, 4] }),
       task(39, 'progress', 'Refund flow for partial captures', 'Leen', 'Ada', '4m', { project: 'payments', prio: 'high', labels: ['Checkout'] }),
       task(43, 'progress', 'Move invoices to the new PDF renderer', 'Mei', '', '1d', { prio: 'low', labels: ['Infra'] }),
       task(45, 'planned', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { project: 'payments', prio: 'medium', parent: 40, labels: ['Safari'] }),
@@ -560,10 +608,50 @@ class Component extends DCLogic {
       task(48, 'backlog', 'Saved cards for returning customers', '', '', '2d', { project: 'payments', labels: ['Checkout'] }),
       task(49, 'backlog', 'Audit payout CSV export', 'You', '', '6d', { project: 'payouts', prio: 'low', blocked: 1, labels: ['Payouts'] })
     ];
+    if (subtaskMode) {
+      const drop = (num) => tasks.splice(tasks.findIndex((t) => t.n === num), 1);
+      drop(41); drop(45); drop(39); drop(43);
+      tasks.unshift(
+        task(41, 'review', 'Fix Safari pay click', 'Mei', 'Ada', '18m', { prio: 'high', parent: 40, labels: ['Bug', 'Safari'], subs: [1, 1, 3] }),
+        task(51, 'progress', 'Replace the passive click listener on the pay button', 'You', '', '12m', { prio: 'high', parent: 41, subs: [0, 1, 1] }),
+        task(56, 'progress', 'Rebind the listener after the pay window closes', 'Mei', '', '12m', { prio: 'high', parent: 51, subs: [0, 1, 1] }),
+        task(57, 'progress', 'Cover the rebind with a WebKit test', 'You', '', '9m', { prio: 'high', parent: 56 }));
+      tasks.push(
+        task(39, 'progress', 'Refund flow for partial captures', 'Leen', 'Ada', '4m', { prio: 'high', labels: ['Checkout'], subs: [1, 1, 2] }),
+        task(43, 'progress', 'Move invoices to the new PDF renderer', 'Mei', '', '1d', { prio: 'high', labels: ['Infra'], subs: [0, 0, 1] }),
+        task(60, 'progress', 'Refund one line of an order', 'Leen', '', '1h', { prio: 'high', parent: 39 }),
+        task(61, 'planned', 'Keep the old invoice numbers when a PDF is generated again', 'You', '', '1d', { prio: 'medium', parent: 43, labels: ['Infra'] }),
+        task(45, 'planned', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { prio: 'medium', parent: 40, labels: ['Safari'] }),
+        task(52, 'planned', 'Add a VoiceOver label with the price', 'You', '', '2h', { prio: 'medium', parent: 41 }));
+      // PAY-40 was just deleted with everything below it, so none of its rows are left
+      if (state === 'parent-deleted') [40, 41, 51, 56, 57, 45, 52].forEach(drop);
+    }
     if (pendingNumber) tasks.splice(6, 0, task(50, 'planned', 'Show the card brand while typing', 'You', '', 'now', { prio: 'medium', labels: ['Checkout'], pendingNum: true }));
     // Undo toast: PAY-38 was just moved to Accepted, so it already left Changes requested and joined the folded Accepted count
     const listed = tasks.filter((task) => (!undoToast || task.num !== workspace.key + '-38') && (!projectFilter || task.project === projects.payments.name));
-    const groups = projectGroup
+    // One group per status category. Nested puts a row under its parent when both are in the group; otherwise the row stands alone with the parent's title. Every Task is placed exactly once
+    const CATEGORY = [['Started', S.progress[1], ['review', 'changes', 'progress']], ['Unstarted', S.planned[1], ['planned']], ['Backlog', S.backlog[1], ['backlog']]];
+    const LEVEL = ['urgent', 'high', 'medium', 'low', 'none'].map((p) => 'Priority: ' + PRIO[p]);
+    const byPriority = (a, b) => LEVEL.indexOf(a.p.label) - LEVEL.indexOf(b.p.label);
+    const collapsed = [39];
+    const place = (all) => {
+      const inGroup = (num) => all.some((t) => t.n === num);
+      const walk = (t, depth) => {
+        const kids = all.filter((k) => k.parentNum === t.n);
+        const open = !collapsed.includes(t.n);
+        const indent = Math.min(depth, 3) * 24;
+        return [{ ...t, hasParent: t.hasParent && !depth, level: String(depth + 1), canExpand: kids.length > 0, expanded: String(open), toggleLabel: (open ? 'Collapse ' : 'Expand ') + t.title,
+          chevron: open ? '' : 'transform: rotate(-90deg);',
+          toggleStyle: 'position: absolute; top: 8px; left: ' + (indent - 1) + 'px; width: 14px; height: 20px; display: grid; place-items: center; color: var(--fg-subtle);',
+          rowStyle: t.rowStyle + ' padding-left: ' + (12 + indent) + 'px;' }, ...(open ? kids.flatMap((k) => walk(k, depth + 1)) : [])];
+      };
+      return all.filter((t) => !t.parentNum || !inGroup(t.parentNum)).toSorted(byPriority).flatMap((t) => walk(t, 0));
+    };
+    const treeGroups = CATEGORY.map(([label, s, statuses]) => {
+      const all = listed.filter((t) => statuses.includes(t.status) && (!mine || t.mine) && (subtaskMode !== 'hidden' || !t.parentNum));
+      return { label, s, hasStatus: true, hasProject: false, total: all.length, count: String(all.length), rows: subtaskMode === 'nested' ? place(all) : all.toSorted(byPriority) };
+    }).filter((group) => group.total);
+    const groups = subtaskMode ? treeGroups : projectGroup
       ? [...Object.values(projects), { name: 'No Project' }].map((project) => {
           const rows = listed.filter((task) => task.project === (project.icon ? project.name : ''));
           return { label: project.name, hasStatus: false, hasProject: !!project.icon, icon: project.icon ?? '', iconStyle: project.iconStyle ?? '', rows, count: String(rows.length) };
@@ -574,10 +662,13 @@ class Component extends DCLogic {
             return { label: S[st][0], s: S[st][1], hasStatus: true, hasProject: false, rows, count: String(rows.length) };
           })
           .filter((group) => group.rows.length);
-    const open = groups.reduce((n, g) => n + g.rows.length, 0);
-    const folded = (showProjects ? [] : [['accepted', mine ? '4' : undoToast ? '13' : '12'], ['canceled', '3'], ['duplicate', '1']])
+    const open = groups.reduce((n, g) => n + (g.total ?? g.rows.length), 0);
+    // The 12 Accepted include PAY-33, PAY-34 and PAY-50 under PAY-40 and one sub-task of PAY-39, and one of the 3 Canceled is PAY-47, so the folded counts follow Hidden and the deletion too
+    const acceptedCount = mine ? 4 : undoToast ? 13 : subtaskMode === 'hidden' ? 8 : state === 'parent-deleted' ? 9 : 12;
+    const canceledCount = subtaskMode === 'hidden' || state === 'parent-deleted' ? 2 : 3;
+    const folded = (showProjects ? [] : [['accepted', String(acceptedCount)], ['canceled', String(canceledCount)], ['duplicate', '1']])
       .filter(([st]) => isBoard || st !== 'duplicate')
-      .map(([st, count]) => ({ label: st === 'canceled' && !isBoard ? 'Canceled and Duplicate' : S[st][0], s: S[st][1], count: st === 'canceled' && !isBoard ? '4' : count }));
+      .map(([st, count]) => ({ label: st === 'canceled' && !isBoard ? 'Canceled and Duplicate' : S[st][0], s: S[st][1], count: st === 'canceled' && !isBoard ? String(canceledCount + 1) : count }));
 
     // Kanban columns follow category order: Backlog, Planned, then the Started statuses by position
     const columns = ['backlog', 'planned', 'progress', 'review', 'changes']
@@ -598,11 +689,8 @@ class Component extends DCLogic {
     const barMenu = state === 'switcher' ? 'workspaces' : state === 'switcherDeleted' ? 'recentlyDeleted' : state === 'members' ? 'members' : 'closed';
 
     // Display options popover rows (decision 0073)
-    const sw = (label, on) => ({ label, isMenu: false, isSwitch: true, on: String(on), value: '',
-      track: 'position: relative; flex: none; width: 32px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (on ? 'var(--fill-switch-on)' : 'var(--fill-switch-off)') + ';',
-      thumb: 'position: absolute; top: 2px; ' + (on ? 'right' : 'left') + ': 2px; width: 14px; height: 14px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);' });
-    const menu = (label, value) => ({ label, value, isMenu: true, isSwitch: false, on: 'false', track: '', thumb: '' });
-    const displayRows = [projectGroup ? menu('Group by', 'Project') : menu('Grouping', 'Status'), menu('Ordering', 'Priority'), sw('Show sub-tasks', true), menu('Completed Tasks', 'All')];
+    const menu = (label, value, openMenu) => ({ expanded: String(!!openMenu), label, value });
+    const displayRows = [projectGroup ? menu('Group by', 'Project') : menu('Grouping', subtaskMode ? 'Status category' : 'Status'), menu('Ordering', 'Priority'), menu('Sub-tasks', 'Nested', state === 'sub-tasks-display'), menu('Completed Tasks', 'All')];
     const displayProps = [['Priority', true], ['Labels', true], ['Due date', true], ['Sub-task progress', true], ['Links', false], ['Owner', true], ['Bot', true], ['Updated', true]]
       .map(([label, on]) => ({ label, on: String(on),
         style: 'height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-selected); color: var(--fg-on-popover); font-weight: 500;' : 'background: transparent; color: var(--fg-subtle); box-shadow: inset 0 0 0 1px var(--line-overlay);') }));
@@ -615,7 +703,12 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       showWorkspaceBar: !isStatus, barOffline: offlinePending, barGuest: guest, showViewSwitch: !guest,
-      hasToast: undoToast, toastText: 'PAY-38 moved to Accepted', isStatus, statusSwitcher: rawState === 'noWorkspaces', statusPlainTitle: isStatus && rawState !== 'noWorkspaces',
+      windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 1100px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
+      tipRows: [['accepted', 2], ['review', 1], ['planned', 1], ['canceled', 1]].map(([st, n]) => ({ s: S[st][1], name: st === 'canceled' ? 'Canceled, not counted' : S[st][0], count: String(n), style: 'display: flex; align-items: center; gap: 8px;' + (st === 'canceled' ? ' color: var(--fg-subtle);' : '') })),
+      subtaskMenuOpen: state === 'sub-tasks-display', subtaskModes: [['Nested', 'Indented under their parent'], ['Flat', "One row each, with the parent's title"], ['Hidden', 'Only top-level Tasks']]
+        .map(([label, hint], i) => ({ label, hint, isOn: i === 0, on: String(i === 0), style: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--radius-row); color: inherit; font: inherit; text-align: left; background: ' + (i === 0 ? 'var(--fill-hover)' : 'transparent') + ';' })),
+      // Deleting a parent from its page closes the page, so the notice shows here
+      hasToast: undoToast || state === 'parent-deleted', toastText: state === 'parent-deleted' ? 'PAY-40 and 10 sub-tasks deleted' : 'PAY-38 moved to Accepted', isStatus, statusSwitcher: rawState === 'noWorkspaces', statusPlainTitle: isStatus && rawState !== 'noWorkspaces',
       isLoading: rawState === 'loading', skeletonRows: [62, 48, 70, 40, 56, 44].map((w) => ({ bar: 'height: 10px; width: ' + w + '%; border-radius: var(--radius-capsule); background: var(--fill-regular);' })),
       hasStatusMessage: Boolean(status), statusTitle: status ? status.title : '', statusHint: status ? status.hint : '',
       iconLayers: Boolean(status && status.icon === 'layers'), iconOffline: Boolean(status && status.icon === 'offline'), iconAlert: Boolean(status && status.icon === 'alert'),

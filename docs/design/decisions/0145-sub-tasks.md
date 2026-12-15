@@ -73,6 +73,41 @@ One `Undo` reverses one action, including the parent's status and each descendan
 
 - A child records "Mei made this a sub-task of PAY-40" and "Mei removed it from PAY-40". The parent records "Mei added 3 sub-tasks", one line per action, expandable to the list.
 
+### Details settled on the boards (SIGO-884)
+
+- **Ring**: 12 px, radius 6 and stroke 2 on a 16 grid, from 12 o'clock. Track `fill-strong`; Completed `accent`; the whole Started category, `In review` included, `accent` at 40%. It sits with the count in the same 20 px chip everywhere. With no sub-task to count (none, or all canceled) there is no ring and no `0/0`. Canceled sub-tasks are listed last in the tooltip as "Canceled, not counted".
+- **Breadcrumb**: ancestors show by title, like the parent prefix in lists; the number is in the tooltip. When there is no room, the middle ancestors fold into one `...` button that lists them. The root and the direct parent never fold.
+- **Drag**: an `accent` line marks the new place, an `accent` outline marks the row that will become the parent, and the dragged row stays at half strength. Same as the Documents tree.
+- **Hidden completed rows**: `Hide completed` also hides canceled ones, and a line under the list says how many are hidden.
+- **Paste over the limit**: the text stays in the composer with the error under it and `Create` disabled, so it can be cut down there.
+- **`Cancel`** in the composer does what `Esc` does: it closes and keeps unsent text as a draft. In the paste preview it drops the pasted list.
+- **Parent pickers**: `Sub-task of...` leaves out the Task and everything below it; `Parent of...` leaves out the Task and its ancestors. `Remove parent` is in the `Mark as` menu only when there is a parent.
+- **`All sub-tasks are done.`** looks at every depth. Progress `4/4` with an open grandchild shows no prompt; the row of its parent shows the open part.
+- **More than 500 open sub-tasks**: closing still works and has `Undo`, but there is no `Complete all` or `Cancel all`.
+- **Conversion interrupted**: the sub-tasks are created once. If the selected text changed in the meantime, it is left alone and a line under the description says so, with `Show sub-tasks` and `Undo`. It stays until it is answered or dismissed, because a toast could be missed.
+- **Parent lost while offline**: the new Task opens as a top-level Task. A toast says where it is, and a line in its Activity keeps the reason.
+
+Notices. Counts include sub-tasks at every depth; a count of one reads "1 sub-task". A refused undo or move has no `Undo`.
+
+| When                                      | Text                                                                                                                   | Actions                |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Parent completed, some still open         | PAY-40 accepted. 6 sub-tasks are still open.                                                                           | `Complete all`, `Undo` |
+| Parent canceled, some still open          | PAY-40 canceled. 6 sub-tasks are still open.                                                                           | `Cancel all`, `Undo`   |
+| More than 500 still open                  | PAY-40 accepted. 518 sub-tasks are still open. / Only up to 500 can be completed at once, so they stay as they are.    | `Undo`                 |
+| After `Complete all`                      | PAY-40 and 6 sub-tasks accepted                                                                                        | `Undo`                 |
+| After `Cancel all`                        | PAY-40 and 6 sub-tasks canceled                                                                                        | `Undo`                 |
+| Deleted with sub-tasks                    | PAY-40 and 10 sub-tasks deleted                                                                                        | `Undo`                 |
+| Pasted or converted                       | 8 sub-tasks created / 3 sub-tasks created from the description                                                         | `Undo`                 |
+| Moved to a parent in another Project      | PAY-41 and 5 sub-tasks moved to Instant payouts / PAY-41 is now a sub-task of PAY-44.                                  | `Undo`                 |
+| Parent removed                            | PAY-41 is now a top-level Task                                                                                         | `Undo`                 |
+| Undo refused                              | Could not undo / Mei moved PAY-45 after you did. Nothing was changed.                                                  | none                   |
+| Move refused because it would form a loop | PAY-41 moved back / Mei made PAY-40 a sub-task of PAY-41 first.                                                        | none                   |
+| Parent deleted while offline              | PAY-58 is a top-level Task in Payments v2 / Its parent PAY-40 was deleted while you were offline.                      | none                   |
+| Parent and Project purged while offline   | PAY-58 is a top-level Task without a Project / PAY-40 and its Project were permanently deleted while you were offline. | none                   |
+| Restored without its former parent        | PAY-41 restored as a top-level Task / Its former parent PAY-40 is deleted.                                             | none                   |
+
+The page of a Task deleted with its parent has no button for people who may not restore it ([0124](./0124-tasks-first-release.md)), and says who can: "Mei or the Workspace Owner can restore them together until Jan 9."
+
 ## Rationale
 
 - Writing five sub-tasks should cost five lines of typing, not five dialogs.
@@ -88,4 +123,8 @@ One `Undo` reverses one action, including the parent's status and each descendan
 
 ## Corresponding check rules
 
-Pending check: none yet; relies on design review. Boards to update before building: `DeskTaskDetail` (`parent`, `sub-task`, plus composer, paste preview, all done, deleted with parent), `DeskTaskList` (nested, flat, parent title on rows and cards, two-segment ring), `DeskNewTask` (parent chip).
+Pending check: none yet; relies on design review. Boards, each in light and dark and in a wide and a narrow window:
+
+- `DeskTaskDetail`: `sub-tasks` through `offline-no-project` in its `state` attribute; `parent` and `sub-task` use the same section and parent line.
+- `DeskTaskList`: `nested`, `flat`, `hidden`, `parent-filtered`, `progress-tip`, `sub-tasks-board`, `sub-tasks-display`, `parent-deleted`.
+- `DeskNewTask`: `sub-task`.

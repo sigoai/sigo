@@ -6240,6 +6240,28 @@
       ]
     },
     {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "sub-tasks|hide-completed|progress-tip|all-canceled|direct-done|all-done|composer|composer-first|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|sub-task-deleted|undo-conflict|convert|converted|convert-conflict|guest-sub-tasks|siblings|deep|parent-picker|moved-project|deleted-with-parent|deleted-no-restore|offline-top-level|offline-no-project",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "sub-tasks|hide-completed|progress-tip|all-canceled|direct-done|all-done|composer|composer-first|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|sub-task-deleted|undo-conflict|convert|converted|convert-conflict|guest-sub-tasks|siblings|deep|parent-picker|moved-project|deleted-with-parent|deleted-no-restore|offline-top-level|offline-no-project",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
@@ -6444,6 +6466,30 @@
       ]
     },
     {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "nested|flat|hidden|parent-filtered|progress-tip|sub-tasks-board|sub-tasks-display|parent-deleted",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "nested|flat|hidden|parent-filtered|progress-tip|sub-tasks-board|sub-tasks-display|parent-deleted",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskNewTask",
       "state": {
         "state": "project",
@@ -6564,6 +6610,28 @@
           "ticket": "SIGO-647"
         }
       ]
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "sub-task",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "sub-task",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskTaskSearch",
