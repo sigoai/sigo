@@ -38,7 +38,8 @@ use sigo_protocol::terminal::v1::{
     SendInputRequest,
 };
 use sigo_protocol::terminals::v1::{
-    ListAgentsRequest, ReplyAgentRequest, StopAgentRequest, WaitAgentRequest,
+    GetCatalogRequest, ListAgentsRequest, ReadScreenRequest, ReplyAgentRequest, StopAgentRequest,
+    WaitAgentRequest,
 };
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, ForgetRequest, GetTaskRequest, ListTasksRequest, MutateRequest,
@@ -51,10 +52,10 @@ use sigo_protocol::{
     METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
     METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_ENVIRONMENT_STREAM,
     METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
-    METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKSPACES_CATALOG,
-    METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_TASKS,
-    METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS,
-    negotiate_hello,
+    METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
+    METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
+    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
+    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello,
 };
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -70,6 +71,7 @@ use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
+use crate::workbench::{handle_get_catalog, handle_read_screen};
 use crate::workspace_replica::{ReplicaError, WorkspaceReplicaManager};
 
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
@@ -310,6 +312,7 @@ pub async fn serve_authenticated_mux_session(
     register_environment_handlers(&server, Arc::clone(&state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
     register_agent_handlers(&server, Arc::clone(&state), peer.clone());
+    register_workbench_handlers(&server, Arc::clone(&state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&state), peer.clone());
     register_workspace_replica_handlers(&server, Arc::clone(&state), peer.clone());
 
@@ -1381,6 +1384,54 @@ pub fn register_computer_handlers(
                     )
                 })?;
                 let resp = read_local_devices_snapshot(&state.state_dir);
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+}
+
+/// Registers `WorkbenchService` handlers (`GetCatalog`, `ReadScreen`).
+pub fn register_workbench_handlers(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+) {
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_WORKBENCH_GET_CATALOG, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let _req = GetCatalogRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "invalid_argument",
+                        format!("Invalid GetCatalogRequest: {err}"),
+                    )
+                })?;
+                let resp = handle_get_catalog(&state.streams).await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_WORKBENCH_READ_SCREEN, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = ReadScreenRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "invalid_argument",
+                        format!("Invalid ReadScreenRequest: {err}"),
+                    )
+                })?;
+                let resp = handle_read_screen(&state.streams, req).await?;
                 Ok(resp.encode_to_vec())
             }
         });

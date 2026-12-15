@@ -1,5 +1,6 @@
 pub mod account;
 pub mod agent;
+pub mod api;
 pub mod browser_sign_in;
 pub mod child_env;
 pub mod cli;
@@ -19,6 +20,7 @@ pub mod task;
 pub mod terminal;
 pub mod terminal_attach;
 pub mod version;
+pub mod workbench;
 pub mod workspace;
 
 use std::io::{IsTerminal, Write};

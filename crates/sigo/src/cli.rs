@@ -7,8 +7,8 @@ use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
 use crate::{
-    account, agent, computer, daemon, doctor, inbox, status, task, terminal, terminal_attach,
-    version, workspace,
+    account, agent, api, computer, daemon, doctor, inbox, status, task, terminal, terminal_attach,
+    version, workbench, workspace,
 };
 
 #[derive(Debug, Parser)]
@@ -710,18 +710,25 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             ExitCode::Success
         }
         Command::Terminal { command } => match command {
-            TerminalCommand::List { computer } => terminal::run_list(computer, output),
+            TerminalCommand::List { computer } => workbench::run_terminal_list(computer, output),
             TerminalCommand::Attach { reference } => terminal_attach::run_attach(reference, output),
+            TerminalCommand::View { reference, web } => {
+                workbench::run_terminal_view(reference, web, output)
+            }
             TerminalCommand::Send { reference, text } => {
                 terminal::run_send(reference, text, output)
             }
             TerminalCommand::Exec { args } => terminal::run_exec(args, output),
-            TerminalCommand::View { .. } => output.failure(&CliError::new(
-                ErrorCode::Failed,
-                "This command is not yet implemented in the Rust CLI.",
-                "sigo --help",
-            )),
         },
+        Command::Space { command } => match command {
+            SpaceCommand::List { computer } => workbench::run_space_list(computer, output),
+            SpaceCommand::Open {
+                reference,
+                print,
+                web,
+            } => workbench::run_space_open(reference, print, web, output),
+        },
+        Command::Api { procedure, yes } => api::run_api(procedure, yes, output),
         Command::Workspace { command } => match command {
             WorkspaceCommand::List => workspace::run_list(output),
             WorkspaceCommand::Use {

@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package sigo.terminals.v1;
+
+// Owner-scope local workbench catalog and terminal screen reader (ADR-0063, ADR-0072).
+service WorkbenchService {
+  rpc GetCatalog(GetCatalogRequest) returns (GetCatalogResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ReadScreen(ReadScreenRequest) returns (ReadScreenResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+message GetCatalogRequest {}
+
+message WorkbenchTerminal {
+  string address = 1;
+  string name = 2;
+  string title = 3;
+  string state = 4;
+}
+
+message WorkbenchPane {
+  string id = 1;
+  string name = 2;
+  string terminal_address = 3;
+}
+
+message WorkbenchTab {
+  string id = 1;
+  string name = 2;
+  repeated WorkbenchPane panes = 3;
+}
+
+message WorkbenchSpace {
+  string id = 1;
+  string name = 2;
+  string checkout_directory = 3;
+  repeated WorkbenchTab tabs = 4;
+}
+
+message WorkbenchTarget {
+  string id = 1;
+  string name = 2;
+  string socket_path = 3;
+  string status = 4;
+  repeated WorkbenchSpace spaces = 5;
+  repeated WorkbenchTerminal terminals = 6;
+}
+
+message GetCatalogResponse {
+  string environment_id = 1;
+  string name = 2;
+  repeated WorkbenchTarget targets = 3;
+}
+
+message WorkbenchTerminalRef {
+  string environment_id = 1;
+  string core_id = 2;
+  string address = 3;
+}
+
+message ReadScreenRequest {
+  WorkbenchTerminalRef reference = 1;
+  uint32 lines = 2;
+}
+
+message ReadScreenResponse {
+  string text = 1;
+}
