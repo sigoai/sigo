@@ -76,6 +76,12 @@ export function useConversation(
   return useStore(store, (state) => state);
 }
 
+export {
+  chatBackgroundItems,
+  chatBackgroundStatus,
+  useChatBackground,
+  type ChatBackgroundItem,
+} from "./chat-background.ts";
 export { mentionParts, sentImages } from "./chat-attachments.ts";
 export { shortDuration, startsTurn, toChatEntries, workedFor } from "./chat-entries.ts";
 export { chatStep } from "./chat-step.ts";

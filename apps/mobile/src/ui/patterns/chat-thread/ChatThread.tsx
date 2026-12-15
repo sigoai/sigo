@@ -22,20 +22,22 @@ import {
 } from "react-native-keyboard-controller";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
-import { Skeleton, SkeletonBlocks } from "../../primitives/skeleton/Skeleton.tsx";
 import { ChatSurface } from "../chat/ChatSurface.tsx";
 import type { RequestCardProps } from "../request-card/RequestCard.tsx";
 import { ChatEntryView } from "./ChatEntryView.tsx";
+import type { ChatImageAttachmentsProps } from "./ChatImageAttachments.tsx";
 import { useChatThreadComposerBottomInset } from "./ChatThreadComposer.tsx";
 import { ChatThreadFooter } from "./ChatThreadFooter.tsx";
 import {
   CHAT_THREAD_NOTICES,
-  FooterSpace,
+  ChatLoading,
   OlderPill,
   StatusNotice,
   type ChatStatus,
 } from "./ChatThreadNotices.tsx";
 import type { ChatEntry } from "./chatThreadTypes.ts";
+import type { ReadSentImage } from "./ChatUserMessage.tsx";
+import { useMessageTapDismiss } from "./useMessageTapDismiss.ts";
 
 export type { ChatStatus } from "./ChatThreadNotices.tsx";
 
@@ -49,6 +51,8 @@ export interface ChatThreadProps {
   readonly statusDetail?: string | undefined;
   /** "Try again" on the error notice; hidden when omitted. */
   readonly onRetry?: (() => void) | undefined;
+  readonly onOpenDiff?: ((file: string) => void) | undefined;
+  readonly readImage?: ReadSentImage | undefined;
   /** Request card shown when the terminal is blocked; `requestMode` is determined by whether `options` is present. */
   readonly request?: ChatRequest | undefined;
   /** Send the composer text (trimmed, non-empty); resolves false when it did not go out, and the text comes back. */
@@ -64,6 +68,12 @@ export interface ChatThreadProps {
   readonly onInbox: () => void;
   /** "Attach image or paste screenshot" on the left of the composer; hidden if omitted. */
   readonly onAttach?: (() => void) | undefined;
+  readonly images?:
+    | (ChatImageAttachmentsProps & {
+        readonly pending: boolean;
+        readonly failed: boolean;
+      })
+    | undefined;
   /**
    * A native control in the attach slot instead (the system paste button), given `track`: hand it an image upload that
    * resolves with what goes before the message (its path), and Send waits while it is on its way.
@@ -85,6 +95,7 @@ export interface ChatThreadProps {
   readonly onLoadOlder?: (() => void) | undefined;
   /** The agent's name for the composer placeholder. */
   readonly agentName?: string | undefined;
+  readonly autoFocus?: boolean | undefined;
   /** Controlled composer draft; when omitted, ChatThread holds draft text internally. */
   readonly draft?: string | undefined;
   readonly onDraftChange?: Dispatch<SetStateAction<string>> | undefined;
@@ -106,22 +117,13 @@ const END_GAP = 12;
 const DISMISS_DRAG = 16;
 /** The list shows even if it has not landed at the end by then. */
 const LANDING_FALLBACK_MS = 1000;
-/** Text-line bars under the first bubble, as on the board (static classes so NativeWind sees them). */
-const SKELETON = [
-  "w-[92%]",
-  "w-[80%]",
-  "w-[46%]",
-  "w-[58%]",
-  "w-[64%]",
-  "w-[88%]",
-  "w-[70%]",
-] as const;
-
 export function ChatThread({
   entries,
   status = "open",
   statusDetail,
   onRetry,
+  onOpenDiff,
+  readImage,
   request,
   onSend,
   offlineSnapshot = false,
@@ -130,6 +132,7 @@ export function ChatThread({
   onTerminal,
   onInbox,
   onAttach,
+  images,
   attach,
   onAttachRefused,
   onStop,
@@ -138,6 +141,7 @@ export function ChatThread({
   loadingOlder = false,
   onLoadOlder,
   agentName = "claude",
+  autoFocus,
   draft: controlledDraft,
   onDraftChange,
 }: ChatThreadProps) {
@@ -148,7 +152,7 @@ export function ChatThread({
     if (controlledDraft === undefined) setUncontrolledDraft(next);
     onDraftChange?.(next);
   };
-  const [caret, setCaret] = useState(0);
+  const [caret, setCaret] = useState(() => (autoFocus ? draft.length : 0));
   /** Set once to put the caret after an inserted file, then released to the input. */
   const [selection, setSelection] = useState<{ start: number; end: number }>();
   const [found, setFound] = useState<{ query: string; files: readonly ChatFileMatch[] }>();
@@ -177,9 +181,10 @@ export function ChatThread({
   }, [typed]);
   const suggestions = typed !== undefined && found?.query === typed ? found.files : [];
 
-  const command = listCommands
-    ? COMMAND_TYPED.exec(draft.slice(0, caret))?.[1]?.toLowerCase()
-    : undefined;
+  const command =
+    listCommands && !images?.items.length
+      ? COMMAND_TYPED.exec(draft.slice(0, caret))?.[1]?.toLowerCase()
+      : undefined;
   const [commands, setCommands] = useState<readonly ConversationCommand[]>([]);
   const listing = command !== undefined;
   const loadCommands = useEffectEvent(() => listCommands?.());
@@ -240,9 +245,12 @@ export function ChatThread({
   const scroll = useRef<KeyboardChatScrollViewRef>(null);
   const composerBottomInset = useChatThreadComposerBottomInset();
   const [sendingWithKeyboard, setSendingWithKeyboard] = useState(false);
+  const [sendingImages, setSendingImages] = useState(false);
+  const sendingImageMessage = useRef(false);
   const [landed, setLanded] = useState(false);
   /** Where the current drag started, while the finger is down. */
   const dragStart = useRef<number | undefined>(undefined);
+  const messageTap = useMessageTapDismiss();
   /** Following the latest entry: true until the reader scrolls up, and again once they are back at the bottom. */
   const [following, setFollowing] = useState(true);
   const offsets = useRef(new Map<string, number>());
@@ -256,13 +264,26 @@ export function ChatThread({
 
   function send() {
     const text = draft.trim();
-    if (!text) return;
+    const hasImages = Boolean(images?.items.length);
+    if ((!text && !hasImages) || images?.pending || images?.failed || sendingImageMessage.current)
+      return;
+    if (hasImages) {
+      sendingImageMessage.current = true;
+      setSendingImages(true);
+    }
     setDraft("");
     setFollowing(true);
     // A message that did not go out is not lost: it comes back for the user to send again or edit.
-    void onSend(text).then((sent) => {
-      if (!sent) setDraft((current) => current || text);
-    });
+    void onSend(text)
+      .then((sent) => {
+        if (!sent) setDraft((current) => current || text);
+      })
+      .finally(() => {
+        if (hasImages) {
+          sendingImageMessage.current = false;
+          setSendingImages(false);
+        }
+      });
     // Sent, the keyboard goes (and the input lets go of focus) so the reply has the screen. On iOS the list stays
     // lifted while it goes; either way it ends at the latest entry once the keyboard is down.
     if (Platform.OS === "ios" && KeyboardController.isVisible()) setSendingWithKeyboard(true);
@@ -323,18 +344,22 @@ export function ChatThread({
               setSelection,
               onCaret: setCaret,
               agentName,
+              autoFocus,
               onSend: send,
               onStop,
               stopping,
               setStopping,
               status,
               onAttachRefused,
+              images,
+              sendingImages,
               attach,
               track,
               onAttach,
             }}
             overlays={{
               request,
+              entries,
               onKey,
               onAnswer,
               onTerminal,
@@ -361,22 +386,13 @@ export function ChatThread({
             onTerminal={onTerminal}
           />
         ) : status === "loading" ? (
-          <View
-            accessibilityRole="progressbar"
-            accessibilityLabel="Loading conversation"
-            testID="chat-thread-loading"
-            className="flex-1"
-          >
-            <SkeletonBlocks className="flex-1 justify-end gap-[14px] px-[16px]">
-              <Skeleton className="h-[44px] w-[62%] self-end rounded-[18px]" />
-              {SKELETON.map((width) => (
-                <Skeleton key={width} className={`h-[12px] rounded-[6px] ${width}`} />
-              ))}
-              <FooterSpace layout={layout} />
-            </SkeletonBlocks>
-          </View>
+          <ChatLoading layout={layout} />
         ) : (
-          <View className="flex-1">
+          <View
+            className="flex-1"
+            // Observe taps without taking the responder from links, buttons, or selectable text.
+            {...messageTap}
+          >
             <KeyboardChatScrollView
               ref={scroll}
               testID="chat-thread-messages"
@@ -399,6 +415,7 @@ export function ChatThread({
               maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
               onScroll={onScroll}
               onScrollBeginDrag={({ nativeEvent }) => {
+                messageTap.onTouchCancel();
                 dragStart.current = nativeEvent.contentOffset.y;
               }}
               onScrollEndDrag={() => {
@@ -412,17 +429,20 @@ export function ChatThread({
                   requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }));
               }}
               onContentInsetChange={() => {
-                if (!landing.current || contentHeight.current === 0) return;
+                if (contentHeight.current === 0) return;
+                const first = landing.current;
+                const keyboardVisible = KeyboardController.isVisible();
+                if (!first && (!following || keyboardVisible)) return;
                 landing.current = false;
-                // The new inset reaches the native scroll view after this callback: scroll on the next frame, or the
-                // end stops short by the inset and the last entry sits under the composer.
+                // The native inset reaches the scroll view on the next frame. With the keyboard down, follow
+                // later footer changes too, such as a taller request card or a row of attached images.
                 requestAnimationFrame(() => {
                   if (following) scroll.current?.scrollToEnd({ animated: false });
-                  setLanded(true);
+                  if (first) setLanded(true);
                 });
               }}
-              // iOS hands the keyboard to the finger as a drag crosses it; Android keeps it until Back or a drag
-              // toward earlier messages (`onScroll`). Taps reach the entries with the keyboard up, which stays.
+              // iOS hands the keyboard to the finger as a drag crosses it. Let entry controls receive the same
+              // tap that dismisses the keyboard through the surrounding view.
               keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
               keyboardShouldPersistTaps="always"
             >
@@ -433,6 +453,8 @@ export function ChatThread({
                 >
                   <ChatEntryView
                     entry={entry}
+                    onOpenDiff={onOpenDiff}
+                    readImage={readImage}
                     onResult={(id) => {
                       const y = offsets.current.get(id);
                       if (y !== undefined) scroll.current?.scrollTo({ y: Math.max(0, y - 16) });

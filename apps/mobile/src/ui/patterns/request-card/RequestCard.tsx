@@ -1,5 +1,4 @@
-// iOS RequestCard (RequestCard board platform=ios, decisions 0031, 0034): pinned above the chat composer when a terminal is blocked;
-// amber background and thin border only indicate it needs attention. Keys and options all have 44pt hit targets; no mode infers or highlights an option.
+// iOS RequestCard (decisions 0094 and 0116): a neutral card with the choices reported by the agent.
 import { useQuestionSteps, type ChatTool } from "@sigo/conversations/headless";
 import { Pressable, Text, View } from "react-native";
 
@@ -47,7 +46,9 @@ export interface RequestCardProps {
   readonly inTerminal?: boolean | undefined;
   /** Number of other terminals still waiting for you; hides the "N more" link when 0. */
   readonly others: number;
-  /** Options from core; renders option mode (full-width rows) when provided, or key mode (`1`-`3`, Enter, `esc`) otherwise. */
+  /** The Inbox queue can explicitly offer terminal keystrokes. */
+  readonly quickKeys?: boolean | undefined;
+  /** Options reported by the agent. */
   readonly options?: readonly RequestOption[] | undefined;
   /** The tool a permission request asks about, drawn as its Chat row opened to the change (decision 0106). */
   readonly tool?: ChatTool | undefined;
@@ -74,6 +75,7 @@ export function RequestCard({
   question,
   header,
   inTerminal,
+  quickKeys = false,
   others,
   options,
   tool,
@@ -98,11 +100,13 @@ export function RequestCard({
         onInbox={onInbox}
       />
     );
+  const choices = inTerminal ? undefined : options;
+  const showQuickKeys = quickKeys && !inTerminal && !choices?.length;
   return (
     <View
       testID="request-card"
       accessibilityLabel="Waiting for reply"
-      className="gap-[8px] rounded-grouped border-[0.5px] border-status-attention-ring bg-status-attention-dim px-[14px] pb-[14px] pt-[12px]"
+      className="gap-[8px] rounded-grouped border-[0.5px] border-line-hair bg-fill-faint px-[14px] pb-[14px] pt-[12px]"
     >
       <WaitingLine
         parts={[header, "Waiting for reply", waited]}
@@ -111,23 +115,9 @@ export function RequestCard({
       />
       <Text className="text-title font-semibold text-fg">{question}</Text>
       {tool && <ChatToolRow tool={tool} />}
-      {inTerminal ? (
-        <>
-          <Text className="text-body text-fg-muted">
-            The options are in the terminal; check them there, then come back
-          </Text>
-          <Pressable
-            testID="request-card-terminal"
-            accessibilityRole="link"
-            onPress={onTerminal}
-            className="h-[44px] justify-center self-start px-[2px]"
-          >
-            <Text className="text-body font-medium text-accent">Handle in terminal</Text>
-          </Pressable>
-        </>
-      ) : options ? (
-        <OptionRows options={options} onKey={onKey} onTerminal={onTerminal} />
-      ) : (
+      {choices?.length ? (
+        <OptionRows options={choices} onKey={onKey} onTerminal={onTerminal} />
+      ) : showQuickKeys ? (
         <View className="flex-row flex-wrap items-center gap-[6px]">
           {tail && tail.some((line) => line.trim() !== "") && (
             <Text
@@ -155,17 +145,20 @@ export function RequestCard({
               <Text className="text-body text-fg font-mono-medium">{item.glyph}</Text>
             </Pressable>
           ))}
-          <View className="flex-1" />
-          <Pressable
-            testID="request-card-terminal"
-            accessibilityRole="link"
-            onPress={onTerminal}
-            className="h-[44px] justify-center px-[2px]"
-          >
-            <Text className="text-body font-medium text-accent">Handle in terminal</Text>
-          </Pressable>
         </View>
+      ) : (
+        <Text className="text-body text-fg-muted">
+          The options are in the terminal; check them there, then come back
+        </Text>
       )}
+      <Pressable
+        testID="request-card-terminal"
+        accessibilityRole="link"
+        onPress={onTerminal}
+        className="h-[44px] justify-center self-start px-[2px]"
+      >
+        <Text className="text-body font-medium text-accent">Handle in terminal</Text>
+      </Pressable>
     </View>
   );
 }
@@ -185,11 +178,11 @@ function WaitingLine({
       <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        className="h-[13px] w-[13px] items-center justify-center rounded-full border-[1.8px] border-status-attention"
+        className="h-[13px] w-[13px] items-center justify-center rounded-full border-[1.8px] border-fg-muted"
       >
-        <View className="h-[5px] w-[5px] rounded-full bg-status-attention" />
+        <View className="h-[5px] w-[5px] rounded-full bg-fg-muted" />
       </View>
-      <Text className="flex-1 text-label font-semibold text-status-attention">
+      <Text className="flex-1 text-label font-semibold text-fg-muted">
         {parts.filter(Boolean).join(" · ")}
       </Text>
       {others > 0 && (
@@ -231,7 +224,7 @@ function OptionRows({
             {...(box && { accessibilityState: { checked: on } })}
             accessibilityLabel={`${option.key} ${option.text}`}
             onPress={() => (option.opensTerminal ? onTerminal() : onKey(option.key))}
-            className={`flex-row gap-[12px] rounded-xl bg-fill-key px-[14px] active:bg-fill-key-active ${
+            className={`flex-row gap-[12px] rounded-xl bg-surface-card px-[14px] active:bg-fill-key-active ${
               option.description ? "min-h-[44px] items-start py-[10px]" : "h-[44px] items-center"
             }`}
           >
@@ -285,7 +278,7 @@ function QuestionSteps({
     <View
       testID="request-card"
       accessibilityLabel="Waiting for reply"
-      className="gap-[8px] rounded-grouped border-[0.5px] border-status-attention-ring bg-status-attention-dim px-[14px] pb-[14px] pt-[12px]"
+      className="gap-[8px] rounded-grouped border-[0.5px] border-line-hair bg-fill-faint px-[14px] pb-[14px] pt-[12px]"
     >
       <WaitingLine
         parts={[current.header, `${step + 1} of ${questions.length}`, "Waiting for reply", waited]}

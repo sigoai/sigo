@@ -10,6 +10,7 @@ import { ChatMarkdown } from "./ChatMarkdown.tsx";
 import { ChatSubagentGroup } from "./ChatSubagentGroup.tsx";
 import type { ChatEntry } from "./chatThreadTypes.ts";
 import { ChatToolRow } from "./ChatToolRow.tsx";
+import { ChatUserMessage, type ReadSentImage } from "./ChatUserMessage.tsx";
 
 type Notice = Extract<ChatEntry, { kind: "notice" }>;
 type PlanTask = Extract<ChatEntry, { kind: "plan" }>["tasks"][number];
@@ -129,9 +130,13 @@ function PlanTaskRow({ task }: { readonly task: PlanTask }) {
 export function ChatEntryView({
   entry,
   onResult,
+  onOpenDiff,
+  readImage,
 }: {
   readonly entry: ChatEntry;
   readonly onResult?: ((noticeId: string) => void) | undefined;
+  readonly onOpenDiff?: ((path: string) => void) | undefined;
+  readonly readImage?: ReadSentImage | undefined;
 }) {
   const colors = useThemeColors();
   const [compactionOpen, setCompactionOpen] = useState(false);
@@ -139,13 +144,7 @@ export function ChatEntryView({
     case "separator":
       return <Divider label={entry.time ? `${entry.label} · ${entry.time}` : entry.label} />;
     case "user":
-      return (
-        <View className="max-w-[80%] self-end rounded-[18px] bg-surface-card-plain px-[14px] py-[9px]">
-          <Text selectable className="text-callout leading-[22px] text-fg">
-            {entry.text}
-          </Text>
-        </View>
-      );
+      return <ChatUserMessage text={entry.text} readImage={readImage} />;
     case "agent":
       return (
         <Text className="text-callout leading-[23px] text-fg">
@@ -185,12 +184,18 @@ export function ChatEntryView({
     case "notice":
       return <NoticeRow notice={entry} />;
     case "subagent":
-      return <ChatSubagentGroup agent={entry.agent} onResult={onResult} />;
+      return <ChatSubagentGroup agent={entry.agent} onResult={onResult} inStream />;
     case "work":
       return (
         <Folded label={entry.label}>
           {entry.entries.map((inner) => (
-            <ChatEntryView key={inner.id} entry={inner} onResult={onResult} />
+            <ChatEntryView
+              key={inner.id}
+              entry={inner}
+              onResult={onResult}
+              onOpenDiff={onOpenDiff}
+              readImage={readImage}
+            />
           ))}
         </Folded>
       );
@@ -208,7 +213,7 @@ export function ChatEntryView({
       return (
         <View className="-mx-[8px]">
           {entry.tools.map((tool) => (
-            <ChatToolRow key={tool.id} tool={tool} />
+            <ChatToolRow key={tool.id} tool={tool} onOpenDiff={onOpenDiff} />
           ))}
         </View>
       );

@@ -1087,14 +1087,7 @@
         "component": "apps/mobile/src/ui/patterns/request-card/RequestCard.tsx#RequestCard"
       },
       "fixture": "mobile-gallery:RequestCard",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "Implementation is still key-state based (1–3 / ⏎ / esc + handle in terminal); the board changed to an option state (buttons with option text) and a terminal state (only 'handle in terminal')",
-          "reason": "Decision 0057 (2026-12-03): when options cannot be read, only 'Handle in terminal' is offered; code pending follow-up; the data source for option text belongs to SIGO-320",
-          "ticket": "SIGO-319"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "RequestCard",
@@ -3300,51 +3293,38 @@
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
       "status": "implemented",
-      "fixture": "mobile-gallery:ChatThread",
-      "legacyDeviations": [
-        {
-          "what": "Tool rows put status on the kind icon (a spinner while running, danger when failed) instead of a dot at the end of the row",
-          "reason": "Decision 0098 replaced the end-of-row dot for every Chat tool row; the board predates it",
-          "ticket": "SIGO-496"
-        },
-        {
-          "what": "Edit rows expand inline like other tools instead of opening the file's diff in Changes",
-          "reason": "The phone has no Changes view to open yet",
-          "ticket": "SIGO-496"
-        },
-        {
-          "what": "Markdown is read with a line-based subset (headings, paragraphs, lists, fenced code, pipe tables, quotes, rules) and code blocks are not syntax-coloured; image thumbnails and file chips in user bubbles are not drawn",
-          "reason": "The shared Markdown and Shiki stack is web-only; a full parser on React Native is a follow-up, and attachments in bubbles belong to the composer image work",
-          "ticket": "SIGO-496"
-        }
-      ]
+      "fixture": "mobile-gallery:ChatThread"
     },
     {
       "board": "IOSChat",
       "state": {
-        "composer": "typing|mention|image"
+        "composer": "short|typing|mention|image"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
       "fixture": "mobile-gallery:ChatThread",
-      "status": "partial",
-      "legacyDeviations": [
+      "status": "partial"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "composer": "attachmentMenu"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/terminal-chat.tsx#TerminalChat"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "implemented",
+      "exceptions": [
         {
-          "what": "The attach slot is the system paste button (iOS paste control, Android clipboard button), not a + that opens the photo picker",
-          "reason": "The app has no photo picker module yet; the paste button is what the terminal view already uses and needs no photo library permission",
-          "ticket": "SIGO-501"
-        },
-        {
-          "what": "A pasted image shows no thumbnail: once uploaded, its path (or a Chat bridge's [Image 1]) goes in front of the draft, and Send shows a spinner with Uploading 1 image above the composer until then",
-          "reason": "Smallest version that sends images from the phone; thumbnails with remove buttons come with the photo picker",
-          "ticket": "SIGO-501"
-        },
-        {
-          "what": "The @ picker has no selected row and the mention stays plain @path text in the draft",
-          "reason": "There is no keyboard to move a selection on the phone; plain text keeps the system input and CJK IME intact, as on web (SIGO-491)",
-          "ticket": "SIGO-501"
+          "state": {
+            "composer": "attachmentMenu"
+          },
+          "what": "UIKit supplies the native photo and paste action sheet material and safe-area spacing.",
+          "reason": "The board shows the actions and placement; UIKit handles dismissal, accessibility and system presentation."
         }
       ]
     },
@@ -3354,8 +3334,11 @@
         "activity": "agents|collapsed"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatThread"
     },
     {
       "board": "IOSChat",

@@ -127,7 +127,18 @@ export function chatImageRead(
   files: FilesChannelClient,
   reference: TerminalReference,
 ): ReadChatImage {
+  const read = chatImageReadBytes(files, reference);
   return async (path, signal) => {
+    const image = await read(path, signal);
+    return image ? new Blob([new Uint8Array(image.bytes)], { type: image.mime }) : null;
+  };
+}
+
+export function chatImageReadBytes(
+  files: FilesChannelClient,
+  reference: TerminalReference,
+): (path: string, signal: AbortSignal) => Promise<{ bytes: Uint8Array; mime: string } | null> {
+  return async (path: string, signal: AbortSignal) => {
     if (!files.resolveTerminalPath) return null;
     const resolved = await files.resolveTerminalPath(
       reference,
@@ -141,7 +152,6 @@ export function chatImageRead(
       maxBytes: FILES_IMAGE_MAX_BYTES,
     });
     if (reply.partial || reply.meta.kind !== "image") return null;
-    // A copy, so the Blob owns a plain ArrayBuffer of its own.
-    return new Blob([new Uint8Array(reply.bytes)], { type: reply.meta.mime });
+    return { bytes: reply.bytes, mime: reply.meta.mime };
   };
 }

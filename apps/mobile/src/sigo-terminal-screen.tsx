@@ -1,4 +1,5 @@
 // Mobile terminal detail screen: access refusal recovery, Chat/terminal view switch, and the observer handoff.
+import { relativePathSchema } from "@sigo/files/contract";
 import { useStore } from "@sigo/state/react";
 import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
@@ -77,7 +78,7 @@ export function TerminalScreen({
   onViewing: (viewing: boolean) => void;
   /** iPad split layout: terminal view receives hardware keyboard directly; first keypress triggers implicit take control. */
   keyboardInput: boolean;
-  onOpenChanges: (title: string) => void;
+  onOpenChanges: (title: string, path?: string) => void;
   onSelectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
   now: number;
 }) {
@@ -234,6 +235,26 @@ export function TerminalScreen({
         onViewing={onViewing}
         pageHeader={pageHeader}
         destinations={destinations}
+        onOpenDiff={
+          Platform.OS === "ios"
+            ? (file) => {
+                const rootPath = changes.root?.rootPath;
+                const cwd = projection.terminal?.cwd;
+                const absolute = file.startsWith("/") ? file : cwd ? `${cwd}/${file}` : undefined;
+                const prefix = rootPath?.endsWith("/")
+                  ? rootPath
+                  : rootPath
+                    ? `${rootPath}/`
+                    : undefined;
+                const relative =
+                  prefix && absolute?.startsWith(prefix)
+                    ? absolute.slice(prefix.length)
+                    : undefined;
+                const path = relativePathSchema.safeParse(relative);
+                onOpenChanges(viewTitle, path.success ? path.data : undefined);
+              }
+            : undefined
+        }
       />
     ) : (
       <TerminalObserver

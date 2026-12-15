@@ -31,6 +31,7 @@ import {
   Row,
   WithRegistry,
 } from "./chat-fixtures.tsx";
+import { ChatGalleryFrame, chatComposerAndBackgroundStates } from "./chat-thread-states.tsx";
 
 export const chatCompositeEntries: readonly GalleryEntry[] = [
   {
@@ -157,7 +158,7 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
       ...REQUEST_MODES.map(({ mode, options }) => ({
         label: `IOSChat requestMode=${mode}`,
         render: () => (
-          <View className="h-[720px]">
+          <ChatGalleryFrame>
             <ChatThread
               entries={CHAT_THREAD_ENTRIES}
               request={{ ...CHAT_REQUEST, options }}
@@ -167,7 +168,7 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
               onInbox={noop}
               onAttach={noop}
             />
-          </View>
+          </ChatGalleryFrame>
         ),
       })),
       ...(
@@ -179,15 +180,17 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
       ).map(([scene, entries]) => ({
         label: `IOSChat ${scene}`,
         render: () => (
-          <View className="h-[720px]">
+          <ChatGalleryFrame>
             <ChatThread
               entries={entries}
+              onOpenDiff={noop}
+              onAttach={noop}
               onSend={sent}
               onKey={noop}
               onTerminal={noop}
               onInbox={noop}
             />
-          </View>
+          </ChatGalleryFrame>
         ),
       })),
       ...(
@@ -203,7 +206,7 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
       ).map(([status, detail]) => ({
         label: `IOSChat status=${status}`,
         render: () => (
-          <View className="h-[520px]">
+          <ChatGalleryFrame>
             <ChatThread
               entries={[]}
               status={status}
@@ -214,13 +217,14 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
               onTerminal={noop}
               onInbox={noop}
             />
-          </View>
+          </ChatGalleryFrame>
         ),
       })),
+      ...chatComposerAndBackgroundStates,
       {
         label: "IOSChat loadingOlder",
         render: () => (
-          <View className="h-[520px]">
+          <ChatGalleryFrame>
             <ChatThread
               entries={CHAT_THREAD_ENTRIES}
               loadingOlder
@@ -229,7 +233,7 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
               onTerminal={noop}
               onInbox={noop}
             />
-          </View>
+          </ChatGalleryFrame>
         ),
       },
     ],

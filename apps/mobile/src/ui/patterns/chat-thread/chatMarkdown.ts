@@ -20,7 +20,7 @@ export interface ChatListItem {
 export type ChatBlock =
   | { readonly kind: "heading" | "paragraph" | "quote"; readonly inlines: readonly ChatInline[] }
   | { readonly kind: "list"; readonly items: readonly ChatListItem[] }
-  | { readonly kind: "code"; readonly text: string }
+  | { readonly kind: "code"; readonly text: string; readonly language?: string }
   | {
       readonly kind: "table";
       readonly header: readonly (readonly ChatInline[])[];
@@ -86,17 +86,19 @@ export function parseChatMarkdown(source: string): ChatBlock[] {
     let block: ChatBlock;
     const line = lines[index] ?? "";
     const next = lines[index + 1];
-    const fence = FENCE.exec(line)?.[0].trim();
+    const fence = FENCE.exec(line)?.[1];
     if (line.trim() === "") {
       index += 1;
       continue;
     } else if (fence) {
       const body: string[] = [];
       index += 1;
-      while (index < lines.length && !FENCE.test(lines[index] ?? ""))
+      const closing = new RegExp(`^\\s*${fence.charAt(0)}{${fence.length},}\\s*$`);
+      while (index < lines.length && !closing.test(lines[index] ?? ""))
         body.push(lines[index++] ?? "");
       index += 1;
-      block = { kind: "code", text: body.join("\n") };
+      const language = line.trimStart().slice(fence.length).trim().split(/\s+/)[0];
+      block = { kind: "code", text: body.join("\n"), ...(language && { language }) };
     } else if (HEADING.test(line)) {
       block = { kind: "heading", inlines: parseInlines(HEADING.exec(line)?.[1] ?? "") };
       index += 1;

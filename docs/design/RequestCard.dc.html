@@ -63,7 +63,7 @@ body{margin:0}
       </sc-for>
     </div>
   </sc-if>
-  <!-- Decision 0057: when option text can't be read, no bare keys are shown; only the way to the terminal is offered -->
+  <!-- In Chat, unknown option text leaves the terminal link as the only action (decision 0057). -->
   <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ false }}">
     <p style="{{s.hint}}">The options are in the terminal; check them there, then come back</p>
   </sc-if>

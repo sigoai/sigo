@@ -97,6 +97,15 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
+// Clipboard and Photos are native. Tests that exercise their results provide their own responses.
+vi.mock("expo-clipboard", () => ({
+  getImageAsync: vi.fn(),
+  setStringAsync: vi.fn(async () => true),
+}));
+vi.mock("expo-image-picker", () => ({
+  launchImageLibraryAsync: vi.fn(async () => ({ canceled: true, assets: null })),
+}));
+
 // Keyboard-driven motion runs on the UI thread natively; tests render its hosts as plain elements: the provider passes
 // children through, the chat list is a ScrollView host, and the keyboard reads as closed.
 vi.mock("react-native-keyboard-controller", async () => {
@@ -114,6 +123,7 @@ vi.mock("react-native-keyboard-controller", async () => {
     },
     useReanimatedKeyboardAnimation: () => ({ height: closed, progress: closed }),
     // The keyboard is down in tests: dismissing resolves at once.
-    KeyboardController: { isVisible: () => false, dismiss: () => Promise.resolve() },
+    useKeyboardState: vi.fn(() => false),
+    KeyboardController: { isVisible: () => false, dismiss: vi.fn(() => Promise.resolve()) },
   };
 });

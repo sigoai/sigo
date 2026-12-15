@@ -97,7 +97,13 @@ export function useMobileNavigationActions({
     goToInbox,
     goToSpaces,
     terminalDetails: {
-      openChanges: (title: string) => setNav((current) => openTerminalChanges(current, title)),
+      openChanges: (title: string, path?: string) =>
+        setNav((current) => {
+          const changes = openTerminalChanges(current, title);
+          return changes !== current && path !== undefined
+            ? openTerminalDiff(changes, path)
+            : changes;
+        }),
       openDiff: (path: string) => setNav((current) => openTerminalDiff(current, path)),
       selectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => {
         setNav((current) => {

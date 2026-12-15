@@ -230,6 +230,9 @@ export const CHAT_THREAD_TOOLS = [
             { parts: [{ text: "FAIL  src/codex-rollout.test.ts > reads spawn_agent calls" }] },
             { parts: [{ text: "AssertionError: expected 2 to be 3", tone: "danger" }] },
             { parts: [{ text: " ❯ src/codex-rollout.test.ts:48:21" }] },
+            ...Array.from({ length: 45 }, (_, index) => ({
+              parts: [{ text: `   at runSuite (runner.ts:${index + 12}:7)` }],
+            })),
           ],
           lead: "Exit 1",
         },
@@ -241,6 +244,11 @@ export const CHAT_THREAD_TOOLS = [
         summary: "codex-rollout.ts",
         counts: { added: 4, removed: 2 },
         status: "done",
+        block: {
+          label: "File changes",
+          lines: [],
+          open: { file: "codex-rollout.ts", diff: true },
+        },
       },
       {
         id: "search",
@@ -278,6 +286,8 @@ export const CHAT_THREAD_SUBAGENTS = [
     agent: {
       type: "Explore",
       task: "Find every record kind in transcripts",
+      toolCount: 9,
+      durationMs: 120_000,
       meta: "Background · 9 tools · 2 m",
       status: "running",
       background: true,
@@ -325,7 +335,7 @@ export const CHAT_THREAD_BLOCKS = [
     text: "Kept: the settled request card design and the open review comments.",
     time: "11:40",
   },
-  { kind: "user", id: "u1", text: "Make RequestCard.dc.html match this screenshot." },
+  { kind: "user", id: "u1", text: "[Image 1] Make @RequestCard.dc.html match this screenshot." },
   {
     kind: "markdown",
     id: "m1",

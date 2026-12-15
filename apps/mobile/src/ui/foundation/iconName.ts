@@ -32,6 +32,7 @@ export const ICON_SF_SYMBOLS = {
   "ban-outline": "nosign",
   "browsers-outline": "macwindow",
   "camera-outline": "camera",
+  "image-outline": "photo",
   "chatbubble-outline": "bubble.left",
   "chatbubbles-outline": "bubble.left.and.bubble.right",
   checkmark: "checkmark",

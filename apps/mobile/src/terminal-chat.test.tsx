@@ -25,6 +25,9 @@ afterEach(() => {
 
 const fake = vi.hoisted(() => ({
   state: { status: "loading" } as ConversationState,
+  os: "android",
+  attachmentChoice: 0,
+  pick: vi.fn(),
   listeners: new Set<() => void>(),
   send: vi.fn(async (): Promise<string> => "sent"),
   inbox: undefined as TerminalInbox | undefined,
@@ -36,7 +39,20 @@ const fake = vi.hoisted(() => ({
   upload: vi.fn(async (): Promise<{ path: string } | string> => ({ path: "'/tmp/sigo-chat.png'" })),
 }));
 
-vi.mock("react-native", () => ({ View: "View" }));
+vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return fake.os;
+    },
+  },
+  ActionSheetIOS: {
+    showActionSheetWithOptions: (_: unknown, choose: (choice: number) => void) =>
+      choose(fake.attachmentChoice),
+  },
+  View: "View",
+}));
+vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: fake.pick }));
+vi.mock("expo-clipboard", () => ({ getImageAsync: vi.fn() }));
 vi.mock("./ui/index.ts", () => ({ Callout: "Callout", ChatThread: "ChatThread" }));
 vi.mock("./inbox/inbox-screen.tsx", () => ({ useNow: () => 1_000 }));
 vi.mock("./conversations-channel.ts", () => {
@@ -60,6 +76,7 @@ vi.mock("./files-channel.ts", () => ({ filesClientFor: () => ({}) }));
 // The system paste button is native; Chat only needs the operation it starts.
 vi.mock("./terminal-system-paste.tsx", () => ({ TerminalSystemPaste: "TerminalSystemPaste" }));
 vi.mock("react-native-quick-base64", () => ({
+  fromByteArray: (data: Uint8Array) => Buffer.from(data).toString("base64"),
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
 }));
 vi.mock("./environment-api.ts", () => ({
@@ -322,6 +339,41 @@ test("offers @ files and the system paste button once Chat is open; a pasted ima
   );
   await expect(upload).resolves.toBeUndefined();
   expect(notice(renderer)).toBe("This device can view this terminal but not type into it.");
+});
+
+test("iOS keeps selected photos outside the text and restores them when sending fails", async () => {
+  fake.os = "ios";
+  fake.state = { status: "open", conversationId: "c1", entries: [] };
+  fake.pick.mockResolvedValueOnce({
+    canceled: false,
+    assets: [
+      { uri: "file:///first.jpg", base64: "/9j/" },
+      { uri: "file:///second.jpg", base64: "/9j/" },
+    ],
+  });
+  fake.upload.mockResolvedValueOnce({ path: "'/tmp/first.jpg'" });
+  fake.upload.mockResolvedValueOnce({ path: "'/tmp/second.jpg'" });
+  const renderer = await screen();
+  try {
+    await act(async () => thread(renderer).props.onAttach());
+    const photos = thread(renderer).props.images;
+    expect(photos.items.map((item: { status: string }) => item.status)).toEqual(["ready", "ready"]);
+    expect(thread(renderer).props.draft).toBe("");
+    fake.send.mockResolvedValueOnce("blocked");
+    await act(async () => thread(renderer).props.onSend("Compare"));
+    expect(fake.send).toHaveBeenLastCalledWith(
+      reference,
+      "'/tmp/first.jpg' '/tmp/second.jpg' Compare",
+    );
+    expect(thread(renderer).props.images.items).toHaveLength(2);
+    act(() => photos.onRemove(photos.items[0].id));
+    fake.send.mockResolvedValueOnce("sent");
+    await act(async () => thread(renderer).props.onSend(""));
+    expect(fake.send).toHaveBeenLastCalledWith(reference, "'/tmp/second.jpg'");
+    expect(thread(renderer).props.images.items).toHaveLength(0);
+  } finally {
+    fake.os = "android";
+  }
 });
 
 test("greys out attaching for an agent that takes no images, and says why when tapped (decision 0107)", async () => {

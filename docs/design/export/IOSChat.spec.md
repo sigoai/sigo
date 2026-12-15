@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:022f73c70dd031ce`
+- Source hash: `sha256:502adfd12f48dcd4`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -19,7 +19,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `requestMode` | enum | options / terminal | "options" |
 | `status` | enum | open / loading / notStarted / unavailable / error | "open" |
 | `scene` | enum | turn / tools / subagents / blocks | "turn" |
-| `composer` | enum | idle / typing / mention / image | "idle" |
+| `composer` | enum | idle / short / typing / mention / image / attachmentMenu | "idle" |
 | `activity` | enum | none / agents / collapsed | "none" |
 | `loadingOlder` | boolean | true / false | false |
 | `jumpToLatest` | boolean | true / false | false |
@@ -32,8 +32,9 @@ Manifest records (`docs/design/manifest.json`):
 | requestMode=options / terminal, status=open, scene=turn, composer=idle, activity=none | ios | implemented | 1 |
 | status=loading / notStarted / unavailable / error | ios | implemented | 0 |
 | scene=tools / subagents / blocks | ios | implemented | 0 |
-| composer=typing / mention / image | ios | partial | 0 |
-| activity=agents / collapsed | ios | not-started | 0 |
+| composer=short / typing / mention / image | ios | partial | 0 |
+| composer=attachmentMenu | ios | implemented | 1 |
+| activity=agents / collapsed | ios | partial | 0 |
 | loadingOlder=true / false, jumpToLatest=true / false | ios | implemented | 0 |
 | moreMenu=true / false | ios | implemented | 1 |
 
@@ -59,12 +60,16 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | scene=subagents | light | `IOSChat/scene-subagents.light.png` |
 | scene=blocks | dark | `IOSChat/scene-blocks.dark.png` |
 | scene=blocks | light | `IOSChat/scene-blocks.light.png` |
+| composer=short | dark | `IOSChat/composer-short.dark.png` |
+| composer=short | light | `IOSChat/composer-short.light.png` |
 | composer=typing | dark | `IOSChat/composer-typing.dark.png` |
 | composer=typing | light | `IOSChat/composer-typing.light.png` |
 | composer=mention | dark | `IOSChat/composer-mention.dark.png` |
 | composer=mention | light | `IOSChat/composer-mention.light.png` |
 | composer=image | dark | `IOSChat/composer-image.dark.png` |
 | composer=image | light | `IOSChat/composer-image.light.png` |
+| composer=attachmentMenu | dark | `IOSChat/composer-attachmentMenu.dark.png` |
+| composer=attachmentMenu | light | `IOSChat/composer-attachmentMenu.light.png` |
 | activity=agents | dark | `IOSChat/activity-agents.dark.png` |
 | activity=agents | light | `IOSChat/activity-agents.light.png` |
 | activity=collapsed | dark | `IOSChat/activity-collapsed.dark.png` |
@@ -88,7 +93,7 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-card-plain`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--syntax-keyword`, `--syntax-string`
+`--accent`, `--danger`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-key`, `--fill-key-active`, `--fill-primary`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-card-plain`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--syntax-keyword`, `--syntax-string`
 
 ## Structure
 
@@ -96,9 +101,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - a aria-label=“Back to Inbox” → IOSInbox
   - svg
-- a aria-label=“SIGO-13 wrap-up, claude in sigo-13. Pane 1 of 3. Show panes” → IOSPaneMap
+- a aria-label=“SIGO-13 wrap-up, sigo-13 · MacBook Pro. Pane 1 of 3. Show panes” → IOSPaneMap
   - “SIGO-13 wrap-up”
-  - “claude · sigo-13”
+  - “sigo-13 · MacBook Pro”
 - button aria-label=“More” aria-expanded=“{{moreMenuAttr}}” type=“button”
   - svg
 - if `{{moreMenu}}`
@@ -179,10 +184,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section aria-label=“Background subagent Explore, running”
       - button aria-expanded=“false” type=“button”
         - svg
-        - “Explore”
-        - “Find every record kind in transcripts”
-      - “Background · 9 tools · 2 m”
-      - “Read …/subagents/agent-a3f.jsonl”
+        - “Started in background”
+        - “Explore · Find every record kind in transcripts”
     - section aria-label=“Background subagent Review, done”
       - button aria-expanded=“false” type=“button”
         - svg
@@ -246,19 +249,20 @@ Only semantic elements, control flow (if / each) and component references are ke
   - button aria-label=“Jump to latest” type=“button”
     - svg
 - if `{{hasActivity}}`
-  - section aria-label=“Running”
-    - button aria-expanded=“{{activityOpenAttr}}” type=“button”
-      - “Working”
-      - “1 m 02 s · 3.2k tokens”
-      - “{{agentsLabel}}”
-      - svg
+  - section aria-label=“Background work”
+    - if `{{activityCollapsed}}`
+      - button aria-expanded=“false” type=“button”
+        - “4 running in the background”
+        - svg
     - if `{{activityOpen}}`
       - each `{{agents}}` as `a`
-        - button aria-label=“{{a.label}}” type=“button”
+        - button aria-label=“{{a.label}}” aria-expanded=“false” type=“button”
           - svg
           - “{{a.type}}”
           - “{{a.task}}”
           - “{{a.meta}}”
+          - svg
+          - “{{a.latest}}”
 - if `{{showRequest}}`
   - component **RequestCard**
 - if `{{showFoldedRequest}}`
@@ -271,11 +275,12 @@ Only semantic elements, control flow (if / each) and component references are ke
     - each `{{mentions}}` as `m`
       - div role=“option” aria-selected=“{{m.sel}}”
         - svg
-        - “{{m.name}}”
+        - “{{m.match}}”
+        - “{{m.rest}}”
         - “{{m.dir}}”
 - if `{{hasComposer}}`
   - if `{{isIdle}}`
-    - button aria-label=“Attach image or paste screenshot” type=“button”
+    - button aria-label=“Attach images” type=“button”
       - svg
     - label “Message claude”
     - input type=“text” placeholder=“Message claude”
@@ -286,7 +291,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{draft}}”
       - if `{{isMention}}` “@chat-th”
     - div role=“toolbar” aria-label=“Message tools”
-      - button aria-label=“Attach image or paste screenshot” type=“button”
+      - button aria-label=“Attach images” type=“button”
         - svg
       - button aria-label=“Send” type=“button”
         - svg
@@ -300,7 +305,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - button aria-label=“Remove image 2” type=“button”
         - svg
-    - button aria-label=“Attach image or paste screenshot” type=“button”
+    - button aria-label=“Attach images” type=“button”
       - svg
     - “Make the card match this”
     - button aria-label=“Uploading image” type=“button”
@@ -308,15 +313,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{keyboardUp}}`
   - each `{{kbRows}}` as `r`
     - each `{{r.keys}}` as `k` “{{k.label}}”
+- if `{{showAttachmentMenu}}`
+  - div role=“dialog” aria-label=“Attach images”
+    - button type=“button” “Photo Library”
+    - button type=“button” “Paste Image”
+  - button type=“button” “Cancel”
 
 ## Copy
 
 ### Template
 
 - “Back to Inbox”
-- “SIGO-13 wrap-up, claude in sigo-13. Pane 1 of 3. Show panes”
+- “SIGO-13 wrap-up, sigo-13 · MacBook Pro. Pane 1 of 3. Show panes”
 - “SIGO-13 wrap-up”
-- “claude · sigo-13”
+- “sigo-13 · MacBook Pro”
 - “More”
 - “View”
 - “Terminal”
@@ -356,10 +366,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Map the transcript records and review ChatThread against its board, in the background.”
 - “Both checks run in the background. I'll merge once they report.”
 - “Background subagent Explore, running”
-- “Explore”
-- “Find every record kind in transcripts”
-- “Background · 9 tools · 2 m”
-- “Read …/subagents/agent-a3f.jsonl”
+- “Started in background”
+- “Explore · Find every record kind in transcripts”
 - “Background subagent Review, done”
 - “Review”
 - “Check ChatThread against its board”
@@ -399,13 +407,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Try again”
 - “Open in terminal”
 - “Jump to latest”
-- “Running”
-- “Working”
-- “1 m 02 s · 3.2k tokens”
+- “Background work”
+- “4 running in the background”
 - “Waiting for reply: {{question}} Show request”
 - “Waiting for reply”
 - “Files”
-- “Attach image or paste screenshot”
+- “Attach images”
 - “Message claude”
 - “Send”
 - “@chat-th”
@@ -417,6 +424,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remove image 2”
 - “Make the card match this”
 - “Uploading image”
+- “Photo Library”
+- “Paste Image”
+- “Cancel”
 
 ### Script (default data and state-switched copy)
 
@@ -430,10 +440,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Make the running strip match”
 - “Mark them as "unverified items" and advance to done?”
 - “Explore”
-- “Find every record kind in transcripts”
-- “Explore, running 2 minutes 14 seconds, 18.4k tokens, 9 tools”
+- “Find transcript record kinds”
+- “Read subagents/agent-a3f.jsonl”
+- “Explore, 9 tools, 2 minutes 14 seconds”
 - “Review”
 - “Check ChatThread against its board”
-- “Review, running 48 seconds, 6.1k tokens, 4 tools”
-- “ChatThread.tsx”
+- “Read ChatThread.dc.html”
+- “Review, 4 tools, 48 seconds”
+- “ChatThread”
 - “ABC”

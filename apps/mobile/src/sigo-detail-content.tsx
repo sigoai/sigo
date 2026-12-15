@@ -25,7 +25,7 @@ export interface DetailContentProps {
   readonly onGoToInbox: () => void;
   readonly onGoToSpaces: () => void;
   readonly terminalDetails: {
-    readonly openChanges: (title: string) => void;
+    readonly openChanges: (title: string, path?: string) => void;
     readonly openDiff: (path: string) => void;
     readonly selectPane: (
       reference: TerminalReference,

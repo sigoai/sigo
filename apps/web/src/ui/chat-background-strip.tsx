@@ -1,12 +1,14 @@
 import {
+  chatBackgroundItems,
+  chatBackgroundStatus as statusOf,
   shortDuration,
-  type ChatEntry,
+  useChatBackground,
+  type ChatBackgroundItem,
   type ChatSubagent,
   type ChatSubagentStatus,
-  type ChatTool,
 } from "@sigo/conversations/headless";
 import { ChevronRight, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ChatSubagentDetail } from "./chat-subagent-group.tsx";
 import { CHAT_TOOL_ROW_CLASS, ChatToolBody } from "./chat-tool-row.tsx";
@@ -18,15 +20,8 @@ import { statusTone } from "./status-badge.tsx";
 // Background work in Chat (decision 0136, board ChatThread `activity`): the strip above the composer lists the
 // conversation's background subagents, commands and monitors; the stream keeps one row where a subagent started.
 
-/** A background subagent, or a command or monitor started in the background (decision 0121). */
-type ChatBackgroundItem =
-  | { readonly id: string; readonly agent: ChatSubagent }
-  | { readonly id: string; readonly tool: ChatTool };
-
 /** Running items from this many on fold to one summary row (decision 0136). */
 const FOLD_AT = 3;
-/** How long a finished or stopped row stays before it leaves. */
-const LEAVE_MS = 4000;
 
 /** The board's bare 16-unit marks for a subagent, a command and a monitor. */
 const MARKS = {
@@ -68,55 +63,6 @@ function RunningDot() {
       className={cn("size-1.5 flex-none rounded-capsule bg-current", statusTone("active"))}
     />
   );
-}
-
-/** Every background item in the entries, a finished turn's folded steps included, in the order they started. */
-function chatBackgroundItems(entries: readonly ChatEntry[]): ChatBackgroundItem[] {
-  return entries.flatMap((entry): ChatBackgroundItem[] => {
-    if (entry.kind === "work") return chatBackgroundItems(entry.entries);
-    if (entry.kind === "subagent")
-      return entry.agent.background ? [{ id: entry.id, agent: entry.agent }] : [];
-    if (entry.kind === "tools")
-      return entry.tools.filter((tool) => tool.background).map((tool) => ({ id: tool.id, tool }));
-    return [];
-  });
-}
-
-function statusOf(item: ChatBackgroundItem): ChatSubagentStatus {
-  return "agent" in item ? item.agent.status : (item.tool.status ?? "running");
-}
-
-/**
- * The background items the strip shows: every running one, and each one seen running here that ended since, until it
- * leaves (finished or stopped, after a few seconds) or is dismissed (failed). Work that had ended before this thread
- * saw it run is history, so it never shows.
- */
-function useChatBackground(entries: readonly ChatEntry[]) {
-  const all = chatBackgroundItems(entries);
-  const running = all.filter((item) => statusOf(item) === "running").map(({ id }) => id);
-  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set(running));
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  if (running.some((id) => !seen.has(id))) setSeen(new Set([...seen, ...running]));
-  const items = all.filter(
-    (item) => statusOf(item) === "running" || (seen.has(item.id) && !gone.has(item.id)),
-  );
-  const leaving = items
-    .filter((item) => statusOf(item) === "done" || statusOf(item) === "interrupted")
-    .map(({ id }) => id)
-    .join("\n");
-  // shortcut: one timer for every leaving row, so a row ending meanwhile restarts it; time each row if that shows.
-  useEffect(() => {
-    if (!leaving) return;
-    const timer = setTimeout(
-      () => setGone((before) => new Set([...before, ...leaving.split("\n")])),
-      LEAVE_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [leaving]);
-  return {
-    items,
-    dismiss: (id: string) => setGone((before) => new Set(before).add(id)),
-  };
 }
 
 /** What a strip row says: its mark, name, description, facts and the line under it. */

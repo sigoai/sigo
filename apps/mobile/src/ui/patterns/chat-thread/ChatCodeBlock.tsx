@@ -1,0 +1,99 @@
+import { setStringAsync } from "expo-clipboard";
+import Prism, { type Token } from "prismjs";
+import "prismjs/components/prism-typescript";
+import "prismjs/components/prism-python";
+import "prismjs/components/prism-bash";
+import "prismjs/components/prism-json";
+import "prismjs/components/prism-jsx";
+import "prismjs/components/prism-tsx";
+import { useState, type ReactNode } from "react";
+import { Pressable, ScrollView, Text, View } from "react-native";
+
+const LANGUAGES: Readonly<Record<string, string>> = {
+  javascript: "javascript",
+  js: "javascript",
+  typescript: "typescript",
+  ts: "typescript",
+  jsx: "jsx",
+  tsx: "tsx",
+  python: "python",
+  py: "python",
+  shell: "bash",
+  sh: "bash",
+  bash: "bash",
+  json: "json",
+  css: "css",
+  html: "markup",
+  xml: "markup",
+};
+
+const TONES: Readonly<Record<string, string>> = {
+  keyword: "text-syntax-keyword",
+  boolean: "text-syntax-keyword",
+  string: "text-syntax-string",
+  "attr-value": "text-syntax-string",
+  comment: "text-fg-subtle",
+};
+
+function renderTokens(tokens: readonly (string | Token)[]): ReactNode {
+  return tokens.map((token, index) =>
+    typeof token === "string" ? (
+      token
+    ) : (
+      // oxlint-disable-next-line react/no-array-index-key -- Tokens retain source order.
+      <Text key={index} className={TONES[token.type] ?? ""}>
+        {typeof token.content === "string"
+          ? token.content
+          : renderTokens(Array.isArray(token.content) ? token.content : [token.content])}
+      </Text>
+    ),
+  );
+}
+
+export function ChatCodeBlock({
+  text,
+  language,
+}: {
+  readonly text: string;
+  readonly language?: string | undefined;
+}) {
+  const [copy, setCopy] = useState<{ readonly text: string; readonly label: string }>();
+  const grammarName = language ? LANGUAGES[language.toLowerCase()] : undefined;
+  const grammar = grammarName ? Prism.languages[grammarName] : undefined;
+  // Rendering a very long block as nested Text is more expensive than displaying its source.
+  const content =
+    grammar && text.length < 16000 ? renderTokens(Prism.tokenize(text, grammar)) : text;
+  return (
+    <View className="overflow-hidden rounded-[12px] border-[0.5px] border-line-hair bg-fill-faint">
+      <View className="h-[36px] flex-row items-center justify-between gap-[8px] px-[12px]">
+        <Text numberOfLines={1} className="flex-1 text-label text-fg-subtle">
+          {language ?? ""}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Copy code"
+          hitSlop={6}
+          onPress={() =>
+            void setStringAsync(text).then(
+              (copied) => setCopy({ text, label: copied ? "Copied" : "Copy failed" }),
+              () => setCopy({ text, label: "Copy failed" }),
+            )
+          }
+        >
+          <Text accessibilityLiveRegion="polite" className="text-label text-accent">
+            {copy?.text === text ? copy.label : "Copy"}
+          </Text>
+        </Pressable>
+      </View>
+      <ScrollView
+        horizontal
+        accessibilityLabel="Code"
+        contentContainerClassName="px-[12px] pb-[8px]"
+      >
+        <Text selectable className="font-mono text-label text-fg">
+          {content}
+        </Text>
+      </ScrollView>
+    </View>
+  );
+}

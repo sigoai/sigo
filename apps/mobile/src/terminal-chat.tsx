@@ -16,7 +16,7 @@ import {
   type ChatPrompt,
 } from "@sigo/conversations/headless";
 import type { ProjectedTerminalProgram } from "@sigo/environment/contract";
-import { chatFileSearch } from "@sigo/files/client";
+import { chatFileSearch, chatImageReadBytes } from "@sigo/files/client";
 import { InboxResume } from "@sigo/terminals/client";
 import {
   quickReplyInputSchema,
@@ -28,8 +28,8 @@ import {
   type TerminalReference,
 } from "@sigo/terminals/contract";
 import { useEffect, useMemo, useEffectEvent, useState } from "react";
-import { View } from "react-native";
-import { toByteArray } from "react-native-quick-base64";
+import { Platform, View } from "react-native";
+import { fromByteArray, toByteArray } from "react-native-quick-base64";
 
 import { conversationsClientFor } from "./conversations-channel.ts";
 import { previewInboxRequest, replyInboxRequest, subscribeInbox } from "./environment-api.ts";
@@ -40,6 +40,7 @@ import { useNow } from "./inbox/inbox-screen.tsx";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { mobileOfflineSnapshot } from "./security/offline-snapshot.ts";
+import { useTerminalChatImages } from "./terminal-chat-images.ts";
 import {
   CLIPBOARD_FAILURES,
   type TerminalClipboardOperation,
@@ -128,6 +129,7 @@ export function TerminalChat({
   pageHeader,
   onTerminal,
   onInbox,
+  onOpenDiff,
   onViewing,
 }: {
   readonly environment: EnvironmentConnection;
@@ -142,6 +144,7 @@ export function TerminalChat({
   readonly pageHeader?: PageHeader | undefined;
   readonly onTerminal: () => void;
   readonly onInbox: () => void;
+  readonly onOpenDiff?: ((file: string) => void) | undefined;
   /** Reading this terminal's conversation counts as viewing it, like the terminal view's live frame. */
   readonly onViewing?: ((viewing: boolean) => void) | undefined;
 }) {
@@ -168,6 +171,17 @@ export function TerminalChat({
   const [notice, setNoticeState] = useState({ text: "", terminal: false });
   // `terminal`: the notice offers Open in terminal, where the agent can be handled by hand.
   const setNotice = (text: string, terminal = false) => setNoticeState({ text, terminal });
+  const imagesRefused = state.status === "open" && state.images === false;
+  const canAttach =
+    Boolean(client) && !imagesRefused && (state.status === "open" || state.status === "notStarted");
+  const attachments = useTerminalChatImages({
+    client,
+    reference,
+    enabled: Platform.OS === "ios" && canAttach,
+    conversationId: state.status === "open" ? state.conversationId : undefined,
+    accessSignal: environment.access?.signal,
+    onNotice: setNotice,
+  });
   const now = useNow();
   const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
   // The question that was answered from here, which the conversation can still show open (decision 0131).
@@ -222,8 +236,13 @@ export function TerminalChat({
 
   async function send(text: string): Promise<boolean> {
     setNotice("");
-    const outcome = client ? await client.send(reference, text) : "not_open";
-    if (outcome === "sent") return true;
+    const ready = attachments.images.filter((image) => image.status === "ready");
+    const message = [...ready.map((image) => image.reference), text].filter(Boolean).join(" ");
+    const outcome = client ? await client.send(reference, message) : "not_open";
+    if (outcome === "sent") {
+      if (ready.length) attachments.remove(ready.map(({ id }) => id));
+      return true;
+    }
     setNotice(CHAT_SEND_FAILURE_COPY[outcome]);
     return false;
   }
@@ -390,6 +409,19 @@ export function TerminalChat({
         onAnswer={onAnswer}
         onTerminal={onTerminal}
         onInbox={onInbox}
+        onOpenDiff={onOpenDiff}
+        readImage={
+          client && !saved
+            ? async (path, signal) => {
+                if (path.startsWith("[Image ")) return attachments.preview(path);
+                const result = await chatImageReadBytes(filesClientFor(environment), reference)(
+                  path,
+                  signal,
+                );
+                return result ? `data:${result.mime};base64,${fromByteArray(result.bytes)}` : null;
+              }
+            : undefined
+        }
         listCommands={
           client && state.status === "open" ? () => client.commands(reference) : undefined
         }
@@ -398,16 +430,23 @@ export function TerminalChat({
             ? chatFileSearch(filesClientFor(environment), reference, cwd ?? undefined)
             : undefined
         }
+        onAttach={Platform.OS === "ios" && canAttach ? attachments.open : undefined}
+        images={
+          Platform.OS === "ios"
+            ? {
+                items: attachments.images,
+                pending: attachments.pending,
+                failed: attachments.failed,
+                onRemove: (id) => attachments.remove([id]),
+              }
+            : undefined
+        }
         attach={
-          client && state.status === "open" && state.images !== false
+          Platform.OS !== "ios" && canAttach
             ? (track) => <TerminalSystemPaste plain onStart={() => startPaste(track)} />
             : undefined
         }
-        onAttachRefused={
-          state.status === "open" && state.images === false
-            ? () => setNotice(CHAT_IMAGES_REFUSED)
-            : undefined
-        }
+        onAttachRefused={imagesRefused ? () => setNotice(CHAT_IMAGES_REFUSED) : undefined}
       />
     </View>
   );
