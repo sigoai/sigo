@@ -269,6 +269,10 @@ vi.mock("./terminal-observer.tsx", () => ({
   },
 }));
 
+vi.mock("./terminal-tools-menu.tsx", () => ({
+  useTerminalTools: () => ({ open: vi.fn(), testID: "terminal-more", sheet: null, feedback: null }),
+}));
+
 vi.mock("./terminal-chat.tsx", () => ({
   hasChatSource: () => mocks.projectionChatAvailable,
   TerminalChat: (props: Record<string, unknown>) => {

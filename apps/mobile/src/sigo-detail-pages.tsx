@@ -21,8 +21,7 @@ export const EMPTY_DETAIL_HEADER: PageHeader = { title: "", hideBackButton: true
 
 /**
  * First-frame native bar of a detail page (decision 0126), shared by the phone stack and the iPad detail column, so
- * measured content (the PTY viewport) never jumps: Terminal (SIGO-661) refines it with the live title, view switch,
- * and More; Bot chat (SIGO-659) adds the Bot name capsule.
+ * measured content (the PTY viewport) never jumps: Terminal (SIGO-661) refines it with the live title and More; Bot chat (SIGO-659) adds the Bot name capsule.
  */
 export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
   if (entry.kind === "bot") return { title: "Bot" };

@@ -77,6 +77,8 @@ export interface PageHeader {
   readonly right?: readonly PageHeaderItem[];
   /** Overrides the system back title; defaults to the previous page's title. */
   readonly backTitle?: string;
+  /** iOS: show only the system back chevron when false. */
+  readonly backTitleVisible?: boolean;
   readonly hideBackButton?: boolean;
   /** Custom title view replacing the text title (title + subtitle, progress dots, Bot name capsule). */
   readonly titleView?: ReactNode;

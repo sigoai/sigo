@@ -1,7 +1,9 @@
-import { act, createElement, useEffect, type ReactNode } from "react";
+import { act, createElement, useEffect, useRef, type ReactNode } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { usePageHeader } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
 import { headerSubviews, stackItemHeader } from "./page-header/testing.ts";
 import { botDrafts, terminalDrafts } from "./terminal-drafts.ts";
 import {
@@ -21,6 +23,8 @@ interface MockState {
   splitLayout: { split: false } | { split: true; sidebarWidth: number };
   pushHandler: ((push: unknown) => void) | undefined;
   projectionChatAvailable: boolean;
+  dimensions: { width: number; height: number };
+  keyboardVisible: boolean;
   /** Terminal addresses a fresh directory lists for `core-1`; `undefined` while no directory is ready. */
   projectionAddresses: string[] | undefined;
   observerMounts: number;
@@ -35,6 +39,8 @@ const mocks = vi.hoisted((): MockState => ({
   splitLayout: { split: false },
   pushHandler: undefined,
   projectionChatAvailable: false,
+  dimensions: { width: 390, height: 844 },
+  keyboardVisible: false,
   projectionAddresses: undefined,
   observerMounts: 0,
   observerUnmounts: 0,
@@ -77,7 +83,8 @@ vi.mock("react-native", () => ({
   },
   Text: "Text",
   View: "View",
-  useWindowDimensions: () => ({ width: mocks.splitLayout.split ? 1024 : 390, height: 844 }),
+  useWindowDimensions: () =>
+    mocks.splitLayout.split ? { width: 1024, height: 844 } : mocks.dimensions,
 }));
 
 vi.mock("react-native-gesture-handler", () => ({
@@ -131,7 +138,7 @@ vi.mock("./app-signals.ts", () => ({
   AppSignalsContext: ({ children }: { children: ReactNode }) => children,
   createAppSignals: () => ({ attach: () => () => undefined }),
   useForeground: () => ({ active: true, resume: 0 }),
-  useKeyboardVisible: () => false,
+  useKeyboardVisible: () => mocks.keyboardVisible,
   useNetworkReconnect: () => ({ online: true, reconnectEpoch: 0 }),
   usePushResponses: (_active: boolean, onPush: (push: unknown) => void) => {
     mocks.pushHandler = onPush;
@@ -167,6 +174,25 @@ vi.mock("./security/access-scopes.ts", () => ({
 }));
 
 vi.mock("./ui/index.ts", () => ({
+  ChoiceSheet: ({ beforeOptions, ...props }: { beforeOptions?: ReactNode }) =>
+    createElement("ChoiceSheet", props, beforeOptions),
+  Segmented: "Segmented",
+  Sheet: "Sheet",
+  TerminalKeyBar: "TerminalKeyBar",
+  useCopy: () => ({ copy: vi.fn(), isCopied: () => false }),
+  useSheet: () => {
+    const request = useRef<((outcome: unknown) => void) | undefined>(undefined);
+    return {
+      present: () =>
+        new Promise((resolve) => {
+          request.current = resolve;
+        }),
+      confirm: (value: unknown) => {
+        request.current?.({ status: "confirmed", value });
+        request.current = undefined;
+      },
+    };
+  },
   Button: "Button",
   Callout: "Callout",
   Card: "Card",
@@ -251,21 +277,37 @@ vi.mock("./bots/bot-chat-screen.tsx", () => ({
   },
 }));
 
-vi.mock("./terminal-observer.tsx", () => ({
-  TerminalObserver: (props: Record<string, unknown>) => {
-    useEffect(() => {
-      mocks.observerMounts += 1;
-      return () => {
-        mocks.observerUnmounts += 1;
-      };
-    }, []);
-    return createElement("MockTerminalObserver", props);
-  },
-}));
+vi.mock("./terminal-observer.tsx", async () => {
+  const { useObserverControls } = await import("./terminal-observer-controls.tsx");
+  const { TerminalToolsMenu } = await import("./terminal-tools-menu.tsx");
+  return {
+    TerminalObserver: (props: Parameters<typeof useObserverControls>[0]) => {
+      const { tools } = useObserverControls(props, {
+        status: "observing",
+        draft: "",
+        canRead: true,
+        draftRetry: undefined,
+      } as Parameters<typeof useObserverControls>[1]);
+      useEffect(() => {
+        mocks.observerMounts += 1;
+        return () => {
+          mocks.observerUnmounts += 1;
+        };
+      }, []);
+      return createElement(
+        "MockTerminalObserver",
+        { ...props },
+        tools.sheet,
+        props.headerHidden && createElement(TerminalToolsMenu, { tools }),
+      );
+    },
+  };
+});
 
 vi.mock("./terminal-chat.tsx", () => ({
   hasChatSource: () => mocks.projectionChatAvailable,
   TerminalChat: (props: Record<string, unknown>) => {
+    usePageHeader(props.pageHeader as PageHeader);
     useEffect(() => {
       mocks.observerMounts += 1;
       return () => {
@@ -282,6 +324,8 @@ beforeEach(() => {
   mocks.splitLayout = { split: false };
   mocks.pushHandler = undefined;
   mocks.projectionChatAvailable = false;
+  mocks.dimensions = { width: 390, height: 844 };
+  mocks.keyboardVisible = false;
   mocks.observerMounts = 0;
   mocks.observerUnmounts = 0;
   mocks.botMounts = 0;
@@ -330,15 +374,24 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     expect(header).toMatchObject({ hidden: false, title: "claude", largeTitle: false });
     // Content laid out below the bar so the PTY grid is measured once, never under a translucent bar.
     expect(header.translucent).toBe(false);
-    // System back button (titled by the root item "Inbox"), not a custom leading item.
+    // The system back chevron is kept, without its title or a custom leading item.
     expect(header.headerLeftBarButtonItems).toBeUndefined();
     expect(header.hideBackButton).toBeUndefined();
+    expect(header.backTitleVisible).toBe(false);
     expect(screenStackItems(renderer)[0]?.props.headerConfig).toEqual({
       hidden: true,
       title: "Inbox",
     });
-    expect(centerText(renderer)).toContain("sigo · MacBook");
-    // The observer gets the same description to extend with More; it no longer draws a back button.
+    expect(centerText(renderer)).toBe("clauderepo · MacBook");
+    // The observer gets the shared description and has no Chat option for a shell.
+    expect(terminalObserver(renderer)?.props.viewSwitch).toBeUndefined();
+    expect(renderer.container.queryAll((node) => node.type === "Segmented")).toHaveLength(0);
+    const [choice] = renderer.container.queryAll((node) => node.type === "ChoiceSheet");
+    expect(choice?.props.options).toEqual([
+      { value: "read", label: "Read screen text" },
+      { value: "history", label: "Scroll terminal history" },
+      { value: "copy", label: "Copy terminal link" },
+    ]);
     expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
       title: "claude",
       contentBehindBar: false,
@@ -346,20 +399,68 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     act(() => renderer.unmount());
   });
 
-  it("hands Chat view the header with the view switch and no in-content header on phone", () => {
+  it("defaults to Chat, switches via More, and remembers the preferred view per terminal", async () => {
     mocks.projectionChatAvailable = true;
     const { renderer } = renderShell();
     openFromInbox(renderer, "t-chat-bar");
+    const header = terminalItemHeader(renderer);
+    expect(header).toMatchObject({ backTitleVisible: false });
+    expect(centerText(renderer)).toBe("clauderepo · MacBook");
     const chat = terminalChat(renderer);
-    expect(chat?.props.header).toBeUndefined();
-    const pageHeader = chat?.props.pageHeader as { title: string; titleView: unknown };
-    expect(pageHeader.title).toBe("claude");
-    const title = createRoot({ textComponentTypes: ["Text"] });
-    act(() => title.render(pageHeader.titleView as never));
-    expect(
-      title.container.queryAll((node) => node.props.testID === "terminal-view-menu"),
-    ).toHaveLength(1);
-    act(() => title.unmount());
+    const pageHeader = chat?.props.pageHeader as PageHeader;
+    const more = pageHeader.right?.[0];
+    expect(more).toMatchObject({ kind: "button", accessibilityLabel: "More" });
+    if (more?.kind !== "button") throw new Error("Missing Chat More button");
+    const [choice] = renderer.container.queryAll((node) => node.type === "ChoiceSheet");
+    expect(choice?.props.options).toEqual([{ value: "copy", label: "Copy terminal link" }]);
+    expect(choice?.props.footer).toContain("Working directory repo · MacBook");
+    const [segment] = renderer.container.queryAll((node) => node.type === "Segmented");
+    expect(segment?.props.value).toBe("chat");
+    act(() => more.onPress());
+    await act(async () => segment?.props.onChange("chat"));
+    expect(terminalChat(renderer)).toBeDefined();
+    await act(async () => segment?.props.onChange("terminal"));
+
+    expect(terminalObserver(renderer)).toBeDefined();
+    expect(centerText(renderer)).toBe("clauderepo · MacBook");
+    const [terminalChoice] = renderer.container.queryAll((node) => node.type === "Segmented");
+    expect(terminalChoice?.props.value).toBe("terminal");
+    act(() => renderer.unmount());
+
+    const reopened = renderShell().renderer;
+    openFromInbox(reopened, "t-chat-bar");
+    expect(terminalObserver(reopened)).toBeDefined();
+    act(() => reopened.unmount());
+
+    const another = renderShell().renderer;
+    openFromInbox(another, "t-other");
+    expect(terminalChat(another)).toBeDefined();
+    act(() => another.unmount());
+  });
+
+  it("offers the compact More trigger in Chat when the landscape keyboard hides the bar", async () => {
+    mocks.projectionChatAvailable = true;
+    mocks.dimensions = { width: 844, height: 390 };
+    mocks.keyboardVisible = true;
+    const { renderer } = renderShell();
+    openFromInbox(renderer, "t-compact-chat");
+    expect(terminalItemHeader(renderer).hidden).toBe(true);
+    const [more] = renderer.container.queryAll(
+      (node) => node.type === "GlassIconButton" && node.props.testID === "terminal-more-button",
+    );
+    const [segment] = renderer.container.queryAll((node) => node.type === "Segmented");
+    expect(more).toBeDefined();
+    act(() => more?.props.onPress());
+    await act(async () => segment?.props.onChange("terminal"));
+    expect(terminalObserver(renderer)?.props.headerHidden).toBe(true);
+    const [terminalMore] = renderer.container.queryAll(
+      (node) => node.type === "GlassIconButton" && node.props.testID === "terminal-more-button",
+    );
+    const [terminalSegment] = renderer.container.queryAll((node) => node.type === "Segmented");
+    expect(terminalMore).toBeDefined();
+    act(() => terminalMore?.props.onPress());
+    await act(async () => terminalSegment?.props.onChange("chat"));
+    expect(terminalChat(renderer)).toBeDefined();
     act(() => renderer.unmount());
   });
 });
@@ -439,7 +540,10 @@ describe("iPad split native pinned bars (SIGO-663)", () => {
     openTerminal(renderer, "t-split-chat");
     const chat = terminalChat(renderer);
     expect(chat?.props.header).toBeUndefined();
-    expect(chat?.props.pageHeader).toMatchObject({ title: "claude" });
+    expect(chat?.props.pageHeader).toMatchObject({
+      title: "claude",
+      right: [{ accessibilityLabel: "More" }],
+    });
     act(() => renderer.unmount());
   });
 

@@ -6,7 +6,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import SQLiteStorage from "expo-sqlite/kv-store";
 import { z } from "zod";
 
-import type { TerminalView } from "../split/terminal-page-header.tsx";
+import type { TerminalView } from "../terminal-tools.ts";
 
 const sqlite: SyncKeyValueStorage = {
   getItem: (key) => SQLiteStorage.getItemSync(key),

@@ -43,6 +43,23 @@ export function SegmentedDemo({ small }: { small: boolean }) {
   return <Segmented options={FILTER_OPTIONS} value={value} onChange={setValue} small={small} />;
 }
 
+const SEGMENTED_ICON_OPTIONS = [
+  { value: "terminal", label: "Terminal", icon: "terminal-outline" },
+  { value: "chat", label: "Chat", icon: "chatbubble-outline" },
+] as const;
+
+export function SegmentedIconsDemo() {
+  const [value, setValue] = useState<"terminal" | "chat">("chat");
+  return (
+    <Segmented
+      options={SEGMENTED_ICON_OPTIONS}
+      value={value}
+      onChange={setValue}
+      accessibilityLabel="View"
+    />
+  );
+}
+
 export function LineTabsDemo({ size }: { size: "sm" | "md" | "lg" }) {
   const [value, setValue] = useState<FilterValue>("attention");
   return <LineTabs options={FILTER_OPTIONS} value={value} onChange={setValue} size={size} />;

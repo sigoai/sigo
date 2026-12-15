@@ -1,7 +1,7 @@
 // Mobile terminal detail screen: access refusal recovery, Chat/terminal view switch, and the observer handoff.
 import { useStore } from "@sigo/state/react";
 import { shownTitle } from "@sigo/terminals/contract";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { View } from "react-native";
 
 import { ComputerUpdateCallout, refusalMessages } from "./account/computer-screen.tsx";
@@ -13,9 +13,10 @@ import { useNow, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { folderName } from "./inbox/inbox-view.ts";
 import { QuickReply } from "./inbox/quick-reply.tsx";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
 import { sigoStyles as styles } from "./sigo-styles.ts";
-import { terminalPageHeader, type TerminalView } from "./split/terminal-page-header.tsx";
+import { terminalMoreItem, terminalPageHeader } from "./split/terminal-page-header.tsx";
 import {
   chooseTerminalView,
   terminalViewKey,
@@ -27,6 +28,12 @@ import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
 import { forgetClosedPanes, livePaneSignature } from "./terminal-pane-input.ts";
+import {
+  TerminalToolsMenu,
+  useTerminalTools,
+  type TerminalViewSwitch,
+} from "./terminal-tools-menu.tsx";
+import type { TerminalView } from "./terminal-tools.ts";
 import { Button, Callout, FormScrollView } from "./ui/index.ts";
 
 export function TerminalScreen({
@@ -143,8 +150,6 @@ export function TerminalScreen({
     );
   }
 
-  // An agent terminal with Chat opens in Chat (decision 0034); the title switches views (decision 0095). Without a Chat
-  // source (another program, or the agent exited) the terminal view shows.
   if (projection.state.updateAction) {
     const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
     return (
@@ -163,34 +168,29 @@ export function TerminalScreen({
   const chatAvailable =
     projection.terminal?.state === "live" &&
     hasChatSource(projection.terminal.program, projection.terminal.chatHook === true);
+  // A terminal with a Chat source defaults to Chat and remembers the chosen view (decision 0139).
   const view: TerminalView = chatAvailable ? chosenView : "terminal";
-  const viewSwitch = chatAvailable
-    ? {
-        current: view,
-        onSelect: (next: TerminalView) => chooseTerminalView(link.reference, next),
-      }
-    : undefined;
+  const selectView = (next: TerminalView) => chooseTerminalView(link.reference, next);
   const viewTitle =
     projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
   const shownPlace = folder ? { ...place, folder } : place;
   const subtitle = terminalPlaceSubtitle(shownPlace, link.reference.address, link.reference.coreId);
-  // Native bar described here and published by the view (the observer adds `More`), on the phone stack and in the
-  // iPad split detail column alike.
   const pageHeader = terminalPageHeader({
     title: viewTitle,
     subtitle,
-    view: viewSwitch,
     hidden: headerHidden,
   });
   if (view === "chat")
     return (
-      <TerminalChat
+      <TerminalChatPage
+        href={link.href}
+        place={shownPlace}
+        selectView={selectView}
         environment={environment}
         reference={link.reference}
         draftTarget={draftTarget}
         cwd={projection.terminal?.cwd}
         active={active}
-        onTerminal={() => chooseTerminalView(link.reference, "terminal")}
         onInbox={onInbox}
         onViewing={onViewing}
         pageHeader={pageHeader}
@@ -217,6 +217,7 @@ export function TerminalScreen({
         },
       }}
       pageHeader={pageHeader}
+      viewSwitch={chatAvailable ? { current: "terminal", onSelect: selectView } : undefined}
       onSpaces={onSpaces}
       onViewing={onViewing}
       tablet={tablet}
@@ -235,6 +236,46 @@ export function TerminalScreen({
       reconnectToken={attempt + resume + networkEpoch}
       keyboardInput={keyboardInput}
     />
+  );
+}
+
+function TerminalChatPage({
+  href,
+  place,
+  pageHeader,
+  selectView,
+  ...chat
+}: Omit<ComponentProps<typeof TerminalChat>, "pageHeader" | "onTerminal"> & {
+  readonly href: string;
+  readonly place: TerminalPlace | undefined;
+  readonly pageHeader: PageHeader;
+  readonly selectView: TerminalViewSwitch["onSelect"];
+}) {
+  const tools = useTerminalTools({
+    address: chat.reference.address,
+    coreId: chat.reference.coreId,
+    href,
+    folder: place?.folder,
+    computer: place?.computer,
+    viewSwitch: { current: "chat", onSelect: selectView },
+  });
+
+  return (
+    <View style={styles.screen}>
+      {pageHeader.hidden ? (
+        <View className="min-h-11 flex-row items-center justify-end px-4">
+          <TerminalToolsMenu tools={tools} />
+        </View>
+      ) : (
+        tools.feedback && <View className="flex-row justify-end px-4">{tools.feedback}</View>
+      )}
+      {tools.sheet}
+      <TerminalChat
+        {...chat}
+        pageHeader={{ ...pageHeader, right: [terminalMoreItem(tools.open, tools.testID)] }}
+        onTerminal={() => selectView("terminal")}
+      />
+    </View>
   );
 }
 

@@ -140,7 +140,7 @@ export function TerminalChat({
   readonly cwd?: string | null | undefined;
   /** In the foreground: the conversation and Inbox are followed only then. */
   readonly active: boolean;
-  /** Native bar description (title, place subtitle, view switch), declared to the stack host while mounted. */
+  /** Native bar description (title, place subtitle, and More), declared to the stack host while mounted. */
   readonly pageHeader?: PageHeader | undefined;
   readonly onTerminal: () => void;
   readonly onInbox: () => void;

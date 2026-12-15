@@ -29,6 +29,8 @@ interface ChoiceSheetProps<T extends string> {
   readonly testID: string;
   readonly headerRight?: ReactNode;
   readonly footer?: ReactNode;
+  /** Optional content before the action rows, within the same scroll area. */
+  readonly beforeOptions?: ReactNode;
 }
 
 export function ChoiceSheet<T extends string>({
@@ -39,6 +41,7 @@ export function ChoiceSheet<T extends string>({
   testID,
   headerRight,
   footer,
+  beforeOptions,
 }: ChoiceSheetProps<T>) {
   const colors = useThemeColors();
   const { height } = useWindowDimensions();
@@ -53,6 +56,7 @@ export function ChoiceSheet<T extends string>({
         style={{ maxHeight: listMaxHeight }}
         contentContainerClassName="px-5"
       >
+        {beforeOptions}
         {options.map((item) => {
           const selected = item.value === value;
           return (

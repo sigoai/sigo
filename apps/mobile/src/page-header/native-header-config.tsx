@@ -241,6 +241,7 @@ export function nativeHeaderConfig(
   return {
     ...shared,
     largeTitle: header.titleMode === "large",
+    ...(header.backTitleVisible === false && { backTitleVisible: false }),
     ...iosAppearance(header, env),
     ...(header.left !== undefined &&
       header.left.length > 0 && {

@@ -6,6 +6,11 @@ import { Segmented } from "./Segmented.tsx";
 
 vi.mock("react-native", () => ({ Pressable: "Pressable", Text: "Text", View: "View" }));
 
+vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
+  useThemeColors: () => ({ fg: "#000", fgMuted: "#555" }),
+}));
+vi.mock("../icon/Icon.tsx", () => ({ Icon: "Icon" }));
+
 const OPTIONS = [
   { value: "limit", label: "限价" },
   { value: "market", label: "市价" },
@@ -79,4 +84,29 @@ describe("Segmented", () => {
     const [track] = byRole(renderer, "radiogroup");
     expect(String(track?.props.className)).toContain("w-40");
   });
+});
+
+it("renders decorative icons alongside labeled radio buttons with 44pt targets", () => {
+  const renderer = render(
+    <Segmented
+      options={
+        [
+          { value: "terminal", label: "Terminal", icon: "terminal-outline" },
+          { value: "chat", label: "Chat", icon: "chatbubbles-outline" },
+        ] as const
+      }
+      value="chat"
+      accessibilityLabel="View"
+      onChange={vi.fn()}
+    />,
+  );
+  expect(byRole(renderer, "radiogroup")[0]?.props.accessibilityLabel).toBe("View");
+  expect(byRole(renderer, "radio").map((radio) => radio.props.accessibilityLabel)).toEqual([
+    "Terminal",
+    "Chat",
+  ]);
+  expect(byRole(renderer, "radio").map((radio) => radio.props.style.minHeight)).toEqual([44, 44]);
+  expect(
+    renderer.container.queryAll((el) => el.type === "Icon").map((el) => el.props.name),
+  ).toEqual(["terminal-outline", "chatbubbles-outline"]);
 });

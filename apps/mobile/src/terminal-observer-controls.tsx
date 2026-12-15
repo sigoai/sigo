@@ -2,6 +2,7 @@
 import { Text, View } from "react-native";
 
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
+import { terminalMoreItem } from "./split/terminal-page-header.tsx";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
 import { holderLabel } from "./terminal-other-input.tsx";
@@ -118,33 +119,21 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     href: link.href,
     folder: place?.folder,
     computer: place?.computer,
-    canRead,
-    canToggleHistory:
-      status === "observing" && (!displayedFlow || observerFrame?.historyTruncated === true),
-    historyOn: scrollHistory,
-    onReadScreen: () => void readScreen(),
-    onToggleHistory: () => setScrollHistory((current) => !current),
+    viewSwitch: unavailable || identityMismatch ? undefined : props.viewSwitch,
+    onReadScreen: canRead ? () => void readScreen() : undefined,
+    history:
+      status === "observing" && (!displayedFlow || observerFrame?.historyTruncated === true)
+        ? { on: scrollHistory, toggle: () => setScrollHistory((current) => !current) }
+        : undefined,
   });
   const notice =
     !failed && otherInput ? (
       <Tag tone="neutral">{`${holderLabel(otherInput.holder)} just typed`}</Tag>
     ) : undefined;
-  // Native bar (phone stack and iPad detail column): title, view switch, and `More` (design decision 0126).
-  const nativeBar =
-    props.pageHeader === undefined
-      ? undefined
-      : {
-          ...props.pageHeader,
-          right: [
-            {
-              kind: "button" as const,
-              icon: "ellipsis-horizontal" as const,
-              accessibilityLabel: "More",
-              testID: `${tools.testID}-button`,
-              onPress: tools.open,
-            },
-          ],
-        };
+  const nativeBar = props.pageHeader && {
+    ...props.pageHeader,
+    right: [terminalMoreItem(tools.open, tools.testID)],
+  };
   usePageHeader(nativeBar);
 
   return {

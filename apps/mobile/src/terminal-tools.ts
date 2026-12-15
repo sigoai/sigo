@@ -2,6 +2,8 @@
 // reading screen text, panning/scrolling history, and copying the link;
 // address, core, and working directory remain as menu info.
 
+export type TerminalView = "terminal" | "chat";
+
 export type TerminalToolKey = "read" | "history" | "copy";
 
 export interface TerminalToolOption {

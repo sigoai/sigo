@@ -3116,13 +3116,6 @@
       "exceptions": [
         {
           "state": {
-            "mode": "observe|control"
-          },
-          "what": "The title opens a Terminal / Chat menu instead of the pane map; More has no Terminal / Chat choice",
-          "reason": "Decision 0139 replaced the title menu on the board first; the app still implements decision 0095"
-        },
-        {
-          "state": {
             "mode": "observe",
             "input": "box",
             "composer": "line",
@@ -3270,21 +3263,9 @@
           "what": "A saved offline thread shows its recent messages with a stale-state callout and no composer",
           "reason": "The board shows an interactive conversation on a live Computer. Sending, tools, and conversation history beyond the saved window require its confirmed subscription.",
           "ticket": "SIGO-761"
-        },
-        {
-          "state": {
-            "status": "open"
-          },
-          "what": "The title opens a Terminal / Chat menu instead of the pane map; More has no Terminal / Chat choice",
-          "reason": "Decision 0139 replaced the title menu on the board first; the app still implements decision 0095"
         }
       ],
       "legacyDeviations": [
-        {
-          "what": "The header shows the title, the view switch and the back button but no pane dots or pane map",
-          "reason": "The phone terminal page has no pane map yet; the terminal view's header omits it too",
-          "ticket": "SIGO-496"
-        },
         {
           "what": "While the agent works and the draft is empty, Stop (a fill-regular circle with a danger square, in Send's 44px target inside the pill, as in T3Code) takes Send's place; typing brings Send back. No board draws Stop",
           "reason": "Stop replaces Send in place so the pill keeps its shape (decision 0108)",
@@ -3395,8 +3376,29 @@
         "moreMenu": "true|false"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-tools-menu.tsx#useTerminalTools"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "moreMenu": "true"
+          },
+          "what": "More is a bottom sheet, with the current view and terminal actions in the sheet body",
+          "reason": "The existing bottom sheet supports the same accessible segmented control on iOS and Android, including the compact landscape entry point.",
+          "ticket": "SIGO-876"
+        },
+        {
+          "state": {
+            "moreMenu": "true"
+          },
+          "what": "The menu has no Changes or Panes rows. The title has no pane map interaction, pane dots, or attention indicator.",
+          "reason": "The mobile Changes page and pane map are outside the scope of the view switch.",
+          "ticket": "SIGO-876"
+        }
+      ]
     },
     {
       "board": "IOSQueue",
@@ -4889,8 +4891,29 @@
         "scroll": "top"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-tools-menu.tsx#useTerminalTools"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "overlay": "more"
+          },
+          "what": "More is a bottom sheet, with the current view and terminal actions in the sheet body",
+          "reason": "The existing bottom sheet supports the same accessible segmented control on iOS and Android, including the compact landscape entry point.",
+          "ticket": "SIGO-876"
+        },
+        {
+          "state": {
+            "overlay": "more"
+          },
+          "what": "The menu has no Changes or Panes rows. The title has no pane map interaction, pane dots, or attention indicator.",
+          "reason": "The mobile Changes page and pane map are outside the scope of the view switch.",
+          "ticket": "SIGO-876"
+        }
+      ]
     },
     {
       "board": "IOSTerminal",

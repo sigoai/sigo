@@ -48,22 +48,19 @@ test("describes the pinned native Terminal bar laid out above the PTY viewport (
   act(() => renderer.unmount());
 });
 
-test("the title view of an agent terminal with Chat names the current view and switches it (decision 0095)", () => {
-  const onSelect = vi.fn();
+test("the title stays static beside More (decision 0139)", () => {
+  const onPress = vi.fn();
   const header = terminalPageHeader({
     title: "SIGO-13 wrap-up",
     subtitle: "sigo-13 · laptop",
-    view: { current: "chat", onSelect },
+    right: [{ kind: "button", accessibilityLabel: "More", onPress }],
   });
+  expect(header.backTitleVisible).toBe(false);
+  expect(header.right).toEqual([{ kind: "button", accessibilityLabel: "More", onPress }]);
   const renderer = renderTitleView(header.titleView);
-  const menu = renderer.container.queryAll((node) => node.type === "Menu")[0];
-  expect(menu?.props.value).toBe("chat");
-  expect(menu?.props.options.map((option: { label: string }) => option.label)).toEqual([
-    "Terminal",
-    "Chat",
-  ]);
-  expect(textOf(menu as never)).toContain("Chat · sigo-13 · laptop");
-  act(() => menu?.props.onSelect("terminal"));
-  expect(onSelect).toHaveBeenCalledWith("terminal");
+  expect(textOf(renderer.container as never)).toBe("SIGO-13 wrap-upsigo-13 · laptop");
+  expect(
+    renderer.container.queryAll((node) => node.type === "Menu" || "onPress" in node.props),
+  ).toHaveLength(0);
   act(() => renderer.unmount());
 });
