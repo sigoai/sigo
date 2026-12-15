@@ -1,4 +1,5 @@
 import {
+  selectSubTaskProgress,
   TASK_PRIORITY_LABELS,
   type TaskListFilters,
   type TaskListScope,
@@ -6,10 +7,9 @@ import {
   type TaskRow,
   type TaskStatusCategory,
 } from "@sigo/tasks/contract";
-import { useFilteredWorkspaceTasks, useWorkspaceTasks } from "@sigo/tasks/headless";
+import { useFilteredWorkspaceTasks } from "@sigo/tasks/headless";
 import { sortWorkspaceProjects, type WorkspaceProject } from "@sigo/workspaces/contract";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -17,8 +17,10 @@ import {
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
 import { ProjectTaskKanban } from "./project-task-kanban.tsx";
-import { formatShortDueDate, TaskStatusGlyph } from "./task-glyphs.tsx";
+import { useTaskDisplayPreferences } from "./task-display-preferences.ts";
+import { formatShortDueDate } from "./task-glyphs.tsx";
 import { TaskListEmptyState, TaskListFirstLoad } from "./task-list-first-load.tsx";
+import { TaskListGroupHeader } from "./task-list-group-header.tsx";
 import {
   buildFallbackVirtualRows,
   formatTaskRefForToast,
@@ -31,7 +33,6 @@ import {
   type TaskGrouping,
   type TaskLayout,
 } from "./task-list-toolbar.tsx";
-import { TaskProjectLabel } from "./task-project-picker.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { useTaskListRows } from "./use-task-list-rows.ts";
@@ -98,6 +99,7 @@ function TaskListLoaded({
   const [filters, setFilters] = useState<TaskListFilters>({});
   const [grouping, setGrouping] = useState<TaskGrouping>("status");
   const [layout, setLayout] = useState<TaskLayout>("list");
+  const display = useTaskDisplayPreferences();
   const { items: projectRows } = useWorkspaceProjects(session);
   const projects = sortWorkspaceProjects(projectRows.filter(isActiveProject));
   const projectsById = new Map(projects.map((project) => [project.id, project]));
@@ -122,8 +124,6 @@ function TaskListLoaded({
   } | null>(null);
 
   const effectiveScope: TaskListScope = canMutate && !isProjectList ? scope : "all";
-  const allTasksResult = useWorkspaceTasks(session);
-  const hasAnyNonDeletedTask = allTasksResult.items.some((task) => task.deletedAt === null);
 
   const [clockNow, setClockNow] = useState(() => Date.now());
   useEffect(() => {
@@ -134,16 +134,24 @@ function TaskListLoaded({
   const now = fixedNow ?? clockNow;
   const filtered = useFilteredWorkspaceTasks(session, {
     scope: effectiveScope,
+    list: {
+      subTasks: layout === "kanban" && display.subTasks === "nested" ? "flat" : display.subTasks,
+      collapsedTaskIds: display.collapsedTaskIds,
+    },
     currentAccountId,
     filters: { ...filters, projectIds: projectId ? [projectId] : undefined },
     now,
   });
 
+  const tasksById = new Map<string, TaskRow>();
+  for (const task of filtered.tasks) {
+    if (task.deletedAt === null) tasksById.set(task.id, task);
+  }
+  const progressByParent = selectSubTaskProgress(filtered.tasks, filtered.statuses);
   const statusById = new Map(filtered.statuses.map((status) => [status.id, status]));
   const { flatItems, visibleTaskIds, activeTaskId, memberNameById, openTaskCount } =
     useTaskListRows({
       groups: filtered.groups,
-      statuses: filtered.statuses,
       grouping,
       isProjectList,
       expandedClosed,
@@ -174,7 +182,6 @@ function TaskListLoaded({
   useTaskListKeyboard({
     canMutate,
     newTaskOpen,
-    isProjectList,
     layout,
     projectId,
     flatItems,
@@ -236,7 +243,7 @@ function TaskListLoaded({
   }
 
   // Empty Workspace (no non-deleted Tasks at all).
-  if (!hasAnyNonDeletedTask && !isProjectList) {
+  if (tasksById.size === 0 && !isProjectList) {
     const emptyHint =
       workspace.memberCount === 1
         ? "Only you can see this Workspace. Capture the work and delegate it to your Bots. Invite people when you want to share it."
@@ -304,16 +311,21 @@ function TaskListLoaded({
         projects={projects}
         grouping={grouping}
         onGroupingChange={setGrouping}
-        projectLayout={isProjectList ? layout : undefined}
+        isProjectList={isProjectList}
+        layout={layout}
+        subTasks={display.subTasks}
+        onSubTasksChange={display.setSubTasks}
         onLayoutChange={setLayout}
         statuses={filtered.statuses}
         members={members}
         openCount={openTaskCount}
       />
 
-      {isProjectList && layout === "kanban" ? (
+      {layout === "kanban" ? (
         <ProjectTaskKanban
           groups={filtered.groups}
+          tasksById={tasksById}
+          progressByParent={progressByParent}
           statuses={filtered.statuses}
           canMutate={canMutate}
           onOpenTask={onOpenTask}
@@ -345,55 +357,24 @@ function TaskListLoaded({
                   className="absolute left-0 w-full"
                   style={{ top: virtualRow.start }}
                 >
-                  {item.kind === "project-header" ? (
-                    <h2
-                      data-slot="task-project-group"
-                      className="m-0 flex h-8 items-center gap-2.5 rounded-row bg-fill-faint px-3 text-body font-semibold text-fg"
-                    >
-                      <TaskProjectLabel project={item.project} />
-                      <span className="font-normal text-fg-subtle tabular-nums">
-                        {String(item.count)}
-                      </span>
-                    </h2>
-                  ) : item.kind === "open-header" ? (
-                    <div className="pt-2 pb-0.5 first:pt-0">
-                      <h2
-                        data-slot="task-group-header"
-                        data-category={item.group.category}
-                        className="m-0 flex h-8 items-center gap-2.5 rounded-row bg-fill-faint px-3 text-body font-semibold text-fg"
-                      >
-                        <TaskStatusGlyph status={item.status} category={item.group.category} />
-                        <span>{item.group.label}</span>
-                        <span className="font-normal text-fg-subtle tabular-nums">
-                          {String(item.group.count)}
-                        </span>
-                      </h2>
-                    </div>
-                  ) : item.kind === "closed-header" ? (
-                    <div className="pt-1 pb-0.5">
-                      <button
-                        type="button"
-                        data-slot="task-folded-group"
-                        data-category={item.group.category}
-                        aria-expanded={item.expanded}
-                        onClick={() => toggleClosedGroup(item.group.category)}
-                        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-3 text-left text-body text-fg-muted outline-none hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus"
-                      >
-                        <TaskStatusGlyph category={item.group.category} />
-                        <span className="font-semibold">{item.group.label}</span>
-                        <span className="text-fg-subtle tabular-nums">
-                          {String(item.group.count)}
-                        </span>
-                        {item.expanded ? (
-                          <ChevronDown aria-hidden="true" className="size-3 text-fg-subtle" />
-                        ) : (
-                          <ChevronRight aria-hidden="true" className="size-3 text-fg-subtle" />
-                        )}
-                      </button>
-                    </div>
+                  {item.kind !== "task" ? (
+                    <TaskListGroupHeader item={item} onToggleClosed={toggleClosedGroup} />
                   ) : (
                     <TaskListRow
                       task={item.task}
+                      hierarchy={{
+                        depth: item.depth,
+                        parent:
+                          item.depth === 0 && item.task.parentTaskId !== null
+                            ? tasksById.get(item.task.parentTaskId)
+                            : undefined,
+                        expanded: item.expanded,
+                        onToggle: () => {
+                          setSelectedTaskId(item.task.id);
+                          display.toggleTask(item.task.id);
+                        },
+                        progress: progressByParent.get(item.task.id),
+                      }}
                       workspaceKey={workspaceKey}
                       status={statusById.get(item.task.statusId)}
                       statuses={filtered.statuses}

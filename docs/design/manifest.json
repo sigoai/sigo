@@ -6714,8 +6714,29 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-sub-task-views.spec.ts#Sub-task display in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "nested|flat|hidden|parent-filtered|progress-tip"
+          },
+          "what": "The list reserves a wider gutter for the row disclosure and property controls.",
+          "reason": "Keep each control large enough to activate beside another row control.",
+          "ticket": "SIGO-889"
+        },
+        {
+          "state": {
+            "state": "sub-tasks-display"
+          },
+          "what": "Display uses the shared dropdown and Sub-tasks submenu. The layout switch stays in the toolbar.",
+          "reason": "Expose the available options in the existing Task controls and reuse their keyboard behavior.",
+          "ticket": "SIGO-889"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -6741,8 +6762,29 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-sub-task-views.spec.ts#Sub-task display on the Web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "nested|flat|hidden|parent-filtered|progress-tip"
+          },
+          "what": "The list reserves a wider gutter for the row disclosure and property controls.",
+          "reason": "Keep each control large enough to activate beside another row control.",
+          "ticket": "SIGO-889"
+        },
+        {
+          "state": {
+            "state": "sub-tasks-display"
+          },
+          "what": "Display uses the shared dropdown and Sub-tasks submenu. The layout switch stays in the toolbar.",
+          "reason": "Expose the available options in the existing Task controls and reuse their keyboard behavior.",
+          "ticket": "SIGO-889"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",

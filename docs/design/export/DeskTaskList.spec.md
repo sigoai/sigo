@@ -37,9 +37,9 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=web | web | implemented | 0 |
 | tab=tasks, state=pending-number / offline-pending / undo-toast / guest / first-load, platform=desktop | desktop | partial | 1 |
 | tab=tasks, state=pending-number / offline-pending / undo-toast / guest / first-load, platform=web | web | partial | 1 |
-| tab=tasks, state=nested / flat / hidden / parent-filtered / progress-tip / sub-tasks-board / sub-tasks-display, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=nested / flat / hidden / parent-filtered / progress-tip / sub-tasks-board / sub-tasks-display, width=wide / narrow, platform=desktop | desktop | partial | 2 |
 | tab=tasks, state=parent-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| tab=tasks, state=nested / flat / hidden / parent-filtered / progress-tip / sub-tasks-board / sub-tasks-display, width=wide / narrow, platform=web | web | not-started | 0 |
+| tab=tasks, state=nested / flat / hidden / parent-filtered / progress-tip / sub-tasks-board / sub-tasks-display, width=wide / narrow, platform=web | web | partial | 2 |
 | tab=tasks, state=parent-deleted, width=wide / narrow, platform=web | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):

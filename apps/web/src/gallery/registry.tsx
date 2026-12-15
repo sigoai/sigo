@@ -13,6 +13,7 @@ import { modelsPageEntries } from "./entries/models-page.tsx";
 import { overlayEntries } from "./entries/overlays.tsx";
 import { patternEntries } from "./entries/patterns.tsx";
 import { subTaskEntries } from "./entries/sub-tasks.tsx";
+import { taskListViewEntries } from "./entries/task-list-views.tsx";
 import { workspaceShareEntries } from "./entries/workspace-share.tsx";
 import type { GalleryEntry } from "./entry.ts";
 
@@ -32,5 +33,6 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...overlayEntries,
   ...patternEntries,
   ...subTaskEntries,
+  ...taskListViewEntries,
   ...workspaceShareEntries,
 };
