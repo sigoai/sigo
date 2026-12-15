@@ -1,14 +1,18 @@
+import "fake-indexeddb/auto";
 import {
   createSigoQueryClient,
   queryKeys,
   remoteAccessStorageKey,
   remoteEnvironmentKey,
 } from "@sigo/state/react";
+import { openSyncSession, syncDbName } from "@sigo/sync-client";
+import { IDBFactory } from "fake-indexeddb";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { readPaletteMemory, recordPaletteVisit } from "../workbench/palette-memory-storage.ts";
 import {
   authorizeWebEnvironment,
+  authorizeWebService,
   bindWebAccessQueries,
   canUseWebLease,
   clearWebEnvironment,
@@ -236,4 +240,51 @@ test("revocation, membership removal, and sign-out erase the affected Palette me
 
   await clearWebService(origin);
   expect(owners()).toEqual([]);
+});
+
+test("sign-out erases Workspace and Account replicas and preserves a different Service", async () => {
+  const serviceOrigin = "https://signed-out.example";
+  const otherOrigin = "https://open.example";
+  const workspace = { serviceOrigin, accountId: "alice", kind: "workspace", id: "one" };
+  const personal = { ...workspace, kind: "personal" };
+  const otherAccount = { ...workspace, accountId: "bob" };
+  const otherService = { ...workspace, serviceOrigin: otherOrigin };
+  const scopes = [workspace, personal, otherAccount, otherService];
+  const factory = new IDBFactory();
+  vi.stubGlobal("indexedDB", factory);
+  try {
+    // Simulate browsers that can open IndexedDB but cannot enumerate databases.
+    const list = factory.databases.bind(factory);
+    Object.defineProperty(factory, "databases", { value: undefined });
+    for (const scope of scopes) {
+      const session = openSyncSession({
+        scope,
+        collections: [],
+        autoReconnect: false,
+        broadcastChannel: null,
+        transport: {
+          connect: () => Promise.reject(new Error("Offline")),
+          createHttpClient: () => {
+            throw new Error("Offline");
+          },
+          decodeEvent: () => undefined,
+        },
+      });
+      await session.localReady;
+      session.close();
+    }
+
+    const replicaNames = async () =>
+      (await list())
+        .flatMap(({ name }) => (name?.startsWith("sigo-sync:v1:") ? [name] : []))
+        .sort((a, b) => a.localeCompare(b));
+    expect(await replicaNames()).toEqual(scopes.map(syncDbName).sort((a, b) => a.localeCompare(b)));
+    await clearWebService(serviceOrigin);
+    expect(await replicaNames()).toEqual([syncDbName(otherService)]);
+
+    await authorizeWebService(serviceOrigin);
+    expect(await replicaNames()).toEqual([syncDbName(otherService)]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-import { workspaceRoleSchema } from "../contract.ts";
+import { syncRoleSchema } from "./protocol.ts";
 
-// IndexedDB object stores and stored-record schemas for the per-Workspace replica (ADR-0059, SIGO-650).
+// IndexedDB object stores and stored-record schemas for the per-scope replica (ADR-0059, SIGO-650).
 // Object stores: `meta` (state + leader lease + bulk snapshot), `rows` (collection entity rows), and
 // `outbox` (persisted mutations).
 
@@ -17,17 +17,15 @@ export const META_SNAPSHOT_KEY = "snapshot";
 
 export const storedMetaStateSchema: z.ZodObject<{
   key: z.ZodLiteral<"state">;
-  workspaceId: z.ZodString;
-  workspaceKey: z.ZodString;
+  scopeKey: z.ZodString;
   seq: z.ZodNumber;
-  role: z.ZodOptional<z.ZodNullable<typeof workspaceRoleSchema>>;
+  role: z.ZodOptional<z.ZodNullable<typeof syncRoleSchema>>;
   updatedAt: z.ZodNumber;
 }> = z.object({
   key: z.literal(META_STATE_KEY),
-  workspaceId: z.string(),
-  workspaceKey: z.string(),
+  scopeKey: z.string(),
   seq: z.number().int().min(0),
-  role: workspaceRoleSchema.nullable().optional(),
+  role: syncRoleSchema.nullable().optional(),
   updatedAt: z.number().int(),
 });
 

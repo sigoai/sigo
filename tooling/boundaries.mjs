@@ -86,12 +86,17 @@ export function checkBoundary(root, file, specifier) {
   ) {
     return "Pi engine packages, Chord, and subscription CLI SDKs may only be imported inside @sigo/pi-brain-adapter (ADR-0031).";
   }
-  // ADR-0059: quarantine TanStack DB behind the @sigo/workspaces sync client interface.
+  // ADR-0059: keep TanStack DB inside the shared client and the Workspace React binding.
   if (
+    quarantinedSyncDb.test(specifier) &&
     !(source.tier === "contexts" && source.name === "workspaces") &&
-    quarantinedSyncDb.test(specifier)
+    !(
+      source.tier === "packages" &&
+      source.name === "sync-client" &&
+      specifier !== "@tanstack/react-db"
+    )
   ) {
-    return "TanStack DB may only be imported inside @sigo/workspaces and exposed through the sync client interface (ADR-0059).";
+    return "TanStack DB may only be imported inside the shared sync client and its Workspace bindings (ADR-0059).";
   }
   // ADR-0060: quarantine Yjs, y-partyserver, and collaboration wire primitives inside @sigo/collab.
   if (

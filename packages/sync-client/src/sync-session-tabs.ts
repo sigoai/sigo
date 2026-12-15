@@ -1,6 +1,6 @@
-import { WorkspaceSyncMutationRejectedError } from "./workspace-sync-outbox.ts";
-import type { SyncSessionRuntime } from "./workspace-sync-session-runtime.ts";
-import type { TabSyncMessage } from "./workspace-tab-coordinator.ts";
+import { SyncMutationRejectedError } from "./sync-outbox.ts";
+import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
+import type { TabSyncMessage } from "./tab-coordinator.ts";
 
 // Applies BroadcastChannel messages from the leader tab to follower tabs.
 
@@ -14,7 +14,7 @@ export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMe
           senderId: runtime.tabCoordinator.tabId,
           status: runtime.status,
           seq: runtime.seq,
-          workspaceKey: runtime.workspaceKey,
+          scopeKey: runtime.scopeKey,
           role: runtime.role,
           pendingCount: runtime.pendingCount,
         });
@@ -24,7 +24,7 @@ export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMe
     case "leader_state": {
       if (runtime.leader) return;
       if (message.seq > runtime.seq) runtime.seq = message.seq;
-      if (message.workspaceKey) runtime.workspaceKey = message.workspaceKey;
+      if (message.scopeKey) runtime.scopeKey = message.scopeKey;
       if (message.role !== null) runtime.role = message.role;
       runtime.setPendingCount(message.pendingCount);
       runtime.setStatus(message.status);
@@ -67,7 +67,7 @@ export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMe
       const waiter = runtime.mutationWaiters.get(message.rejection.mutationId);
       if (waiter) {
         runtime.mutationWaiters.delete(message.rejection.mutationId);
-        waiter.reject(new WorkspaceSyncMutationRejectedError(message.rejection));
+        waiter.reject(new SyncMutationRejectedError(message.rejection));
       }
       runtime.notifySession();
       return;
@@ -83,15 +83,15 @@ export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMe
     case "snapshot_applied": {
       if (runtime.leader) return;
       runtime.seq = message.seq;
-      runtime.workspaceKey = message.workspaceKey;
+      runtime.scopeKey = message.scopeKey;
       if (message.role !== null) runtime.role = message.role;
       void runtime.hydrateFromStorage().then(() => {
         runtime.notifySession();
       });
       return;
     }
-    case "roster_updated": {
-      runtime.workspaceKey = message.workspaceKey;
+    case "metadata_updated": {
+      runtime.scopeKey = message.scopeKey;
       runtime.role = message.role;
       runtime.notifySession();
       return;

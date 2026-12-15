@@ -1,13 +1,13 @@
 import type { Collection } from "@tanstack/db";
 import { z } from "zod";
 
-import type { WorkspaceChangeRecord } from "../sync-contract.ts";
-import type { WorkspacePatchCondition } from "./workspace-sync-patch.ts";
+import type { SyncChangeRecord } from "./protocol.ts";
+import type { SyncPatchCondition } from "./sync-patch.ts";
 
-// Collection vocabulary for the Workspace sync client: collection descriptors, the public typed facade,
+// Collection vocabulary for the Sync client: collection descriptors, the public typed facade,
 // and the internal synced/optimistic row state each collection keeps.
 
-export interface WorkspaceSyncCollectionEntry {
+export interface SyncCollectionEntry {
   readonly name: string;
   readonly readKey?: ((item: Record<string, unknown>) => string | undefined) | undefined;
   readonly parseEntry: (
@@ -15,29 +15,29 @@ export interface WorkspaceSyncCollectionEntry {
   ) => { readonly id: string; readonly item: Record<string, unknown> } | undefined;
 }
 
-export interface WorkspaceSyncCollectionDescriptor<
+export interface SyncCollectionDescriptor<
   T extends Record<string, unknown>,
-> extends WorkspaceSyncCollectionEntry {
+> extends SyncCollectionEntry {
   readonly schema: z.ZodType<T>;
   readonly getKey: (item: T) => string;
   readonly readTyped?: ((item: Record<string, unknown>) => T | undefined) | undefined;
   readonly rememberTyped?: ((item: T) => void) | undefined;
   readonly getCachedFacade?:
-    | ((owner: object, create: () => WorkspaceSyncCollection<T>) => WorkspaceSyncCollection<T>)
+    | ((owner: object, create: () => SyncCollection<T>) => SyncCollection<T>)
     | undefined;
 }
 
-/** Creates a typed, runtime-validated collection descriptor for `openWorkspaceSyncSession` and `getCollection`. */
-export function defineWorkspaceCollection<T extends Record<string, unknown>>(config: {
+/** Creates a typed, runtime-validated collection descriptor for `openSyncSession` and `getCollection`. */
+export function defineSyncCollection<T extends Record<string, unknown>>(config: {
   readonly name: string;
   readonly schema: z.ZodType<T>;
   readonly getKey: (item: T) => string;
   /** Optional fast structural validator for hot 10k-row snapshot paths; falls back to `schema.safeParse`. */
   readonly fastParse?: ((raw: unknown) => T | undefined) | undefined;
-}): WorkspaceSyncCollectionDescriptor<T> {
+}): SyncCollectionDescriptor<T> {
   const { fastParse } = config;
   const validatedItems = new WeakMap<Record<string, unknown>, T>();
-  const facadesByOwner = new WeakMap<object, WorkspaceSyncCollection<T>>();
+  const facadesByOwner = new WeakMap<object, SyncCollection<T>>();
   return {
     name: config.name,
     schema: config.schema,
@@ -73,7 +73,7 @@ export function defineWorkspaceCollection<T extends Record<string, unknown>>(con
   };
 }
 
-export interface WorkspaceSyncCollection<T extends Record<string, unknown>> {
+export interface SyncCollection<T extends Record<string, unknown>> {
   readonly name: string;
   get(id: string): T | undefined;
   has(id: string): boolean;
@@ -87,7 +87,7 @@ export interface WorkspaceSyncCollection<T extends Record<string, unknown>> {
     mutationId: string,
     id: string,
     patch: Partial<T>,
-    when?: readonly WorkspacePatchCondition[],
+    when?: readonly SyncPatchCondition[],
   ): void;
   applyOptimisticDelete(mutationId: string, id: string): void;
   clearOptimistic(mutationId: string): void;
@@ -112,11 +112,11 @@ export type InternalOptimisticOp =
       readonly op: "patch";
       readonly id: string;
       readonly patch: Record<string, unknown>;
-      readonly when?: readonly WorkspacePatchCondition[] | undefined;
+      readonly when?: readonly SyncPatchCondition[] | undefined;
     };
 
 export interface InternalCollectionState {
-  readonly entry: WorkspaceSyncCollectionEntry;
+  readonly entry: SyncCollectionEntry;
   readonly tanstack: Collection<Record<string, unknown>, string>;
   readonly syncedRows: Map<string, Record<string, unknown>>;
   readonly effectiveRows: Map<string, Record<string, unknown>>;
@@ -131,7 +131,7 @@ export interface InternalCollectionState {
   replaceAllSynced(items: readonly Record<string, unknown>[]): void;
   upsertSyncedBatch(items: readonly Record<string, unknown>[]): string[];
   pruneSyncedExcept(keepIds: ReadonlySet<string>): void;
-  applySyncedChange(change: WorkspaceChangeRecord): void;
+  applySyncedChange(change: SyncChangeRecord): void;
   applyOptimistic(
     mutationId: string,
     op:
@@ -141,7 +141,7 @@ export interface InternalCollectionState {
           readonly op: "patch";
           readonly id: string;
           readonly patch: Record<string, unknown>;
-          readonly when?: readonly WorkspacePatchCondition[] | undefined;
+          readonly when?: readonly SyncPatchCondition[] | undefined;
         },
   ): void;
   clearOptimistic(mutationId: string): void;

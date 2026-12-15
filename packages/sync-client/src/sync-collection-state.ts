@@ -1,24 +1,20 @@
 import { createCollection } from "@tanstack/db";
 
-import type { WorkspaceChangeRecord } from "../sync-contract.ts";
+import type { SyncChangeRecord } from "./protocol.ts";
 import {
   stripVirtualProps,
   type InternalCollectionState,
   type InternalOptimisticOp,
   type SyncWriter,
-  type WorkspaceSyncCollectionEntry,
-} from "./workspace-sync-collections.ts";
-import {
-  applyFieldPatch,
-  matchesPatchConditions,
-  type WorkspacePatchCondition,
-} from "./workspace-sync-patch.ts";
+  type SyncCollectionEntry,
+} from "./sync-collections.ts";
+import { applyFieldPatch, matchesPatchConditions, type SyncPatchCondition } from "./sync-patch.ts";
 
 // Internal per-collection synced rows, optimistic overlay, and TanStack DB mirror.
 
 export function createInternalCollection(
-  workspaceId: string,
-  entry: WorkspaceSyncCollectionEntry,
+  scopeId: string,
+  entry: SyncCollectionEntry,
   notifyCollection: (notify: () => void) => void,
 ): InternalCollectionState {
   const syncedRows = new Map<string, Record<string, unknown>>();
@@ -65,7 +61,7 @@ export function createInternalCollection(
   }
 
   const tanstack = createCollection<Record<string, unknown>, string>({
-    id: `workspace:${workspaceId}:${entry.name}`,
+    id: `sync:${scopeId}:${entry.name}`,
     getKey: (item) => {
       const knownKey = entry.readKey?.(item);
       if (knownKey !== undefined) {
@@ -248,7 +244,7 @@ export function createInternalCollection(
     }
   }
 
-  function applySyncedChange(change: WorkspaceChangeRecord): void {
+  function applySyncedChange(change: SyncChangeRecord): void {
     if (change.op === "delete") {
       syncedRows.delete(change.entityId);
       recomputeKeys([change.entityId]);
@@ -269,7 +265,7 @@ export function createInternalCollection(
           readonly op: "patch";
           readonly id: string;
           readonly patch: Record<string, unknown>;
-          readonly when?: readonly WorkspacePatchCondition[] | undefined;
+          readonly when?: readonly SyncPatchCondition[] | undefined;
         },
   ): void {
     let ops = optimisticByMutation.get(mutationId);

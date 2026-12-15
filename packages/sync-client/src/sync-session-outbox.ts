@@ -1,19 +1,16 @@
-import type { WorkspaceMutateInput, WorkspaceMutateOutput } from "../sync-contract.ts";
-import {
-  classifyWorkspaceMutationRejection,
-  WorkspaceSyncMutationRejectedError,
-} from "./workspace-sync-outbox.ts";
-import type { SyncSessionRuntime } from "./workspace-sync-session-runtime.ts";
-import { isBrowserOffline } from "./workspace-sync-transport.ts";
+import type { SyncMutateInput, SyncMutateOutput } from "./protocol.ts";
+import { classifySyncMutationRejection, SyncMutationRejectedError } from "./sync-outbox.ts";
+import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
+import { isBrowserOffline } from "./sync-transport.ts";
 
 // Draining the persistent outbox over the live sync socket, with rejection, retry, and idle reporting.
 
 export async function sendOverSocket(
   runtime: SyncSessionRuntime,
-  input: WorkspaceMutateInput,
-): Promise<WorkspaceMutateOutput> {
+  input: SyncMutateInput,
+): Promise<SyncMutateOutput> {
   if (!runtime.activeRpcClient) {
-    throw new Error("Workspace sync session is not connected.");
+    throw new Error("Sync session is not connected.");
   }
   return runtime.activeRpcClient.mutate(input);
 }
@@ -43,6 +40,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
     while (canDrainOutbox(runtime)) {
       runtime.drainRequested = false;
       const entries = await runtime.outboxStore.list();
+      if (!canDrainOutbox(runtime)) break;
       runtime.setPendingCount(entries.length);
       if (entries.length === 0) break;
 
@@ -62,7 +60,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         break;
       }
 
-      const wireInput: WorkspaceMutateInput = {
+      const wireInput: SyncMutateInput = {
         mutationId: nextEntry.mutationId,
         type: nextEntry.type,
         payload: nextEntry.payload,
@@ -70,6 +68,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
 
       try {
         const ack = await runtime.sendOverSocket(wireInput);
+        if (runtime.closed || runtime.revoked) break;
         const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
         runtime.applyMutationAck(nextEntry.mutationId, changes);
         for (const change of changes) {
@@ -79,6 +78,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
             await runtime.enqueueStorageWrite(() => storage.saveDelta({ seq: deltaSeq, change }));
           }
         }
+        if (runtime.closed || runtime.revoked) break;
         await runtime.outboxStore.remove(nextEntry.mutationId);
         if (ack.seq > runtime.seq) {
           runtime.seq = ack.seq;
@@ -99,11 +99,16 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         }
         runtime.notifySession();
       } catch (error) {
-        const rejection = classifyWorkspaceMutationRejection(error, {
-          mutationId: nextEntry.mutationId,
-          type: nextEntry.type,
-          payload: nextEntry.payload,
-        });
+        if (runtime.closed || runtime.revoked) break;
+        const rejection = classifySyncMutationRejection(
+          runtime.options.permanentRejectionCodes,
+          error,
+          {
+            mutationId: nextEntry.mutationId,
+            type: nextEntry.type,
+            payload: nextEntry.payload,
+          },
+        );
         if (rejection) {
           runtime.clearOptimisticEverywhere(nextEntry.mutationId);
           await runtime.outboxStore.remove(nextEntry.mutationId);
@@ -119,7 +124,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
           const waiter = runtime.mutationWaiters.get(nextEntry.mutationId);
           if (waiter) {
             runtime.mutationWaiters.delete(nextEntry.mutationId);
-            waiter.reject(new WorkspaceSyncMutationRejectedError(rejection));
+            waiter.reject(new SyncMutationRejectedError(rejection));
           }
           runtime.notifySession();
           continue;

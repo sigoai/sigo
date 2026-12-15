@@ -2,37 +2,32 @@ import type { Collection } from "@tanstack/db";
 
 import type {
   InternalCollectionState,
-  WorkspaceSyncCollection,
-  WorkspaceSyncCollectionDescriptor,
-} from "./workspace-sync-collections.ts";
+  SyncCollection,
+  SyncCollectionDescriptor,
+} from "./sync-collections.ts";
 
-// Public typed facade over internal collection state, plus the internal TanStack registry that
-// `@sigo/workspaces/headless` uses to bind readiness without exposing TanStack DB types.
-
-// Internal registry allowing `@sigo/workspaces/headless` to inspect the backing TanStack DB collection
-// without ever exposing TanStack DB types outside `@sigo/workspaces`.
 const internalCollectionByFacade = new WeakMap<
   object,
   Collection<Record<string, unknown>, string>
 >();
 const internalStateByFacade = new WeakMap<object, InternalCollectionState>();
 
-/** @internal Used only by `contexts/workspaces/src/headless/` to bind TanStack DB readiness. */
+/** @internal Supports React bindings without exposing TanStack DB through the collection API. */
 export function getInternalTanStackCollection(
   collection: object,
 ): Collection<Record<string, unknown>, string> | undefined {
   return internalCollectionByFacade.get(collection);
 }
 
-/** @internal Used only by `contexts/workspaces/src/headless/` to read readiness cleanly. */
-export function isWorkspaceSyncCollectionReady(collection: object): boolean {
+/** @internal Reads readiness without exposing the backing collection. */
+export function isSyncCollectionReady(collection: object): boolean {
   return internalStateByFacade.get(collection)?.isReady() ?? true;
 }
 
 export function createTypedFacade<T extends Record<string, unknown>>(
   state: InternalCollectionState,
-  descriptor: WorkspaceSyncCollectionDescriptor<T>,
-): WorkspaceSyncCollection<T> {
+  descriptor: SyncCollectionDescriptor<T>,
+): SyncCollection<T> {
   const localTypedItems = new WeakMap<Record<string, unknown>, T>();
   let cachedSource: readonly Record<string, unknown>[] | null = null;
   let cachedItems: readonly T[] = [];
@@ -63,7 +58,7 @@ export function createTypedFacade<T extends Record<string, unknown>>(
     return items;
   };
 
-  const facade: WorkspaceSyncCollection<T> = {
+  const facade: SyncCollection<T> = {
     name: descriptor.name,
     get: (id) => {
       const value = state.effectiveRows.get(id);

@@ -1,69 +1,61 @@
-import type { WorkspaceRole } from "../contract.ts";
 import type {
-  WorkspaceChangeRecord,
-  WorkspaceMutateInput,
-  WorkspaceMutateOutput,
-  WorkspaceSyncEvent,
-} from "../sync-contract.ts";
+  SyncChangeRecord,
+  SyncMutateInput,
+  SyncMutateOutput,
+  SyncEvent,
+  SyncRole,
+} from "./protocol.ts";
 import type {
-  OpenWorkspaceSyncSessionOptions,
+  OpenSyncSessionOptions,
   SyncRpcClient,
-  WorkspaceSyncSession,
-  WorkspaceSyncStatus,
-  WorkspaceSyncStoragePort,
-  WorkspaceSyncWebSocket,
-} from "./workspace-sync-client-types.ts";
-import type { InternalCollectionState } from "./workspace-sync-collections.ts";
-import type { WorkspaceIndexedDbStore } from "./workspace-sync-idb.ts";
-import type {
-  WorkspaceMutationRejection,
-  WorkspaceOptimisticOp,
-  WorkspaceOutboxStore,
-} from "./workspace-sync-outbox.ts";
-import { connectLeaderSocket, scheduleReconnect } from "./workspace-sync-session-connection.ts";
-import { applySyncEvent } from "./workspace-sync-session-events.ts";
+  SyncSession,
+  SyncStatus,
+  SyncStoragePort,
+  SyncWebSocket,
+} from "./sync-client-types.ts";
+import type { InternalCollectionState } from "./sync-collections.ts";
+import type { SyncIndexedDbStore } from "./sync-idb.ts";
+import type { SyncMutationRejection, SyncOptimisticOp, SyncOutboxStore } from "./sync-outbox.ts";
+import { connectLeaderSocket, scheduleReconnect } from "./sync-session-connection.ts";
+import { applySyncEvent } from "./sync-session-events.ts";
 import {
-  createHttpRpcClient,
   enqueueStorageWrite,
   handleRevoked,
   hydrateFromStorage,
   probeAccessRevocation,
-} from "./workspace-sync-session-lifecycle.ts";
-import { drainOutbox, sendOverSocket } from "./workspace-sync-session-outbox.ts";
-import { handleTabMessage } from "./workspace-sync-session-tabs.ts";
-import type { TabSyncMessage, WorkspaceTabCoordinator } from "./workspace-tab-coordinator.ts";
+} from "./sync-session-lifecycle.ts";
+import { drainOutbox, sendOverSocket } from "./sync-session-outbox.ts";
+import { handleTabMessage } from "./sync-session-tabs.ts";
+import type { TabSyncMessage, SyncTabCoordinator } from "./tab-coordinator.ts";
 
 // Mutable session state plus the callbacks the split session collaborators share. The session creates
 // one runtime; every collaborator reads and writes it through this interface.
 
 export interface MutationWaiter {
-  readonly resolve: (ack: WorkspaceMutateOutput) => void;
+  readonly resolve: (ack: SyncMutateOutput) => void;
   readonly reject: (error: Error) => void;
 }
 
 export interface SyncSessionRuntime {
-  readonly options: OpenWorkspaceSyncSessionOptions;
-  readonly workspaceId: string;
-  readonly serviceOrigin: string;
-  readonly getToken: () => string | Promise<string>;
+  readonly options: OpenSyncSessionOptions;
   readonly autoReconnect: boolean;
   readonly reconnectBaseDelayMs: number;
   readonly reconnectMaxDelayMs: number;
   readonly channelName: string;
 
   readonly collectionsByName: Map<string, InternalCollectionState>;
-  readonly storage: WorkspaceSyncStoragePort | null;
-  readonly outboxStore: WorkspaceOutboxStore;
-  idbStore: WorkspaceIndexedDbStore | null;
+  readonly storage: SyncStoragePort | null;
+  readonly outboxStore: SyncOutboxStore;
+  idbStore: SyncIndexedDbStore | null;
 
-  status: WorkspaceSyncStatus;
+  status: SyncStatus;
   seq: number;
   needsCollectionSnapshot: boolean;
-  workspaceKey: string;
-  role: WorkspaceRole | null;
+  scopeKey: string;
+  role: SyncRole | null;
   pendingCount: number;
   leader: boolean;
-  activeSocket: WorkspaceSyncWebSocket | null;
+  activeSocket: SyncWebSocket | null;
   activeRpcClient: SyncRpcClient | null;
   closed: boolean;
   revoked: boolean;
@@ -84,10 +76,10 @@ export interface SyncSessionRuntime {
   storageQueue: Promise<void>;
   readonly sessionListeners: Set<() => void>;
   pendingCollectionNotifications: Set<() => void> | null;
-  readonly rejectionListeners: Set<(rejection: WorkspaceMutationRejection) => void>;
+  readonly rejectionListeners: Set<(rejection: SyncMutationRejection) => void>;
   readonly mutationWaiters: Map<string, MutationWaiter>;
   readonly idleWaiters: Set<() => void>;
-  tabCoordinator: WorkspaceTabCoordinator | null;
+  tabCoordinator: SyncTabCoordinator | null;
   readonly localReady: Promise<void>;
   readonly ready: Promise<void>;
 
@@ -98,40 +90,36 @@ export interface SyncSessionRuntime {
   notifyCollection(notify: () => void): void;
   batchCollectionChanges(apply: () => void): void;
   notifySession(): void;
-  setStatus(next: WorkspaceSyncStatus): void;
+  setStatus(next: SyncStatus): void;
   setPendingCount(next: number): void;
   checkIdleWaiters(): void;
-  emitRejection(rejection: WorkspaceMutationRejection): void;
+  emitRejection(rejection: SyncMutationRejection): void;
   clearTimers(): void;
-  applyOptimisticOps(mutationId: string, ops: readonly WorkspaceOptimisticOp[]): void;
+  applyOptimisticOps(mutationId: string, ops: readonly SyncOptimisticOp[]): void;
   clearOptimisticEverywhere(mutationId: string): void;
-  applyMutationAck(mutationId: string, changes: readonly WorkspaceChangeRecord[]): void;
+  applyMutationAck(mutationId: string, changes: readonly SyncChangeRecord[]): void;
   enqueueStorageWrite(task: () => Promise<void>): Promise<void>;
   hydrateFromStorage(): Promise<void>;
   handleRevoked(reason: string, fromPeerTab?: boolean): Promise<void>;
-  createHttpRpcClient(): SyncRpcClient;
   probeAccessRevocation(): Promise<boolean>;
   scheduleReconnect(): void;
-  sendOverSocket(input: WorkspaceMutateInput): Promise<WorkspaceMutateOutput>;
+  sendOverSocket(input: SyncMutateInput): Promise<SyncMutateOutput>;
   drainOutbox(): Promise<void>;
   connectLeaderSocket(): Promise<void>;
   handleTabMessage(message: TabSyncMessage): void;
-  applyEvent(event: WorkspaceSyncEvent): void;
+  applyEvent(event: SyncEvent): void;
 }
 
-export interface WorkspaceSyncRuntimeInit {
-  readonly options: OpenWorkspaceSyncSessionOptions;
-  readonly workspaceId: string;
-  readonly serviceOrigin: string;
-  readonly getToken: () => string | Promise<string>;
+export interface SyncRuntimeInit {
+  readonly options: OpenSyncSessionOptions;
   readonly autoReconnect: boolean;
   readonly reconnectBaseDelayMs: number;
   readonly reconnectMaxDelayMs: number;
   readonly channelName: string;
   readonly collectionsByName: Map<string, InternalCollectionState>;
   readonly storage: SyncSessionRuntime["storage"];
-  readonly outboxStore: WorkspaceOutboxStore;
-  readonly idbStore: WorkspaceIndexedDbStore | null;
+  readonly outboxStore: SyncOutboxStore;
+  readonly idbStore: SyncIndexedDbStore | null;
   readonly localReady: Promise<void>;
   readonly ready: Promise<void>;
   readonly resolveLocalReady: () => void;
@@ -139,13 +127,13 @@ export interface WorkspaceSyncRuntimeInit {
   readonly rejectReady: (error: unknown) => void;
 }
 
-export function createSyncRuntime(init: WorkspaceSyncRuntimeInit): SyncSessionRuntime {
+export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
   const runtime: SyncSessionRuntime = {
     ...init,
     status: "connecting",
     seq: 0,
     needsCollectionSnapshot: false,
-    workspaceKey: "",
+    scopeKey: "",
     role: null,
     pendingCount: 0,
     leader: true,
@@ -217,9 +205,6 @@ export function createSyncRuntime(init: WorkspaceSyncRuntimeInit): SyncSessionRu
     handleRevoked(reason, fromPeerTab) {
       return handleRevoked(runtime, reason, fromPeerTab);
     },
-    createHttpRpcClient() {
-      return createHttpRpcClient(runtime);
-    },
     probeAccessRevocation() {
       return probeAccessRevocation(runtime);
     },
@@ -268,7 +253,7 @@ function batchCollectionChanges(runtime: SyncSessionRuntime, apply: () => void):
   }
 }
 
-function setStatus(runtime: SyncSessionRuntime, next: WorkspaceSyncStatus): void {
+function setStatus(runtime: SyncSessionRuntime, next: SyncStatus): void {
   if (runtime.status === next) return;
   if (runtime.revoked && next !== "revoked" && next !== "closed") return;
   runtime.status = next;
@@ -280,7 +265,7 @@ function setStatus(runtime: SyncSessionRuntime, next: WorkspaceSyncStatus): void
       senderId: runtime.tabCoordinator.tabId,
       status: next,
       seq: runtime.seq,
-      workspaceKey: runtime.workspaceKey,
+      scopeKey: runtime.scopeKey,
       role: runtime.role,
       pendingCount: runtime.pendingCount,
     });
@@ -309,7 +294,7 @@ function checkIdleWaiters(runtime: SyncSessionRuntime): void {
   });
 }
 
-function emitRejection(runtime: SyncSessionRuntime, rejection: WorkspaceMutationRejection): void {
+function emitRejection(runtime: SyncSessionRuntime, rejection: SyncMutationRejection): void {
   for (const listener of runtime.rejectionListeners) {
     listener(rejection);
   }
@@ -329,7 +314,7 @@ function clearTimers(runtime: SyncSessionRuntime): void {
 function applyOptimisticOps(
   runtime: SyncSessionRuntime,
   mutationId: string,
-  ops: readonly WorkspaceOptimisticOp[],
+  ops: readonly SyncOptimisticOp[],
 ): void {
   runtime.batchCollectionChanges(() => {
     for (const op of ops) {
@@ -349,7 +334,7 @@ function clearOptimisticEverywhere(runtime: SyncSessionRuntime, mutationId: stri
 function applyMutationAck(
   runtime: SyncSessionRuntime,
   mutationId: string,
-  changes: readonly WorkspaceChangeRecord[],
+  changes: readonly SyncChangeRecord[],
 ): void {
   runtime.batchCollectionChanges(() => {
     for (const change of changes) {
@@ -359,5 +344,4 @@ function applyMutationAck(
   });
 }
 
-export type { WorkspaceSyncSession };
-export type WorkspaceSyncSessionRuntime = SyncSessionRuntime;
+export type { SyncSession };

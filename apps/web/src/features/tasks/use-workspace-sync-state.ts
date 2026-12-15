@@ -24,6 +24,7 @@ import {
   syncWorkspaceDocumentSearchMetadata,
 } from "../documents/document-search-registry.ts";
 import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
+import { canUseWebLease, getWebAccessLease, webAccess } from "../security/access-scopes.ts";
 import {
   clearNewTaskDraft,
   clearPendingNewTaskCollabIds,
@@ -48,6 +49,7 @@ interface UseWorkspaceSyncStateOptions {
   readonly workspace: Workspace | undefined;
   readonly sessionOverride: WorkspaceSyncSession | undefined;
   readonly serviceOrigin: string;
+  readonly accountId: string | undefined;
   readonly bridge: DesktopWorkbench | undefined;
   readonly initialFirstLoad: boolean | undefined;
   readonly initialProgress: WorkspaceSyncProgress | null | undefined;
@@ -61,6 +63,7 @@ export function useWorkspaceSyncState({
   workspace,
   sessionOverride,
   serviceOrigin,
+  accountId,
   bridge,
   initialFirstLoad,
   initialProgress,
@@ -181,7 +184,7 @@ export function useWorkspaceSyncState({
       };
     }
 
-    if (!serviceOrigin) {
+    if (!serviceOrigin || !accountId) {
       store.setState({
         workspaceId: null,
         session: null,
@@ -193,11 +196,15 @@ export function useWorkspaceSyncState({
       return;
     }
 
+    // The lease is tied to the Service access epoch, including logout in another tab.
+    const lease = getWebAccessLease({ origin: serviceOrigin, environmentId: "" });
+    if (!canUseWebLease(lease)) return;
     let cancelled = false;
     rememberSyncedWorkspaceId(serviceOrigin, workspaceId);
     const nextSession = openWorkspaceSyncSession({
       workspaceId,
       serviceOrigin,
+      accountId,
       getToken: createSyncTokenProvider(new URL(serviceOrigin), bridge),
       collections: workspaceSyncCollections,
       onProgress: (progress) => {
@@ -206,6 +213,17 @@ export function useWorkspaceSyncState({
       onAccessRevoked: (reason) => {
         if (!cancelled) handleRevoked(workspaceId, reason);
       },
+    });
+
+    const untrack = webAccess.track(lease, () => {
+      cancelled = true;
+      nextSession.close();
+      store.setState({
+        workspaceId: null,
+        session: null,
+        ...readSessionSyncFields(null),
+        replicaPhase: "hydrating",
+      });
     });
 
     store.setState({
@@ -260,6 +278,7 @@ export function useWorkspaceSyncState({
 
     return () => {
       cancelled = true;
+      untrack();
       unsubSync();
       unsubRejected();
       unsubDocs();
@@ -270,6 +289,7 @@ export function useWorkspaceSyncState({
       nextSession.close();
     };
   }, [
+    accountId,
     bridge,
     initialFirstLoad,
     initialProgress,

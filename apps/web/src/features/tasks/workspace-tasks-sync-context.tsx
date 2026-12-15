@@ -4,9 +4,11 @@ import { canMutateTasks, type TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceRole } from "@sigo/workspaces/contract";
 import { createContext, use, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import {
   clearActiveWorkspaceTasksBridge,
   setActiveWorkspaceTasksBridge,
@@ -63,12 +65,20 @@ export function WorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProp
 }
 
 function LiveWorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProps) {
-  const { service } = useAccountScope();
+  const { host, service } = useAccountScope();
   const bridge = useDesktopBridge();
+  const desktop = useDesktopAccount().data;
+  const browser = useBrowserAccountSession(host ? undefined : service).data;
+  const accountId = host
+    ? desktop?.kind === "signed_in" && desktop.serviceOrigin === service?.origin
+      ? desktop.account.id
+      : undefined
+    : browser?.user.id;
   return (
     <ActiveWorkspaceTasksSyncProvider
       {...props}
       service={service}
+      accountId={accountId}
       bridge={bridge}
       serviceOrigin={service?.origin ?? ""}
     />
@@ -92,11 +102,13 @@ function ActiveWorkspaceTasksSyncProvider({
   service,
   bridge,
   serviceOrigin,
+  accountId,
   children,
 }: WorkspaceTasksSyncProviderProps & {
   readonly service: URL | undefined;
   readonly bridge: DesktopWorkbench | undefined;
   readonly serviceOrigin: string;
+  readonly accountId?: string | undefined;
 }) {
   const [newTaskOpen, setNewTaskOpenState] = useState(false);
   const [newTaskInitialTitle, setNewTaskInitialTitle] = useState<string | undefined>(undefined);
@@ -134,6 +146,7 @@ function ActiveWorkspaceTasksSyncProvider({
     workspace,
     sessionOverride,
     serviceOrigin,
+    accountId,
     bridge,
     initialFirstLoad,
     initialProgress,

@@ -19,6 +19,7 @@ import {
 import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
 
 import { authorizeWebService, clearWebService } from "../security/access-scopes.ts";
+import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import { pageOrigin } from "./page-location.ts";
 
 export {
@@ -144,6 +145,7 @@ export function redeemHandoff(service: URL, handoff: WebHandoff): Promise<boolea
       const token = await api(service).redeemWebHandoff(handoff.token);
       if (token) {
         if (loadToken(service)) await clearWebService(service.origin);
+        else await eraseLegacyWorkspaceReplicas(service.origin);
         await authorizeWebService(service.origin);
         saveToken(service, token);
       }

@@ -1,19 +1,15 @@
 import { deleteDB, openDB, wrap, type IDBPDatabase } from "idb";
 
-import {
-  BY_COLLECTION_INDEX,
-  META_STORE,
-  OUTBOX_STORE,
-  ROWS_STORE,
-} from "./workspace-sync-idb-schema.ts";
+import { BY_COLLECTION_INDEX, META_STORE, OUTBOX_STORE, ROWS_STORE } from "./sync-idb-schema.ts";
 
-// IndexedDB handle management for the per-Workspace replica: factory detection, database upgrade, and
+// IndexedDB handle management for the per-scope replica: factory detection, database upgrade, and
 // deletion, with a structural subset of `IDBFactory` so Node/Workers typecheck cleanly.
 
 /** Structural subset of `IDBFactory` so non-DOM TypeScript targets (Node/Workers) typecheck cleanly. */
-export interface WorkspaceSyncIdbFactory {
+export interface SyncIdbFactory {
   open(name: string, version?: number): unknown;
   deleteDatabase(name: string): unknown;
+  databases?(): Promise<readonly { readonly name?: string | undefined }[]>;
 }
 
 interface RawIdbOpenRequest {
@@ -25,7 +21,7 @@ interface RawIdbOpenRequest {
   addEventListener(type: string, listener: (event: unknown) => void): void;
 }
 
-function isIdbFactory(value: unknown): value is WorkspaceSyncIdbFactory {
+function isIdbFactory(value: unknown): value is SyncIdbFactory {
   return (
     value !== null &&
     typeof value === "object" &&
@@ -43,20 +39,14 @@ function isRawIdbRequest(value: unknown): value is RawIdbOpenRequest {
 }
 
 /** Returns `globalThis.indexedDB` when present without relying on DOM ambient types. */
-export function readGlobalIndexedDb(): WorkspaceSyncIdbFactory | undefined {
+export function readGlobalIndexedDb(): SyncIdbFactory | undefined {
   const candidate: unknown = Reflect.get(globalThis, "indexedDB");
   return isIdbFactory(candidate) ? candidate : undefined;
 }
 
-export const WORKSPACE_SYNC_IDB_VERSION = 1;
-export const WORKSPACE_SYNC_IDB_PREFIX = "sigo-workspace-sync:v1:";
+export const SYNC_IDB_VERSION = 1;
 
-/** Canonical per-Workspace IndexedDB database name scoped by Service origin and Workspace id. */
-export function workspaceSyncDbName(serviceOrigin: string, workspaceId: string): string {
-  return `${WORKSPACE_SYNC_IDB_PREFIX}${encodeURIComponent(serviceOrigin)}:${encodeURIComponent(workspaceId)}`;
-}
-
-function upgradeWrappedWorkspaceSyncDb(db: IDBPDatabase): void {
+function upgradeSyncDb(db: IDBPDatabase): void {
   if (!db.objectStoreNames.contains(META_STORE)) {
     db.createObjectStore(META_STORE, { keyPath: "key" });
   }
@@ -87,30 +77,32 @@ function wrapDatabase(rawDb: unknown): IDBPDatabase {
 }
 
 export function openWithFactory(
-  factory: WorkspaceSyncIdbFactory,
+  factory: SyncIdbFactory,
   dbName: string,
   onVersionChange: () => void,
 ): Promise<IDBPDatabase> {
   const globalFactory = readGlobalIndexedDb();
   if (globalFactory && factory === globalFactory) {
-    return openDB(dbName, WORKSPACE_SYNC_IDB_VERSION, {
+    return openDB(dbName, SYNC_IDB_VERSION, {
       upgrade(db) {
-        upgradeWrappedWorkspaceSyncDb(db);
+        upgradeSyncDb(db);
       },
-      blocking() {
+      blocking(_currentVersion, _newVersion, event) {
+        const database = event.target;
+        if (isWrappedDatabase(database)) database.close();
         onVersionChange();
       },
     });
   }
 
   return new Promise((resolve, reject) => {
-    const request = factory.open(dbName, WORKSPACE_SYNC_IDB_VERSION);
+    const request = factory.open(dbName, SYNC_IDB_VERSION);
     if (!isRawIdbRequest(request)) {
       reject(new Error(`Invalid IndexedDB open request for ${dbName}`));
       return;
     }
     request.onupgradeneeded = () => {
-      upgradeWrappedWorkspaceSyncDb(wrapDatabase(request.result));
+      upgradeSyncDb(wrapDatabase(request.result));
     };
     request.onsuccess = () => {
       const wrapped = wrapDatabase(request.result);
@@ -124,13 +116,13 @@ export function openWithFactory(
       reject(
         request.error instanceof Error
           ? request.error
-          : new Error(`Failed to open Workspace sync IndexedDB: ${dbName}`),
+          : new Error(`Failed to open Sync IndexedDB: ${dbName}`),
       );
     });
   });
 }
 
-export function deleteWithFactory(factory: WorkspaceSyncIdbFactory, dbName: string): Promise<void> {
+export function deleteWithFactory(factory: SyncIdbFactory, dbName: string): Promise<void> {
   const globalFactory = readGlobalIndexedDb();
   if (globalFactory && factory === globalFactory) {
     return deleteDB(dbName);
@@ -147,25 +139,18 @@ export function deleteWithFactory(factory: WorkspaceSyncIdbFactory, dbName: stri
       reject(
         request.error instanceof Error
           ? request.error
-          : new Error(`Failed to delete Workspace sync IndexedDB: ${dbName}`),
+          : new Error(`Failed to delete Sync IndexedDB: ${dbName}`),
       );
     });
   });
 }
 
-export interface DeleteWorkspaceSyncReplicaOptions {
-  readonly workspaceId: string;
-  readonly serviceOrigin: string;
-  readonly dbName?: string | undefined;
-  readonly indexedDB?: WorkspaceSyncIdbFactory | undefined;
+export interface DeleteSyncReplicaOptions {
+  readonly dbName: string;
+  readonly indexedDB?: SyncIdbFactory | undefined;
 }
 
-/** Deletes a Workspace's local IndexedDB replica, cursor, and persisted outbox. */
-export async function deleteWorkspaceSyncReplica(
-  options: DeleteWorkspaceSyncReplicaOptions,
-): Promise<void> {
+export async function deleteSyncReplica(options: DeleteSyncReplicaOptions): Promise<void> {
   const factory = options.indexedDB ?? readGlobalIndexedDb();
-  if (!factory) return;
-  const dbName = options.dbName ?? workspaceSyncDbName(options.serviceOrigin, options.workspaceId);
-  await deleteWithFactory(factory, dbName);
+  if (factory) await deleteWithFactory(factory, options.dbName);
 }

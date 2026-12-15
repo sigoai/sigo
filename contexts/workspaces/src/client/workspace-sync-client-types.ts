@@ -1,4 +1,9 @@
-import type { ContractRouterClient } from "@orpc/contract";
+import type {
+  SyncCollection as WorkspaceSyncCollection,
+  SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
+  SyncCollectionEntry as WorkspaceSyncCollectionEntry,
+} from "@sigo/sync-client";
+import type { SyncBroadcastChannelFactory as WorkspaceSyncBroadcastChannelFactory } from "@sigo/sync-client";
 
 import type { WorkspaceRole } from "../contract.ts";
 import type {
@@ -7,25 +12,18 @@ import type {
   WorkspaceMutateOutput,
   WorkspaceQueryInput,
   WorkspaceSnapshotPhase,
-  WorkspaceSyncContract,
 } from "../sync-contract.ts";
-import type {
-  WorkspaceSyncCollection,
-  WorkspaceSyncCollectionDescriptor,
-  WorkspaceSyncCollectionEntry,
-} from "./workspace-sync-collections.ts";
 import type { WorkspaceSyncIdbFactory, WorkspaceSyncPersistedState } from "./workspace-sync-idb.ts";
 import type {
   WorkspaceClientMutateInput,
   WorkspaceMutationRejection,
 } from "./workspace-sync-outbox.ts";
-import type { WorkspaceSyncBroadcastChannelFactory } from "./workspace-tab-coordinator.ts";
 
 export type {
-  WorkspaceSyncCollection,
-  WorkspaceSyncCollectionDescriptor,
-  WorkspaceSyncCollectionEntry,
-} from "./workspace-sync-collections.ts";
+  SyncCollection as WorkspaceSyncCollection,
+  SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
+  SyncCollectionEntry as WorkspaceSyncCollectionEntry,
+} from "@sigo/sync-client";
 
 // Public types for the headless Workspace sync client (ADR-0059, SIGO-649, SIGO-650).
 
@@ -73,6 +71,8 @@ export interface WorkspaceSyncOutboxPort {
 export interface OpenWorkspaceSyncSessionOptions {
   readonly workspaceId: string;
   readonly serviceOrigin: string;
+  /** Account confirmed by the Access lifecycle before opening browser storage. */
+  readonly accountId?: string | undefined;
   readonly getToken: () => string | Promise<string>;
   readonly collections: readonly WorkspaceSyncCollectionEntry[];
   readonly connectWebSocket?: WorkspaceSyncConnectWebSocket | undefined;
@@ -127,5 +127,3 @@ export interface WorkspaceSyncSession {
   subscribe(listener: () => void): () => void;
   close(): void;
 }
-
-export type SyncRpcClient = ContractRouterClient<WorkspaceSyncContract>;

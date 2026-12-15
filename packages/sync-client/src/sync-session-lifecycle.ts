@@ -1,8 +1,4 @@
-import { ORPCError } from "@orpc/client";
-
-import { createWorkspaceHttpClient } from "./workspace-http-client.ts";
-import type { SyncRpcClient } from "./workspace-sync-client-types.ts";
-import type { SyncSessionRuntime } from "./workspace-sync-session-runtime.ts";
+import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 
 // Session storage queue, local hydration, revocation, and HTTP probing.
 
@@ -33,7 +29,7 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
         runtime.needsCollectionSnapshot = options.collections.some(
           ({ name }) => !cachedNames.has(name),
         );
-        runtime.workspaceKey = cached.workspaceKey;
+        runtime.scopeKey = cached.scopeKey;
         if (cached.role !== undefined) runtime.role = cached.role;
         for (const [name, col] of runtime.collectionsByName) {
           const items = cached.collections[name];
@@ -47,10 +43,12 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
   if (!options.outbox && !runtime.closed && !runtime.revoked) {
     try {
       const pendingEntries = await runtime.outboxStore.list();
-      for (const entry of pendingEntries) {
-        runtime.applyOptimisticOps(entry.mutationId, entry.optimistic);
+      if (!runtime.closed && !runtime.revoked) {
+        for (const entry of pendingEntries) {
+          runtime.applyOptimisticOps(entry.mutationId, entry.optimistic);
+        }
+        runtime.setPendingCount(pendingEntries.length);
       }
-      runtime.setPendingCount(pendingEntries.length);
     } catch {
       // Non-fatal: outbox restore errors will recover on next sync.
     }
@@ -111,31 +109,16 @@ export async function handleRevoked(
   runtime.rejectReady(revokeError);
 }
 
-export function createHttpRpcClient(runtime: SyncSessionRuntime): SyncRpcClient {
-  return createWorkspaceHttpClient({
-    serviceOrigin: runtime.serviceOrigin,
-    workspaceId: runtime.workspaceId,
-    getToken: runtime.getToken,
-    fetch: runtime.options.fetch,
-  });
-}
-
-/**
- * Probes the HTTP sync endpoint after a failed WebSocket upgrade to distinguish
- * "offline / transient transport failure" from "HTTP 404 member removed / Workspace deleted".
- */
+/** Probes access after a failed connection, leaving transient failures eligible for reconnect. */
 export async function probeAccessRevocation(runtime: SyncSessionRuntime): Promise<boolean> {
   if (runtime.closed || runtime.revoked) return false;
-  if (!runtime.options.fetch && typeof globalThis.fetch === "undefined") return false;
   try {
-    const httpClient = runtime.createHttpRpcClient();
-    await httpClient.pull({ sinceSeq: runtime.seq });
-    return false;
-  } catch (error) {
-    if (error instanceof ORPCError && error.code === "NOT_FOUND") {
-      await runtime.handleRevoked("member_removed");
-      return true;
-    }
+    const reason = await runtime.options.transport.probeRevocation?.(runtime.seq);
+    if (reason === undefined) return false;
+    await runtime.handleRevoked(reason);
+    return true;
+  } catch {
+    // Offline and other transient probe failures are retried by reconnect.
     return false;
   }
 }

@@ -1,10 +1,10 @@
-import type { WorkspaceSyncEvent } from "../sync-contract.ts";
-import { isPlainRecord } from "./workspace-sync-collections.ts";
-import type { SyncSessionRuntime } from "./workspace-sync-session-runtime.ts";
+import type { SyncEvent } from "./protocol.ts";
+import { isPlainRecord } from "./sync-collections.ts";
+import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 
 // Applies one server sync event to the replica: snapshot assembly, deltas, catch-up, and roster updates.
 
-export function applySyncEvent(runtime: SyncSessionRuntime, event: WorkspaceSyncEvent): void {
+export function applySyncEvent(runtime: SyncSessionRuntime, event: SyncEvent): void {
   switch (event.type) {
     case "snapshot_start": {
       runtime.snapshotBuffer = new Map();
@@ -14,10 +14,10 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: WorkspaceSync
         runtime.snapshotSeenIds.set(name, new Set());
       }
       runtime.snapshotSeq = event.seq;
-      runtime.snapshotKey = event.workspaceKey;
+      runtime.snapshotKey = event.scopeKey ?? runtime.scopeKey;
       runtime.snapshotTotal = event.totalCount;
       runtime.snapshotLoaded = 0;
-      runtime.workspaceKey = event.workspaceKey;
+      runtime.scopeKey = runtime.snapshotKey;
       runtime.options.onProgress?.({ loaded: 0, total: runtime.snapshotTotal });
       return;
     }
@@ -74,7 +74,7 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: WorkspaceSync
         void runtime.enqueueStorageWrite(async () => {
           await storage.saveSnapshot({
             seq: finishedSeq,
-            workspaceKey: finishedKey,
+            scopeKey: finishedKey,
             role,
             collections: persisted,
           });
@@ -82,7 +82,7 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: WorkspaceSync
             type: "snapshot_applied",
             senderId: runtime.tabCoordinator.tabId,
             seq: finishedSeq,
-            workspaceKey: finishedKey,
+            scopeKey: finishedKey,
             role,
           });
         });
@@ -112,15 +112,15 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: WorkspaceSync
     }
     case "caught_up": {
       runtime.seq = Math.max(runtime.seq, event.seq);
-      runtime.workspaceKey = event.workspaceKey;
-      runtime.role = event.role;
+      runtime.scopeKey = event.scopeKey ?? runtime.scopeKey;
+      if (event.role !== undefined) runtime.role = event.role;
       runtime.reconnectAttempt = 0;
       const { idbStore } = runtime;
       if (idbStore) {
-        const key = runtime.workspaceKey;
+        const key = runtime.scopeKey;
         const nextRole = runtime.role;
         void runtime.enqueueStorageWrite(() =>
-          idbStore.saveMetadata({ workspaceKey: key, role: nextRole }),
+          idbStore.saveMetadata({ scopeKey: key, role: nextRole }),
         );
       }
       runtime.setStatus("synced");
@@ -133,21 +133,21 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: WorkspaceSync
         .catch(() => undefined);
       return;
     }
-    case "roster_updated": {
-      runtime.workspaceKey = event.workspaceKey;
+    case "metadata_updated": {
+      runtime.scopeKey = event.scopeKey;
       runtime.role = event.role;
       const { idbStore } = runtime;
       if (idbStore) {
-        const key = runtime.workspaceKey;
+        const key = runtime.scopeKey;
         const nextRole = runtime.role;
         void runtime.enqueueStorageWrite(() =>
-          idbStore.saveMetadata({ workspaceKey: key, role: nextRole }),
+          idbStore.saveMetadata({ scopeKey: key, role: nextRole }),
         );
       }
       runtime.tabCoordinator?.broadcast({
-        type: "roster_updated",
+        type: "metadata_updated",
         senderId: runtime.tabCoordinator.tabId,
-        workspaceKey: runtime.workspaceKey,
+        scopeKey: runtime.scopeKey,
         role: runtime.role,
       });
       runtime.notifySession();

@@ -825,6 +825,9 @@ importers:
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
+      '@sigo/sync-client':
+        specifier: workspace:*
+        version: link:../../packages/sync-client
       '@sigo/streaming-render':
         specifier: workspace:*
         version: link:../../packages/streaming-render
@@ -924,6 +927,9 @@ importers:
       input-otp:
         specifier: ^1.4.0
         version: 1.5.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      fake-indexeddb:
+        specifier: 6.2.9
+        version: 6.2.9
       jsdom:
         specifier: ^27.4.0
         version: 27.4.0(@noble/hashes@2.4.0)
@@ -1538,6 +1544,9 @@ importers:
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
+      '@sigo/sync-client':
+        specifier: workspace:*
+        version: link:../../packages/sync-client
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -1880,6 +1889,25 @@ importers:
       unicode-segmenter:
         specifier: ^0.17.3
         version: 0.17.3
+    devDependencies:
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
+
+  packages/sync-client:
+    dependencies:
+      '@tanstack/db':
+        specifier: 1.0.0-rc.1.6
+        version: 1.0.0-rc.1.6(typescript@7.0.2)
+      '@tanstack/offline-transactions':
+        specifier: 1.2.1
+        version: 1.2.1(@tanstack/db@1.0.0-rc.1.6(typescript@7.0.2))(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))
+      idb:
+        specifier: 8.0.4
+        version: 8.0.4
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@sigo/typescript-config':
         specifier: workspace:*
