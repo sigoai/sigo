@@ -52,7 +52,10 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
     let confirmed = false;
     let revoked = false;
     const pending = new Set<string>([DEVICE_B]);
-    const tickets = new Map<string, number>();
+    const tickets = new Map<
+      string,
+      { expiresAtMs: number; redeemed?: { name: string | null; kind: string | null } }
+    >();
 
     const register = (rpc: DaemonRpcServer) => {
       rpc.handleUnary(EnvironmentService.method.hello, () => ({
@@ -91,6 +94,7 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
 
       rpc.handleUnary(DeviceAccessService.method.listDevices, rejectDeviceOnly);
       rpc.handleUnary(DeviceAccessService.method.setPolicy, rejectDeviceOnly);
+      rpc.handleUnary(DeviceAccessService.method.redeemTicket, rejectDeviceOnly);
 
       rpc.handleUnary(OwnerAccessService.method.listOwnerDevices, () => {
         guardOwner();
@@ -188,11 +192,13 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
         return { done: true, policy };
       });
 
+      let ticketSeq = 0;
       rpc.handleUnary(OwnerAccessService.method.issueTicket, () => {
         guardOwner();
-        const ticket = "T".repeat(43);
+        ticketSeq += 1;
+        const ticket = `${String(ticketSeq).padStart(3, "0")}${"T".repeat(40)}`;
         const expiresAtMs = Date.now() + 600_000;
-        tickets.set(ticket, expiresAtMs);
+        tickets.set(ticket, { expiresAtMs });
         return {
           ticket,
           expiresAtMs,
@@ -204,8 +210,8 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
 
       rpc.handleUnary(OwnerAccessService.method.getTicketStatus, (req) => {
         guardOwner();
-        const exp = tickets.get(req.ticket);
-        if (!exp) {
+        const entry = tickets.get(req.ticket);
+        if (!entry) {
           return {
             state: TicketState.EXPIRED,
             expiresAtMs: 0,
@@ -215,9 +221,19 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
             hasDeviceKind: false,
           };
         }
+        if (entry.redeemed) {
+          return {
+            state: TicketState.REDEEMED,
+            expiresAtMs: 0,
+            deviceName: entry.redeemed.name ?? "",
+            hasDeviceName: entry.redeemed.name !== null,
+            deviceKind: entry.redeemed.kind ?? "",
+            hasDeviceKind: entry.redeemed.kind !== null,
+          };
+        }
         return {
           state: TicketState.WAITING,
-          expiresAtMs: exp,
+          expiresAtMs: entry.expiresAtMs,
           deviceName: "",
           hasDeviceName: false,
           deviceKind: "",
@@ -227,7 +243,10 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
 
       rpc.handleUnary(OwnerAccessService.method.cancelTicket, (req) => {
         guardOwner();
-        tickets.delete(req.ticket);
+        const entry = tickets.get(req.ticket);
+        if (entry && !entry.redeemed) {
+          tickets.delete(req.ticket);
+        }
         return { done: true };
       });
     };
@@ -245,6 +264,10 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
     });
     chmodSync(socketPath, 0o600);
     return {
+      markTicketRedeemed(ticket: string, name: string | null, kind: string | null) {
+        const entry = tickets.get(ticket);
+        if (entry) entry.redeemed = { name, kind };
+      },
       async stop() {
         for (const session of sessions) session.close();
         await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -329,6 +352,23 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
     const expiredRes = await post("/api/access/tickets/status", { ticket: issued.ticket });
     expect(ticketStatusSchema.parse(await expiredRes.json())).toEqual({ state: "expired" });
 
+    // Redeemed ticket status (named device) and invalid ticket validation
+    const redeemedIssued = issuedTicketSchema.parse(
+      await (await post("/api/access/tickets/issue")).json(),
+    );
+    mock.markTicketRedeemed(redeemedIssued.ticket, "iPhone 17 Pro", "phone");
+    const redeemedRes = await post("/api/access/tickets/status", {
+      ticket: redeemedIssued.ticket,
+    });
+    expect(redeemedRes.status).toBe(200);
+    expect(ticketStatusSchema.parse(await redeemedRes.json())).toEqual({
+      state: "redeemed",
+      device: { name: "iPhone 17 Pro", kind: "phone" },
+    });
+    const invalidTicketStatus = await post("/api/access/tickets/status", { ticket: "x" });
+    expect(invalidTicketStatus.status).toBe(400);
+    expect(await invalidTicketStatus.json()).toEqual({ error: "invalid_request" });
+
     // Device-only endpoints return 403 device_only for local owner
     const deviceOnlyList = await post("/api/devices");
     expect(deviceOnlyList.status).toBe(403);
@@ -337,6 +377,10 @@ describe("Desktop proto OwnerAccessService & DeviceAccessService routes", () => 
     const deviceOnlyPolicy = await post("/api/policy", { policy: "approve" });
     expect(deviceOnlyPolicy.status).toBe(403);
     expect(await deviceOnlyPolicy.json()).toEqual({ error: "device_only" });
+
+    const deviceOnlyTicket = await post("/api/ticket", { ticket: "A".repeat(43) });
+    expect(deviceOnlyTicket.status).toBe(403);
+    expect(await deviceOnlyTicket.json()).toEqual({ error: "device_only" });
   });
 
   it("maps owner_only refusals to HTTP 403", async () => {

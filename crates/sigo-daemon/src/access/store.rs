@@ -884,11 +884,16 @@ impl AccessStore {
             if is_revoked_on_conn(conn, device_id) {
                 return Ok(TicketRedemptionOutcome::Revoked);
             }
-            conn.execute(
-                "UPDATE add_device_tickets SET redeemed_at = ?1, device_id = ?2 WHERE digest = ?3",
-                params![now, device_id, ticket_digest],
-            )
-            .map_err(|err| err.to_string())?;
+            let updated = conn
+                .execute(
+                    "UPDATE add_device_tickets SET redeemed_at = ?1, device_id = ?2
+                     WHERE digest = ?3 AND redeemed_at IS NULL AND expires_at > ?1",
+                    params![now, device_id, ticket_digest],
+                )
+                .map_err(|err| err.to_string())?;
+            if updated != 1 {
+                return Ok(TicketRedemptionOutcome::Invalid);
+            }
             let inserted = conn
                 .execute(
                     "INSERT OR IGNORE INTO devices (id, name, kind, added_via, added_at, confirmed)
@@ -967,11 +972,14 @@ impl AccessStore {
 
     pub fn cancel_ticket(&self, ticket: &str) -> Result<(), String> {
         let conn = open_rw(&self.state_dir)?;
-        let _ = conn.execute(
-            "UPDATE add_device_tickets SET expires_at = ?1 WHERE digest = ?2 AND redeemed_at IS NULL",
-            params![now_unix_ms(), sha256_hex(ticket)],
-        );
-        Ok(())
+        with_immediate_tx(&conn, |conn| {
+            conn.execute(
+                "UPDATE add_device_tickets SET expires_at = ?1 WHERE digest = ?2 AND redeemed_at IS NULL",
+                params![now_unix_ms(), sha256_hex(ticket)],
+            )
+            .map_err(|err| err.to_string())?;
+            Ok(())
+        })
     }
 }
 
@@ -1273,6 +1281,262 @@ mod tests {
             .query_row("SELECT count(*) FROM registrations", [], |r| r.get(0))
             .unwrap();
         assert_eq!(remaining, 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ticket_concurrent_redemption_allows_only_one_winner() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = temp_dir();
+        let store = AccessStore::new(dir.clone());
+        let (ticket, _) = store.issue_ticket().unwrap();
+
+        let workers = 12usize;
+        let barrier = Arc::new(Barrier::new(workers));
+        let mut handles = Vec::with_capacity(workers);
+        for idx in 0..workers {
+            let store = store.clone();
+            let ticket = ticket.clone();
+            let barrier = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                let device_id = format!("{idx:064x}");
+                let label = ValidatedDeviceLabel {
+                    name: format!("Phone-{idx}"),
+                    kind: "phone".to_owned(),
+                };
+                barrier.wait();
+                let outcome = store
+                    .redeem_ticket(&ticket, &device_id, Some(&label))
+                    .unwrap();
+                (device_id, label.name, outcome)
+            }));
+        }
+
+        let mut winners = Vec::new();
+        let mut invalid_count = 0usize;
+        for handle in handles {
+            let (device_id, name, outcome) = handle.join().unwrap();
+            match outcome {
+                TicketRedemptionOutcome::Trusted => winners.push((device_id, name)),
+                TicketRedemptionOutcome::Invalid => invalid_count += 1,
+                other => panic!("unexpected ticket outcome under concurrent race: {other:?}"),
+            }
+        }
+        assert_eq!(winners.len(), 1);
+        assert_eq!(invalid_count, workers - 1);
+
+        let (winner_id, winner_name) = &winners[0];
+        let devices = store.list_devices();
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0].id, *winner_id);
+        assert_eq!(devices[0].added_via, "ticket");
+        assert!(devices[0].confirmed);
+        assert_eq!(
+            store.ticket_status(&ticket),
+            TicketPollStatus::Redeemed {
+                device_name: Some(winner_name.clone()),
+                device_kind: Some("phone".to_owned()),
+            }
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ticket_concurrent_cancel_and_redeem_maintains_consistent_state() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = temp_dir();
+        let store = AccessStore::new(dir.clone());
+
+        for round in 0..20usize {
+            let (ticket, _) = store.issue_ticket().unwrap();
+            let barrier = Arc::new(Barrier::new(2));
+
+            let s1 = store.clone();
+            let t1 = ticket.clone();
+            let b1 = Arc::clone(&barrier);
+            let dev_id = format!("{:064x}", round + 100);
+            let redeem_handle = std::thread::spawn(move || {
+                let label = ValidatedDeviceLabel {
+                    name: format!("RacePhone-{round}"),
+                    kind: "phone".to_owned(),
+                };
+                b1.wait();
+                s1.redeem_ticket(&t1, &dev_id, Some(&label)).unwrap()
+            });
+
+            let s2 = store.clone();
+            let t2 = ticket.clone();
+            let b2 = Arc::clone(&barrier);
+            let cancel_handle = std::thread::spawn(move || {
+                b2.wait();
+                s2.cancel_ticket(&t2).unwrap();
+            });
+
+            let outcome = redeem_handle.join().unwrap();
+            cancel_handle.join().unwrap();
+            let status = store.ticket_status(&ticket);
+            match outcome {
+                TicketRedemptionOutcome::Trusted => {
+                    assert_eq!(
+                        status,
+                        TicketPollStatus::Redeemed {
+                            device_name: Some(format!("RacePhone-{round}")),
+                            device_kind: Some("phone".to_owned()),
+                        }
+                    );
+                }
+                TicketRedemptionOutcome::Invalid => {
+                    assert_eq!(status, TicketPollStatus::Expired);
+                }
+                other => panic!("unexpected cancel/redeem outcome: {other:?}"),
+            }
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ticket_revoked_device_does_not_consume_ticket_and_expiry_boundary_rejects() {
+        let dir = temp_dir();
+        let store = AccessStore::new(dir.clone());
+
+        let revoked_dev = "e".repeat(64);
+        assert!(!store.revoke_device(&revoked_dev).unwrap());
+        assert_eq!(
+            store.check_device_trust(&revoked_dev),
+            StoredDeviceTrust::Revoked
+        );
+
+        let (ticket, exp) = store.issue_ticket().unwrap();
+        let label = ValidatedDeviceLabel {
+            name: "Revoked Phone".to_owned(),
+            kind: "phone".to_owned(),
+        };
+        assert_eq!(
+            store
+                .redeem_ticket(&ticket, &revoked_dev, Some(&label))
+                .unwrap(),
+            TicketRedemptionOutcome::Revoked
+        );
+        // Ticket must remain waiting and unconsumed so a legitimate device can still redeem it.
+        assert_eq!(
+            store.ticket_status(&ticket),
+            TicketPollStatus::Waiting { expires_at_ms: exp }
+        );
+        let good_dev = "f".repeat(64);
+        let good_label = ValidatedDeviceLabel {
+            name: "Valid Phone".to_owned(),
+            kind: "phone".to_owned(),
+        };
+        assert_eq!(
+            store
+                .redeem_ticket(&ticket, &good_dev, Some(&good_label))
+                .unwrap(),
+            TicketRedemptionOutcome::Trusted
+        );
+        // Cancelling an already-redeemed ticket preserves its redeemed state.
+        store.cancel_ticket(&ticket).unwrap();
+        assert_eq!(
+            store.ticket_status(&ticket),
+            TicketPollStatus::Redeemed {
+                device_name: Some("Valid Phone".to_owned()),
+                device_kind: Some("phone".to_owned()),
+            }
+        );
+
+        // Expiry boundary: expires_at <= now is rejected as Expired/Invalid.
+        let (expiring, _) = store.issue_ticket().unwrap();
+        let conn = Connection::open(dir.join(ACCESS_DB_FILE)).unwrap();
+        conn.execute(
+            "UPDATE add_device_tickets SET expires_at = ?1 WHERE digest = ?2",
+            params![now_unix_ms() - 1, sha256_hex(&expiring)],
+        )
+        .unwrap();
+        drop(conn);
+        assert_eq!(store.ticket_status(&expiring), TicketPollStatus::Expired);
+        assert_eq!(
+            store.redeem_ticket(&expiring, &revoked_dev, None).unwrap(),
+            TicketRedemptionOutcome::Invalid
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ticket_redeem_confirms_existing_device_and_clears_pending_approval() {
+        let dir = temp_dir();
+        let store = AccessStore::new(dir.clone());
+
+        // 1. Existing unconfirmed device becomes confirmed when redeeming a ticket.
+        let existing_dev = "3".repeat(64);
+        let grant_label = ValidatedDeviceLabel {
+            name: "Existing Phone".to_owned(),
+            kind: "phone".to_owned(),
+        };
+        assert_eq!(
+            store
+                .redeem_grant(
+                    &sample_grant("jti-existing"),
+                    &sample_link(),
+                    &existing_dev,
+                    Some(&grant_label),
+                    "ABCD-2345",
+                )
+                .unwrap(),
+            GrantRedemptionOutcome::Trusted { new_device: true }
+        );
+        assert!(!store.list_devices()[0].confirmed);
+        let (t1, _) = store.issue_ticket().unwrap();
+        assert_eq!(
+            store
+                .redeem_ticket(&t1, &existing_dev, Some(&grant_label))
+                .unwrap(),
+            TicketRedemptionOutcome::Trusted
+        );
+        assert!(store.list_devices()[0].confirmed);
+
+        // 2. Under `approve` policy, redeeming a ticket bypasses approval and clears pending row.
+        store.set_policy("approve").unwrap();
+        let pending_dev = "4".repeat(64);
+        let pending_label = ValidatedDeviceLabel {
+            name: "Pending Phone".to_owned(),
+            kind: "phone".to_owned(),
+        };
+        let pending = store
+            .redeem_grant(
+                &sample_grant("jti-pending"),
+                &sample_link(),
+                &pending_dev,
+                Some(&pending_label),
+                "2345-6789",
+            )
+            .unwrap();
+        assert!(matches!(pending, GrantRedemptionOutcome::Pending { .. }));
+        assert_eq!(store.pending_approvals().len(), 1);
+
+        let (t2, _) = store.issue_ticket().unwrap();
+        assert_eq!(
+            store
+                .redeem_ticket(&t2, &pending_dev, Some(&pending_label))
+                .unwrap(),
+            TicketRedemptionOutcome::Trusted
+        );
+        assert!(store.pending_approvals().is_empty());
+        assert_eq!(
+            store.check_device_trust(&pending_dev),
+            StoredDeviceTrust::Trusted
+        );
+        let found = store
+            .list_devices()
+            .into_iter()
+            .find(|d| d.id == pending_dev)
+            .unwrap();
+        assert_eq!(found.added_via, "ticket");
+        assert!(found.confirmed);
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

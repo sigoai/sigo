@@ -45,6 +45,7 @@ use crate::access::store::{
     TicketRedemptionOutcome,
 };
 use crate::access::{ApprovalDecisionResult, ChannelGrantResult, SessionCaller};
+use crate::account_link::resolve_environment_name;
 use crate::rpc_server::DaemonRpcState;
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
@@ -104,29 +105,6 @@ fn parse_optional_label(
     validate_device_label(&label.name, &label.kind)
         .map(Some)
         .ok_or_else(|| invalid_request("Invalid device label."))
-}
-
-fn local_computer_name() -> String {
-    if let Ok(name) = std::env::var("SIGO_COMPUTER_NAME")
-        && !name.trim().is_empty()
-    {
-        return name.trim().to_owned();
-    }
-    #[cfg(unix)]
-    {
-        let mut buf = [0u8; 256];
-        // SAFETY: `buf` is valid writable memory of length `buf.len()`.
-        if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0 {
-            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-            if let Ok(host) = std::str::from_utf8(&buf[..end]) {
-                let trimmed = host.trim();
-                if !trimmed.is_empty() {
-                    return trimmed.to_owned();
-                }
-            }
-        }
-    }
-    "This computer".to_owned()
 }
 
 /// Registers both `DeviceAccessService` and `OwnerAccessService` handlers on `server`.
@@ -909,7 +887,7 @@ fn register_owner_access_handlers(
                 let fingerprint = state
                     .access
                     .environment_key_fingerprint_b64u(&environment_id);
-                let computer = local_computer_name();
+                let computer = resolve_environment_name();
                 Ok(IssueTicketResponse {
                     ticket,
                     expires_at_ms,
@@ -993,5 +971,474 @@ fn register_owner_access_handlers(
                 Ok(CancelTicketResponse { done: true }.encode_to_vec())
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use rusqlite::{Connection, params};
+    use sha2::{Digest, Sha256};
+    use sigo_channel::carrier::memory_carrier_pair;
+    use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner};
+    use sigo_channel::error::RpcError;
+    use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
+    use sigo_channel::rpc::{RpcClient, StatusCode};
+    use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+    use sigo_protocol::access::v1::{
+        CancelTicketRequest, CancelTicketResponse, DeviceLabel, GetTicketStatusRequest,
+        GetTicketStatusResponse, IssueTicketRequest, IssueTicketResponse, ListDevicesRequest,
+        ListDevicesResponse, RedeemTicketRequest, RedeemTicketResponse, TicketState,
+    };
+    use sigo_protocol::{
+        DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_INVALID_REQUEST,
+        DOMAIN_CODE_INVALID_TICKET, DOMAIN_CODE_OWNER_ONLY, METHOD_DEVICE_ACCESS_LIST_DEVICES,
+        METHOD_DEVICE_ACCESS_REDEEM_TICKET, METHOD_OWNER_ACCESS_CANCEL_TICKET,
+        METHOD_OWNER_ACCESS_GET_TICKET_STATUS, METHOD_OWNER_ACCESS_ISSUE_TICKET,
+    };
+    use sigo_service_client::relay::RELAY_V2_MAX_FRAME;
+    use sigo_service_client::signing::EnvironmentSigner;
+    use tokio::sync::watch;
+    use uuid::Uuid;
+
+    use crate::access::AccessManager;
+    use crate::core_probe::CoreConfig;
+    use crate::paths::ensure_private_socket_dir;
+    use crate::peer::PeerCredentials;
+    use crate::relay_link::RelayState;
+    use crate::relay_responder::{
+        LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel, identify_channel_device,
+        load_or_rotate_channel_keys, serve_mux_session,
+    };
+    use crate::rpc_server::DaemonRpcState;
+    use crate::streams::TerminalStreamManager;
+    use crate::supervisor::SupervisionRegistry;
+
+    fn make_rpc_state(state_dir: &Path, env_id: &str) -> Arc<DaemonRpcState> {
+        let core_config = CoreConfig {
+            source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+            sockets: vec![],
+        };
+        let streams = TerminalStreamManager::new(state_dir.to_path_buf(), core_config.clone());
+        let agents = crate::agents::projection::AgentProjectionManager::new(
+            state_dir.to_path_buf(),
+            core_config.clone(),
+            streams.clone(),
+        );
+        let inbox = crate::agents::inbox_service::InboxService::new(
+            agents.clone(),
+            crate::agents::inbox_store::InboxMarksStore::new(
+                state_dir,
+                env_id.to_owned(),
+                SupervisionRegistry::new(),
+            ),
+        );
+        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
+            streams.clone(),
+            layout.clone(),
+        );
+        let worktree = crate::worktree::WorktreeManager::new(
+            state_dir.to_path_buf(),
+            streams.clone(),
+            agents.clone(),
+            layout.clone(),
+        );
+        Arc::new(DaemonRpcState {
+            state_dir: state_dir.to_path_buf(),
+            app_version: "0.1.0".to_owned(),
+            host: "cli".to_owned(),
+            pid: 1,
+            started_at_ms: 1000,
+            features: vec!["access".to_owned()],
+            workbench_origin: "http://127.0.0.1:1".to_owned(),
+            core_config,
+            relay_state: RelayState::new(),
+            supervision: SupervisionRegistry::new(),
+            access: AccessManager::new(state_dir.to_path_buf()),
+            files: crate::files::FilesManager::new(),
+            streams,
+            agents,
+            inbox,
+            layout,
+            terminal_directory,
+            worktree,
+            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
+                state_dir.to_path_buf(),
+                None,
+            ),
+            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
+                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+                    state_dir.to_path_buf(),
+                    env_id.to_owned(),
+                ),
+                SupervisionRegistry::new(),
+            ),
+            restart_tx: None,
+            allow_remote_writes: false,
+        })
+    }
+
+    #[tokio::test]
+    async fn owner_ticket_issue_status_cancel_and_relay_redemption_end_to_end() {
+        let state_dir = PathBuf::from("/tmp").join(format!(
+            "sigo-ticket-rpc-{}-{}",
+            std::process::id(),
+            Uuid::new_v4()
+        ));
+        ensure_private_socket_dir(&state_dir).unwrap();
+        let env_id = Uuid::new_v4().to_string();
+        let identity = Arc::new(EnvironmentSigner::generate().unwrap());
+        let expected_fp = URL_SAFE_NO_PAD.encode(Sha256::digest(identity.public_key_bytes()));
+
+        // Persist environment.id and relay_identity to verify QR payload field parity.
+        {
+            let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE environment (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);
+                 CREATE TABLE relay_identity (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), secret BLOB NOT NULL, public TEXT NOT NULL);",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO environment (singleton, id) VALUES (1, ?1)",
+                params![env_id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
+                params![identity.pkcs8_der(), identity.public_key_b64u()],
+            )
+            .unwrap();
+        }
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+        let rpc_state = make_rpc_state(&state_dir, &env_id);
+
+        // 1. Open Local owner mux session.
+        let (owner_client_carrier, owner_server_carrier) =
+            memory_carrier_pair(LOCAL_CHANNEL_FRAME_BYTES);
+        let (owner_disc_tx, owner_disc_rx) = watch::channel(false);
+        let owner_server_task = tokio::spawn(serve_mux_session(
+            MuxSession::open_local(
+                owner_server_carrier,
+                SessionRole::Responder,
+                SessionOptions::default(),
+            ),
+            Arc::clone(&rpc_state),
+            PeerCredentials {
+                uid: 0,
+                pid: 0,
+                start_time_us: 0,
+                is_local_owner: true,
+            },
+            owner_disc_rx,
+        ));
+        let owner_session = MuxSession::open_local(
+            owner_client_carrier,
+            SessionRole::Initiator,
+            SessionOptions::default(),
+        );
+        let owner_rpc = RpcClient::new(owner_session.clone());
+
+        // Local owner cannot call DeviceAccessService/RedeemTicket (`device_only`).
+        let device_only_err = owner_rpc
+            .unary::<RedeemTicketRequest, RedeemTicketResponse>(
+                METHOD_DEVICE_ACCESS_REDEEM_TICKET,
+                &RedeemTicketRequest {
+                    ticket: "A".repeat(43),
+                    device: None,
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            device_only_err,
+            RpcError::Status { status, domain_code, .. }
+                if status == StatusCode::PermissionDenied as i32
+                    && domain_code == DOMAIN_CODE_DEVICE_ONLY
+        ));
+
+        // Issue -> Waiting -> Cancel -> Expired, plus invalid ticket -> InvalidArgument.
+        let cancelled_ticket: IssueTicketResponse = owner_rpc
+            .unary(
+                METHOD_OWNER_ACCESS_ISSUE_TICKET,
+                &IssueTicketRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cancelled_ticket.ticket.len(), 43);
+        assert_eq!(cancelled_ticket.environment_id, env_id);
+        assert_eq!(cancelled_ticket.fingerprint, expected_fp);
+        assert!(!cancelled_ticket.computer.is_empty());
+        assert!(cancelled_ticket.computer.chars().count() <= 64);
+
+        let waiting: GetTicketStatusResponse = owner_rpc
+            .unary(
+                METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+                &GetTicketStatusRequest {
+                    ticket: cancelled_ticket.ticket.clone(),
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(waiting.state, TicketState::Waiting as i32);
+        assert_eq!(waiting.expires_at_ms, cancelled_ticket.expires_at_ms);
+
+        let cancelled: CancelTicketResponse = owner_rpc
+            .unary(
+                METHOD_OWNER_ACCESS_CANCEL_TICKET,
+                &CancelTicketRequest {
+                    ticket: cancelled_ticket.ticket.clone(),
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert!(cancelled.done);
+
+        let expired: GetTicketStatusResponse = owner_rpc
+            .unary(
+                METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+                &GetTicketStatusRequest {
+                    ticket: cancelled_ticket.ticket.clone(),
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(expired.state, TicketState::Expired as i32);
+
+        let bad_ticket_err = owner_rpc
+            .unary::<GetTicketStatusRequest, GetTicketStatusResponse>(
+                METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+                &GetTicketStatusRequest {
+                    ticket: "x".to_owned(),
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            bad_ticket_err,
+            RpcError::Status { status, domain_code, .. }
+                if status == StatusCode::InvalidArgument as i32
+                    && domain_code == DOMAIN_CODE_INVALID_REQUEST
+        ));
+
+        // 2. Issue a fresh ticket; untrusted Relay device redeems it over Noise NK mux.
+        let issued: IssueTicketResponse = owner_rpc
+            .unary(
+                METHOD_OWNER_ACCESS_ISSUE_TICKET,
+                &IssueTicketRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
+
+        let (phone1_client, phone1_server) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+        let (relay_disc_tx, relay_disc_rx) = watch::channel(false);
+        let phone1_task = tokio::spawn(accept_relay_channel(
+            phone1_server,
+            Arc::clone(&rpc_state),
+            env_id.clone(),
+            Arc::clone(&identity),
+            relay_disc_rx.clone(),
+        ));
+        let phone1_signer = AwsLcDeviceSigner::generate().unwrap();
+        let phone1_id = identify_channel_device(&phone1_signer.public_key());
+        let mut init_cfg = InitiatorConfig::new(
+            EnvironmentKey {
+                environment_id: env_id.clone(),
+                public_key: keys.current.static_key.public_key,
+            },
+            phone1_signer,
+        );
+        init_cfg.request_certificate_refresh = true;
+        let phone1_session =
+            MuxSession::open_initiator(phone1_client, init_cfg, SessionOptions::default())
+                .await
+                .unwrap();
+        assert_eq!(phone1_session.reply(), br#"{"status":"untrusted"}"#);
+        let phone1_rpc = RpcClient::new(phone1_session.clone());
+
+        // Remote Relay device cannot call OwnerAccessService/{Issue,GetTicketStatus,Cancel}.
+        for method in [
+            METHOD_OWNER_ACCESS_ISSUE_TICKET,
+            METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+            METHOD_OWNER_ACCESS_CANCEL_TICKET,
+        ] {
+            let owner_only = phone1_rpc
+                .unary::<IssueTicketRequest, IssueTicketResponse>(
+                    method,
+                    &IssueTicketRequest {},
+                    Default::default(),
+                )
+                .await
+                .unwrap_err();
+            assert!(matches!(
+                owner_only,
+                RpcError::Status { status, domain_code, .. }
+                    if status == StatusCode::PermissionDenied as i32
+                        && domain_code == DOMAIN_CODE_OWNER_ONLY
+            ));
+        }
+
+        // Redeem ticket on live untrusted channel -> immediately upgrades channel to Trusted!
+        let cjk_phone_name = "\u{5C0F}\u{660E}\u{7684} iPhone";
+        let redeemed: RedeemTicketResponse = phone1_rpc
+            .unary(
+                METHOD_DEVICE_ACCESS_REDEEM_TICKET,
+                &RedeemTicketRequest {
+                    ticket: issued.ticket.clone(),
+                    device: Some(DeviceLabel {
+                        name: cjk_phone_name.to_owned(),
+                        kind: "phone".to_owned(),
+                    }),
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert!(redeemed.trusted);
+
+        // Immediately usable as a Trusted device on the SAME live channel without reconnecting!
+        let devices: ListDevicesResponse = phone1_rpc
+            .unary(
+                METHOD_DEVICE_ACCESS_LIST_DEVICES,
+                &ListDevicesRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(devices.current_device_id, phone1_id);
+        assert_eq!(devices.devices.len(), 1);
+        assert_eq!(devices.devices[0].name, cjk_phone_name);
+        assert_eq!(devices.devices[0].added_via, "ticket");
+        assert!(devices.devices[0].confirmed);
+        assert!(devices.devices[0].online);
+
+        // Owner polls ticket status -> Redeemed with CJK name and kind.
+        let status: GetTicketStatusResponse = owner_rpc
+            .unary(
+                METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+                &GetTicketStatusRequest {
+                    ticket: issued.ticket.clone(),
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status.state, TicketState::Redeemed as i32);
+        assert!(status.has_device_name);
+        assert_eq!(status.device_name, cjk_phone_name);
+        assert!(status.has_device_kind);
+        assert_eq!(status.device_kind, "phone");
+
+        // 3. Second device redeeming the same spent ticket -> PERMISSION_DENIED + invalid_ticket;
+        //    and if revoked mid-session before redeeming a fresh ticket -> device_revoked without consuming it!
+        let fresh: IssueTicketResponse = owner_rpc
+            .unary(
+                METHOD_OWNER_ACCESS_ISSUE_TICKET,
+                &IssueTicketRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
+
+        let (phone2_client, phone2_server) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+        let phone2_task = tokio::spawn(accept_relay_channel(
+            phone2_server,
+            Arc::clone(&rpc_state),
+            env_id.clone(),
+            Arc::clone(&identity),
+            relay_disc_rx.clone(),
+        ));
+        let phone2_signer = AwsLcDeviceSigner::generate().unwrap();
+        let phone2_id = identify_channel_device(&phone2_signer.public_key());
+        let mut init_cfg2 = InitiatorConfig::new(
+            EnvironmentKey {
+                environment_id: env_id.clone(),
+                public_key: keys.current.static_key.public_key,
+            },
+            phone2_signer,
+        );
+        init_cfg2.request_certificate_refresh = true;
+        let phone2_session =
+            MuxSession::open_initiator(phone2_client, init_cfg2, SessionOptions::default())
+                .await
+                .unwrap();
+        let phone2_rpc = RpcClient::new(phone2_session.clone());
+
+        let replay_err = phone2_rpc
+            .unary::<RedeemTicketRequest, RedeemTicketResponse>(
+                METHOD_DEVICE_ACCESS_REDEEM_TICKET,
+                &RedeemTicketRequest {
+                    ticket: issued.ticket.clone(),
+                    device: None,
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            replay_err,
+            RpcError::Status { status, domain_code, .. }
+                if status == StatusCode::PermissionDenied as i32
+                    && domain_code == DOMAIN_CODE_INVALID_TICKET
+        ));
+
+        // Revoke phone2 after handshake and try redeeming fresh ticket -> device_revoked, ticket stays waiting!
+        rpc_state.access.revoke_device(&phone2_id).unwrap();
+        let revoked_err = phone2_rpc
+            .unary::<RedeemTicketRequest, RedeemTicketResponse>(
+                METHOD_DEVICE_ACCESS_REDEEM_TICKET,
+                &RedeemTicketRequest {
+                    ticket: fresh.ticket.clone(),
+                    device: None,
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            revoked_err,
+            RpcError::Status { status, domain_code, .. }
+                if status == StatusCode::PermissionDenied as i32
+                    && domain_code == DOMAIN_CODE_DEVICE_REVOKED
+        ));
+        let still_waiting: GetTicketStatusResponse = owner_rpc
+            .unary(
+                METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+                &GetTicketStatusRequest {
+                    ticket: fresh.ticket,
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(still_waiting.state, TicketState::Waiting as i32);
+
+        // Revoking phone1 immediately tears down its ticket-upgraded live Relay session.
+        assert!(rpc_state.access.revoke_known_device(&phone1_id).unwrap());
+        tokio::time::timeout(Duration::from_secs(1), phone1_session.closed())
+            .await
+            .expect("ticket-upgraded session must close immediately on revocation");
+        let _ = tokio::time::timeout(Duration::from_secs(1), phone1_task)
+            .await
+            .unwrap();
+
+        let _ = relay_disc_tx.send(true);
+        let _ = owner_disc_tx.send(true);
+        let _ = phone2_task.await;
+        let _ = owner_server_task.await;
+        let _ = fs::remove_dir_all(&state_dir);
     }
 }
