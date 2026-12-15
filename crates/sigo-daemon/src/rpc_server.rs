@@ -22,8 +22,12 @@ use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ListCatalogRequest, PrepareRestartRequest, PrepareRestartResponse,
     SendInputRequest,
 };
+use sigo_protocol::terminals::v1::{
+    ListAgentsRequest, ReplyAgentRequest, StopAgentRequest, WaitAgentRequest,
+};
 use sigo_protocol::{
-    DOMAIN_CODE_PERMISSION_DENIED, METHOD_ENVIRONMENT_DIAGNOSTICS, METHOD_ENVIRONMENT_HELLO,
+    DOMAIN_CODE_PERMISSION_DENIED, METHOD_AGENT_LIST, METHOD_AGENT_REPLY, METHOD_AGENT_STOP,
+    METHOD_AGENT_WAIT, METHOD_ENVIRONMENT_DIAGNOSTICS, METHOD_ENVIRONMENT_HELLO,
     METHOD_ENVIRONMENT_STATUS, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
     METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT,
     SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello,
@@ -31,6 +35,7 @@ use sigo_protocol::{
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::{CoreConfig, probe_core};
 #[cfg(unix)]
 use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
@@ -60,6 +65,7 @@ pub struct DaemonRpcState {
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
     pub streams: TerminalStreamManager,
+    pub agents: AgentProjectionManager,
     pub restart_tx: Option<mpsc::UnboundedSender<RestartRequest>>,
 }
 
@@ -258,6 +264,7 @@ async fn handle_unix_connection(
     let server = Arc::new(RpcServer::new(session.clone()));
     register_environment_handlers(&server, Arc::clone(&state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
+    register_agent_handlers(&server, Arc::clone(&state), peer.clone());
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
@@ -541,6 +548,109 @@ pub fn register_terminal_handlers(
                         "Daemon restart aborted.",
                     )),
                 }
+            }
+        });
+    }
+}
+
+/// Registers `AgentService` handlers (`ListAgents`, `WaitAgent`, `ReplyAgent`, `StopAgent`).
+pub fn register_agent_handlers(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+) {
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_AGENT_LIST, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let _req = ListAgentsRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid ListAgentsRequest: {err}"),
+                    )
+                })?;
+                let resp = state.agents.list_agents().await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle(
+            METHOD_AGENT_WAIT,
+            Arc::new(move |req_reader, resp_writer, ctx| {
+                let state = Arc::clone(&state);
+                let peer = peer.clone();
+                Box::pin(async move {
+                    require_local_owner(&peer)?;
+                    let Some(body) = req_reader
+                        .recv_bytes()
+                        .await
+                        .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?
+                    else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            "",
+                            "Missing WaitAgentRequest.",
+                        ));
+                    };
+                    let req = WaitAgentRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            "",
+                            format!("Invalid WaitAgentRequest: {err}"),
+                        )
+                    })?;
+                    state.agents.wait_agent(req, resp_writer, ctx).await
+                })
+            }),
+        );
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_AGENT_REPLY, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = ReplyAgentRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid ReplyAgentRequest: {err}"),
+                    )
+                })?;
+                let resp = state.agents.reply_agent(req).await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_AGENT_STOP, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = StopAgentRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid StopAgentRequest: {err}"),
+                    )
+                })?;
+                let resp = state.agents.stop_agent(req).await;
+                Ok(resp.encode_to_vec())
             }
         });
     }

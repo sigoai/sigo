@@ -7,6 +7,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         proto_root.join("sigo/environment/v1/hello.proto"),
         proto_root.join("sigo/rpc/v1/rpc.proto"),
         proto_root.join("sigo/terminal/v1/terminal.proto"),
+        proto_root.join("sigo/terminals/v1/agent.proto"),
     ];
 
     println!("cargo:rerun-if-changed={}", proto_root.display());

@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package sigo.terminals.v1;
+
+service AgentService {
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+  rpc WaitAgent(WaitAgentRequest) returns (stream WaitAgentResponse);
+  rpc ReplyAgent(ReplyAgentRequest) returns (ReplyAgentResponse);
+  rpc StopAgent(StopAgentRequest) returns (StopAgentResponse);
+}
+
+message AgentTerminalRef {
+  string environment_id = 1;
+  string core_id = 2;
+  string address = 3;
+}
+
+enum AgentState {
+  AGENT_STATE_UNSPECIFIED = 0;
+  AGENT_STATE_IDLE = 1;
+  AGENT_STATE_WORKING = 2;
+  AGENT_STATE_DONE = 3;
+  AGENT_STATE_BLOCKED = 4;
+  AGENT_STATE_ERROR = 5;
+}
+
+enum InboxGroup {
+  INBOX_GROUP_UNSPECIFIED = 0;
+  INBOX_GROUP_ATTENTION = 1;
+  INBOX_GROUP_DONE = 2;
+  INBOX_GROUP_ACTIVE = 3;
+  INBOX_GROUP_IDLE = 4;
+}
+
+message AgentRequest {
+  AgentTerminalRef reference = 1;
+  uint64 created_at = 2 [jstype = JS_NUMBER];
+  uint64 turn = 3 [jstype = JS_NUMBER];
+  uint64 blocked_at = 4 [jstype = JS_NUMBER];
+}
+
+message AgentEntry {
+  AgentTerminalRef reference = 1;
+  bool has_created_at = 2;
+  uint64 created_at = 3 [jstype = JS_NUMBER];
+  InboxGroup group = 4;
+  AgentState state = 5;
+  string title = 6;
+  string agent = 7;
+  string kind = 8;
+  bool has_message = 9;
+  string message = 10;
+  bool has_progress = 11;
+  uint32 progress = 12;
+  bool has_since = 13;
+  uint64 since = 14 [jstype = JS_NUMBER];
+  uint64 turn = 15 [jstype = JS_NUMBER];
+  AgentTerminalRef parent = 16;
+  bool detached = 17;
+  string cwd = 18;
+  AgentRequest request = 19;
+}
+
+message ListAgentsRequest {}
+
+message ListAgentsResponse {
+  repeated AgentEntry entries = 1;
+  string error_code = 2;
+}
+
+message WaitAgentRequest {
+  AgentTerminalRef reference = 1;
+  bool has_created_at = 2;
+  uint64 created_at = 3 [jstype = JS_NUMBER];
+  uint64 timeout_ms = 4 [jstype = JS_NUMBER];
+}
+
+enum WaitAgentEventKind {
+  WAIT_AGENT_EVENT_KIND_UNSPECIFIED = 0;
+  WAIT_AGENT_EVENT_KIND_AGENT = 1;
+  WAIT_AGENT_EVENT_KIND_DONE = 2;
+  WAIT_AGENT_EVENT_KIND_ERROR = 3;
+}
+
+message WaitAgentResponse {
+  WaitAgentEventKind kind = 1;
+  AgentEntry entry = 2;
+  string error_code = 3;
+}
+
+enum ReplyInputKind {
+  REPLY_INPUT_KIND_UNSPECIFIED = 0;
+  REPLY_INPUT_KIND_KEY = 1;
+  REPLY_INPUT_KIND_TEXT = 2;
+}
+
+message ReplyAgentRequest {
+  AgentRequest request = 1;
+  ReplyInputKind input_kind = 2;
+  string input_value = 3;
+}
+
+message ReplyAgentResponse {
+  string status = 1;
+  string error_code = 2;
+  AgentEntry agent = 3;
+}
+
+message StopAgentRequest {
+  AgentTerminalRef reference = 1;
+  bool has_created_at = 2;
+  uint64 created_at = 3 [jstype = JS_NUMBER];
+  uint64 turn = 4 [jstype = JS_NUMBER];
+  AgentState state = 5;
+  bool has_since = 6;
+  uint64 since = 7 [jstype = JS_NUMBER];
+}
+
+message StopAgentResponse {
+  bool stopped = 1;
+  string error_code = 2;
+}

@@ -13,6 +13,7 @@ use sigo_protocol::terminal::v1::PrepareRestartResponse;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal_database};
 use tokio::sync::{mpsc, watch};
 
+use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::{CoreConfig, probe_core};
 use crate::handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
@@ -64,6 +65,7 @@ pub struct RunningDaemon {
     pub supervision: SupervisionRegistry,
     pub relay_state: RelayState,
     pub streams: TerminalStreamManager,
+    pub agents: AgentProjectionManager,
     state_dir: PathBuf,
     shutdown_tx: watch::Sender<bool>,
     rpc_listener: Option<LocalRpcListener>,
@@ -254,6 +256,11 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     let relay_state = RelayState::new();
     let streams =
         TerminalStreamManager::new(options.state_dir.clone(), options.core_config.clone());
+    let agents = AgentProjectionManager::new(
+        options.state_dir.clone(),
+        options.core_config.clone(),
+        streams.clone(),
+    );
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (restart_tx, restart_rx) = mpsc::unbounded_channel();
 
@@ -304,6 +311,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         pid: u64::from(holder.pid),
         started_at_ms: holder.started_at,
         features: vec![
+            "cli-agent".to_owned(),
             "diagnostics".to_owned(),
             "status".to_owned(),
             "terminal_records_v7".to_owned(),
@@ -313,6 +321,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
         streams: streams.clone(),
+        agents: agents.clone(),
         restart_tx: Some(restart_tx),
     });
 
@@ -338,8 +347,9 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         let _ = record_startup_serving(&options.state_dir, &options.app_version, now_unix_ms());
     }
 
-    // 6. Supervise non-core SQLite stores and Relay connector OFF the `hello` critical path.
+    // 6. Supervise non-core SQLite stores, Agent projection, and Relay connector OFF the `hello` critical path.
     supervise_non_core_stores(&options.state_dir, &supervision);
+    agents.spawn(shutdown_rx.clone());
     spawn_relay_supervisor(
         options.state_dir.clone(),
         relay_state.clone(),
@@ -367,6 +377,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         supervision,
         relay_state,
         streams,
+        agents,
         state_dir: options.state_dir,
         shutdown_tx,
         rpc_listener: Some(rpc_listener),

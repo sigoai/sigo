@@ -17,6 +17,42 @@ fn table_aligns_cjk_and_ascii_by_display_width() {
 }
 
 #[test]
+fn table_aligns_cjk_emoji_and_ascii_by_display_width() {
+    let rows = vec![
+        vec!["This computer", "审阅 🚀 构建", "Needs you", "c:t/s/1.t1"],
+        vec!["This computer", "alpha", "In progress", "c:t/s/1.t2"],
+        vec!["This computer", "测试 ✅", "Done", "c:t/s/1.t3"],
+    ];
+    let lines = format_table(&rows);
+    let state_cols: Vec<usize> = lines
+        .iter()
+        .map(|line| {
+            let marker = if line.contains("Needs you") {
+                "Needs you"
+            } else if line.contains("In progress") {
+                "In progress"
+            } else {
+                "Done"
+            };
+            let prefix = &line[..line.find(marker).unwrap()];
+            sigo::table::display_width(prefix)
+        })
+        .collect();
+    assert_eq!(state_cols[0], state_cols[1]);
+    assert_eq!(state_cols[1], state_cols[2]);
+
+    let selector_cols: Vec<usize> = lines
+        .iter()
+        .map(|line| {
+            let prefix = &line[..line.find("c:t/s/1.").unwrap()];
+            sigo::table::display_width(prefix)
+        })
+        .collect();
+    assert_eq!(selector_cols[0], selector_cols[1]);
+    assert_eq!(selector_cols[1], selector_cols[2]);
+}
+
+#[test]
 fn table_ignores_ansi_escapes_when_measuring_width() {
     let rows = vec![vec!["\x1b[31m错误\x1b[0m", "detail"], vec!["code", "ok"]];
     let lines = format_table(&rows);
