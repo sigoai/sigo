@@ -1,6 +1,7 @@
 import { useEffect } from "react";
-import { AccessibilityInfo, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 
+import type { PageHeaderItem } from "./page-header/page-header.ts";
 import {
   terminalToolInfo,
   terminalToolOptions,
@@ -38,7 +39,7 @@ interface TerminalToolsMenuProps {
   readonly history?: { readonly on: boolean; readonly toggle: () => void } | undefined;
 }
 
-/** Shared More sheet for Terminal and Chat. Render its sheet once in the screen content. */
+/** Native iOS header menu with a sheet fallback for Android and the compact landscape trigger. */
 export function useTerminalTools({
   address,
   coreId,
@@ -67,19 +68,57 @@ export function useTerminalTools({
     else if (copied) AccessibilityInfo.announceForAccessibility("Terminal link copied");
   }, [copied, copyFailed]);
 
+  function runTool(action: TerminalToolKey) {
+    if (action === "read") onReadScreen?.();
+    else if (action === "history") history?.toggle();
+    else copy(href);
+  }
+
   async function present() {
     const outcome = await sheet.present();
     if (outcome.status !== "confirmed") return;
     const action = outcome.value;
-    if (action === "read") onReadScreen?.();
-    else if (action === "history") history?.toggle();
-    else if (action === "copy") copy(href);
-    else viewSwitch?.onSelect(action);
+    if (action === "terminal" || action === "chat") viewSwitch?.onSelect(action);
+    else runTool(action);
   }
+
+  const open = () => void present();
+  const more = {
+    icon: "ellipsis-horizontal",
+    accessibilityLabel: "More",
+    testID: `${testID}-button`,
+  } as const;
+  const [footerTitle = "", ...footerLines] = footer.split("\n");
+  const barItem: PageHeaderItem =
+    Platform.OS === "ios"
+      ? {
+          ...more,
+          kind: "menu",
+          actions: options.map(({ value, label }) => ({
+            title: label,
+            onPress: () => runTool(value),
+          })),
+          ...(viewSwitch && {
+            leadingSelection: VIEW_OPTIONS.map(({ value, label, icon }) => ({
+              title: label,
+              icon,
+              checked: value === viewSwitch.current,
+              onPress: () => {
+                if (value !== viewSwitch.current) viewSwitch.onSelect(value);
+              },
+            })),
+          }),
+          footer: {
+            title: footerTitle,
+            ...(footerLines.length > 0 && { subtitle: footerLines.join("\n") }),
+          },
+        }
+      : { ...more, kind: "button", onPress: open };
 
   return {
     testID,
-    open: () => void present(),
+    open,
+    barItem,
     feedback: copyFailed ? (
       <Tag tone="destructive">Copy failed</Tag>
     ) : copied ? (

@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
-import type { PageHeader, PageHeaderButton } from "../page-header/page-header.ts";
+import type { PageHeader } from "../page-header/page-header.ts";
 import { EmptyState } from "../ui/index.ts";
 
 /** Shared native bar for Terminal and Chat, on the phone stack and iPad detail column. */
@@ -36,17 +36,6 @@ export function terminalPageHeader({
     ),
     ...(hidden && { hidden: true }),
     ...(right !== undefined && right.length > 0 && { right }),
-  };
-}
-
-/** Same trailing item in both views (decision 0139). */
-export function terminalMoreItem(open: () => void, testID: string): PageHeaderButton {
-  return {
-    kind: "button",
-    icon: "ellipsis-horizontal",
-    accessibilityLabel: "More",
-    testID: `${testID}-button`,
-    onPress: open,
   };
 }
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
-import { headerSubviews, stackItemHeader } from "./page-header/testing.ts";
+import { barItem, headerSubviews, menuRows, stackItemHeader } from "./page-header/testing.ts";
 import { botDrafts, terminalDrafts } from "./terminal-drafts.ts";
 import {
   accountHome,
@@ -386,12 +386,17 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     // The observer gets the shared description and has no Chat option for a shell.
     expect(terminalObserver(renderer)?.props.viewSwitch).toBeUndefined();
     expect(renderer.container.queryAll((node) => node.type === "Segmented")).toHaveLength(0);
-    const [choice] = renderer.container.queryAll((node) => node.type === "ChoiceSheet");
-    expect(choice?.props.options).toEqual([
-      { value: "read", label: "Read screen text" },
-      { value: "history", label: "Scroll terminal history" },
-      { value: "copy", label: "Copy terminal link" },
+    const more = barItem(header, "More");
+    expect(menuRows(more)).toEqual([
+      { title: "Read screen text", checked: undefined },
+      { title: "Scroll terminal history", checked: undefined },
+      { title: "Copy terminal link", checked: undefined },
     ]);
+    expect(more).toMatchObject({
+      menu: {
+        items: [{ type: "action" }, { type: "action" }, { type: "action" }, { type: "submenu" }],
+      },
+    });
     expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
       title: "claude",
       contentBehindBar: false,
@@ -406,25 +411,35 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     const header = terminalItemHeader(renderer);
     expect(header).toMatchObject({ backTitleVisible: false });
     expect(centerText(renderer)).toBe("clauderepo · MacBook");
-    const chat = terminalChat(renderer);
-    const pageHeader = chat?.props.pageHeader as PageHeader;
-    const more = pageHeader.right?.[0];
-    expect(more).toMatchObject({ kind: "button", accessibilityLabel: "More" });
-    if (more?.kind !== "button") throw new Error("Missing Chat More button");
-    const [choice] = renderer.container.queryAll((node) => node.type === "ChoiceSheet");
-    expect(choice?.props.options).toEqual([{ value: "copy", label: "Copy terminal link" }]);
-    expect(choice?.props.footer).toContain("Working directory repo · MacBook");
-    const [segment] = renderer.container.queryAll((node) => node.type === "Segmented");
-    expect(segment?.props.value).toBe("chat");
-    act(() => more.onPress());
-    await act(async () => segment?.props.onChange("chat"));
+    const more = barItem(header, "More");
+    if (more?.type !== "menu") throw new Error("Missing native Chat More menu");
+    expect(menuRows(more)).toEqual([{ title: "Copy terminal link", checked: undefined }]);
+    const group = more.menu.items[0];
+    expect(group).toMatchObject({
+      type: "submenu",
+      displayInline: true,
+      singleSelection: true,
+      preferredElementSize: "medium",
+      items: [
+        { title: "Terminal", state: "off", icon: { type: "sfSymbol", name: "terminal" } },
+        { title: "Chat", state: "on", icon: { type: "sfSymbol", name: "bubble.left" } },
+      ],
+    });
+    if (group?.type !== "submenu") throw new Error("Missing native view selection");
+    const [terminal, chat] = group.items;
+    act(() => chat?.type === "action" && chat.onPress());
     expect(terminalChat(renderer)).toBeDefined();
-    await act(async () => segment?.props.onChange("terminal"));
+    act(() => terminal?.type === "action" && terminal.onPress());
 
     expect(terminalObserver(renderer)).toBeDefined();
     expect(centerText(renderer)).toBe("clauderepo · MacBook");
-    const [terminalChoice] = renderer.container.queryAll((node) => node.type === "Segmented");
-    expect(terminalChoice?.props.value).toBe("terminal");
+    const terminalMore = barItem(terminalItemHeader(renderer), "More");
+    expect(terminalMore?.type === "menu" && terminalMore.menu.items[0]).toMatchObject({
+      items: [
+        { type: "action", title: "Terminal", state: "on" },
+        { type: "action", title: "Chat", state: "off" },
+      ],
+    });
     act(() => renderer.unmount());
 
     const reopened = renderShell().renderer;
@@ -542,7 +557,7 @@ describe("iPad split native pinned bars (SIGO-663)", () => {
     expect(chat?.props.header).toBeUndefined();
     expect(chat?.props.pageHeader).toMatchObject({
       title: "claude",
-      right: [{ accessibilityLabel: "More" }],
+      right: [{ kind: "menu", accessibilityLabel: "More" }],
     });
     act(() => renderer.unmount());
   });

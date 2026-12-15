@@ -35,4 +35,4 @@ The cost is that the closed bar does not show that another view exists. `More` i
 
 ## Corresponding check rules
 
-Pending check: no automated check yet; relies on design review. Before implementation, confirm how the native menu draws the pair. `react-native-screens` 4.30.1 exposes single-selection inline groups and an icon palette on iOS, but no option for side-by-side items with names; Android needs its own layout in the choice sheet.
+The iOS navigation bar uses a native UIKit menu. The inline single-selection group uses the medium element size, which renders one tile per view with the symbol above the title. UIKit draws the selection state. The pinned-bar tests check the group order, titles, icons, and selected state. Android and compact landscape use the segmented choice in the sheet.

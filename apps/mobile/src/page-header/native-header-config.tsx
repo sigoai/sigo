@@ -8,6 +8,7 @@ import {
   ScreenStackHeaderRightView,
   ScreenStackHeaderSearchBarView,
   type HeaderBarButtonItem,
+  type HeaderBarButtonItemMenuAction,
   type ScreenStackHeaderConfigProps,
 } from "react-native-screens";
 
@@ -18,7 +19,7 @@ import { ICON_SF_SYMBOLS } from "../ui/foundation/iconName.ts";
 import { supportsLiquidGlass } from "../ui/foundation/liquidGlass.ts";
 import { Menu } from "../ui/patterns/menu/Menu.tsx";
 import { IconButton } from "../ui/primitives/icon-button/IconButton.tsx";
-import type { PageHeader, PageHeaderItem } from "./page-header.ts";
+import type { PageHeader, PageHeaderItem, PageHeaderMenuAction } from "./page-header.ts";
 
 /** Inputs the mapping depends on besides the description itself; injected so tests can pin each platform. */
 export interface NativeHeaderEnvironment {
@@ -37,6 +38,21 @@ export interface NativeHeaderEnvironment {
 /** Hidden native header that still carries a title, so the next pushed page gets it as the system back title. */
 export function hiddenHeaderConfig(title?: string): ScreenStackHeaderConfigProps {
   return title === undefined ? { hidden: true } : { hidden: true, title };
+}
+
+function iosMenuAction(action: PageHeaderMenuAction): HeaderBarButtonItemMenuAction {
+  return {
+    type: "action",
+    title: action.title,
+    onPress: action.onPress,
+    ...(action.subtitle !== undefined && { subtitle: action.subtitle }),
+    ...(action.icon !== undefined && {
+      icon: { type: "sfSymbol", name: ICON_SF_SYMBOLS[action.icon] },
+    }),
+    ...(action.checked !== undefined && { state: action.checked ? "on" : "off" }),
+    ...(action.disabled === true && { disabled: true }),
+    ...(action.destructive === true && { destructive: true }),
+  };
 }
 
 function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderBarButtonItem {
@@ -62,21 +78,39 @@ function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderB
     };
   }
   const selection = item.actions.some((action) => action.checked !== undefined);
+  const group = item.leadingSelection && {
+    type: "submenu" as const,
+    title: "",
+    displayInline: true,
+    singleSelection: true,
+    preferredElementSize: "medium",
+    items: item.leadingSelection.map((action) => ({
+      ...iosMenuAction(action),
+      ...(action.checked === true && { keepsMenuPresented: true }),
+    })),
+  };
   return {
     ...shared,
     type: "menu",
     menu: {
       ...(item.menuTitle !== undefined && { title: item.menuTitle }),
       ...(selection && { singleSelection: true }),
-      items: item.actions.map((action) => ({
-        type: "action" as const,
-        title: action.title,
-        onPress: action.onPress,
-        ...(action.checked !== undefined && {
-          state: action.checked ? ("on" as const) : ("off" as const),
-        }),
-        ...(action.destructive === true && { destructive: true }),
-      })),
+      items: [
+        ...(group ? [group] : []),
+        ...item.actions.map(iosMenuAction),
+        ...(item.footer
+          ? [
+              {
+                type: "submenu" as const,
+                title: "",
+                displayInline: true,
+                items: [
+                  iosMenuAction({ ...item.footer, disabled: true, onPress: () => undefined }),
+                ],
+              },
+            ]
+          : []),
+      ],
     },
   };
 }

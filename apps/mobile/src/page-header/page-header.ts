@@ -36,6 +36,9 @@ export interface PageHeaderButton extends PageHeaderItemBase {
 /** One row of a header menu. */
 export interface PageHeaderMenuAction {
   readonly title: string;
+  readonly subtitle?: string;
+  readonly icon?: IconName;
+  readonly disabled?: boolean;
   readonly onPress: () => void;
   /** Checked state for selection menus; omit for plain command rows. */
   readonly checked?: boolean;
@@ -49,6 +52,10 @@ export interface PageHeaderMenu extends PageHeaderItemBase {
   /** Menu title shown above the rows (e.g. `Filter by computer`). */
   readonly menuTitle?: string;
   readonly actions: readonly PageHeaderMenuAction[];
+  /** An inline, single-selection group before the command rows. */
+  readonly leadingSelection?: readonly PageHeaderMenuAction[];
+  /** Informational row below the commands. */
+  readonly footer?: { readonly title: string; readonly subtitle?: string };
 }
 
 export type PageHeaderItem = PageHeaderButton | PageHeaderMenu;

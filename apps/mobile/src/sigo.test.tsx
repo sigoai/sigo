@@ -270,7 +270,13 @@ vi.mock("./terminal-observer.tsx", () => ({
 }));
 
 vi.mock("./terminal-tools-menu.tsx", () => ({
-  useTerminalTools: () => ({ open: vi.fn(), testID: "terminal-more", sheet: null, feedback: null }),
+  useTerminalTools: () => ({
+    open: vi.fn(),
+    testID: "terminal-more",
+    sheet: null,
+    feedback: null,
+    barItem: { kind: "menu", accessibilityLabel: "More", actions: [] },
+  }),
 }));
 
 vi.mock("./terminal-chat.tsx", () => ({

@@ -16,7 +16,7 @@ import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
 import { sigoStyles as styles } from "./sigo-styles.ts";
-import { terminalMoreItem, terminalPageHeader } from "./split/terminal-page-header.tsx";
+import { terminalPageHeader } from "./split/terminal-page-header.tsx";
 import {
   chooseTerminalView,
   terminalViewKey,
@@ -272,7 +272,7 @@ function TerminalChatPage({
       {tools.sheet}
       <TerminalChat
         {...chat}
-        pageHeader={{ ...pageHeader, right: [terminalMoreItem(tools.open, tools.testID)] }}
+        pageHeader={{ ...pageHeader, right: [tools.barItem] }}
         onTerminal={() => selectView("terminal")}
       />
     </View>

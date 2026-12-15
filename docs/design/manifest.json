@@ -3386,8 +3386,8 @@
           "state": {
             "moreMenu": "true"
           },
-          "what": "More is a bottom sheet, with the current view and terminal actions in the sheet body",
-          "reason": "The existing bottom sheet supports the same accessible segmented control on iOS and Android, including the compact landscape entry point.",
+          "what": "More uses the native navigation menu with an inline selection group. iOS draws the icons above the labels and supplies the selection appearance. The compact landscape entry opens a bottom sheet.",
+          "reason": "The navigation item uses UIKit menu layout and selection semantics. The compact entry is outside the native navigation bar.",
           "ticket": "SIGO-876"
         },
         {
@@ -4901,8 +4901,8 @@
           "state": {
             "overlay": "more"
           },
-          "what": "More is a bottom sheet, with the current view and terminal actions in the sheet body",
-          "reason": "The existing bottom sheet supports the same accessible segmented control on iOS and Android, including the compact landscape entry point.",
+          "what": "More uses the native navigation menu with an inline selection group. iOS draws the icons above the labels and supplies the selection appearance. The compact landscape entry opens a bottom sheet.",
+          "reason": "The navigation item uses UIKit menu layout and selection semantics. The compact entry is outside the native navigation bar.",
           "ticket": "SIGO-876"
         },
         {

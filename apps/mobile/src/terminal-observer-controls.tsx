@@ -2,7 +2,6 @@
 import { Text, View } from "react-native";
 
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
-import { terminalMoreItem } from "./split/terminal-page-header.tsx";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
 import { holderLabel } from "./terminal-other-input.tsx";
@@ -132,7 +131,7 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     ) : undefined;
   const nativeBar = props.pageHeader && {
     ...props.pageHeader,
-    right: [terminalMoreItem(tools.open, tools.testID)],
+    right: [tools.barItem],
   };
   usePageHeader(nativeBar);
 

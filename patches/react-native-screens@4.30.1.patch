@@ -15,3 +15,17 @@ index 12f2272070030a771ca521140d99a3cfc854bf5f..5cce7481f795fde323278c17e6f85615
      navitem.navigationBarMinimization = minimization;
    }
  #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(27_0)
+diff --git a/ios/RNSBarButtonItem.mm b/ios/RNSBarButtonItem.mm
+--- a/ios/RNSBarButtonItem.mm
++++ b/ios/RNSBarButtonItem.mm
+@@ -208,6 +208,10 @@
+                             identifier:nil
+                                options:RNSMakeUIMenuOptionsFromConfig(dict)
+                               children:elements];
++
++  if ([dict[@"preferredElementSize"] isEqualToString:@"medium"]) {
++    menu.preferredElementSize = UIMenuElementSizeMedium;
++  }
+ 
+   NSString *subtitle = dict[@"subtitle"];
+   if (subtitle != nil) {

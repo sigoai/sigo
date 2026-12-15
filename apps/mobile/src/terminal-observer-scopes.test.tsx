@@ -154,6 +154,12 @@ vi.mock("./terminal-tools-menu.tsx", async () => {
   return {
     useTerminalTools: (props: Record<string, unknown>) => ({
       open: tools.open,
+      barItem: {
+        kind: "button",
+        icon: "ellipsis-horizontal",
+        accessibilityLabel: "More",
+        onPress: tools.open,
+      },
       sheet: createElement("ToolsMenu", props),
       feedback: null,
     }),
