@@ -1,12 +1,20 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { cleanUp, startCore } from "./core-fixture.ts";
-import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
+import {
+  compiledSigo,
+  runHostDaemon,
+  runSigoCapture,
+  startSigoCapture,
+} from "./host-daemon-fixture.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
 import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
 
@@ -220,6 +228,398 @@ test("offline overview retains the daemon's timestamp and matches the canonical 
     await cleanUp(
       () => daemon?.stop(),
       () => probe?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+function displayWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (
+      (cp >= 0x1100 && cp <= 0x115f) ||
+      (cp >= 0x2e80 && cp <= 0xa4cf) ||
+      (cp >= 0xac00 && cp <= 0xd7a3) ||
+      (cp >= 0xf900 && cp <= 0xfaff) ||
+      (cp >= 0xfe10 && cp <= 0xfe6f) ||
+      (cp >= 0xff00 && cp <= 0xff60) ||
+      (cp >= 0x1f300 && cp <= 0x1faff) ||
+      cp === 0x2705
+    ) {
+      width += 2;
+    } else if (cp !== 0xfe0f) {
+      width += 1;
+    }
+  }
+  return width;
+}
+
+test("NO_COLOR emits zero ANSI escapes and agent list aligns CJK and Emoji columns", async () => {
+  test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
+  test.setTimeout(45_000);
+  const root = mkdtempSync("/tmp/sigo-agent-align-");
+  let probe: Awaited<ReturnType<typeof startCore>> | undefined;
+  let daemon: ReturnType<typeof runHostDaemon> | undefined;
+  try {
+    probe = await startCore(join(root, "core"), "align-probe");
+    const first = launchAgent(probe.socketPath, "审阅 🚀 构建", join(root, "r1.txt"));
+    launchAgent(probe.socketPath, "alpha", join(root, "r2.txt"));
+    launchAgent(probe.socketPath, "测试 ✅", join(root, "r3.txt"));
+    const env = {
+      PATH: process.env.PATH,
+      HOME: root,
+      HC_SOCKET: probe.socketPath,
+      SIGO_STATE_DIR: join(root, "state"),
+      SIGO_PORT: "0",
+      NO_COLOR: "1",
+    };
+    daemon = runHostDaemon(env, 15_000);
+    await daemon.origin;
+    core(probe.socketPath, "send", first, "request");
+
+    await expect
+      .poll(() => {
+        const res = runSigoCapture(env, ["agent", "list", "--json"]);
+        if (res.code !== 0) return [];
+        return agentListSchema
+          .parse(JSON.parse(res.stdout))
+          .agents.map((a) => `${a.name}:${a.state}`);
+      })
+      .toEqual(
+        expect.arrayContaining([
+          "审阅 🚀 构建:Needs you",
+          "alpha:In progress",
+          "测试 ✅:In progress",
+        ]),
+      );
+
+    const listed = runSigoCapture(env, ["agent", "list"]);
+    expect(listed.code, listed.output).toBe(0);
+    expect(listed.stdout).not.toContain("\x1b");
+    expect(listed.stderr).not.toContain("\x1b");
+
+    const rows = listed.stdout
+      .trimEnd()
+      .split("\n")
+      .filter(
+        (line) =>
+          line.includes("审阅 🚀 构建") || line.includes("alpha") || line.includes("测试 ✅"),
+      );
+    expect(rows).toHaveLength(3);
+
+    const stateCols = rows.map((line) => {
+      const marker = line.includes("Needs you") ? "Needs you" : "In progress";
+      return displayWidth(line.slice(0, line.indexOf(marker)));
+    });
+    expect(stateCols[0]).toBe(stateCols[1]);
+    expect(stateCols[1]).toBe(stateCols[2]);
+
+    const inbox = runSigoCapture(env, ["inbox"]);
+    expect(inbox.code, inbox.output).toBe(0);
+    expect(inbox.stdout).not.toContain("\x1b");
+    expect(inbox.stderr).not.toContain("\x1b");
+    expect(inbox.stdout).toContain("审阅 🚀 构建");
+
+    const err = runSigoCapture(env, ["agent", "view", "missing-agent"]);
+    expect(err.code).not.toBe(0);
+    expect(err.stdout).not.toContain("\x1b");
+    expect(err.stderr).not.toContain("\x1b");
+  } finally {
+    await cleanUp(
+      () => daemon?.stop(),
+      () => probe?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+function encodeCoreFrame(channel: number, kind: number, payload: Buffer): Buffer {
+  const header = Buffer.alloc(9);
+  header.writeUInt32LE(channel, 0);
+  header.writeUInt8(kind, 4);
+  header.writeUInt32LE(payload.length, 5);
+  return Buffer.concat([header, payload]);
+}
+
+test("local cli-agent and cli-terminal-attach pass against a newer core with unknown enums and fields", async () => {
+  test.skip(!process.env.SIGO_TEST_CLI, "ADR-0072 Rust forward-compatibility check.");
+  test.setTimeout(45_000);
+  const root = mkdtempSync("/tmp/sigo-future-core-");
+  const sockPath = join(root, "future.sock");
+  let daemon: ReturnType<typeof runHostDaemon> | undefined;
+  let seq = 1;
+  const eventSockets = new Map<Socket, number>();
+  const terminals: Record<string, unknown>[] = [
+    {
+      address: "t1",
+      argv: ["claude"],
+      cols: 100,
+      rows: 30,
+      created_ms: 1_700_000_000_000,
+      cwd: "/tmp/future",
+      foreground: {
+        argv: ["claude"],
+        cwd: "/tmp/future",
+        name: "claude",
+        pid: 4242,
+        x_future_fg: 1,
+      },
+      labels: {},
+      name: "未来代理",
+      reported: true,
+      screen: "reconstructed_v2",
+      state: "live",
+      status: {
+        state: "blocked",
+        app: "claude-code",
+        kind: "biometric_v2",
+        msg: "继续吗？",
+        title: "未来代理",
+        x_future_status: true,
+      },
+      status_ms: 1_700_000_005_000,
+      title: "未来代理",
+      turn: 1,
+      x_future_flag: true,
+    },
+    {
+      address: "t2",
+      argv: ["claude"],
+      cols: 100,
+      rows: 30,
+      created_ms: 1_700_000_000_000,
+      cwd: "/tmp/future",
+      foreground: { argv: ["claude"], cwd: "/tmp/future", name: "claude", pid: 4243 },
+      labels: {},
+      name: "FutureStateAgent",
+      reported: true,
+      screen: "reconstructed_v2",
+      state: "live",
+      status: { state: "planning_v3", app: "claude-code", title: "FutureStateAgent" },
+      status_ms: 1_700_000_004_000,
+      title: "FutureStateAgent",
+      turn: 1,
+    },
+    {
+      address: "t3",
+      argv: ["sh"],
+      cols: 80,
+      rows: 24,
+      created_ms: 1_700_000_000_000,
+      cwd: "/tmp/future",
+      labels: {},
+      name: "Hibernated",
+      reported: false,
+      screen: "reconstructed_v2",
+      state: "hibernating_v2",
+      title: "Hibernated",
+      turn: 0,
+    },
+  ];
+  let nextChannel = 10;
+  const server = createServer((socket) => {
+    let framed = false;
+    let buf = Buffer.alloc(0);
+    let attachChannel: number | undefined;
+    socket.on("error", () => undefined);
+    socket.on("close", () => eventSockets.delete(socket));
+    socket.on("data", (chunk: Buffer | string) => {
+      const part = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      buf = Buffer.concat([buf, part]);
+      if (!framed) {
+        const nl = buf.indexOf(0x0a);
+        if (nl === -1) return;
+        const req = JSON.parse(buf.subarray(0, nl).toString("utf8")) as {
+          id: number;
+          params?: { framed?: boolean };
+        };
+        buf = buf.subarray(nl + 1);
+        framed = Boolean(req.params?.framed);
+        const reply = JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            generation: 1,
+            version: "0.99.0-future",
+            core: { id: "future-core-1", name: "future-core", x_future: 1 },
+            framed,
+            features: ["size_control", "future_cap_v2"],
+            methods: [
+              "hello",
+              "terminal.list",
+              "terminal.get",
+              "terminal.attach",
+              "terminal.send",
+              "terminal.interrupt",
+              "events.subscribe",
+              "machine.list",
+            ],
+            x_future_hello: "ok",
+          },
+        });
+        socket.write(`${reply}\n`);
+        return;
+      }
+      while (buf.length >= 9) {
+        const channel = buf.readUInt32LE(0);
+        const kind = buf.readUInt8(4);
+        const len = buf.readUInt32LE(5);
+        if (buf.length < 9 + len) break;
+        const payload = buf.subarray(9, 9 + len);
+        buf = buf.subarray(9 + len);
+        if (channel === 0 && kind === 0) {
+          const req = JSON.parse(payload.toString("utf8")) as {
+            id: number;
+            method: string;
+            params?: Record<string, unknown>;
+          };
+          let result: unknown;
+          let error: unknown;
+          if (req.method === "terminal.list") {
+            result = {
+              terminals,
+              hidden_finished: 0,
+              machines: [
+                {
+                  name: "future-box",
+                  target: "ssh://future",
+                  id: "m1",
+                  host: "future.local",
+                  version: "0.99.0",
+                  state: "migrating_v2",
+                },
+              ],
+              x_future_list: true,
+            };
+          } else if (req.method === "terminal.get") {
+            const addr = String(req.params?.["terminal"] ?? "");
+            const found = terminals.find((t) => t["address"] === addr);
+            if (found) result = found;
+            else error = { code: -32000, message: "not found", data: { kind: "not_found" } };
+          } else if (req.method === "machine.list") {
+            result = { machines: [] };
+          } else if (req.method === "events.subscribe") {
+            const ch = nextChannel++;
+            eventSockets.set(socket, ch);
+            result = { channel: ch, seq, terminals, x_future_sub: 1 };
+          } else if (req.method === "terminal.send") {
+            const t1 = terminals[0]!;
+            seq += 1;
+            t1["status"] = {
+              state: "done",
+              app: "claude-code",
+              title: "未来代理",
+              x_future_status: true,
+            };
+            t1["status_ms"] = 1_700_000_009_000;
+            t1["turn"] = seq;
+            result = { started: true, status: "done", turn: seq, x_future_send: 1 };
+            for (const [evSock, evCh] of eventSockets) {
+              const notif = `${JSON.stringify({ jsonrpc: "2.0", method: "event", params: { seq, type: "status", terminal: "t1", data: { state: "done" } } })}\n`;
+              evSock.write(encodeCoreFrame(evCh, 0, Buffer.from(notif)));
+            }
+          } else if (req.method === "terminal.attach") {
+            const ch = nextChannel++;
+            const observe = Boolean(req.params?.["observe"]);
+            if (observe) attachChannel = ch;
+            const frame = encodeCoreFrame(
+              0,
+              0,
+              Buffer.from(
+                JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: req.id,
+                  result: {
+                    channel: ch,
+                    terminal: terminals[0],
+                    resize_notifications: true,
+                    size_control: true,
+                    automatic_input: false,
+                    x_future_attach: "v2",
+                  },
+                }),
+              ),
+            );
+            socket.write(frame);
+            if (observe) {
+              socket.write(encodeCoreFrame(ch, 0, Buffer.from("FUTURE_ATTACH_OK\r\n")));
+            }
+            continue;
+          } else {
+            error = { code: -32000, message: "not found", data: { kind: "not_found" } };
+          }
+          const resp = error
+            ? { jsonrpc: "2.0", id: req.id, error }
+            : { jsonrpc: "2.0", id: req.id, result };
+          socket.write(encodeCoreFrame(0, 0, Buffer.from(JSON.stringify(resp))));
+        } else if (channel > 0 && kind === 0 && attachChannel !== undefined) {
+          socket.write(
+            encodeCoreFrame(attachChannel, 0, Buffer.concat([Buffer.from("ECHO:"), payload])),
+          );
+        }
+      }
+    });
+  });
+
+  try {
+    server.listen(sockPath);
+    await once(server, "listening");
+    const env = {
+      PATH: process.env.PATH,
+      HOME: root,
+      HC_SOCKET: sockPath,
+      SIGO_STATE_DIR: join(root, "state"),
+      SIGO_PORT: "0",
+      NO_COLOR: "1",
+    };
+    daemon = runHostDaemon(env, 15_000);
+    await daemon.origin;
+
+    const runAsync = (args: string[]) => startSigoCapture(env, args).exit;
+
+    await expect
+      .poll(async () => {
+        const res = await runAsync(["agent", "list", "--json"]);
+        if (res.code !== 0) return [];
+        return agentListSchema.parse(JSON.parse(res.stdout)).agents;
+      })
+      .toEqual([expect.objectContaining({ name: "未来代理", state: "Needs you" })]);
+
+    const listedRes = await runAsync(["agent", "list", "--json"]);
+    const selector = agentListSchema.parse(JSON.parse(listedRes.stdout)).agents[0]!.selector;
+
+    expect((await runAsync(["agent", "reply", selector, "approved", "--json"])).code).toBe(0);
+    const waited = await runAsync([
+      "agent",
+      "wait",
+      selector,
+      "--until",
+      "done",
+      "--timeout",
+      "5",
+      "--json",
+    ]);
+    expect(waited.code, waited.output).toBe(0);
+    expect(waited.stdout).toContain('"state":"Done"');
+
+    // Exercise `cli-terminal-attach` against the same newer core.
+    const pty = fileURLToPath(new URL("./cli-attach-pty.py", import.meta.url));
+    const child = spawn("python3", [pty, compiledSigo(), "terminal", "attach", selector], {
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (c: Buffer) => chunks.push(c));
+    await expect.poll(() => Buffer.concat(chunks).toString("utf8")).toContain("FUTURE_ATTACH_OK");
+    child.stdin.write(`input ${Buffer.from("hi").toString("hex")}\n`);
+    await expect.poll(() => Buffer.concat(chunks).toString("utf8")).toContain("ECHO:hi");
+    child.stdin.end("stop\n");
+    await once(child, "close");
+  } finally {
+    await cleanUp(
+      () => daemon?.stop(),
+      () => new Promise<void>((resolve) => server.close(() => resolve())),
       () => rmSync(root, { recursive: true, force: true }),
     );
   }

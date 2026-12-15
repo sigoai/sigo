@@ -3,9 +3,10 @@
 use std::path::Path;
 use std::time::Duration;
 
+use prost::Message;
 use sigo_channel::error::RpcError;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
-use sigo_channel::rpc::{OpenHeader, RpcCallOptions, RpcClient, encode_open_header};
+use sigo_channel::rpc::{OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, encode_open_header};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{
     DiagnosticsRequest, DiagnosticsResponse, HelloRequest, HelloResponse, ListLocalDevicesRequest,
@@ -16,8 +17,13 @@ use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
     PrepareRestartRequest, PrepareRestartResponse, SendInputRequest, SendInputResponse,
 };
+use sigo_protocol::terminals::v1::{
+    ListAgentsRequest, ListAgentsResponse, ReplyAgentRequest, ReplyAgentResponse, StopAgentRequest,
+    StopAgentResponse, WaitAgentRequest,
+};
 use sigo_protocol::{
-    DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
+    DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_AGENT_LIST, METHOD_AGENT_REPLY,
+    METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
     METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
     METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_TERMINAL_EXEC_PROGRAM,
     METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
@@ -173,6 +179,69 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(METHOD_TERMINAL_EXEC_PROGRAM, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Queries `AgentService/ListAgents` for projected local agents.
+    pub async fn list_agents(
+        &self,
+        timeout: Duration,
+    ) -> Result<ListAgentsResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_AGENT_LIST, &ListAgentsRequest {}, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Opens an `AgentService/WaitAgent` server-streaming RPC call.
+    pub async fn wait_agent(
+        &self,
+        req: &WaitAgentRequest,
+        timeout: Duration,
+    ) -> Result<RpcCallStream, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .server_stream_bytes(METHOD_AGENT_WAIT, req.encode_to_vec(), opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Executes `AgentService/ReplyAgent` to answer a verified blocked Request.
+    pub async fn reply_agent(
+        &self,
+        req: &ReplyAgentRequest,
+        timeout: Duration,
+    ) -> Result<ReplyAgentResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_AGENT_REPLY, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Executes `AgentService/StopAgent` to stop an agent's current turn.
+    pub async fn stop_agent(
+        &self,
+        req: &StopAgentRequest,
+        timeout: Duration,
+    ) -> Result<StopAgentResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_AGENT_STOP, req, opts)
             .await
             .map_err(map_rpc_error)
     }

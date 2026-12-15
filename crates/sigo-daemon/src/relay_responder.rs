@@ -1091,6 +1091,16 @@ mod tests {
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
         let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
 
+        let core_config = CoreConfig {
+            source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+            sockets: vec![],
+        };
+        let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
+        let agents = crate::agents::projection::AgentProjectionManager::new(
+            state_dir.clone(),
+            core_config.clone(),
+            streams.clone(),
+        );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1099,19 +1109,11 @@ mod tests {
             started_at_ms: 1000,
             features: vec!["diagnostics".to_owned()],
             workbench_origin: "http://127.0.0.1:1".to_owned(),
-            core_config: CoreConfig {
-                source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
-                sockets: vec![],
-            },
+            core_config,
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
-            streams: TerminalStreamManager::new(
-                state_dir.clone(),
-                CoreConfig {
-                    source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
-                    sockets: vec![],
-                },
-            ),
+            streams,
+            agents,
             restart_tx: None,
             allow_remote_writes: false,
         });

@@ -6,7 +6,9 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
-use crate::{account, computer, daemon, doctor, status, terminal, terminal_attach, version};
+use crate::{
+    account, agent, computer, daemon, doctor, inbox, status, terminal, terminal_attach, version,
+};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -719,6 +721,33 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
                 "sigo --help",
             )),
         },
+        Command::Agent { command } => match command {
+            AgentCommand::List { computer } => agent::run_list(computer, output),
+            AgentCommand::View {
+                agent: selector,
+                computer,
+                web,
+            } => agent::run_view(selector, computer, web, output),
+            AgentCommand::Reply {
+                agent: selector,
+                text_arg,
+                computer,
+                text,
+                key,
+            } => agent::run_reply(selector, text_arg, computer, text, key, output),
+            AgentCommand::Stop {
+                agent: selector,
+                computer,
+                yes,
+            } => agent::run_stop(selector, computer, yes, output),
+            AgentCommand::Wait {
+                agent: selector,
+                computer,
+                until,
+                timeout,
+            } => agent::run_wait(selector, computer, until, timeout, output),
+        },
+        Command::Inbox { computer } => inbox::run_inbox(computer, output),
         Command::Status => status::run_status(output),
         Command::Doctor { offline } => doctor::run_doctor(offline, output),
         Command::Overview => {
