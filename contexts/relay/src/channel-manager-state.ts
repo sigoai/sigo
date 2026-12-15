@@ -59,6 +59,11 @@ export interface ConnectedChannel {
   readonly earlyAccepted?: false;
 }
 
+export interface ProtoStreamOpen {
+  readonly stream: Stream;
+  readonly opened: ChannelRead;
+}
+
 export interface ChannelManagerOptions {
   readonly mobile?: boolean;
   retryPendingTrust?(environmentId: string): boolean;
@@ -82,6 +87,13 @@ export interface ChannelManagerOptions {
     cursor: TopicCursor | undefined,
     signal: AbortSignal,
   ): AsyncIterable<TopicPublication<unknown>> | undefined;
+  /** Optional Protobuf/raw mux stream opener running on the active mux `Session` (e.g. rev-7 terminal records). */
+  openProtoStream?(
+    session: Session,
+    path: string,
+    options: Omit<StreamOptions, "metadata">,
+    signal?: AbortSignal,
+  ): Promise<ProtoStreamOpen> | undefined;
 }
 
 export interface ChannelRequestOptions {
@@ -119,6 +131,13 @@ export interface ChannelManager {
     options: Omit<StreamOptions, "metadata">,
     signal?: AbortSignal,
   ): Promise<Stream>;
+  /** Open a bidirectional upgrade stream and return both the writable `Stream` and readable `ChannelRead`. */
+  openUpgrade(
+    environmentId: string,
+    path: string,
+    options: Omit<StreamOptions, "metadata">,
+    signal?: AbortSignal,
+  ): Promise<ProtoStreamOpen>;
   probe(environmentId: string): void;
   setForeground(active: boolean): void;
   pause(environmentId: string): void;

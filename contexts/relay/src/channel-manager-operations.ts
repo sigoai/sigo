@@ -4,6 +4,7 @@ import type {
   ChannelManagerOptions,
   ChannelRequestOptions,
   Entry,
+  ProtoStreamOpen,
 } from "./channel-manager-state.ts";
 import { openChannelStream, readChannelStream, type ChannelRead } from "./channel-stream.ts";
 
@@ -22,6 +23,12 @@ interface ChannelOperations {
     body: unknown,
     options?: ChannelRequestOptions,
   ) => Promise<ChannelRead>;
+  openUpgrade: (
+    environmentId: string,
+    path: string,
+    options: Omit<StreamOptions, "metadata">,
+    signal?: AbortSignal,
+  ) => Promise<ProtoStreamOpen>;
 }
 
 export function createChannelOperations(
@@ -29,6 +36,7 @@ export function createChannelOperations(
   start: (target: Entry) => Promise<Session>,
   retainOperation: (target: Entry) => () => void,
   openProtoRequest?: ChannelManagerOptions["openProtoRequest"],
+  openProtoStream?: ChannelManagerOptions["openProtoStream"],
 ): ChannelOperations {
   async function activeSession(target: Entry, signal?: AbortSignal): Promise<Session> {
     signal?.throwIfAborted();
@@ -141,5 +149,40 @@ export function createChannelOperations(
     }
   }
 
-  return { openOperation, openRequest };
+  async function openUpgrade(
+    environmentId: string,
+    path: string,
+    options: Omit<StreamOptions, "metadata">,
+    signal?: AbortSignal,
+  ): Promise<ProtoStreamOpen> {
+    if (openProtoStream) {
+      signal?.throwIfAborted();
+      const target = entry(environmentId);
+      const release = retainOperation(target);
+      try {
+        const session = await activeSession(target, signal);
+        signal?.throwIfAborted();
+        const protoPromise = openProtoStream(session, path, options, signal);
+        if (protoPromise) {
+          const result = await protoPromise;
+          void result.stream.finished.then(release);
+          return result;
+        }
+      } catch (error) {
+        release();
+        throw error;
+      }
+      release();
+    }
+    const stream = await openOperation(environmentId, path, options, { method: "UPGRADE" }, signal);
+    try {
+      const opened = await readChannelStream(stream);
+      return { stream, opened };
+    } catch (error) {
+      stream.reset();
+      throw error;
+    }
+  }
+
+  return { openOperation, openRequest, openUpgrade };
 }

@@ -2,7 +2,7 @@
 //! revision 7 binary terminal records over dedicated mux streams, control leases, local send/exec,
 //! and seamless restart handoff (ADR-0028, ADR-0063, ADR-0072).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -21,8 +21,8 @@ use herdr_client::session::{
     CoreTerminalWriter,
 };
 use herdr_client::types::{
-    Display as CoreDisplay, Terminal as CoreTerminal, TerminalAttachParams, TerminalListParams,
-    TerminalState,
+    Display as CoreDisplay, MachineState, Terminal as CoreTerminal, TerminalAttachParams,
+    TerminalListParams, TerminalState,
 };
 use serde::{Deserialize, Serialize};
 use sigo_channel::session::MuxStream;
@@ -32,11 +32,12 @@ use sigo_protocol::terminal::v1::{
 };
 use sigo_records::records::{
     ChannelEndReason, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus,
-    InputReceiptResult, InputRejection, MAX_TERMINAL_RECORD_BYTES, MountMode, PasteResult,
-    RecordDecoder, TERMINAL_RECORDS_VERSION, TakeResult, TerminalGrid, TerminalReference,
-    TerminalResumeCursor, UnmountReason, UpstreamRecord, encode_downstream_into,
+    InputReceiptResult, InputRejection, MAX_RECORD_VIEWERS, MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
+    MAX_TERMINAL_RECORD_BYTES, MountMode, PasteResult, RecordDecoder, TERMINAL_RECORDS_VERSION,
+    TakeResult, TerminalGrid, TerminalReference, TerminalResumeCursor, UnmountReason,
+    UpstreamRecord, encode_downstream_into,
 };
-use tokio::sync::{Mutex, Notify, mpsc, oneshot};
+use tokio::sync::{Mutex, Notify, mpsc, oneshot, watch};
 
 use crate::account_link::{AccountLinker, read_environment_id_if_exists};
 use crate::core_manage::CoreManager;
@@ -47,12 +48,31 @@ use crate::handoff::{
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot, SizeEvent};
 use crate::supervisor::SupervisionRegistry;
+use crate::terminal_images::{
+    LandingChunk, LandingKind, MachineLandingTarget, MountImages, MountLandingCallbacks,
+    TerminalLandingRoute,
+};
 
 /// Detached streams keep draining and retaining their 256 KiB resume ring for 30 seconds.
 const DETACH_GRACE: Duration = Duration::from_secs(30);
 
 /// Maximum concurrent retained resumable streams per daemon (matches TS `terminal-replay.ts`).
 const MAX_STREAMS: usize = 128;
+
+/// Maximum simultaneous mounts on one records channel (matches TS `DataChannel.MAX_MOUNTS`).
+const MAX_MOUNTS_PER_CHANNEL: usize = 512;
+
+/// Hidden-mount output coalescing window in milliseconds (matches TS `HIDDEN_FLUSH_MS`).
+const HIDDEN_FLUSH_MS: u64 = 500;
+
+/// Unheld settle window for hidden mounts after attach or resize (matches TS `HIDDEN_SETTLE_MS`).
+const HIDDEN_SETTLE_MS: u64 = 1000;
+
+/// Competing unfocused bulk yield window after interactive input (matches TS `INTERACTIVE_YIELD_MS`).
+const INTERACTIVE_YIELD_MS: u64 = 16;
+
+/// Interactive small-packet threshold (matches TS `INTERACTIVE_BYTES`).
+const INTERACTIVE_BYTES: u64 = 4 * 1024;
 
 /// Maximum combined stdout + stderr bytes returned by `sigo terminal exec` (512 KiB).
 pub const TERMINAL_EXEC_OUTPUT_BYTES: usize = 512 * 1024;
@@ -211,12 +231,14 @@ struct CoreConnectionEntry {
     session: CoreSession,
 }
 
-#[derive(Debug, Clone)]
 struct ViewerEntry {
     viewer_id: u64,
+    channel_session_id: u64,
     mount_id: u32,
     holder: ControlHolder,
+    visible: bool,
     control_tx: mpsc::UnboundedSender<DownstreamRecord>,
+    images: Arc<StdMutex<MountImages>>,
 }
 
 struct ActiveLease {
@@ -225,12 +247,162 @@ struct ActiveLease {
     writer: CoreTerminalWriter,
     drain_task: tokio::task::JoinHandle<()>,
     display: CoreDisplay,
+    suspended: bool,
 }
 
 impl ActiveLease {
     fn close(self) {
         self.drain_task.abort();
         self.writer.close();
+    }
+}
+
+struct ControlGroupState {
+    epoch: u32,
+    lease: Option<ActiveLease>,
+    viewers: Vec<ViewerEntry>,
+    /// True if a viewer held control immediately prior to a planned daemon restart.
+    had_control_before_restart: bool,
+    /// True once any viewer takes control after boot (used for guarded resume take).
+    taken_since_boot: bool,
+}
+
+/// Shared control arbitration (epochs, active/suspended leases, viewer presence) for one terminal
+/// across all connected records channels and mounts (ADR-0016, ADR-0028, ADR-0049).
+struct TerminalControlGroup {
+    state: StdMutex<ControlGroupState>,
+}
+
+impl TerminalControlGroup {
+    fn new(had_control_before_restart: bool) -> Self {
+        Self {
+            state: StdMutex::new(ControlGroupState {
+                epoch: 1,
+                lease: None,
+                viewers: Vec::new(),
+                had_control_before_restart,
+                taken_since_boot: false,
+            }),
+        }
+    }
+
+    fn presence_for(viewers: &[ViewerEntry], exclude_session_id: u64) -> Vec<ControlHolder> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for v in viewers {
+            if v.visible
+                && v.channel_session_id != exclude_session_id
+                && seen.insert(v.channel_session_id)
+            {
+                out.push(v.holder.clone());
+                if out.len() >= MAX_RECORD_VIEWERS {
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    fn owner_for(lease: Option<&ActiveLease>, viewer_id: u64) -> ControlOwner {
+        match lease {
+            Some(l) if !l.suspended => {
+                if l.viewer_id == viewer_id {
+                    ControlOwner::SelfOwned
+                } else {
+                    ControlOwner::Other(l.holder.clone())
+                }
+            }
+            _ => ControlOwner::None,
+        }
+    }
+
+    fn holds(&self, viewer_id: u64, epoch: u32) -> Result<(), InputRejection> {
+        let g = self.state.lock().expect("control group lock");
+        match &g.lease {
+            None => Err(InputRejection::NotHeld),
+            Some(l) if l.viewer_id != viewer_id || l.suspended => Err(InputRejection::NotHeld),
+            Some(_) if g.epoch != epoch => Err(InputRejection::StaleEpoch),
+            Some(_) => Ok(()),
+        }
+    }
+
+    fn broadcast_control(&self, exclude_viewer_id: Option<u64>, cancel_files: bool) {
+        let (targets, images_to_cancel) = {
+            let g = self.state.lock().expect("control group lock");
+            let mut targets = Vec::with_capacity(g.viewers.len());
+            let mut images = Vec::new();
+            for v in &g.viewers {
+                if cancel_files {
+                    images.push(Arc::clone(&v.images));
+                }
+                if exclude_viewer_id == Some(v.viewer_id) {
+                    continue;
+                }
+                let rec = DownstreamRecord::Control {
+                    mount_id: v.mount_id,
+                    epoch: g.epoch,
+                    take_id: 0,
+                    take: TakeResult::None,
+                    owner: Self::owner_for(g.lease.as_ref(), v.viewer_id),
+                    viewers: Self::presence_for(&g.viewers, v.channel_session_id),
+                };
+                targets.push((v.control_tx.clone(), rec));
+            }
+            (targets, images)
+        };
+        for img in images_to_cancel {
+            img.lock().expect("mount images lock").cancel_files();
+        }
+        for (tx, rec) in targets {
+            let _ = tx.send(rec);
+        }
+    }
+
+    fn control_snapshot_for(
+        &self,
+        viewer_id: u64,
+        channel_session_id: u64,
+        mount_id: u32,
+        take_id: u32,
+        take: TakeResult,
+    ) -> DownstreamRecord {
+        let g = self.state.lock().expect("control group lock");
+        DownstreamRecord::Control {
+            mount_id,
+            epoch: g.epoch,
+            take_id,
+            take,
+            owner: Self::owner_for(g.lease.as_ref(), viewer_id),
+            viewers: Self::presence_for(&g.viewers, channel_session_id),
+        }
+    }
+
+    fn apply_display_facts(&self, viewer_id: u64, display: &CoreDisplay) {
+        if display.cell.is_none()
+            && display.fg.is_none()
+            && display.bg.is_none()
+            && display.cursor.is_none()
+        {
+            return;
+        }
+        let mut g = self.state.lock().expect("control group lock");
+        if let Some(lease) = g.lease.as_mut()
+            && lease.viewer_id == viewer_id
+        {
+            if let Some(cell) = display.cell {
+                lease.display.cell = Some(cell);
+            }
+            if let Some(fg) = &display.fg {
+                lease.display.fg = Some(fg.clone());
+            }
+            if let Some(bg) = &display.bg {
+                lease.display.bg = Some(bg.clone());
+            }
+            if let Some(cursor) = &display.cursor {
+                lease.display.cursor = Some(cursor.clone());
+            }
+            let _ = lease.writer.send_facts(&lease.display);
+        }
     }
 }
 
@@ -246,13 +418,7 @@ struct StreamInnerState {
     resize_notifications: bool,
     size_control: bool,
     automatic_input: bool,
-    epoch: u32,
-    lease: Option<ActiveLease>,
-    viewers: Vec<ViewerEntry>,
-    /// True if a viewer held control immediately prior to a planned daemon restart.
-    had_control_before_restart: bool,
-    /// True once any viewer takes control after boot (used for guarded resume take).
-    taken_since_boot: bool,
+    active_viewers: usize,
     /// Timestamp of the last byte arrival from core (for daemon hop latency measurement).
     last_core_rx_at: Option<Instant>,
 }
@@ -260,6 +426,8 @@ struct StreamInnerState {
 struct SharedTerminalStream {
     stream_id: String,
     reference: TerminalReference,
+    socket_path: PathBuf,
+    machine: Option<MachineLandingTarget>,
     state: StdMutex<StreamInnerState>,
     data_notify: Arc<Notify>,
     reader_stop_tx: Mutex<Option<oneshot::Sender<()>>>,
@@ -273,63 +441,23 @@ impl SharedTerminalStream {
         g.pty_pid.map(|pid| (pid, g.pty_created_ms))
     }
 
+    fn landing_route(&self) -> Option<TerminalLandingRoute> {
+        let (pid, created_ms) = self.pty_identity()?;
+        if self.socket_path.as_os_str().is_empty() {
+            return None;
+        }
+        Some(TerminalLandingRoute {
+            socket_path: self.socket_path.clone(),
+            core_id: self.reference.core_id.clone(),
+            address: self.reference.address.clone(),
+            pid,
+            created_ms,
+            machine: self.machine.clone(),
+        })
+    }
+
     fn cursor_id(&self, daemon_id: &str) -> String {
         encode_cursor_id(daemon_id, &self.stream_id, self.pty_identity())
-    }
-
-    fn broadcast_control(&self, exclude_viewer_id: Option<u64>) {
-        let (epoch, holder, viewers_list, targets) = {
-            let g = self.state.lock().expect("stream state lock");
-            let holder = g.lease.as_ref().map(|l| (l.viewer_id, l.holder.clone()));
-            let viewers_list: Vec<ControlHolder> =
-                g.viewers.iter().map(|v| v.holder.clone()).collect();
-            let targets: Vec<(u64, u32, mpsc::UnboundedSender<DownstreamRecord>)> = g
-                .viewers
-                .iter()
-                .filter(|v| exclude_viewer_id != Some(v.viewer_id))
-                .map(|v| (v.viewer_id, v.mount_id, v.control_tx.clone()))
-                .collect();
-            (g.epoch, holder, viewers_list, targets)
-        };
-        for (vid, mount_id, tx) in targets {
-            let owner = match &holder {
-                None => ControlOwner::None,
-                Some((hid, _)) if *hid == vid => ControlOwner::SelfOwned,
-                Some((_, h)) => ControlOwner::Other(h.clone()),
-            };
-            let _ = tx.send(DownstreamRecord::Control {
-                mount_id,
-                epoch,
-                take_id: 0,
-                take: TakeResult::None,
-                owner,
-                viewers: viewers_list.clone(),
-            });
-        }
-    }
-
-    fn control_snapshot_for(
-        &self,
-        viewer_id: u64,
-        mount_id: u32,
-        take_id: u32,
-        take: TakeResult,
-    ) -> DownstreamRecord {
-        let g = self.state.lock().expect("stream state lock");
-        let owner = match &g.lease {
-            None => ControlOwner::None,
-            Some(lease) if lease.viewer_id == viewer_id => ControlOwner::SelfOwned,
-            Some(lease) => ControlOwner::Other(lease.holder.clone()),
-        };
-        let viewers = g.viewers.iter().map(|v| v.holder.clone()).collect();
-        DownstreamRecord::Control {
-            mount_id,
-            epoch: g.epoch,
-            take_id,
-            take,
-            owner,
-            viewers,
-        }
     }
 
     fn cancel_detach_timer(&self) {
@@ -339,11 +467,7 @@ impl SharedTerminalStream {
     }
 
     fn is_detached(&self) -> bool {
-        self.state
-            .lock()
-            .expect("stream state lock")
-            .viewers
-            .is_empty()
+        self.state.lock().expect("stream state lock").active_viewers == 0
     }
 
     async fn close_and_drop_reader(&self) {
@@ -356,16 +480,12 @@ impl SharedTerminalStream {
         {
             ch.close();
         }
-        let lease = {
+        {
             let mut g = self.state.lock().expect("stream state lock");
             g.closed = true;
             if g.end_reason.is_none() {
                 g.end_reason = Some(UnmountReason::TerminalEnded);
             }
-            g.lease.take()
-        };
-        if let Some(lease) = lease {
-            lease.close();
         }
         self.data_notify.notify_waiters();
     }
@@ -385,8 +505,10 @@ struct TerminalStreamManagerInner {
     daemon_id: StdMutex<String>,
     generation: AtomicU64,
     next_viewer_id: AtomicU64,
+    next_channel_session_id: AtomicU64,
     cores: Mutex<HashMap<String, CoreConnectionEntry>>,
     streams: Mutex<HashMap<String, Arc<SharedTerminalStream>>>,
+    controls: Mutex<HashMap<TerminalReference, Arc<TerminalControlGroup>>>,
     tracer: Arc<LatencyTracer>,
 }
 
@@ -415,8 +537,10 @@ impl TerminalStreamManager {
                 daemon_id: StdMutex::new(daemon_id),
                 generation: AtomicU64::new(1),
                 next_viewer_id: AtomicU64::new(1),
+                next_channel_session_id: AtomicU64::new(1),
                 cores: Mutex::new(HashMap::new()),
                 streams: Mutex::new(HashMap::new()),
+                controls: Mutex::new(HashMap::new()),
                 tracer: Arc::new(LatencyTracer::from_env()),
             }),
         }
@@ -440,11 +564,21 @@ impl TerminalStreamManager {
                 daemon_id: StdMutex::new(self.daemon_id()),
                 generation: AtomicU64::new(self.generation()),
                 next_viewer_id: AtomicU64::new(1),
+                next_channel_session_id: AtomicU64::new(1),
                 cores: Mutex::new(HashMap::new()),
                 streams: Mutex::new(HashMap::new()),
+                controls: Mutex::new(HashMap::new()),
                 tracer,
             }),
         }
+    }
+
+    async fn control_group_for(&self, reference: &TerminalReference) -> Arc<TerminalControlGroup> {
+        let mut map = self.inner.controls.lock().await;
+        Arc::clone(
+            map.entry(reference.clone())
+                .or_insert_with(|| Arc::new(TerminalControlGroup::new(false))),
+        )
     }
 
     pub fn tracer(&self) -> &Arc<LatencyTracer> {
@@ -565,20 +699,29 @@ impl TerminalStreamManager {
                     }),
                 };
                 let ring = ResumeRing::from_snapshot(RESUME_RING_CAPACITY, snapshot);
+                let reference = TerminalReference {
+                    environment_id: hs.environment_id.clone(),
+                    core_id: hs.core_id.clone(),
+                    address: hs.address.clone(),
+                };
+                if hs.had_control_holder {
+                    let ctrl = self.control_group_for(&reference).await;
+                    ctrl.state
+                        .lock()
+                        .expect("control group lock")
+                        .had_control_before_restart = true;
+                }
                 let shared = self.spawn_shared_stream(
                     hs.stream_id.clone(),
-                    TerminalReference {
-                        environment_id: hs.environment_id.clone(),
-                        core_id: hs.core_id.clone(),
-                        address: hs.address.clone(),
-                    },
+                    reference,
+                    PathBuf::from(&core.socket_path),
+                    None,
                     channel,
                     ring,
                     hs.pty_pid.ne(&0).then_some(hs.pty_pid),
                     hs.pty_created_ms,
                     hs.cols as u16,
                     hs.rows as u16,
-                    hs.had_control_holder,
                 );
                 self.schedule_detach_grace(Arc::clone(&shared));
                 self.inner
@@ -604,21 +747,28 @@ impl TerminalStreamManager {
             map.drain().map(|(_, v)| v).collect()
         };
 
-        let mut stopped_streams: Vec<(Arc<SharedTerminalStream>, Option<CoreTerminalChannel>)> =
-            Vec::with_capacity(streams.len());
+        let mut stopped_streams: Vec<(
+            Arc<SharedTerminalStream>,
+            Option<CoreTerminalChannel>,
+            bool,
+        )> = Vec::with_capacity(streams.len());
 
         for stream in streams {
             stream.cancel_detach_timer();
             let had_holder = {
-                let mut g = stream.state.lock().expect("stream state lock");
-                let had = g.lease.is_some();
-                if let Some(lease) = g.lease.take() {
-                    lease.close();
+                let controls = self.inner.controls.lock().await;
+                if let Some(ctrl) = controls.get(&stream.reference) {
+                    let mut cg = ctrl.state.lock().expect("control group lock");
+                    let had = cg.lease.as_ref().is_some_and(|l| !l.suspended);
+                    if let Some(lease) = cg.lease.take() {
+                        lease.close();
+                    }
+                    cg.had_control_before_restart = had;
+                    had
+                } else {
+                    false
                 }
-                g.had_control_before_restart = had;
-                had
             };
-            let _ = had_holder;
             if let Some(stop_tx) = stream.reader_stop_tx.lock().await.take() {
                 let _ = stop_tx.send(());
             }
@@ -627,7 +777,7 @@ impl TerminalStreamManager {
             } else {
                 None
             };
-            stopped_streams.push((stream, ch));
+            stopped_streams.push((stream, ch, had_holder));
         }
 
         // 2. Export every live `CoreSession` (flushes outbound CLOSE frames for active channels,
@@ -685,7 +835,7 @@ impl TerminalStreamManager {
         // 3. Drain any frames that `run_driver` pushed into `channel.rx` BEFORE `export_handoff`
         //    finished, directly into each stream's `ResumeRing` (0 gaps, 0 duplicates!).
         let mut handoff_streams = Vec::new();
-        for (stream, maybe_ch) in stopped_streams {
+        for (stream, maybe_ch, had_control_holder) in stopped_streams {
             if let Some(mut ch) = maybe_ch {
                 while let Some(item) = ch.try_next_frame() {
                     match item {
@@ -747,7 +897,7 @@ impl TerminalStreamManager {
                 has_last_evicted_grid: snap.last_evicted_grid.is_some(),
                 last_evicted_cols: snap.last_evicted_grid.map_or(0, |gr| u32::from(gr.cols)),
                 last_evicted_rows: snap.last_evicted_grid.map_or(0, |gr| u32::from(gr.rows)),
-                had_control_holder: g.had_control_before_restart,
+                had_control_holder,
             });
         }
 
@@ -761,6 +911,16 @@ impl TerminalStreamManager {
         };
         for stream in streams {
             stream.close_and_drop_reader().await;
+        }
+        let controls: Vec<Arc<TerminalControlGroup>> = {
+            let mut map = self.inner.controls.lock().await;
+            map.drain().map(|(_, v)| v).collect()
+        };
+        for ctrl in controls {
+            let lease = ctrl.state.lock().expect("control group lock").lease.take();
+            if let Some(lease) = lease {
+                lease.close();
+            }
         }
         let cores: Vec<CoreConnectionEntry> = {
             let mut map = self.inner.cores.lock().await;
@@ -878,6 +1038,39 @@ impl TerminalStreamManager {
             .into_iter()
             .find(|(id, _, _)| id == core_id)
             .map(|(_, path, session)| (path, session))
+    }
+
+    async fn resolve_terminal_target(
+        &self,
+        reference: &TerminalReference,
+    ) -> Option<(PathBuf, CoreSession, String, Option<MachineLandingTarget>)> {
+        if let Some((path, session)) = self.find_core(&reference.core_id).await {
+            return Some((path, session, reference.address.clone(), None));
+        }
+        let cores = self.refresh_cores().await;
+        for (host_core_id, socket_path, session) in cores {
+            let Ok(machines) = session.machine_list().await else {
+                continue;
+            };
+            for machine in machines.machines {
+                if machine.id == reference.core_id
+                    && machine.state == MachineState::Connected
+                    && !machine.name.is_empty()
+                {
+                    let routed = format!("{}/{}", machine.name, reference.address);
+                    return Some((
+                        socket_path,
+                        session,
+                        routed,
+                        Some(MachineLandingTarget {
+                            host_core_id,
+                            machine_name: machine.name,
+                        }),
+                    ));
+                }
+            }
+        }
+        None
     }
 
     /// Returns all currently reachable `herdr-core` sessions for local projection/verification.
@@ -1164,69 +1357,230 @@ impl TerminalStreamManager {
         }
     }
 
-    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records.
+    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records as the Local owner.
     pub async fn handle_records_stream(&self, stream: MuxStream) {
+        self.handle_records_stream_as(stream, ControlHolder::Computer, None)
+            .await;
+    }
+
+    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records with an explicit
+    /// `ControlHolder` identity and optional revocation watcher (for Trusted devices over Relay).
+    pub async fn handle_records_stream_as(
+        &self,
+        stream: MuxStream,
+        holder: ControlHolder,
+        mut revocation_rx: Option<watch::Receiver<bool>>,
+    ) {
         tracing::debug!("opened terminal records stream");
         let stream = Arc::new(stream);
-        let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let channel_session_id = self
+            .inner
+            .next_channel_session_id
+            .fetch_add(1, Ordering::Relaxed);
+        let channel_epoch = Instant::now();
+        let now_ms = move || {
+            channel_epoch
+                .elapsed()
+                .as_millis()
+                .min(u128::from(u64::MAX)) as u64
+        };
+
+        struct OutboundFrame {
+            bytes: Vec<u8>,
+            is_output: bool,
+        }
+
+        let (out_tx, mut out_rx) = mpsc::unbounded_channel::<OutboundFrame>();
+
+        let send_record = |rec: &DownstreamRecord,
+                           scratch: &mut Vec<u8>,
+                           tx: &mpsc::UnboundedSender<OutboundFrame>| {
+            scratch.clear();
+            if encode_downstream_into(rec, scratch).is_ok() {
+                let _ = tx.send(OutboundFrame {
+                    bytes: scratch.clone(),
+                    is_output: false,
+                });
+            }
+        };
 
         // Send initial `0x41 hello` (revision 7, maxRecordBytes = 65600).
-        let mut hello_buf = Vec::with_capacity(16);
-        if encode_downstream_into(
+        let mut encode_scratch = Vec::with_capacity(128);
+        send_record(
             &DownstreamRecord::Hello {
                 version: TERMINAL_RECORDS_VERSION,
                 max_record_bytes: MAX_TERMINAL_RECORD_BYTES as u32,
             },
-            &mut hello_buf,
-        )
-        .is_ok()
-        {
-            let _ = out_tx.send(hello_buf);
-        }
+            &mut encode_scratch,
+            &out_tx,
+        );
 
-        // Single writer task preserves record ordering and supports channel-level budget pacing.
+        // Single writer task preserves record ordering and enforces channel-level `Budget`
+        // (1-second token bucket matching `OutputBudget` in `terminal-output-budget.ts`)
+        // strictly on terminal `output` frames so control/receipt frames are never delayed.
         let budget_bps = Arc::new(AtomicU64::new(0));
         let writer_stream = Arc::clone(&stream);
         let writer_budget = Arc::clone(&budget_bps);
         let writer_task = tokio::spawn(async move {
-            let mut next_allowed = Instant::now();
+            let mut last_bps: u64 = 0;
+            let mut tokens: f64 = 0.0;
+            let mut last_refill = Instant::now();
             while let Some(frame) = out_rx.recv().await {
-                let bps = writer_budget.load(Ordering::Relaxed);
-                if bps > 0 && !frame.is_empty() {
-                    let now = Instant::now();
-                    if next_allowed > now {
-                        tokio::time::sleep(next_allowed - now).await;
+                if frame.is_output && !frame.bytes.is_empty() {
+                    let bps = writer_budget.load(Ordering::Relaxed);
+                    if bps > 0 {
+                        let now = Instant::now();
+                        if bps != last_bps {
+                            last_bps = bps;
+                            tokens = bps as f64;
+                            last_refill = now;
+                        } else {
+                            let elapsed = now.saturating_duration_since(last_refill).as_secs_f64();
+                            tokens = (tokens + elapsed * bps as f64).min(bps as f64);
+                            last_refill = now;
+                        }
+                        tokens -= frame.bytes.len() as f64;
+                        if tokens < 0.0 {
+                            let wait_secs = (-tokens) / (bps as f64);
+                            tokio::time::sleep(Duration::from_secs_f64(wait_secs.min(10.0))).await;
+                        }
+                    } else {
+                        last_bps = 0;
                     }
-                    let delay_ns = (frame.len() as u128 * 1_000_000_000u128) / u128::from(bps);
-                    next_allowed =
-                        Instant::now() + Duration::from_nanos(delay_ns.min(1_000_000_000) as u64);
                 }
-                if writer_stream.send(frame).await.is_err() {
+                if writer_stream.send(frame.bytes).await.is_err() {
                     break;
                 }
             }
         });
 
+        struct MountCallbacksImpl {
+            mount_id: u32,
+            viewer_id: u64,
+            control: Arc<TerminalControlGroup>,
+            out_tx: mpsc::UnboundedSender<OutboundFrame>,
+        }
+
+        impl MountLandingCallbacks for MountCallbacksImpl {
+            fn holds(&self, epoch: u32) -> bool {
+                self.control.holds(self.viewer_id, epoch).is_ok()
+            }
+
+            fn write(&self, epoch: u32, bytes: &[u8]) -> bool {
+                let g = self.control.state.lock().expect("control group lock");
+                match &g.lease {
+                    Some(lease)
+                        if lease.viewer_id == self.viewer_id
+                            && !lease.suspended
+                            && g.epoch == epoch =>
+                    {
+                        lease.writer.send_input(bytes).is_ok()
+                    }
+                    _ => false,
+                }
+            }
+
+            fn reply_paste(&self, paste_id: u32, result: PasteResult) {
+                let mut buf = Vec::with_capacity(32);
+                if encode_downstream_into(
+                    &DownstreamRecord::Paste {
+                        mount_id: self.mount_id,
+                        paste_id,
+                        result,
+                    },
+                    &mut buf,
+                )
+                .is_ok()
+                {
+                    let _ = self.out_tx.send(OutboundFrame {
+                        bytes: buf,
+                        is_output: false,
+                    });
+                }
+            }
+
+            fn reply_file(&self, paste_id: u32, status: FileUploadStatus) {
+                let mut buf = Vec::with_capacity(64);
+                if encode_downstream_into(
+                    &DownstreamRecord::FileUploaded {
+                        mount_id: self.mount_id,
+                        paste_id,
+                        status,
+                    },
+                    &mut buf,
+                )
+                .is_ok()
+                {
+                    let _ = self.out_tx.send(OutboundFrame {
+                        bytes: buf,
+                        is_output: false,
+                    });
+                }
+            }
+        }
+
         struct ActiveMount {
             viewer_id: u64,
             stream: Arc<SharedTerminalStream>,
+            control: Arc<TerminalControlGroup>,
             forwarder: tokio::task::JoinHandle<()>,
             expected_restart_pty: Option<(u32, u64)>,
+            visible: Arc<AtomicBool>,
+            visibility_notify: Arc<Notify>,
+            display: CoreDisplay,
+            images: Arc<StdMutex<MountImages>>,
         }
+
+        let focused_mount_id = Arc::new(AtomicU64::new(0));
+        let interactive_yield_until_ms = Arc::new(AtomicU64::new(0));
 
         let mut mounts: HashMap<u32, ActiveMount> = HashMap::new();
         let mut decoder = RecordDecoder::upstream();
-        let mut encode_scratch = Vec::with_capacity(128);
 
-        let send_record =
-            |rec: &DownstreamRecord, scratch: &mut Vec<u8>, tx: &mpsc::UnboundedSender<Vec<u8>>| {
-                scratch.clear();
-                if encode_downstream_into(rec, scratch).is_ok() {
-                    let _ = tx.send(scratch.clone());
+        loop {
+            if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+                send_record(
+                    &DownstreamRecord::End {
+                        reason: ChannelEndReason::AccessRevoked,
+                    },
+                    &mut encode_scratch,
+                    &out_tx,
+                );
+                break;
+            }
+
+            let mut clear_revocation = false;
+            let next_chunk = if let Some(ref mut rx) = revocation_rx {
+                tokio::select! {
+                    biased;
+                    revoked = rx.wait_for(|&v| v) => {
+                        if revoked.is_ok() {
+                            send_record(
+                                &DownstreamRecord::End {
+                                    reason: ChannelEndReason::AccessRevoked,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            break;
+                        }
+                        clear_revocation = true;
+                        Ok(None)
+                    }
+                    item = stream.recv() => item,
                 }
+            } else {
+                stream.recv().await
+            };
+            if clear_revocation {
+                revocation_rx = None;
+                continue;
+            }
+
+            let Ok(Some(chunk)) = next_chunk else {
+                break;
             };
 
-        while let Ok(Some(chunk)) = stream.recv().await {
             let parsed = match decoder.push(&chunk) {
                 Ok(records) => records,
                 Err(_) => {
@@ -1241,6 +1595,7 @@ impl TerminalStreamManager {
                 }
             };
 
+            let mut protocol_error = false;
             for record in parsed {
                 match record {
                     UpstreamRecord::Budget { bytes_per_second } => {
@@ -1248,20 +1603,38 @@ impl TerminalStreamManager {
                     }
                     UpstreamRecord::Mount {
                         mount_id,
-                        visible: _,
+                        visible,
                         screen_only,
                         reference,
                         mode,
                     } => {
-                        if let Some(prev) = mounts.remove(&mount_id) {
-                            self.detach_viewer(&prev.stream, prev.viewer_id).await;
-                            prev.forwarder.abort();
+                        if mounts.contains_key(&mount_id) {
+                            send_record(
+                                &DownstreamRecord::End {
+                                    reason: ChannelEndReason::ProtocolError,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            protocol_error = true;
+                            break;
+                        }
+                        if mounts.len() >= MAX_MOUNTS_PER_CHANNEL {
+                            send_record(
+                                &DownstreamRecord::Unmounted {
+                                    mount_id,
+                                    reason: UnmountReason::Limit,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            continue;
                         }
 
                         let (resumable, requested_cursor, initial_grid) = match &mode {
                             MountMode::Standard => (false, None, None),
                             MountMode::Resume(cursor) => (true, cursor.clone(), None),
-                            MountMode::InitialGrid(grid) => (false, None, Some(*grid)),
+                            MountMode::InitialGrid(grid) => (false, None, visible.then_some(*grid)),
                         };
 
                         let open_res = self
@@ -1286,16 +1659,33 @@ impl TerminalStreamManager {
                             }
                         };
 
+                        let control = self.control_group_for(&reference).await;
                         let viewer_id = self.inner.next_viewer_id.fetch_add(1, Ordering::Relaxed);
                         let (ctrl_tx, mut ctrl_rx) = mpsc::unbounded_channel();
+                        let images = Arc::new(StdMutex::new(MountImages::new(Arc::new(
+                            MountCallbacksImpl {
+                                mount_id,
+                                viewer_id,
+                                control: Arc::clone(&control),
+                                out_tx: out_tx.clone(),
+                            },
+                        ))));
+
                         shared.cancel_detach_timer();
                         {
-                            let mut g = shared.state.lock().expect("stream state lock");
-                            g.viewers.push(ViewerEntry {
+                            let mut sg = shared.state.lock().expect("stream state lock");
+                            sg.active_viewers += 1;
+                        }
+                        {
+                            let mut cg = control.state.lock().expect("control group lock");
+                            cg.viewers.push(ViewerEntry {
                                 viewer_id,
+                                channel_session_id,
                                 mount_id,
-                                holder: ControlHolder::Computer,
+                                holder: holder.clone(),
+                                visible,
                                 control_tx: ctrl_tx,
+                                images: Arc::clone(&images),
                             });
                         }
 
@@ -1340,41 +1730,72 @@ impl TerminalStreamManager {
                                 &out_tx,
                             );
                         }
-                        let ctrl =
-                            shared.control_snapshot_for(viewer_id, mount_id, 0, TakeResult::None);
+                        let ctrl = control.control_snapshot_for(
+                            viewer_id,
+                            channel_session_id,
+                            mount_id,
+                            0,
+                            TakeResult::None,
+                        );
                         send_record(&ctrl, &mut encode_scratch, &out_tx);
-                        shared.broadcast_control(Some(viewer_id));
+                        control.broadcast_control(Some(viewer_id), false);
+
+                        let visible_flag = Arc::new(AtomicBool::new(visible));
+                        let visibility_notify = Arc::new(Notify::new());
+                        let initial_settle_until = if visible {
+                            0
+                        } else {
+                            now_ms().saturating_add(HIDDEN_SETTLE_MS)
+                        };
 
                         // Spawn output & control forwarder for this mount (reusing its frame buffer).
                         let fwd_stream = Arc::clone(&shared);
                         let fwd_tx = out_tx.clone();
                         let fwd_tracer = Arc::clone(&self.inner.tracer);
+                        let fwd_visible = Arc::clone(&visible_flag);
+                        let fwd_vis_notify = Arc::clone(&visibility_notify);
+                        let fwd_focused = Arc::clone(&focused_mount_id);
+                        let fwd_yield_until = Arc::clone(&interactive_yield_until_ms);
+                        let fwd_budget = Arc::clone(&budget_bps);
                         let forwarder = tokio::spawn(async move {
                             let mut cursor = start_offset;
                             let mut last_size_emitted = initial_size;
+                            let mut settle_until_ms = initial_settle_until;
+                            let mut hidden_hold_since: Option<Instant> = None;
                             let mut frame_buf = Vec::with_capacity(4096);
                             let mut ctrl_buf = Vec::with_capacity(128);
                             loop {
-                                // Drain any pending control events first.
+                                // Drain any pending control events first (never delayed by coalescing/budget).
                                 while let Ok(ctrl_rec) = ctrl_rx.try_recv() {
                                     ctrl_buf.clear();
                                     if encode_downstream_into(&ctrl_rec, &mut ctrl_buf).is_ok()
-                                        && fwd_tx.send(ctrl_buf.clone()).is_err()
+                                        && fwd_tx
+                                            .send(OutboundFrame {
+                                                bytes: ctrl_buf.clone(),
+                                                is_output: false,
+                                            })
+                                            .is_err()
                                     {
                                         return;
                                     }
                                 }
 
-                                // Emit any size event at the current cursor offset before data.
-                                let (size_at_cursor, chunk_outcome, closed_reason, rx_at) = {
+                                // Inspect ring state before deciding whether to emit, hold, or wait.
+                                let (
+                                    fell_behind,
+                                    size_at_cursor,
+                                    avail_bytes,
+                                    closed_reason,
+                                    is_closed,
+                                ) = {
                                     let g = fwd_stream.state.lock().expect("stream state lock");
                                     if cursor < g.ring.start_offset() {
-                                        // Viewer fell behind the 256 KiB ring window; end mount cleanly.
                                         (
+                                            true,
                                             None,
-                                            Ok(None),
+                                            0u64,
                                             Some(UnmountReason::TerminalUnavailable),
-                                            None,
+                                            true,
                                         )
                                     } else {
                                         let size_ev = g
@@ -1383,32 +1804,43 @@ impl TerminalStreamManager {
                                             .filter(|ev| ev.offset == cursor)
                                             .map(|ev| ev.grid)
                                             .filter(|&gr| last_size_emitted != Some(gr));
-                                        if size_ev.is_some() {
-                                            (size_ev, Ok(None), None, None)
+                                        let avail = g.ring.end_offset().saturating_sub(cursor);
+                                        let end_r = if g.closed && cursor >= g.ring.end_offset() {
+                                            Some(
+                                                g.end_reason
+                                                    .unwrap_or(UnmountReason::TerminalEnded),
+                                            )
                                         } else {
-                                            frame_buf.clear();
-                                            let res = g.ring.encode_chunk_into(
-                                                mount_id,
-                                                cursor,
-                                                32 * 1024,
-                                                &mut frame_buf,
-                                            );
-                                            let end_r = if g.closed && cursor >= g.ring.end_offset()
-                                            {
-                                                Some(
-                                                    g.end_reason
-                                                        .unwrap_or(UnmountReason::TerminalEnded),
-                                                )
-                                            } else {
-                                                None
-                                            };
-                                            (None, res, end_r, g.last_core_rx_at)
-                                        }
+                                            None
+                                        };
+                                        (false, size_ev, avail, end_r, g.closed)
                                     }
                                 };
 
+                                if fell_behind {
+                                    if let Some(reason) = closed_reason {
+                                        ctrl_buf.clear();
+                                        if encode_downstream_into(
+                                            &DownstreamRecord::Unmounted { mount_id, reason },
+                                            &mut ctrl_buf,
+                                        )
+                                        .is_ok()
+                                        {
+                                            let _ = fwd_tx.send(OutboundFrame {
+                                                bytes: ctrl_buf.clone(),
+                                                is_output: false,
+                                            });
+                                        }
+                                    }
+                                    return;
+                                }
+
                                 if let Some(grid) = size_at_cursor {
+                                    hidden_hold_since = None;
                                     last_size_emitted = Some(grid);
+                                    if !fwd_visible.load(Ordering::Acquire) {
+                                        settle_until_ms = now_ms().saturating_add(HIDDEN_SETTLE_MS);
+                                    }
                                     ctrl_buf.clear();
                                     if encode_downstream_into(
                                         &DownstreamRecord::Size {
@@ -1419,22 +1851,109 @@ impl TerminalStreamManager {
                                         &mut ctrl_buf,
                                     )
                                     .is_ok()
-                                        && fwd_tx.send(ctrl_buf.clone()).is_err()
+                                        && fwd_tx
+                                            .send(OutboundFrame {
+                                                bytes: ctrl_buf.clone(),
+                                                is_output: false,
+                                            })
+                                            .is_err()
                                     {
                                         return;
                                     }
                                     continue;
                                 }
 
-                                if let Ok(Some(bytes_sent)) = chunk_outcome {
-                                    cursor += bytes_sent as u64;
-                                    if fwd_tx.send(frame_buf.clone()).is_err() {
-                                        return;
+                                if avail_bytes > 0 {
+                                    let is_visible = fwd_visible.load(Ordering::Acquire);
+                                    let budget_active = fwd_budget.load(Ordering::Relaxed) > 0;
+                                    // Hidden-mount coalescing (`HIDDEN_FLUSH_MS = 500 ms`) when settled,
+                                    // below full chunk, not closing, and not under Relay immediate budget.
+                                    if !is_visible
+                                        && !is_closed
+                                        && !budget_active
+                                        && avail_bytes < MAX_TERMINAL_OUTPUT_CHUNK_BYTES as u64
+                                        && now_ms() >= settle_until_ms
+                                    {
+                                        let since =
+                                            *hidden_hold_since.get_or_insert_with(Instant::now);
+                                        let target = since + Duration::from_millis(HIDDEN_FLUSH_MS);
+                                        if Instant::now() < target {
+                                            let notified = fwd_stream.data_notify.notified();
+                                            let vis_notified = fwd_vis_notify.notified();
+                                            tokio::select! {
+                                                _ = tokio::time::sleep_until(tokio::time::Instant::from_std(target)) => {}
+                                                _ = vis_notified => {
+                                                    hidden_hold_since = None;
+                                                }
+                                                _ = notified => {}
+                                                maybe_ctrl = ctrl_rx.recv() => {
+                                                    match maybe_ctrl {
+                                                        Some(ctrl_rec) => {
+                                                            ctrl_buf.clear();
+                                                            if encode_downstream_into(&ctrl_rec, &mut ctrl_buf).is_ok()
+                                                                && fwd_tx.send(OutboundFrame {
+                                                                    bytes: ctrl_buf.clone(),
+                                                                    is_output: false,
+                                                                }).is_err()
+                                                            {
+                                                                return;
+                                                            }
+                                                        }
+                                                        None => return,
+                                                    }
+                                                }
+                                            }
+                                            continue;
+                                        }
+                                    } else {
+                                        hidden_hold_since = None;
                                     }
-                                    if let Some(rx_ts) = rx_at {
-                                        fwd_tracer.record_output_hop(rx_ts.elapsed());
+
+                                    // Competing unfocused bulk mounts briefly yield during interactive typing.
+                                    let focused = fwd_focused.load(Ordering::Relaxed);
+                                    if focused != 0
+                                        && focused != u64::from(mount_id)
+                                        && avail_bytes > INTERACTIVE_BYTES
+                                    {
+                                        let yield_until = fwd_yield_until.load(Ordering::Relaxed);
+                                        let cur_ms = now_ms();
+                                        if cur_ms < yield_until {
+                                            tokio::time::sleep(Duration::from_millis(
+                                                (yield_until - cur_ms).min(INTERACTIVE_YIELD_MS),
+                                            ))
+                                            .await;
+                                        }
                                     }
-                                    continue;
+
+                                    let (chunk_outcome, rx_at) = {
+                                        let g = fwd_stream.state.lock().expect("stream state lock");
+                                        frame_buf.clear();
+                                        let res = g.ring.encode_chunk_into(
+                                            mount_id,
+                                            cursor,
+                                            MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
+                                            &mut frame_buf,
+                                        );
+                                        (res, g.last_core_rx_at)
+                                    };
+
+                                    if let Ok(Some(bytes_sent)) = chunk_outcome {
+                                        hidden_hold_since = None;
+                                        cursor += bytes_sent as u64;
+                                        if fwd_tx
+                                            .send(OutboundFrame {
+                                                bytes: frame_buf.clone(),
+                                                is_output: true,
+                                            })
+                                            .is_err()
+                                        {
+                                            return;
+                                        }
+                                        if let Some(rx_ts) = rx_at {
+                                            fwd_tracer.record_output_hop(rx_ts.elapsed());
+                                        }
+                                        continue;
+                                    }
                                 }
 
                                 if let Some(reason) = closed_reason {
@@ -1445,13 +1964,15 @@ impl TerminalStreamManager {
                                     )
                                     .is_ok()
                                     {
-                                        let _ = fwd_tx.send(ctrl_buf.clone());
+                                        let _ = fwd_tx.send(OutboundFrame {
+                                            bytes: ctrl_buf.clone(),
+                                            is_output: false,
+                                        });
                                     }
                                     return;
                                 }
 
                                 let notified = fwd_stream.data_notify.notified();
-                                // Re-check after registering `Notified` to avoid missed wakeups.
                                 let has_more = {
                                     let g = fwd_stream.state.lock().expect("stream state lock");
                                     cursor < g.ring.end_offset() || g.closed
@@ -1461,12 +1982,16 @@ impl TerminalStreamManager {
                                 }
                                 tokio::select! {
                                     _ = notified => {}
+                                    _ = fwd_vis_notify.notified() => {}
                                     maybe_ctrl = ctrl_rx.recv() => {
                                         match maybe_ctrl {
                                             Some(ctrl_rec) => {
                                                 ctrl_buf.clear();
                                                 if encode_downstream_into(&ctrl_rec, &mut ctrl_buf).is_ok()
-                                                    && fwd_tx.send(ctrl_buf.clone()).is_err()
+                                                    && fwd_tx.send(OutboundFrame {
+                                                        bytes: ctrl_buf.clone(),
+                                                        is_output: false,
+                                                    }).is_err()
                                                 {
                                                     return;
                                                 }
@@ -1483,15 +2008,24 @@ impl TerminalStreamManager {
                             ActiveMount {
                                 viewer_id,
                                 stream: shared,
+                                control,
                                 forwarder,
                                 expected_restart_pty,
+                                visible: visible_flag,
+                                visibility_notify,
+                                display: CoreDisplay::default(),
+                                images,
                             },
                         );
                     }
                     UpstreamRecord::Unmount { mount_id } => {
+                        if focused_mount_id.load(Ordering::Relaxed) == u64::from(mount_id) {
+                            focused_mount_id.store(0, Ordering::Relaxed);
+                        }
                         if let Some(m) = mounts.remove(&mount_id) {
                             m.forwarder.abort();
-                            self.detach_viewer(&m.stream, m.viewer_id).await;
+                            m.images.lock().expect("mount images lock").dispose();
+                            self.detach_viewer(&m.stream, &m.control, m.viewer_id).await;
                         }
                         send_record(
                             &DownstreamRecord::Unmounted {
@@ -1502,7 +2036,51 @@ impl TerminalStreamManager {
                             &out_tx,
                         );
                     }
-                    UpstreamRecord::Visibility { .. } => {}
+                    UpstreamRecord::Visibility { mount_id, visible } => {
+                        let Some(m) = mounts.get(&mount_id) else {
+                            send_record(
+                                &DownstreamRecord::Unmounted {
+                                    mount_id,
+                                    reason: UnmountReason::Unmounted,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            continue;
+                        };
+                        let prev = m.visible.swap(visible, Ordering::AcqRel);
+                        if prev == visible {
+                            continue;
+                        }
+                        if !visible {
+                            m.images.lock().expect("mount images lock").cancel_files();
+                            if focused_mount_id.load(Ordering::Relaxed) == u64::from(mount_id) {
+                                focused_mount_id.store(0, Ordering::Relaxed);
+                            }
+                        } else {
+                            m.visibility_notify.notify_one();
+                        }
+                        let epoch_bumped = {
+                            let mut cg = m.control.state.lock().expect("control group lock");
+                            if let Some(v) =
+                                cg.viewers.iter_mut().find(|v| v.viewer_id == m.viewer_id)
+                            {
+                                v.visible = visible;
+                            }
+                            if !visible
+                                && let Some(lease) = cg.lease.as_mut()
+                                && lease.viewer_id == m.viewer_id
+                                && !lease.suspended
+                            {
+                                lease.suspended = true;
+                                cg.epoch = cg.epoch.saturating_add(1);
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        m.control.broadcast_control(None, epoch_bumped);
+                    }
                     UpstreamRecord::Take {
                         mount_id,
                         take_id,
@@ -1511,26 +2089,48 @@ impl TerminalStreamManager {
                         resume,
                     } => {
                         let Some(m) = mounts.get(&mount_id) else {
+                            send_record(
+                                &DownstreamRecord::Unmounted {
+                                    mount_id,
+                                    reason: UnmountReason::Unmounted,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
                             continue;
                         };
-                        let take_result = self
+                        let is_visible = m.visible.load(Ordering::Acquire);
+                        if is_visible {
+                            let _ = focused_mount_id.compare_exchange(
+                                0,
+                                u64::from(mount_id),
+                                Ordering::Relaxed,
+                                Ordering::Relaxed,
+                            );
+                        }
+                        let (take_result, broadcast_change) = self
                             .handle_take(
                                 &m.stream,
+                                &m.control,
                                 m.viewer_id,
+                                holder.clone(),
                                 TerminalGrid { cols, rows },
+                                is_visible,
                                 resume,
                                 m.expected_restart_pty,
+                                &m.display,
                             )
                             .await;
-                        let reply = m.stream.control_snapshot_for(
+                        let reply = m.control.control_snapshot_for(
                             m.viewer_id,
+                            channel_session_id,
                             mount_id,
                             take_id,
                             take_result,
                         );
                         send_record(&reply, &mut encode_scratch, &out_tx);
-                        if take_result == TakeResult::Taken {
-                            m.stream.broadcast_control(Some(m.viewer_id));
+                        if broadcast_change {
+                            m.control.broadcast_control(Some(m.viewer_id), true);
                         }
                     }
                     UpstreamRecord::Resize {
@@ -1539,14 +2139,47 @@ impl TerminalStreamManager {
                         cols,
                         rows,
                     } => {
-                        if let Some(m) = mounts.get(&mount_id) {
-                            let g = m.stream.state.lock().expect("stream state lock");
-                            if g.epoch == epoch
-                                && let Some(lease) = &g.lease
-                                && lease.viewer_id == m.viewer_id
-                            {
-                                let _ = lease.writer.send_resize(CoreGrid { cols, rows });
+                        let Some(m) = mounts.get(&mount_id) else {
+                            send_record(
+                                &DownstreamRecord::Unmounted {
+                                    mount_id,
+                                    reason: UnmountReason::Unmounted,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            continue;
+                        };
+                        let is_visible = m.visible.load(Ordering::Acquire);
+                        let accepted = {
+                            let g = m.control.state.lock().expect("control group lock");
+                            match &g.lease {
+                                Some(lease)
+                                    if lease.viewer_id == m.viewer_id
+                                        && !lease.suspended
+                                        && g.epoch == epoch =>
+                                {
+                                    lease.writer.send_resize(CoreGrid { cols, rows }).is_ok()
+                                }
+                                Some(lease)
+                                    if !is_visible
+                                        && lease.viewer_id == m.viewer_id
+                                        && lease.suspended =>
+                                {
+                                    lease.writer.send_resize(CoreGrid { cols, rows }).is_ok()
+                                }
+                                _ => false,
                             }
+                        };
+                        if !accepted {
+                            let ctrl = m.control.control_snapshot_for(
+                                m.viewer_id,
+                                channel_session_id,
+                                mount_id,
+                                0,
+                                TakeResult::None,
+                            );
+                            send_record(&ctrl, &mut encode_scratch, &out_tx);
                         }
                     }
                     UpstreamRecord::Input {
@@ -1557,36 +2190,61 @@ impl TerminalStreamManager {
                         trace,
                     } => {
                         let hop_start = Instant::now();
-                        let receipt = match mounts.get(&mount_id) {
-                            None => InputReceiptResult::Rejected {
-                                reason: InputRejection::Unmounted,
-                            },
-                            Some(m) => {
-                                let g = m.stream.state.lock().expect("stream state lock");
-                                match &g.lease {
-                                    None => InputReceiptResult::Rejected {
-                                        reason: InputRejection::NotHeld,
+                        let Some(m) = mounts.get(&mount_id) else {
+                            send_record(
+                                &DownstreamRecord::InputReceipt {
+                                    mount_id,
+                                    seq,
+                                    result: InputReceiptResult::Rejected {
+                                        reason: InputRejection::Unmounted,
                                     },
-                                    Some(lease) if lease.viewer_id != m.viewer_id => {
-                                        InputReceiptResult::Rejected {
-                                            reason: InputRejection::NotHeld,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            send_record(
+                                &DownstreamRecord::Unmounted {
+                                    mount_id,
+                                    reason: UnmountReason::Unmounted,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            continue;
+                        };
+                        focused_mount_id.store(u64::from(mount_id), Ordering::Relaxed);
+                        interactive_yield_until_ms.store(
+                            now_ms().saturating_add(INTERACTIVE_YIELD_MS),
+                            Ordering::Relaxed,
+                        );
+                        m.images.lock().expect("mount images lock").supersede();
+                        let receipt = {
+                            let g = m.control.state.lock().expect("control group lock");
+                            match &g.lease {
+                                None => InputReceiptResult::Rejected {
+                                    reason: InputRejection::NotHeld,
+                                },
+                                Some(lease)
+                                    if lease.viewer_id != m.viewer_id || lease.suspended =>
+                                {
+                                    InputReceiptResult::Rejected {
+                                        reason: InputRejection::NotHeld,
+                                    }
+                                }
+                                Some(_) if g.epoch != epoch => InputReceiptResult::Rejected {
+                                    reason: InputRejection::StaleEpoch,
+                                },
+                                Some(lease) => match lease.writer.send_input(&data) {
+                                    Ok(()) => {
+                                        self.inner.tracer.record_input_hop(hop_start.elapsed());
+                                        InputReceiptResult::Accepted {
+                                            written_at: trace.then(now_epoch_ms),
                                         }
                                     }
-                                    Some(_) if g.epoch != epoch => InputReceiptResult::Rejected {
-                                        reason: InputRejection::StaleEpoch,
+                                    Err(_) => InputReceiptResult::Rejected {
+                                        reason: InputRejection::Unavailable,
                                     },
-                                    Some(lease) => match lease.writer.send_input(&data) {
-                                        Ok(()) => {
-                                            self.inner.tracer.record_input_hop(hop_start.elapsed());
-                                            InputReceiptResult::Accepted {
-                                                written_at: trace.then(now_epoch_ms),
-                                            }
-                                        }
-                                        Err(_) => InputReceiptResult::Rejected {
-                                            reason: InputRejection::Unavailable,
-                                        },
-                                    },
-                                }
+                                },
                             }
                         };
                         send_record(
@@ -1605,31 +2263,50 @@ impl TerminalStreamManager {
                         seq,
                         data,
                     } => {
-                        let receipt = match mounts.get(&mount_id) {
-                            None => InputReceiptResult::Rejected {
-                                reason: InputRejection::Unmounted,
-                            },
-                            Some(m) => {
-                                let g = m.stream.state.lock().expect("stream state lock");
-                                match &g.lease {
-                                    None => InputReceiptResult::Rejected {
+                        let Some(m) = mounts.get(&mount_id) else {
+                            send_record(
+                                &DownstreamRecord::InputReceipt {
+                                    mount_id,
+                                    seq,
+                                    result: InputReceiptResult::Rejected {
+                                        reason: InputRejection::Unmounted,
+                                    },
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            send_record(
+                                &DownstreamRecord::Unmounted {
+                                    mount_id,
+                                    reason: UnmountReason::Unmounted,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            continue;
+                        };
+                        let receipt = {
+                            let g = m.control.state.lock().expect("control group lock");
+                            match &g.lease {
+                                None => InputReceiptResult::Rejected {
+                                    reason: InputRejection::NotHeld,
+                                },
+                                Some(lease)
+                                    if lease.viewer_id != m.viewer_id || lease.suspended =>
+                                {
+                                    InputReceiptResult::Rejected {
                                         reason: InputRejection::NotHeld,
-                                    },
-                                    Some(lease) if lease.viewer_id != m.viewer_id => {
-                                        InputReceiptResult::Rejected {
-                                            reason: InputRejection::NotHeld,
-                                        }
                                     }
-                                    Some(_) if g.epoch != epoch => InputReceiptResult::Rejected {
-                                        reason: InputRejection::StaleEpoch,
-                                    },
-                                    Some(lease) => match lease.writer.send_automatic_input(&data) {
-                                        Ok(()) => InputReceiptResult::Accepted { written_at: None },
-                                        Err(_) => InputReceiptResult::Rejected {
-                                            reason: InputRejection::Unavailable,
-                                        },
-                                    },
                                 }
+                                Some(_) if g.epoch != epoch => InputReceiptResult::Rejected {
+                                    reason: InputRejection::StaleEpoch,
+                                },
+                                Some(lease) => match lease.writer.send_automatic_input(&data) {
+                                    Ok(()) => InputReceiptResult::Accepted { written_at: None },
+                                    Err(_) => InputReceiptResult::Rejected {
+                                        reason: InputRejection::Unavailable,
+                                    },
+                                },
                             }
                         };
                         send_record(
@@ -1647,14 +2324,11 @@ impl TerminalStreamManager {
                         width,
                         height,
                     } => {
-                        if let Some(m) = mounts.get(&mount_id) {
-                            let mut g = m.stream.state.lock().expect("stream state lock");
-                            if let Some(lease) = g.lease.as_mut()
-                                && lease.viewer_id == m.viewer_id
-                            {
-                                lease.display.cell = Some([u32::from(width), u32::from(height)]);
-                                let _ = lease.writer.send_facts(&lease.display);
-                            }
+                        // Cache display facts on the mount even before `Take` so they sync
+                        // immediately once this viewer acquires a lease (SIGO-353, SIGO-839).
+                        if let Some(m) = mounts.get_mut(&mount_id) {
+                            m.display.cell = Some([u32::from(width), u32::from(height)]);
+                            m.control.apply_display_facts(m.viewer_id, &m.display);
                         }
                     }
                     UpstreamRecord::Colors {
@@ -1663,25 +2337,83 @@ impl TerminalStreamManager {
                         bg,
                         cursor,
                     } => {
-                        if let Some(m) = mounts.get(&mount_id) {
-                            let mut g = m.stream.state.lock().expect("stream state lock");
-                            if let Some(lease) = g.lease.as_mut()
-                                && lease.viewer_id == m.viewer_id
-                            {
-                                lease.display.fg = Some(format!("#{fg:06x}"));
-                                lease.display.bg = Some(format!("#{bg:06x}"));
-                                lease.display.cursor = Some(format!("#{cursor:06x}"));
-                                let _ = lease.writer.send_facts(&lease.display);
-                            }
+                        if let Some(m) = mounts.get_mut(&mount_id) {
+                            m.display.fg = Some(format!("#{fg:06x}"));
+                            m.display.bg = Some(format!("#{bg:06x}"));
+                            m.display.cursor = Some(format!("#{cursor:06x}"));
+                            m.control.apply_display_facts(m.viewer_id, &m.display);
                         }
                     }
                     UpstreamRecord::Image {
                         mount_id,
                         paste_id,
+                        epoch,
                         seq,
-                        last,
-                        ..
+                        image_type,
+                        total,
+                        offset,
+                        last: _,
+                        bracketed,
+                        data,
                     } => {
+                        let Some(m) = mounts.get(&mount_id) else {
+                            send_record(
+                                &DownstreamRecord::InputReceipt {
+                                    mount_id,
+                                    seq,
+                                    result: InputReceiptResult::Rejected {
+                                        reason: InputRejection::Unmounted,
+                                    },
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            send_record(
+                                &DownstreamRecord::Unmounted {
+                                    mount_id,
+                                    reason: UnmountReason::Unmounted,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            continue;
+                        };
+                        focused_mount_id.store(u64::from(mount_id), Ordering::Relaxed);
+                        interactive_yield_until_ms.store(
+                            now_ms().saturating_add(INTERACTIVE_YIELD_MS),
+                            Ordering::Relaxed,
+                        );
+                        if let Err(reason) = m.control.holds(m.viewer_id, epoch) {
+                            m.images
+                                .lock()
+                                .expect("mount images lock")
+                                .drop_transfer(paste_id);
+                            send_record(
+                                &DownstreamRecord::InputReceipt {
+                                    mount_id,
+                                    seq,
+                                    result: InputReceiptResult::Rejected { reason },
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            continue;
+                        }
+                        let route = m.stream.landing_route();
+                        m.images.lock().expect("mount images lock").receive(
+                            LandingChunk {
+                                paste_id,
+                                epoch,
+                                total,
+                                offset,
+                                kind: LandingKind::Image {
+                                    image_type,
+                                    bracketed,
+                                },
+                                data,
+                            },
+                            route,
+                        );
                         send_record(
                             &DownstreamRecord::InputReceipt {
                                 mount_id,
@@ -1691,40 +2423,91 @@ impl TerminalStreamManager {
                             &mut encode_scratch,
                             &out_tx,
                         );
-                        if last {
+                    }
+                    UpstreamRecord::PasteCancel { mount_id, paste_id } => {
+                        let Some(m) = mounts.get(&mount_id) else {
                             send_record(
-                                &DownstreamRecord::Paste {
+                                &DownstreamRecord::Unmounted {
                                     mount_id,
-                                    paste_id,
-                                    result: PasteResult::Unsupported,
+                                    reason: UnmountReason::Unmounted,
                                 },
                                 &mut encode_scratch,
                                 &out_tx,
                             );
-                        }
+                            continue;
+                        };
+                        m.images.lock().expect("mount images lock").cancel(paste_id);
                     }
-                    UpstreamRecord::PasteCancel { .. } => {}
                     UpstreamRecord::FileUpload {
-                        mount_id, paste_id, ..
+                        mount_id,
+                        paste_id,
+                        epoch,
+                        total,
+                        offset,
+                        name,
+                        data,
                     } => {
-                        send_record(
-                            &DownstreamRecord::FileUploaded {
-                                mount_id,
+                        let Some(m) = mounts.get(&mount_id) else {
+                            send_record(
+                                &DownstreamRecord::FileUploaded {
+                                    mount_id,
+                                    paste_id,
+                                    status: FileUploadStatus::Rejected,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            send_record(
+                                &DownstreamRecord::Unmounted {
+                                    mount_id,
+                                    reason: UnmountReason::Unmounted,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            continue;
+                        };
+                        if m.control.holds(m.viewer_id, epoch).is_err() {
+                            m.images
+                                .lock()
+                                .expect("mount images lock")
+                                .drop_transfer(paste_id);
+                            send_record(
+                                &DownstreamRecord::FileUploaded {
+                                    mount_id,
+                                    paste_id,
+                                    status: FileUploadStatus::Rejected,
+                                },
+                                &mut encode_scratch,
+                                &out_tx,
+                            );
+                            continue;
+                        }
+                        let route = m.stream.landing_route();
+                        m.images.lock().expect("mount images lock").receive(
+                            LandingChunk {
                                 paste_id,
-                                status: FileUploadStatus::Unsupported,
+                                epoch,
+                                total,
+                                offset,
+                                kind: LandingKind::FileUpload { name },
+                                data,
                             },
-                            &mut encode_scratch,
-                            &out_tx,
+                            route,
                         );
                     }
                 }
+            }
+            if protocol_error {
+                break;
             }
         }
 
         // Clean up all mounts when the client stream closes.
         for (_, m) in mounts.drain() {
             m.forwarder.abort();
-            self.detach_viewer(&m.stream, m.viewer_id).await;
+            m.images.lock().expect("mount images lock").dispose();
+            self.detach_viewer(&m.stream, &m.control, m.viewer_id).await;
         }
         drop(out_tx);
         let _ = writer_task.await;
@@ -1778,9 +2561,9 @@ impl TerminalStreamManager {
             }
         }
 
-        // 2. Open a fresh observing channel from `herdr-core` (snapshot = true).
-        let (_, session) = self
-            .find_core(&reference.core_id)
+        // 2. Open a fresh observing channel from `herdr-core` (local core or `hc machine` target).
+        let (socket_path, session, routed_address, machine) = self
+            .resolve_terminal_target(reference)
             .await
             .ok_or(UnmountReason::CoreUnavailable)?;
 
@@ -1798,7 +2581,7 @@ impl TerminalStreamManager {
                 None
             },
             rows: attach_grid.rows,
-            terminal: reference.address.clone(),
+            terminal: routed_address,
             size_control: if session.supports_size_control() {
                 Some(true)
             } else {
@@ -1833,13 +2616,14 @@ impl TerminalStreamManager {
         let shared = self.spawn_shared_stream(
             stream_id.clone(),
             reference.clone(),
+            socket_path,
+            machine,
             channel,
             ring,
             term_pid,
             term_created,
             term_cols,
             term_rows,
-            false,
         );
 
         // Enforce `MAX_STREAMS` cap by evicting a detached stream if needed.
@@ -1871,13 +2655,14 @@ impl TerminalStreamManager {
         &self,
         stream_id: String,
         reference: TerminalReference,
+        socket_path: PathBuf,
+        machine: Option<MachineLandingTarget>,
         mut channel: CoreTerminalChannel,
         ring: ResumeRing,
         pty_pid: Option<u32>,
         pty_created_ms: u64,
         cols: u16,
         rows: u16,
-        had_control_before_restart: bool,
     ) -> Arc<SharedTerminalStream> {
         let observe_channel_id = channel.channel();
         let resize_notifications = channel.resize_notifications();
@@ -1889,6 +2674,8 @@ impl TerminalStreamManager {
         let shared = Arc::new(SharedTerminalStream {
             stream_id,
             reference,
+            socket_path,
+            machine,
             state: StdMutex::new(StreamInnerState {
                 ring,
                 closed: false,
@@ -1901,11 +2688,7 @@ impl TerminalStreamManager {
                 resize_notifications,
                 size_control,
                 automatic_input,
-                epoch: 1,
-                lease: None,
-                viewers: Vec::new(),
-                had_control_before_restart,
-                taken_since_boot: false,
+                active_viewers: 0,
                 last_core_rx_at: None,
             }),
             data_notify: Arc::clone(&data_notify),
@@ -1973,59 +2756,195 @@ impl TerminalStreamManager {
         shared
     }
 
+    /// Handles `UpstreamRecord::Take` for both visible attention takeovers and background presize
+    /// (`visible == false`, SIGO-299). Returns `(TakeResult, should_broadcast_control)`.
+    #[allow(clippy::too_many_arguments)]
     async fn handle_take(
         &self,
         stream: &Arc<SharedTerminalStream>,
+        control: &Arc<TerminalControlGroup>,
         viewer_id: u64,
+        holder: ControlHolder,
         grid: TerminalGrid,
+        visible: bool,
         resume: bool,
         expected_restart_pty: Option<(u32, u64)>,
-    ) -> TakeResult {
-        {
-            let g = stream.state.lock().expect("stream state lock");
-            if g.closed {
-                return TakeResult::Unavailable;
-            }
+        cached_display: &CoreDisplay,
+    ) -> (TakeResult, bool) {
+        let (closed, pty_pid, pty_created_ms) = {
+            let sg = stream.state.lock().expect("stream state lock");
+            (sg.closed, sg.pty_pid, sg.pty_created_ms)
+        };
+        if closed {
+            return (TakeResult::Unavailable, false);
+        }
+
+        // Background presize (`visible == false`): resize PTY with a suspended lease without
+        // stealing attention or preempting another viewer's lease or visible view (SIGO-299/364).
+        if !visible {
             if resume {
-                if let Some(lease) = &g.lease
-                    && lease.viewer_id != viewer_id
+                return (TakeResult::Conflict, false);
+            }
+            {
+                let mut cg = control.state.lock().expect("control group lock");
+                if let Some(lease) = cg.lease.as_mut() {
+                    if lease.viewer_id != viewer_id || !lease.suspended {
+                        return (TakeResult::Conflict, false);
+                    }
+                    if lease
+                        .writer
+                        .send_resize(CoreGrid {
+                            cols: grid.cols,
+                            rows: grid.rows,
+                        })
+                        .is_err()
+                    {
+                        if let Some(old) = cg.lease.take() {
+                            old.close();
+                        }
+                        return (TakeResult::Unavailable, false);
+                    }
+                    merge_display(&mut lease.display, cached_display);
+                    if has_display(&lease.display) {
+                        let _ = lease.writer.send_facts(&lease.display);
+                    }
+                    return (TakeResult::Taken, false);
+                }
+                if cg
+                    .viewers
+                    .iter()
+                    .any(|v| v.viewer_id != viewer_id && v.visible)
                 {
-                    return TakeResult::Conflict;
+                    return (TakeResult::Conflict, false);
+                }
+            }
+
+            let Some((_, session, routed_address, _)) =
+                self.resolve_terminal_target(&stream.reference).await
+            else {
+                return (TakeResult::Unavailable, false);
+            };
+            let display_opt = has_display(cached_display).then(|| cached_display.clone());
+            let params = TerminalAttachParams {
+                caller: None,
+                cols: grid.cols,
+                display: display_opt,
+                history: Some(0),
+                observe: Some(false),
+                resize_notifications: Some(false),
+                resumed: None,
+                rows: grid.rows,
+                terminal: routed_address,
+                size_control: None,
+            };
+            let mut active_ch = match session
+                .attach_terminal(params, Some(Duration::from_secs(5)))
+                .await
+            {
+                Ok(ch) => ch,
+                Err(_) => return (TakeResult::Unavailable, false),
+            };
+            let writer = active_ch.writer();
+            let drain_task = tokio::spawn(async move {
+                while let Some(item) = active_ch.next_frame().await {
+                    if let Ok(AttachFrame::Data(data)) = item {
+                        let bytes = u32::try_from(data.len()).unwrap_or(u32::MAX);
+                        if bytes > 0 {
+                            let _ = active_ch.return_credit(bytes);
+                        }
+                    } else if item.is_err() {
+                        break;
+                    }
+                }
+            });
+
+            let mut cg = control.state.lock().expect("control group lock");
+            if cg.lease.is_some()
+                || cg
+                    .viewers
+                    .iter()
+                    .any(|v| v.viewer_id != viewer_id && v.visible)
+            {
+                drain_task.abort();
+                writer.close();
+                return (TakeResult::Conflict, false);
+            }
+            if has_display(cached_display) {
+                let _ = writer.send_facts(cached_display);
+            }
+            cg.lease = Some(ActiveLease {
+                viewer_id,
+                holder,
+                writer,
+                drain_task,
+                display: cached_display.clone(),
+                suspended: true,
+            });
+            return (TakeResult::Taken, false);
+        }
+
+        // Visible attention take: check guarded resume & fast-path own lease adoption.
+        {
+            let mut cg = control.state.lock().expect("control group lock");
+            if resume {
+                if let Some(lease) = &cg.lease
+                    && lease.viewer_id != viewer_id
+                    && !lease.suspended
+                {
+                    return (TakeResult::Conflict, false);
                 }
                 if let Some((ep, ec)) = expected_restart_pty
-                    && (g.pty_pid != Some(ep) || g.pty_created_ms != ec || g.taken_since_boot)
+                    && (pty_pid != Some(ep) || pty_created_ms != ec || cg.taken_since_boot)
                 {
-                    return TakeResult::Conflict;
+                    return (TakeResult::Conflict, false);
                 }
             }
-            // Fast path: viewer already owns the active lease -> just resize + bump epoch.
-            if let Some(lease) = &g.lease
+            if let Some(lease) = cg.lease.as_mut()
                 && lease.viewer_id == viewer_id
             {
-                let _ = lease.writer.send_resize(CoreGrid {
-                    cols: grid.cols,
-                    rows: grid.rows,
-                });
-                drop(g);
-                let mut g = stream.state.lock().expect("stream state lock");
-                g.epoch = g.epoch.saturating_add(1);
-                return TakeResult::Taken;
+                if lease
+                    .writer
+                    .send_resize(CoreGrid {
+                        cols: grid.cols,
+                        rows: grid.rows,
+                    })
+                    .is_err()
+                {
+                    if let Some(old) = cg.lease.take() {
+                        old.close();
+                    }
+                    cg.epoch = cg.epoch.saturating_add(1);
+                    drop(cg);
+                    control.broadcast_control(Some(viewer_id), true);
+                    return (TakeResult::Unavailable, false);
+                }
+                lease.suspended = false;
+                merge_display(&mut lease.display, cached_display);
+                if has_display(&lease.display) {
+                    let _ = lease.writer.send_facts(&lease.display);
+                }
+                cg.epoch = cg.epoch.saturating_add(1);
+                cg.taken_since_boot = true;
+                return (TakeResult::Taken, true);
             }
         }
 
-        let Some((_, session)) = self.find_core(&stream.reference.core_id).await else {
-            return TakeResult::Unavailable;
+        let Some((_, session, routed_address, _)) =
+            self.resolve_terminal_target(&stream.reference).await
+        else {
+            return (TakeResult::Unavailable, false);
         };
+        let display_opt = has_display(cached_display).then(|| cached_display.clone());
         let params = TerminalAttachParams {
             caller: None,
             cols: grid.cols,
-            display: None,
+            display: display_opt,
             history: Some(0),
             observe: Some(false),
             resize_notifications: Some(false),
             resumed: None,
             rows: grid.rows,
-            terminal: stream.reference.address.clone(),
+            terminal: routed_address,
             size_control: None,
         };
         let mut active_ch = match session
@@ -2033,7 +2952,7 @@ impl TerminalStreamManager {
             .await
         {
             Ok(ch) => ch,
-            Err(_) => return TakeResult::Unavailable,
+            Err(_) => return (TakeResult::Unavailable, false),
         };
         let writer = active_ch.writer();
 
@@ -2055,53 +2974,86 @@ impl TerminalStreamManager {
         });
 
         let prev_lease = {
-            let mut g = stream.state.lock().expect("stream state lock");
-            if g.closed {
+            let mut cg = control.state.lock().expect("control group lock");
+            if stream.state.lock().expect("stream state lock").closed {
                 drain_task.abort();
                 writer.close();
-                return TakeResult::Unavailable;
+                return (TakeResult::Unavailable, false);
             }
             if resume
-                && let Some(lease) = &g.lease
+                && let Some(lease) = &cg.lease
                 && lease.viewer_id != viewer_id
+                && !lease.suspended
             {
                 drain_task.abort();
                 writer.close();
-                return TakeResult::Conflict;
+                return (TakeResult::Conflict, false);
             }
-            g.epoch = g.epoch.saturating_add(1);
-            g.taken_since_boot = true;
-            g.lease.replace(ActiveLease {
+            if has_display(cached_display) {
+                let _ = writer.send_facts(cached_display);
+            }
+            cg.epoch = cg.epoch.saturating_add(1);
+            cg.taken_since_boot = true;
+            cg.lease.replace(ActiveLease {
                 viewer_id,
-                holder: ControlHolder::Computer,
+                holder,
                 writer,
                 drain_task,
-                display: CoreDisplay::default(),
+                display: cached_display.clone(),
+                suspended: false,
             })
         };
         if let Some(old) = prev_lease {
             old.close();
         }
-        TakeResult::Taken
+        (TakeResult::Taken, true)
     }
 
-    async fn detach_viewer(&self, stream: &Arc<SharedTerminalStream>, viewer_id: u64) {
-        let (released_lease, now_empty) = {
-            let mut g = stream.state.lock().expect("stream state lock");
-            g.viewers.retain(|v| v.viewer_id != viewer_id);
-            let released = if g.lease.as_ref().is_some_and(|l| l.viewer_id == viewer_id) {
-                g.epoch = g.epoch.saturating_add(1);
-                g.lease.take()
+    async fn detach_viewer(
+        &self,
+        stream: &Arc<SharedTerminalStream>,
+        control: &Arc<TerminalControlGroup>,
+        viewer_id: u64,
+    ) {
+        let now_empty = {
+            let mut sg = stream.state.lock().expect("stream state lock");
+            sg.active_viewers = sg.active_viewers.saturating_sub(1);
+            sg.active_viewers == 0
+        };
+        let (released_lease, control_empty) = {
+            let mut cg = control.state.lock().expect("control group lock");
+            cg.viewers.retain(|v| v.viewer_id != viewer_id);
+            let released = if cg.lease.as_ref().is_some_and(|l| l.viewer_id == viewer_id) {
+                let was_active = cg.lease.as_ref().is_some_and(|l| !l.suspended);
+                if was_active {
+                    cg.epoch = cg.epoch.saturating_add(1);
+                }
+                cg.lease.take()
             } else {
                 None
             };
-            (released, g.viewers.is_empty())
+            (released, cg.viewers.is_empty())
         };
         if let Some(lease) = released_lease {
+            let was_active = !lease.suspended;
             lease.close();
-            stream.broadcast_control(None);
-        } else if !now_empty {
-            stream.broadcast_control(None);
+            if !control_empty {
+                control.broadcast_control(None, was_active);
+            }
+        } else if !control_empty {
+            control.broadcast_control(None, false);
+        }
+        if control_empty {
+            let mut controls = self.inner.controls.lock().await;
+            if controls.get(&stream.reference).is_some_and(|c| {
+                c.state
+                    .lock()
+                    .expect("control group lock")
+                    .viewers
+                    .is_empty()
+            }) {
+                controls.remove(&stream.reference);
+            }
         }
         if now_empty {
             self.schedule_detach_grace(Arc::clone(stream));
@@ -2124,6 +3076,28 @@ impl TerminalStreamManager {
             }
         });
         *stream.detach_timer.lock().expect("timer lock") = Some(handle);
+    }
+}
+
+fn has_display(display: &CoreDisplay) -> bool {
+    display.cell.is_some()
+        || display.fg.is_some()
+        || display.bg.is_some()
+        || display.cursor.is_some()
+}
+
+fn merge_display(target: &mut CoreDisplay, source: &CoreDisplay) {
+    if let Some(cell) = source.cell {
+        target.cell = Some(cell);
+    }
+    if let Some(fg) = &source.fg {
+        target.fg = Some(fg.clone());
+    }
+    if let Some(bg) = &source.bg {
+        target.bg = Some(bg.clone());
+    }
+    if let Some(cursor) = &source.cursor {
+        target.cursor = Some(cursor.clone());
     }
 }
 
