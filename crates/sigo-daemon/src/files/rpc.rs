@@ -1,8 +1,9 @@
 //! Protobuf RPC handlers for `sigo.files.v1.FilesService` with `SessionCaller` authorization,
 //! explicit + mux `RESET` cancellation, and immediate `AccessRevocationWatch` stream teardown.
 
-use std::sync::Arc;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use prost::Message;
@@ -16,17 +17,17 @@ use sigo_protocol::files::v1::{
     OpenRootForSpaceResponse, OpenRootRequest, OpenRootResponse, ReadDiffHunksFrame,
     ReadDiffMetaFrame, ReadDiffRequest, ReadDiffResponse, ReadFileChunkFrame, ReadFileMetaFrame,
     ReadFileRequest, ReadFileResponse, ResolveTerminalPathRequest, ResolveTerminalPathResponse,
-    SetOpenFilesRequest, SetOpenFilesResponse, SetVisibilityRequest, SetVisibilityResponse,
-    WatchChangesEventFrame, WatchChangesReadyFrame, WatchChangesRequest, WatchChangesResponse,
-    WatchEventFrame, WatchReadyFrame, WatchRequest, WatchResponse, read_diff_response,
-    read_file_response, watch_changes_response, watch_response,
+    SearchRequest, SetOpenFilesRequest, SetOpenFilesResponse, SetVisibilityRequest,
+    SetVisibilityResponse, WatchChangesEventFrame, WatchChangesReadyFrame, WatchChangesRequest,
+    WatchChangesResponse, WatchEventFrame, WatchReadyFrame, WatchRequest, WatchResponse,
+    read_diff_response, read_file_response, watch_changes_response, watch_response,
 };
 use sigo_protocol::{
     DOMAIN_CODE_DEVICE_REVOKED, METHOD_FILES_CANCEL_OPERATION, METHOD_FILES_HELLO,
     METHOD_FILES_LIST_DIR, METHOD_FILES_OPEN_ROOT, METHOD_FILES_OPEN_ROOT_FOR_FILE,
     METHOD_FILES_OPEN_ROOT_FOR_SPACE, METHOD_FILES_READ_DIFF, METHOD_FILES_READ_FILE,
-    METHOD_FILES_RESOLVE_TERMINAL_PATH, METHOD_FILES_SET_OPEN_FILES, METHOD_FILES_SET_VISIBILITY,
-    METHOD_FILES_WATCH, METHOD_FILES_WATCH_CHANGES,
+    METHOD_FILES_RESOLVE_TERMINAL_PATH, METHOD_FILES_SEARCH, METHOD_FILES_SET_OPEN_FILES,
+    METHOD_FILES_SET_VISIBILITY, METHOD_FILES_WATCH, METHOD_FILES_WATCH_CHANGES,
 };
 use tokio::sync::watch;
 
@@ -35,13 +36,56 @@ use crate::files::classification::{FILES_CHUNK_BYTES, FILES_IMAGE_MAX_BYTES};
 use crate::files::diff::FILES_DIFF_DEADLINE;
 use crate::files::git_changes::FILES_MAX_ACTIVE_CHANGES;
 use crate::files::local_source::LocalFileBody;
+use crate::files::search::FILES_SEARCH_DEADLINE;
 use crate::files::watch::FILES_MAX_ACTIVE_WATCHES;
 use crate::files::{
     FILES_CHANNEL_VERSION, FILES_DIR_LIST_DEADLINE, FILES_FILE_READ_DEADLINE,
     FILES_MAX_CONCURRENT_OPS, FILES_MAX_FRAME_BYTES, FILES_ROOT_OPEN_DEADLINE,
-    FILES_TERMINAL_RESOLVE_DEADLINE, FilesError,
+    FILES_TERMINAL_RESOLVE_DEADLINE, FilesError, FilesManager,
 };
 use crate::rpc_server::DaemonRpcState;
+
+/// Tracks session IDs used on one `RpcServer` connection and detaches them on drop.
+struct ConnectionSessions {
+    files: FilesManager,
+    default_id: String,
+    seen: Mutex<HashSet<String>>,
+}
+
+impl ConnectionSessions {
+    fn new(files: FilesManager) -> Self {
+        Self {
+            files,
+            default_id: uuid::Uuid::new_v4().to_string(),
+            seen: Mutex::new(HashSet::new()),
+        }
+    }
+
+    fn resolve(&self, requested: &str) -> String {
+        let sid = if requested.is_empty() {
+            self.default_id.clone()
+        } else {
+            requested.to_owned()
+        };
+        if let Ok(mut set) = self.seen.lock() {
+            set.insert(sid.clone());
+        }
+        sid
+    }
+}
+
+impl Drop for ConnectionSessions {
+    fn drop(&mut self) {
+        self.files.detach_session(&self.default_id);
+        if let Ok(set) = self.seen.lock() {
+            for sid in set.iter() {
+                if sid != &self.default_id {
+                    self.files.detach_session(sid);
+                }
+            }
+        }
+    }
+}
 
 fn revoked_trailer() -> Trailer {
     Trailer::error(
@@ -366,6 +410,7 @@ pub fn register_files_handlers(
                 let root_handle = req.root;
                 let req_path = req.path;
                 let files = state.files.clone();
+                let streams = state.streams.clone();
                 let root_for_resp = root_handle.clone();
                 let (normalized_path, listed) = run_guarded(
                     &state,
@@ -375,7 +420,9 @@ pub fn register_files_handlers(
                     FILES_DIR_LIST_DEADLINE,
                     move |mut cancel| {
                         Box::pin(async move {
-                            files.list_dir(&root_handle, &req_path, &mut cancel).await
+                            files
+                                .list_dir(&streams, &root_handle, &req_path, &mut cancel)
+                                .await
                         })
                     },
                 )
@@ -428,21 +475,32 @@ pub fn register_files_handlers(
 
     let active_watches = Arc::new(AtomicUsize::new(0));
     let active_changes = Arc::new(AtomicUsize::new(0));
-    let default_session_id = Arc::new(uuid::Uuid::new_v4().to_string());
+    let conn_sessions = Arc::new(ConnectionSessions::new(state.files.clone()));
 
-    // FilesService/Watch (server-streaming live filesystem + Git + agent write events)
+    // FilesService/Watch (server-streaming live filesystem + Git + agent write / remote poll events)
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
         let active_watches = Arc::clone(&active_watches);
+        let conn_sessions = Arc::clone(&conn_sessions);
         server.handle(
             METHOD_FILES_WATCH,
             Arc::new(move |req, resp, ctx| {
                 let state = Arc::clone(&state);
                 let caller = caller.clone();
                 let active_watches = Arc::clone(&active_watches);
+                let conn_sessions = Arc::clone(&conn_sessions);
                 Box::pin(async move {
-                    handle_watch_stream(req, resp, ctx, state, caller, active_watches).await
+                    handle_watch_stream(
+                        req,
+                        resp,
+                        ctx,
+                        state,
+                        caller,
+                        active_watches,
+                        conn_sessions,
+                    )
+                    .await
                 })
             }),
         );
@@ -453,14 +511,25 @@ pub fn register_files_handlers(
         let state = Arc::clone(&state);
         let caller = caller.clone();
         let active_changes = Arc::clone(&active_changes);
+        let conn_sessions = Arc::clone(&conn_sessions);
         server.handle(
             METHOD_FILES_WATCH_CHANGES,
             Arc::new(move |req, resp, ctx| {
                 let state = Arc::clone(&state);
                 let caller = caller.clone();
                 let active_changes = Arc::clone(&active_changes);
+                let conn_sessions = Arc::clone(&conn_sessions);
                 Box::pin(async move {
-                    handle_watch_changes_stream(req, resp, ctx, state, caller, active_changes).await
+                    handle_watch_changes_stream(
+                        req,
+                        resp,
+                        ctx,
+                        state,
+                        caller,
+                        active_changes,
+                        conn_sessions,
+                    )
+                    .await
                 })
             }),
         );
@@ -482,15 +551,29 @@ pub fn register_files_handlers(
         );
     }
 
+    // FilesService/Search (chunked server-streaming path-indexed search)
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle(
+            METHOD_FILES_SEARCH,
+            Arc::new(move |req, resp, ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                Box::pin(async move { handle_search_stream(req, resp, ctx, state, caller).await })
+            }),
+        );
+    }
+
     // FilesService/SetVisibility
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        let default_session_id = Arc::clone(&default_session_id);
+        let conn_sessions = Arc::clone(&conn_sessions);
         server.handle_unary_bytes(METHOD_FILES_SET_VISIBILITY, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
-            let default_session_id = Arc::clone(&default_session_id);
+            let conn_sessions = Arc::clone(&conn_sessions);
             async move {
                 caller.require_workbench_access(&state.access)?;
                 let req = SetVisibilityRequest::decode(body.as_slice()).map_err(|err| {
@@ -500,12 +583,8 @@ pub fn register_files_handlers(
                 if let Some(relay) = caller.relay_context() {
                     relay.record_activity(&state.access);
                 }
-                let sid = if req.session_id.is_empty() {
-                    default_session_id.as_str()
-                } else {
-                    req.session_id.as_str()
-                };
-                state.files.set_visibility(sid, req.visible);
+                let sid = conn_sessions.resolve(&req.session_id);
+                state.files.set_visibility(&sid, req.visible);
                 Ok(SetVisibilityResponse {}.encode_to_vec())
             }
         });
@@ -514,11 +593,11 @@ pub fn register_files_handlers(
     // FilesService/SetOpenFiles
     {
         let state = Arc::clone(&state);
-        let default_session_id = Arc::clone(&default_session_id);
+        let conn_sessions = Arc::clone(&conn_sessions);
         server.handle_unary_bytes(METHOD_FILES_SET_OPEN_FILES, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
-            let default_session_id = Arc::clone(&default_session_id);
+            let conn_sessions = Arc::clone(&conn_sessions);
             async move {
                 caller.require_workbench_access(&state.access)?;
                 let req = SetOpenFilesRequest::decode(body.as_slice()).map_err(|err| {
@@ -531,14 +610,10 @@ pub fn register_files_handlers(
                 if let Some(relay) = caller.relay_context() {
                     relay.record_activity(&state.access);
                 }
-                let sid = if req.session_id.is_empty() {
-                    default_session_id.as_str()
-                } else {
-                    req.session_id.as_str()
-                };
+                let sid = conn_sessions.resolve(&req.session_id);
                 state
                     .files
-                    .set_open_files(sid, &req.root, req.paths)
+                    .set_open_files(&sid, &req.root, req.paths)
                     .map_err(FilesError::into_trailer)?;
                 Ok(SetOpenFilesResponse {}.encode_to_vec())
             }
@@ -594,11 +669,15 @@ async fn handle_read_file_stream(
     let deadline_at = tokio::time::Instant::now() + FILES_FILE_READ_DEADLINE;
 
     let prepared = {
-        let prep_cancel = op_rx.clone();
-        let prep_fut =
-            state
-                .files
-                .prepare_read_file(&req.root, &req.path, max_bytes, purpose, &prep_cancel);
+        let mut prep_cancel = op_rx.clone();
+        let prep_fut = state.files.prepare_read_file(
+            &state.streams,
+            &req.root,
+            &req.path,
+            max_bytes,
+            purpose,
+            &mut prep_cancel,
+        );
         tokio::select! {
             res = prep_fut => res.map_err(FilesError::into_trailer)?,
             _ = tokio::time::sleep_until(deadline_at) => {
@@ -862,6 +941,7 @@ async fn handle_watch_stream(
     state: Arc<DaemonRpcState>,
     caller: SessionCaller,
     active_watches: Arc<AtomicUsize>,
+    conn_sessions: Arc<ConnectionSessions>,
 ) -> Result<(), Trailer> {
     caller.require_workbench_access(&state.access)?;
     let mut revocation_rx = caller
@@ -893,13 +973,17 @@ async fn handle_watch_stream(
             FilesError::limit_exceeded("Too many active Files watch subscriptions.").into_trailer()
         })?;
 
+    let session_id = conn_sessions.resolve(&req.session_id);
     let (op_tx, mut op_rx, _op_guard) = state.files.register_operation(&req.operation_id);
     let mut start_cancel = op_rx.clone();
     let (managed, mut watch_sub, mut agent_sub) = {
-        let start_fut =
-            state
-                .files
-                .watch_root(&req.root, &state.streams, &state.agents, &mut start_cancel);
+        let start_fut = state.files.watch_root(
+            &req.root,
+            session_id,
+            &state.streams,
+            &state.agents,
+            &mut start_cancel,
+        );
         tokio::select! {
             res = start_fut => res.map_err(FilesError::into_trailer)?,
             _ = ctx.cancelled() => {
@@ -939,44 +1023,46 @@ async fn handle_watch_stream(
     let mut seq = 0u64;
     let scoped = managed.scoped_file_path.clone();
 
-    // Deliver any currently active agent writes immediately after ready.
-    let initial_writes: Vec<_> = state
-        .files
-        .agent_write_tracker()
-        .get_active_writes(&managed.resolved.root_path)
-        .into_iter()
-        .filter(|w| scoped.as_deref().is_none_or(|s| w.path == s))
-        .collect();
-    if !initial_writes.is_empty() {
-        seq += 1;
-        let frame_bytes = WatchResponse {
-            frame: Some(watch_response::Frame::Event(WatchEventFrame {
-                root: req.root.clone(),
-                seq,
-                dirs: Vec::new(),
-                files: Vec::new(),
-                git_meta_changed: false,
-                changes_changed: false,
-                branch: String::new(),
-                has_branch: false,
-                branch_present: false,
-                overflow: false,
-                agent_writes: initial_writes,
-                has_agent_writes: true,
-            })),
-        }
-        .encode_to_vec();
-        if send_bytes_guarded(
-            &resp,
-            &frame_bytes,
-            &ctx,
-            &mut op_rx,
-            &mut revocation_rx,
-            None,
-        )
-        .await?
-        {
-            return Ok(());
+    // Deliver any currently active local agent writes immediately after ready.
+    if !managed.is_remote_machine {
+        let initial_writes: Vec<_> = state
+            .files
+            .agent_write_tracker()
+            .get_active_writes(&managed.resolved.root_path)
+            .into_iter()
+            .filter(|w| scoped.as_deref().is_none_or(|s| w.path == s))
+            .collect();
+        if !initial_writes.is_empty() {
+            seq += 1;
+            let frame_bytes = WatchResponse {
+                frame: Some(watch_response::Frame::Event(WatchEventFrame {
+                    root: req.root.clone(),
+                    seq,
+                    dirs: Vec::new(),
+                    files: Vec::new(),
+                    git_meta_changed: false,
+                    changes_changed: false,
+                    branch: String::new(),
+                    has_branch: false,
+                    branch_present: false,
+                    overflow: false,
+                    agent_writes: initial_writes,
+                    has_agent_writes: true,
+                })),
+            }
+            .encode_to_vec();
+            if send_bytes_guarded(
+                &resp,
+                &frame_bytes,
+                &ctx,
+                &mut op_rx,
+                &mut revocation_rx,
+                None,
+            )
+            .await?
+            {
+                return Ok(());
+            }
         }
     }
 
@@ -1036,7 +1122,12 @@ async fn handle_watch_stream(
                     .encode_to_vec(),
                 )
             }
-            maybe_writes = agent_sub.recv() => {
+            maybe_writes = async {
+                match agent_sub.as_mut() {
+                    Some(sub) => sub.recv().await,
+                    None => std::future::pending().await,
+                }
+            }, if agent_sub.is_some() => {
                 let Some(writes) = maybe_writes else { return Ok(()) };
                 let filtered: Vec<_> = if let Some(ref scoped_path) = scoped {
                     writes.into_iter().filter(|w| w.path == *scoped_path).collect()
@@ -1082,6 +1173,7 @@ async fn handle_watch_changes_stream(
     state: Arc<DaemonRpcState>,
     caller: SessionCaller,
     active_changes: Arc<AtomicUsize>,
+    conn_sessions: Arc<ConnectionSessions>,
 ) -> Result<(), Trailer> {
     caller.require_workbench_access(&state.access)?;
     let mut revocation_rx = caller
@@ -1115,10 +1207,11 @@ async fn handle_watch_changes_stream(
             FilesError::limit_exceeded("Too many active Files change subscriptions.").into_trailer()
         })?;
 
+    let session_id = conn_sessions.resolve(&req.session_id);
     let (_op_tx, mut op_rx, _op_guard) = state.files.register_operation(&req.operation_id);
     let (_managed, mut sub) = state
         .files
-        .watch_changes(&req.root)
+        .watch_changes(&req.root, session_id, &state.streams)
         .map_err(FilesError::into_trailer)?;
 
     let ready_bytes = WatchChangesResponse {
@@ -1222,9 +1315,10 @@ async fn handle_read_diff_stream(
 
     let mut diff_cancel = op_rx.clone();
     let result = {
-        let diff_fut = state
-            .files
-            .read_diff(&req.root, &req.path, &mut diff_cancel);
+        let diff_fut =
+            state
+                .files
+                .read_diff(&state.streams, &req.root, &req.path, &mut diff_cancel);
         tokio::select! {
             res = diff_fut => res.map_err(FilesError::into_trailer)?,
             _ = tokio::time::sleep_until(deadline_at) => {
@@ -1301,6 +1395,86 @@ async fn handle_read_diff_stream(
         if send_bytes_guarded(
             &resp,
             &chunk_bytes,
+            &ctx,
+            &mut op_rx,
+            &mut revocation_rx,
+            Some(deadline_at),
+        )
+        .await?
+        {
+            return Ok(());
+        }
+    }
+
+    Ok(())
+}
+
+async fn handle_search_stream(
+    req_reader: RpcRequestReader,
+    resp: RpcResponseWriter,
+    ctx: RpcContext,
+    state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+) -> Result<(), Trailer> {
+    caller.require_workbench_access(&state.access)?;
+    let mut revocation_rx = caller
+        .relay_context()
+        .and_then(|relay| relay.revocation_receiver());
+    if is_revoked_now(&revocation_rx) {
+        return Err(revoked_trailer());
+    }
+    if let Some(relay) = caller.relay_context() {
+        relay.record_activity(&state.access);
+    }
+
+    let Some(first) = req_reader
+        .recv_bytes()
+        .await
+        .map_err(|err| FilesError::internal_error(err.to_string()).into_trailer())?
+    else {
+        return Err(FilesError::invalid_request("Missing SearchRequest message.").into_trailer());
+    };
+    let req = SearchRequest::decode(first.as_slice()).map_err(|err| {
+        FilesError::invalid_request(format!("Invalid SearchRequest: {err}")).into_trailer()
+    })?;
+    if req.root.is_empty() || req.root.len() > 128 {
+        return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
+    }
+    let limit = req.has_limit.then_some(req.limit);
+
+    let (op_tx, mut op_rx, _op_guard) = state.files.register_operation(&req.operation_id);
+    let deadline_at = tokio::time::Instant::now() + FILES_SEARCH_DEADLINE;
+
+    let mut search_cancel = op_rx.clone();
+    let chunks = {
+        let search_fut = state
+            .files
+            .search(&req.root, &req.query, limit, &mut search_cancel);
+        tokio::select! {
+            res = search_fut => res.map_err(FilesError::into_trailer)?,
+            _ = tokio::time::sleep_until(deadline_at) => {
+                let _ = op_tx.send(true);
+                return Err(FilesError::timeout("Search timed out.").into_trailer());
+            }
+            _ = ctx.cancelled() => {
+                let _ = op_tx.send(true);
+                return Err(FilesError::cancelled().into_trailer());
+            }
+            _ = op_rx.wait_for(|&c| c) => {
+                return Err(FilesError::cancelled().into_trailer());
+            }
+            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
+                let _ = op_tx.send(true);
+                return Err(revoked_trailer());
+            }
+        }
+    };
+
+    for chunk in chunks {
+        let encoded = chunk.encode_to_vec();
+        if send_bytes_guarded(
+            &resp,
+            &encoded,
             &ctx,
             &mut op_rx,
             &mut revocation_rx,
@@ -1784,6 +1958,7 @@ mod tests {
                 WatchChangesRequest {
                     root: root_info.handle.clone(),
                     operation_id: String::new(),
+                    session_id: String::new(),
                 }
                 .encode_to_vec(),
                 Default::default(),
@@ -1822,6 +1997,7 @@ mod tests {
                 WatchRequest {
                     root: root_info.handle.clone(),
                     operation_id: String::new(),
+                    session_id: String::new(),
                 }
                 .encode_to_vec(),
                 Default::default(),
@@ -1839,6 +2015,48 @@ mod tests {
         ));
         assert_eq!(state.files.watcher().active_root_count(), 1);
 
+        // 3b. Search streams matching entries and warms cache while watched.
+        let mut search_stream = client
+            .server_stream_bytes(
+                METHOD_FILES_SEARCH,
+                SearchRequest {
+                    root: root_info.handle.clone(),
+                    query: "new".to_owned(),
+                    limit: 0,
+                    has_limit: false,
+                    operation_id: String::new(),
+                }
+                .encode_to_vec(),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        let search_chunk = search_stream
+            .recv_response::<sigo_protocol::files::v1::SearchResponse>()
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(search_chunk.done);
+        assert_eq!(search_chunk.total_matches, 1);
+        assert_eq!(search_chunk.entries[0].path, "new.txt");
+        assert!(
+            search_stream
+                .recv_response::<sigo_protocol::files::v1::SearchResponse>()
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            state.files.path_index().has_cached_index(
+                &state
+                    .files
+                    .get_root(&root_info.handle)
+                    .unwrap()
+                    .resolved
+                    .root_path
+            )
+        );
+
         // Revoke device -> stream fails immediately with device_revoked and watcher count drops to 0.
         assert!(state.access.revoke_device(device_id).unwrap());
         let err = tokio::time::timeout(
@@ -1855,6 +2073,16 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(state.files.watcher().active_root_count(), 0);
         assert_eq!(state.files.changes_tracker().active_root_count(), 0);
+        assert!(
+            !state.files.path_index().has_cached_index(
+                &state
+                    .files
+                    .get_root(&root_info.handle)
+                    .unwrap()
+                    .resolved
+                    .root_path
+            )
+        );
 
         dispatch.abort();
         let _ = fs::remove_dir_all(&base);

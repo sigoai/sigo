@@ -8,7 +8,10 @@ pub mod diff;
 pub mod git_changes;
 pub mod local_source;
 pub mod paths;
+pub mod remote_machine;
+pub mod remote_poller;
 pub mod rpc;
+pub mod search;
 pub mod terminal_resolve;
 pub mod watch;
 
@@ -25,8 +28,8 @@ use herdr_client::types::{
 use serde_json::Value;
 use sigo_channel::rpc::{StatusCode, Trailer};
 use sigo_protocol::files::v1::{
-    FilesFileReadPurpose, FilesRootInfo, FilesRootKind, FilesTerminalPathTarget, FilesTerminalRef,
-    FilesTerminalResolveMode,
+    FilesChangesSnapshot, FilesFileReadPurpose, FilesRootInfo, FilesRootKind,
+    FilesTerminalPathTarget, FilesTerminalRef, FilesTerminalResolveMode, SearchResponse,
 };
 use sigo_protocol::{
     DOMAIN_CODE_FILES_CANCELLED, DOMAIN_CODE_FILES_INTERNAL_ERROR, DOMAIN_CODE_FILES_INVALID_PATH,
@@ -51,8 +54,16 @@ use crate::files::paths::{
     canonical_local_file_path, is_inside_root, is_valid_absolute_path, remote_posix_relative,
     split_parent_dir, to_posix_relative, validate_relative_path,
 };
+use crate::files::remote_machine::{
+    ConnectedRemoteMachine, DEFAULT_REMOTE_EXEC_TIMEOUT_SECS, RemotePlatform,
+    compute_remote_file_diff, list_remote_dir, prepare_remote_file_read, resolve_remote_root,
+};
+use crate::files::remote_poller::{
+    RemoteChangesSubscription, RemoteFilesPoller, RemoteWatchSubscription,
+};
+use crate::files::search::{FILES_SEARCH_DEADLINE, FilesPathIndex};
 use crate::files::terminal_resolve::{resolve_local_terminal_path, resolve_remote_terminal_path};
-use crate::files::watch::{LocalFilesWatcher, LocalWatchSubscription};
+use crate::files::watch::{LocalFilesWatcher, LocalWatchSubscription, WatchNotification};
 use crate::streams::TerminalStreamManager;
 
 pub const FILES_CHANNEL_VERSION: u32 = 1;
@@ -163,7 +174,7 @@ impl FilesError {
         Self {
             status: StatusCode::Unimplemented,
             code: DOMAIN_CODE_FILES_REMOTE_MACHINE_UNSUPPORTED,
-            message: "Not available on remote machines.".to_owned(),
+            message: "Not available on remote machines".to_owned(),
         }
     }
 
@@ -202,6 +213,7 @@ pub struct ManagedFilesRoot {
     pub resolved: ResolvedLocalRoot,
     pub is_remote_machine: bool,
     pub machine_id: Option<String>,
+    pub remote_platform: Option<RemotePlatform>,
     pub scoped_file_path: Option<String>,
 }
 
@@ -227,6 +239,7 @@ impl RootRegistry {
         resolved: ResolvedLocalRoot,
         is_remote_machine: bool,
         machine_id: Option<String>,
+        remote_platform: Option<RemotePlatform>,
     ) -> FilesRootInfo {
         let key = Self::canonical_key(
             is_remote_machine,
@@ -245,6 +258,7 @@ impl RootRegistry {
             existing.info.has_root_path = !root_path_str.is_empty();
             existing.info.root_path = root_path_str;
             existing.resolved = resolved;
+            existing.remote_platform = remote_platform;
             return existing.info.clone();
         }
         let handle = Uuid::new_v4().to_string();
@@ -267,6 +281,7 @@ impl RootRegistry {
                 resolved,
                 is_remote_machine,
                 machine_id,
+                remote_platform,
                 scoped_file_path: None,
             },
         );
@@ -279,6 +294,7 @@ impl RootRegistry {
         resolved: ResolvedLocalRoot,
         is_remote_machine: bool,
         machine_id: Option<String>,
+        remote_platform: Option<RemotePlatform>,
         scoped_file_path: String,
     ) -> FilesRootInfo {
         let base_key = Self::canonical_key(
@@ -312,6 +328,7 @@ impl RootRegistry {
                 resolved,
                 is_remote_machine,
                 machine_id,
+                remote_platform,
                 scoped_file_path: Some(scoped_file_path),
             },
         );
@@ -358,22 +375,46 @@ impl RootRegistry {
 
 pub const FILES_MAX_OPEN_WATCHED_FILES: usize = 32;
 
-#[derive(Default)]
-struct SessionTrackingState {
-    visibility: HashMap<String, bool>,
-    open_files: HashMap<(String, String), Vec<String>>,
+pub enum WatchSubscription {
+    Local(LocalWatchSubscription),
+    Remote(RemoteWatchSubscription),
+}
+
+impl WatchSubscription {
+    pub async fn recv(&mut self) -> Option<WatchNotification> {
+        match self {
+            Self::Local(s) => s.recv().await,
+            Self::Remote(s) => s.recv().await,
+        }
+    }
+}
+
+pub enum UnifiedChangesSubscription {
+    Local(ChangesSubscription),
+    Remote(RemoteChangesSubscription),
+}
+
+impl UnifiedChangesSubscription {
+    pub async fn recv(&mut self) -> Option<FilesChangesSnapshot> {
+        match self {
+            Self::Local(s) => s.recv().await,
+            Self::Remote(s) => s.recv().await,
+        }
+    }
 }
 
 /// Shared daemon-side Files manager holding opaque root handles, active operation cancellations,
-/// reference-counted filesystem watchers, working-tree changes tracker, and agent-write tracker.
+/// reference-counted filesystem watchers, path search index, working-tree changes tracker,
+/// remote machine poller, and agent-write tracker.
 #[derive(Clone)]
 pub struct FilesManager {
     registry: Arc<Mutex<RootRegistry>>,
     operations: Arc<Mutex<HashMap<String, sync_watch::Sender<bool>>>>,
     watcher: LocalFilesWatcher,
+    path_index: FilesPathIndex,
     changes: FilesChangesTracker,
     agent_writes: FilesAgentWriteTracker,
-    sessions: Arc<Mutex<SessionTrackingState>>,
+    remote_poller: RemoteFilesPoller,
 }
 
 impl Default for FilesManager {
@@ -434,16 +475,27 @@ pub struct TerminalResolveOutput {
 impl FilesManager {
     pub fn new() -> Self {
         let watcher = LocalFilesWatcher::new();
+        let path_index = FilesPathIndex::new(watcher.clone());
         let changes = FilesChangesTracker::new(watcher.clone());
         let agent_writes = FilesAgentWriteTracker::new(&watcher);
+        let remote_poller = RemoteFilesPoller::default();
         Self {
             registry: Arc::new(Mutex::new(RootRegistry::default())),
             operations: Arc::new(Mutex::new(HashMap::new())),
             watcher,
+            path_index,
             changes,
             agent_writes,
-            sessions: Arc::new(Mutex::new(SessionTrackingState::default())),
+            remote_poller,
         }
+    }
+
+    pub fn path_index(&self) -> &FilesPathIndex {
+        &self.path_index
+    }
+
+    pub fn remote_poller(&self) -> &RemoteFilesPoller {
+        &self.remote_poller
     }
 
     pub fn get_root(&self, root_handle: &str) -> Option<ManagedFilesRoot> {
@@ -475,17 +527,40 @@ impl FilesManager {
         self.agent_writes.bind_runtime(streams, agents);
     }
 
+    async fn require_connected_remote_machine(
+        streams: &TerminalStreamManager,
+        machine_id: Option<&str>,
+    ) -> Result<ConnectedRemoteMachine, FilesError> {
+        let Some(id) = machine_id.filter(|s| !s.is_empty()) else {
+            return Err(FilesError::unavailable("Remote machine is disconnected."));
+        };
+        match Self::find_core(streams, id).await {
+            Some(CoreLookup::Remote {
+                session,
+                machine_id,
+                machine_name,
+                connected: true,
+            }) => Ok(ConnectedRemoteMachine {
+                session,
+                machine_id,
+                machine_name,
+            }),
+            _ => Err(FilesError::unavailable("Remote machine is disconnected.")),
+        }
+    }
+
     pub async fn watch_root(
         &self,
         root_handle: &str,
+        session_id: String,
         streams: &TerminalStreamManager,
         agents: &AgentProjectionManager,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<
         (
             ManagedFilesRoot,
-            LocalWatchSubscription,
-            AgentWriteSubscription,
+            WatchSubscription,
+            Option<AgentWriteSubscription>,
         ),
         FilesError,
     > {
@@ -493,7 +568,8 @@ impl FilesManager {
             .get_root(root_handle)
             .ok_or_else(|| FilesError::root_not_found("Unknown Files root handle."))?;
         if managed.is_remote_machine {
-            return Err(FilesError::remote_machine_unsupported());
+            let sub = self.remote_poller.watch(session_id, &managed, streams);
+            return Ok((managed, WatchSubscription::Remote(sub), None));
         }
         self.agent_writes.bind_runtime(streams, agents);
         let watch_sub = self
@@ -503,13 +579,19 @@ impl FilesManager {
         let agent_sub = self
             .agent_writes
             .observe(managed.resolved.root_path.clone());
-        Ok((managed, watch_sub, agent_sub))
+        Ok((
+            managed,
+            WatchSubscription::Local(watch_sub),
+            Some(agent_sub),
+        ))
     }
 
     pub fn watch_changes(
         &self,
         root_handle: &str,
-    ) -> Result<(ManagedFilesRoot, ChangesSubscription), FilesError> {
+        session_id: String,
+        streams: &TerminalStreamManager,
+    ) -> Result<(ManagedFilesRoot, UnifiedChangesSubscription), FilesError> {
         let managed = self
             .get_root(root_handle)
             .ok_or_else(|| FilesError::root_not_found("Unknown Files root handle."))?;
@@ -519,16 +601,20 @@ impl FilesManager {
             ));
         }
         if managed.is_remote_machine {
-            return Err(FilesError::remote_machine_unsupported());
+            let sub = self
+                .remote_poller
+                .observe_changes(session_id, &managed, streams);
+            return Ok((managed, UnifiedChangesSubscription::Remote(sub)));
         }
         let sub = self
             .changes
             .observe(root_handle.to_owned(), managed.resolved.clone());
-        Ok((managed, sub))
+        Ok((managed, UnifiedChangesSubscription::Local(sub)))
     }
 
     pub async fn read_diff(
         &self,
+        streams: &TerminalStreamManager,
         root_handle: &str,
         relative_path: &str,
         cancel: &mut sync_watch::Receiver<bool>,
@@ -548,7 +634,21 @@ impl FilesManager {
             ));
         }
         if managed.is_remote_machine {
-            return Err(FilesError::remote_machine_unsupported());
+            let machine =
+                Self::require_connected_remote_machine(streams, managed.machine_id.as_deref())
+                    .await?;
+            let platform = managed.remote_platform.unwrap_or(RemotePlatform::Posix);
+            return compute_remote_file_diff(
+                &machine,
+                &managed.resolved,
+                platform,
+                root_handle,
+                managed.info.revision,
+                checked,
+                DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
+                cancel,
+            )
+            .await;
         }
         compute_local_file_diff(
             &managed.resolved,
@@ -561,14 +661,42 @@ impl FilesManager {
         .await
     }
 
+    pub async fn search(
+        &self,
+        root_handle: &str,
+        query: &str,
+        limit: Option<u32>,
+        cancel: &mut sync_watch::Receiver<bool>,
+    ) -> Result<Vec<SearchResponse>, FilesError> {
+        let managed = self
+            .get_root(root_handle)
+            .ok_or_else(|| FilesError::root_not_found("Unknown Files root handle."))?;
+        if managed.scoped_file_path.is_some() {
+            return Err(FilesError::outside_root(
+                "Search is not allowed for a single-file root.",
+            ));
+        }
+        if managed.is_remote_machine {
+            return Err(FilesError::remote_machine_unsupported());
+        }
+        self.path_index
+            .search(
+                root_handle,
+                &managed.resolved,
+                query,
+                limit,
+                FILES_SEARCH_DEADLINE,
+                cancel,
+            )
+            .await
+    }
+
     pub fn set_visibility(&self, session_id: &str, visible: bool) {
-        let mut sessions = self.sessions.lock().expect("files sessions lock poisoned");
-        sessions.visibility.insert(session_id.to_owned(), visible);
+        self.remote_poller.set_visibility(session_id, visible);
     }
 
     pub fn is_session_visible(&self, session_id: &str) -> bool {
-        let sessions = self.sessions.lock().expect("files sessions lock poisoned");
-        sessions.visibility.get(session_id).copied().unwrap_or(true)
+        self.remote_poller.is_session_visible(session_id)
     }
 
     pub fn set_open_files(
@@ -590,17 +718,13 @@ impl FilesManager {
             }
             validated.push(checked.to_owned());
         }
-        let mut sessions = self.sessions.lock().expect("files sessions lock poisoned");
-        if validated.is_empty() {
-            sessions
-                .open_files
-                .remove(&(session_id.to_owned(), root_handle.to_owned()));
-        } else {
-            sessions
-                .open_files
-                .insert((session_id.to_owned(), root_handle.to_owned()), validated);
-        }
+        self.remote_poller
+            .set_open_files(session_id, root_handle, validated);
         Ok(())
+    }
+
+    pub fn detach_session(&self, session_id: &str) {
+        self.remote_poller.detach_session(session_id);
     }
 
     /// Registers an optional client-chosen `operation_id` so `CancelOperation` can abort it.
@@ -653,7 +777,7 @@ impl FilesManager {
     /// Registers a local directory directly (used by unit/integration tests without a live core).
     pub fn register_resolved_local_root(&self, resolved: ResolvedLocalRoot) -> FilesRootInfo {
         let mut reg = self.registry.lock().expect("files registry lock poisoned");
-        reg.register_root(resolved, false, None)
+        reg.register_root(resolved, false, None, None)
     }
 
     async fn find_core(streams: &TerminalStreamManager, core_id: &str) -> Option<CoreLookup> {
@@ -776,11 +900,32 @@ impl FilesManager {
             .await
             .ok_or_else(|| FilesError::terminal_not_found("Terminal could not be found."))?;
         if location.is_remote_machine {
-            return Err(FilesError::remote_machine_unsupported());
+            if !location.connected {
+                return Err(FilesError::unavailable("Remote machine is disconnected."));
+            }
+            let (Some(machine_id), Some(machine_name)) =
+                (location.machine_id.clone(), location.machine_name.clone())
+            else {
+                return Err(FilesError::unavailable("Remote machine is disconnected."));
+            };
+            let machine = ConnectedRemoteMachine {
+                session: location.session,
+                machine_id: machine_id.clone(),
+                machine_name,
+            };
+            let (resolved, platform) = resolve_remote_root(
+                &machine,
+                &location.cwd,
+                DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
+                cancel,
+            )
+            .await?;
+            let mut reg = self.registry.lock().expect("files registry lock poisoned");
+            return Ok(reg.register_root(resolved, true, Some(machine_id), Some(platform)));
         }
         let resolved = resolve_local_root(&location.cwd, FILES_ROOT_OPEN_DEADLINE, cancel).await?;
         let mut reg = self.registry.lock().expect("files registry lock poisoned");
-        Ok(reg.register_root(resolved, false, None))
+        Ok(reg.register_root(resolved, false, None, None))
     }
 
     pub async fn open_root_for_file(
@@ -803,49 +948,111 @@ impl FilesManager {
             .await
             .ok_or_else(|| FilesError::root_not_found("Target core could not be found."))?;
 
-        let session = match lookup {
-            CoreLookup::Local(session) => session,
-            CoreLookup::Remote { .. } => return Err(FilesError::remote_machine_unsupported()),
-        };
+        match lookup {
+            CoreLookup::Local(session) => {
+                let (parent_dir, _) = split_parent_dir(file_path, false);
+                let canonical_target = canonical_local_file_path(Path::new(file_path));
 
-        let (parent_dir, _) = split_parent_dir(file_path, false);
-        let canonical_target = canonical_local_file_path(Path::new(file_path));
+                if let Some(ref canonical) = canonical_target {
+                    let reg = self.registry.lock().expect("files registry lock poisoned");
+                    if let Some(found) = reg.find_open_root_containing_file(false, None, canonical)
+                    {
+                        return Ok(found);
+                    }
+                }
 
-        // Fast path: reuse an already-open authorized root containing this canonical file.
-        if let Some(ref canonical) = canonical_target {
-            let reg = self.registry.lock().expect("files registry lock poisoned");
-            if let Some(found) = reg.find_open_root_containing_file(false, None, canonical) {
-                return Ok(found);
+                let auth = Self::authorize_local_file_pane_path(
+                    &session,
+                    file_path,
+                    canonical_target.as_deref(),
+                    cancel,
+                )
+                .await?
+                .ok_or_else(|| {
+                    FilesError::outside_root(
+                        "File path is not inside an authorized Files root or layout File pane.",
+                    )
+                })?;
+
+                let resolved =
+                    resolve_local_root(&parent_dir, FILES_ROOT_OPEN_DEADLINE, cancel).await?;
+                let relative_path = canonical_target
+                    .as_deref()
+                    .and_then(|p| to_posix_relative(&resolved.root_path, p))
+                    .ok_or_else(|| {
+                        FilesError::outside_root("File path is outside the resolved root.")
+                    })?;
+
+                let mut reg = self.registry.lock().expect("files registry lock poisoned");
+                let root =
+                    if resolved.kind == FilesRootKind::Directory && auth == FilePaneAuth::Layout {
+                        reg.register_scoped_file_root(
+                            resolved,
+                            false,
+                            None,
+                            None,
+                            relative_path.clone(),
+                        )
+                    } else {
+                        reg.register_root(resolved, false, None, None)
+                    };
+                Ok((root, relative_path))
+            }
+            CoreLookup::Remote {
+                session,
+                machine_id,
+                machine_name,
+                connected,
+            } => {
+                if !connected {
+                    return Err(FilesError::unavailable("Remote machine is disconnected."));
+                }
+                {
+                    let reg = self.registry.lock().expect("files registry lock poisoned");
+                    if let Some(found) = reg.find_open_root_containing_file(
+                        true,
+                        Some(&machine_id),
+                        Path::new(file_path),
+                    ) {
+                        return Ok(found);
+                    }
+                }
+                let mut authorized = false;
+                if let Some(layout) = Self::read_layout_value(&session, Some(&machine_name)).await {
+                    let mut pinned = Vec::new();
+                    collect_layout_file_paths(&layout, &mut pinned);
+                    if pinned.iter().any(|p| p == file_path) {
+                        authorized = true;
+                    }
+                }
+                if !authorized {
+                    return Err(FilesError::outside_root(
+                        "File path is not inside an authorized Files root or layout File pane.",
+                    ));
+                }
+                let (parent_dir, _) = split_parent_dir(file_path, true);
+                let machine = ConnectedRemoteMachine {
+                    session,
+                    machine_id: machine_id.clone(),
+                    machine_name,
+                };
+                let (resolved, platform) = resolve_remote_root(
+                    &machine,
+                    &parent_dir,
+                    DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
+                    cancel,
+                )
+                .await?;
+                let relative_path =
+                    remote_posix_relative(&resolved.root_path.to_string_lossy(), file_path)
+                        .ok_or_else(|| {
+                            FilesError::outside_root("File path is outside the resolved root.")
+                        })?;
+                let mut reg = self.registry.lock().expect("files registry lock poisoned");
+                let root = reg.register_root(resolved, true, Some(machine_id), Some(platform));
+                Ok((root, relative_path))
             }
         }
-
-        // Fail closed unless the file is pinned in LayoutSnapshot or inside a live terminal root.
-        let auth = Self::authorize_local_file_pane_path(
-            &session,
-            file_path,
-            canonical_target.as_deref(),
-            cancel,
-        )
-        .await?
-        .ok_or_else(|| {
-            FilesError::outside_root(
-                "File path is not inside an authorized Files root or layout File pane.",
-            )
-        })?;
-
-        let resolved = resolve_local_root(&parent_dir, FILES_ROOT_OPEN_DEADLINE, cancel).await?;
-        let relative_path = canonical_target
-            .as_deref()
-            .and_then(|p| to_posix_relative(&resolved.root_path, p))
-            .ok_or_else(|| FilesError::outside_root("File path is outside the resolved root."))?;
-
-        let mut reg = self.registry.lock().expect("files registry lock poisoned");
-        let root = if resolved.kind == FilesRootKind::Directory && auth == FilePaneAuth::Layout {
-            reg.register_scoped_file_root(resolved, false, None, relative_path.clone())
-        } else {
-            reg.register_root(resolved, false, None)
-        };
-        Ok((root, relative_path))
     }
 
     async fn authorize_local_file_pane_path(
@@ -924,12 +1131,23 @@ impl FilesManager {
         let lookup = Self::find_core(streams, core_id)
             .await
             .ok_or_else(|| FilesError::root_not_found("Space folder could not be found."))?;
-        let session = match lookup {
-            CoreLookup::Local(session) => session,
-            CoreLookup::Remote { .. } => return Err(FilesError::remote_machine_unsupported()),
+        let (session, remote_info) = match lookup {
+            CoreLookup::Local(session) => (session, None),
+            CoreLookup::Remote {
+                session,
+                machine_id,
+                machine_name,
+                connected,
+            } => {
+                if !connected {
+                    return Err(FilesError::unavailable("Remote machine is disconnected."));
+                }
+                (session, Some((machine_id, machine_name)))
+            }
         };
 
-        let layout = Self::read_layout_value(&session, None)
+        let remote_name = remote_info.as_ref().map(|(_, name)| name.as_str());
+        let layout = Self::read_layout_value(&session, remote_name)
             .await
             .ok_or_else(|| FilesError::root_not_found("Space folder could not be found."))?;
         let space = layout
@@ -943,6 +1161,7 @@ impl FilesManager {
             .ok_or_else(|| FilesError::root_not_found("Space folder could not be found."))?;
 
         let mut cwds: HashMap<String, String> = HashMap::new();
+        let remote_prefix = remote_name.map(|n| format!("{n}/"));
         if let Ok(list) = session
             .terminal_list(TerminalListParams {
                 all: Some(true),
@@ -951,11 +1170,23 @@ impl FilesManager {
             .await
         {
             for term in list.terminals {
-                if term.address.contains('/') || term.state != TerminalState::Live {
+                if term.state != TerminalState::Live {
                     continue;
                 }
+                let local_addr = match &remote_prefix {
+                    Some(prefix) => match term.address.strip_prefix(prefix) {
+                        Some(stripped) => stripped.to_owned(),
+                        None => continue,
+                    },
+                    None => {
+                        if term.address.contains('/') {
+                            continue;
+                        }
+                        term.address.clone()
+                    }
+                };
                 if let Some(cwd) = terminal_effective_cwd(&term) {
-                    cwds.entry(term.address).or_insert(cwd);
+                    cwds.entry(local_addr).or_insert(cwd);
                 }
             }
         }
@@ -978,7 +1209,11 @@ impl FilesManager {
                 if *cancel.borrow() {
                     return Err(FilesError::cancelled());
                 }
-                if let Ok(term) = session.terminal_get(&addr).await
+                let routed = match remote_name {
+                    Some(name) => format!("{name}/{addr}"),
+                    None => addr,
+                };
+                if let Ok(term) = session.terminal_get(&routed).await
                     && let Some(cwd) = terminal_effective_cwd(&term)
                 {
                     space_cwd = Some(cwd);
@@ -989,9 +1224,23 @@ impl FilesManager {
 
         let cwd = space_cwd
             .ok_or_else(|| FilesError::root_not_found("Space folder could not be found."))?;
+
+        if let Some((machine_id, machine_name)) = remote_info {
+            let machine = ConnectedRemoteMachine {
+                session,
+                machine_id: machine_id.clone(),
+                machine_name,
+            };
+            let (resolved, platform) =
+                resolve_remote_root(&machine, &cwd, DEFAULT_REMOTE_EXEC_TIMEOUT_SECS, cancel)
+                    .await?;
+            let mut reg = self.registry.lock().expect("files registry lock poisoned");
+            return Ok(reg.register_root(resolved, true, Some(machine_id), Some(platform)));
+        }
+
         let resolved = resolve_local_root(&cwd, FILES_ROOT_OPEN_DEADLINE, cancel).await?;
         let mut reg = self.registry.lock().expect("files registry lock poisoned");
-        Ok(reg.register_root(resolved, false, None))
+        Ok(reg.register_root(resolved, false, None, None))
     }
 
     pub async fn resolve_terminal_path(
@@ -1063,15 +1312,62 @@ impl FilesManager {
             }
         }
 
-        // Next check whether the file lies inside this terminal's own Files root (local).
-        if !location.is_remote_machine {
+        // Next check whether the file lies inside this terminal's own Files root.
+        if location.is_remote_machine {
+            if let (Some(machine_id), Some(machine_name)) =
+                (location.machine_id.clone(), location.machine_name.clone())
+            {
+                let machine = ConnectedRemoteMachine {
+                    session: location.session.clone(),
+                    machine_id: machine_id.clone(),
+                    machine_name,
+                };
+                match resolve_remote_root(
+                    &machine,
+                    &location.cwd,
+                    DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
+                    cancel,
+                )
+                .await
+                {
+                    Ok((term_root, platform)) => {
+                        if let Some(rel) = remote_posix_relative(
+                            &term_root.root_path.to_string_lossy(),
+                            &entry.path,
+                        ) {
+                            let mut reg =
+                                self.registry.lock().expect("files registry lock poisoned");
+                            let root = reg.register_root(
+                                term_root,
+                                true,
+                                Some(machine_id),
+                                Some(platform),
+                            );
+                            return Ok(TerminalResolveOutput {
+                                found: true,
+                                root: Some(root),
+                                relative_path: Some(rel),
+                                matched_literal: entry.matched_literal,
+                            });
+                        }
+                    }
+                    Err(err)
+                        if err.code == DOMAIN_CODE_FILES_CANCELLED
+                            || err.code == DOMAIN_CODE_FILES_TIMEOUT =>
+                    {
+                        return Err(err);
+                    }
+                    Err(_) => {}
+                }
+            }
+        } else {
             match resolve_local_root(&location.cwd, FILES_TERMINAL_RESOLVE_DEADLINE, cancel).await {
                 Ok(term_root) => {
                     if let Some(rel) =
                         to_posix_relative(&term_root.root_path, Path::new(&entry.path))
                     {
                         let mut reg = self.registry.lock().expect("files registry lock poisoned");
-                        let root = reg.register_root(term_root, false, None);
+                        let root = reg.register_root(term_root, false, None, None);
                         return Ok(TerminalResolveOutput {
                             found: true,
                             root: Some(root),
@@ -1108,6 +1404,17 @@ impl FilesManager {
                 matched_literal: false,
             });
         }
+        let scoped_platform = if location.is_remote_machine {
+            Some(
+                if crate::files::remote_machine::is_windows_remote_path(&parent_dir) {
+                    RemotePlatform::Windows
+                } else {
+                    RemotePlatform::Posix
+                },
+            )
+        } else {
+            None
+        };
         let scoped_resolved = ResolvedLocalRoot {
             root_path: PathBuf::from(&parent_dir),
             name: parent_dir,
@@ -1119,6 +1426,7 @@ impl FilesManager {
             scoped_resolved,
             location.is_remote_machine,
             location.machine_id,
+            scoped_platform,
             checked_name.to_owned(),
         );
         Ok(TerminalResolveOutput {
@@ -1131,6 +1439,7 @@ impl FilesManager {
 
     pub async fn list_dir(
         &self,
+        streams: &TerminalStreamManager,
         root_handle: &str,
         relative_path: &str,
         cancel: &mut sync_watch::Receiver<bool>,
@@ -1151,7 +1460,18 @@ impl FilesManager {
             ));
         }
         if managed.is_remote_machine {
-            return Err(FilesError::remote_machine_unsupported());
+            let machine =
+                Self::require_connected_remote_machine(streams, managed.machine_id.as_deref())
+                    .await?;
+            let listed = list_remote_dir(
+                &machine,
+                &managed.resolved,
+                &checked,
+                DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
+                cancel,
+            )
+            .await?;
+            return Ok((checked, listed));
         }
         let listed =
             list_local_dir(&managed.resolved, &checked, FILES_DIR_LIST_DEADLINE, cancel).await?;
@@ -1160,11 +1480,12 @@ impl FilesManager {
 
     pub async fn prepare_read_file(
         &self,
+        streams: &TerminalStreamManager,
         root_handle: &str,
         relative_path: &str,
         max_bytes: Option<u64>,
         purpose: FilesFileReadPurpose,
-        cancel: &sync_watch::Receiver<bool>,
+        cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<LocalFileReadPrepared, FilesError> {
         let checked = validate_relative_path(relative_path).map_err(FilesError::invalid_path)?;
         if checked.is_empty() {
@@ -1190,7 +1511,23 @@ impl FilesManager {
             ));
         }
         if managed.is_remote_machine {
-            return Err(FilesError::remote_machine_unsupported());
+            let machine =
+                Self::require_connected_remote_machine(streams, managed.machine_id.as_deref())
+                    .await?;
+            let platform = managed.remote_platform.unwrap_or(RemotePlatform::Posix);
+            return prepare_remote_file_read(
+                &machine,
+                &managed.resolved,
+                platform,
+                root_handle,
+                managed.info.revision,
+                checked,
+                max_bytes,
+                purpose,
+                DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
+                cancel,
+            )
+            .await;
         }
         prepare_local_file_read(
             &managed.resolved,
