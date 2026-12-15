@@ -4,6 +4,8 @@ status: accepted
 
 # Workspaces Hold Documents and Designs, Bots Read and Suggest
 
+> [ADR-0075](./0075-explainers.md) adds Explainers, which belong to a person and can be shared with a Workspace one at a time. The rule against per-item access control still holds for Tasks, Documents, and Designs.
+
 > [ADR-0060](./0060-yjs-collaborative-rich-text-in-room-objects.md) replaces the asynchronous revision-and-merge model for Documents with live Yjs co-editing; revisions become settled snapshots.
 
 > [ADR-0036](./0036-personal-workspace-entitlement-and-service-split.md) revises the Workspace billing and write-access rules, including for Documents and Designs.

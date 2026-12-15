@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0069 Workspaces are a Labs feature: footer entry, Workspace switcher in the Task list, no Reviews page
 
+> Revised 2026-12-15 by [0146](./0146-explainers.md). The sidebar body also holds `Explainers`.
+
 > 2026-12-06, decided by the owner: Sigo leads as a personal Bot product (consumer, Grok-like). Workspaces stay ([ADR-0033](../../adr/0033-personal-accounts-and-boards.md)) but move out of the sidebar body.
 
 > **Revised 2026-12-06 by [0076](./0076-workspace-top-bar-tasks-documents-designs.md).** The Workspace switcher moves from the Task list title to the Workspace top bar.
