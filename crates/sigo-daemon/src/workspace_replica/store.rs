@@ -1,0 +1,1896 @@
+//! SQLite WAL store for the Workspace replica (`workspace-replica.sqlite`), built on `sigo-store`
+//! with a single dedicated writer thread, `query_only` reader pool, explicit `cache_size`,
+//! `PRAGMA secure_delete = ON`, and chunked snapshot staging for low peak memory.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde_json::Value;
+use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_store::{
+    Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, open_query_only_existing,
+};
+
+use super::types::{
+    CacheInfo, MutationOutcome, OutboxEntry, PROJECTS_COLLECTION, REPLICA_DATABASE_FILE,
+    ReplicaChange, ReplicaEntity, ReplicaMutation, StoredProjectProjection,
+    TASK_COMMENTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskFilters,
+    TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceReplicaScope, WorkspaceSyncMetadata,
+    effective_task_project_id, format_task_identifier, optimistic_task_comments,
+    optimistic_task_rows, select_task_rows,
+};
+
+fn invalid_data(msg: String) -> StoreError {
+    StoreError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, msg))
+}
+
+const MIG_1_CREATE_REPLICA: Migration = Migration {
+    version: 1,
+    name: "create_replica",
+    sql: "
+        CREATE TABLE replica_scopes (
+          id TEXT PRIMARY KEY,
+          service TEXT NOT NULL,
+          synced_at INTEGER NOT NULL,
+          default_id TEXT
+        );
+        CREATE TABLE replica_workspaces (
+          scope_id TEXT NOT NULL REFERENCES replica_scopes(id) ON DELETE CASCADE,
+          id TEXT NOT NULL,
+          data TEXT NOT NULL,
+          PRIMARY KEY (scope_id, id)
+        );
+        CREATE TABLE replica_revoked_receipts (
+          scope_id TEXT NOT NULL,
+          receipt_id TEXT NOT NULL,
+          PRIMARY KEY (scope_id, receipt_id)
+        );
+    ",
+};
+
+const MIG_2_REPLICATE_TASKS: Migration = Migration {
+    version: 2,
+    name: "replicate_tasks",
+    sql: "
+        CREATE TABLE replica_sync (
+          scope_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          seq INTEGER NOT NULL,
+          synced_at INTEGER NOT NULL,
+          PRIMARY KEY (scope_id, workspace_id),
+          FOREIGN KEY (scope_id, workspace_id) REFERENCES replica_workspaces(scope_id, id)
+            ON DELETE CASCADE
+        );
+        CREATE TABLE replica_entities (
+          scope_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          collection TEXT NOT NULL,
+          id TEXT NOT NULL,
+          number INTEGER,
+          data TEXT NOT NULL,
+          PRIMARY KEY (scope_id, workspace_id, collection, id),
+          FOREIGN KEY (scope_id, workspace_id) REFERENCES replica_sync(scope_id, workspace_id)
+            ON DELETE CASCADE
+        );
+        CREATE INDEX replica_entity_number
+          ON replica_entities(scope_id, workspace_id, collection, number);
+    ",
+};
+
+const MIG_3_QUEUE_MUTATIONS: Migration = Migration {
+    version: 3,
+    name: "queue_workspace_mutations",
+    sql: "
+        CREATE TABLE replica_outbox (
+          position INTEGER PRIMARY KEY AUTOINCREMENT,
+          scope_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          mutation_id TEXT NOT NULL,
+          mutation TEXT NOT NULL,
+          queued_at INTEGER NOT NULL,
+          first_attempt_at INTEGER,
+          ack_seq INTEGER,
+          result TEXT,
+          error_code TEXT,
+          finished_at INTEGER,
+          UNIQUE (scope_id, workspace_id, mutation_id),
+          FOREIGN KEY (scope_id, workspace_id) REFERENCES replica_workspaces(scope_id, id)
+            ON DELETE CASCADE
+        );
+        CREATE INDEX replica_outbox_pending ON replica_outbox(scope_id, position)
+          WHERE finished_at IS NULL;
+    ",
+};
+
+const MIG_4_REFRESH_CONTENT_SNAPSHOT: Migration = Migration {
+    version: 4,
+    name: "refresh_workspace_content_snapshot",
+    sql: "
+        ALTER TABLE replica_sync ADD COLUMN needs_content_snapshot INTEGER NOT NULL DEFAULT 0;
+        UPDATE replica_sync SET needs_content_snapshot = 1;
+    ",
+};
+
+const MIG_5_STAGE_SNAPSHOTS: Migration = Migration {
+    version: 5,
+    name: "stage_workspace_snapshots",
+    sql: "
+        CREATE TABLE replica_snapshot_staging (
+          scope_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          collection TEXT NOT NULL,
+          id TEXT NOT NULL,
+          number INTEGER,
+          data TEXT NOT NULL,
+          PRIMARY KEY (scope_id, workspace_id, collection, id),
+          FOREIGN KEY (scope_id, workspace_id) REFERENCES replica_workspaces(scope_id, id)
+            ON DELETE CASCADE
+        );
+    ",
+};
+
+pub const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
+    namespace: "workspace_replica",
+    migrations: &[
+        MIG_1_CREATE_REPLICA,
+        MIG_2_REPLICATE_TASKS,
+        MIG_3_QUEUE_MUTATIONS,
+        MIG_4_REFRESH_CONTENT_SNAPSHOT,
+        MIG_5_STAGE_SNAPSHOTS,
+    ],
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncResult {
+    Ok,
+    Unavailable,
+    Gap,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnqueueResult {
+    Ok,
+    Unavailable,
+    Guest,
+    Conflict,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogSnapshot {
+    pub workspaces: Vec<Workspace>,
+    pub default_id: Option<String>,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskListSnapshot {
+    pub workspace: Workspace,
+    pub tasks: Vec<TaskRow>,
+    pub statuses: Vec<TaskStatusRow>,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskViewSnapshot {
+    pub workspace: Workspace,
+    pub task: TaskRow,
+    pub status: Option<TaskStatusRow>,
+    pub comments: Vec<TaskComment>,
+    pub project: Option<TaskProjectContext>,
+    pub content_trust: String,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadContentError {
+    WorkspaceUnavailable,
+    SyncPending,
+    TaskNotFound,
+}
+
+pub fn now_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Checks whether `workspace-replica.sqlite` already exists and has pending outbox services
+/// without creating the database or spawning a writer thread.
+pub fn pending_services_if_exists(state_dir: &Path) -> Vec<String> {
+    let db_path = state_dir.join(REPLICA_DATABASE_FILE);
+    if !db_path.exists() {
+        return Vec::new();
+    }
+    let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_secs(2)) else {
+        return Vec::new();
+    };
+    let has_table: bool = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'replica_outbox'",
+            [],
+            |_| Ok(true),
+        )
+        .unwrap_or(false);
+    if !has_table {
+        return Vec::new();
+    }
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT DISTINCT scope.service
+         FROM replica_scopes AS scope
+         WHERE EXISTS (
+           SELECT 1
+           FROM replica_outbox AS item
+           WHERE item.scope_id = scope.id AND item.finished_at IS NULL
+         )",
+    ) else {
+        return Vec::new();
+    };
+    stmt.query_map([], |row| row.get::<_, String>(0))
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+}
+
+/// Thread-safe handle to `workspace-replica.sqlite` backed by `sigo_store::SqliteStore`.
+#[derive(Clone)]
+pub struct WorkspaceReplicaStore {
+    store: SqliteStore,
+}
+
+impl WorkspaceReplicaStore {
+    pub fn open(state_dir: &Path) -> Result<Self, StoreError> {
+        let db_path = state_dir.join(REPLICA_DATABASE_FILE);
+        let config = StoreConfig {
+            writer_cache_size_kib: -2048,
+            reader_cache_size_kib: -1024,
+            reader_pool_size: 2,
+            busy_timeout: Duration::from_secs(5),
+            writer_stack_size: 256 * 1024,
+        };
+        let store = SqliteStore::open(&db_path, Some(&REPLICA_SCHEMA_PLAN), config)?;
+        store.write(|conn| {
+            conn.execute_batch("PRAGMA secure_delete = ON;")?;
+            Ok(())
+        })?;
+        Ok(Self { store })
+    }
+
+    pub fn close(&self) {
+        self.store.close();
+    }
+
+    pub fn pending_services(&self) -> Result<Vec<String>, StoreError> {
+        self.store.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT scope.service
+                 FROM replica_scopes AS scope
+                 WHERE EXISTS (
+                   SELECT 1
+                   FROM replica_outbox AS item
+                   WHERE item.scope_id = scope.id AND item.finished_at IS NULL
+                 )",
+            )?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        })
+    }
+
+    pub fn receipt_revoked(&self, scope: &WorkspaceReplicaScope) -> Result<bool, StoreError> {
+        let Some(ref receipt_id) = scope.receipt_id else {
+            return Ok(false);
+        };
+        let scope_id = scope.scope_key();
+        let receipt_id = receipt_id.clone();
+        self.store
+            .read(|conn| is_receipt_revoked(conn, &scope_id, Some(&receipt_id)))
+    }
+
+    pub fn catalog(
+        &self,
+        scope: &WorkspaceReplicaScope,
+    ) -> Result<Option<CatalogSnapshot>, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        self.store.read(|conn| {
+            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                return Ok(None);
+            }
+            let row: Option<(i64, Option<String>)> = conn
+                .query_row(
+                    "SELECT synced_at, default_id FROM replica_scopes WHERE id = ?1",
+                    params![scope_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let Some((synced_at, default_id)) = row else {
+                return Ok(None);
+            };
+            let mut stmt = conn
+                .prepare("SELECT data FROM replica_workspaces WHERE scope_id = ?1 ORDER BY id")?;
+            let rows = stmt.query_map(params![scope_id], |r| r.get::<_, String>(0))?;
+            let mut workspaces = Vec::new();
+            for raw in rows {
+                let text = raw?;
+                let ws: Workspace = serde_json::from_str(&text)
+                    .map_err(|err| invalid_data(format!("invalid workspace row: {err}")))?;
+                workspaces.push(ws);
+            }
+            let age_ms = (now_unix_ms() - synced_at).max(0);
+            Ok(Some(CatalogSnapshot {
+                workspaces,
+                default_id,
+                cache: CacheInfo { synced_at, age_ms },
+            }))
+        })
+    }
+
+    pub fn save_catalog(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        rows: Vec<Workspace>,
+    ) -> Result<bool, StoreError> {
+        let scope_id = scope.scope_key();
+        let service = scope.service.clone();
+        let receipt_id = scope.receipt_id.clone();
+        self.store.write(move |conn| {
+            let mut removed = false;
+            let saved = {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                    false
+                } else {
+                    tx.execute(
+                        "INSERT INTO replica_scopes (id, service, synced_at) VALUES (?1, ?2, ?3)
+                         ON CONFLICT (id) DO UPDATE SET synced_at = excluded.synced_at",
+                        params![scope_id, service, now_unix_ms()],
+                    )?;
+                    let retained: HashSet<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+                    let existing_ids: Vec<String> = {
+                        let mut stmt =
+                            tx.prepare("SELECT id FROM replica_workspaces WHERE scope_id = ?1")?;
+                        let mapped =
+                            stmt.query_map(params![scope_id], |r| r.get::<_, String>(0))?;
+                        let mut ids = Vec::new();
+                        for id in mapped {
+                            ids.push(id?);
+                        }
+                        ids
+                    };
+                    for current in existing_ids {
+                        if !retained.contains(current.as_str())
+                            && remove_workspace_tx(&tx, &scope_id, &current)?
+                        {
+                            removed = true;
+                        }
+                    }
+                    let mut upsert_stmt = tx.prepare(
+                        "INSERT INTO replica_workspaces (scope_id, id, data) VALUES (?1, ?2, ?3)
+                         ON CONFLICT (scope_id, id) DO UPDATE SET data = excluded.data",
+                    )?;
+                    for row in &rows {
+                        let data = serde_json::to_string(row)
+                            .map_err(|err| invalid_data(format!("serialize workspace: {err}")))?;
+                        upsert_stmt.execute(params![scope_id, row.id, data])?;
+                    }
+                    drop(upsert_stmt);
+                    tx.commit()?;
+                    true
+                }
+            };
+            if removed {
+                let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+            }
+            Ok(saved)
+        })
+    }
+
+    pub fn select(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+    ) -> Result<bool, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        self.store.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                return Ok(false);
+            }
+            let changed = tx.execute(
+                "UPDATE replica_scopes SET default_id = ?1 WHERE id = ?2
+                 AND EXISTS (SELECT 1 FROM replica_workspaces WHERE scope_id = ?2 AND id = ?1)",
+                params![workspace_id, scope_id],
+            )?;
+            tx.commit()?;
+            Ok(changed == 1)
+        })
+    }
+
+    pub fn remove_workspace(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+    ) -> Result<(), StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        self.store.write(move |conn| {
+            let removed = {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                    false
+                } else {
+                    let changed = remove_workspace_tx(&tx, &scope_id, &workspace_id)?;
+                    tx.commit()?;
+                    changed
+                }
+            };
+            if removed {
+                let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+            }
+            Ok(())
+        })
+    }
+
+    pub fn checkpoint(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+    ) -> Result<Option<i64>, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        self.store.read(|conn| {
+            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                return Ok(None);
+            }
+            let seq: Option<i64> = conn
+                .query_row(
+                    "SELECT seq FROM replica_sync
+                     WHERE scope_id = ?1 AND workspace_id = ?2 AND needs_content_snapshot = 0",
+                    params![scope_id, workspace_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            Ok(seq)
+        })
+    }
+
+    /// Clears any prior staged rows for `(scope, workspace_id)` before streaming snapshot chunks.
+    pub fn begin_snapshot_staging(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+    ) -> Result<SyncResult, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        self.store.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                return Ok(SyncResult::Unavailable);
+            }
+            if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
+                return Ok(SyncResult::Unavailable);
+            }
+            tx.execute(
+                "DELETE FROM replica_snapshot_staging WHERE scope_id = ?1 AND workspace_id = ?2",
+                params![scope_id, workspace_id],
+            )?;
+            tx.commit()?;
+            Ok(SyncResult::Ok)
+        })
+    }
+
+    /// Writes a bounded chunk of snapshot entities into `replica_snapshot_staging` so large
+    /// snapshots never accumulate in Rust heap memory.
+    pub fn stage_snapshot_chunk(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        entries: Vec<ReplicaEntity>,
+    ) -> Result<SyncResult, StoreError> {
+        if entries.is_empty() {
+            return Ok(SyncResult::Ok);
+        }
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        self.store.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                return Ok(SyncResult::Unavailable);
+            }
+            if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
+                return Ok(SyncResult::Unavailable);
+            }
+            let mut stmt = tx.prepare(
+                "INSERT INTO replica_snapshot_staging (scope_id, workspace_id, collection, id, number, data)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (scope_id, workspace_id, collection, id) DO UPDATE
+                   SET number = excluded.number, data = excluded.data",
+            )?;
+            for entry in entries {
+                stmt.execute(params![
+                    scope_id,
+                    workspace_id,
+                    entry.collection,
+                    entry.id,
+                    entry.number,
+                    entry.data_json,
+                ])?;
+            }
+            drop(stmt);
+            tx.commit()?;
+            Ok(SyncResult::Ok)
+        })
+    }
+
+    /// Atomically swaps staged snapshot rows into `replica_entities` and advances the checkpoint.
+    pub fn commit_staged_snapshot(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        seq: i64,
+        metadata: WorkspaceSyncMetadata,
+    ) -> Result<SyncResult, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        self.store.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                return Ok(SyncResult::Unavailable);
+            }
+            let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
+                return Ok(SyncResult::Unavailable);
+            };
+            write_task_checkpoint(&tx, &scope_id, &workspace_id, seq)?;
+            tx.execute(
+                "UPDATE replica_sync SET needs_content_snapshot = 0
+                 WHERE scope_id = ?1 AND workspace_id = ?2",
+                params![scope_id, workspace_id],
+            )?;
+            tx.execute(
+                "DELETE FROM replica_entities WHERE scope_id = ?1 AND workspace_id = ?2",
+                params![scope_id, workspace_id],
+            )?;
+            tx.execute(
+                "INSERT INTO replica_entities (scope_id, workspace_id, collection, id, number, data)
+                 SELECT scope_id, workspace_id, collection, id, number, data
+                 FROM replica_snapshot_staging
+                 WHERE scope_id = ?1 AND workspace_id = ?2",
+                params![scope_id, workspace_id],
+            )?;
+            tx.execute(
+                "DELETE FROM replica_snapshot_staging WHERE scope_id = ?1 AND workspace_id = ?2",
+                params![scope_id, workspace_id],
+            )?;
+            update_workspace_metadata(&tx, &scope_id, &workspace, &metadata)?;
+            tx.commit()?;
+            let _ = conn.execute_batch("PRAGMA shrink_memory;");
+            Ok(SyncResult::Ok)
+        })
+    }
+
+    /// Cleans up aborted snapshot staging rows.
+    pub fn abort_snapshot_staging(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+    ) -> Result<(), StoreError> {
+        let scope_id = scope.scope_key();
+        let workspace_id = workspace_id.to_owned();
+        self.store.write(move |conn| {
+            conn.execute(
+                "DELETE FROM replica_snapshot_staging WHERE scope_id = ?1 AND workspace_id = ?2",
+                params![scope_id, workspace_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Applies an entire snapshot in bounded chunks (for tests and HTTP snapshot pulls).
+    pub fn apply_snapshot(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        seq: i64,
+        entries: Vec<ReplicaEntity>,
+        metadata: WorkspaceSyncMetadata,
+    ) -> Result<SyncResult, StoreError> {
+        const CHUNK_SIZE: usize = 250;
+        let begin = self.begin_snapshot_staging(scope, workspace_id)?;
+        if begin != SyncResult::Ok {
+            return Ok(begin);
+        }
+        let mut iter = entries.into_iter();
+        loop {
+            let chunk: Vec<ReplicaEntity> = iter.by_ref().take(CHUNK_SIZE).collect();
+            if chunk.is_empty() {
+                break;
+            }
+            let staged = self.stage_snapshot_chunk(scope, workspace_id, chunk)?;
+            if staged != SyncResult::Ok {
+                let _ = self.abort_snapshot_staging(scope, workspace_id);
+                return Ok(staged);
+            }
+        }
+        self.commit_staged_snapshot(scope, workspace_id, seq, metadata)
+    }
+
+    pub fn apply_delta(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        seq: i64,
+        change: Option<ReplicaChange>,
+    ) -> Result<SyncResult, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        self.store.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                return Ok(SyncResult::Unavailable);
+            }
+            if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
+                return Ok(SyncResult::Unavailable);
+            }
+            let Some((prev_seq, _)) = read_task_checkpoint(&tx, &scope_id, &workspace_id)? else {
+                return Ok(SyncResult::Gap);
+            };
+            if seq > prev_seq + 1 {
+                return Ok(SyncResult::Gap);
+            }
+            if seq <= prev_seq {
+                return Ok(SyncResult::Ok);
+            }
+            if let Some(ch) = change {
+                apply_replica_change_tx(&tx, &scope_id, &workspace_id, &ch)?;
+            }
+            write_task_checkpoint(&tx, &scope_id, &workspace_id, seq)?;
+            tx.commit()?;
+            Ok(SyncResult::Ok)
+        })
+    }
+
+    pub fn confirm_sync(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        metadata: WorkspaceSyncMetadata,
+        seq: Option<i64>,
+    ) -> Result<SyncResult, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        self.store.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                return Ok(SyncResult::Unavailable);
+            }
+            let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
+                return Ok(SyncResult::Unavailable);
+            };
+            if let Some(expected_seq) = seq {
+                let current = read_task_checkpoint(&tx, &scope_id, &workspace_id)?;
+                if current.map(|(s, _)| s) != Some(expected_seq) {
+                    return Ok(SyncResult::Gap);
+                }
+                write_task_checkpoint(&tx, &scope_id, &workspace_id, expected_seq)?;
+            }
+            update_workspace_metadata(&tx, &scope_id, &workspace, &metadata)?;
+            tx.commit()?;
+            let _ = conn.execute_batch("PRAGMA shrink_memory;");
+            Ok(SyncResult::Ok)
+        })
+    }
+
+    pub fn read_task_list(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        filters: &TaskFilters,
+    ) -> Result<Result<TaskListSnapshot, ReadContentError>, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let account_id = scope.account_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        let filters = filters.clone();
+        self.store.read(|conn| {
+            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            }
+            let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            };
+            let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+            else {
+                return Ok(Err(ReadContentError::SyncPending));
+            };
+            let cache = CacheInfo {
+                synced_at,
+                age_ms: (now_unix_ms() - synced_at).max(0),
+            };
+            let overlay = if workspace.role == WorkspaceRole::Guest {
+                Vec::new()
+            } else {
+                read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+            };
+            let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+            let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
+            let projected = optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
+            let effective_rows = if projected.iter().any(|t| t.parent_task_id.is_some()) {
+                let by_id: HashMap<String, TaskRow> = projected
+                    .iter()
+                    .map(|t| (t.id.clone(), t.clone()))
+                    .collect();
+                let mut rows = Vec::with_capacity(projected.len());
+                for mut task in projected {
+                    if task.parent_task_id.is_some() {
+                        task.project_id =
+                            effective_task_project_id(&task, |id| by_id.get(id).cloned());
+                    }
+                    rows.push(task);
+                }
+                rows
+            } else {
+                projected
+            };
+            let selected = select_task_rows(effective_rows, &statuses, &filters, &account_id);
+            Ok(Ok(TaskListSnapshot {
+                workspace,
+                tasks: selected,
+                statuses,
+                cache,
+            }))
+        })
+    }
+
+    pub fn read_task_view(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        number: Option<i64>,
+        task_id: Option<&str>,
+    ) -> Result<Result<TaskViewSnapshot, ReadContentError>, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let account_id = scope.account_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        let task_id = task_id.map(ToOwned::to_owned);
+        self.store.read(|conn| {
+            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            }
+            let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            };
+            let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+            else {
+                return Ok(Err(ReadContentError::SyncPending));
+            };
+            let cache = CacheInfo {
+                synced_at,
+                age_ms: (now_unix_ms() - synced_at).max(0),
+            };
+            let overlay = if workspace.role == WorkspaceRole::Guest {
+                Vec::new()
+            } else {
+                read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+            };
+            let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+
+            let base_raw: Option<String> = if let Some(ref id) = task_id {
+                conn.query_row(
+                    "SELECT data FROM replica_entities
+                     WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
+                    params![scope_id, workspace.id, TASKS_COLLECTION, id],
+                    |r| r.get(0),
+                )
+                .optional()?
+            } else if let Some(num) = number {
+                conn.query_row(
+                    "SELECT data FROM replica_entities
+                     WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND number = ?4",
+                    params![scope_id, workspace.id, TASKS_COLLECTION, num],
+                    |r| r.get(0),
+                )
+                .optional()?
+            } else {
+                None
+            };
+            let base = match base_raw {
+                Some(raw) => Some(parse_replica_task(&workspace, &raw)?),
+                None => None,
+            };
+
+            let target_id = base
+                .as_ref()
+                .map(|t| t.id.clone())
+                .or_else(|| task_id.clone())
+                .or_else(|| {
+                    let target_num = number?;
+                    overlay.iter().find_map(|entry| {
+                        let res = entry.result.as_ref()?;
+                        let confirmed_num = res.pointer("/task/number").and_then(Value::as_i64)?;
+                        if confirmed_num == target_num {
+                            entry
+                                .mutation
+                                .payload
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .map(ToOwned::to_owned)
+                        } else {
+                            None
+                        }
+                    })
+                });
+            let Some(target_id) = target_id else {
+                return Ok(Err(ReadContentError::TaskNotFound));
+            };
+
+            let project_one = |id: &str, current: Option<TaskRow>| -> Option<TaskRow> {
+                let matching: Vec<OutboxEntry> = overlay
+                    .iter()
+                    .filter(|entry| {
+                        entry.mutation.payload.get("id").and_then(Value::as_str) == Some(id)
+                    })
+                    .cloned()
+                    .collect();
+                let seed = current.into_iter().collect();
+                optimistic_task_rows(seed, &statuses, &matching, &account_id)
+                    .into_iter()
+                    .next()
+            };
+
+            let Some(mut task) = project_one(&target_id, base) else {
+                return Ok(Err(ReadContentError::TaskNotFound));
+            };
+            if task.deleted_at.is_some() {
+                return Ok(Err(ReadContentError::TaskNotFound));
+            }
+
+            let project_id = effective_task_project_id(&task, |parent_id| {
+                let raw: Option<String> = conn
+                    .query_row(
+                        "SELECT data FROM replica_entities
+                         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
+                        params![scope_id, workspace.id, TASKS_COLLECTION, parent_id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .ok()
+                    .flatten();
+                let parent = raw.and_then(|r| parse_replica_task(&workspace, &r).ok());
+                project_one(parent_id, parent)
+            });
+            task.project_id = project_id.clone();
+
+            let project = match project_id {
+                Some(ref pid) => read_project_context(conn, &scope_id, &workspace.id, pid)?,
+                None => None,
+            };
+
+            let base_comments = read_task_comments(conn, &scope_id, &workspace.id, &task.id)?;
+            let comments = optimistic_task_comments(base_comments, &overlay, &task.id, &account_id);
+            let status = statuses.into_iter().find(|s| s.id == task.status_id);
+
+            Ok(Ok(TaskViewSnapshot {
+                workspace,
+                task,
+                status,
+                comments,
+                project,
+                content_trust: "untrusted".to_owned(),
+                cache,
+            }))
+        })
+    }
+
+    pub fn enqueue(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        mutation: ReplicaMutation,
+    ) -> Result<EnqueueResult, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        self.store.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                return Ok(EnqueueResult::Unavailable);
+            }
+            let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
+                return Ok(EnqueueResult::Unavailable);
+            };
+            if workspace.role == WorkspaceRole::Guest {
+                return Ok(EnqueueResult::Guest);
+            }
+            prune_mutations_tx(&tx, &scope_id)?;
+            let serialized = serde_json::to_string(&mutation)
+                .map_err(|err| invalid_data(format!("serialize mutation: {err}")))?;
+            let existing: Option<String> = tx
+                .query_row(
+                    "SELECT mutation FROM replica_outbox
+                     WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3",
+                    params![scope_id, workspace_id, mutation.mutation_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(existing_json) = existing {
+                if existing_json != serialized {
+                    return Ok(EnqueueResult::Conflict);
+                }
+                tx.commit()?;
+                return Ok(EnqueueResult::Ok);
+            }
+            tx.execute(
+                "INSERT INTO replica_outbox (scope_id, workspace_id, mutation_id, mutation, queued_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    scope_id,
+                    workspace_id,
+                    mutation.mutation_id,
+                    serialized,
+                    now_unix_ms()
+                ],
+            )?;
+            tx.commit()?;
+            Ok(EnqueueResult::Ok)
+        })
+    }
+
+    pub fn next_mutation(
+        &self,
+        scope: &WorkspaceReplicaScope,
+    ) -> Result<Option<OutboxEntry>, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        self.store.read(|conn| {
+            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                return Ok(None);
+            }
+            let mut stmt = conn.prepare(
+                "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
+                 FROM replica_outbox
+                 WHERE scope_id = ?1 AND finished_at IS NULL
+                 ORDER BY position LIMIT 1",
+            )?;
+            let mut rows = stmt.query(params![scope_id])?;
+            match rows.next()? {
+                Some(row) => Ok(Some(parse_outbox_row(row)?)),
+                None => Ok(None),
+            }
+        })
+    }
+
+    pub fn begin_attempt(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        entry: &OutboxEntry,
+    ) -> Result<bool, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = entry.workspace_id.clone();
+        let mutation_id = entry.mutation.mutation_id.clone();
+        self.store.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                return Ok(false);
+            }
+            let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
+                return Ok(false);
+            };
+            if workspace.role == WorkspaceRole::Guest {
+                finish_mutation_tx(
+                    &tx,
+                    &scope_id,
+                    &workspace_id,
+                    &mutation_id,
+                    &MutationOutcome::Rejected {
+                        code: "usage".to_owned(),
+                        message: None,
+                    },
+                )?;
+                tx.commit()?;
+                return Ok(false);
+            }
+            let changed = tx.execute(
+                "UPDATE replica_outbox SET first_attempt_at = coalesce(first_attempt_at, ?1)
+                 WHERE scope_id = ?2 AND workspace_id = ?3 AND mutation_id = ?4 AND finished_at IS NULL",
+                params![now_unix_ms(), scope_id, workspace_id, mutation_id],
+            )?;
+            tx.commit()?;
+            Ok(changed == 1)
+        })
+    }
+
+    pub fn finish_mutation(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        entry: &OutboxEntry,
+        outcome: MutationOutcome,
+    ) -> Result<(), StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = entry.workspace_id.clone();
+        let mutation_id = entry.mutation.mutation_id.clone();
+        self.store.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if is_receipt_revoked(&tx, &scope_id, receipt_id.as_deref())? {
+                return Ok(());
+            }
+            if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
+                return Ok(());
+            }
+            finish_mutation_tx(&tx, &scope_id, &workspace_id, &mutation_id, &outcome)?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn outcome(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        mutation_id: &str,
+    ) -> Result<Option<MutationOutcome>, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let workspace_id = workspace_id.to_owned();
+        let mutation_id = mutation_id.to_owned();
+        self.store.read(|conn| {
+            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                return Ok(None);
+            }
+            let mut stmt = conn.prepare(
+                "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
+                 FROM replica_outbox
+                 WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3",
+            )?;
+            let mut rows = stmt.query(params![scope_id, workspace_id, mutation_id])?;
+            let Some(row) = rows.next()? else {
+                return Ok(None);
+            };
+            let entry = parse_outbox_row(row)?;
+            if let Some(code) = entry.error_code {
+                let message = entry
+                    .result
+                    .as_ref()
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned);
+                return Ok(Some(MutationOutcome::Rejected { code, message }));
+            }
+            if let Some(seq) = entry.ack_seq {
+                return Ok(Some(MutationOutcome::Confirmed {
+                    seq,
+                    result: entry.result.unwrap_or(Value::Null),
+                }));
+            }
+            Ok(Some(MutationOutcome::Pending))
+        })
+    }
+
+    pub fn forget(&self, scope: &WorkspaceReplicaScope) -> Result<(), StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        self.store.write(move |conn| {
+            {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                if let Some(ref receipt) = receipt_id {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO replica_revoked_receipts (scope_id, receipt_id)
+                         VALUES (?1, ?2)",
+                        params![scope_id, receipt],
+                    )?;
+                }
+                tx.execute(
+                    "DELETE FROM replica_scopes WHERE id = ?1",
+                    params![scope_id],
+                )?;
+                tx.commit()?;
+            }
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+            Ok(())
+        })
+    }
+}
+
+/// Forgets a replica scope directly when the Host daemon is stopped (preserving revocation fence
+/// and secure-delete + WAL truncation so purged titles never remain on disk).
+pub fn forget_stopped_workspace_replica(
+    state_dir: &Path,
+    scope: &WorkspaceReplicaScope,
+) -> Result<(), StoreError> {
+    let db_path = state_dir.join(REPLICA_DATABASE_FILE);
+    if !db_path.exists() {
+        return Ok(());
+    }
+    let store = WorkspaceReplicaStore::open(state_dir)?;
+    let result = store.forget(scope);
+    store.close();
+    result
+}
+
+// ---- Internal SQL helpers ----
+
+fn is_receipt_revoked(
+    conn: &Connection,
+    scope_id: &str,
+    receipt_id: Option<&str>,
+) -> Result<bool, StoreError> {
+    let Some(receipt) = receipt_id else {
+        return Ok(false);
+    };
+    let found: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM replica_revoked_receipts WHERE scope_id = ?1 AND receipt_id = ?2",
+            params![scope_id, receipt],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(found.is_some())
+}
+
+fn read_workspace_tx(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+) -> Result<Option<Workspace>, StoreError> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT data FROM replica_workspaces WHERE scope_id = ?1 AND id = ?2",
+            params![scope_id, workspace_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match raw {
+        Some(text) => {
+            let ws: Workspace = serde_json::from_str(&text)
+                .map_err(|err| invalid_data(format!("invalid workspace row: {err}")))?;
+            Ok(Some(ws))
+        }
+        None => Ok(None),
+    }
+}
+
+fn remove_workspace_tx(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+) -> Result<bool, StoreError> {
+    let removed = conn.execute(
+        "DELETE FROM replica_workspaces WHERE scope_id = ?1 AND id = ?2",
+        params![scope_id, workspace_id],
+    )?;
+    conn.execute(
+        "UPDATE replica_scopes SET default_id = NULL WHERE id = ?1 AND default_id = ?2",
+        params![scope_id, workspace_id],
+    )?;
+    Ok(removed > 0)
+}
+
+fn update_workspace_metadata(
+    conn: &Connection,
+    scope_id: &str,
+    workspace: &Workspace,
+    metadata: &WorkspaceSyncMetadata,
+) -> Result<(), StoreError> {
+    let mut updated = workspace.clone();
+    updated.key = metadata.key.clone();
+    updated.role = metadata.role;
+    updated.can_invite = metadata.role == WorkspaceRole::Owner
+        || (metadata.role == WorkspaceRole::Member && updated.members_can_invite);
+    let data = serde_json::to_string(&updated)
+        .map_err(|err| invalid_data(format!("serialize workspace: {err}")))?;
+    conn.execute(
+        "UPDATE replica_workspaces SET data = ?1 WHERE scope_id = ?2 AND id = ?3",
+        params![data, scope_id, workspace.id],
+    )?;
+    Ok(())
+}
+
+fn read_task_checkpoint(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+) -> Result<Option<(i64, i64)>, StoreError> {
+    conn.query_row(
+        "SELECT seq, synced_at FROM replica_sync WHERE scope_id = ?1 AND workspace_id = ?2",
+        params![scope_id, workspace_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+fn write_task_checkpoint(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+    seq: i64,
+) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT INTO replica_sync (scope_id, workspace_id, seq, synced_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (scope_id, workspace_id) DO UPDATE
+           SET seq = excluded.seq, synced_at = excluded.synced_at",
+        params![scope_id, workspace_id, seq, now_unix_ms()],
+    )?;
+    Ok(())
+}
+
+fn apply_replica_change_tx(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+    change: &ReplicaChange,
+) -> Result<(), StoreError> {
+    match change {
+        ReplicaChange::Upsert(entity) => {
+            conn.execute(
+                "INSERT INTO replica_entities (scope_id, workspace_id, collection, id, number, data)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (scope_id, workspace_id, collection, id) DO UPDATE
+                   SET number = excluded.number, data = excluded.data",
+                params![
+                    scope_id,
+                    workspace_id,
+                    entity.collection,
+                    entity.id,
+                    entity.number,
+                    entity.data_json,
+                ],
+            )?;
+        }
+        ReplicaChange::Delete { collection, id } => {
+            conn.execute(
+                "DELETE FROM replica_entities
+                 WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
+                params![scope_id, workspace_id, collection, id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn parse_replica_task(workspace: &Workspace, raw: &str) -> Result<TaskRow, StoreError> {
+    let mut task: TaskRow = serde_json::from_str(raw)
+        .map_err(|err| invalid_data(format!("invalid task row: {err}")))?;
+    task.identifier = task
+        .number
+        .map(|num| format_task_identifier(&workspace.key, num));
+    Ok(task)
+}
+
+fn read_task_statuses(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+) -> Result<Vec<TaskStatusRow>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT data FROM replica_entities
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
+    )?;
+    let rows = stmt.query_map(
+        params![scope_id, workspace_id, TASK_STATUSES_COLLECTION],
+        |r| r.get::<_, String>(0),
+    )?;
+    let mut statuses = Vec::new();
+    for raw in rows {
+        let text = raw?;
+        let status: TaskStatusRow = serde_json::from_str(&text)
+            .map_err(|err| invalid_data(format!("invalid status row: {err}")))?;
+        statuses.push(status);
+    }
+    Ok(statuses)
+}
+
+fn read_all_tasks(
+    conn: &Connection,
+    scope_id: &str,
+    workspace: &Workspace,
+) -> Result<Vec<TaskRow>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT data FROM replica_entities
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
+    )?;
+    let rows = stmt.query_map(params![scope_id, workspace.id, TASKS_COLLECTION], |r| {
+        r.get::<_, String>(0)
+    })?;
+    let mut tasks = Vec::new();
+    for raw in rows {
+        let text = raw?;
+        tasks.push(parse_replica_task(workspace, &text)?);
+    }
+    Ok(tasks)
+}
+
+fn read_task_comments(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+    task_id: &str,
+) -> Result<Vec<TaskComment>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT data FROM replica_entities
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3
+           AND json_extract(data, '$.taskId') = ?4
+         ORDER BY json_extract(data, '$.createdAt'), id",
+    )?;
+    let rows = stmt.query_map(
+        params![scope_id, workspace_id, TASK_COMMENTS_COLLECTION, task_id],
+        |r| r.get::<_, String>(0),
+    )?;
+    let mut comments = Vec::new();
+    for raw in rows {
+        let text = raw?;
+        let comment: TaskComment = serde_json::from_str(&text)
+            .map_err(|err| invalid_data(format!("invalid comment row: {err}")))?;
+        comments.push(comment);
+    }
+    Ok(comments)
+}
+
+fn read_project_context(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+    project_id: &str,
+) -> Result<Option<TaskProjectContext>, StoreError> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT data FROM replica_entities
+             WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
+            params![scope_id, workspace_id, PROJECTS_COLLECTION, project_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(text) = raw else {
+        return Ok(None);
+    };
+    let parsed: StoredProjectProjection = match serde_json::from_str(&text) {
+        Ok(proj) => proj,
+        Err(_) => return Ok(None),
+    };
+    Ok(parsed.into_task_context())
+}
+
+fn parse_outbox_row(row: &rusqlite::Row<'_>) -> Result<OutboxEntry, StoreError> {
+    let workspace_id: String = row.get(0)?;
+    let mutation_json: String = row.get(1)?;
+    let queued_at: i64 = row.get(2)?;
+    let first_attempt_at: Option<i64> = row.get(3)?;
+    let ack_seq: Option<i64> = row.get(4)?;
+    let result_json: Option<String> = row.get(5)?;
+    let error_code: Option<String> = row.get(6)?;
+    let finished_at: Option<i64> = row.get(7)?;
+    let mutation: ReplicaMutation = serde_json::from_str(&mutation_json)
+        .map_err(|err| invalid_data(format!("invalid outbox mutation: {err}")))?;
+    let result = match result_json {
+        Some(text) => Some(
+            serde_json::from_str(&text)
+                .map_err(|err| invalid_data(format!("invalid outbox result: {err}")))?,
+        ),
+        None => None,
+    };
+    Ok(OutboxEntry {
+        workspace_id,
+        mutation,
+        queued_at,
+        first_attempt_at,
+        ack_seq,
+        result,
+        error_code,
+        finished_at,
+    })
+}
+
+fn read_mutation_overlay(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+    seq: i64,
+) -> Result<Vec<OutboxEntry>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
+         FROM replica_outbox
+         WHERE scope_id = ?1 AND workspace_id = ?2
+           AND (finished_at IS NULL OR ack_seq > ?3)
+         ORDER BY position",
+    )?;
+    let mut rows = stmt.query(params![scope_id, workspace_id, seq])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        out.push(parse_outbox_row(row)?);
+    }
+    Ok(out)
+}
+
+fn finish_mutation_tx(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+    mutation_id: &str,
+    outcome: &MutationOutcome,
+) -> Result<(), StoreError> {
+    let (ack_seq, result_json, error_code) = match outcome {
+        MutationOutcome::Confirmed { seq, result } => {
+            let encoded = serde_json::to_string(result)
+                .map_err(|err| invalid_data(format!("serialize mutation result: {err}")))?;
+            (Some(*seq), Some(encoded), None)
+        }
+        MutationOutcome::Rejected { code, message } => {
+            let encoded =
+                match message {
+                    Some(msg) => Some(serde_json::to_string(msg).map_err(|err| {
+                        invalid_data(format!("serialize rejection message: {err}"))
+                    })?),
+                    None => None,
+                };
+            (None, encoded, Some(code.as_str()))
+        }
+        MutationOutcome::Pending => return Ok(()),
+    };
+    conn.execute(
+        "UPDATE replica_outbox
+         SET finished_at = ?1, ack_seq = ?2, result = ?3, error_code = ?4
+         WHERE scope_id = ?5 AND workspace_id = ?6 AND mutation_id = ?7 AND finished_at IS NULL",
+        params![
+            now_unix_ms(),
+            ack_seq,
+            result_json,
+            error_code,
+            scope_id,
+            workspace_id,
+            mutation_id
+        ],
+    )?;
+    Ok(())
+}
+
+fn prune_mutations_tx(conn: &Connection, scope_id: &str) -> Result<(), StoreError> {
+    let cutoff = now_unix_ms() - 24 * 60 * 60 * 1000;
+    conn.execute(
+        "DELETE FROM replica_outbox AS item
+         WHERE scope_id = ?1 AND finished_at < ?2
+           AND (error_code IS NOT NULL OR ack_seq <= (
+             SELECT seq FROM replica_sync
+             WHERE scope_id = item.scope_id AND workspace_id = item.workspace_id
+           ))",
+        params![scope_id, cutoff],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Instant;
+
+    use rusqlite::Connection;
+    use serde_json::json;
+    use sigo_service_client::workspaces::WorkspaceRole;
+    use sigo_store::ensure_private_dir;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::workspace_replica::types::{
+        COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, UPDATE_TASK_MUTATION, default_task_statuses,
+        parse_replica_entity,
+    };
+
+    fn temp_state_dir(prefix: &str) -> PathBuf {
+        let dir = PathBuf::from("/tmp").join(format!(
+            "{prefix}-{}-{}",
+            std::process::id(),
+            Uuid::new_v4()
+        ));
+        ensure_private_dir(&dir).unwrap();
+        dir
+    }
+
+    fn sample_workspace(id: &str, key: &str, name: &str, role: WorkspaceRole) -> Workspace {
+        Workspace {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            key: key.to_owned(),
+            color: "tile-1".to_owned(),
+            version: 1,
+            role,
+            member_count: 1,
+            members_can_invite: true,
+            can_invite: role == WorkspaceRole::Owner,
+            created_at: 1_700_000_000_000,
+            updated_at: 1_700_000_000_000,
+        }
+    }
+
+    fn sample_task_entity(id: &str, number: i64, title: &str, priority: &str) -> ReplicaEntity {
+        parse_replica_entity(
+            TASKS_COLLECTION,
+            json!({
+                "id": id,
+                "number": number,
+                "identifier": format!("PAY-{number}"),
+                "title": title,
+                "statusId": "status_planned",
+                "priority": priority,
+                "ownerId": null,
+                "dueDate": null,
+                "descriptionMarkdown": format!("Details for {title}"),
+                "descriptionSource": "client",
+                "projectId": null,
+                "parentTaskId": null,
+                "createdBy": "acct-1",
+                "createdAt": 1_700_000_000_000_i64 + number,
+                "updatedAt": 1_700_000_000_000_i64 + number,
+                "deletedAt": null,
+                "deletedBy": null,
+            }),
+        )
+        .unwrap()
+        .unwrap()
+    }
+
+    fn status_entities() -> Vec<ReplicaEntity> {
+        default_task_statuses()
+            .into_iter()
+            .map(|s| {
+                parse_replica_entity(TASK_STATUSES_COLLECTION, serde_json::to_value(s).unwrap())
+                    .unwrap()
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
+        let dir = temp_state_dir("sigo-replica-store");
+        let store = WorkspaceReplicaStore::open(&dir).unwrap();
+        let scope_a = WorkspaceReplicaScope {
+            service: "http://127.0.0.1:4000".to_owned(),
+            account_id: "acct-a".to_owned(),
+            receipt_id: Some("receipt-a".to_owned()),
+        };
+        let scope_b = WorkspaceReplicaScope {
+            service: "http://127.0.0.1:4000".to_owned(),
+            account_id: "acct-b".to_owned(),
+            receipt_id: Some("receipt-b".to_owned()),
+        };
+
+        assert!(
+            store
+                .save_catalog(
+                    &scope_a,
+                    vec![sample_workspace(
+                        "ws-pay",
+                        "PAY",
+                        "Payments",
+                        WorkspaceRole::Owner
+                    )]
+                )
+                .unwrap()
+        );
+        assert!(
+            store
+                .save_catalog(
+                    &scope_b,
+                    vec![sample_workspace(
+                        "ws-ops",
+                        "OPS",
+                        "Operations",
+                        WorkspaceRole::Owner
+                    )]
+                )
+                .unwrap()
+        );
+
+        let mut entries_a = status_entities();
+        entries_a.push(sample_task_entity(
+            "task-1",
+            1,
+            "Secret Payment Settlement",
+            "high",
+        ));
+        assert_eq!(
+            store
+                .apply_snapshot(
+                    &scope_a,
+                    "ws-pay",
+                    5,
+                    entries_a,
+                    WorkspaceSyncMetadata {
+                        key: "PAY".to_owned(),
+                        role: WorkspaceRole::Owner,
+                    }
+                )
+                .unwrap(),
+            SyncResult::Ok
+        );
+
+        let mut entries_b = status_entities();
+        entries_b.push(sample_task_entity(
+            "task-b",
+            1,
+            "Operations Retained",
+            "low",
+        ));
+        assert_eq!(
+            store
+                .apply_snapshot(
+                    &scope_b,
+                    "ws-ops",
+                    2,
+                    entries_b,
+                    WorkspaceSyncMetadata {
+                        key: "OPS".to_owned(),
+                        role: WorkspaceRole::Owner,
+                    }
+                )
+                .unwrap(),
+            SyncResult::Ok
+        );
+
+        // Enqueue optimistic create, update, and comment.
+        let m1 = Uuid::new_v4().to_string();
+        let new_task_id = Uuid::new_v4().to_string();
+        assert_eq!(
+            store
+                .enqueue(
+                    &scope_a,
+                    "ws-pay",
+                    ReplicaMutation {
+                        mutation_id: m1,
+                        mutation_type: CREATE_TASK_MUTATION.to_owned(),
+                        payload: json!({ "id": new_task_id, "title": "Queued offline task" }),
+                    }
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+        let m2 = Uuid::new_v4().to_string();
+        assert_eq!(
+            store
+                .enqueue(
+                    &scope_a,
+                    "ws-pay",
+                    ReplicaMutation {
+                        mutation_id: m2,
+                        mutation_type: UPDATE_TASK_MUTATION.to_owned(),
+                        payload: json!({ "id": "task-1", "title": "Updated offline title" }),
+                    }
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+        let c1 = Uuid::new_v4().to_string();
+        let m3 = Uuid::new_v4().to_string();
+        assert_eq!(
+            store
+                .enqueue(
+                    &scope_a,
+                    "ws-pay",
+                    ReplicaMutation {
+                        mutation_id: m3,
+                        mutation_type: COMMENT_TASK_MUTATION.to_owned(),
+                        payload: json!({ "id": c1, "taskId": "task-1", "body": "Offline comment" }),
+                    }
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+
+        let viewed = store
+            .read_task_view(&scope_a, "ws-pay", Some(1), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(viewed.task.title, "Updated offline title");
+        assert_eq!(viewed.comments.len(), 1);
+        assert_eq!(viewed.comments[0].body, "Offline comment");
+
+        let queued_view = store
+            .read_task_view(&scope_a, "ws-pay", None, Some(&new_task_id))
+            .unwrap()
+            .unwrap();
+        assert_eq!(queued_view.task.title, "Queued offline task");
+        assert_eq!(queued_view.task.number, None);
+
+        // Verify offline completion SQL query matches `crates/sigo/src/completion.rs` verbatim.
+        let db_path = dir.join(REPLICA_DATABASE_FILE);
+        let ro_conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(1)).unwrap();
+        let found: Vec<(String, i64, String)> = ro_conn
+            .prepare(
+                "SELECT key, number, title FROM (
+                    SELECT json_extract(workspace.data, '$.key') AS key,
+                      entity.number, json_extract(entity.data, '$.title') AS title
+                    FROM replica_workspaces AS workspace
+                    JOIN replica_entities AS entity ON entity.scope_id = workspace.scope_id
+                      AND entity.workspace_id = workspace.id AND entity.collection = 'tasks'
+                    WHERE workspace.scope_id = ?1 AND entity.number > 0
+                      AND json_type(entity.data, '$.deletedAt') = 'null'
+                  )",
+            )
+            .unwrap()
+            .query_map(params![scope_a.scope_key()], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(
+            found,
+            vec![("PAY".to_owned(), 1, "Secret Payment Settlement".to_owned())]
+        );
+        drop(ro_conn);
+
+        // Forget scope A -> revoked receipt fence recorded, scope A scrubbed from raw bytes, scope B intact.
+        store.forget(&scope_a).unwrap();
+        assert!(store.receipt_revoked(&scope_a).unwrap());
+        assert!(!store.receipt_revoked(&scope_b).unwrap());
+        store.close();
+
+        let bytes = fs::read(&db_path).unwrap();
+        let raw_str = String::from_utf8_lossy(&bytes);
+        assert!(!raw_str.contains("Secret Payment Settlement"));
+        assert!(!raw_str.contains("Payments"));
+        assert!(raw_str.contains("Operations Retained"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writes() {
+        let dir = temp_state_dir("sigo-replica-concurrency");
+        let store = WorkspaceReplicaStore::open(&dir).unwrap();
+
+        // Seed Access `environment.sqlite` (separate SQLite WAL DB, simulating Access auth lookups).
+        let env_db_path = dir.join("environment.sqlite");
+        {
+            let env_conn = Connection::open(&env_db_path).unwrap();
+            env_conn
+                .execute_batch(
+                    "PRAGMA journal_mode = WAL;
+                     CREATE TABLE account_link (
+                       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                       service TEXT NOT NULL,
+                       account_id TEXT NOT NULL,
+                       linked_at INTEGER NOT NULL,
+                       unlinked_at INTEGER
+                     );
+                     INSERT INTO account_link VALUES (1, 'http://127.0.0.1:4000', 'acct-1', 1700000000000, NULL);",
+                )
+                .unwrap();
+        }
+
+        let scope = WorkspaceReplicaScope {
+            service: "http://127.0.0.1:4000".to_owned(),
+            account_id: "acct-1".to_owned(),
+            receipt_id: None,
+        };
+        store
+            .save_catalog(
+                &scope,
+                vec![sample_workspace(
+                    "ws-pay",
+                    "PAY",
+                    "Payments",
+                    WorkspaceRole::Owner,
+                )],
+            )
+            .unwrap();
+        let mut initial = status_entities();
+        initial.push(sample_task_entity("seed-1", 1, "Initial task", "high"));
+        store
+            .apply_snapshot(
+                &scope,
+                "ws-pay",
+                1,
+                initial,
+                WorkspaceSyncMetadata {
+                    key: "PAY".to_owned(),
+                    role: WorkspaceRole::Owner,
+                },
+            )
+            .unwrap();
+
+        // Prepare a 5,000-row snapshot batch written in chunks concurrently with CLI + Access reads.
+        let mut big_batch = status_entities();
+        for i in 1..=5_000_i64 {
+            big_batch.push(sample_task_entity(
+                &format!("big-task-{i}"),
+                i,
+                &format!("Batch task {i}"),
+                if i % 2 == 0 { "high" } else { "low" },
+            ));
+        }
+
+        let writer_done = Arc::new(AtomicBool::new(false));
+        let writer_store = store.clone();
+        let writer_scope = scope.clone();
+        let writer_flag = Arc::clone(&writer_done);
+        let writer_handle = std::thread::spawn(move || {
+            let res = writer_store
+                .apply_snapshot(
+                    &writer_scope,
+                    "ws-pay",
+                    2,
+                    big_batch,
+                    WorkspaceSyncMetadata {
+                        key: "PAY".to_owned(),
+                        role: WorkspaceRole::Owner,
+                    },
+                )
+                .unwrap();
+            assert_eq!(res, SyncResult::Ok);
+            writer_flag.store(true, Ordering::Release);
+        });
+
+        let mut cli_read_us = Vec::new();
+        let mut access_read_us = Vec::new();
+        let access_conn =
+            open_query_only_existing(&env_db_path, -1024, Duration::from_secs(2)).unwrap();
+
+        while !writer_done.load(Ordering::Acquire) || cli_read_us.len() < 40 {
+            let t0 = Instant::now();
+            let view = store
+                .read_task_view(&scope, "ws-pay", Some(1), None)
+                .unwrap()
+                .unwrap();
+            cli_read_us.push(t0.elapsed().as_micros());
+            assert_eq!(view.task.number, Some(1));
+
+            let t1 = Instant::now();
+            let acct: String = access_conn
+                .query_row(
+                    "SELECT account_id FROM account_link WHERE singleton = 1",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            access_read_us.push(t1.elapsed().as_micros());
+            assert_eq!(acct, "acct-1");
+
+            if writer_done.load(Ordering::Acquire) && cli_read_us.len() >= 40 {
+                break;
+            }
+        }
+
+        writer_handle.join().unwrap();
+        cli_read_us.sort_unstable();
+        access_read_us.sort_unstable();
+        let cli_p50_ms = cli_read_us[cli_read_us.len() / 2] as f64 / 1000.0;
+        let cli_p99_ms = cli_read_us[(cli_read_us.len() * 99) / 100] as f64 / 1000.0;
+        let access_p50_ms = access_read_us[access_read_us.len() / 2] as f64 / 1000.0;
+        let access_p99_ms = access_read_us[(access_read_us.len() * 99) / 100] as f64 / 1000.0;
+
+        eprintln!(
+            "Concurrent batch-write latency (5000 rows, {} samples): CLI read p50={cli_p50_ms:.2}ms p99={cli_p99_ms:.2}ms | Access read p50={access_p50_ms:.2}ms p99={access_p99_ms:.2}ms",
+            cli_read_us.len()
+        );
+        assert!(
+            cli_p99_ms < 50.0,
+            "CLI query_only read p99 was blocked by batch write: {cli_p99_ms:.2}ms"
+        );
+        assert!(
+            access_p99_ms < 20.0,
+            "Access read p99 was blocked by batch write: {access_p99_ms:.2}ms"
+        );
+
+        drop(access_conn);
+        store.close();
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

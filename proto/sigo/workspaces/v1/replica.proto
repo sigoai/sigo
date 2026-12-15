@@ -1,0 +1,168 @@
+syntax = "proto3";
+
+package sigo.workspaces.v1;
+
+service WorkspaceReplicaService {
+  rpc Catalog(CatalogRequest) returns (CatalogResponse);
+  rpc SelectWorkspace(SelectWorkspaceRequest) returns (SelectWorkspaceResponse);
+  rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
+  rpc GetTask(GetTaskRequest) returns (GetTaskResponse);
+  rpc Mutate(MutateRequest) returns (MutateResponse);
+  rpc Forget(ForgetRequest) returns (ForgetResponse);
+}
+
+message ReplicaScopeCredential {
+  string service = 1;
+  string token = 2;
+}
+
+message ReplicaCacheInfo {
+  int64 synced_at_ms = 1 [jstype = JS_NUMBER];
+  int64 age_ms = 2 [jstype = JS_NUMBER];
+}
+
+message WorkspaceEntry {
+  string id = 1;
+  string name = 2;
+  string key = 3;
+  string color = 4;
+  int64 version = 5 [jstype = JS_NUMBER];
+  string role = 6;
+  int64 member_count = 7 [jstype = JS_NUMBER];
+  bool members_can_invite = 8;
+  bool can_invite = 9;
+  int64 created_at = 10 [jstype = JS_NUMBER];
+  int64 updated_at = 11 [jstype = JS_NUMBER];
+}
+
+message TaskStatusEntry {
+  string id = 1;
+  string name = 2;
+  string category = 3;
+  int64 position = 4 [jstype = JS_NUMBER];
+  string anchor = 5;
+  bool has_anchor = 6;
+  bool is_default = 7;
+}
+
+message TaskEntry {
+  string id = 1;
+  bool has_number = 2;
+  int64 number = 3 [jstype = JS_NUMBER];
+  bool has_identifier = 4;
+  string identifier = 5;
+  string title = 6;
+  string status_id = 7;
+  string priority = 8;
+  bool has_owner_id = 9;
+  string owner_id = 10;
+  bool has_due_date = 11;
+  string due_date = 12;
+  string description_markdown = 13;
+  string description_source = 14;
+  bool has_project_id = 15;
+  string project_id = 16;
+  bool has_parent_task_id = 17;
+  string parent_task_id = 18;
+  string created_by = 19;
+  int64 created_at = 20 [jstype = JS_NUMBER];
+  int64 updated_at = 21 [jstype = JS_NUMBER];
+  bool has_deleted_at = 22;
+  int64 deleted_at = 23 [jstype = JS_NUMBER];
+  bool has_deleted_by = 24;
+  string deleted_by = 25;
+}
+
+message TaskCommentEntry {
+  string id = 1;
+  string task_id = 2;
+  string body = 3;
+  string author_id = 4;
+  int64 created_at = 5 [jstype = JS_NUMBER];
+}
+
+message TaskProjectContextEntry {
+  string id = 1;
+  string brief_markdown = 2;
+  bool has_default_repository = 3;
+  string default_repository = 4;
+}
+
+message CatalogRequest {
+  ReplicaScopeCredential credential = 1;
+}
+
+message CatalogResponse {
+  repeated WorkspaceEntry workspaces = 1;
+  bool has_default_id = 2;
+  string default_id = 3;
+  ReplicaCacheInfo cache = 4;
+}
+
+message SelectWorkspaceRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+}
+
+message SelectWorkspaceResponse {}
+
+message TaskListFilters {
+  string status = 1;
+  string priority = 2;
+  string owner = 3;
+  string search = 4;
+}
+
+message ListTasksRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  TaskListFilters filters = 3;
+}
+
+message ListTasksResponse {
+  WorkspaceEntry workspace = 1;
+  repeated TaskEntry tasks = 2;
+  repeated TaskStatusEntry statuses = 3;
+  ReplicaCacheInfo cache = 4;
+}
+
+message GetTaskRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  bool has_number = 3;
+  int64 number = 4 [jstype = JS_NUMBER];
+  string task_id = 5;
+}
+
+message GetTaskResponse {
+  WorkspaceEntry workspace = 1;
+  TaskEntry task = 2;
+  TaskStatusEntry status = 3;
+  repeated TaskCommentEntry comments = 4;
+  TaskProjectContextEntry project = 5;
+  string content_trust = 6;
+  ReplicaCacheInfo cache = 7;
+}
+
+message MutateRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  string mutation_id = 3;
+  string mutation_type = 4;
+  string payload_json = 5;
+  bool wait = 6;
+}
+
+message MutateResponse {
+  string mutation_id = 1;
+  bool queued = 2;
+  string result_json = 3;
+}
+
+message ForgetRequest {
+  string service = 1;
+  string account_id = 2;
+  string receipt_id = 3;
+}
+
+message ForgetResponse {}

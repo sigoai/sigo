@@ -410,41 +410,15 @@ pub fn forget_local_replica_best_effort(
     account_id: &str,
     receipt_id: &str,
 ) {
-    // 1. Remove any per-account default workspace selection file if present.
-    let default_path = state_dir.join("workspace-default.json");
-    if let Ok(text) = fs::read_to_string(&default_path)
-        && let Ok(mut map) =
-            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text)
-    {
-        let key = format!("{service_origin}\0{account_id}");
-        if map.remove(&key).is_some()
-            && let Ok(updated) = serde_json::to_string(&map)
-        {
-            let _ = fs::write(&default_path, updated);
-        }
-    }
-
-    // 2. Record revocation fence in `workspace-replica.sqlite` if it already exists.
+    crate::workspace::forget_workspace_default(state_dir, service_origin, account_id);
     let replica_path = state_dir.join(REPLICA_DB_FILE);
     if !replica_path.exists() {
         return;
     }
-    if let Ok(conn) = Connection::open(&replica_path) {
-        let _ = conn.busy_timeout(Duration::from_millis(2000));
-        let has_table: bool = conn
-            .query_row(
-                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'replica_revoked_receipts'",
-                [],
-                |_| Ok(true),
-            )
-            .unwrap_or(false);
-        if has_table {
-            let scope_id = format!("{service_origin}\0{account_id}");
-            let _ = conn.execute(
-                "INSERT OR IGNORE INTO replica_revoked_receipts (scope_id, receipt_id, revoked_at)
-                 VALUES (?1, ?2, ?3)",
-                params![scope_id, receipt_id, now_unix_ms()],
-            );
-        }
-    }
+    let scope = sigo_daemon::workspace_replica::types::WorkspaceReplicaScope {
+        service: service_origin.to_owned(),
+        account_id: account_id.to_owned(),
+        receipt_id: Some(receipt_id.to_owned()),
+    };
+    let _ = sigo_daemon::workspace_replica::forget_stopped_workspace_replica(state_dir, &scope);
 }
