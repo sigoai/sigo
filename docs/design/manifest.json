@@ -3028,6 +3028,13 @@
       "exceptions": [
         {
           "state": {
+            "mode": "observe|control"
+          },
+          "what": "The title opens a Terminal / Chat menu instead of the pane map; More has no Terminal / Chat choice",
+          "reason": "Decision 0139 replaced the title menu on the board first; the app still implements decision 0095"
+        },
+        {
+          "state": {
             "mode": "observe",
             "input": "box",
             "composer": "line",
@@ -3175,6 +3182,13 @@
           "what": "A saved offline thread shows its recent messages with a stale-state callout and no composer",
           "reason": "The board shows an interactive conversation on a live Computer. Sending, tools, and conversation history beyond the saved window require its confirmed subscription.",
           "ticket": "SIGO-761"
+        },
+        {
+          "state": {
+            "status": "open"
+          },
+          "what": "The title opens a Terminal / Chat menu instead of the pane map; More has no Terminal / Chat choice",
+          "reason": "Decision 0139 replaced the title menu on the board first; the app still implements decision 0095"
         }
       ],
       "legacyDeviations": [
@@ -3290,21 +3304,11 @@
     {
       "board": "IOSChat",
       "state": {
-        "viewMenu": "true|false"
+        "moreMenu": "true|false"
       },
       "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/split/terminal-page-header.tsx#terminalPageHeader"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "The view menu is the house Menu (a native SwiftUI menu on iOS, a choice sheet on Android) with Terminal and Chat only: no icons, no Changes row and its file count",
-          "reason": "The house Menu draws system rows; the phone has no Changes view yet",
-          "ticket": "SIGO-496"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSQueue",
@@ -4768,6 +4772,20 @@
           "ticket": "SIGO-712"
         }
       ]
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "mode": "observe",
+        "overlay": "more",
+        "prompt": "none",
+        "interrupted": "none",
+        "pinch": "false",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "IOSTerminal",

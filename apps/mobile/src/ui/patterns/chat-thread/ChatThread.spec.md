@@ -35,7 +35,7 @@ None. Desktop chat is Web [ChatThread](../../../../../web/src/ui/chat-thread.spe
 - `activity`: none / agents / collapsed
 - `loadingOlder`: true / false
 - `jumpToLatest`: true / false
-- `viewMenu`: true / false
+- `moreMenu`: true / false
 
 `requestMode` forwards to `RequestCard`: `options` when `request.options` is provided, otherwise `terminal`; omitting `request` hides the request card.
 
@@ -64,7 +64,7 @@ The other axes are the desktop Chat states at phone size (decision [0094](../../
 | `activity`     | —                       | Not implemented yet: running strip above the composer                                                                                     |
 | `loadingOlder` | `loadingOlder`          | `onLoadOlder` is called when the reader scrolls near the top                                                                              |
 | `jumpToLatest` | —                       | Shown once the reader leaves the end (after the first landing); tap plays a selection haptic and scrolls to the end                       |
-| `viewMenu`     | —                       | Screen shell, not this component: the title opens a menu of `Terminal` / `Chat` / `Changes` (decision 0095)                               |
+| `moreMenu`     | —                       | Screen shell, not this component: `More` opens with the `Terminal` / `Chat` choice, then `Changes` and `Panes` (decision 0139)            |
 
 Code also accepts `entries`, `request`, `onSend` (resolves false when the message did not go out; the text comes back), optional `draft` with `onDraftChange` (when omitted, the composer manages draft text locally; the screen keeps it per pane on the device as `sigo.chat-draft.v1.*`), `onKey`, `onTerminal` (`Open in terminal` and `Handle in terminal`), `onInbox` (`N more`), optional `onAttach` (a plain `+` button), `attach` (a native control in that slot, such as the system paste button, given `track` for its upload), `onAttachRefused` (the agent takes no images: the `+` is greyed out and tapping it explains why, decision 0107), `onStop` (the agent works: with a blank draft the composer's Stop circle takes Send's place, labelled `Stopping` until it resolves, decision 0108), `searchFiles` (files for `@`; a picked file goes in as `@path`, a folder lists what is inside), `listCommands` (the agent's commands for `/` at the start of the draft, in the `@` picker's shell, at most 6: a tap puts `/name ` in the draft, one that opens a dialog sends and switches to the terminal), `settings` with `onSetting` (a Chat bridge's agent settings as a sideways row of pull-down menus above the composer, decision 0109), and `agentName` for the placeholder.
 
