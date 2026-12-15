@@ -1,6 +1,6 @@
 {
   "$comment": "Written by `pnpm design:sync:record <version>` after publishing to the canvas artifact. `url` is the canvas artifact (hand-maintained configuration); hashes are of the files published, not of the artifact's live content.",
-  "version": "1797087276-209a",
+  "version": "1797310548-1cf2",
   "files": {
     "AndroidInbox.dc.html": "sha256:414236f4fa61043e",
     "BotDecisionCard.dc.html": "sha256:36b7c16c431ebf5c",
@@ -60,8 +60,8 @@
     "Foundations.dc.html": "sha256:c522df9046c28e82",
     "IOSBotChat.dc.html": "sha256:c9b620764657232e",
     "IOSBotsList.dc.html": "sha256:48905121a96cbadd",
-    "IOSChanges.dc.html": "sha256:0def81387ae6d453",
-    "IOSChat.dc.html": "sha256:8c71817e8643668f",
+    "IOSChanges.dc.html": "sha256:ab5cfa88ab4b01d9",
+    "IOSChat.dc.html": "sha256:022f73c70dd031ce",
     "IOSCompose.dc.html": "sha256:8538aa6679161582",
     "IOSInbox.dc.html": "sha256:4eb7b70b24022c56",
     "IOSLockScreen.dc.html": "sha256:3ff42d519232642a",
@@ -81,7 +81,7 @@
     "IOSStateOffline.dc.html": "sha256:dd8ff4c80a6cca08",
     "IOSStateReconnect.dc.html": "sha256:19f5c249ba8f9d0a",
     "IOSStateStale.dc.html": "sha256:ede67447a0af03f6",
-    "IOSTerminal.dc.html": "sha256:b2493c1d96c05651",
+    "IOSTerminal.dc.html": "sha256:d7ce9a2090e03d5e",
     "IOSWorkspaceJoin.dc.html": "sha256:0fb87215d338f015",
     "IPadSplit.dc.html": "sha256:0d306d952d2706dc",
     "LimitNotice.dc.html": "sha256:c7363664c2146ba2",
