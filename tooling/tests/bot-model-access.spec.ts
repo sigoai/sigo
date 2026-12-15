@@ -21,14 +21,14 @@ import { recordDesignShot } from "./design-shot.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
-// SIGO-374 / SIGO-637 / SIGO-804: the Bot settings `Bot model` section (ADR-0057, ADR-0070,
-// decision 0122, decision 0132). One unified radio list of coding plans and connected API keys
-// without mode tabs: each coding plan shows its Model readiness and fix, discovery refreshes on
-// its own when the window regains focus, a used-up limit reads `Limit reached` with its reset
-// time, `Add provider` verifies keys before saving, and switching models in the inline curated
-// Model picker immediately changes the model used on the Bot's next reply. SIGO-639: `Sign in`
-// opens a terminal running the agent's own login command, and readiness turns `Ready` on its own
-// when that terminal exits.
+// SIGO-374 / SIGO-637 / SIGO-804: the Bot settings `Model` section (ADR-0057, ADR-0070, decisions
+// 0122 and 0137). Provider, Model and Thinking value rows: the Provider menu lists coding plans and
+// connected API keys with their Model readiness, the Provider row shows the chosen one's readiness
+// and fix, discovery refreshes on its own when the window regains focus, a used-up limit reads
+// `Limit reached` with its reset time, `Add provider` verifies keys before saving, and switching
+// models in the Model menu immediately changes the model used on the Bot's next reply. SIGO-639:
+// `Sign in` opens a terminal running the agent's own login command, and readiness turns `Ready` on
+// its own when that terminal exits.
 
 /** Records the page as a DeskBotChat settings state for `pnpm design:conformance` (no-op without SIGO_DESIGN_SHOTS). */
 const designShot = (page: Page, model: string) =>
@@ -105,15 +105,19 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
       await expect(section).toBeVisible();
 
-      // 2. Single unified radio list without mode tabs: no coding plan is installed -> `noModel` guidance and Codex reads `Not found`.
+      // 2. Provider, Model and Thinking rows (decision 0137): no coding plan is installed -> `noModel`
+      // guidance, Model and Thinking wait for a ready provider, and Codex reads `Not found` in the Provider menu.
       await expect(section.locator('[data-slot="bot-model-type"]')).toHaveCount(0);
-      const modelGroup = section.getByRole("radiogroup", { name: "Bot model" });
-      const codexRow = section.locator('[data-slot="coding-plan-row"][data-coding-plan="codex"]');
-      await expect(section).toContainText(
-        "Nothing on this computer can answer yet. Sign in to a coding plan or add a provider.",
+      const providerMenu = section.locator('[data-slot="bot-model-provider"]');
+      const providerLine = section.locator(
+        '[data-slot="bot-model-provider-row"] [data-slot="model-readiness"]',
       );
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText("Not found");
-      await expect(codexRow.getByRole("link", { name: "Install guide" })).toBeVisible();
+      await expect(section).toContainText(
+        "Nothing on this computer can answer yet. Choose a provider: sign in to a coding plan or add an API key.",
+      );
+      await expect(providerMenu).toHaveAccessibleName("Provider: Choose…");
+      await expect(section.getByRole("button", { name: "Model: —" })).toBeDisabled();
+      await expect(section.getByRole("button", { name: "Thinking: —" })).toBeDisabled();
       await expect(section.locator('[data-slot="bot-model-footnote"]')).toHaveText(
         "Routines use the same model.",
       );
@@ -121,27 +125,31 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
         await expect(homePanel).not.toContainText(retired);
       }
       await designShot(page, "noModel");
+      await providerMenu.click();
+      const codexOption = page.locator(
+        '[data-slot="bot-model-provider-option"][data-coding-plan="codex"]',
+      );
+      await expect(codexOption.locator('[data-slot="model-readiness"]')).toHaveText(
+        "Not found on this computer",
+      );
 
-      // 3. Install Codex outside Sigo, then return to the window: discovery refreshes on focus.
+      // 3. Codex can be chosen before it is installed: the Provider row then offers its install guide.
+      await codexOption.click();
+      await expect(providerMenu).toHaveAccessibleName("Provider: Codex");
+      await expect(providerLine).toHaveText("Not found on this computer");
+      await expect(section.getByRole("link", { name: "Install guide" })).toBeVisible();
+
+      // 4. Install Codex outside Sigo, then return to the window: discovery refreshes on focus and
+      // Codex runs its own model and thinking level (Default) until the owner picks others.
       const codexShim = join(fakeBin, "codex");
       writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });
       chmodSync(codexShim, 0o755);
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
-        "data-state",
-        "ready",
-        {
-          timeout: 20_000,
-        },
-      );
-
-      // 4. Choose Codex as the Bot model.
-      await modelGroup.getByRole("radio", { name: "Codex" }).click();
-      await expect(modelGroup.getByRole("radio", { name: "Codex" })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
+      await expect(providerLine).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
+      await expect(providerLine).toHaveText("Coding plan · Ready");
       await expect(section).not.toContainText("Nothing on this computer can answer yet");
+      await expect(section.getByRole("button", { name: "Model: Default" })).toBeVisible();
+      await expect(section.getByRole("button", { name: /^Thinking: / })).toBeVisible();
       await designShot(page, "ready");
 
       // 5. Codex reports its limit used up: readiness is pushed as `Limit reached` with the reset.
@@ -151,22 +159,18 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
         reason: "5-hour usage limit reached",
       });
       expect(reportRes.status).toBe(200);
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toContainText(
-        /^Limit reached · resets \d{1,2}:\d{2}/,
-      );
+      await expect(providerLine).toContainText(/^Limit reached · resets \d{1,2}:\d{2}/);
       await designShot(page, "limitReached");
       expect(
         (await owner("/api/models/quota/clear", { subscriptionKey: "cli:codex" })).status,
       ).toBe(200);
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
-        "data-state",
-        "ready",
-      );
+      await expect(providerLine).toHaveAttribute("data-state", "ready");
 
-      // 6. Add provider row at the end of the radio list verifies API keys against Anthropic before
+      // 6. Add provider… at the end of the Provider menu verifies API keys against Anthropic before
       // saving; wrong key fails without saving, valid key connects and switches Nova to the
-      // recommended model, and switching models in the inline Model picker changes Nova's next reply.
-      await section.locator('[data-slot="add-provider-row-button"]').click();
+      // recommended model, and switching models in the Model menu changes Nova's next reply.
+      await providerMenu.click();
+      await page.locator('[data-slot="add-provider-row-button"]').click();
       const addDialog = page.locator('[data-slot="add-provider-dialog"]');
       await expect(addDialog).toBeVisible();
       await addDialog
@@ -199,18 +203,14 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       await addDialog.locator('[data-slot="add-provider-done"]').click();
       await expect(addDialog).toBeHidden();
 
-      const savedRow = section.locator('[data-slot="saved-credential-row"]');
-      await expect(savedRow).toHaveCount(1);
-      await expect(savedRow).toContainText("Anthropic");
-      await expect(savedRow).toContainText("API key ••••7766");
-      await expect(savedRow).not.toContainText(validAnthropicKey);
-      await expect(modelGroup.getByRole("radio", { name: "Anthropic" })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-      const modelPicker = savedRow.locator('[data-slot="bot-model-picker"]');
+      await expect(providerMenu).toHaveAccessibleName("Provider: Anthropic");
+      await expect(providerLine).toHaveText("API key ••••7766 · Ready");
+      await expect(section).not.toContainText(validAnthropicKey);
+      const modelPicker = section.locator('[data-slot="bot-model-picker"]');
       await expect(modelPicker).toBeVisible();
       await expect(modelPicker).toContainText("Claude Sonnet 4.6");
+      // API keys run without a thinking level on the Bot brain path.
+      await expect(section.getByRole("button", { name: "Thinking: —" })).toBeDisabled();
       await designShot(page, "keyReady");
 
       const overviewText = await (await owner("/api/models/overview", {})).text();
@@ -238,16 +238,16 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
         fakeAnthropic.requests.some((req) => !req.isProbe && req.model === "claude-sonnet-4-6"),
       ).toBe(true);
 
-      // 6d. Switch models via the inline Model picker and verify Nova's very next reply uses the new model.
+      // 6d. Switch models via the Model menu and verify Nova's very next reply uses the new model.
       await page.locator('[data-slot="bot-header-capsule"]').click();
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
       await expect(modelPicker).toBeVisible();
       await modelPicker.click();
       await expect(
-        page.locator('[data-slot="bot-model-picker-option"][data-model-id="claude-sonnet-4-6"]'),
+        page.locator('[data-slot="bot-model-picker-option"][data-value="claude-sonnet-4-6"]'),
       ).toContainText("Recommended");
       await page
-        .locator('[data-slot="bot-model-picker-option"][data-model-id="claude-opus-4-6"]')
+        .locator('[data-slot="bot-model-picker-option"][data-value="claude-opus-4-6"]')
         .click();
       await expect(modelPicker).toContainText("Claude Opus 4.6");
 
@@ -420,21 +420,23 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
       const homePanel = page.locator('[data-slot="bot-home-panel"]');
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
       const section = homePanel.locator('[data-slot="bot-model-settings"]');
-      const codexRow = section.locator('[data-slot="coding-plan-row"][data-coding-plan="codex"]');
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveText(
+      const providerLine = section.locator(
+        '[data-slot="bot-model-provider-row"] [data-slot="model-readiness"]',
+      );
+      await section.locator('[data-slot="bot-model-provider"]').click();
+      const codexOption = page.locator(
+        '[data-slot="bot-model-provider-option"][data-coding-plan="codex"]',
+      );
+      await expect(codexOption.locator('[data-slot="model-readiness"]')).toHaveText(
         "Sign in required",
         { timeout: 20_000 },
       );
-      await section
-        .getByRole("radiogroup", { name: "Bot model" })
-        .getByRole("radio", {
-          name: "Codex",
-        })
-        .click();
+      await codexOption.click();
+      await expect(providerLine).toHaveText("Sign in required");
       await designShot(page, "signIn");
 
       // Sign in opens the login terminal on this computer: the discovered Codex runs `login`.
-      await codexRow.getByRole("button", { name: "Sign in" }).click();
+      await section.getByRole("button", { name: "Sign in" }).click();
       const peek = page.locator(".terminal-peek");
       await expect(peek).toBeVisible({ timeout: 20_000 });
       await expect.poll(() => existsSync(argv), { timeout: 20_000 }).toBe(true);
@@ -470,10 +472,7 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
           await page.locator('[data-slot="bot-header-capsule"]').click();
         await homePanel.getByRole("button", { name: "Bot settings" }).click();
       }
-      await expect(codexRow.locator('[data-slot="model-readiness"]')).toHaveAttribute(
-        "data-state",
-        "ready",
-      );
+      await expect(providerLine).toHaveAttribute("data-state", "ready");
     } finally {
       await localEnv?.dispose();
       await core.stop();

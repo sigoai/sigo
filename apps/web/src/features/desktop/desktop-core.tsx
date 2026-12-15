@@ -9,8 +9,9 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-  INSET_GROUP_CLASS,
+  SettingsRow,
   Spinner,
+  StatusDot,
 } from "../../ui/index.ts";
 import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
 import {
@@ -19,8 +20,8 @@ import {
   useSelectCore,
 } from "../environment/use-local-environment.ts";
 
-// Local core selection: General settings card ("Connected to local herdr-core" and "Change", or
-// unreachable state with "Find again" and "Choose core") and "Use another socket" on
+// Local core selection: the General > Advanced "Local core" row ("Connected to herdr-core" and "Change...", or
+// "not responding" with "Choose core" and "Find again") and "Use another socket" on
 // DeskStateCoreLost (see desktop-core-lost.tsx). Shared between Desktop and local browser:
 // candidates come from the local Host daemon scan (`/api/core`); once selected, Host daemon persists
 // the choice and switches to the new core without restarting the process, and the page reloads.
@@ -118,8 +119,11 @@ export function CorePicker({
   );
 }
 
-/** General settings card: connected core with "Change", or unreachable core with "Find again" and "Choose core". */
-export function DesktopCoreCard() {
+/**
+ * General > Advanced "Local core" row (DeskSettingsGeneral): the core status on the second line, with "Change..." when
+ * connected, or "Choose core" and "Find again" when the core is not responding.
+ */
+export function LocalCoreRow() {
   const query = useLocalCore();
   const localClient = useLocalClient();
   const core = query.data;
@@ -128,56 +132,8 @@ export function DesktopCoreCard() {
   const sockets = sourceSockets(core);
   const [first] = sockets;
   const explicit = core.current.source.kind === "explicit";
-  if (core.current.state !== "reachable") {
-    const title =
-      sockets.length === 0
-        ? "herdr-core not found"
-        : sockets.length === 1 && first
-          ? `${coreDisplayName(first)} not responding`
-          : `${sockets.length} cores not responding`;
-    const detail = explicit
-      ? "Set by HC_SOCKET · not responding"
-      : "Start herdr-core, or choose another core.";
-    return (
-      <section aria-label="Local core" className="flex flex-col gap-2 text-body">
-        <h2 className="m-0 pl-3 text-label font-semibold text-fg-subtle">Local core</h2>
-        <div className={`${INSET_GROUP_CLASS} flex items-center gap-3 px-panel-p py-3`}>
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-medium">{title}</span>
-            <span className="text-body-sm text-fg-muted">{detail}</span>
-          </span>
-          <div className="flex flex-none items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={query.isFetching}
-              onClick={() => {
-                void query.refetch();
-                if (localClient) void reconnectEnvironmentProjection(localClient, { force: true });
-              }}
-            >
-              Find again
-            </Button>
-            {!explicit && (
-              <Button
-                type="button"
-                variant="link"
-                size="small"
-                onClick={() => {
-                  void query.refetch();
-                  setPicking(true);
-                }}
-              >
-                Choose core
-              </Button>
-            )}
-          </div>
-        </div>
-        {!explicit && <CorePicker core={core} open={picking} onOpenChange={setPicking} />}
-      </section>
-    );
-  }
+  const reachable = core.current.state === "reachable";
+  const name = sockets.length === 1 && first ? coreDisplayName(first) : `${sockets.length} cores`;
   const terminals = core.candidates
     .filter((candidate) => sockets.includes(candidate.socket))
     .map((candidate) =>
@@ -185,35 +141,66 @@ export function DesktopCoreCard() {
         ? candidateDetail(candidate)
         : `${coreDisplayName(candidate.socket)} ${candidateDetail(candidate)}`,
     );
+  const status = reachable
+    ? [`Connected to ${name}`, explicit ? "Set by HC_SOCKET" : "", ...terminals]
+    : [
+        sockets.length === 0 ? "herdr-core not found" : `${name} not responding`,
+        explicit ? "Set by HC_SOCKET" : "start it, or choose another core",
+      ];
+  const choose = () => {
+    void query.refetch();
+    setPicking(true);
+  };
   return (
-    <section aria-label="Local core" className="flex flex-col gap-2 text-body">
-      <h2 className="m-0 pl-3 text-label font-semibold text-fg-subtle">
-        Connected to local herdr-core
-      </h2>
-      <div className={`${INSET_GROUP_CLASS} flex items-center gap-3 px-panel-p py-3`}>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="font-medium">
-            {sockets.length === 1 && first ? coreDisplayName(first) : `${sockets.length} cores`}
-          </span>
-          <span className="text-body-sm text-fg-muted">
-            {[explicit ? "Set by HC_SOCKET" : "", ...terminals].filter(Boolean).join(" · ")}
-          </span>
+    <SettingsRow
+      role="region"
+      aria-label="Local core"
+      label="Local core"
+      description={
+        <span className="flex min-w-0 items-center gap-1.5">
+          <StatusDot variant="dot" status={reachable ? "done" : "attention"} />
+          <span className="min-w-0">{status.filter(Boolean).join(" · ")}</span>
         </span>
-        {!explicit && (
-          <Button
-            type="button"
-            variant="link"
-            size="small"
-            onClick={() => {
-              void query.refetch();
-              setPicking(true);
-            }}
-          >
-            Change
-          </Button>
-        )}
-      </div>
+      }
+    >
+      {!reachable && !explicit && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="small"
+          aria-haspopup="dialog"
+          className="text-fg-muted"
+          onClick={choose}
+        >
+          Choose core
+        </Button>
+      )}
+      {!reachable && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="small"
+          disabled={query.isFetching}
+          onClick={() => {
+            void query.refetch();
+            if (localClient) void reconnectEnvironmentProjection(localClient, { force: true });
+          }}
+        >
+          Find again
+        </Button>
+      )}
+      {reachable && !explicit && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="small"
+          aria-haspopup="dialog"
+          onClick={choose}
+        >
+          Change...
+        </Button>
+      )}
       {!explicit && <CorePicker core={core} open={picking} onOpenChange={setPicking} />}
-    </section>
+    </SettingsRow>
   );
 }

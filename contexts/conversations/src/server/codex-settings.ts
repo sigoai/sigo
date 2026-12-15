@@ -165,16 +165,57 @@ export function codexSettingsReader(): (transcriptPath: string) => Promise<Codex
   );
 }
 
+/** The catalog's models its picker lists, in its order. */
+function listedModels(models: readonly CatalogModel[]): CatalogModel[] {
+  return models
+    .filter((model) => model.visibility === "list")
+    .toSorted((left, right) => (left.priority ?? 0) - (right.priority ?? 0))
+    .slice(0, CONVERSATIONS_MAX_CONFIG_CHOICES);
+}
+
+const modelChoice = (model: CatalogModel): Choice => ({
+  value: model.slug,
+  name: model.display_name ?? model.slug,
+  description: model.description || undefined,
+});
+
+const levelChoices = (levels: CatalogModel["supported_reasoning_levels"] = []): Choice[] =>
+  levels.map((level) => ({
+    value: level.effort,
+    name: level.effort,
+    description: level.description || undefined,
+  }));
+
+/** The levels every listed model supports: what a model nothing names can take. */
+const sharedLevels = (listed: readonly CatalogModel[]) =>
+  listed[0]?.supported_reasoning_levels?.filter(({ effort }) =>
+    listed.every((model) =>
+      model.supported_reasoning_levels?.some((level) => level.effort === effort),
+    ),
+  );
+
+/** Codex's listed models with their effort levels, for a coding plan Bot's settings (decision 0137). */
+export async function codexChoices(codexHome: string = codexHomeOf()): Promise<{
+  readonly models: readonly (Choice & { readonly efforts: readonly Choice[] })[];
+  readonly efforts: readonly Choice[];
+}> {
+  const listed = listedModels(await catalog(codexHome));
+  return {
+    models: listed.map((model) => ({
+      ...modelChoice(model),
+      efforts: levelChoices(model.supported_reasoning_levels),
+    })),
+    efforts: levelChoices(sharedLevels(listed)),
+  };
+}
+
 /** Before the first settings record, a value nothing names shows the selector's name. */
 export async function codexSettings(
   transcriptPath: string | undefined,
   current: CodexCurrent,
 ): Promise<ConversationConfigOption[]> {
   const models = await catalog(codexHomeOf(transcriptPath));
-  const listed = models
-    .filter((model) => model.visibility === "list")
-    .toSorted((left, right) => (left.priority ?? 0) - (right.priority ?? 0))
-    .slice(0, CONVERSATIONS_MAX_CONFIG_CHOICES);
+  const listed = listedModels(models);
   const options: ConversationConfigOption[] = [];
   const note = "For this session only";
   const starting = current.seen === undefined;
@@ -185,21 +226,13 @@ export async function codexSettings(
       category: "model",
       value: current.model ?? "Model",
       note,
-      choices: listed.map((model) => ({
-        value: model.slug,
-        name: model.display_name ?? model.slug,
-        description: model.description || undefined,
-      })),
+      choices: listed.map(modelChoice),
     });
   }
   // Without a reported model, offer only levels supported by every listed model.
   const levels = current.model
     ? models.find((model) => model.slug === current.model)?.supported_reasoning_levels
-    : listed[0]?.supported_reasoning_levels?.filter(({ effort }) =>
-        listed.every((model) =>
-          model.supported_reasoning_levels?.some((level) => level.effort === effort),
-        ),
-      );
+    : sharedLevels(listed);
   if ((starting || current.effort) && levels?.length) {
     options.push({
       id: "effort",
@@ -207,11 +240,7 @@ export async function codexSettings(
       category: "thought_level",
       value: current.effort ?? "Effort",
       note,
-      choices: levels.map((level) => ({
-        value: level.effort,
-        name: level.effort,
-        description: level.description || undefined,
-      })),
+      choices: levelChoices(levels),
     });
   }
   if (starting || current.permissions) {

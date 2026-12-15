@@ -1,6 +1,6 @@
 import type { ChatTool } from "@sigo/conversations/headless";
 import { CircleCheck } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type * as React from "react";
 
 import { ChatToolRow } from "./chat-tool-row.tsx";
@@ -40,7 +40,7 @@ interface RequestCardProps extends Omit<React.ComponentProps<"section">, "childr
   waitedSince: number | null;
   /** Current timestamp provided by the caller's clock so the component stays pure. */
   now: number;
-  /** Prompt question text (`status.msg`), or the question as the agent's question tool asks it. */
+  /** Prompt question text (`status.msg`), or the question as the agent's question tool asks it; empty when only `tail` says it. */
   question: string;
   /** The question tool's short header, before `Waiting for reply` (decision 0119 §6). */
   header?: string | undefined;
@@ -115,7 +115,7 @@ function RequestCard({
           {[header, "Waiting for reply", waited].filter(Boolean).join(" · ")}
         </span>
       </div>
-      <p className="m-0 px-1 text-body-lg leading-5.5 font-medium">{question}</p>
+      {question && <p className="m-0 px-1 text-body-lg leading-5.5 font-medium">{question}</p>}
       {tool && <ChatToolRow tool={tool} />}
       {inTerminal ? (
         <>
@@ -244,15 +244,24 @@ function RequestOptions({
 }
 
 /** The terminal's last lines on its own surface, blank lines at either end dropped; nothing when there are none. */
+/**
+ * The terminal's last lines. Quick reply reads 12, which fit without scrolling; a longer read stays scrolled to its end,
+ * where the prompt is, as the lines change.
+ */
 function TerminalTail({ lines }: { lines: readonly string[] | undefined }) {
+  const box = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [lines]);
   const first = lines?.findIndex((line) => line.trim() !== "") ?? -1;
   if (!lines || first < 0) return null;
   const last = lines.findLastIndex((line) => line.trim() !== "");
   return (
     <pre
+      ref={box}
       aria-label="Terminal"
       {...thinScrollPointer}
-      className="thin-scroll m-0 max-h-48 overflow-auto rounded-row bg-surface-terminal px-2.5 py-2 font-mono text-caption leading-4 whitespace-pre text-fg-terminal"
+      className="thin-scroll m-0 max-h-52 overflow-auto rounded-row bg-surface-terminal px-2.5 py-2 font-mono text-caption leading-4 whitespace-pre text-fg-terminal"
     >
       {lines.slice(first, last + 1).join("\n")}
     </pre>
@@ -289,7 +298,9 @@ function SettledCard({
         {device ? `Answered on ${device} · just now` : "Answered in the terminal"}
       </div>
       {/* Board dims the question to fg-subtle; that is under 4.5:1 in dark (WCAG 1.4.3), so fg-muted. */}
-      <p className="m-0 px-1 text-body-lg leading-5.5 font-medium text-fg-muted">{question}</p>
+      {question && (
+        <p className="m-0 px-1 text-body-lg leading-5.5 font-medium text-fg-muted">{question}</p>
+      )}
       {answer && (
         <p className="m-0 flex items-center gap-2 px-1 text-body-lg leading-5.5 text-fg">
           {glyph && <span className={KEYCAP}>{glyph}</span>}

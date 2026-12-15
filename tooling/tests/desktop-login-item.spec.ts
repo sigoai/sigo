@@ -7,7 +7,7 @@ import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 
-// "Start Sigo in the background at login" in General settings (SIGO-65): follows account state when untouched (on at sign-in, off at sign-out),
+// "Start in the background at login" in General settings (SIGO-65): follows account state when untouched (on at sign-in, off at sign-out),
 // respects manual overrides afterwards, and runs only Host daemon in the background on login launch without opening a window.
 // Read back via Electron's getLoginItemSettings() (fixture stubs system login items in memory without changing the host); on Linux, desktop
 // writes an XDG autostart entry (fixture points XDG_CONFIG_HOME to an isolated dir), read back by file existence.
@@ -63,7 +63,7 @@ test("start at login follows account state by default (on at sign-in, off at sig
   await expect(window.getByRole("region", { name: "Account" })).toContainText("Ada Lovelace");
   await expect.poll(() => openAtLogin(electron)).toBe(true);
   await window.goto(`${workbench}?settings=general`);
-  const loginSwitch = window.getByRole("switch", { name: "Start Sigo in the background at login" });
+  const loginSwitch = window.getByRole("switch", { name: "Start in the background at login" });
   await expect(loginSwitch).toBeChecked();
 
   // Disabled by default after sign-out.

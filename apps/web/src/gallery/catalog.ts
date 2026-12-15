@@ -116,6 +116,7 @@ export const GALLERY_ENTRIES = [
   { id: "access-token-created", title: "Copy your new token" },
   { id: "access-token-revoke", title: "Revoke Personal access token" },
   { id: "add-provider", title: "Add provider" },
+  { id: "bot-materials", title: "Bot home Materials" },
   { id: "bot-model-settings", title: "Bot model settings" },
   { id: "model-needed-card", title: "ModelNeededCard" },
   { id: "models-page", title: "Settings · Models" },

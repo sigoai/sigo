@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:b0c62094a5d2d9ba`
+- Source hash: `sha256:2941c1b005a327be`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -30,7 +30,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, failure=incompatible / invalid / missing / connection | desktop | implemented | 0 |
 | platform=desktop, panel=closed, failure=offline | desktop | implemented | 0 |
 | platform=web, panel=closed, failure=incompatible / invalid / missing / offline / connection | web | implemented | 0 |
-| platform=desktop, panel=closed / tasks / materials, env=online, model=ready, turn=normal, failure=none | desktop | implemented | 2 |
+| platform=desktop, panel=closed / tasks, env=online, model=ready, turn=normal, failure=none | desktop | implemented | 2 |
+| platform=desktop, panel=materials, env=online, model=ready, turn=normal, failure=none | desktop | partial | 2 |
 | platform=desktop, panel=closed, env=localOffline / quotaExhausted | desktop | implemented | 0 |
 | platform=web, panel=tasks, env=online | web | implemented | 2 |
 | platform=desktop, panel=closed, env=online, model=noModel / notFound / signIn / limitReached / keyRejected | desktop | implemented | 0 |
@@ -112,6 +113,7 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=guardrail, state=open)
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=failed, state=open, cause=model)
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=failed, state=open, cause=interrupted)
+- **DeskBotMaterials** (theme={{theme}}, view=list, status={{homeStatus}}, usage={{usageHint}}, height=100%)
 
 ## Token
 
@@ -296,26 +298,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
           - “Done 12”
           - svg
-      - if `{{isMaterials}}`
-        - section aria-label=“Delivery evidence”
-          - h3 “Delivery evidence”
-          - each `{{deliverables}}` as `d`
-            - a
-              - if `{{d.isPr}}`
-                - svg
-              - if `{{d.isShot}}`
-                - svg
-              - if `{{d.isPreview}}`
-                - svg
-              - “{{d.title}}”
-              - “{{d.meta}}”
-        - section aria-label=“Rules and memory”
-          - h3 “Rules and memory”
-          - each `{{docs}}` as `f`
-            - a
-              - svg
-              - “{{f.name}}”
-              - “{{f.meta}}”
+  - if `{{isMaterials}}`
+    - component **DeskBotMaterials**
 - if `{{hasFailure}}`
   - main aria-label=“{{failureTitle}}”
     - h1 “{{failureTitle}}”
@@ -394,8 +378,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Cloud computer”
 - “Move…”
 - “Done 12”
-- “Delivery evidence”
-- “Rules and memory”
 - “Try again”
 - “Back to workbench”
 
@@ -488,14 +470,3 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Planned”
 - “ZIO-46”
 - “Retire legacy payment SDK”
-- “PR #10812 fixes Safari pay click”
-- “ZIO-41 · 18 min ago”
-- “Live preview zio-41”
-- “ZIO-41 · cloud computer”
-- “QA screenshots (3), recording (1)”
-- “PR #10806 coupon stacking”
-- “ZIO-40 · yesterday”
-- “SOUL.md”
-- “Role and rules · you edited 3 days ago”
-- “MEMORY.md”
-- “Memory · Iris saved 2 notes today”

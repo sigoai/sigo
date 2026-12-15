@@ -1,5 +1,5 @@
 import type { PendingApproval, TrustedDevice, TrustedDevices } from "@sigo/access/contract";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
@@ -40,7 +40,7 @@ const approvalRequest: PendingApproval = {
 };
 
 describe("DeskDevices views", () => {
-  test("NewDeviceBanner triggers confirm and revoke with capsule controls", async () => {
+  test("NewDeviceBanner confirms or revokes at once, without a confirmation dialog", async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
     const onRevoke = vi.fn();
@@ -61,6 +61,7 @@ describe("DeskDevices views", () => {
     await user.click(revoke);
     expect(onConfirm).toHaveBeenCalledWith(phone.id);
     expect(onRevoke).toHaveBeenCalledWith(phone.id);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   test("ApprovalBanner shows verification code and uses accent primary action", async () => {
@@ -79,7 +80,7 @@ describe("DeskDevices views", () => {
 
     const banner = screen.getByRole("status");
     expect(banner).toHaveTextContent("iPad Air requests access");
-    expect(banner).toHaveTextContent("K7QM-2XFD");
+    expect(banner).toHaveTextContent("Check the code on the tablet: K7QM-2XFD");
     expect(banner).toHaveTextContent("expires in 9 min");
     const deny = screen.getByRole("button", { name: "Deny" });
     const approve = screen.getByRole("button", { name: "Approve" });
@@ -92,7 +93,7 @@ describe("DeskDevices views", () => {
     expect(onApprove).toHaveBeenCalledWith(approvalRequest.deviceId);
   });
 
-  test("DeviceList renders devices and keeps current browser non-revocable", async () => {
+  test("DeviceList confirms Revoke in an alert dialog and keeps current browser non-revocable", async () => {
     const user = userEvent.setup();
     const onRevoke = vi.fn();
     const devices: TrustedDevices = {
@@ -110,8 +111,22 @@ describe("DeskDevices views", () => {
     const revoke = phoneRow.querySelector("button");
     expect(region.contains(phoneRow)).toBe(true);
     expect(revoke).toHaveAttribute("data-variant", "secondary");
+
+    // Cancel keeps the device.
     await user.click(screen.getByRole("button", { name: "Revoke" }));
+    const cancelled = screen.getByRole("alertdialog", { name: "Revoke Pixel 8?" });
+    await user.click(within(cancelled).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onRevoke).not.toHaveBeenCalled();
+
+    // The destructive confirm revokes.
+    await user.click(screen.getByRole("button", { name: "Revoke" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Revoke Pixel 8?" });
+    const confirm = within(dialog).getByRole("button", { name: "Revoke device" });
+    expect(confirm).toHaveAttribute("data-variant", "destructive");
+    await user.click(confirm);
     expect(onRevoke).toHaveBeenCalledWith(phone.id);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
 
     const selfRow = screen.getByRole("listitem", { name: "Chrome" });
     expect(selfRow).toHaveTextContent("This browser");
@@ -127,6 +142,9 @@ describe("DeskDevices views", () => {
 
     const toggle = screen.getByRole("switch", { name: "New-device approval" });
     expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(toggle).toHaveAccessibleDescription(
+      "Devices signed in to your account connect directly.",
+    );
     await user.click(toggle);
     expect(onChange).toHaveBeenCalledWith("approve");
   });

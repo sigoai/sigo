@@ -367,8 +367,10 @@ test("desktop: opens command palette with platform shortcut and restores focus t
     );
     await expect(page.locator("html")).toHaveAttribute("data-keyboard-menu-dispatches", "1");
     const keyboardSettings = page.getByRole("dialog", { name: "Settings" });
-    await expect(keyboardSettings.getByRole("heading", { name: "Shortcuts" })).toBeVisible();
-    await expect(keyboardSettings).toContainText("Managed by system");
+    await expect(
+      keyboardSettings.getByRole("heading", { name: "Shortcuts", exact: true }).first(),
+    ).toBeVisible();
+    await expect(keyboardSettings).toContainText("managed by the desktop app");
     await keyboardSettings.getByRole("button", { name: "Close settings" }).click();
     await expect(keyboardSettings).toBeHidden();
 
@@ -496,10 +498,9 @@ test("desktop: opens command palette with platform shortcut and restores focus t
 
     palette = await searchPalette(page, "Settings");
     await palette.getByRole("option", { name: /^Settings/ }).click();
-    await expect(page.getByRole("region", { name: "Local core" })).toContainText(
-      "Connected to local herdr-core",
-      { timeout: 20_000 },
-    );
+    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected to ", {
+      timeout: 20_000,
+    });
     console.log("桌面命令面板", { agent, shell, url: page.url() });
   } finally {
     try {

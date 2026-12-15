@@ -8,17 +8,17 @@ import { useState } from "react";
 import {
   Alert,
   AlertDescription,
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
   Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  SettingsGroup,
-  SettingsSection,
+  COMPACT_CONFIRM_CLASS,
+  SettingsRow,
 } from "../../ui/index.ts";
 import { downloadFile } from "../../ui/lib/csv.ts";
 import {
@@ -41,16 +41,18 @@ const storageWarnings = {
   unavailable: "Could not read local keyboard settings; using default bindings.",
 };
 
+/** Advanced > "Backup and restore" row (DeskKeyboardSettings): Export, Import... and Restore defaults..., which confirms. */
 export function KeyboardBackupSettings({ host }: { host: KeyboardPreferences["host"] }) {
   const status = useShortcutPreferenceStatus(host);
   const warning = status === "ready" || status === "missing" ? undefined : storageWarnings[status];
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
+  const coordinated = canCoordinateKeyboardPreferences();
 
   function exportBackup() {
     const { current, stored } = readKeyboardPreferencesSnapshot(host);
     if (stored.status === "unavailable" || stored.status === "invalid") {
       setFeedback({
-        text: "Could not export saved keyboard configuration. Resolve the storage error above first.",
+        text: "Could not export saved keyboard configuration. Resolve the storage error first.",
         error: true,
       });
       return;
@@ -72,55 +74,52 @@ export function KeyboardBackupSettings({ host }: { host: KeyboardPreferences["ho
   }
 
   return (
-    <SettingsSection title="Backup and restore">
-      <SettingsGroup className="gap-3 p-panel-p">
-        {warning && (
-          <Alert variant="destructive">
-            <AlertDescription>{warning}</AlertDescription>
-          </Alert>
-        )}
-        {!canCoordinateKeyboardPreferences() && (
-          <Alert>
-            <AlertDescription>
-              The current host cannot coordinate saves across multiple windows. Import and restore
-              all are temporarily unavailable.{" "}
+    <SettingsRow
+      label="Backup and restore"
+      description={
+        <>
+          {warning && <span className="block text-danger">{warning}</span>}
+          {!coordinated && (
+            <span className="block">
+              The current host cannot coordinate saves across multiple windows, so Import and
+              Restore defaults are off.{" "}
               {host === "web"
-                ? "You can still export configuration, save individual settings, and calibrate the exit key."
-                : "You can still export configuration and save individual settings."}
-            </AlertDescription>
-          </Alert>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" size="small" onClick={exportBackup}>
-            Export configuration
-          </Button>
-          <KeyboardImportDialog
-            host={host}
-            onOpen={() => setFeedback(undefined)}
-            onApplied={() => setFeedback({ text: "Imported keyboard configuration applied." })}
-          />
-          <KeyboardRestoreDialog
-            host={host}
-            onOpen={() => setFeedback(undefined)}
-            onRestored={() =>
-              setFeedback({ text: "Default keyboard settings restored for this device." })
-            }
-          />
-        </div>
-        {feedback?.error ? (
-          <Alert variant="destructive">
-            <AlertDescription>{feedback.text}</AlertDescription>
-          </Alert>
-        ) : (
-          <p role="status" className="m-0 text-body-sm text-fg-muted empty:hidden">
-            {feedback?.text}
-          </p>
-        )}
-      </SettingsGroup>
-    </SettingsSection>
+                ? "You can still export, save single settings, and calibrate the exit key."
+                : "You can still export and save single settings."}
+            </span>
+          )}
+          {feedback && (
+            <span
+              role={feedback.error ? "alert" : "status"}
+              className={feedback.error ? "block text-danger" : "block"}
+            >
+              {feedback.text}
+            </span>
+          )}
+          {!warning && coordinated && !feedback && "Keyboard settings for this device and host"}
+        </>
+      }
+    >
+      <Button type="button" variant="secondary" size="small" onClick={exportBackup}>
+        Export
+      </Button>
+      <KeyboardImportDialog
+        host={host}
+        onOpen={() => setFeedback(undefined)}
+        onApplied={() => setFeedback({ text: "Imported keyboard configuration applied." })}
+      />
+      <KeyboardRestoreDialog
+        host={host}
+        onOpen={() => setFeedback(undefined)}
+        onRestored={() =>
+          setFeedback({ text: "Default keyboard settings restored for this device." })
+        }
+      />
+    </SettingsRow>
   );
 }
 
+/** "Restore defaults..." confirms in an alert dialog with a destructive "Restore defaults" (decision 0143). */
 function KeyboardRestoreDialog({
   host,
   onOpen,
@@ -134,6 +133,11 @@ function KeyboardRestoreDialog({
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const current = snapshot?.current;
+  const exit = current?.terminalExit
+    ? `Your calibrated exit key ${terminalExitLabel(current.terminalExit)} stays.`
+    : host === "desktop"
+      ? "You can still exit terminal input with Shift+Escape."
+      : "You can test and save an exit key again in Shortcuts.";
 
   async function restore() {
     if (!snapshot || saving) return;
@@ -149,7 +153,7 @@ function KeyboardRestoreDialog({
   }
 
   return (
-    <Dialog
+    <AlertDialog
       open={snapshot !== undefined}
       onOpenChange={(open) => {
         if (saving) return;
@@ -158,52 +162,54 @@ function KeyboardRestoreDialog({
         setSnapshot(open ? readKeyboardPreferencesSnapshot(host) : undefined);
       }}
     >
-      <DialogTrigger asChild>
+      <AlertDialogTrigger asChild>
         <Button
           type="button"
           variant="secondary"
           size="small"
+          className="text-danger"
           disabled={!canCoordinateKeyboardPreferences()}
         >
-          Restore all defaults
+          Restore defaults...
         </Button>
-      </DialogTrigger>
-      <DialogContent showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>Restore all defaults</DialogTitle>
-          <DialogDescription>
-            Restores default shortcuts for this device and host, turns off copy on select
-            {current?.platform === "macos" && ", and restores native Option input"}.
-          </DialogDescription>
-        </DialogHeader>
+      </AlertDialogTrigger>
+      <AlertDialogContent className={COMPACT_CONFIRM_CLASS.content}>
+        <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
+          <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>
+            Restore all defaults?
+          </AlertDialogTitle>
+          <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
+            {current?.platform === "macos"
+              ? "Default shortcuts come back for this device and host, copy on select turns off, and the Option key goes back to native."
+              : "Default shortcuts come back for this device and host, and copy on select turns off."}{" "}
+            {exit}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
         {snapshot?.stored.status === "invalid" && (
           <p className="m-0 text-body-sm text-fg-muted">
-            Confirming will replace the current unreadable configuration.
+            This replaces the current unreadable configuration.
           </p>
         )}
-        <p className="m-0 text-body-sm text-fg-muted">
-          {current?.terminalExit
-            ? `Keeps this device's calibrated exit combination ${terminalExitLabel(current.terminalExit)}.`
-            : host === "desktop"
-              ? "You can still exit terminal input with Shift+Escape."
-              : "You can test and save an exit combination in Shortcuts settings."}
-        </p>
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline" disabled={saving}>
-              Cancel
-            </Button>
-          </DialogClose>
-          <Button type="button" loading={saving} onClick={() => void restore()}>
-            Confirm restore all
+        <AlertDialogFooter className={COMPACT_CONFIRM_CLASS.footer}>
+          <AlertDialogCancel size="small" disabled={saving}>
+            Cancel
+          </AlertDialogCancel>
+          <Button
+            type="button"
+            variant="destructive"
+            size="small"
+            loading={saving}
+            onClick={() => void restore()}
+          >
+            Restore defaults
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

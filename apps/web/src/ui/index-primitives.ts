@@ -13,6 +13,7 @@ export {
   AlertDialogTitle,
   AlertDialogTrigger,
   confirm,
+  COMPACT_CONFIRM_CLASS,
 } from "./alert-dialog.tsx";
 export type { ConfirmOptions } from "./alert-dialog.tsx";
 export { Alert, AlertDescription, AlertTitle } from "./alert.tsx";

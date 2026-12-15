@@ -94,19 +94,29 @@ export function brainAdapterForCliKind(cliKind: CliSubscriptionKind): CliBrainAd
   }
 }
 
-/** Model ID a coding plan Bot model records; the coding agent runs its own default model. */
-export const CODING_PLAN_MODEL_IDS: Readonly<Record<CliSubscriptionKind, string>> = {
-  "claude-code": "claude-sonnet-4-5",
-  codex: "gpt-5-codex",
-  antigravity: "antigravity-pro",
-};
+/** A coding plan's `Default` model (decision 0137): the coding agent runs its own model, no flag is passed. */
+export const CODING_PLAN_DEFAULT_MODEL_ID = "default";
 
-/** The Bot model target that selects a coding plan. */
+/** IDs coding plan Bot models stored before a model could be chosen; they always ran the agent's own model. */
+const LEGACY_CODING_PLAN_MODEL_IDS = new Set([
+  "claude-sonnet-4-5",
+  "gpt-5-codex",
+  "antigravity-pro",
+]);
+
+/** The model a coding plan target runs; a legacy placeholder ID reads as `default`. */
+export function codingPlanModelId(target: Pick<ModelSlotTarget, "modelId">): string {
+  return LEGACY_CODING_PLAN_MODEL_IDS.has(target.modelId)
+    ? CODING_PLAN_DEFAULT_MODEL_ID
+    : target.modelId;
+}
+
+/** The Bot model target that selects a coding plan at its `Default` model and thinking level. */
 export function codingPlanTarget(codingPlan: CliSubscriptionKind): ModelSlotTarget {
   return {
     mode: "subscription_cli",
     provider: brainAdapterForCliKind(codingPlan),
-    modelId: CODING_PLAN_MODEL_IDS[codingPlan],
+    modelId: CODING_PLAN_DEFAULT_MODEL_ID,
     cliKind: codingPlan,
   };
 }

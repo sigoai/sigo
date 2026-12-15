@@ -357,7 +357,13 @@ function ComputerMain({
       )}
       {botPage && bot.botId && (
         <WorkbenchLayer hidden={false}>
-          <BotChatView environmentId={environmentId} botId={bot.botId} leading={leading} />
+          <BotChatView
+            // One view per Bot, so nothing typed or opened for one Bot carries over to another.
+            key={bot.botId}
+            environmentId={environmentId}
+            botId={bot.botId}
+            leading={leading}
+          />
         </WorkbenchLayer>
       )}
       {!workbenchPage && !botPage && (

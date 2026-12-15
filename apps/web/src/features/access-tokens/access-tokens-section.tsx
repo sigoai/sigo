@@ -4,7 +4,7 @@ import type {
 } from "@sigo/accounts/contract";
 import { useState } from "react";
 
-import { Alert, AlertDescription, Button, Skeleton, toast } from "../../ui/index.ts";
+import { Alert, AlertDescription, toast } from "../../ui/index.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import {
@@ -12,7 +12,13 @@ import {
   CreateTokenDialog,
   RevokeTokenDialog,
 } from "./access-token-dialogs.tsx";
-import { AccessTokenList, AccessTokensEmpty, AccessTokensIntro } from "./access-token-list.tsx";
+import {
+  AccessTokenList,
+  AccessTokensEmpty,
+  AccessTokensError,
+  AccessTokensIntro,
+  AccessTokensLoading,
+} from "./access-token-list.tsx";
 import { AccessTokenLimitReached } from "./access-tokens-api.ts";
 import {
   type AccessTokensClient,
@@ -40,7 +46,8 @@ async function copyText(text: string, label: string, bridge: DesktopWorkbench | 
   }
 }
 
-function TokensBody({ tokens }: { tokens: AccessTokensClient }) {
+/** Loading, error, empty or list, plus the stacked dialogs, for one account's tokens. */
+export function TokensBody({ tokens }: { tokens: AccessTokensClient }) {
   const bridge = useDesktopBridge();
   const list = useAccessTokenList(tokens);
   const create = useCreateAccessToken(tokens);
@@ -63,20 +70,8 @@ function TokensBody({ tokens }: { tokens: AccessTokensClient }) {
     else setDialog({ kind: "revoke", token });
   }
 
-  if (list.isPending) return <Skeleton className="h-44 w-full" />;
-  if (list.isError)
-    return (
-      <div className="flex flex-col items-start gap-2">
-        <Alert variant="destructive">
-          <AlertDescription>
-            Could not load Personal access tokens. Check your network and try again.
-          </AlertDescription>
-        </Alert>
-        <Button type="button" variant="secondary" onClick={() => void list.refetch()}>
-          Retry
-        </Button>
-      </div>
-    );
+  if (list.isPending) return <AccessTokensLoading />;
+  if (list.isError) return <AccessTokensError onRetry={() => void list.refetch()} />;
 
   const failure = create.isError
     ? create.error instanceof AccessTokenLimitReached
@@ -143,11 +138,7 @@ export function AccessTokensSection() {
   return (
     <>
       <AccessTokensIntro />
-      {tokens ? (
-        <TokensBody key={tokens.origin} tokens={tokens} />
-      ) : (
-        <Skeleton className="h-44 w-full" />
-      )}
+      {tokens ? <TokensBody key={tokens.origin} tokens={tokens} /> : <AccessTokensLoading />}
     </>
   );
 }

@@ -70,7 +70,7 @@ test("desktop core switch updates workbench and managed Host daemon and persists
   await expect(window.getByText("This computer is not linked to your account yet")).toHaveCount(0);
   await window.goto(`${workbench}?settings=general`);
   const local = window.getByRole("region", { name: "Local core" });
-  await expect(local).toContainText("Connected to local herdr-core");
+  await expect(local).toContainText("Connected to ");
   await expect(local).toContainText("2 cores");
 
   // Change -> pick core-b without restarting Host daemon.

@@ -34,7 +34,15 @@ export interface CliSessionCursor {
 export type SessionScopeResolver = (sessionId: string | undefined) => {
   readonly botId: string;
   readonly compactionEpoch: number;
+  /** The coding plan model and thinking level the Bot's model resolution chose; absent runs the Pi model. */
+  readonly cliModel?: CliModelChoice | undefined;
 };
+
+/** What a coding plan runs for a Bot: Pi only knows the plan's `default` model (see `createPiBrainAdapter`). */
+export interface CliModelChoice {
+  readonly modelId: string;
+  readonly effort?: string | undefined;
+}
 
 /** Quota exhaustion event emitted when a subscription CLI hits a rolling cap. */
 export interface CliQuotaExhaustedEvent {

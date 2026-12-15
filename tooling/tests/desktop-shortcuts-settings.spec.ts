@@ -66,7 +66,7 @@ test("Desktop Keyboard Settings can rebind Toggle Scratch with immediate effect 
 
     const settings = page.getByRole("dialog", { name: "Settings" });
     await expect(settings).toBeVisible();
-    const search = settings.getByRole("searchbox", { name: "Search actions, keys or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
     await search.fill("Toggle Scratch");
 
     const row = settings.getByRole("listitem").filter({ hasText: "Toggle Scratch" });

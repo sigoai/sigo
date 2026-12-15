@@ -371,7 +371,7 @@ test("Desktop enhanced keyboard still scrolls locally on primary screen and send
       await page.goto(url.href);
       const settings = page.getByRole("dialog", { name: "Settings" });
       await settings
-        .getByRole("searchbox", { name: "Search actions, keys or scope" })
+        .getByRole("searchbox", { name: "Search by action, key, or scope" })
         .fill("Settings");
       await settings
         .getByRole("button", { name: "Edit the Settings shortcut", exact: true })

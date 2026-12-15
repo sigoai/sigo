@@ -82,6 +82,9 @@ export function resolveProviderRegistryBinding(
   return binding;
 }
 
+/** The Pi model every coding plan turn runs; the agent's own model and thinking level ride the session scope. */
+export const CLI_PI_MODEL_ID = "default";
+
 const SUBSCRIPTION_CLI_PROVIDER_SPECS: readonly {
   readonly adapter: SubscriptionCliAdapterKind;
   readonly defaultModels: readonly { readonly id: string; readonly name: string }[];
@@ -89,6 +92,7 @@ const SUBSCRIPTION_CLI_PROVIDER_SPECS: readonly {
   {
     adapter: "claude-agent-sdk",
     defaultModels: [
+      { id: CLI_PI_MODEL_ID, name: "Claude Code (Subscription)" },
       { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5 (Subscription)" },
       { id: "claude-opus-4-5", name: "Claude Opus 4.5 (Subscription)" },
       { id: "claude-haiku-4-5", name: "Claude Haiku 4.5 (Subscription)" },
@@ -97,6 +101,7 @@ const SUBSCRIPTION_CLI_PROVIDER_SPECS: readonly {
   {
     adapter: "codex-app-server",
     defaultModels: [
+      { id: CLI_PI_MODEL_ID, name: "Codex (Subscription)" },
       { id: "gpt-5-codex", name: "GPT-5 Codex (Subscription)" },
       { id: "o4-mini", name: "o4-mini (Subscription)" },
     ],
@@ -104,11 +109,17 @@ const SUBSCRIPTION_CLI_PROVIDER_SPECS: readonly {
   {
     adapter: "antigravity-acp",
     defaultModels: [
+      { id: CLI_PI_MODEL_ID, name: "Antigravity (Subscription)" },
       { id: "antigravity-pro", name: "Antigravity Pro (Subscription)" },
       { id: "antigravity-flash", name: "Antigravity Flash (Subscription)" },
     ],
   },
 ];
+
+/** Whether a brain provider ID is a coding plan (personal subscription CLI) provider. */
+export function isSubscriptionCliProvider(providerId: string): boolean {
+  return SUBSCRIPTION_CLI_PROVIDER_SPECS.some((spec) => spec.adapter === providerId);
+}
 
 const defaultScopeResolver: SessionScopeResolver = (sessionId) => ({
   botId: sessionId ?? "default",

@@ -2,6 +2,7 @@ import type { GalleryId } from "./catalog.ts";
 import { accessTokenEntries } from "./entries/access-tokens.tsx";
 import { actionEntries } from "./entries/actions.tsx";
 import { addProviderEntries } from "./entries/add-provider.tsx";
+import { botMaterialsEntries } from "./entries/bot-materials.tsx";
 import { botModelSettingsEntries } from "./entries/bot-model-settings.tsx";
 import { chatEntries } from "./entries/chat.tsx";
 import { formEntries } from "./entries/forms.tsx";
@@ -19,6 +20,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...accessTokenEntries,
   ...actionEntries,
   ...addProviderEntries,
+  ...botMaterialsEntries,
   ...botModelSettingsEntries,
   ...chatEntries,
   ...formEntries,

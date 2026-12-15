@@ -15,7 +15,12 @@ import {
   ComposerStopButton,
 } from "./chat-composer-buttons.tsx";
 import { COMPOSER_CONTROLS, MENTION, SEARCH_DELAY_MS } from "./chat-composer-constants.ts";
-import { CHAT_IMAGE_TYPES, ComposerImages, useComposerImages } from "./chat-composer-images.tsx";
+import {
+  CHAT_IMAGE_TYPES,
+  ComposerImages,
+  useComposerImages,
+  type ComposerImage,
+} from "./chat-composer-images.tsx";
 import type {
   ChatComposerHandle,
   ChatComposerOptions,
@@ -43,6 +48,17 @@ import {
 } from "./lib/composer-look.ts";
 import { cn } from "./lib/utils.ts";
 
+/** What a composer leaves for the next one with its `draftKey`: the text, its long pastes, and its uploaded images. */
+interface KeptDraft {
+  readonly text: string;
+  readonly pastes: ReadonlyMap<number, string>;
+  readonly images: readonly ComposerImage[];
+}
+
+// Drafts of composers that are off screen (a pane in another tab, one remounted after a reconnect), by conversation.
+// shortcut: memory only, so a reload starts empty; move to sessionStorage if drafts must survive one.
+const keptDrafts = new Map<string, KeptDraft>();
+
 /**
  * A one-row box (decision 0119): `+`, the draft, then Send (or Stop); images and an open question sit above the row
  * inside the box. Under the box, unframed, the agent's settings on the left and its usage ring on the right, with
@@ -66,9 +82,11 @@ function ChatComposer({
   suggestion,
   question,
   refused,
+  draftKey,
   ref,
 }: ChatComposerOptions & ChatComposerSlotProps) {
-  const [draft, setDraft] = useState("");
+  const [kept] = useState(() => (draftKey === undefined ? undefined : keptDrafts.get(draftKey)));
+  const [draft, setDraft] = useState(kept?.text ?? "");
   const [stopping, setStopping] = useState(false);
   const [caret, setCaret] = useState(0);
   const [found, setFound] = useState<{ query: string; files: readonly ChatFileMatch[] }>();
@@ -80,9 +98,18 @@ function ChatComposer({
   const nextCaret = useRef<number | undefined>(undefined);
   const listId = useId();
   const suggestionHint = useId();
-  const images = useComposerImages(attachImage);
+  const images = useComposerImages(attachImage, kept?.images, draftKey !== undefined);
   // Long pastes by number, while their stand-ins sit in the draft.
-  const pastes = useRef(new Map<number, string>());
+  const pastes = useRef(new Map(kept?.pastes));
+
+  // Every change is kept at once, so switching away loses nothing; an empty draft keeps nothing.
+  useEffect(() => {
+    if (draftKey === undefined) return;
+    const uploaded = images.images.filter((image) => image.text !== undefined);
+    if (!draft && uploaded.length === 0) keptDrafts.delete(draftKey);
+    else
+      keptDrafts.set(draftKey, { text: draft, pastes: new Map(pastes.current), images: uploaded });
+  }, [draftKey, draft, images.images]);
 
   const typed = searchFiles ? MENTION.exec(draft.slice(0, caret))?.[1] : undefined;
   const start = typed === undefined ? -1 : caret - typed.length - 1;

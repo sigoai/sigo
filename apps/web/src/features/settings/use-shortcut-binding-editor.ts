@@ -39,7 +39,10 @@ type Draft = {
       }
     | undefined;
   terminal?: boolean | undefined;
+  /** Helper line under the recorder. */
   message?: string | undefined;
+  /** Save failure; replaces the helper in `danger`. */
+  error?: string | undefined;
 };
 
 const saveError = {
@@ -75,7 +78,8 @@ export function useShortcutBindingEditor({
   });
   const [saving, setSaving] = useState(false);
   const editorRoot = useRef<HTMLElement>(null);
-  const helpId = useId();
+  const recorderId = useId();
+  const modeLabelId = useId();
   const scopeId = useId();
   const useIdForRecording = useId();
   const { apple } = configuration.environment;
@@ -163,6 +167,7 @@ export function useShortcutBindingEditor({
       confirmConflict: undefined,
       terminal: undefined,
       message: undefined,
+      error: undefined,
       ...(Object.hasOwn(change, "trigger") && { observation: undefined }),
       ...change,
     }));
@@ -213,7 +218,7 @@ export function useShortcutBindingEditor({
       const feedback = checked.conflicts.length
         ? `Conflicts with ${checked.conflicts.map((id) => `"${commandTitle(id)}"`).join(", ")}. Current settings were kept.`
         : bindingIssueLabel[issue];
-      setDraft((current) => ({ ...current, message: feedback }));
+      setDraft((current) => ({ ...current, error: feedback }));
       return;
     }
     setSaving(true);
@@ -229,7 +234,7 @@ export function useShortcutBindingEditor({
     if (!editorRoot.current?.isConnected) return;
     setSaving(false);
     if (result === "saved") onDone(message, editorRoot.current.contains(document.activeElement));
-    else setDraft((current) => ({ ...current, message: saveError[result] }));
+    else setDraft((current) => ({ ...current, error: saveError[result] }));
   }
 
   function saveBinding() {
@@ -277,7 +282,8 @@ export function useShortcutBindingEditor({
     setDraft,
     saving,
     editorRoot,
-    helpId,
+    recorderId,
+    modeLabelId,
     scopeId,
     useIdForRecording,
     scope,

@@ -17,6 +17,7 @@ import {
   createBrainProviderRegistry,
   type BrainQuotaExhaustedEvent,
 } from "./brain-provider-registry.ts";
+import { buildCliArgs } from "./cli-subprocess-format.ts";
 import {
   createNodeCliSubprocessPort,
   DISABLED_NATIVE_BRAIN_TOOLS,
@@ -686,5 +687,99 @@ console.log(JSON.stringify({
     } finally {
       await adapter.close();
     }
+  });
+
+  it("runs a coding plan at the Bot's chosen model and thinking level though Pi only knows its default model", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sigo-cli-effort-"));
+    dirs.push(dir);
+    const requests: CliSubprocessRequest[] = [];
+    const providerRegistry = createBrainProviderRegistry();
+    providerRegistry.registerCliSubscriptionProviders({
+      subprocess: {
+        async *invoke(request): AsyncIterable<CliSubprocessEvent> {
+          requests.push(request);
+          yield { kind: "text_delta", delta: "ok" };
+          yield { kind: "done", stopReason: "stop" };
+        },
+      },
+    });
+    const adapter = await createPiBrainAdapter({
+      engineDbPath: join(dir, "pi-engine.sqlite"),
+      providerRegistry,
+      resolveBotModel: () => ({ provider: "claude-agent-sdk", modelId: "opus", effort: "high" }),
+    });
+    try {
+      await adapter.ensureBotSession("bot_effort", {
+        model: { provider: "claude-agent-sdk", modelId: "default" },
+      });
+      const outcome = await (
+        await adapter.submitEvent({ botId: "bot_effort", operationId: "e-1", content: "hi" })
+      ).wait();
+      expect(outcome).toMatchObject({ status: "done", answerText: "ok" });
+      expect(requests[0]).toMatchObject({ modelId: "opus", effort: "high" });
+    } finally {
+      await adapter.close();
+    }
+  });
+});
+
+describe("coding plan launch flags for a thinking level (decision 0137)", () => {
+  const request = (
+    adapter: SubscriptionCliAdapterKind,
+    extra: Partial<CliSubprocessRequest> = {},
+  ): CliSubprocessRequest => ({
+    adapter,
+    mode: "seed",
+    botId: "bot",
+    compactionEpoch: 0,
+    modelId: "default",
+    messages: [{ entryId: "e", role: "user", text: "hi" }],
+    tools: [],
+    disabledNativeTools: [],
+    ...extra,
+  });
+
+  it("passes Claude Code --effort and no --model at Default", () => {
+    const args = buildCliArgs(request("claude-agent-sdk", { effort: "xhigh" }));
+    expect(args.slice(-2)).toEqual(["--effort", "xhigh"]);
+    expect(args).not.toContain("--model");
+    expect(buildCliArgs(request("claude-agent-sdk"))).not.toContain("--effort");
+  });
+
+  it("passes Codex model_reasoning_effort on exec and on exec resume before the session", () => {
+    expect(
+      buildCliArgs(request("codex-app-server", { modelId: "gpt-6-sol", effort: "low" })),
+    ).toEqual([
+      "exec",
+      "--json",
+      "--skip-git-repo-check",
+      "--sandbox",
+      "read-only",
+      "--model",
+      "gpt-6-sol",
+      "-c",
+      'model_reasoning_effort="low"',
+      "-",
+    ]);
+    expect(
+      buildCliArgs(
+        request("codex-app-server", { mode: "delta", cliSessionId: "thr_1", effort: "high" }),
+      ),
+    ).toEqual([
+      "exec",
+      "resume",
+      "--json",
+      "--skip-git-repo-check",
+      "-c",
+      'model_reasoning_effort="high"',
+      "thr_1",
+      "-",
+    ]);
+  });
+
+  it("passes Antigravity --effort before the prompt", () => {
+    const args = buildCliArgs(request("antigravity-acp", { effort: "none" }));
+    expect(args.slice(-3, -1)).toEqual(["--effort", "none"]);
+    expect(args.at(-1)).toMatch(/^--print=/);
   });
 });

@@ -233,6 +233,8 @@ export interface ModelSlotTarget {
   readonly modelId: string;
   readonly credentialId?: string | undefined;
   readonly cliKind?: CliSubscriptionKind | undefined;
+  /** A coding plan's thinking level (decision 0137); absent runs the coding agent's own setting. */
+  readonly effort?: string | undefined;
 }
 
 export const modelSlotTargetSchema: z.ZodType<ModelSlotTarget> = z.object({
@@ -241,6 +243,11 @@ export const modelSlotTargetSchema: z.ZodType<ModelSlotTarget> = z.object({
   modelId: z.string().min(1).max(200),
   credentialId: z.string().min(1).max(128).optional(),
   cliKind: cliSubscriptionKindSchema.optional(),
+  // Passed to the coding agent as a launch flag value, so only a plain word.
+  effort: z
+    .string()
+    .regex(/^\w{1,32}$/)
+    .optional(),
 });
 
 /**

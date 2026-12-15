@@ -11,6 +11,7 @@ function exportedComponents() {
     .filter(
       ([name, value]) =>
         /^[A-Z]/.test(name) &&
+        !/^[A-Z0-9_]+$/.test(name) &&
         (typeof value === "function" || (typeof value === "object" && value !== null)),
     )
     .map(([name, value]) => ({ name, value }));
