@@ -184,7 +184,7 @@ async function verifyOfflineRecovery(browser: Browser, platform: ProjectPlatform
         await add.click();
         await page.getByRole("textbox", { name: "Sub-task title" }).fill(task.title);
         await page.getByRole("textbox", { name: "Sub-task title" }).press("Enter");
-        await expect(page.getByRole("link", { name: task.title })).toBeVisible();
+        await expect(page.getByRole("button", { name: task.title, exact: true })).toBeVisible();
         await client.mutate({
           mutationId: crypto.randomUUID(),
           type: DELETE_TASK_MUTATION,

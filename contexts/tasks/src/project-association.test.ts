@@ -254,7 +254,19 @@ it.each(["project-first", "parent-first"] as const)(
           },
         },
       });
-      h.advance(TASK_RESTORE_WINDOW_MS);
+      h.advance(TASK_RESTORE_WINDOW_MS - 100);
+      await h.kernel.onAlarm();
+      const projectPurgedFirst = order === "project-first";
+      await expect(
+        h.mutate(CREATE_TASK_MUTATION, { ...cached, id: "after-first-purge" }),
+      ).resolves.toMatchObject({
+        result: {
+          task: { parentTaskId: null, projectId: projectPurgedFirst ? null : projectId },
+          recovery: { projectPurged: projectPurgedFirst, parentPurged: !projectPurgedFirst },
+        },
+      });
+
+      h.advance();
       await h.kernel.onAlarm();
 
       await expect(
@@ -278,41 +290,54 @@ it.each(["project-first", "parent-first"] as const)(
   },
 );
 
-it("restores a separately deleted subtree as a root if its former parent is deleted", async () => {
-  const h = await createHarness();
-  try {
-    await h.mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments" });
-    await h.mutate(CREATE_TASK_MUTATION, { id: "root", title: "Settle cards", projectId });
-    await h.mutate(CREATE_TASK_MUTATION, {
-      id: "child",
-      title: "Check fees",
-      parentTaskId: "root",
-    });
-    await h.mutate(CREATE_TASK_MUTATION, {
-      id: "nested",
-      title: "Check refunded fees",
-      parentTaskId: "child",
-    });
-    await h.mutate(DELETE_TASK_MUTATION, { id: "child", subtree: true });
-    await h.mutate(DELETE_TASK_MUTATION, { id: "root", subtree: true });
-    await h.mutate(DELETE_PROJECT_MUTATION, { id: projectId });
+it.each(["deleted", "purged"] as const)(
+  "restores an independent subtree with a deleted former parent and a %s Project",
+  async (projectState) => {
+    const h = await createHarness();
+    try {
+      await h.mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: "Payments" });
+      await h.mutate(CREATE_TASK_MUTATION, { id: "root", title: "Settle cards", projectId });
+      await h.mutate(CREATE_TASK_MUTATION, {
+        id: "child",
+        title: "Check fees",
+        parentTaskId: "root",
+      });
+      await h.mutate(CREATE_TASK_MUTATION, {
+        id: "nested",
+        title: "Check refunded fees",
+        parentTaskId: "child",
+      });
+      await h.mutate(DELETE_PROJECT_MUTATION, { id: projectId });
+      h.advance();
+      await h.mutate(DELETE_TASK_MUTATION, { id: "child", subtree: true });
+      await h.mutate(DELETE_TASK_MUTATION, { id: "root", subtree: true });
+      const projectPurged = projectState === "purged";
+      if (projectPurged) {
+        h.advance(TASK_RESTORE_WINDOW_MS - 100);
+        await h.kernel.onAlarm();
+      }
+      const restoredProjectId = projectPurged ? null : projectId;
 
-    await expect(h.mutate(RESTORE_TASK_MUTATION, { id: "child" })).resolves.toMatchObject({
-      result: {
-        task: { id: "child", parentTaskId: null, sortKey: null, projectId },
-        recovery: { parentIdentifier: "PAY-1", projectId, projectPurged: false },
-      },
-      changes: expect.arrayContaining([
-        expect.objectContaining({
-          entityId: "nested",
-          payload: expect.objectContaining({ parentTaskId: "child", projectId }),
-        }),
-      ]),
-    });
-  } finally {
-    h.store.close();
-  }
-});
+      await expect(h.mutate(RESTORE_TASK_MUTATION, { id: "child" })).resolves.toMatchObject({
+        result: {
+          task: { id: "child", parentTaskId: null, sortKey: null, projectId: restoredProjectId },
+          recovery: { parentIdentifier: "PAY-1", projectId: restoredProjectId, projectPurged },
+        },
+        changes: expect.arrayContaining([
+          expect.objectContaining({
+            entityId: "nested",
+            payload: expect.objectContaining({
+              parentTaskId: "child",
+              projectId: restoredProjectId,
+            }),
+          }),
+        ]),
+      });
+    } finally {
+      h.store.close();
+    }
+  },
+);
 
 it("keeps Task links while a Project is deleted and clears them on purge", async () => {
   const h = await createHarness();
