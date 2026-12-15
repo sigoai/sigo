@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:33f0c9c88dbd8c3b`
+- Source hash: `sha256:217838029b0cf440`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -39,6 +39,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `changes` | data | — | — |
 | `changesState` | data | — | — |
 | `menu` | data | — | — |
+| `terminalId` | data | — | — |
+| `renaming` | data | — | — |
 | `drop` | data | — | — |
 | `transfer` | data | — | — |
 | `marks` | data | — | — |
@@ -180,7 +182,7 @@ State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/Pa
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-pane-solo`, `--surface-popover`, `--surface-terminal`, `--surface-tooltip`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-pane-solo`, `--surface-popover`, `--surface-terminal`, `--surface-tooltip`
 
 ## Structure
 
@@ -192,12 +194,18 @@ Only semantic elements, control flow (if / each) and component references are ke
       - img
     - if `{{isShellAgent}}`
       - svg
-  - button aria-pressed=“{{pressed}}” type=“button”
-    - “{{title}}”
+  - if `{{isRenaming}}`
+    - span role=“textbox” aria-label=“{{renameLabel}}”
+      - “{{renameText}}”
+      - if `{{hasRenameCaret}}`
     - “{{meta}}”
-    - if `{{hasDiffStat}}`
-      - “+{{diffAdded}}”
-      - “−{{diffRemoved}}”
+  - if `{{isTitleShown}}`
+    - button aria-pressed=“{{pressed}}” type=“button” title=“{{titleHint}}”
+      - “{{title}}”
+      - “{{meta}}”
+      - if `{{hasDiffStat}}`
+        - “+{{diffAdded}}”
+        - “−{{diffRemoved}}”
   - if `{{isAttention}}`
   - if `{{isActive}}`
     - svg
@@ -221,6 +229,9 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{mi.isItem}}`
           - button role=“menuitem” type=“button”
             - “{{mi.label}}”
+            - if `{{mi.hasId}}`
+              - “{{mi.idMachine}}”
+              - “{{mi.idTail}}”
             - kbd “{{mi.kbd}}”
   - if `{{hasTransfer}}`
     - div role=“status”
@@ -388,9 +399,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “SIGO-13 wrap-up”
 - “View”
 - “Terminal · Chat · Changes”
+- “Split right”
+- “⌘D”
+- “Split down”
+- “⇧⌘D”
 - “Zoom pane”
 - “Resize pane”
 - “Font size”
+- “Rename pane”
+- “Copy terminal ID”
 - “Insert file…”
 - “⌘⇧O”
 - “Close pane (keep running)”
@@ -419,5 +436,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “, process exited”
 - “, interrupted”
 - “, computer offline”
+- “Double-click to rename”
 - “Terminal”
 - “Chat”

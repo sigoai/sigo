@@ -26,13 +26,25 @@ body{margin:0}
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></svg>
       </sc-if>
     </span>
-    <button type="button" aria-pressed="{{pressed}}" onClick="{{focus}}" style="min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left">
+    <sc-if value="{{isRenaming}}" hint-placeholder-val="{{ false }}">
+      <!-- Rename in place (decision 0144): the well reaches 5px past the text on both sides, so the title keeps its x, size and baseline; the meta yields first -->
+      <span role="textbox" aria-label="{{renameLabel}}" style="position: relative; box-sizing: border-box; height: 24px; min-width: 160px; max-width: 420px; flex: 0 1 auto; display: flex; align-items: center; margin: 0 -5px; padding: 0 5px; border-radius: var(--radius-inner); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well-focus); overflow: hidden">
+        <span style="{{renameTextStyle}}">{{renameText}}</span>
+        <sc-if value="{{hasRenameCaret}}" hint-placeholder-val="{{ false }}">
+          <span aria-hidden="true" style="width: 1px; height: 16px; flex: none; margin-left: 1px; background: var(--accent)"></span>
+        </sc-if>
+      </span>
+      <span style="min-width: 0; margin-left: 5px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{meta}}</span>
+    </sc-if>
+    <sc-if value="{{isTitleShown}}" hint-placeholder-val="{{ true }}">
+    <button type="button" aria-pressed="{{pressed}}" onClick="{{focus}}" title="{{titleHint}}" style="min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left">
       <span style="{{titleStyle}}">{{title}}</span>
       <span style="color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{meta}}</span>
       <sc-if value="{{hasDiffStat}}" hint-placeholder-val="{{ false }}">
         <span title="Uncommitted changes relative to HEAD" style="flex: none; font-family: var(--font-mono); font-size: 11px; white-space: nowrap"><span style="color: var(--fg-diff-added)">+{{diffAdded}}</span> <span style="color: var(--fg-diff-removed)">−{{diffRemoved}}</span></span>
       </sc-if>
     </button>
+    </sc-if>
     <sc-if value="{{isAttention}}" hint-placeholder-val="{{ true }}">
       <span aria-hidden="true" style="width: 6px; height: 6px; margin: 4px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span>
     </sc-if>
@@ -70,7 +82,11 @@ body{margin:0}
         </sc-if>
         <sc-if value="{{mi.isItem}}" hint-placeholder-val="{{ true }}">
           <button type="button" role="menuitem" style="{{mi.style}}">
-            <span style="flex: 1">{{mi.label}}</span>
+            <span style="flex: 1; white-space: nowrap">{{mi.label}}</span>
+            <sc-if value="{{mi.hasId}}" hint-placeholder-val="{{ false }}">
+              <!-- Terminal ID (decision 0144): readable without copying. A long machine name truncates; the ID after the slash never does -->
+              <span style="min-width: 0; display: flex; font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); white-space: nowrap"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{mi.idMachine}}</span><span style="flex: none">{{mi.idTail}}</span></span>
+            </sc-if>
             <kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{mi.kbd}}</kbd>
           </button>
         </sc-if>
@@ -274,7 +290,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"footer":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"footerMore":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"menu":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"footer":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"footerMore":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"menu":{"editor":null},"terminalId":{"editor":null},"renaming":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -334,6 +350,10 @@ class Component extends DCLogic {
     const changesState = this.props.changesState ?? 'ready';
     // menu: pane menu expanded; value is the highlighted item key (e.g. 'insertFile'); true means expanded without a highlight
     const menu = this.props.menu ?? null;
+    // terminalId: shown beside "Copy terminal ID"; a terminal on a Remote machine reads <machine>/<id> (decision 0144)
+    const terminalId = this.props.terminalId ?? 't7';
+    // renaming: title edited in place { text, selected }; selected = just opened with the whole title selected (decision 0144)
+    const renaming = this.props.renaming ?? null;
     // drop: receiving state when a file is dragged into the pane { title, detail } (SIGO-281)
     const drop = this.props.drop ?? null;
     // transfer: feedback bar for an inserted file { state: uploading|done|failed|unknown, title, meta, progress, detail } (SIGO-281)
@@ -404,16 +424,24 @@ class Component extends DCLogic {
 
     // Pane menu: Insert file comes after split and before close; close splits into "Keep running" and "End" (ADR-0021)
     const menuKey = menu === true ? '' : (menu ?? '');
-    const menuItem = (key, label, kbd, tone) => ({ isItem: true, divider: false, label, kbd: kbd || '',
+    const menuItem = (key, label, kbd, tone, id) => ({ isItem: true, divider: false, label, kbd: kbd || '',
+      hasId: !!id, idMachine: id && id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '', idTail: id ? id.slice(Math.max(id.lastIndexOf('/'), 0)) : '',
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: ' + (tone === 'danger' ? 'var(--danger)' : 'inherit') + '; background: ' + (menuKey === key ? 'var(--fill-selected)' : 'transparent') + ';' });
-    // Aligned with existing menu items in apps/web/src/features/workbench/pane-menu.tsx; only "Insert file…" is new
+    // Aligned with existing menu items in apps/web/src/features/workbench/pane-menu.tsx; "Insert file…", "Rename pane" and "Copy terminal ID" are new
     const menuItems = [
       // View includes Changes, which is opened from the pane menu.
       menuItem('view', 'View', 'Terminal · Chat · Changes'),
       { isItem: false, divider: true, label: '', kbd: '', style: '' },
-      menuItem('zoom', 'Zoom pane'),
+      menuItem('splitRight', 'Split right', '⌘D'),
+      menuItem('splitDown', 'Split down', '⇧⌘D'),
+      { isItem: false, divider: true, label: '', kbd: '', style: '' },
+      menuItem('zoom', 'Zoom pane', '⇧⌘↵'),
       menuItem('resize', 'Resize pane'),
       menuItem('font', 'Font size'),
+      { isItem: false, divider: true, label: '', kbd: '', style: '' },
+      // Identity (decision 0144): the name is for people, the ID is for agents
+      menuItem('rename', 'Rename pane'),
+      menuItem('copyId', 'Copy terminal ID', '⌘.', '', terminalId),
       { isItem: false, divider: true, label: '', kbd: '', style: '' },
       menuItem('insertFile', 'Insert file…', '⌘⇧O'),
       { isItem: false, divider: true, label: '', kbd: '', style: '' },
@@ -461,6 +489,9 @@ class Component extends DCLogic {
       agentName: agentInfo.name, agentImg: agentInfo.img, isColorAgent: !isShellAgent, isShellAgent,
       ariaLabel: title + ' terminal' + (ptySize ? ', ' + ptySize : '') + (exited ? ', process exited' : '') + (interrupted ? ', interrupted' : '') + (offline ? ', computer offline' : '') + (note ? ', ' + note : ''),
       titleStyle: 'font-weight: 600; white-space: nowrap; color: ' + (muted ? 'var(--fg-muted)' : 'var(--fg)') + ';',
+      isRenaming: !!renaming, isTitleShown: !renaming, titleHint: 'Double-click to rename',
+      renameText: renaming ? renaming.text : '', renameLabel: 'Rename pane ' + title, hasRenameCaret: !!(renaming && !renaming.selected),
+      renameTextStyle: 'min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; color: var(--fg);' + (renaming && renaming.selected ? ' background: var(--accent-dim);' : ''),
       isAttention: attention, isActive: status === 'active', isIdle: status === 'idle', isExited: exited,
       focused, pressed: focused ? 'true' : 'false',
       focus: this.props.onFocus ?? (() => {}),

@@ -38,7 +38,7 @@ body{margin:0}
             <span style="{{r.leadStyle}}">{{r.lead}}</span>
             <span style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px">
               <span style="white-space: nowrap; font-weight: 500">{{r.pre}}<span style="color: var(--accent)">{{r.hit}}</span>{{r.post}}</span>
-              <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{r.meta}}</span>
+              <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)"><span style="color: var(--fg-muted)">{{r.metaPre}}<span style="color: var(--accent)">{{r.metaHit}}</span>{{r.metaPost}}</span>{{r.meta}}</span>
             </span>
             <span style="{{r.dotStyle}}"></span>
             <span style="{{r.kindStyle}}">{{r.kind}}</span>
@@ -69,7 +69,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","spaces","spaces-switching","actions","inside"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","spaces","spaces-switching","actions","inside","pane-name","pane-commands"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -83,9 +83,10 @@ class Component extends DCLogic {
     const kindS = (k) => k ? 'flex: none; font-size: 12px; color: var(--fg-subtle);' : 'display: none;';
     // Row height 40, radius-row; the kind label sits at the right so mixed-kind lists stay readable (decision 0130).
     const row = (lead, pre, hit, post, meta, o) => {
-      const { c, kbd, sel, kind, off } = o || {};
+      // name: [before, hit, after] of a Pane name that matched; it leads the meta so the reason for the row is visible (decision 0144)
+      const { c, kbd, sel, kind, off, name } = o || {};
       return Object.assign({}, lead, {
-        pre, hit, post, meta, kbd: kbd || '', kbdStyle: kbdS(kbd), dotStyle: dot(c), kind: kind || '', kindStyle: kindS(kind),
+        pre, hit, post, meta: name && meta ? ' · ' + meta : meta, metaPre: name ? name[0] : '', metaHit: name ? name[1] : '', metaPost: name ? name[2] : '', kbd: kbd || '', kbdStyle: kbdS(kbd), dotStyle: dot(c), kind: kind || '', kindStyle: kindS(kind),
         selected: sel ? 'true' : 'false', disabled: off ? 'true' : 'false',
         rowStyle: 'height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: var(--radius-row);' + (sel ? ' background: var(--fill-selected);' : '') + (off ? ' color: var(--fg-disabled);' : '')
       });
@@ -159,6 +160,29 @@ class Component extends DCLogic {
         ],
         hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in right pane'], hintsRight: ['esc Back']
       }
+    };
+    V['pane-name'] = {
+      query: 'auth', placeholder: '', chips: [], listLabel: 'Results',
+      groups: [
+        { label: 'Results', rows: [
+          row(tile('e', 'E'), 'codex — Review MR 769', '', '', 'In progress · edgex-web', { sel: true, c: ACT, kind: 'Terminal', name: ['', 'Auth', ' refactor'] }),
+          row(tile('b', 'C'), 'claude — Compare token formats', '', '', 'Waiting for reply · cedar', { c: ATT, kind: 'Terminal', name: ['Token ', 'auth', ' spike'] }),
+          row(icon('#'), 'SIGO-701 Device ', 'auth', ' expiry', 'Sigo · Planned', { kind: 'Task' })
+        ]}
+      ],
+      hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in right pane', '⌘K Actions'], hintsRight: ['esc Clear']
+    };
+    V['pane-commands'] = {
+      query: 'pane', placeholder: '', chips: [{ label: 'Commands', aria: 'Remove Commands scope' }], listLabel: 'Commands',
+      groups: [
+        { label: 'Commands', rows: [
+          row(icon('>'), 'Rename ', 'pane', '', 'SIGO-13 wrap-up', { sel: true }),
+          row(icon('>'), 'Copy terminal ID', '', '', 't7', { kbd: '⌘.' }),
+          row(icon('>'), 'Zoom ', 'pane', '', '', { kbd: '⇧⌘↵' }),
+          row(icon('>'), 'Close ', 'pane', ' (keep running)', '', { kbd: '⌘W' })
+        ]}
+      ],
+      hintsLeft: ['↑↓ Select', '↵ Run'], hintsRight: ['⌫ All results']
     };
     V.actions.groups = V.results.groups;
     const v = switching ? V.spaces : V[view] || V.empty;

@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:9c9093dd4853cdc4`
+- Source hash: `sha256:065bd54a7e1850b9`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | empty / results / spaces / spaces-switching / actions / inside | "empty" |
+| `view` | enum | empty / results / spaces / spaces-switching / actions / inside / pane-name / pane-commands | "empty" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -24,6 +24,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | view=empty / results / spaces / spaces-switching / actions / inside | desktop | partial | 1 |
 | view=empty / results / spaces / actions / inside | web | partial | 0 |
+| view=pane-name / pane-commands | desktop | not-started | 0 |
+| view=pane-name / pane-commands | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
 
@@ -41,6 +43,10 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 | view=actions | light | `DeskPalette/view-actions.light.png` |
 | view=inside | dark | `DeskPalette/view-inside.dark.png` |
 | view=inside | light | `DeskPalette/view-inside.light.png` |
+| view=pane-name | dark | `DeskPalette/view-pane-name.dark.png` |
+| view=pane-name | light | `DeskPalette/view-pane-name.light.png` |
+| view=pane-commands | dark | `DeskPalette/view-pane-commands.dark.png` |
+| view=pane-commands | light | `DeskPalette/view-pane-commands.light.png` |
 
 ## Shared components
 
@@ -70,6 +76,9 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{r.pre}}”
           - “{{r.hit}}”
           - “{{r.post}}”
+          - “{{r.metaPre}}”
+          - “{{r.metaHit}}”
+          - “{{r.metaPost}}”
           - “{{r.meta}}”
           - “{{r.kind}}”
           - kbd “{{r.kbd}}”
@@ -158,11 +167,28 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pnpm dev”
 - “~/repos/github/sigoai/sigo”
 - “⌘↵ Open in right pane”
+- “codex — Review MR 769”
+- “In progress · edgex-web”
+- “Auth”
+- “claude — Compare token formats”
+- “Waiting for reply · cedar”
+- “Token”
+- “SIGO-701 Device”
+- “Sigo · Planned”
+- “Commands”
+- “Remove Commands scope”
+- “Rename”
+- “SIGO-13 wrap-up”
+- “Copy terminal ID”
+- “Zoom”
+- “Close”
+- “(keep running)”
+- “⌘W”
+- “↵ Run”
 - “Open”
 - “Open in new window”
 - “New tab here”
 - “⌘T”
-- “Rename”
 - “⌘R”
 - “Copy path”
 - “⇧⌘C”

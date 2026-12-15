@@ -2575,6 +2575,24 @@
       ]
     },
     {
+      "board": "DeskPalette",
+      "state": {
+        "view": "pane-name|pane-commands"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskPalette",
+      "state": {
+        "view": "pane-name|pane-commands"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskWorktrees",
       "state": {
         "mode": "new|open"
@@ -2857,6 +2875,24 @@
           "ticket": "SIGO-116"
         }
       ]
+    },
+    {
+      "board": "DeskPaneName",
+      "state": {
+        "state": "menu|menuRemote|copied|renaming|typing|named"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskPaneName",
+      "state": {
+        "state": "menu|menuRemote|copied|renaming|typing|named"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskStateCoreLost",
@@ -3392,7 +3428,9 @@
     },
     {
       "board": "IOSPaneMap",
-      "state": {},
+      "state": {
+        "names": "auto|named"
+      },
       "platform": "ios",
       "target": {},
       "status": "not-started"
@@ -8278,6 +8316,24 @@
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#browses an expanded branch with a nested helper (dark)"
+    },
+    {
+      "board": "TerminalPeek",
+      "state": {
+        "peek": "menu"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "TerminalPeek",
+      "state": {
+        "peek": "menu"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskPlanUsage",

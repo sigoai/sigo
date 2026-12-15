@@ -3,7 +3,7 @@
 # iOS · Pane map (IOSPaneMap)
 
 - Source: [IOSPaneMap.dc.html](../IOSPaneMap.dc.html)
-- Source hash: `sha256:bfa5c364d4ff07b3`
+- Source hash: `sha256:10a9581429a93c1c`
 - Page title: Sigo iOS pane map
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,19 +16,22 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
+| `names` | enum | auto / named | "auto" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | ios | not-started | 0 |
+| names=auto / named | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSPaneMap` into `docs/design/export/IOSPaneMap/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| default | dark | `IOSPaneMap/default.dark.png` |
-| default | light | `IOSPaneMap/default.light.png` |
+| names=auto | dark | `IOSPaneMap/names-auto.dark.png` |
+| names=auto | light | `IOSPaneMap/names-auto.light.png` |
+| names=named | dark | `IOSPaneMap/names-named.dark.png` |
+| names=named | light | `IOSPaneMap/names-named.light.png` |
 
 ## Shared components
 
@@ -49,15 +52,15 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “sigo · sigo-13 · 3 panes”
   - button aria-label=“Close” type=“button”
     - svg
-  - a aria-label=“claude, waiting for reply, currently viewing” → IOSTerminal
-    - “claude”
+  - a aria-label=“{{n.a}}, waiting for reply, currently viewing” → IOSTerminal
+    - “{{n.a}}”
     - “● pnpm check lint ✓ types ✓ boundaries ✓ tests 412 passed · 0 failed ● Sub-ticket status SIGO-19 mobile forms done SIGO-20 mobile overlays done SIGO-21 mobile display done SIGO-22 completeness done Ready to tick SIGO-13 acceptance in the issue tracker. ? Mark them as “unverified” and move to done? ❯ 1 Mark as unverified, move to done 2 Wait until I finish testing on Android”
     - “Waiting for reply · 4m”
-  - a aria-label=“zsh, idle”
-    - “zsh”
+  - a aria-label=“{{n.b}}, idle”
+    - “{{n.b}}”
     - “➜ sigo git:(feat/sigo-13) gst nothing to commit, working tree clean ➜ sigo git:(feat/sigo-13) █”
-  - a aria-label=“pnpm dev:web, running, operated from MacBook”
-    - “dev:web”
+  - a aria-label=“{{n.c}}, running, operated from MacBook”
+    - “{{n.c}}”
     - “VITE v7.1.3 ready in 412 ms ➜ Local: http://127.0.0.1:5173/ 10:42:30 hmr update /src/terminal-reply”
   - p “Thumbnails update live. Swipe left or right on the title of the terminal page to switch panes too.”
   - “Other tabs in the same Space”
@@ -79,15 +82,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “SIGO-13 wrap-up”
 - “sigo · sigo-13 · 3 panes”
 - “Close”
-- “claude, waiting for reply, currently viewing”
-- “claude”
+- “{{n.a}}, waiting for reply, currently viewing”
 - “● pnpm check lint ✓ types ✓ boundaries ✓ tests 412 passed · 0 failed ● Sub-ticket status SIGO-19 mobile forms done SIGO-20 mobile overlays done SIGO-21 mobile display done SIGO-22 completeness done Ready to tick SIGO-13 acceptance in the issue tracker. ? Mark them as “unverified” and move to done? ❯ 1 Mark as unverified, move to done 2 Wait until I finish testing on Android”
 - “Waiting for reply · 4m”
-- “zsh, idle”
-- “zsh”
+- “{{n.b}}, idle”
 - “➜ sigo git:(feat/sigo-13) gst nothing to commit, working tree clean ➜ sigo git:(feat/sigo-13) █”
-- “pnpm dev:web, running, operated from MacBook”
-- “dev:web”
+- “{{n.c}}, running, operated from MacBook”
 - “VITE v7.1.3 ready in 412 ms ➜ Local: http://127.0.0.1:5173/ 10:42:30 hmr update /src/terminal-reply”
 - “Thumbnails update live. Swipe left or right on the title of the terminal page to switch panes too.”
 - “Other tabs in the same Space”
@@ -100,3 +100,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “1fr 1fr”
 - “Review MR 769”
 - “sigo-13 · in progress · 1 pane”
+- “Release checklist”
+- “Web preview for design review”
+- “dev:web”

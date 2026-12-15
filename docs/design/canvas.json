@@ -922,6 +922,14 @@
       "h": 900,
       "title": "Desktop · General settings",
       "expand": "fill"
+    },
+    "DeskPaneName.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Pane name and terminal ID",
+      "w": 1440,
+      "x": 65040,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -1127,7 +1135,8 @@
     "WebWorkspaceJoin.dc.html",
     "DeskInboxWorkspaceItems.dc.html",
     "IOSWorkspaceJoin.dc.html",
-    "ScratchTerminal.dc.html"
+    "ScratchTerminal.dc.html",
+    "DeskPaneName.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

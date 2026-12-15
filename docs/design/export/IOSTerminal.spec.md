@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:d7ce9a2090e03d5e`
+- Source hash: `sha256:8f47575c7c7a3d7d`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -94,7 +94,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--fill-segment`, `--fill-segment-on`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--surface-terminal`, `--surface-tooltip`
+`--accent`, `--accent-dim`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--fill-segment`, `--fill-segment-on`, `--font-mono`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--surface-terminal`, `--surface-tooltip`
 
 ## Structure
 
@@ -128,6 +128,14 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “Panes”
       - “3”
+    - div role=“separator”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Copy terminal ID”
+      - “t7”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Copy terminal link”
 - if `{{observing}}`
   - pre aria-label=“{{frameLabel}}”
     - “SIGO-22 merged into integration branch”
@@ -280,6 +288,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “4 files”
 - “Panes”
 - “3”
+- “Copy terminal ID”
+- “t7”
+- “Copy terminal link”
 - “SIGO-22 merged into integration branch”
 - “5a993123”
 - “, Standards and Spec reviews ran in parallel”
