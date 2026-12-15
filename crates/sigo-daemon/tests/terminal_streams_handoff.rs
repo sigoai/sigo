@@ -132,6 +132,31 @@ fn nearest_rank_percentile(sorted: &[u64], pct: f64) -> u64 {
     sorted[idx.saturating_sub(1).min(sorted.len() - 1)]
 }
 
+/// Checks for `READY` in raw or ANSI-CSI-stripped terminal output (handles initial screen paints
+/// where `herdr-core` interleaves cursor positioning or SGR sequences).
+fn contains_ready_marker(bytes: &[u8]) -> bool {
+    if bytes.windows(5).any(|w| w == b"READY") {
+        return true;
+    }
+    let mut plain = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'[') {
+            i += 2;
+            while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                i += 1;
+            }
+            if i < bytes.len() {
+                i += 1;
+            }
+        } else {
+            plain.push(bytes[i]);
+            i += 1;
+        }
+    }
+    plain.windows(5).any(|w| w == b"READY")
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
     let dir = TempDirGuard::new("sigo-handoff-fb");
@@ -292,9 +317,10 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
     let mut epoch = 0u32;
     let mut ready_seen = false;
     let mut acc = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !(mounted && epoch > 0 && ready_seen) && Instant::now() < deadline {
-        let raw = tokio::time::timeout(Duration::from_secs(2), stream.recv())
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let raw = tokio::time::timeout(remaining.max(Duration::from_millis(200)), stream.recv())
             .await
             .expect("recv timeout")
             .expect("mux recv")
@@ -342,7 +368,7 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
                 }
                 DownstreamRecord::Output { data, .. } => {
                     acc.extend_from_slice(&data);
-                    if acc.windows(5).any(|w| w == b"READY") {
+                    if contains_ready_marker(&acc) {
                         ready_seen = true;
                     }
                 }

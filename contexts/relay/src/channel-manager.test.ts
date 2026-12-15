@@ -579,3 +579,84 @@ test("reconnect backoff starts quickly for ordinary restarts and resets once the
     manager.dispose();
   }
 });
+
+test("openUpgrade delegates to openProtoStream for raw binary streams and falls back to legacy UPGRADE", async () => {
+  const seenMetadata: Uint8Array[] = [];
+  let responder: Session | undefined;
+  const rawMetadata = new Uint8Array([0x0a, 0x05, 0x70, 0x72, 0x6f, 0x74, 0x6f]);
+  const manager = createChannelManager({
+    async connect() {
+      const [client, host] = createMemoryCarrierPair();
+      const [session, server] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      responder = server;
+      server.onStream((stream) => {
+        const meta = stream.options.metadata ?? new Uint8Array();
+        seenMetadata.push(meta);
+        void (async () => {
+          if (meta[0] === 0x0a) {
+            for await (const frame of stream.messages) {
+              await stream.send(frame);
+            }
+            stream.close();
+            return;
+          }
+          await stream.send(encode({ status: 200, headers: {} }));
+          for await (const frame of stream.messages) {
+            await stream.send(frame);
+          }
+          stream.close();
+        })().catch(() => stream.reset());
+      });
+      return { session, earlyAccepted: false };
+    },
+    openProtoStream(session, path, options) {
+      if (path !== "/api/terminal/records") return undefined;
+      const stream = session.openStream({
+        ...options,
+        compressible: false,
+        metadata: rawMetadata,
+      });
+      return Promise.resolve({
+        stream,
+        opened: {
+          head: { status: 200, headers: {} },
+          body: stream.messages,
+        },
+      });
+    },
+  });
+
+  try {
+    const raw = await manager.openUpgrade("computer", "/api/terminal/records", {
+      priority: "interactive-terminal",
+    });
+    expect(raw.opened.head.status).toBe(200);
+    await raw.stream.send(new Uint8Array([7, 1, 2, 3]));
+    const rawIterator = raw.opened.body[Symbol.asyncIterator]();
+    const echoedRaw = await rawIterator.next();
+    expect(echoedRaw.done).toBe(false);
+    expect(Array.from(echoedRaw.value ?? [])).toEqual([7, 1, 2, 3]);
+    raw.stream.close();
+
+    const legacy = await manager.openUpgrade("computer", "/api/files/channel", {
+      priority: "metadata",
+    });
+    expect(legacy.opened.head.status).toBe(200);
+    await legacy.stream.send(new Uint8Array([9, 8]));
+    const legacyIterator = legacy.opened.body[Symbol.asyncIterator]();
+    const echoedLegacy = await legacyIterator.next();
+    expect(echoedLegacy.done).toBe(false);
+    expect(Array.from(echoedLegacy.value ?? [])).toEqual([9, 8]);
+    legacy.stream.close();
+
+    expect(seenMetadata).toHaveLength(2);
+    expect(Array.from(seenMetadata[0] ?? [])).toEqual(Array.from(rawMetadata));
+    expect(decode(seenMetadata[1])).toEqual({ path: "/api/files/channel", method: "UPGRADE" });
+  } finally {
+    responder?.close();
+    manager.dispose();
+  }
+});

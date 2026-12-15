@@ -87,7 +87,10 @@ export interface ProtoLocalDaemonClient {
   close(): void;
 }
 
-function wrapMuxStreamAsRecordsChannel(stream: Stream, onClose?: () => void): ProtoRecordsChannel {
+export function wrapMuxStreamAsRecordsChannel(
+  stream: Stream,
+  onClose?: () => void,
+): ProtoRecordsChannel {
   const reader = new TerminalRecordReader(decodeDownstreamRecord);
   const records: DownstreamRecord[] = [];
   const waiters = new Set<() => void>();

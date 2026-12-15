@@ -4,6 +4,7 @@ import {
   RelayHealthState,
 } from "../../../packages/daemon-protocol/src/gen/index.ts";
 import { connectProtoLocalDaemon, openProtoLocalRecordsChannel } from "./local-client.ts";
+import { openProtoLoopbackRecordsChannel } from "./records.ts";
 import { ProtoBackendNotImplementedError } from "./switch.ts";
 
 export interface ProtoLocalOwnerContext {
@@ -286,8 +287,12 @@ export function createProtoBackendRegistry(): ProtoBackendRegistry {
       return handler(target, path, body, session);
     },
     async openLocalRecords(origin, cookie) {
+      const encodedStateDirectory = decodeProtoOwnerCookie(cookie);
+      if (cookie && !encodedStateDirectory) {
+        return openProtoLoopbackRecordsChannel(origin, cookie);
+      }
       const stateDirectory =
-        decodeProtoOwnerCookie(cookie) ?? registry.resolveStateDirectoryForOrigin(origin);
+        encodedStateDirectory ?? registry.resolveStateDirectoryForOrigin(origin);
       if (!stateDirectory) {
         throw new Error(
           `Proto local records channel requires a registered state directory for ${origin}. ` +
