@@ -16,7 +16,7 @@ pub mod tools;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -62,6 +62,7 @@ use crate::model_access::catalog::{
 use crate::model_access::readiness::bot_model_readiness;
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
 use crate::store::BotStore;
+use crate::tasks::{TaskCoordinator, list_bot_tasks_for_snapshot};
 use crate::wake::RuntimeActivityTracker;
 
 const MAX_TOOL_STEPS_PER_TURN: usize = 8;
@@ -159,6 +160,7 @@ pub struct TurnEngine {
     events_tx: broadcast::Sender<StreamEventEnvelope>,
     active_turns: Arc<Mutex<HashMap<String, ActiveTurnState>>>,
     published_readiness: Arc<Mutex<HashMap<String, String>>>,
+    tasks: Arc<Mutex<Option<Weak<TaskCoordinator>>>>,
 }
 
 impl TurnEngine {
@@ -185,6 +187,7 @@ impl TurnEngine {
             events_tx,
             active_turns: Arc::new(Mutex::new(HashMap::new())),
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
+            tasks: Arc::new(Mutex::new(None)),
         };
         let computer_name = engine
             .environment_name
@@ -209,6 +212,28 @@ impl TurnEngine {
 
     pub fn turn_store(&self) -> &TurnStore {
         &self.turn_store
+    }
+
+    pub(crate) fn set_tasks(&self, coordinator: &Arc<TaskCoordinator>) {
+        *self.tasks.lock().expect("tasks hook lock") = Some(Arc::downgrade(coordinator));
+    }
+
+    fn tasks(&self) -> Option<Arc<TaskCoordinator>> {
+        self.tasks
+            .lock()
+            .expect("tasks hook lock")
+            .as_ref()
+            .and_then(Weak::upgrade)
+    }
+
+    pub(crate) fn emit_raw_event(
+        &self,
+        kind: &str,
+        revision: i64,
+        bot_id: Option<&str>,
+        payload: &Value,
+    ) {
+        self.emit_event(kind, revision, bot_id, payload);
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<StreamEventEnvelope> {
@@ -438,6 +463,10 @@ impl TurnEngine {
                 .turn_store
                 .list_decision_cards(target_id)
                 .map_err(internal_err)?;
+            let (tasks, delegated_answers) = self
+                .tasks()
+                .map(|coord| list_bot_tasks_for_snapshot(coord.task_store(), target_id))
+                .unwrap_or_default();
             let active_turn = self.active_turn_value(target_id);
             let readiness = self.model_readiness_value(target_id);
 
@@ -445,9 +474,9 @@ impl TurnEngine {
                 "bot": bot_summary_to_json(&bot),
                 "items": items.iter().map(bot_item_to_json).collect::<Vec<_>>(),
                 "documents": documents.iter().map(bot_document_to_json).collect::<Vec<_>>(),
-                "tasks": [],
+                "tasks": tasks,
                 "decisionCards": cards,
-                "delegatedAnswers": [],
+                "delegatedAnswers": delegated_answers,
                 "proofs": [],
                 "activeTurn": active_turn,
             });
@@ -956,11 +985,13 @@ impl TurnEngine {
         };
         let now_ms = now_unix_ms();
         let ts = self.turn_store.clone();
+        let env_id = self.environment_id.clone();
         let bid = bot_id.to_owned();
         let cid = card_id.to_owned();
         let ans_clone = answer.clone();
         let outcome = tokio::task::spawn_blocking(move || {
             ts.answer_decision_card(
+                &env_id,
                 &bid,
                 &cid,
                 req.expected_version,
@@ -1015,7 +1046,23 @@ impl TurnEngine {
                 card,
                 bot,
                 resumed_turn,
+                updated_task,
+                change_feedback_item,
             } => {
+                if let Some(ref feedback_item) = change_feedback_item {
+                    let rev = self.next_revision();
+                    self.emit_event(
+                        "conversation_item",
+                        rev,
+                        Some(bot_id),
+                        &serde_json::json!({
+                            "kind": "conversation_item",
+                            "revision": rev,
+                            "botId": bot_id,
+                            "item": bot_item_to_json(feedback_item),
+                        }),
+                    );
+                }
                 let rev = self.next_revision();
                 self.emit_event(
                     "decision_card_updated",
@@ -1029,6 +1076,13 @@ impl TurnEngine {
                         "bot": bot_summary_to_json(&bot),
                     }),
                 );
+
+                // Route task-linked card answers (terminal PTY delivery, cancel_task, retry_direction).
+                if let Some(coord) = self.tasks() {
+                    coord
+                        .on_decision_answered(&card, &answer, updated_task.as_deref(), &bot)
+                        .await;
+                }
                 self.emit_bots_updated();
 
                 // Resume parked guardrail turn OR retry failed turn!
@@ -1047,13 +1101,17 @@ impl TurnEngine {
                 }
 
                 let card_json = serde_json::to_string(&card).map_err(internal_err)?;
+                let task_json = updated_task
+                    .as_ref()
+                    .and_then(|t| serde_json::to_string(t).ok())
+                    .unwrap_or_default();
                 Ok(AnswerDecisionCardResponse {
                     ok: true,
                     reason: String::new(),
                     detail: String::new(),
                     card_json,
                     bot: Some(bot),
-                    task_json: String::new(),
+                    task_json,
                 })
             }
         }
@@ -1089,13 +1147,51 @@ impl TurnEngine {
             ));
         }
 
+        let now_ms = now_unix_ms();
+
+        // Attempt to route quoted replies to the card's live coding terminal PTY first.
+        if let Some(coord) = self.tasks()
+            && coord.route_decision_reply(&card, text).await
+        {
+            let task_store = coord.task_store().clone();
+            let bid = bot_id.to_owned();
+            let card_clone = card.clone();
+            let text_owned = text.to_owned();
+            let Some((user_item, bot)) = tokio::task::spawn_blocking(move || {
+                task_store.append_decision_reply_item(&bid, &card_clone, &text_owned, now_ms)
+            })
+            .await
+            .map_err(internal_err)?
+            .map_err(internal_err)?
+            else {
+                return Err(bot_not_found());
+            };
+            let rev = self.next_revision();
+            self.emit_event(
+                "conversation_item",
+                rev,
+                Some(bot_id),
+                &serde_json::json!({
+                    "kind": "conversation_item",
+                    "revision": rev,
+                    "botId": bot_id,
+                    "item": bot_item_to_json(&user_item),
+                }),
+            );
+            self.emit_bots_updated();
+            return Ok(ReplyDecisionCardResponse {
+                bot: Some(bot),
+                user_item: Some(user_item),
+                routed_to_terminal: true,
+            });
+        }
+
         let title = card
             .payload
             .get("title")
             .and_then(Value::as_str)
             .unwrap_or("Decision")
             .to_owned();
-        let now_ms = now_unix_ms();
         let turn_id = format!("turn_{}", short_hex_12());
         let prompt = format!("[Reply to {title}]: {text}");
         let ts = self.turn_store.clone();
@@ -1349,9 +1445,11 @@ impl TurnEngine {
                 );
                 wait_at_barrier("before_tool_exec").await;
 
+                let tasks_ref = self.tasks();
                 let executed = execute_builtin_tool(
                     &self.bot_store,
                     &self.files,
+                    tasks_ref.as_ref(),
                     &bot_id,
                     &call_id,
                     &call.tool_name,
@@ -1794,9 +1892,11 @@ impl TurnEngine {
         wait_at_barrier("before_tool_exec").await;
 
         // 4. Phase 2: Execute the tool.
+        let tasks_ref = self.tasks();
         let executed = execute_builtin_tool(
             &self.bot_store,
             &self.files,
+            tasks_ref.as_ref(),
             bot_id,
             &call.id,
             &call.name,

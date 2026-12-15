@@ -8,16 +8,21 @@ import {
   answerDecisionCardRequestSchema,
   BOT_API_PATHS,
   botStreamRequestSchema,
+  correctDelegatedAnswerRequestSchema,
   createBotRequestSchema,
+  createBotTaskRequestSchema,
   deleteBotRequestSchema,
   getBotDocumentRequestSchema,
   getBotRequestSchema,
+  listBotTasksRequestSchema,
   markBotReadRequestSchema,
   replyDecisionCardRequestSchema,
   saveBotDocumentRequestSchema,
   sendBotMessageRequestSchema,
   stopBotTurnRequestSchema,
+  updateBotPolicyRequestSchema,
   updateBotRequestSchema,
+  updateBotTaskRequestSchema,
 } from "../../../contexts/bots/src/contract.ts";
 import {
   createDaemonRpcClient,
@@ -64,6 +69,22 @@ function validateRouteInput(path: string, body: Record<string, unknown>): boolea
   if (path === BOT_API_PATHS.replyDecision) {
     return replyDecisionCardRequestSchema.safeParse(body).success;
   }
+  if (path === BOT_API_PATHS.listTasks) {
+    return listBotTasksRequestSchema.safeParse(body).success;
+  }
+  if (path === BOT_API_PATHS.createTask) {
+    return createBotTaskRequestSchema.safeParse(body).success;
+  }
+  if (path === BOT_API_PATHS.updateTask) {
+    return updateBotTaskRequestSchema.safeParse(body).success;
+  }
+  if (path === BOT_API_PATHS.correctDelegated) {
+    return correctDelegatedAnswerRequestSchema.safeParse(body).success;
+  }
+  if (path === BOT_API_PATHS.updatePolicy) {
+    return updateBotPolicyRequestSchema.safeParse(body).success;
+  }
+  if (path === BOT_API_PATHS.inbox) return true;
   if (path === BOT_API_PATHS.stream) return botStreamRequestSchema.safeParse(body).success;
   return false;
 }

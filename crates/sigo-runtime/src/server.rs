@@ -75,6 +75,7 @@ pub async fn serve_runtime_unix_stream(
         Some(Arc::clone(&model_access_state)),
         activity.clone(),
     ));
+    bots_state.tasks.recover_on_startup();
     {
         let bots_for_readiness = Arc::clone(&bots_state);
         model_access_state.set_on_readiness_changed(Arc::new(move || {
@@ -175,6 +176,7 @@ pub async fn serve_runtime_unix_stream(
     }
 
     dispatch.abort();
+    bots_state.tasks.shutdown();
     model_access_state.shutdown();
     store.close();
     Ok(())

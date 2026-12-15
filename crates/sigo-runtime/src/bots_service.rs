@@ -7,19 +7,23 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use prost::Message;
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, BotDocument, BotSummary, CompactBotContextRequest, CreateBotRequest,
-    CreateBotResponse, DeleteBotRequest, DeleteBotResponse, GetBotDocumentRequest,
-    GetBotDocumentResponse, GetBotRequest, GetBotResponse, ListBotsRequest, ListBotsResponse,
-    MarkBotReadRequest, ReplyDecisionCardRequest, SaveBotDocumentRequest, SaveBotDocumentResponse,
-    SendBotMessageRequest, StopBotTurnRequest, StreamBotsRequest, StreamBotsResponse,
-    UpdateBotRequest, UpdateBotResponse,
+    AnswerDecisionCardRequest, BotDocument, BotSummary, CompactBotContextRequest,
+    CorrectDelegatedAnswerRequest, CreateBotRequest, CreateBotResponse, CreateBotTaskRequest,
+    DeleteBotRequest, DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse,
+    GetBotInboxRequest, GetBotRequest, GetBotResponse, ListBotTasksRequest, ListBotsRequest,
+    ListBotsResponse, MarkBotReadRequest, ReplyDecisionCardRequest, SaveBotDocumentRequest,
+    SaveBotDocumentResponse, SendBotMessageRequest, StopBotTurnRequest, StreamBotsRequest,
+    StreamBotsResponse, UpdateBotPolicyRequest, UpdateBotRequest, UpdateBotResponse,
+    UpdateBotTaskRequest,
 };
 use sigo_protocol::{
     DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
     DOMAIN_CODE_INVALID_REQUEST, METHOD_BOTS_ANSWER_DECISION, METHOD_BOTS_COMPACT,
-    METHOD_BOTS_CREATE, METHOD_BOTS_DELETE, METHOD_BOTS_GET, METHOD_BOTS_GET_DOCUMENT,
-    METHOD_BOTS_LIST, METHOD_BOTS_MARK_READ, METHOD_BOTS_REPLY_DECISION, METHOD_BOTS_SAVE_DOCUMENT,
-    METHOD_BOTS_SEND_MESSAGE, METHOD_BOTS_STOP_TURN, METHOD_BOTS_STREAM, METHOD_BOTS_UPDATE,
+    METHOD_BOTS_CORRECT_DELEGATED, METHOD_BOTS_CREATE, METHOD_BOTS_CREATE_TASK, METHOD_BOTS_DELETE,
+    METHOD_BOTS_GET, METHOD_BOTS_GET_DOCUMENT, METHOD_BOTS_GET_INBOX, METHOD_BOTS_LIST,
+    METHOD_BOTS_LIST_TASKS, METHOD_BOTS_MARK_READ, METHOD_BOTS_REPLY_DECISION,
+    METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_SEND_MESSAGE, METHOD_BOTS_STOP_TURN, METHOD_BOTS_STREAM,
+    METHOD_BOTS_UPDATE, METHOD_BOTS_UPDATE_POLICY, METHOD_BOTS_UPDATE_TASK,
 };
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
@@ -34,6 +38,7 @@ use crate::presets::{
     is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
 use crate::store::{BotStore, InsertBotRecord};
+use crate::tasks::TaskCoordinator;
 use crate::turns::TurnEngine;
 use crate::wake::RuntimeActivityTracker;
 
@@ -46,6 +51,7 @@ pub struct BotsServiceState {
     pub files: BotFileStore,
     pub activity: RuntimeActivityTracker,
     pub turns: TurnEngine,
+    pub tasks: Arc<TaskCoordinator>,
     revision: Arc<AtomicI64>,
 }
 
@@ -85,6 +91,19 @@ impl BotsServiceState {
             activity.clone(),
             Arc::clone(&revision),
         );
+        let state_dir = files
+            .root_dir()
+            .parent()
+            .unwrap_or_else(|| files.root_dir())
+            .to_path_buf();
+        let tasks = TaskCoordinator::new(
+            state_dir,
+            environment_id.clone(),
+            store.clone(),
+            turns.clone(),
+            activity.clone(),
+        );
+        turns.set_tasks(&tasks);
         Self {
             environment_id,
             environment_name,
@@ -92,6 +111,7 @@ impl BotsServiceState {
             files,
             activity,
             turns,
+            tasks,
             revision,
         }
     }
@@ -287,6 +307,22 @@ impl BotsServiceState {
             .collect();
         let active_turn_json = self.turns.active_turn_json(&req.bot_id);
         let model_readiness_json = self.turns.model_readiness_json(&req.bot_id);
+        let tasks_json: Vec<String> = self
+            .tasks
+            .task_store()
+            .list_tasks(Some(&req.bot_id))
+            .map_err(internal_err)?
+            .iter()
+            .filter_map(|t| serde_json::to_string(t).ok())
+            .collect();
+        let delegated_answers_json: Vec<String> = self
+            .tasks
+            .task_store()
+            .list_delegated_answers(&req.bot_id)
+            .map_err(internal_err)?
+            .iter()
+            .filter_map(|d| serde_json::to_string(d).ok())
+            .collect();
         Ok(GetBotResponse {
             protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             bot: Some(bot),
@@ -295,6 +331,8 @@ impl BotsServiceState {
             decision_cards_json,
             active_turn_json,
             model_readiness_json,
+            tasks_json,
+            delegated_answers_json,
         })
     }
 
@@ -498,6 +536,8 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
             async move {
                 let _lease = state.activity.acquire_lease();
                 let req = DeleteBotRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let bot_id_for_cleanup = req.bot_id.clone();
+                state.tasks.cleanup_bot(&bot_id_for_cleanup).await;
                 let resp = tokio::task::spawn_blocking(move || state.delete_bot(req))
                     .await
                     .map_err(internal_err)??;
@@ -611,6 +651,91 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
                 let _lease = state.activity.acquire_lease();
                 let req = CompactBotContextRequest::decode(body.as_slice()).map_err(decode_err)?;
                 let resp = state.turns.compact_context(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_LIST_TASKS, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = ListBotTasksRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.tasks.list_tasks(&req.bot_id))
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_CREATE_TASK, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = CreateBotTaskRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = state.tasks.create_task(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_UPDATE_TASK, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = UpdateBotTaskRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = state.tasks.update_task(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_CORRECT_DELEGATED, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req =
+                    CorrectDelegatedAnswerRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = state.tasks.correct_delegated_answer(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_UPDATE_POLICY, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = UpdateBotPolicyRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.tasks.update_policy(req))
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_GET_INBOX, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let _req = GetBotInboxRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.tasks.get_inbox())
+                    .await
+                    .map_err(internal_err)??;
                 Ok(resp.encode_to_vec())
             }
         });

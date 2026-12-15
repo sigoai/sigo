@@ -13,17 +13,23 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   answerDecisionCard,
+  correctDelegatedAnswer,
   createBot,
+  createBotTask,
   deleteBot,
   getBot,
   getBotDocument,
+  listBotInbox,
   listBots,
+  listBotTasks,
   markBotRead,
   replyDecisionCard,
   saveBotDocument,
   sendBotMessage,
   stopBotTurn,
   updateBot,
+  updateBotPolicy,
+  updateBotTask,
   type BotApiTransport,
 } from "../client.ts";
 import {
@@ -227,8 +233,12 @@ describe("createProtoBotTransport", () => {
     expect(deleted).toEqual({ deleted: true, botId: "bot_123456abcdef" });
 
     // Non-ported route delegates to fallback.
-    await transport.postJson("/api/bots/inbox", {});
-    expect(fallbackPost).toHaveBeenCalledWith("/api/bots/inbox", {}, undefined);
+    await transport.postJson(BOT_API_PATHS.listProofs, { botId: "bot_123456abcdef" });
+    expect(fallbackPost).toHaveBeenCalledWith(
+      BOT_API_PATHS.listProofs,
+      { botId: "bot_123456abcdef" },
+      undefined,
+    );
   });
 
   it("surfaces structured runtime_unavailable errors cleanly", async () => {
@@ -444,5 +454,132 @@ describe("createProtoBotTransport", () => {
       .split("\n")
       .map((line) => JSON.parse(line) as { kind: string });
     expect(lines.map((e) => e.kind)).toEqual(["snapshot", "heartbeat"]);
+  });
+
+  it("routes Bot Tasks, delegation correction, policy updates, and Bot Inbox through BotsService", async () => {
+    const fallback: BotApiTransport = {
+      postJson: vi.fn(),
+      openStream: vi.fn(),
+    };
+    const now = 1_734_200_000_000;
+    const summary = makeProtoSummary();
+    const task = {
+      id: "task_0001",
+      botId: summary.id,
+      number: 1,
+      title: "Fix Safari click",
+      source: "conversation",
+      acceptanceCriteria: [{ id: "ac_1", text: "Opens modal", status: "pending" }],
+      status: "in_progress",
+      attemptCount: 1,
+      retryCount: 0,
+      maxRetries: 2,
+      read: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const delegated = {
+      id: "del_0001",
+      botId: summary.id,
+      taskId: task.id,
+      taskNumber: 1,
+      runId: "run_0001",
+      question: "Install vitest? (y/n)",
+      answer: "yes",
+      policyReason: "Routine engineering confirmation within autonomy policy.",
+      corrected: true,
+      correctionText: "Use workspace vitest",
+      correctedAt: now + 10,
+      createdAt: now,
+    };
+    const inboxEntry = {
+      kind: "bot_task",
+      environmentId: "env-local",
+      botId: summary.id,
+      botName: summary.name,
+      botAvatar: { seed: 5, tone: 2 },
+      taskId: task.id,
+      taskNumber: 1,
+      title: task.title,
+      status: "in_progress",
+      inboxGroup: "active",
+      unread: true,
+      since: now,
+      updatedAt: now,
+    };
+
+    const transport = createProtoBotTransport(() => {
+      const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
+      void openLocalSession(serverCarrier, "responder").then((serverSession) => {
+        const server = createDaemonRpcServer(serverSession);
+        server.handleUnary(BotsService.method.listBotTasks, async () => ({
+          tasksJson: [JSON.stringify(task)],
+          decisionCardsJson: [],
+          delegatedAnswersJson: [JSON.stringify(delegated)],
+        }));
+        server.handleUnary(BotsService.method.createBotTask, async () => ({
+          bot: summary,
+          taskJson: JSON.stringify(task),
+        }));
+        server.handleUnary(BotsService.method.updateBotTask, async () => ({
+          bot: summary,
+          taskJson: JSON.stringify({ ...task, read: true }),
+        }));
+        server.handleUnary(BotsService.method.correctDelegatedAnswer, async () => ({
+          bot: summary,
+          delegatedAnswerJson: JSON.stringify(delegated),
+          routedToTerminal: true,
+        }));
+        server.handleUnary(BotsService.method.updateBotPolicy, async (req) => ({
+          bot: {
+            ...summary,
+            autonomyLevel: req.autonomyLevel || summary.autonomyLevel,
+          },
+        }));
+        server.handleUnary(BotsService.method.getBotInbox, async () => ({
+          environmentId: "env-local",
+          revision: 9,
+          entriesJson: [JSON.stringify(inboxEntry)],
+        }));
+      });
+      return clientCarrier;
+    }, fallback);
+
+    const listed = await listBotTasks(transport, summary.id);
+    expect(listed.tasks).toHaveLength(1);
+    expect(listed.delegatedAnswers).toHaveLength(1);
+
+    const created = await createBotTask(transport, {
+      botId: summary.id,
+      title: "Fix Safari click",
+      acceptanceCriteria: ["Opens modal"],
+    });
+    expect(created.task.number).toBe(1);
+
+    const updated = await updateBotTask(transport, {
+      botId: summary.id,
+      taskId: task.id,
+      action: "mark_read",
+    });
+    expect(updated.task.read).toBe(true);
+
+    const corrected = await correctDelegatedAnswer(transport, {
+      botId: summary.id,
+      delegatedAnswerId: delegated.id,
+      correction: "Use workspace vitest",
+    });
+    expect(corrected.routedToTerminal).toBe(true);
+    expect(corrected.delegatedAnswer.correctionText).toBe("Use workspace vitest");
+
+    const policy = await updateBotPolicy(transport, {
+      botId: summary.id,
+      autonomyLevel: "ask_everything",
+    });
+    expect(policy.bot.autonomyLevel).toBe("ask_everything");
+
+    const inbox = await listBotInbox(transport);
+    expect(inbox.revision).toBe(9);
+    expect(inbox.entries).toHaveLength(1);
+    expect(inbox.entries[0]?.taskId).toBe(task.id);
   });
 });

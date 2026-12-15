@@ -142,6 +142,12 @@ pub const METHOD_BOTS_ANSWER_DECISION: &str = "/sigo.bots.v1.BotsService/AnswerD
 pub const METHOD_BOTS_REPLY_DECISION: &str = "/sigo.bots.v1.BotsService/ReplyDecisionCard";
 pub const METHOD_BOTS_STREAM: &str = "/sigo.bots.v1.BotsService/StreamBots";
 pub const METHOD_BOTS_COMPACT: &str = "/sigo.bots.v1.BotsService/CompactBotContext";
+pub const METHOD_BOTS_LIST_TASKS: &str = "/sigo.bots.v1.BotsService/ListBotTasks";
+pub const METHOD_BOTS_CREATE_TASK: &str = "/sigo.bots.v1.BotsService/CreateBotTask";
+pub const METHOD_BOTS_UPDATE_TASK: &str = "/sigo.bots.v1.BotsService/UpdateBotTask";
+pub const METHOD_BOTS_CORRECT_DELEGATED: &str = "/sigo.bots.v1.BotsService/CorrectDelegatedAnswer";
+pub const METHOD_BOTS_UPDATE_POLICY: &str = "/sigo.bots.v1.BotsService/UpdateBotPolicy";
+pub const METHOD_BOTS_GET_INBOX: &str = "/sigo.bots.v1.BotsService/GetBotInbox";
 
 /// Fully qualified RPC method paths for `sigo.connectors.v1.ConnectorsService` (served by `sigo-runtime`).
 pub const METHOD_CONNECTORS_LIST: &str = "/sigo.connectors.v1.ConnectorsService/ListConnectors";
@@ -414,6 +420,8 @@ pub const DOMAIN_CODE_BOT_PAUSED: &str = "bot_paused";
 pub const DOMAIN_CODE_BOT_STOP_PENDING: &str = "bot_stop_pending";
 pub const DOMAIN_CODE_MODEL_NOT_READY: &str = "model_not_ready";
 pub const DOMAIN_CODE_DECISION_NOT_FOUND: &str = "decision_not_found";
+pub const DOMAIN_CODE_TASK_NOT_FOUND: &str = "task_not_found";
+pub const DOMAIN_CODE_DELEGATED_ANSWER_NOT_FOUND: &str = "delegated_answer_not_found";
 pub const DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
 pub const DOMAIN_CODE_INVALID_REQUEST: &str = "invalid_request";
 pub const DOMAIN_CODE_ROUTINE_NOT_FOUND: &str = "routine_not_found";
