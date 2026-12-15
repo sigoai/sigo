@@ -23,7 +23,7 @@ use sigo_protocol::terminals::v1::{
     ListAgentsResponse, ReplyAgentRequest, ReplyAgentResponse, ReplyInputKind, StopAgentRequest,
     StopAgentResponse, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
 };
-use tokio::sync::{Mutex, Notify, watch};
+use tokio::sync::{Mutex, Notify, broadcast, watch};
 
 use crate::agents::cache::{
     CachedLocalAgent, build_local_agents_snapshot, write_local_agents_cache,
@@ -113,6 +113,23 @@ struct TrackedTerminal {
     seq: u64,
 }
 
+/// Reason a shared core document was invalidated on the `events.subscribe` stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DocInvalidationReason {
+    Event,
+    Missed,
+    Reconnect,
+}
+
+/// Document invalidation event fanned out from the shared per-core `events.subscribe` stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocInvalidatedEvent {
+    pub core_id: String,
+    pub doc_name: String,
+    pub version: Option<u64>,
+    pub reason: DocInvalidationReason,
+}
+
 struct HostCoreState {
     core_id: String,
     core_name: Option<String>,
@@ -135,6 +152,7 @@ struct AgentProjectionInner {
     hosts: StdMutex<HashMap<String, HostCoreState>>,
     projected: StdRwLock<Option<ProjectedInbox>>,
     version_tx: watch::Sender<u64>,
+    doc_tx: broadcast::Sender<DocInvalidatedEvent>,
     cache_dirty: Notify,
     last_cached_agents: StdMutex<Option<Vec<CachedLocalAgent>>>,
     in_flight_replies: Mutex<HashSet<String>>,
@@ -148,6 +166,7 @@ impl AgentProjectionManager {
         streams: TerminalStreamManager,
     ) -> Self {
         let (version_tx, _) = watch::channel(0u64);
+        let (doc_tx, _) = broadcast::channel(64);
         Self {
             inner: Arc::new(AgentProjectionInner {
                 state_dir,
@@ -156,6 +175,7 @@ impl AgentProjectionManager {
                 hosts: StdMutex::new(HashMap::new()),
                 projected: StdRwLock::new(None),
                 version_tx,
+                doc_tx,
                 cache_dirty: Notify::new(),
                 last_cached_agents: StdMutex::new(None),
                 in_flight_replies: Mutex::new(HashSet::new()),
@@ -167,6 +187,35 @@ impl AgentProjectionManager {
     /// Returns the latest projected Inbox snapshot, if any core has connected.
     pub fn current(&self) -> Option<ProjectedInbox> {
         self.inner.projected.read().expect("projected lock").clone()
+    }
+
+    /// Subscribes to shared document invalidation events from the per-core `events.subscribe` stream.
+    pub fn subscribe_doc_invalidations(&self) -> broadcast::Receiver<DocInvalidatedEvent> {
+        self.inner.doc_tx.subscribe()
+    }
+
+    /// Returns known terminal `cwd` values for `core_id` (preferring foreground cwd when present).
+    pub fn terminal_cwds(&self, core_id: &str) -> HashMap<String, String> {
+        let hosts = self.inner.hosts.lock().expect("hosts lock");
+        let Some(host) = hosts.get(core_id) else {
+            return HashMap::new();
+        };
+        host.terminals
+            .iter()
+            .filter_map(|(address, tracked)| {
+                let cwd = tracked
+                    .terminal
+                    .foreground
+                    .as_ref()
+                    .map(|fg| fg.cwd.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| {
+                        let c = tracked.terminal.cwd.trim();
+                        (!c.is_empty()).then_some(c)
+                    })?;
+                Some((address.clone(), cwd.to_owned()))
+            })
+            .collect()
     }
 
     /// Spawns the background `herdr-core` event-subscription watcher and coalesced cache writer.
@@ -386,6 +435,12 @@ impl AgentProjectionManager {
                 initial.terminals,
                 machines,
             );
+            let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
+                core_id: core_id.clone(),
+                doc_name: herdr_client::layout::HERDR_APP_DOC_NAME.to_owned(),
+                version: None,
+                reason: DocInvalidationReason::Reconnect,
+            });
 
             loop {
                 let next = tokio::select! {
@@ -421,6 +476,12 @@ impl AgentProjectionManager {
                             terminals,
                             machines,
                         );
+                        let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
+                            core_id: core_id.clone(),
+                            doc_name: herdr_client::layout::HERDR_APP_DOC_NAME.to_owned(),
+                            version: None,
+                            reason: DocInvalidationReason::Missed,
+                        });
                     }
                     Some(Ok(CoreEventNotification::Event {
                         seq,
@@ -503,6 +564,21 @@ impl AgentProjectionManager {
         address: String,
         data: serde_json::Value,
     ) {
+        if event_type == CoreEventType::Doc {
+            let doc_name = data
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(herdr_client::layout::HERDR_APP_DOC_NAME)
+                .to_owned();
+            let version = data.get("version").and_then(serde_json::Value::as_u64);
+            let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
+                core_id: core_id.to_owned(),
+                doc_name,
+                version,
+                reason: DocInvalidationReason::Event,
+            });
+            return;
+        }
         if address.is_empty() {
             return;
         }

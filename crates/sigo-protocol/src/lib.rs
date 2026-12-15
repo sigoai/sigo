@@ -20,6 +20,12 @@ pub mod environment {
     }
 }
 
+pub mod layout {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.layout.v1.rs"));
+    }
+}
+
 pub mod rpc {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.rpc.v1.rs"));
@@ -146,6 +152,11 @@ pub const METHOD_COMPUTER_REFRESH_LINK: &str = "/sigo.environment.v1.ComputerSer
 pub const METHOD_COMPUTER_LIST_LOCAL_DEVICES: &str =
     "/sigo.environment.v1.ComputerService/ListLocalDevices";
 
+/// Fully qualified RPC method paths for `sigo.layout.v1.LayoutService`.
+pub const METHOD_LAYOUT_READ: &str = "/sigo.layout.v1.LayoutService/ReadLayout";
+pub const METHOD_LAYOUT_EDIT: &str = "/sigo.layout.v1.LayoutService/EditLayout";
+pub const METHOD_LAYOUT_WATCH: &str = "/sigo.layout.v1.LayoutService/WatchLayout";
+
 /// Fully qualified RPC method paths for `sigo.terminal.v1.TerminalService`.
 pub const METHOD_TERMINAL_LIST_CATALOG: &str = "/sigo.terminal.v1.TerminalService/ListCatalog";
 pub const METHOD_TERMINAL_SEND_INPUT: &str = "/sigo.terminal.v1.TerminalService/SendInput";
@@ -209,6 +220,10 @@ pub const DOMAIN_CODE_SERVICE_UNAVAILABLE: &str = "service_unavailable";
 pub const DOMAIN_CODE_UNKNOWN_DEVICE: &str = "unknown_device";
 pub const DOMAIN_CODE_UNKNOWN_REQUEST: &str = "unknown_request";
 pub const DOMAIN_CODE_CURRENT_DEVICE: &str = "current_device";
+pub const DOMAIN_CODE_LAYOUT_UNAVAILABLE: &str = "layout_unavailable";
+pub const DOMAIN_CODE_CONTROL_DENIED: &str = "control_denied";
+pub const DOMAIN_CODE_OUTCOME_UNKNOWN: &str = "outcome_unknown";
+pub const DOMAIN_CODE_UNSUPPORTED_INTENT: &str = "unsupported_intent";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

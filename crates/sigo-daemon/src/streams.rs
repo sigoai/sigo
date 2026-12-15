@@ -864,6 +864,10 @@ impl TerminalStreamManager {
         live
     }
 
+    pub async fn find_core_session(&self, core_id: &str) -> Option<(PathBuf, CoreSession)> {
+        self.find_core(core_id).await
+    }
+
     async fn find_core(&self, core_id: &str) -> Option<(PathBuf, CoreSession)> {
         {
             let guard = self.inner.cores.lock().await;
@@ -2182,7 +2186,10 @@ async fn read_layout_spaces(
     names: &HashMap<String, String>,
     cwds: &HashMap<String, String>,
 ) -> Vec<CatalogSpace> {
-    let Ok(doc) = session.doc_get("herdr.layout").await else {
+    let Ok(doc) = session
+        .doc_get(herdr_client::layout::HERDR_APP_DOC_NAME)
+        .await
+    else {
         return Vec::new();
     };
     let Some(spaces_val) = doc
