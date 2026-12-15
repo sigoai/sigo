@@ -5,17 +5,41 @@ use std::collections::HashMap;
 use std::io::{self, IsTerminal, Read, Write};
 use std::time::Duration;
 
-use serde::Serialize;
-use serde_json::{Map, Value};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STD;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use sigo_channel::error::RpcError;
 use sigo_channel::rpc::StatusCode;
+use sigo_daemon::agents::inbox::{AgentState, InboxEntry, entry_from_proto};
+use sigo_daemon::agents::projection::{
+    MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text,
+};
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::descriptor::{DescriptorRegistry, ResolveMethodError};
+use sigo_protocol::environment::v1::{
+    RemoteAgentWaitEventKind, RemoteComputerOutcome, WaitRemoteAgentResponse,
+};
+use sigo_protocol::terminal::v1::{ExecProgramRequest, SendInputRequest, TerminalRef};
+use sigo_protocol::terminals::v1::{
+    AgentRequest as ProtoAgentRequest, AgentTerminalRef, ReplyAgentRequest, ReplyInputKind,
+    StopAgentRequest, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
+};
+use sigo_records::records::MAX_TERMINAL_INPUT_CHUNK_BYTES;
 
+use crate::agent::agent_failure;
 use crate::codes::{ErrorCode, ExitCode};
+use crate::computer::{CatalogEntry, ComputerCatalog, load_computer_catalog, select_computer};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
-use crate::terminal::{build_current_thread_runtime, map_daemon_connect_error};
+use crate::remote_computer::{
+    exec_remote_terminal_program, list_remote_agents, open_remote_agent_wait,
+    pending_remote_approval_error, remote_agent_entry_to_proto, reply_remote_agent,
+    report_remote_failure, send_remote_terminal_input, stop_remote_agent,
+};
+use crate::terminal::{
+    build_current_thread_runtime, map_daemon_connect_error, terminal_write_error,
+};
 
 const MAX_INPUT_BYTES: usize = 64 * 1024;
 const API_HELP: &str = "sigo api --help";
@@ -282,6 +306,817 @@ fn map_api_connect_error(err: LocalClientError) -> CliError {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ApiTerminalRef {
+    environment_id: String,
+    core_id: String,
+    address: String,
+}
+
+impl ApiTerminalRef {
+    fn is_valid(&self) -> bool {
+        !self.environment_id.is_empty() && !self.core_id.is_empty() && !self.address.is_empty()
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+enum ApiTerminalWriteOperation {
+    Send {
+        reference: ApiTerminalRef,
+        text: String,
+    },
+    Exec {
+        reference: ApiTerminalRef,
+        argv: Vec<String>,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "scope", rename_all = "camelCase", deny_unknown_fields)]
+enum ApiTerminalWriteInput {
+    Owner {
+        operation: ApiTerminalWriteOperation,
+    },
+    Remote {
+        computer: String,
+        operation: ApiTerminalWriteOperation,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ApiWaitAgentTarget {
+    reference: ApiTerminalRef,
+    created_at: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ApiAgentRequestInput {
+    reference: ApiTerminalRef,
+    created_at: u64,
+    turn: u64,
+    blocked_at: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+enum ApiReplyInput {
+    Text { text: String },
+    Key { key: String },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ApiStopAgentTarget {
+    reference: ApiTerminalRef,
+    created_at: Option<u64>,
+    turn: u64,
+    state: Option<String>,
+    since: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+enum ApiAgentOperation {
+    List,
+    #[serde(rename_all = "camelCase")]
+    Wait {
+        agent: ApiWaitAgentTarget,
+        timeout_ms: u64,
+    },
+    Reply {
+        request: ApiAgentRequestInput,
+        input: ApiReplyInput,
+    },
+    Stop {
+        agent: ApiStopAgentTarget,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "scope", rename_all = "camelCase", deny_unknown_fields)]
+enum ApiAgentCommandInput {
+    Owner {
+        operation: ApiAgentOperation,
+    },
+    Remote {
+        computer: String,
+        operation: ApiAgentOperation,
+    },
+}
+
+fn contract_usage_error() -> CliError {
+    CliError::new(
+        ErrorCode::Usage,
+        "JSON input does not match the procedure contract.",
+        API_HELP,
+    )
+}
+
+fn is_valid_computer_selector(selector: &str) -> bool {
+    !selector.is_empty() && selector.len() <= 512
+}
+
+fn parse_agent_state_str(raw: &str) -> Option<AgentState> {
+    match raw {
+        "idle" => Some(AgentState::Idle),
+        "working" => Some(AgentState::Working),
+        "done" => Some(AgentState::Done),
+        "blocked" => Some(AgentState::Blocked),
+        "error" => Some(AgentState::Error),
+        _ => None,
+    }
+}
+
+fn api_agent_entry_json(entry: &InboxEntry) -> Value {
+    let state = entry.state.map(|s| match s {
+        AgentState::Idle => "idle",
+        AgentState::Working => "working",
+        AgentState::Done => "done",
+        AgentState::Blocked => "blocked",
+        AgentState::Error => "error",
+    });
+    let group = match entry.group {
+        sigo_daemon::agents::inbox::InboxGroup::Attention => "attention",
+        sigo_daemon::agents::inbox::InboxGroup::Done => "done",
+        sigo_daemon::agents::inbox::InboxGroup::Active => "active",
+        sigo_daemon::agents::inbox::InboxGroup::Idle => "idle",
+    };
+    json!({
+        "reference": {
+            "environmentId": entry.reference.environment_id,
+            "coreId": entry.reference.core_id,
+            "address": entry.reference.address,
+        },
+        "createdAt": entry.created_at,
+        "group": group,
+        "state": state,
+        "title": entry.title,
+        "agent": entry.agent,
+        "kind": entry.kind,
+        "message": entry.message,
+        "progress": entry.progress,
+        "since": entry.since,
+        "turn": entry.turn,
+        "detached": entry.detached,
+        "cwd": entry.cwd,
+        "request": entry.request.as_ref().map(|r| json!({
+            "reference": {
+                "environmentId": r.reference.environment_id,
+                "coreId": r.reference.core_id,
+                "address": r.reference.address,
+            },
+            "createdAt": r.created_at,
+            "turn": r.turn,
+            "blockedAt": r.blocked_at,
+        })),
+    })
+}
+
+async fn resolve_remote_api_target(
+    state_dir: &std::path::Path,
+    selector: &str,
+) -> Result<(ComputerCatalog, CatalogEntry), CliError> {
+    let catalog = load_computer_catalog(state_dir).await?;
+    let selected = select_computer(&catalog, Some(selector), "sigo api").map_err(|err| {
+        if err.code == ErrorCode::Usage {
+            CliError::new(
+                ErrorCode::Usage,
+                "The Computer selector must match one Computer.",
+                "sigo computer list",
+            )
+        } else {
+            err
+        }
+    })?;
+    if selected.computer.local {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "Select another Computer for this procedure.",
+            "sigo computer list",
+        ));
+    }
+    let entry = selected.clone();
+    Ok((catalog, entry))
+}
+
+fn validate_terminal_write_input(input: Value) -> Result<ApiTerminalWriteInput, CliError> {
+    let parsed: ApiTerminalWriteInput =
+        serde_json::from_value(input).map_err(|_| contract_usage_error())?;
+    let (computer, op) = match &parsed {
+        ApiTerminalWriteInput::Owner { operation } => (None, operation),
+        ApiTerminalWriteInput::Remote {
+            computer,
+            operation,
+        } => (Some(computer.as_str()), operation),
+    };
+    if let Some(c) = computer
+        && !is_valid_computer_selector(c)
+    {
+        return Err(contract_usage_error());
+    }
+    match op {
+        ApiTerminalWriteOperation::Send { reference, text } => {
+            if !reference.is_valid()
+                || text.is_empty()
+                || text.len() > MAX_TERMINAL_INPUT_CHUNK_BYTES
+            {
+                return Err(contract_usage_error());
+            }
+        }
+        ApiTerminalWriteOperation::Exec { reference, argv } => {
+            if !reference.is_valid() || argv.is_empty() || argv.iter().any(String::is_empty) {
+                return Err(contract_usage_error());
+            }
+        }
+    }
+    Ok(parsed)
+}
+
+fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -> ExitCode {
+    let parsed = match validate_terminal_write_input(input_json) {
+        Ok(p) => p,
+        Err(err) => return output.failure(&err),
+    };
+    let state_dir = cli_state_dir();
+    let rt = match build_current_thread_runtime() {
+        Ok(rt) => rt,
+        Err(err) => return output.failure(&err),
+    };
+
+    enum Outcome {
+        Sent,
+        Executed {
+            stdout: Vec<u8>,
+            stderr: Vec<u8>,
+            exit_code: Option<i32>,
+            timed_out: bool,
+            truncated: bool,
+        },
+    }
+
+    let result = rt.block_on(async {
+        let (remote_target, operation) = match parsed {
+            ApiTerminalWriteInput::Owner { operation } => (None, operation),
+            ApiTerminalWriteInput::Remote {
+                computer,
+                operation,
+            } => (
+                Some(resolve_remote_api_target(&state_dir, &computer).await?),
+                operation,
+            ),
+        };
+        match operation {
+            ApiTerminalWriteOperation::Send { reference, text } => {
+                let req = SendInputRequest {
+                    reference: Some(TerminalRef {
+                        environment_id: reference.environment_id,
+                        core_id: reference.core_id,
+                        address: reference.address,
+                    }),
+                    data: text.into_bytes(),
+                };
+                let resp = match remote_target {
+                    None => {
+                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                            .await
+                            .map_err(map_api_connect_error)?;
+                        let r = client
+                            .send_terminal_input(&req, UNARY_CALL_TIMEOUT)
+                            .await
+                            .map_err(map_api_connect_error);
+                        client.close();
+                        r?
+                    }
+                    Some((acct, entry)) => send_remote_terminal_input(
+                        &state_dir,
+                        &acct,
+                        &entry,
+                        &req,
+                        UNARY_CALL_TIMEOUT,
+                    )
+                    .await
+                    .map_err(|err| err.into_cli_error())?,
+                };
+                if !resp.accepted {
+                    return Err(terminal_write_error(&resp.error_code));
+                }
+                Ok(Outcome::Sent)
+            }
+            ApiTerminalWriteOperation::Exec { reference, argv } => {
+                let req = ExecProgramRequest {
+                    reference: Some(TerminalRef {
+                        environment_id: reference.environment_id,
+                        core_id: reference.core_id,
+                        address: reference.address,
+                    }),
+                    argv,
+                    timeout_seconds: 10,
+                };
+                let resp = match remote_target {
+                    None => {
+                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                            .await
+                            .map_err(map_api_connect_error)?;
+                        let r = client
+                            .exec_terminal_program(&req, Duration::from_secs(30))
+                            .await
+                            .map_err(map_api_connect_error);
+                        client.close();
+                        r?
+                    }
+                    Some((acct, entry)) => exec_remote_terminal_program(
+                        &state_dir,
+                        &acct,
+                        &entry,
+                        &req,
+                        Duration::from_secs(30),
+                    )
+                    .await
+                    .map_err(|err| err.into_cli_error())?,
+                };
+                if !resp.error_code.is_empty() {
+                    return Err(terminal_write_error(&resp.error_code));
+                }
+                Ok(Outcome::Executed {
+                    stdout: resp.stdout,
+                    stderr: resp.stderr,
+                    exit_code: resp.has_exit_code.then_some(resp.exit_code),
+                    timed_out: resp.timed_out,
+                    truncated: resp.truncated,
+                })
+            }
+        }
+    });
+
+    match result {
+        Ok(Outcome::Sent) => {
+            let val = json!({ "kind": "sent" });
+            output.record(&ApiResultRecord {
+                record_type: "api_result",
+                procedure: "terminalWrite",
+                result: &val,
+            });
+            ExitCode::Success
+        }
+        Ok(Outcome::Executed {
+            stdout,
+            stderr,
+            exit_code,
+            timed_out,
+            truncated,
+        }) => {
+            let val = json!({
+                "kind": "executed",
+                "stdout": BASE64_STD.encode(&stdout),
+                "stderr": BASE64_STD.encode(&stderr),
+                "exitCode": exit_code,
+                "timedOut": timed_out,
+                "truncated": truncated,
+            });
+            output.record(&ApiResultRecord {
+                record_type: "api_result",
+                procedure: "terminalWrite",
+                result: &val,
+            });
+            if timed_out {
+                ExitCode::Custom(124)
+            } else {
+                ExitCode::Custom(exit_code.unwrap_or(1))
+            }
+        }
+        Err(err) => output.failure(&err),
+    }
+}
+
+fn validate_agent_command_input(input: Value) -> Result<ApiAgentCommandInput, CliError> {
+    let parsed: ApiAgentCommandInput =
+        serde_json::from_value(input).map_err(|_| contract_usage_error())?;
+    let (computer, op) = match &parsed {
+        ApiAgentCommandInput::Owner { operation } => (None, operation),
+        ApiAgentCommandInput::Remote {
+            computer,
+            operation,
+        } => (Some(computer.as_str()), operation),
+    };
+    if let Some(c) = computer
+        && !is_valid_computer_selector(c)
+    {
+        return Err(contract_usage_error());
+    }
+    match op {
+        ApiAgentOperation::List => {}
+        ApiAgentOperation::Wait { agent, timeout_ms } => {
+            if !agent.reference.is_valid() || *timeout_ms == 0 || *timeout_ms > MAX_AGENT_WAIT_MS {
+                return Err(contract_usage_error());
+            }
+        }
+        ApiAgentOperation::Reply { request, input } => {
+            if !request.reference.is_valid() {
+                return Err(contract_usage_error());
+            }
+            match input {
+                ApiReplyInput::Text { text } if !is_valid_quick_reply_text(text) => {
+                    return Err(contract_usage_error());
+                }
+                ApiReplyInput::Key { key } if !is_valid_quick_reply_key(key) => {
+                    return Err(contract_usage_error());
+                }
+                _ => {}
+            }
+        }
+        ApiAgentOperation::Stop { agent } => {
+            if !agent.reference.is_valid() {
+                return Err(contract_usage_error());
+            }
+            if let Some(ref s) = agent.state
+                && parse_agent_state_str(s).is_none()
+            {
+                return Err(contract_usage_error());
+            }
+        }
+    }
+    Ok(parsed)
+}
+
+fn run_scoped_agent_command(
+    input_json: Value,
+    yes: bool,
+    stdin_is_tty: bool,
+    stderr_is_tty: bool,
+    output: &mut OutputWriter<'_>,
+) -> ExitCode {
+    let parsed = match validate_agent_command_input(input_json) {
+        Ok(p) => p,
+        Err(err) => return output.failure(&err),
+    };
+    let is_stop = matches!(
+        &parsed,
+        ApiAgentCommandInput::Owner {
+            operation: ApiAgentOperation::Stop { .. }
+        } | ApiAgentCommandInput::Remote {
+            operation: ApiAgentOperation::Stop { .. },
+            ..
+        }
+    );
+    if is_stop
+        && let Err(err) = confirm_mutating(
+            yes,
+            "agentCommand",
+            stdin_is_tty,
+            stderr_is_tty,
+            output.is_json(),
+        )
+    {
+        return output.failure(&err);
+    }
+
+    let state_dir = cli_state_dir();
+    let rt = match build_current_thread_runtime() {
+        Ok(rt) => rt,
+        Err(err) => return output.failure(&err),
+    };
+
+    let emit = |output: &mut OutputWriter<'_>, result: Value| {
+        output.record(&ApiResultRecord {
+            record_type: "api_result",
+            procedure: "agentCommand",
+            result: &result,
+        });
+    };
+
+    let res = rt.block_on(async {
+        let (remote_target, operation) = match parsed {
+            ApiAgentCommandInput::Owner { operation } => (None, operation),
+            ApiAgentCommandInput::Remote {
+                computer,
+                operation,
+            } => (
+                Some(resolve_remote_api_target(&state_dir, &computer).await?),
+                operation,
+            ),
+        };
+
+        match operation {
+            ApiAgentOperation::List => {
+                let (computer_id, resp) = match remote_target {
+                    None => {
+                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                            .await
+                            .map_err(map_api_connect_error)?;
+                        let r = client
+                            .list_agents(UNARY_CALL_TIMEOUT)
+                            .await
+                            .map_err(map_api_connect_error);
+                        client.close();
+                        (None, r?)
+                    }
+                    Some((acct, entry)) => {
+                        let id = entry.computer.id.clone();
+                        let r = list_remote_agents(&state_dir, &acct, &entry, UNARY_CALL_TIMEOUT)
+                            .await
+                            .map_err(|err| err.into_cli_error())?;
+                        (Some(id), r)
+                    }
+                };
+                if !resp.error_code.is_empty() {
+                    return Err(agent_failure(&resp.error_code));
+                }
+                for proto_entry in resp.entries {
+                    let Some(entry) = entry_from_proto(proto_entry) else {
+                        continue;
+                    };
+                    if let Some(ref cid) = computer_id
+                        && entry.reference.environment_id != *cid
+                    {
+                        return Err(CliError::new(
+                            ErrorCode::Failed,
+                            "The reply belongs to another Computer.",
+                            "sigo status",
+                        ));
+                    }
+                    emit(
+                        output,
+                        json!({ "kind": "agent", "entry": api_agent_entry_json(&entry) }),
+                    );
+                }
+                emit(output, json!({ "kind": "listed" }));
+                Ok(())
+            }
+            ApiAgentOperation::Wait { agent, timeout_ms } => {
+                let req = WaitAgentRequest {
+                    reference: Some(AgentTerminalRef {
+                        environment_id: agent.reference.environment_id,
+                        core_id: agent.reference.core_id,
+                        address: agent.reference.address,
+                    }),
+                    has_created_at: agent.created_at.is_some(),
+                    created_at: agent.created_at.unwrap_or(0),
+                    timeout_ms,
+                };
+                let call_timeout = Duration::from_millis(timeout_ms) + Duration::from_secs(25);
+                match remote_target {
+                    None => {
+                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                            .await
+                            .map_err(map_api_connect_error)?;
+                        let mut stream = match client.wait_agent(&req, call_timeout).await {
+                            Ok(s) => s,
+                            Err(err) => {
+                                client.close();
+                                return Err(map_api_connect_error(err));
+                            }
+                        };
+                        let mut finished = false;
+                        while let Ok(Some(resp)) = stream.recv_response::<WaitAgentResponse>().await
+                        {
+                            match WaitAgentEventKind::try_from(resp.kind)
+                                .unwrap_or(WaitAgentEventKind::Unspecified)
+                            {
+                                WaitAgentEventKind::Agent => {
+                                    if let Some(entry) = resp.entry.and_then(entry_from_proto) {
+                                        emit(
+                                            output,
+                                            json!({ "kind": "agent", "entry": api_agent_entry_json(&entry) }),
+                                        );
+                                    }
+                                }
+                                WaitAgentEventKind::Done => {
+                                    if let Some(entry) = resp.entry.and_then(entry_from_proto) {
+                                        emit(
+                                            output,
+                                            json!({ "kind": "done", "entry": api_agent_entry_json(&entry) }),
+                                        );
+                                    }
+                                    finished = true;
+                                    break;
+                                }
+                                WaitAgentEventKind::Error => {
+                                    client.close();
+                                    return Err(agent_failure(&resp.error_code));
+                                }
+                                WaitAgentEventKind::Unspecified => {}
+                            }
+                        }
+                        client.close();
+                        if !finished {
+                            return Err(CliError::new(
+                                ErrorCode::Failed,
+                                "The Agent stream ended before its result.",
+                                "sigo status",
+                            ));
+                        }
+                        Ok(())
+                    }
+                    Some((acct, entry)) => {
+                        let computer_id = entry.computer.id.clone();
+                        let mut remote_wait =
+                            open_remote_agent_wait(&state_dir, &acct, &entry, &req, call_timeout)
+                                .await
+                                .map_err(|err| err.into_cli_error())?;
+                        let mut finished = false;
+                        while let Ok(Some(resp)) = remote_wait
+                            .stream
+                            .recv_response::<WaitRemoteAgentResponse>()
+                            .await
+                        {
+                            match RemoteComputerOutcome::try_from(resp.outcome) {
+                                Ok(RemoteComputerOutcome::AgentEvent) => {
+                                    match RemoteAgentWaitEventKind::try_from(resp.event_kind)
+                                        .unwrap_or(RemoteAgentWaitEventKind::Unspecified)
+                                    {
+                                        RemoteAgentWaitEventKind::Agent => {
+                                            if let Some(e) = resp
+                                                .entry
+                                                .map(remote_agent_entry_to_proto)
+                                                .and_then(entry_from_proto)
+                                            {
+                                                if e.reference.environment_id != computer_id {
+                                                    remote_wait.client.close();
+                                                    return Err(CliError::new(
+                                                        ErrorCode::Failed,
+                                                        "The reply belongs to another Computer.",
+                                                        "sigo status",
+                                                    ));
+                                                }
+                                                emit(
+                                                    output,
+                                                    json!({ "kind": "agent", "entry": api_agent_entry_json(&e) }),
+                                                );
+                                            }
+                                        }
+                                        RemoteAgentWaitEventKind::Done => {
+                                            if let Some(e) = resp
+                                                .entry
+                                                .map(remote_agent_entry_to_proto)
+                                                .and_then(entry_from_proto)
+                                            {
+                                                if e.reference.environment_id != computer_id {
+                                                    remote_wait.client.close();
+                                                    return Err(CliError::new(
+                                                        ErrorCode::Failed,
+                                                        "The reply belongs to another Computer.",
+                                                        "sigo status",
+                                                    ));
+                                                }
+                                                emit(
+                                                    output,
+                                                    json!({ "kind": "done", "entry": api_agent_entry_json(&e) }),
+                                                );
+                                            }
+                                            finished = true;
+                                            break;
+                                        }
+                                        RemoteAgentWaitEventKind::Error => {
+                                            remote_wait.client.close();
+                                            return Err(agent_failure(&resp.agent_error_code));
+                                        }
+                                        RemoteAgentWaitEventKind::Unspecified => {}
+                                    }
+                                }
+                                Ok(RemoteComputerOutcome::Pending) => {
+                                    remote_wait.client.close();
+                                    return Err(pending_remote_approval_error(
+                                        &resp.verification_code,
+                                        &computer_id,
+                                    ));
+                                }
+                                _ => {
+                                    remote_wait.client.close();
+                                    return Err(report_remote_failure(
+                                        &resp.error_code,
+                                        &computer_id,
+                                    )
+                                    .into_cli_error());
+                                }
+                            }
+                        }
+                        remote_wait.client.close();
+                        if !finished {
+                            return Err(CliError::new(
+                                ErrorCode::Failed,
+                                "The Agent stream ended before its result.",
+                                "sigo status",
+                            ));
+                        }
+                        Ok(())
+                    }
+                }
+            }
+            ApiAgentOperation::Reply { request, input } => {
+                let (input_kind, input_value) = match input {
+                    ApiReplyInput::Text { text } => (ReplyInputKind::Text as i32, text),
+                    ApiReplyInput::Key { key } => (ReplyInputKind::Key as i32, key),
+                };
+                let req = ReplyAgentRequest {
+                    request: Some(ProtoAgentRequest {
+                        reference: Some(AgentTerminalRef {
+                            environment_id: request.reference.environment_id,
+                            core_id: request.reference.core_id,
+                            address: request.reference.address,
+                        }),
+                        created_at: request.created_at,
+                        turn: request.turn,
+                        blocked_at: request.blocked_at,
+                    }),
+                    input_kind,
+                    input_value,
+                };
+                let resp = match remote_target {
+                    None => {
+                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                            .await
+                            .map_err(map_api_connect_error)?;
+                        let r = client
+                            .reply_agent(&req, UNARY_CALL_TIMEOUT)
+                            .await
+                            .map_err(|_| agent_failure("outcome_unknown"));
+                        client.close();
+                        r?
+                    }
+                    Some((acct, entry)) => {
+                        reply_remote_agent(&state_dir, &acct, &entry, &req, UNARY_CALL_TIMEOUT)
+                            .await
+                            .map_err(|err| err.into_cli_error())?
+                    }
+                };
+                if !resp.error_code.is_empty() {
+                    return Err(agent_failure(&resp.error_code));
+                }
+                if resp.status != "sent" {
+                    return Err(CliError::new(
+                        ErrorCode::Failed,
+                        "The Request is no longer available to answer.",
+                        "sigo inbox",
+                    ));
+                }
+                let agent_val = resp
+                    .agent
+                    .and_then(entry_from_proto)
+                    .map(|e| api_agent_entry_json(&e));
+                emit(
+                    output,
+                    json!({ "kind": "reply", "result": { "status": "sent", "agent": agent_val } }),
+                );
+                Ok(())
+            }
+            ApiAgentOperation::Stop { agent } => {
+                let req = StopAgentRequest {
+                    reference: Some(AgentTerminalRef {
+                        environment_id: agent.reference.environment_id,
+                        core_id: agent.reference.core_id,
+                        address: agent.reference.address,
+                    }),
+                    has_created_at: agent.created_at.is_some(),
+                    created_at: agent.created_at.unwrap_or(0),
+                    turn: agent.turn,
+                    state: agent
+                        .state
+                        .as_deref()
+                        .and_then(parse_agent_state_str)
+                        .map_or(0, AgentState::to_proto),
+                    has_since: agent.since.is_some(),
+                    since: agent.since.unwrap_or(0),
+                };
+                let resp = match remote_target {
+                    None => {
+                        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                            .await
+                            .map_err(map_api_connect_error)?;
+                        let r = client
+                            .stop_agent(&req, UNARY_CALL_TIMEOUT)
+                            .await
+                            .map_err(|_| agent_failure("outcome_unknown"));
+                        client.close();
+                        r?
+                    }
+                    Some((acct, entry)) => {
+                        stop_remote_agent(&state_dir, &acct, &entry, &req, UNARY_CALL_TIMEOUT)
+                            .await
+                            .map_err(|err| err.into_cli_error())?
+                    }
+                };
+                if !resp.error_code.is_empty() {
+                    return Err(agent_failure(&resp.error_code));
+                }
+                if !resp.stopped {
+                    return Err(agent_failure("not_stopped"));
+                }
+                emit(output, json!({ "kind": "stopped" }));
+                Ok(())
+            }
+        }
+    });
+
+    match res {
+        Ok(()) => ExitCode::Success,
+        Err(err) => output.failure(&err),
+    }
+}
+
 /// Runs `sigo api <procedure> [--yes]`.
 pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> ExitCode {
     let stdin_is_tty = io::stdin().is_terminal();
@@ -292,6 +1127,15 @@ pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> E
         Ok(val) => val,
         Err(err) => return output.failure(&err),
     };
+
+    // 1b. Handle scoped CLI procedures (`terminalWrite`, `agentCommand`) supporting both owner
+    // and remote Computer scopes (ADR-0063, SIGO-871).
+    if procedure == "terminalWrite" {
+        return run_scoped_terminal_write(input_json, output);
+    }
+    if procedure == "agentCommand" {
+        return run_scoped_agent_command(input_json, yes, stdin_is_tty, stderr_is_tty, output);
+    }
 
     // 2. Look up procedure dynamically in the embedded FileDescriptorSet.
     let registry = DescriptorRegistry::load();
@@ -502,5 +1346,34 @@ mod tests {
 
         let empty = read_stdin_json(&b""[..], false).unwrap();
         assert_eq!(empty, Value::Object(Map::new()));
+    }
+
+    #[test]
+    fn scoped_terminal_write_and_agent_command_reject_invalid_inputs_without_leaking() {
+        let bad_tw = serde_json::json!({
+            "scope": "remote",
+            "computer": "env-1",
+            "operation": {
+                "action": "send",
+                "reference": { "environmentId": "env-1", "coreId": "c1", "address": "t1" },
+                "text": "ok",
+                "extra": "secret-leak"
+            }
+        });
+        let err = validate_terminal_write_input(bad_tw).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Usage);
+        assert!(!err.message.contains("secret-leak"));
+
+        let bad_agent = serde_json::json!({
+            "scope": "remote",
+            "computer": "env-1",
+            "operation": {
+                "action": "wait",
+                "agent": { "reference": { "environmentId": "env-1", "coreId": "c1", "address": "t1" }, "createdAt": 1 },
+                "timeoutMs": 0
+            }
+        });
+        let err = validate_agent_command_input(bad_agent).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Usage);
     }
 }

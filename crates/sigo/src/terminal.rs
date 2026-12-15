@@ -21,12 +21,14 @@ use sigo_records::reference::{
 use crate::codes::{ErrorCode, ExitCode};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
+use crate::remote_computer::{exec_remote_terminal_program, send_remote_terminal_input};
 use crate::table::format_table;
+use crate::workbench::read_workbench_catalog;
 
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(10);
-const SEND_TIMEOUT: Duration = Duration::from_secs(15);
-const EXEC_TIMEOUT: Duration = Duration::from_secs(20);
+const SEND_TIMEOUT: Duration = Duration::from_secs(20);
+const EXEC_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_EXEC_TIMEOUT_SECS: u32 = 10;
 
 #[derive(Debug, Clone, Serialize)]
@@ -339,6 +341,24 @@ pub fn resolve_pane_or_fail<'a>(
     command: &str,
     missing_is_unavailable: bool,
 ) -> Result<(&'a TerminalRow, ReferenceLocation), CliError> {
+    resolve_pane_in_catalog(
+        &projected.catalog,
+        &projected.terminal_rows,
+        &projected.context,
+        selector,
+        command,
+        missing_is_unavailable,
+    )
+}
+
+fn resolve_pane_in_catalog<'a>(
+    catalog: &[ReferenceComputer],
+    terminal_rows: &'a [TerminalRow],
+    context: &ReferenceContext,
+    selector: Option<&str>,
+    command: &str,
+    missing_is_unavailable: bool,
+) -> Result<(&'a TerminalRow, ReferenceLocation), CliError> {
     if let Some(sel) = selector
         && parse_reference(sel, ResourceKind::Pane).is_none()
     {
@@ -352,12 +372,7 @@ pub fn resolve_pane_or_fail<'a>(
         ));
     }
 
-    let res = resolve_reference(
-        &projected.catalog,
-        ResourceKind::Pane,
-        selector,
-        Some(&projected.context),
-    );
+    let res = resolve_reference(catalog, ResourceKind::Pane, selector, Some(context));
     match res {
         ReferenceResolution::Resolved { location } => {
             let Some(target_id) = location.target_id.as_deref() else {
@@ -366,8 +381,7 @@ pub fn resolve_pane_or_fail<'a>(
             let Some(address) = location.terminal_address.as_deref() else {
                 return Err(terminal_write_error("terminal_unavailable"));
             };
-            let row = projected
-                .terminal_rows
+            let row = terminal_rows
                 .iter()
                 .find(|r| {
                     r.computer_id == location.computer_id
@@ -541,30 +555,58 @@ pub fn run_send(reference: String, text: String, output: &mut OutputWriter<'_>) 
     };
 
     let result = rt.block_on(async {
-        let projected = fetch_local_catalog(&state_dir).await?;
-        let (row, _loc) =
-            resolve_pane_or_fail(&projected, Some(&reference), "sigo terminal send", true)?;
+        let multi = read_workbench_catalog(
+            &state_dir,
+            None,
+            Some(&reference),
+            Some(ResourceKind::Pane),
+            "sigo terminal send",
+        )
+        .await?;
+        let (row, _loc) = resolve_pane_in_catalog(
+            &multi.projected.catalog,
+            &multi.projected.terminal_rows,
+            &multi.projected.context,
+            Some(&reference),
+            "sigo terminal send",
+            true,
+        )?;
         if row.state != "live" {
             return Err(terminal_write_error("terminal_unavailable"));
         }
-        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
-            .await
-            .map_err(map_daemon_connect_error)?;
-        let resp = client
-            .send_terminal_input(
-                &SendInputRequest {
-                    reference: Some(TerminalRef {
-                        environment_id: row.computer_id.clone(),
-                        core_id: row.target_id.clone(),
-                        address: row.address.clone(),
-                    }),
-                    data: text.into_bytes(),
-                },
-                SEND_TIMEOUT,
-            )
-            .await
-            .map_err(map_daemon_connect_error)?;
-        client.close();
+        let send_req = SendInputRequest {
+            reference: Some(TerminalRef {
+                environment_id: row.computer_id.clone(),
+                core_id: row.target_id.clone(),
+                address: row.address.clone(),
+            }),
+            data: text.into_bytes(),
+        };
+        let comp = multi.computers.iter().find(|c| c.id == row.computer_id);
+        let resp = if comp.is_some_and(|c| c.local) {
+            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                .await
+                .map_err(map_daemon_connect_error)?;
+            let r = client
+                .send_terminal_input(&send_req, SEND_TIMEOUT)
+                .await
+                .map_err(map_daemon_connect_error);
+            client.close();
+            r?
+        } else {
+            let (Some(acct), Some(entry)) =
+                (multi.account.as_ref(), comp.and_then(|c| c.entry.as_ref()))
+            else {
+                return Err(CliError::new(
+                    ErrorCode::SignInRequired,
+                    "Sign in to reach another Computer.",
+                    "sigo login",
+                ));
+            };
+            send_remote_terminal_input(&state_dir, acct, entry, &send_req, SEND_TIMEOUT)
+                .await
+                .map_err(|err| err.into_cli_error())?
+        };
         if !resp.accepted {
             return Err(terminal_write_error(&resp.error_code));
         }
@@ -615,31 +657,59 @@ pub fn run_exec(args: Vec<String>, output: &mut OutputWriter<'_>) -> ExitCode {
     };
 
     let result = rt.block_on(async {
-        let projected = fetch_local_catalog(&state_dir).await?;
-        let (row, _loc) =
-            resolve_pane_or_fail(&projected, Some(selector), "sigo terminal exec", true)?;
+        let multi = read_workbench_catalog(
+            &state_dir,
+            None,
+            Some(selector),
+            Some(ResourceKind::Pane),
+            "sigo terminal exec",
+        )
+        .await?;
+        let (row, _loc) = resolve_pane_in_catalog(
+            &multi.projected.catalog,
+            &multi.projected.terminal_rows,
+            &multi.projected.context,
+            Some(selector),
+            "sigo terminal exec",
+            true,
+        )?;
         if row.state != "live" {
             return Err(terminal_write_error("terminal_unavailable"));
         }
-        let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
-            .await
-            .map_err(map_daemon_connect_error)?;
-        let resp = client
-            .exec_terminal_program(
-                &ExecProgramRequest {
-                    reference: Some(TerminalRef {
-                        environment_id: row.computer_id.clone(),
-                        core_id: row.target_id.clone(),
-                        address: row.address.clone(),
-                    }),
-                    argv: argv.to_vec(),
-                    timeout_seconds: DEFAULT_EXEC_TIMEOUT_SECS,
-                },
-                EXEC_TIMEOUT,
-            )
-            .await
-            .map_err(map_daemon_connect_error)?;
-        client.close();
+        let exec_req = ExecProgramRequest {
+            reference: Some(TerminalRef {
+                environment_id: row.computer_id.clone(),
+                core_id: row.target_id.clone(),
+                address: row.address.clone(),
+            }),
+            argv: argv.to_vec(),
+            timeout_seconds: DEFAULT_EXEC_TIMEOUT_SECS,
+        };
+        let comp = multi.computers.iter().find(|c| c.id == row.computer_id);
+        let resp = if comp.is_some_and(|c| c.local) {
+            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                .await
+                .map_err(map_daemon_connect_error)?;
+            let r = client
+                .exec_terminal_program(&exec_req, EXEC_TIMEOUT)
+                .await
+                .map_err(map_daemon_connect_error);
+            client.close();
+            r?
+        } else {
+            let (Some(acct), Some(entry)) =
+                (multi.account.as_ref(), comp.and_then(|c| c.entry.as_ref()))
+            else {
+                return Err(CliError::new(
+                    ErrorCode::SignInRequired,
+                    "Sign in to reach another Computer.",
+                    "sigo login",
+                ));
+            };
+            exec_remote_terminal_program(&state_dir, acct, entry, &exec_req, EXEC_TIMEOUT)
+                .await
+                .map_err(|err| err.into_cli_error())?
+        };
         if !resp.error_code.is_empty() {
             return Err(terminal_write_error(&resp.error_code));
         }
