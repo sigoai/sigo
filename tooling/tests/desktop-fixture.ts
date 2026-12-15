@@ -69,6 +69,10 @@ export async function launchDesktop(
   const protoLaneExecutable =
     daemonExecutable ??
     (process.env.VITE_SIGO_DAEMON_PROTOCOL === "proto" ? process.env.SIGO_TEST_CLI : undefined);
+  const protoForegroundExecutable =
+    !installedRuntime && manageDaemon && env.SIGO_DESKTOP_DAEMON_MODE !== "external"
+      ? protoLaneExecutable
+      : undefined;
   const isolated = Object.fromEntries(
     Object.entries({
       HOME: root,
@@ -82,7 +86,8 @@ export async function launchDesktop(
       XDG_DATA_HOME: root,
       XDG_CACHE_HOME: root,
       SIGO_STATE_DIR: join(root, "state"),
-      ...((installedDesktop || protoLaneExecutable) && {
+      ...(protoForegroundExecutable && { SIGO_HOST_DAEMON_BIN: protoForegroundExecutable }),
+      ...(installedDesktop && {
         HC_SOCKET: join(root, "herdr-core", "default.sock"),
       }),
       ...(service ? { SIGO_SERVICE_ORIGIN: service.origin } : offline),
@@ -91,17 +96,12 @@ export async function launchDesktop(
   );
   // The packaged UI uses its normal managed client path. Provision the actual bundled binary
   // outside Electron so CI never registers a service in the runner's login session.
-  // In the Desktop proto lane (`VITE_SIGO_DAEMON_PROTOCOL=proto` + `SIGO_TEST_CLI`), launch the
-  // Rust daemon binary against the isolated state directory unless the test manages it directly.
-  const externalRuntime = installedRuntime || (manageDaemon ? protoLaneExecutable : undefined);
+  // In the unpackaged Desktop proto lane (`VITE_SIGO_DAEMON_PROTOCOL=proto` + `SIGO_TEST_CLI`),
+  // Electron itself supervises the Rust daemon via `SIGO_HOST_DAEMON_BIN` (single-service probe,
+  // crash restart, and clean shutdown on quit).
   const daemon =
-    externalRuntime &&
-    runHostDaemon(
-      { ...isolated, ...(installedRuntime && { SIGO_DAEMON_MANAGED: "1" }) },
-      20_000,
-      false,
-      externalRuntime,
-    );
+    installedRuntime &&
+    runHostDaemon({ ...isolated, SIGO_DAEMON_MANAGED: "1" }, 20_000, false, installedRuntime);
   let app: ElectronApplication;
   try {
     if (daemon) await daemon.origin;

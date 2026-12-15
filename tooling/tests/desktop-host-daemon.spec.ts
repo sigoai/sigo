@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
+import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import {
@@ -39,8 +40,18 @@ test.afterEach(async () => {
   root = undefined;
 });
 
-/** Host daemon utility process hosted by the main process. */
-function hostDaemonPids(electron: ElectronApplication) {
+/** Host daemon process hosted by the main process (utility process under orpc; Desktop-owned Rust daemon under proto). */
+async function hostDaemonPids(electron: ElectronApplication): Promise<number[]> {
+  if (process.env.VITE_SIGO_DAEMON_PROTOCOL === "proto") {
+    if (!root) return [];
+    const holder = await findServingHostDaemon(
+      join(root, "state"),
+      AbortSignal.timeout(1_500),
+      undefined,
+      "proto",
+    ).catch(() => undefined);
+    return holder?.host === "desktop" ? [holder.pid] : [];
+  }
   return electron.evaluate(({ app: electronApp }) =>
     electronApp
       .getAppMetrics()

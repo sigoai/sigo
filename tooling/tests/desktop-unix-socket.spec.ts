@@ -3,7 +3,16 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
-import { hostDaemonStatusSchema } from "../../contexts/environment/src/contract.ts";
+import {
+  accountLinkStatusSchema,
+  coreLogSchema,
+  corePowerReplySchema,
+  coreSelectReplySchema,
+  coreStateSchema,
+  hostDaemonStatusSchema,
+  localEnvironmentSchema,
+} from "../../contexts/environment/src/contract.ts";
+import { startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
 import { startRustDesktopContract } from "./workbench-contract/desktop.ts";
@@ -274,6 +283,143 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
       expect(oversized.status).toBe(413);
     } finally {
       await env.stop();
+    }
+  });
+
+  test("manages multi-core discovery, persisted selection, connection log, power events, and local environment over Unix socket proto RPCs @desktop", async () => {
+    test.skip(
+      !isProtoLane || !rustCli || !existsSync(rustCli) || !process.env.SIGO_TEST_HC,
+      "Requires Desktop proto build (VITE_SIGO_DAEMON_PROTOCOL=proto), SIGO_TEST_CLI, and SIGO_TEST_HC.",
+    );
+    test.setTimeout(90_000);
+
+    root = mkdtempSync("/tmp/sigo-dcore-");
+    chmodSync(root, 0o700);
+    const stateDir = join(root, "state");
+    mkdirSync(stateDir, { mode: 0o700 });
+    const runtimeCoresDir = join(root, "herdr-core");
+    mkdirSync(runtimeCoresDir, { mode: 0o700 });
+
+    const coreA = await startCore(
+      join(root, "core-a"),
+      "core-a",
+      join(runtimeCoresDir, "core-a.sock"),
+    );
+    const coreB = await startCore(
+      join(root, "core-b"),
+      "core-b",
+      join(runtimeCoresDir, "core-b.sock"),
+    );
+    try {
+      const daemonEnv = {
+        PATH: process.env.PATH ?? "",
+        HOME: root,
+        XDG_RUNTIME_DIR: root,
+        XDG_CONFIG_HOME: root,
+        XDG_STATE_HOME: root,
+        XDG_DATA_HOME: root,
+        XDG_CACHE_HOME: root,
+        SIGO_STATE_DIR: stateDir,
+        SIGO_PORT: "0",
+      };
+
+      daemon = runHostDaemon(daemonEnv, 20_000, false, rustCli);
+      await daemon.origin;
+
+      app = await launchDesktop(root, undefined, {
+        manageDaemon: false,
+        env: { SIGO_STATE_DIR: stateDir },
+      });
+      const window = await app.firstWindow();
+      await window.waitForFunction(() =>
+        Boolean(
+          (globalThis as { desktopWorkbench?: RendererDesktopBridge }).desktopWorkbench?.daemon,
+        ),
+      );
+
+      const post = (path: string, body: unknown = {}) =>
+        window.evaluate(
+          async ({ targetPath, payload }) => {
+            const response = await fetch(targetPath, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            return { status: response.status, body: (await response.json()) as unknown };
+          },
+          { targetPath: path, payload: body },
+        );
+
+      const envReply = await post("/api/environment");
+      expect(envReply.status).toBe(200);
+      const localEnv = localEnvironmentSchema.parse(envReply.body);
+      expect(localEnv.id.length).toBeGreaterThan(0);
+
+      const linkReply = await post("/api/account/link/status");
+      expect(linkReply.status).toBe(200);
+      expect(accountLinkStatusSchema.parse(linkReply.body)).toEqual({ linked: null, login: null });
+
+      const initialCoreReply = await post("/api/core");
+      expect(initialCoreReply.status).toBe(200);
+      const initialCore = coreStateSchema.parse(initialCoreReply.body);
+      expect(initialCore.current.source.kind).toBe("scanned");
+      expect(initialCore.current.state).toBe("reachable");
+      expect(initialCore.candidates.map((c) => c.socket)).toEqual(
+        expect.arrayContaining([coreA.socketPath, coreB.socketPath]),
+      );
+
+      const selectReply = await post("/api/core/select", { socket: coreB.socketPath });
+      expect(selectReply.status).toBe(200);
+      expect(coreSelectReplySchema.parse(selectReply.body)).toEqual({ outcome: "selected" });
+
+      const invalidSelect = await post("/api/core/select", { socket: "relative.sock" });
+      expect(invalidSelect.status).toBe(400);
+      expect(invalidSelect.body).toEqual({ error: "invalid_request" });
+
+      const powerSuspend = await post("/api/core/power", { event: "suspend", at: Date.now() });
+      expect(powerSuspend.status).toBe(200);
+      expect(corePowerReplySchema.parse(powerSuspend.body)).toEqual({
+        ok: true,
+        state: "suspended",
+      });
+
+      const powerResume = await post("/api/core/power", { event: "resume", at: Date.now() });
+      expect(powerResume.status).toBe(200);
+      expect(corePowerReplySchema.parse(powerResume.body)).toEqual({
+        ok: true,
+        state: "probing",
+      });
+
+      const logReply = await post("/api/core/log");
+      expect(logReply.status).toBe(200);
+      const logEntries = coreLogSchema.parse(logReply.body).entries;
+      expect(
+        logEntries.some(
+          (entry) => entry.kind === "selected" && entry.detail.includes("core-b.sock"),
+        ),
+      ).toBe(true);
+      expect(logEntries.some((entry) => entry.code === "power_suspend")).toBe(true);
+      expect(logEntries.some((entry) => entry.code === "power_resume")).toBe(true);
+
+      // Restart Rust daemon: saved core-b selection persists across restarts.
+      await daemon.stop();
+      daemon = runHostDaemon(daemonEnv, 20_000, false, rustCli);
+      await daemon.origin;
+
+      await expect
+        .poll(
+          async () => {
+            const reply = await post("/api/core");
+            if (reply.status !== 200) return undefined;
+            const parsed = coreStateSchema.parse(reply.body);
+            return `${parsed.current.source.kind}:${parsed.current.source.sockets.join(",")}`;
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(`selected:${coreB.socketPath}`);
+    } finally {
+      await coreA.stop();
+      await coreB.stop();
     }
   });
 });

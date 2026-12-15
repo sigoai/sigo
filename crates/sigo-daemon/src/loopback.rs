@@ -33,6 +33,10 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use uuid::Uuid;
 
+use crate::account_link::AccountLinkError;
+use crate::core_manage::{
+    SelectCoreError, account_link_status_to_json, core_log_to_json, core_state_to_json,
+};
 use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session};
@@ -59,6 +63,13 @@ const LOCAL_SESSION_PATH: &str = "/api/local/session";
 const PROTOCOL_HELLO_PATH: &str = "/api/protocol/hello";
 const HOST_DAEMON_STATUS_PATH: &str = "/api/companion";
 const TERMINALS_PATH: &str = "/api/terminals";
+const LOCAL_ENVIRONMENT_PATH: &str = "/api/environment";
+const ACCOUNT_LINK_PATH: &str = "/api/account/link";
+const ACCOUNT_LINK_STATUS_PATH: &str = "/api/account/link/status";
+const CORE_STATE_PATH: &str = "/api/core";
+const CORE_SELECT_PATH: &str = "/api/core/select";
+const CORE_LOG_PATH: &str = "/api/core/log";
+const CORE_POWER_PATH: &str = "/api/core/power";
 
 const MAX_HTTP_HEADER_BYTES: usize = 16 * 1024;
 const MAX_API_BODY_BYTES: usize = 4096;
@@ -1062,6 +1073,13 @@ async fn handle_connection(
         PROTOCOL_HELLO_PATH => handle_protocol_hello_http(&mut stream, &body, &ctx).await,
         HOST_DAEMON_STATUS_PATH => handle_companion_status_http(&mut stream, &ctx).await,
         TERMINALS_PATH => handle_terminals_directory_http(&mut stream, &ctx).await,
+        LOCAL_ENVIRONMENT_PATH => handle_local_environment_http(&mut stream, &ctx).await,
+        ACCOUNT_LINK_STATUS_PATH => handle_account_link_status_http(&mut stream, &ctx).await,
+        ACCOUNT_LINK_PATH => handle_account_link_http(&mut stream, &body, &ctx).await,
+        CORE_STATE_PATH => handle_core_state_http(&mut stream, &ctx).await,
+        CORE_SELECT_PATH => handle_core_select_http(&mut stream, &body, &ctx).await,
+        CORE_LOG_PATH => handle_core_log_http(&mut stream, &ctx).await,
+        CORE_POWER_PATH => handle_core_power_http(&mut stream, &body, &ctx).await,
         _ => write_api_error(&mut stream, "404 Not Found", "not_found", None).await,
     }
 }
@@ -1175,6 +1193,155 @@ async fn handle_protocol_hello_http(
         &encoded,
     )
     .await
+}
+
+async fn write_json_ok(stream: &mut TcpStream, value: &serde_json::Value) -> std::io::Result<()> {
+    let encoded = serde_json::to_vec(value).unwrap_or_default();
+    write_http_response(
+        stream,
+        "200 OK",
+        Some("application/json"),
+        API_SECURITY_HEADERS,
+        &encoded,
+    )
+    .await
+}
+
+async fn handle_local_environment_http(
+    stream: &mut TcpStream,
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    let env = ctx.rpc_state.streams.account_linker().local_environment();
+    write_json_ok(
+        stream,
+        &serde_json::json!({ "id": env.id, "name": env.name }),
+    )
+    .await
+}
+
+async fn handle_account_link_status_http(
+    stream: &mut TcpStream,
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    let status = ctx.rpc_state.streams.account_linker().status();
+    let payload = account_link_status_to_json(status.linked.as_ref(), status.login.as_ref());
+    write_json_ok(stream, &payload).await
+}
+
+async fn handle_account_link_http(
+    stream: &mut TcpStream,
+    body: &[u8],
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    #[derive(Deserialize)]
+    struct LinkBody {
+        service: String,
+        #[serde(default)]
+        bearer: Option<String>,
+    }
+    let Ok(parsed) = serde_json::from_slice::<LinkBody>(body) else {
+        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
+    };
+    match ctx
+        .rpc_state
+        .streams
+        .account_linker()
+        .link(&parsed.service, parsed.bearer.as_deref())
+        .await
+    {
+        Ok(resp) => {
+            let payload = account_link_status_to_json(resp.linked.as_ref(), resp.login.as_ref());
+            write_json_ok(stream, &payload).await
+        }
+        Err(AccountLinkError::InvalidRequest(_)) => {
+            write_api_error(stream, "400 Bad Request", "invalid_request", None).await
+        }
+    }
+}
+
+async fn handle_core_state_http(
+    stream: &mut TcpStream,
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    let state = ctx.rpc_state.streams.core_manager().get_core_state().await;
+    write_json_ok(stream, &core_state_to_json(&state)).await
+}
+
+async fn handle_core_select_http(
+    stream: &mut TcpStream,
+    body: &[u8],
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    #[derive(Deserialize)]
+    struct SelectBody {
+        socket: String,
+    }
+    let Ok(parsed) = serde_json::from_slice::<SelectBody>(body) else {
+        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
+    };
+    match ctx
+        .rpc_state
+        .streams
+        .core_manager()
+        .select_core(&parsed.socket)
+        .await
+    {
+        Ok(resp) => {
+            let outcome =
+                match sigo_protocol::environment::v1::CoreSelectOutcome::try_from(resp.outcome) {
+                    Ok(sigo_protocol::environment::v1::CoreSelectOutcome::Selected) => "selected",
+                    Ok(sigo_protocol::environment::v1::CoreSelectOutcome::Explicit) => "explicit",
+                    _ => "not_found",
+                };
+            write_json_ok(stream, &serde_json::json!({ "outcome": outcome })).await
+        }
+        Err(SelectCoreError::InvalidRequest(_)) => {
+            write_api_error(stream, "400 Bad Request", "invalid_request", None).await
+        }
+        Err(SelectCoreError::Internal(_)) => {
+            write_api_error(stream, "500 Internal Server Error", "internal_error", None).await
+        }
+    }
+}
+
+async fn handle_core_log_http(stream: &mut TcpStream, ctx: &GatewayContext) -> std::io::Result<()> {
+    let log = ctx.rpc_state.streams.core_manager().get_core_log();
+    write_json_ok(stream, &core_log_to_json(&log)).await
+}
+
+async fn handle_core_power_http(
+    stream: &mut TcpStream,
+    body: &[u8],
+    ctx: &GatewayContext,
+) -> std::io::Result<()> {
+    #[derive(Deserialize)]
+    struct PowerBody {
+        event: String,
+        at: i64,
+    }
+    let Ok(parsed) = serde_json::from_slice::<PowerBody>(body) else {
+        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
+    };
+    let event = match parsed.event.as_str() {
+        "suspend" => sigo_protocol::environment::v1::CorePowerEventKind::Suspend,
+        "resume" => sigo_protocol::environment::v1::CorePowerEventKind::Resume,
+        _ => return write_api_error(stream, "400 Bad Request", "invalid_request", None).await,
+    };
+    if parsed.at < 0 {
+        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
+    }
+    let resp = ctx
+        .rpc_state
+        .streams
+        .core_manager()
+        .report_power(event, parsed.at)
+        .await;
+    let state = match sigo_protocol::environment::v1::CorePowerState::try_from(resp.state) {
+        Ok(sigo_protocol::environment::v1::CorePowerState::Suspended) => "suspended",
+        Ok(sigo_protocol::environment::v1::CorePowerState::Probing) => "probing",
+        _ => "idle",
+    };
+    write_json_ok(stream, &serde_json::json!({ "ok": true, "state": state })).await
 }
 
 async fn handle_companion_status_http(

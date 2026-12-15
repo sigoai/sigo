@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
+import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
@@ -125,15 +126,32 @@ test("start at login runs Host daemon in the background without opening a window
       { timeout: 15_000 },
     )
     .toBe(true);
-  await expect
-    .poll(() =>
-      electron.evaluate(({ app: electronApp }) =>
-        electronApp
-          .getAppMetrics()
-          .some((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon"),
-      ),
-    )
-    .toBe(true);
+  if (process.env.VITE_SIGO_DAEMON_PROTOCOL === "proto") {
+    await expect
+      .poll(
+        async () =>
+          (
+            await findServingHostDaemon(
+              join(root!, "state"),
+              AbortSignal.timeout(1_500),
+              undefined,
+              "proto",
+            ).catch(() => undefined)
+          )?.host,
+        { timeout: 15_000 },
+      )
+      .toBe("desktop");
+  } else {
+    await expect
+      .poll(() =>
+        electron.evaluate(({ app: electronApp }) =>
+          electronApp
+            .getAppMetrics()
+            .some((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon"),
+        ),
+      )
+      .toBe(true);
+  }
   expect(electron.windows()).toHaveLength(0);
   expect(await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(
     0,

@@ -79,6 +79,21 @@ pub const METHOD_ENVIRONMENT_DIAGNOSTICS: &str =
 pub const METHOD_ENVIRONMENT_STREAM: &str =
     "/sigo.environment.v1.EnvironmentStreamService/StreamEnvironment";
 
+/// Fully qualified RPC method paths for `sigo.environment.v1.CoreManagementService`.
+pub const METHOD_CORE_GET_LOCAL_ENVIRONMENT: &str =
+    "/sigo.environment.v1.CoreManagementService/GetLocalEnvironment";
+pub const METHOD_CORE_GET_ACCOUNT_LINK_STATUS: &str =
+    "/sigo.environment.v1.CoreManagementService/GetAccountLinkStatus";
+pub const METHOD_CORE_LINK_ACCOUNT: &str = "/sigo.environment.v1.CoreManagementService/LinkAccount";
+pub const METHOD_CORE_GET_CORE_STATE: &str =
+    "/sigo.environment.v1.CoreManagementService/GetCoreState";
+pub const METHOD_CORE_SELECT_CORE: &str = "/sigo.environment.v1.CoreManagementService/SelectCore";
+pub const METHOD_CORE_GET_CORE_LOG: &str = "/sigo.environment.v1.CoreManagementService/GetCoreLog";
+pub const METHOD_CORE_REPORT_CORE_POWER: &str =
+    "/sigo.environment.v1.CoreManagementService/ReportCorePower";
+pub const METHOD_CORE_GET_COMPANION_STATUS: &str =
+    "/sigo.environment.v1.CoreManagementService/GetCompanionStatus";
+
 /// Fully qualified RPC method paths for `sigo.environment.v1.ComputerService`.
 pub const METHOD_COMPUTER_MUTATE: &str = "/sigo.environment.v1.ComputerService/MutateComputer";
 pub const METHOD_COMPUTER_REFRESH_LINK: &str = "/sigo.environment.v1.ComputerService/RefreshLink";
@@ -123,6 +138,7 @@ pub const METHOD_WORKSPACES_FORGET: &str = "/sigo.workspaces.v1.WorkspaceReplica
 pub const DOMAIN_CODE_UPDATE_CLIENT: &str = "update_client";
 pub const DOMAIN_CODE_UPDATE_DAEMON: &str = "update_daemon";
 pub const DOMAIN_CODE_PERMISSION_DENIED: &str = "permission_denied";
+pub const DOMAIN_CODE_OWNER_ONLY: &str = "owner_only";
 pub const DOMAIN_CODE_CORE_UNAVAILABLE: &str = "core_unavailable";
 pub const DOMAIN_CODE_SIGN_IN_REQUIRED: &str = "sign_in_required";
 pub const DOMAIN_CODE_ACCOUNT_MISMATCH: &str = "account_mismatch";

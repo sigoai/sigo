@@ -70,8 +70,6 @@ const PROTO_LOOPBACK_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
   "create-terminal": "Layout create-terminal intent is owned by the Stage 6/7 Layout slice",
   rerun: "Terminal rerun endpoint is owned by the Stage 6/7 Layout/Terminals slice",
   "handoff-report": "Handoff report endpoints are owned by the Stage 6/7 Notifications slice",
-  "core-choice":
-    "Core selection and log endpoints are owned by the Stage 6/7 Core management slice",
   "owner-devices": "Owner device management endpoints are owned by the Stage 6/7 Access slice",
   "owner-tickets": "Add phone ticket endpoints are owned by the Stage 6/7 Access slice",
   "device-policy": "Device policy endpoints are owned by the Stage 6/7 Access slice",
