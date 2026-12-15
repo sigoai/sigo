@@ -1,3 +1,4 @@
+import type { DescriptionConversionSource } from "@sigo/collab/schema";
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
@@ -9,6 +10,10 @@ import {
   type TaskAddedSubTask,
   type UndoCreatedTasksResult,
 } from "../contract.ts";
+import {
+  claimTaskDescriptionConversion,
+  recordTaskDescriptionConversion,
+} from "./task-description-conversion.ts";
 import { handleDeleteTask } from "./task-store-deletion.ts";
 import { createTask } from "./task-store-mutations.ts";
 import { recordTaskEvent } from "./task-store-records.ts";
@@ -51,16 +56,28 @@ export function handleCreateManyTasks(
     throw new WorkspaceStoreError("INVALID_MUTATION", "Provide between 1 and 50 Tasks.");
   }
   const input = parsed.data;
-  return "tasks" in input ? createBatch(ctx, input.tasks) : undoBatch(ctx, input.undoOperationId);
+  return "tasks" in input
+    ? createBatch(ctx, input.tasks, input.conversion)
+    : undoBatch(ctx, input.undoOperationId);
 }
 
 function createBatch(
   ctx: WorkspaceMutationContext,
   inputs: readonly CreateTaskInput[],
+  conversion?: DescriptionConversionSource,
 ): CreateManyTasksResult {
   const receipt = readBatchReceipt(ctx, ctx.mutationId);
   if (receipt) return createManyTasksResultSchema.parse(JSON.parse(receipt.result_json));
 
+  if (conversion) {
+    const winner = claimTaskDescriptionConversion(ctx, conversion, inputs);
+    if (winner) {
+      const existing = batchReceiptSchema.parse(
+        ctx.tx.get("SELECT * FROM task_create_batches WHERE id = ?", winner),
+      );
+      return createManyTasksResultSchema.parse(JSON.parse(existing.result_json));
+    }
+  }
   const ids = new Set(inputs.map(({ id }) => id));
   if (ids.size !== inputs.length) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Provide each Task id only once.");
@@ -93,6 +110,7 @@ function createBatch(
       ctx.mutationId,
     );
   }
+  if (conversion) recordTaskDescriptionConversion(ctx, conversion);
   recordBatchActivity(ctx, result);
   return result;
 }
@@ -136,6 +154,13 @@ function undoBatch(ctx: WorkspaceMutationContext, operationId: string): UndoCrea
   const receipt = readBatchReceipt(ctx, operationId);
   if (!receipt)
     throw new WorkspaceStoreError("CONFLICT", "This creation batch is no longer available.");
+  const conversion = ctx.tx.get(
+    "SELECT 1 FROM task_description_conversions WHERE batch_id = ?",
+    operationId,
+  );
+  if (conversion && !ctx.internal) {
+    throw new WorkspaceStoreError("FORBIDDEN", "Undo this conversion from the description.");
+  }
   const { tasks } = createManyTasksResultSchema.parse(JSON.parse(receipt.result_json));
   const deletedTaskIds = tasks.map(({ task }) => task.id);
   const result: UndoCreatedTasksResult = { operationId, tasks: [], deletedTaskIds };
@@ -180,5 +205,8 @@ function undoBatch(ctx: WorkspaceMutationContext, operationId: string): UndoCrea
     ctx.mutationId,
     operationId,
   );
+  if (conversion) {
+    ctx.tx.run("DELETE FROM task_conversion_claims WHERE batch_id = ?", operationId);
+  }
   return result;
 }

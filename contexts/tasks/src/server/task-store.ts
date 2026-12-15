@@ -113,6 +113,12 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
                 : null,
           };
         },
+        reserveBodyWrite(tx, taskId) {
+          tx.run(
+            "UPDATE task_create_batch_items SET conflict = 'edited' WHERE task_id = ? AND conflict IS NULL",
+            taskId,
+          );
+        },
         applyBodyMarkdownSnapshot(ctx, input) {
           if (input.bodyKind !== "description") return;
           updateTaskDescriptionSnapshot(ctx, {

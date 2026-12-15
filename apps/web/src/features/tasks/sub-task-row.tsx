@@ -26,6 +26,7 @@ const propertyButton =
 export function SubTaskRow({
   task,
   move,
+  highlighted,
   statuses,
   members,
   progress,
@@ -39,6 +40,7 @@ export function SubTaskRow({
 }: {
   readonly task: TaskRow;
   readonly move: SubTaskRowMove | undefined;
+  readonly highlighted?: boolean | undefined;
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
   readonly progress: SubTaskProgress | undefined;
@@ -69,6 +71,7 @@ export function SubTaskRow({
       role="group"
       aria-label={task.title}
       data-slot="sub-task-row"
+      data-conversion-highlight={highlighted || undefined}
       data-dragging={move?.dragged || undefined}
       data-drop-position={move?.dropPosition}
       onDragOver={move?.onDragOver}
@@ -78,6 +81,7 @@ export function SubTaskRow({
       className={cn(
         "relative flex min-h-8.5 min-w-0 items-center gap-1 rounded-inner text-body hover:bg-fill-faint sm:gap-2",
         move?.dragged && "opacity-50",
+        highlighted && "bg-fill-selected",
         move?.dropPosition === "inside" && "bg-fill-selected ring-1 ring-accent ring-inset",
         depth === 1 && "pl-4",
         depth === 2 && "pl-8",

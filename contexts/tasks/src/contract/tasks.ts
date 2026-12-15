@@ -1,3 +1,4 @@
+import { descriptionConversionSourceSchema } from "@sigo/collab/schema";
 import { z } from "zod";
 
 import { taskDueDateSchema } from "../domain/due-date.ts";
@@ -138,10 +139,13 @@ export const createTaskResultSchema: z.ZodObject<{
 });
 export type CreateTaskResult = z.infer<typeof createTaskResultSchema>;
 
-const createTaskBatchSchema: z.ZodObject<{ tasks: z.ZodArray<typeof createTaskInputSchema> }> =
-  z.strictObject({
-    tasks: z.array(createTaskInputSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
-  });
+const createTaskBatchSchema: z.ZodObject<{
+  tasks: z.ZodArray<typeof createTaskInputSchema>;
+  conversion: z.ZodOptional<typeof descriptionConversionSourceSchema>;
+}> = z.strictObject({
+  tasks: z.array(createTaskInputSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
+  conversion: descriptionConversionSourceSchema.optional(),
+});
 const undoTaskBatchSchema: z.ZodObject<{ undoOperationId: z.ZodString }> = z.strictObject({
   undoOperationId: z.string().min(1),
 });

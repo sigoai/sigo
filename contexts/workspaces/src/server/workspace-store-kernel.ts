@@ -297,6 +297,27 @@ export class WorkspaceStoreKernel {
     return this.store.transaction((tx) => adapter.getBodyState(tx, entityId, bodyKind));
   }
 
+  /** Checks room write admission and records the owning module's guard in the same transaction. */
+  reserveEntityBodyWrite(
+    accountId: string,
+    entityType: string,
+    entityId: string,
+    bodyKind: string,
+  ): boolean {
+    this.ensureMigrated();
+    const adapter = this.bodyAdapters.get(entityType);
+    if (!adapter) return false;
+    return this.store.transaction((tx) => {
+      if (readMeta(tx, "deleted_at") !== undefined) return false;
+      const role = this.getMemberRole(accountId);
+      if (!role || role === "guest") return false;
+      const state = adapter.getBodyState(tx, entityId, bodyKind);
+      if (!state.exists || state.deleted) return false;
+      adapter.reserveBodyWrite?.(tx, entityId, bodyKind);
+      return true;
+    });
+  }
+
   /**
    * Writes a derived markdown snapshot back to the owning content module inside a single transaction
    * and broadcasts any emitted change records to connected Workspace sync clients.
@@ -369,6 +390,7 @@ export class WorkspaceStoreKernel {
     readonly mutationId: string;
     readonly type: string;
     readonly payload: unknown;
+    readonly internal?: boolean;
     readonly excludeSocketId?: string | undefined;
   }): Promise<WorkspaceMutateOutput> {
     return executeWorkspaceMutation(this.runtime, input);

@@ -16,6 +16,7 @@ import {
   type CollabRevisionSummary,
   type CollabRoomMetricEvent,
 } from "./schema.ts";
+import type { DescriptionConversionBatch } from "./task-description-conversion-contract.ts";
 
 /** Workspace-backed admission, registry, snapshot, and revision hooks implemented by the app room. */
 export abstract class CollabRoomHooks<
@@ -29,6 +30,21 @@ export abstract class CollabRoomHooks<
     identity: CollabRoomIdentity,
     accountId: string,
   ): Promise<CollabAdmissionResult>;
+
+  /** Reserves a Task description write before the room accepts an update. */
+  protected reserveBodyWrite(_identity: CollabRoomIdentity, _accountId: string): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
+  protected abstract readDescriptionConversionBatch(
+    identity: CollabRoomIdentity,
+    operationId: string,
+  ): Promise<DescriptionConversionBatch | null>;
+
+  protected abstract undoDescriptionConversionBatch(
+    identity: CollabRoomIdentity,
+    input: { readonly operationId: string; readonly actorId: string },
+  ): Promise<{ readonly kind: "undone" } | { readonly kind: "rejected"; readonly message: string }>;
 
   /** Queries `WorkspaceStore` for optional markdown seed when waking cold without an HTTP admission. */
   protected abstract getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null>;

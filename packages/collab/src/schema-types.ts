@@ -61,7 +61,7 @@ export type CollabRoomRouteMatch =
   | {
       readonly workspaceId: string;
       readonly roomId: string;
-      readonly mode: "ws" | "document" | "sync";
+      readonly mode: "ws" | "document" | "sync" | "description-conversion";
     }
   | {
       readonly workspaceId: string;

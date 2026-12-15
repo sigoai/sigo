@@ -6327,8 +6327,23 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-description-conversion.spec.ts#Converts selected description items and undoes them in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "convert",
+            "platform": "desktop",
+            "width": "wide|narrow"
+          },
+          "what": "The text selection toolbar contains the conversion action and its shortcut.",
+          "reason": "The existing editor keeps its keyboard formatting actions. SIGO-892 adds the selection action for converting description items.",
+          "ticket": "SIGO-892"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -6508,8 +6523,23 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-description-conversion.spec.ts#Converts selected description items and undoes them alongside co-editing",
+      "exceptions": [
+        {
+          "state": {
+            "state": "convert",
+            "platform": "web",
+            "width": "wide|narrow"
+          },
+          "what": "The text selection toolbar contains the conversion action and its shortcut.",
+          "reason": "The existing editor keeps its keyboard formatting actions. SIGO-892 adds the selection action for converting description items.",
+          "ticket": "SIGO-892"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",

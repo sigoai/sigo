@@ -138,6 +138,7 @@ export const MentionChip: TiptapNode<MentionChipOptions> = Node.create<MentionCh
 
   addAttributes() {
     return {
+      conversionId: { default: null, rendered: false },
       kind: {
         default: "document",
         parseHTML: (element: MinimalHtmlElement) => readMentionAttrsFromElement(element).kind,

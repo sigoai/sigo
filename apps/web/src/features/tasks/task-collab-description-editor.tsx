@@ -37,6 +37,7 @@ export interface TaskCollabDescriptionEditorProps {
   readonly workspaceId: string;
   readonly serviceOrigin: string;
   readonly task: TaskRow;
+  readonly onConvertSelection?: import("./task-collab-description-helpers.ts").CollabTiptapSurfaceProps["onConvertSelection"];
   readonly isClosedTask: boolean;
   readonly isOffline: boolean;
   readonly readOnly: boolean;
@@ -102,6 +103,7 @@ export function CollabBodyEditor({
   sessionOverride,
   initialUploads,
   initialSlashOpen,
+  onConvertSelection,
 }: CollabBodyEditorProps) {
   const isBrief = body.kind === "brief";
   const isClosedTask = body.kind === "description" && body.isClosedTask;
@@ -384,6 +386,7 @@ export function CollabBodyEditor({
     <CollabTiptapSurface
       key={activeSessionKey}
       isBrief={isBrief}
+      onConvertSelection={onConvertSelection}
       session={activeSession}
       workspaceId={workspaceId}
       serviceOrigin={serviceOrigin}

@@ -1,14 +1,12 @@
 import {
   TASK_PRIORITY_LABELS,
   selectSubTaskProgress,
-  type TaskEvent,
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
-import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   isActiveProject,
@@ -24,6 +22,11 @@ import {
   TaskDetailPropertyChips,
   type DetailPickerKind,
 } from "./task-detail-properties.tsx";
+import type { TaskDetailViewProps } from "./task-detail-view-types.ts";
+export type {
+  TaskDetailDescriptionSlotProps,
+  TaskDetailViewProps,
+} from "./task-detail-view-types.ts";
 import { TaskDetailTitle } from "./task-detail-title.tsx";
 import { indexTaskChildren, taskAncestors } from "./task-detail-tree.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
@@ -38,40 +41,6 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 // `width=narrow`; Decisions 0066, 0072, 0075, 0124; SIGO-654).
 // Exposes `renderDescription` and `renderHistoryPanel` slots so SIGO-655 swaps in Tiptap 3 + Yjs
 // collaborative editing and Description history with minimal diff.
-
-export interface TaskDetailDescriptionSlotProps {
-  readonly task: TaskRow;
-  readonly readOnly: boolean;
-  readonly historyOpen: boolean;
-  readonly onCloseHistory: () => void;
-}
-
-export interface TaskDetailViewProps {
-  readonly task: TaskRow;
-  readonly onCloseTask: () => void;
-  readonly onOpenTask: (taskKey: string) => void;
-  readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
-  /** Optional deterministic clock override for tests and Gallery fixtures. */
-  readonly now?: number | undefined;
-  /** Optional static Activity events override for tests and Gallery fixtures. */
-  readonly eventsOverride?: readonly TaskEvent[] | undefined;
-  /** Optional layout override for narrow-width tests and Gallery fixtures. */
-  readonly forceNarrow?: boolean | undefined;
-  /** Optional initial More actions menu open state for Gallery fixtures. */
-  readonly initialMenuOpen?: boolean | undefined;
-  /** SIGO-655 seam: swap in collaborative Tiptap 3 + Yjs description editor. */
-  readonly renderDescription?: ((props: TaskDetailDescriptionSlotProps) => ReactNode) | undefined;
-  /** SIGO-655 seam: Description history panel toggled from More actions (right column on wide, stacked on narrow). */
-  readonly renderHistoryPanel?:
-    | ((props: {
-        readonly task: TaskRow;
-        readonly isNarrow: boolean;
-        readonly onClose: () => void;
-      }) => ReactNode)
-    | undefined;
-  /** Optional callback fired when Description history opens or closes. */
-  readonly onHistoryOpenChange?: ((open: boolean) => void) | undefined;
-}
 
 export function TaskDetailView({
   task,
@@ -135,6 +104,7 @@ export function TaskDetailView({
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [subTaskComposerOpen, setSubTaskComposerOpen] = useState(false);
+  const [revealedSubTasks, setRevealedSubTasks] = useState<readonly string[]>();
   const [trackedTaskId, setTrackedTaskId] = useState(task.id);
   const [clockNow, setClockNow] = useState(() => Date.now());
 
@@ -143,6 +113,7 @@ export function TaskDetailView({
     setActivePicker(null);
     setHistoryOpen(false);
     setSubTaskComposerOpen(false);
+    setRevealedSubTasks(undefined);
   }
 
   useEffect(() => {
@@ -373,6 +344,7 @@ export function TaskDetailView({
                 readOnly: !canMutate,
                 historyOpen,
                 onCloseHistory: () => updateHistoryOpen(false),
+                onShowSubTasks: (ids) => setRevealedSubTasks([...ids]),
               })
             ) : (
               <TaskDescriptionSection task={task} readOnly={!canMutate} />
@@ -391,6 +363,7 @@ export function TaskDetailView({
               currentAccountId={currentAccountId}
               canMutate={canMutate}
               now={now}
+              revealedTaskIds={revealedSubTasks}
               composerOpen={subTaskComposerOpen}
               onComposerOpenChange={setSubTaskComposerOpen}
               onOpenTask={openRelatedTask}

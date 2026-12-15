@@ -19,7 +19,15 @@ import {
   sizeLimitWarningFor,
   textEncoder,
 } from "./task-collab-description-helpers.ts";
-import { TaskAttachmentUploadCard, type PendingAttachmentUpload } from "./task-collab-image.tsx";
+import {
+  TaskAttachmentInput,
+  TaskAttachmentUploadCard,
+  type PendingAttachmentUpload,
+} from "./task-collab-image.tsx";
+import {
+  TaskDescriptionSelectionToolbar,
+  useTaskDescriptionSelectionToolbar,
+} from "./task-description-selection-toolbar.tsx";
 import {
   applySlashBlockItem,
   filterSlashBlockItems,
@@ -31,6 +39,7 @@ import {
 
 export function CollabTiptapSurface({
   isBrief,
+  onConvertSelection,
   session,
   workspaceId,
   serviceOrigin,
@@ -54,6 +63,12 @@ export function CollabTiptapSurface({
     readonly selectedIndex: number;
   } | null>(null);
 
+  const selectionToolbar = useTaskDescriptionSelectionToolbar(containerRef, {
+    isBrief,
+    readOnly,
+    onConvertSelection,
+    session,
+  });
   const [uploads, setUploads] = useState<readonly PendingAttachmentUpload[]>(
     () => initialUploads ?? [],
   );
@@ -130,6 +145,7 @@ export function CollabTiptapSurface({
   }
 
   function syncSlashMenu(editor: Editor) {
+    selectionToolbar.sync(editor);
     setInTable(!readOnly && editor.isActive("table"));
     mentionHandleRef.current?.sync(editor);
     if (readOnly) {
@@ -160,6 +176,7 @@ export function CollabTiptapSurface({
   }
 
   function handleEditorKeyDown(event: KeyboardEvent): boolean {
+    if (selectionToolbar.handleKeyDown(event, editorRef.current)) return true;
     if (mentionHandleRef.current?.handleKeyDown(event, editorRef.current)) {
       return true;
     }
@@ -365,6 +382,7 @@ export function CollabTiptapSurface({
         </div>
       )}
 
+      <TaskDescriptionSelectionToolbar editor={editor} toolbar={selectionToolbar} />
       {inTable && <TableControlsToolbar editor={editor} readOnly={readOnly} />}
 
       <div
@@ -405,21 +423,7 @@ export function CollabTiptapSurface({
         handleRef={mentionHandleRef}
       />
 
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
-        aria-hidden="true"
-        tabIndex={-1}
-        className="hidden"
-        onChange={(event) => {
-          const files = event.target.files ? Array.from(event.target.files) : [];
-          event.target.value = "";
-          if (files.length > 0) {
-            startImageUploads(files);
-          }
-        }}
-      />
+      <TaskAttachmentInput inputRef={fileInputRef} onSelect={startImageUploads} />
     </section>
   );
 }

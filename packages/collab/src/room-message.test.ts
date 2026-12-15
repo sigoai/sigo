@@ -90,8 +90,8 @@ describe("handleRoomMessage blockId uniqueness enforcement", () => {
       peerB.getXmlFragment(COLLAB_XML_FRAGMENT_NAME).insert(0, [pB]);
       const updateB = Y.encodeStateAsUpdate(peerB);
 
-      handleRoomMessage(host, connA, encodeSyncUpdateFrame(updateA), () => {});
-      handleRoomMessage(host, connB, encodeSyncUpdateFrame(updateB), () => {});
+      void handleRoomMessage(host, connA, encodeSyncUpdateFrame(updateA), () => {});
+      void handleRoomMessage(host, connB, encodeSyncUpdateFrame(updateB), () => {});
 
       // Room and both peers converge on 2 blocks with distinct blockIds and all text preserved.
       const roomIds = collectYDocBlockIds(roomDoc);
@@ -151,7 +151,7 @@ describe("handleRoomMessage blockId uniqueness enforcement", () => {
       p.insert(0, [new Y.XmlText("Should never enter gen-2")]);
       stalePeer.getXmlFragment(COLLAB_XML_FRAGMENT_NAME).insert(0, [p]);
 
-      handleRoomMessage(
+      void handleRoomMessage(
         host,
         staleConn,
         encodeSyncUpdateFrame(Y.encodeStateAsUpdate(stalePeer)),

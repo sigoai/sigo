@@ -85,6 +85,7 @@ export interface WorkspaceMutationContext {
   readonly actorRole: WorkspaceRole;
   readonly actorName: string | null;
   readonly mutationId: string;
+  readonly internal: boolean;
   readonly now: number;
   readonly tx: SqliteExecutor;
   /** Checks whether the identifier still has post-commit purge work pending. */
@@ -231,6 +232,7 @@ export interface WorkspaceEntityBodySnapshotInput {
 export interface WorkspaceEntityBodyAdapter {
   readonly entityType: string;
   getBodyState(tx: SqliteExecutor, entityId: string, bodyKind: string): WorkspaceEntityBodyState;
+  reserveBodyWrite?(tx: SqliteExecutor, entityId: string, bodyKind: string): void;
   applyBodyMarkdownSnapshot(
     ctx: WorkspaceSystemTxContext,
     input: WorkspaceEntityBodySnapshotInput,

@@ -194,5 +194,32 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         );
       `,
     },
+    {
+      version: 11,
+      name: "reserve_description_conversion_sources",
+      sql: `
+        CREATE TABLE task_description_conversions (
+          batch_id TEXT PRIMARY KEY REFERENCES task_create_batches(id) ON DELETE CASCADE,
+          source_task_id TEXT NOT NULL,
+          source_json TEXT NOT NULL
+        );
+
+        CREATE TABLE task_conversion_claims (
+          source_task_id TEXT NOT NULL,
+          source_key TEXT NOT NULL,
+          block_id TEXT NOT NULL,
+          range_from INTEGER NOT NULL,
+          range_to INTEGER NOT NULL,
+          whole_item INTEGER NOT NULL,
+          batch_id TEXT NOT NULL REFERENCES task_description_conversions(batch_id) ON DELETE CASCADE,
+          PRIMARY KEY (source_task_id, source_key)
+        );
+
+        CREATE INDEX task_conversion_claims_block_idx
+          ON task_conversion_claims (source_task_id, block_id);
+        CREATE INDEX task_conversion_claims_batch_idx
+          ON task_conversion_claims (batch_id);
+      `,
+    },
   ],
 };

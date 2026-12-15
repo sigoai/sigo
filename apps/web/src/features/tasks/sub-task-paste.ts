@@ -16,9 +16,15 @@ const listMarkerPattern = /^(?:[-*+\u2022\u25e6\u2013\u2014]|\d+[.)])(?:\s+|$)/u
 const checkboxPattern = /^(?:\[([xX ])\]|([\u2610\u2611\u2612]))(?:\s+|$)/u;
 
 export function parseSubTaskPaste(text: string): readonly PastedSubTask[] {
-  const rows: PastedSubTask[] = [];
+  return parseSubTaskLines(text.split(/\r\n?|\n/u)).map(({ lineIndex: _lineIndex, ...row }) => row);
+}
+
+export function parseSubTaskLines(
+  lines: readonly string[],
+): readonly (PastedSubTask & { readonly lineIndex: number })[] {
+  const rows: (PastedSubTask & { readonly lineIndex: number })[] = [];
   const ancestors: { index: number; indent: number }[] = [];
-  for (const line of text.split(/\r\n?|\n/u)) {
+  for (const [lineIndex, line] of lines.entries()) {
     const whitespace = indentPattern.exec(line)?.[0] ?? "";
     const withoutMarker = line.slice(whitespace.length).replace(listMarkerPattern, "");
     const checkbox = checkboxPattern.exec(withoutMarker);
@@ -34,6 +40,7 @@ export function parseSubTaskPaste(text: string): readonly PastedSubTask[] {
       checkbox && (checkbox[1] ? checkbox[1] !== " " : checkbox[2] !== "\u2610"),
     );
     rows.push({
+      lineIndex,
       title,
       parentIndex: ancestors.at(-1)?.index ?? null,
       depth: ancestors.length,

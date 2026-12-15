@@ -4,6 +4,11 @@ import * as Y from "yjs";
 
 import { COLLAB_SCHEMA_VERSION, ensureYDocBlockIds } from "./block-ids.ts";
 import type { CollabRoomStats } from "./generation-contract.ts";
+import {
+  DescriptionConversionStorage,
+  writeDescriptionConversionReceipt,
+  type DescriptionConversionReceipt,
+} from "./room-description-conversion-storage.ts";
 import { COLLAB_MAX_STATE_BYTES, COLLAB_XML_FRAGMENT_NAME, markdownToYjsState } from "./schema.ts";
 import {
   commitGenerationCompactionTx,
@@ -46,11 +51,13 @@ export type {
  * - `seedOnceFromMarkdown()` seeds from markdown at most once when empty.
  */
 export class CollabRoomStorage {
+  readonly descriptionConversions: DescriptionConversionStorage;
   private readonly store: SqliteStore;
   private migrated = false;
 
   constructor(store: SqliteStore) {
     this.store = store;
+    this.descriptionConversions = new DescriptionConversionStorage(store);
   }
 
   ensureMigrated(now: () => number = () => Date.now()): void {
@@ -259,6 +266,10 @@ export class CollabRoomStorage {
     readonly actorName?: string | null | undefined;
     readonly now: number;
     readonly schemaVersion?: number | undefined;
+    readonly descriptionConversion?: {
+      readonly operationId: string;
+      readonly receipt: DescriptionConversionReceipt;
+    };
   }): { readonly seq: number } {
     this.ensureMigrated();
     return this.store.transaction((tx) => {
@@ -268,6 +279,10 @@ export class CollabRoomStorage {
         input.actorAccountId,
         input.now,
       );
+      if (input.descriptionConversion) {
+        const { operationId, receipt } = input.descriptionConversion;
+        writeDescriptionConversionReceipt(tx, operationId, receipt);
+      }
       const maxRaw = tx.get("SELECT MAX(seq) AS max_seq FROM collab_update_log");
       const seq = (maxRaw ? parseMaxSeqRow(maxRaw).max_seq : null) ?? 1;
 

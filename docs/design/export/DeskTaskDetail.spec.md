@@ -33,7 +33,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=deleted / owner-cleared / guest, platform=web, width=wide | web | partial | 1 |
 | state=co-editing / history / slash / uploading, platform=web, width=wide | web | implemented | 1 |
 | state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 1 |
-| state=convert / converted / convert-conflict, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=convert / converted / convert-conflict, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=direct-done / all-done / closed / canceled / completed-all, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=closed-limit, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=paste-preview / paste-limit / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
@@ -45,7 +45,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=offline-top-level / offline-no-project, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=progress-tip / siblings, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=convert / converted / convert-conflict, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=convert / converted / convert-conflict, width=wide / narrow, platform=web | web | partial | 1 |
 | state=direct-done / all-done / closed / canceled / completed-all, width=wide / narrow, platform=web | web | partial | 0 |
 | state=closed-limit, width=wide / narrow, platform=web | web | partial | 0 |
 | state=paste-preview / paste-limit / paste-created, width=wide / narrow, platform=web | web | partial | 2 |

@@ -70,6 +70,7 @@ async function taskWorkspace() {
   }
   return {
     mutate,
+    kernel,
     events: (taskId: string) =>
       kernel.query({ accountId: "owner", type: LIST_TASK_EVENTS_QUERY, payload: { taskId } }),
     create: (id: string, parentTaskId?: string) =>
@@ -215,6 +216,78 @@ describe("batch creation", () => {
       result: undo.result,
     });
     await expect(h.info("existing")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("records a live description edit before its Markdown snapshot can settle", async () => {
+    const h = await taskWorkspace();
+    await h.create("root");
+    await h.mutate(
+      CREATE_MANY_TASKS_MUTATION,
+      {
+        tasks: [{ id: "fresh", title: "New Task", parentTaskId: "root" }],
+      },
+      "owner",
+      "create-batch",
+    );
+
+    expect(h.kernel.reserveEntityBodyWrite("guest", "task", "fresh", "description")).toBe(false);
+    expect(h.kernel.reserveEntityBodyWrite("member", "task", "fresh", "description")).toBe(true);
+    await expect(
+      h.mutate(CREATE_MANY_TASKS_MUTATION, { undoOperationId: "create-batch" }),
+    ).rejects.toThrow("Someone edited PAY-2");
+    await expect(h.info("fresh")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("deduplicates independent conversion IDs and rejects a partly overlapping selection", async () => {
+    const h = await taskWorkspace();
+    await h.create("root");
+    const entry = {
+      blockId: "row",
+      itemId: "item",
+      from: 0,
+      to: 3,
+      expected: '[{"type":"text","text":"One"}]',
+    };
+    const source = { taskId: "root", entries: [entry] };
+    const first = await h.mutate(
+      CREATE_MANY_TASKS_MUTATION,
+      {
+        tasks: [{ id: "first", title: "One", parentTaskId: "root" }],
+        conversion: source,
+      },
+      "owner",
+      "conversion-owner",
+    );
+    const duplicate = await h.mutate(
+      CREATE_MANY_TASKS_MUTATION,
+      {
+        tasks: [{ id: "duplicate", title: "One", parentTaskId: "root" }],
+        conversion: source,
+      },
+      "member",
+      "conversion-member",
+    );
+    expect(duplicate.result).toEqual(first.result);
+    expect(duplicate.changes).toEqual([]);
+    await expect(
+      h.mutate(
+        CREATE_MANY_TASKS_MUTATION,
+        {
+          tasks: [
+            { id: "duplicate", title: "One", parentTaskId: "root" },
+            { id: "extra", title: "Two", parentTaskId: "root" },
+          ],
+          conversion: {
+            ...source,
+            entries: [entry, { ...entry, blockId: "other", itemId: "another" }],
+          },
+        },
+        "member",
+      ),
+    ).rejects.toThrow("overlaps this selection");
+    await expect(
+      h.mutate(CREATE_MANY_TASKS_MUTATION, { undoOperationId: "conversion-owner" }),
+    ).rejects.toThrow("from the description");
   });
 
   it("accepts 50 rows and rejects empty, over-limit, and child-first batches", async () => {

@@ -15,7 +15,7 @@ import {
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
-import { useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 
 import { Button } from "../../ui/index.ts";
 import { NewTaskDialog, type NewTaskSubmitPayload } from "./new-task-dialog.tsx";
@@ -84,6 +84,7 @@ export function SubTasksSection({
   onUpdate,
   onMove,
   getToken,
+  revealedTaskIds,
   initialExpandedRows,
   initialHideCompleted,
   initialComposerDraft,
@@ -107,10 +108,13 @@ export function SubTasksSection({
   readonly onMove?: ((input: MoveTaskPositionInput) => void) | undefined;
   readonly onUpdate: ComponentProps<typeof SubTaskRow>["onUpdate"];
   readonly getToken?: (() => Promise<string>) | undefined;
+  readonly revealedTaskIds?: readonly string[] | undefined;
   readonly initialExpandedRows?: readonly string[] | undefined;
   readonly initialHideCompleted?: boolean | undefined;
   readonly initialComposerDraft?: NewTaskDraft | undefined;
 }) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const [previousReveal, setPreviousReveal] = useState(revealedTaskIds);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(true);
   const [expandedRows, setExpandedRows] = useState(() => new Set(initialExpandedRows));
@@ -118,6 +122,22 @@ export function SubTasksSection({
     () => initialHideCompleted ?? readHideCompletedSubTasks(),
   );
   const [dialogDraft, setDialogDraft] = useState<NewTaskDraft | null>(null);
+  if (revealedTaskIds !== previousReveal) {
+    setPreviousReveal(revealedTaskIds);
+    if (revealedTaskIds) {
+      setExpanded(true);
+      setExpandedRows(new Set([...expandedRows, ...revealedTaskIds]));
+      setHideCompleted(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!revealedTaskIds) return;
+    const section = sectionRef.current;
+    const target = section?.querySelector('[data-conversion-highlight="true"]') ?? section;
+    target?.scrollIntoView({ block: "nearest" });
+  }, [revealedTaskIds]);
+
   const children = childrenByParent.get(parent.id) ?? [];
   const hasChildren = children.length > 0;
   const showingChildren = expanded || composerOpen;
@@ -210,7 +230,12 @@ export function SubTasksSection({
   }
 
   return (
-    <section aria-label="Sub-tasks" data-slot="sub-tasks-section" className="min-w-0">
+    <section
+      ref={sectionRef}
+      aria-label="Sub-tasks"
+      data-slot="sub-tasks-section"
+      className="min-w-0"
+    >
       {canMutate && onMove && (
         <p role="status" className="sr-only">
           {moves.announcement}
@@ -302,6 +327,7 @@ export function SubTasksSection({
               key={row.id}
               task={row}
               move={moves.forRow(row)}
+              highlighted={revealedTaskIds?.includes(row.id)}
               statuses={statuses}
               members={members}
               progress={progressByParent.get(row.id)}

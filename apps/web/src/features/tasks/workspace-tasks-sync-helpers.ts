@@ -205,6 +205,9 @@ export interface TaskToastNotice {
 }
 
 export interface WorkspaceTasksContextValue {
+  readonly descriptionConversion?:
+    | import("./use-task-description-conversions.ts").TaskDescriptionConversions
+    | undefined;
   readonly workspace: Workspace;
   readonly serviceOrigin: string;
   readonly session: WorkspaceSyncSession;

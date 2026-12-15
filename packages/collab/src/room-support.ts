@@ -61,7 +61,7 @@ export type RestoreCollabRevisionResult =
     }
   | {
       readonly ok: false;
-      readonly code: "not_found" | "size_limit_exceeded" | "invalid_room";
+      readonly code: "not_found" | "size_limit_exceeded" | "invalid_room" | "write_unavailable";
       readonly message: string;
     };
 

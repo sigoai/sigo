@@ -122,6 +122,21 @@ export class RoomSnapshots {
     }
   }
 
+  reportSizeLimitExceeded(actualBytes: number, maxBytes: number): void {
+    const identity = this.#host.resolveIdentity();
+    if (!identity) return;
+    this.#host.reportRoomMetrics({
+      event: "collab_room_size_limit_exceeded",
+      workspaceId: identity.workspaceId,
+      roomId: identity.roomId,
+      entityType: identity.entityType,
+      entityId: identity.entityId,
+      generation: this.#host.currentGeneration(),
+      stateBytes: actualBytes,
+      maxStateBytes: maxBytes,
+    });
+  }
+
   flushIfDirty(now: number): Promise<void> {
     this.#snapshotFlush ??= this.#writePending(now).finally(() => {
       this.#snapshotFlush = undefined;

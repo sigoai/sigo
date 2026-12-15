@@ -35,6 +35,7 @@ export async function executeWorkspaceMutation(
     readonly mutationId: string;
     readonly type: string;
     readonly payload: unknown;
+    readonly internal?: boolean;
     readonly excludeSocketId?: string | undefined;
   },
 ): Promise<WorkspaceMutateOutput> {
@@ -61,6 +62,9 @@ export async function executeWorkspaceMutation(
       throw new WorkspaceStoreError("GUEST_READ_ONLY", "Guests have read-only access.");
     }
 
+    if (!input.internal && input.mutationId.startsWith("room:")) {
+      throw new WorkspaceStoreError("INVALID_MUTATION", "This mutation ID is reserved for rooms.");
+    }
     // Idempotency check by mutationId.
     const existingRaw = tx.get(
       "SELECT seq, result_json, changes_json FROM ws_mutations WHERE mutation_id = ?",
@@ -101,6 +105,7 @@ export async function executeWorkspaceMutation(
       actorRole,
       actorName,
       mutationId: input.mutationId,
+      internal: input.internal === true,
       now,
       tx,
       hasPendingEntityPurge: (entityType, entityId) =>

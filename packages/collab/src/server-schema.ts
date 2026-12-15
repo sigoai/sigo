@@ -31,6 +31,19 @@ export const COLLAB_ROOM_DO_MIGRATIONS: NamespaceMigrationSet = {
         );
       `,
     },
+    {
+      version: 2,
+      name: "record_task_description_conversion_phases",
+      sql: `
+        CREATE TABLE collab_description_conversions (
+          operation_id TEXT PRIMARY KEY,
+          phase TEXT NOT NULL,
+          receipt_json TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX collab_single_prepared_description_undo_idx
+          ON collab_description_conversions (phase) WHERE phase = 'prepared';
+      `,
+    },
   ],
 };
 

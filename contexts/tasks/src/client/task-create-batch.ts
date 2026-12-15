@@ -1,3 +1,4 @@
+import type { DescriptionConversionSource } from "@sigo/collab/schema";
 import {
   optimisticProjectAutoStart,
   type WorkspaceOptimisticOp,
@@ -23,6 +24,7 @@ import {
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
 
 export interface CreateTasksOptimisticallyInput {
+  readonly conversion?: DescriptionConversionSource;
   readonly tasks: readonly (Omit<CreateTaskInput, "id"> & { readonly id?: string })[];
   readonly mutationId?: string;
   readonly actorAccountId?: string;
@@ -113,7 +115,10 @@ export function createTasksOptimistically(
     };
   });
 
-  const payload = createManyTasksInputSchema.parse({ tasks: payloadTasks });
+  const payload = createManyTasksInputSchema.parse({
+    tasks: payloadTasks,
+    ...(input.conversion && { conversion: input.conversion }),
+  });
   const confirmed = session
     .mutate({
       mutationId,

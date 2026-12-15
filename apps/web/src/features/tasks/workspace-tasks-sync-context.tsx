@@ -44,6 +44,7 @@ export type {
   WorkspaceTasksContextValue,
   WorkspaceTasksSyncProviderProps,
 } from "./workspace-tasks-sync-helpers.ts";
+import { useTaskDescriptionConversions } from "./use-task-description-conversions.ts";
 import { useWorkspaceCollabPrefetch } from "./use-workspace-collab-prefetch.ts";
 import { useWorkspaceSyncState } from "./use-workspace-sync-state.ts";
 import { useWorkspaceTaskActions } from "./use-workspace-task-actions.ts";
@@ -242,6 +243,14 @@ function ActiveWorkspaceTasksSyncProvider({
     return createSyncTokenProvider(service, bridge)();
   }
 
+  const descriptionConversion = useTaskDescriptionConversions(
+    workspaceId && service && session && currentAccountId && canMutate
+      ? { workspaceId, serviceOrigin, session, accountId: currentAccountId, getToken: getAuthToken }
+      : null,
+    isOffline,
+    recordWorkspaceUndo,
+  );
+
   function setCollabRoomActive(roomId: string, active: boolean): void {
     if (active) {
       activeCollabRoomsRef.current.add(roomId);
@@ -352,6 +361,7 @@ function ActiveWorkspaceTasksSyncProvider({
           },
           createTask,
           createTaskBatch,
+          descriptionConversion,
           updateTask,
           deleteTask,
           restoreTask,
