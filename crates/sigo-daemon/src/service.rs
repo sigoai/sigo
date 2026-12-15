@@ -629,8 +629,14 @@ pub fn restart_service(reg: &ServiceRegistration) -> Result<ServiceStatus, Servi
     query_service_status(reg)
 }
 
-/// Reads the last 100 lines of the service log file (empty string if missing).
+/// Reads the last 100 lines of the Host daemon logs (preferring bounded `tracing` logs in
+/// `<state_dir>/logs/daemon.log`, falling back to the OS service stdout/stderr log file).
 pub fn read_service_logs(reg: &ServiceRegistration) -> Result<String, ServiceError> {
+    if let Ok(daemon_logs) = crate::logging::read_daemon_log_tail(&reg.state_directory, 100)
+        && !daemon_logs.is_empty()
+    {
+        return Ok(daemon_logs);
+    }
     let contents = match fs::read_to_string(&reg.log_file) {
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),

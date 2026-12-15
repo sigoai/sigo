@@ -16,12 +16,17 @@ import {
   type HostDaemonBenchmarkReport,
   type HostDaemonBenchmarkRun,
 } from "../bench/host-daemon-memory-metrics.ts";
+import {
+  formatRustMemoryBenchmarkMarkdown,
+  runRustDaemonMemoryBenchmark,
+} from "../check/measure-daemon-memory.mjs";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 import {
   collectBuildMetadata,
   collectEnvironmentMetadata,
+  detectBinaryRuntime,
   supportedPlatform,
   waitForProcessTreeSteadyIdle,
 } from "./host-daemon-memory-benchmark-helpers.ts";
@@ -38,6 +43,7 @@ import {
 } from "./host-daemon-memory-benchmark-scenarios.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { requirePerfLane } from "./perf-lane.ts";
+import { isProtoTestBackend } from "./proto-backend/index.ts";
 
 const ALIGNED_TRANSPORT_PHASES = [
   "carrier-connected",
@@ -59,6 +65,42 @@ test("packaged Host daemon memory, input receipt, and restart recovery benchmark
 
   const defaultBaseline = process.env.SIGO_BENCH_BASELINE?.trim() || compiledSigo();
   const config = parseBenchmarkConfig(process.env, defaultBaseline);
+  const baselineRuntime = await detectBinaryRuntime(config.baselineExecutable);
+
+  if (!config.candidateExecutable && (baselineRuntime === "rust" || isProtoTestBackend())) {
+    test.setTimeout(180_000);
+    const rustReport = await runRustDaemonMemoryBenchmark({
+      executablePath: config.baselineExecutable,
+      ...(process.env.SIGO_TEST_HC && { hcBinary: process.env.SIGO_TEST_HC }),
+    });
+    const jsonText = `${JSON.stringify(rustReport, null, 2)}\n`;
+    const markdownText = formatRustMemoryBenchmarkMarkdown(rustReport);
+
+    if (config.reportJsonPath) {
+      mkdirSync(dirname(config.reportJsonPath), { recursive: true });
+      writeFileSync(config.reportJsonPath, jsonText, "utf8");
+    }
+    if (config.reportMarkdownPath) {
+      mkdirSync(dirname(config.reportMarkdownPath), { recursive: true });
+      writeFileSync(config.reportMarkdownPath, markdownText, "utf8");
+    }
+
+    await info.attach("host-daemon-benchmark-report.json", {
+      contentType: "application/json",
+      body: jsonText,
+    });
+    await info.attach("host-daemon-benchmark-report.md", {
+      contentType: "text/markdown",
+      body: markdownText,
+    });
+    console.log("SIGO_HOST_DAEMON_BENCHMARK_SUMMARY\n" + markdownText);
+    expect(
+      rustReport.evaluation.passed,
+      `Rust memory benchmark breached ADR-0072 budgets:\n${markdownText}`,
+    ).toBe(true);
+    return;
+  }
+
   const schedule = buildRunSchedule(config);
   test.setTimeout(Math.max(240_000, schedule.length * 180_000));
 
