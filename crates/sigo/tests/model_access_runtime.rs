@@ -61,15 +61,11 @@ fn find_runtime_children(parent_pid: u32) -> Vec<u32> {
     let text = String::from_utf8_lossy(&out.stdout);
     let mut pids = Vec::new();
     for line in text.lines() {
-        let mut parts = line.trim().splitn(3, char::is_whitespace);
-        let Some(pid) = parts.next().and_then(|s| s.trim().parse::<u32>().ok()) else {
+        let mut parts = line.split_whitespace();
+        let Some(pid) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
             continue;
         };
-        let Some(ppid) = parts
-            .next()
-            .and_then(|s| s.split_whitespace().next())
-            .and_then(|s| s.parse::<u32>().ok())
-        else {
+        let Some(ppid) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
             continue;
         };
         let cmd = line.trim();
