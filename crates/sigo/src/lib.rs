@@ -21,6 +21,7 @@ pub mod table;
 pub mod task;
 pub mod terminal;
 pub mod terminal_attach;
+pub mod update;
 pub mod version;
 pub mod workbench;
 pub mod workspace;
@@ -37,6 +38,12 @@ pub fn run_env() -> i32 {
     }
     if args.first().map(String::as_str) == Some("--internal-runtime") {
         return runtime_host::run(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some(sigo_daemon::updater::INTERNAL_MIGRATE_ARGUMENT) {
+        return update::run_internal_rehearse_migrations(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some(sigo_daemon::updater::INTERNAL_CUTOVER_ARGUMENT) {
+        return update::run_internal_runtime_cutover(&args[1..]);
     }
 
     let no_color = std::env::var_os("NO_COLOR").is_some();

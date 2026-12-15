@@ -2,11 +2,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rusqlite::backup::Backup;
 use rusqlite::{Connection, OpenFlags, params};
 use uuid::Uuid;
 
 use crate::error::StoreError;
 use crate::permissions::enforce_private_file_mode;
+use crate::store::open_query_only_existing;
 
 /// A single idempotent schema migration step.
 #[derive(Debug, Clone, Copy)]
@@ -64,22 +66,42 @@ impl Drop for RehearsalGuard {
     }
 }
 
-fn copy_database_files(src: &Path, dst: &RehearsalGuard) -> Result<(), StoreError> {
-    if src.exists() {
-        fs::copy(src, &dst.base)?;
-        enforce_private_file_mode(&dst.base)?;
-    }
-    for suffix in ["-wal", "-shm"] {
-        let mut src_sidecar = src.as_os_str().to_os_string();
-        src_sidecar.push(suffix);
-        let src_path = PathBuf::from(src_sidecar);
-        if src_path.exists() {
-            let dst_path = dst.sidecar(suffix);
-            fs::copy(&src_path, &dst_path)?;
-            enforce_private_file_mode(&dst_path)?;
+fn snapshot_connection_to_path(src: &Connection, dst: &Path) -> Result<(), StoreError> {
+    let mut dst_conn = Connection::open_with_flags(
+        dst,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    enforce_private_file_mode(dst)?;
+    let _ = dst_conn.busy_timeout(Duration::from_secs(5));
+
+    let backup_result = (|| -> Result<(), StoreError> {
+        let backup = Backup::new(src, &mut dst_conn)?;
+        backup.run_to_completion(100, Duration::from_millis(10), None)?;
+        Ok(())
+    })();
+
+    drop(dst_conn);
+    if backup_result.is_err() {
+        let _ = fs::remove_file(dst);
+        for suffix in ["-wal", "-shm"] {
+            let mut sidecar = dst.as_os_str().to_os_string();
+            sidecar.push(suffix);
+            let _ = fs::remove_file(PathBuf::from(sidecar));
         }
     }
-    Ok(())
+    backup_result
+}
+
+/// Creates a transactionally consistent standalone SQLite snapshot of `src` at `dst` using the
+/// SQLite Online Backup API.
+///
+/// Opens `src` read-write with `PRAGMA query_only = ON` (ADR-0068) so closed WAL databases without
+/// sidecars work and active uncheckpointed `-wal` pages are captured without mutating `src`.
+pub fn snapshot_sqlite_database(src: &Path, dst: &Path) -> Result<(), StoreError> {
+    let src_conn = open_query_only_existing(src, -1024, Duration::from_secs(5))?;
+    snapshot_connection_to_path(&src_conn, dst)
 }
 
 fn read_applied_max_version(conn: &Connection, namespace: &str) -> Result<u32, StoreError> {
@@ -175,13 +197,13 @@ pub fn rehearse_and_apply(
         return Ok(0);
     }
 
-    // Rehearse pending migrations on a private copy before modifying the live database.
+    // Rehearse pending migrations on a consistent online-backup snapshot before modifying the live database.
     let rehearsal = RehearsalGuard::new(db_path);
-    copy_database_files(db_path, &rehearsal).map_err(|err| {
+    snapshot_connection_to_path(conn, &rehearsal.base).map_err(|err| {
         StoreError::MigrationRehearsalFailed {
             namespace: plan.namespace.to_owned(),
             path: db_path.to_path_buf(),
-            detail: format!("failed to copy database for rehearsal: {err}"),
+            detail: format!("failed to snapshot database for rehearsal: {err}"),
         }
     })?;
 

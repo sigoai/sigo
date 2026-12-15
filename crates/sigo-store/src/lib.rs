@@ -11,7 +11,7 @@ pub use instance_lock::{
     AcquireOutcome, HolderRecord, INSTANCE_LOCK_FILE, InstanceLock, is_process_alive,
     read_instance_holder,
 };
-pub use migrations::{Migration, SchemaPlan, rehearse_and_apply};
+pub use migrations::{Migration, SchemaPlan, rehearse_and_apply, snapshot_sqlite_database};
 pub use permissions::{enforce_private_file_mode, ensure_private_dir, verify_private_dir_meta};
 pub use store::{SqliteStore, StoreConfig, open_query_only_existing, verify_existing_wal_database};
 
@@ -219,6 +219,69 @@ mod tests {
         };
         lock2.release();
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn online_backup_snapshot_captures_uncheckpointed_wal_without_mutating_live_db() {
+        let dir = temp_dir("sigo-store-snapshot-wal");
+        let db_path = dir.join("live.sqlite");
+        let snapshot_path = dir.join("snapshot.sqlite");
+
+        // Keep an active writer connection with WAL autocheckpoint disabled so committed rows live
+        // only in the `-wal` file and not in the main `.sqlite` file.
+        let writer = Connection::open(&db_path).unwrap();
+        writer
+            .execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 PRAGMA wal_autocheckpoint = 0;
+                 CREATE TABLE events (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+                 INSERT INTO events VALUES (1, 'checkpointed-or-wal');
+                 INSERT INTO events VALUES (2, 'wal-only-row');",
+            )
+            .unwrap();
+        assert!(
+            dir.join("live.sqlite-wal").exists(),
+            "expected active -wal file before snapshot"
+        );
+
+        snapshot_sqlite_database(&db_path, &snapshot_path).unwrap();
+        assert!(snapshot_path.exists());
+
+        // Snapshot must be a standalone consistent database containing both rows even without -wal.
+        assert!(!dir.join("snapshot.sqlite-wal").exists());
+        let snap_conn =
+            open_query_only_existing(&snapshot_path, -1024, std::time::Duration::from_secs(5))
+                .unwrap();
+        let rows: Vec<(i64, String)> = snap_conn
+            .prepare("SELECT id, body FROM events ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (1, "checkpointed-or-wal".to_owned()),
+                (2, "wal-only-row".to_owned()),
+            ]
+        );
+        drop(snap_conn);
+
+        // Mutating the snapshot must never affect the live database.
+        let snap_rw = Connection::open(&snapshot_path).unwrap();
+        snap_rw
+            .execute("INSERT INTO events VALUES (3, 'mutated-in-copy')", [])
+            .unwrap();
+        drop(snap_rw);
+
+        let live_count: i64 = writer
+            .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(live_count, 2);
+
+        drop(writer);
         let _ = fs::remove_dir_all(&dir);
     }
 }
