@@ -669,6 +669,10 @@
 .workbench-anchor-left {
   left: 12px;
 }
+.workbench-anchor-left > [data-sidebar-toggle] {
+  width: var(--sidebar-toggle-size);
+  height: var(--sidebar-toggle-size);
+}
 .workbench-anchor-right {
   right: calc(10px + var(--window-controls-width));
 }
@@ -793,6 +797,7 @@ body:has(> [data-slot="desktop-update-restarting"])
 }
 :root {
   --window-controls-width: 0px;
+  --sidebar-toggle-size: 32px;
 }
 /* Windows window controls (WindowControls): three 28px icon buttons, each with a 4px gap before it, pinned right of the rail toggle. */
 :root[data-titlebar="custom"] {
@@ -856,15 +861,30 @@ body:has(> [data-slot="desktop-update-restarting"])
   }
 }
 :root[data-titlebar="inset"] {
+  --sidebar-anchor-inset: 84px;
+  --sidebar-collapsed-titlebar-inset: 120px;
+
+  &[data-window-full-screen] {
+    /* Center over the Search magnifier: two px-3 insets and half its size-3.75 width. */
+    --sidebar-anchor-inset: calc(var(--spacing) * 7.875 - var(--sidebar-toggle-size) / 2);
+    --sidebar-collapsed-titlebar-inset: calc(
+      var(--sidebar-anchor-inset) + var(--sidebar-toggle-size) + var(--spacing)
+    );
+  }
+
   /* Pin the left toggle right beside macOS traffic lights, and keep tab bar leading space monotonically clear of traffic lights + toggle. */
   & .workbench-anchor-left {
-    left: 84px;
+    left: var(--sidebar-anchor-inset);
   }
   & .workbench-tabs {
-    padding-left: calc(6px + (1 - var(--shell-left-progress)) * 114px);
+    padding-left: calc(
+      6px + (1 - var(--shell-left-progress)) * (var(--sidebar-collapsed-titlebar-inset) - 6px)
+    );
   }
   & .bot-chat-header {
-    padding-left: calc(42px + (1 - var(--shell-left-progress, 1)) * 78px);
+    padding-left: calc(
+      42px + (1 - var(--shell-left-progress, 1)) * (var(--sidebar-collapsed-titlebar-inset) - 42px)
+    );
   }
   & body > #root > header {
     padding-left: 84px;
@@ -898,7 +918,7 @@ body:has(> [data-slot="desktop-update-restarting"])
     padding: 0 calc(46px + var(--window-controls-width)) 0 48px;
   }
   :root[data-titlebar="inset"] .workbench-titlebar {
-    padding-left: 120px;
+    padding-left: var(--sidebar-collapsed-titlebar-inset);
   }
   .workbench-tabs {
     padding: 6px 6px 0;
@@ -910,7 +930,7 @@ body:has(> [data-slot="desktop-update-restarting"])
     padding-left: 6px;
   }
   :root[data-titlebar="inset"] .workbench-shell[data-sidebar="collapsed"] .workbench-tabs {
-    padding-left: 120px;
+    padding-left: var(--sidebar-collapsed-titlebar-inset);
   }
   .workbench-tabs-reveal {
     transition: none;
@@ -919,7 +939,7 @@ body:has(> [data-slot="desktop-update-restarting"])
     left: 10px;
   }
   :root[data-titlebar="inset"] .workbench-anchor-left {
-    left: 84px;
+    left: var(--sidebar-anchor-inset);
   }
   .workbench-anchor-right {
     right: calc(10px + var(--window-controls-width));

@@ -13,28 +13,28 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.sidebar-toggle:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 .tip{position:relative}
 .tip::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);white-space:nowrap;padding:4px 8px;border-radius:var(--radius-inner);font-size:12px;line-height:16px;background:var(--surface-card);color:var(--fg);box-shadow:var(--elevation-lift);opacity:0;pointer-events:none;z-index:5}
 .tip:hover::after,.tip:focus-visible::after{opacity:1;transition:opacity .12s .3s}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="width: 100%; height: 900px; display: flex; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; overflow: hidden; -webkit-font-smoothing: antialiased">
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; display: flex; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; overflow: hidden; -webkit-font-smoothing: antialiased">
+  <sc-if value="{{showTrafficLights}}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; top: 16px; left: 18px; display: flex; gap: 8px" aria-hidden="true">
+      <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
+      <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
+      <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
+    </div>
+  </sc-if>
+  <button type="button" class="sidebar-toggle" aria-label="{{sidebarToggleLabel}}" title="{{sidebarToggleTooltip}}" aria-pressed="{{sidebarOpen}}" style="{{sidebarToggleStyle}}">
+    <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M6 3v10"></path></svg>
+  </button>
 
   <!-- Sidebar: a flat, full-height rail flush with the window edges, Linear-style (decision 0058). No card, radius, shadow, divider or material; the window ground shows through and the pane cards separate it from the main area. -->
   <sc-if value="{{sidebarOpen}}" hint-placeholder-val="{{ true }}">
   <aside style="flex: none; width: 264px; height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; background: transparent; overflow: hidden">
-    <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 18px">
-      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
-      <div style="display: flex; gap: 8px" aria-hidden="true">
-        <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-        <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-        <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-      </div>
-      </sc-if>
-      <span style="flex: 1"></span>
-      <button type="button" aria-label="Collapse sidebar" style="{{iconBtn}}">
-        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M6 3v10"></path></svg>
-      </button>
+    <div style="height: 44px; flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px">
       <button type="button" aria-label="New terminal" title="New terminal" style="{{iconBtn}}">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
       </button>
@@ -283,16 +283,7 @@ body{margin:0}
     <!-- Title bar (decision 0084): 44px, centered on the traffic lights; tabs sit directly on the window ground with no track. 6px above and below a 32px tab, so tab-to-card equals the pane gap and the window margin. The Space name appears only when the sidebar is collapsed; conditional observer presence sits on the right (decisions 0055, 0063) -->
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 2px 0 0">
       <sc-if value="{{sidebarCollapsed}}" hint-placeholder-val="{{ false }}">
-        <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
-        <div style="display: flex; gap: 8px; padding: 0 8px 0 6px" aria-hidden="true">
-          <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-          <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-          <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-        </div>
-        </sc-if>
-        <button type="button" aria-label="Expand sidebar" style="{{iconBtn}}">
-          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M6 3v10"></path></svg>
-        </button>
+        <div style="{{collapsedTitlebarSpacer}}" aria-hidden="true"></div>
         <span style="display: flex; align-items: center; gap: 8px; flex: none; padding: 0 8px 0 4px; font-size: 14px; font-weight: 600; color: var(--fg)">
           <span style="width: 20px; height: 20px; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--tile-1); color: var(--fg-on-tile-1)">H</span>
           sigo
@@ -457,7 +448,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -761,6 +752,11 @@ class Component extends DCLogic {
       onView: (v) => this.setState({ views: { ...views, [p.id]: v } })
     }));
     const tabCreateOpen = this.state.tabCreateOpen ?? this.props.tabCreateOpen ?? false;
+    const isDesktop = (this.props.platform ?? 'desktop') === 'desktop';
+    const fullScreen = isDesktop && !!this.props.fullScreen;
+    const showTrafficLights = isDesktop && !fullScreen;
+    const sidebarToggleLeft = showTrafficLights ? 84 : fullScreen ? 16 : 12;
+    const collapsedTitlebarSpacerWidth = showTrafficLights ? 112 : fullScreen ? 44 : 76;
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', requestMode: this.props.requestMode ?? 'options',
       groups, machines, tabs, panes,
       rowMenu: rowMenu,
@@ -777,7 +773,12 @@ class Component extends DCLogic {
       workEmpty: this.props.workEmpty ? Object.assign({ hasSecondary: !!this.props.workEmpty.secondary }, this.props.workEmpty) : { title: '', detail: '', primary: '', secondary: '', hasSecondary: false },
       workNotice: this.props.workNotice ?? { title: '', detail: '', countdown: '', note: '', primary: '', secondary: '', link: '' },
       workNoticeHint: ((this.props.workNotice && this.props.workNotice.hint) || []).map((h) => ({ t: h[0], style: h[1] === 'code' ? "font-family: var(--font-mono); color: var(--fg);" : '' })),
-      isDesktop: (this.props.platform ?? 'desktop') === 'desktop',
+      isDesktop,
+      showTrafficLights,
+      sidebarToggleLabel: this.props.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar',
+      sidebarToggleTooltip: this.props.sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar',
+      sidebarToggleStyle: 'position: absolute; z-index: 5; top: 6px; left: ' + sidebarToggleLeft + 'px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); cursor: pointer;',
+      collapsedTitlebarSpacer: 'flex: none; width: ' + collapsedTitlebarSpacerWidth + 'px;',
       sidebarCollapsed: !!this.props.sidebarCollapsed, sidebarOpen: !this.props.sidebarCollapsed,
       tabCreateOpen,
       scratchRunning: this.props.scratchRunning ?? false,

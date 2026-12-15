@@ -531,6 +531,7 @@
         "requestMode": "options|terminal",
         "bots": "signedOut",
         "platform": "desktop",
+        "fullScreen": "false",
         "sidebarCollapsed": "false|true"
       },
       "platform": "desktop",
@@ -596,6 +597,20 @@
           "ticket": "SIGO-238"
         }
       ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "platform": "desktop",
+        "fullScreen": "true",
+        "sidebarCollapsed": "false|true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-chrome.tsx#SidebarAnchorControls"
+      },
+      "fixture": "e2e:tooling/tests/desktop-full-screen.spec.ts#macOS full screen aligns the sidebar toggle with Search @desktop",
+      "status": "implemented"
     },
     {
       "board": "DeskShell",

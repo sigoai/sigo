@@ -34,11 +34,15 @@ export interface DesktopWorkbench {
    * `inset` (macOS) traffic lights overlap the top-left corner; `custom` (Windows) the page draws the window controls top-right.
    */
   titleBar: "inset" | "custom" | "native";
-  /** Window controls for `titleBar: "custom"`; `maximized` and its change events are unvalidated. */
+  /** Native window state is unvalidated. Full-screen tracking is available with an inset title bar. */
   windowControls?: {
     run(action: "minimize" | "toggle-maximize" | "close"): void;
     maximized(): Promise<unknown>;
     onMaximizedChange(listener: (maximized: unknown) => void): () => void;
+    fullScreen?: {
+      state(): Promise<unknown>;
+      onChange(listener: (fullScreen: unknown) => void): () => void;
+    };
   };
   /** Requests a Local owner carrier from the main process, delivered through preload. */
   secureChannel?: { connect(request: string): void };

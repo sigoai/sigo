@@ -164,6 +164,7 @@ export function SidebarAnchorControls({
   const phase = useSidebarPhase();
   const hint = useShortcutHint("toggle-sidebar");
   const label = sidebarCommandTitle(collapsed);
+  const tooltip = collapsed ? "Show sidebar" : "Hide sidebar";
   const showWebPalette = showPalette && phase !== "expanded";
   return (
     <>
@@ -175,7 +176,7 @@ export function SidebarAnchorControls({
         data-active={!collapsed || undefined}
         aria-label={label}
         aria-pressed={!collapsed}
-        title={hint ? `${label} ${hint}` : label}
+        title={hint ? `${tooltip} ${hint}` : tooltip}
         onClick={() => runShortcut("toggle-sidebar", stores)}
         className={HEADER_ICON_BUTTON}
       >

@@ -45,6 +45,16 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
   titleBar:
     process.platform === "darwin" ? "inset" : process.platform === "win32" ? "custom" : "native",
   windowControls: {
+    ...(process.platform === "darwin" && {
+      fullScreen: {
+        state: (): Promise<unknown> => electron.ipcRenderer.invoke("workbench-window-full-screen"),
+        onChange: (listener: (fullScreen: unknown) => void): (() => void) => {
+          const notify = (_event: unknown, fullScreen: unknown) => listener(fullScreen);
+          electron.ipcRenderer.on("window-full-screen", notify);
+          return () => electron.ipcRenderer.off("window-full-screen", notify);
+        },
+      },
+    }),
     run: (action: string) => electron.ipcRenderer.send("workbench-window-control", action),
     maximized: (): Promise<unknown> => electron.ipcRenderer.invoke("workbench-window-maximized"),
     onMaximizedChange: (listener: (maximized: unknown) => void): (() => void) => {

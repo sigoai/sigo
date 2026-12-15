@@ -319,7 +319,7 @@ test("Native sidebar shortcut, menu item, and button share the active action @de
     const collapse = page.getByRole("button", { name: "Collapse sidebar" });
     const expand = page.getByRole("button", { name: "Expand sidebar" });
     await expect(collapse).toBeVisible();
-    await expect(collapse).toHaveAttribute("title", `Collapse sidebar ${shortcut}`);
+    await expect(collapse).toHaveAttribute("title", `Hide sidebar ${shortcut}`);
 
     const output = page.getByRole("region", { name: "Terminal screen" }).first();
     await expect(output.locator("canvas")).toBeVisible();
@@ -352,7 +352,7 @@ test("Native sidebar shortcut, menu item, and button share the active action @de
     });
     await nativeKey(app, "B", mods, 2);
     await expect(expand).toBeVisible();
-    await expect(expand).toHaveAttribute("title", `Expand sidebar ${shortcut}`);
+    await expect(expand).toHaveAttribute("title", `Show sidebar ${shortcut}`);
     await expect
       .poll(() => app!.evaluate(() => Reflect.get(globalThis, "sidebarNativePhases")))
       .toEqual(["keyDown", "repeat", "repeat", "keyUp"]);
@@ -421,7 +421,7 @@ test("Native sidebar shortcut, menu item, and button share the active action @de
     });
     await page.reload();
     await expect(output.locator("canvas")).toBeVisible();
-    await expect(collapse).toHaveAttribute("title", "Collapse sidebar Keyboard layout unconfirmed");
+    await expect(collapse).toHaveAttribute("title", "Hide sidebar Keyboard layout unconfirmed");
     await collapse.focus();
     await collapse.evaluate((button) => {
       button.addEventListener("keydown", (event: Event) => {

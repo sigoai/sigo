@@ -75,6 +75,10 @@ export function createDesktopWindowController(deps: DesktopWindowDeps): DesktopW
     // Page-drawn Windows controls swap the maximize and restore glyphs.
     view.on("maximize", () => view.webContents.send("window-maximized", true));
     view.on("unmaximize", () => view.webContents.send("window-maximized", false));
+    if (process.platform === "darwin") {
+      view.on("enter-full-screen", () => view.webContents.send("window-full-screen", true));
+      view.on("leave-full-screen", () => view.webContents.send("window-full-screen", false));
+    }
     const lifetime = new AbortController();
     // One Local owner session per window: independent takeover scope; its observation streams close with `lifetime` on window close.
     window = {

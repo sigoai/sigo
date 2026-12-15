@@ -102,6 +102,10 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
     guard.assertWorkbench(event);
     return deps.getWindow()?.view.isMaximized() ?? false;
   });
+  ipcMain.handle("workbench-window-full-screen", (event) => {
+    guard.assertWorkbench(event);
+    return deps.getWindow()?.view.isFullScreen() ?? false;
+  });
   ipcMain.on(secureChannels.connect, (event, raw: unknown) => {
     try {
       guard.assertWorkbench(event);
