@@ -13,6 +13,7 @@ use sigo_protocol::terminal::v1::PrepareRestartResponse;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal_database};
 use tokio::sync::{mpsc, watch};
 
+use crate::access::AccessManager;
 use crate::account_link::AccountLinker;
 use crate::agents::projection::AgentProjectionManager;
 use crate::core_manage::CoreManager;
@@ -312,6 +313,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
 
     let holder = instance_lock.holder().clone();
     let supervision = SupervisionRegistry::new();
+    let access = AccessManager::new(options.state_dir.clone());
     let relay_state = RelayState::new();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (restart_tx, restart_rx) = mpsc::unbounded_channel();
@@ -406,6 +408,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         pid: u64::from(holder.pid),
         started_at_ms: holder.started_at,
         features: vec![
+            "access".to_owned(),
             "bots".to_owned(),
             "cli-agent".to_owned(),
             "computer".to_owned(),
@@ -419,6 +422,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         core_config: options.core_config.clone(),
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
+        access,
         streams: streams.clone(),
         agents: agents.clone(),
         workspace_replica: workspace_replica.clone(),

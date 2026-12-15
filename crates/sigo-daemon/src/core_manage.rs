@@ -33,9 +33,9 @@ use sigo_protocol::{
 use sigo_store::open_query_only_existing;
 use tokio::sync::watch;
 
+use crate::access::SessionCaller;
 use crate::account_link::AccountLinkError;
 use crate::core_probe::CoreConfig;
-use crate::peer::PeerCredentials;
 use crate::rpc_server::DaemonRpcState;
 use crate::supervisor::SupervisionRegistry;
 
@@ -916,18 +916,17 @@ async fn probe_report(source: &ResolvedCoreSource) -> CoreReport {
     }
 }
 
-fn require_strict_local_owner(peer: &PeerCredentials) -> Result<(), Trailer> {
-    // Unix socket peers always carry a verified non-zero PID (`peer.rs`), and loopback WS peers
-    // carry `std::process::id()` (`loopback.rs`). Remote Relay Trusted devices carry `pid == 0`
-    // and must always be rejected with `owner_only` (ADR-0014, SIGO-840).
-    if peer.is_local_owner && peer.pid > 0 {
-        Ok(())
-    } else {
-        Err(Trailer::error(
+fn require_strict_local_owner(caller: &SessionCaller) -> Result<(), Trailer> {
+    // Only authenticated Local owner sessions (Unix socket or loopback WS) may call
+    // CoreManagementService RPCs. Remote Relay Trusted devices (`SessionCaller::Relay`) and
+    // foreign local UIDs must always be rejected with `owner_only` (ADR-0014, SIGO-840).
+    match caller {
+        SessionCaller::Local(peer) if peer.is_local_owner => Ok(()),
+        _ => Err(Trailer::error(
             StatusCode::PermissionDenied,
             DOMAIN_CODE_OWNER_ONLY,
             "Only the local owner may call this procedure.",
-        ))
+        )),
     }
 }
 
@@ -936,16 +935,16 @@ fn require_strict_local_owner(peer: &PeerCredentials) -> Result<(), Trailer> {
 pub fn register_core_management_handlers(
     server: &RpcServer,
     state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
+    caller: SessionCaller,
 ) {
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_CORE_GET_LOCAL_ENVIRONMENT, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_strict_local_owner(&peer)?;
+                require_strict_local_owner(&caller)?;
                 let _req = GetLocalEnvironmentRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -964,12 +963,12 @@ pub fn register_core_management_handlers(
 
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_CORE_GET_ACCOUNT_LINK_STATUS, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_strict_local_owner(&peer)?;
+                require_strict_local_owner(&caller)?;
                 let _req = GetAccountLinkStatusRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -984,12 +983,12 @@ pub fn register_core_management_handlers(
 
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_CORE_LINK_ACCOUNT, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_strict_local_owner(&peer)?;
+                require_strict_local_owner(&caller)?;
                 let req = LinkAccountRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1016,12 +1015,12 @@ pub fn register_core_management_handlers(
 
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_CORE_GET_CORE_STATE, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_strict_local_owner(&peer)?;
+                require_strict_local_owner(&caller)?;
                 let _req = GetCoreStateRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1041,12 +1040,12 @@ pub fn register_core_management_handlers(
 
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_CORE_SELECT_CORE, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_strict_local_owner(&peer)?;
+                require_strict_local_owner(&caller)?;
                 let req = SelectCoreRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1076,12 +1075,12 @@ pub fn register_core_management_handlers(
 
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_CORE_GET_CORE_LOG, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_strict_local_owner(&peer)?;
+                require_strict_local_owner(&caller)?;
                 let _req = GetCoreLogRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1096,12 +1095,12 @@ pub fn register_core_management_handlers(
 
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_CORE_REPORT_CORE_POWER, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_strict_local_owner(&peer)?;
+                require_strict_local_owner(&caller)?;
                 let req = ReportCorePowerRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1141,9 +1140,9 @@ pub fn register_core_management_handlers(
         let state = Arc::clone(&state);
         server.handle_unary_bytes(METHOD_CORE_GET_COMPANION_STATUS, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_strict_local_owner(&peer)?;
+                require_strict_local_owner(&caller)?;
                 let _req = GetCompanionStatusRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1521,6 +1520,7 @@ mod tests {
             core_config,
             relay_state,
             supervision,
+            access: crate::access::AccessManager::new(dir.clone()),
             streams,
             agents,
             workspace_replica,
@@ -1575,8 +1575,8 @@ mod tests {
             ),
         ];
 
-        // 1. Remote Trusted device (`pid == 0`, `is_local_owner == true` as set by Relay responder)
-        //    must be rejected with PermissionDenied + domain_code `owner_only` on all 8 RPCs.
+        // 1. Remote Trusted device (`SessionCaller::Relay`) must be rejected with
+        //    PermissionDenied + domain_code `owner_only` on all 8 RPCs.
         {
             let (client_io, server_io) = UnixStream::pair().unwrap();
             let client_session = MuxSession::open_local(
@@ -1590,13 +1590,19 @@ mod tests {
                 SessionOptions::default(),
             );
             let server = RpcServer::new(server_session);
-            let trusted_device_peer = PeerCredentials {
-                uid: 0,
-                pid: 0,
-                start_time_us: 0,
-                is_local_owner: true,
-            };
-            register_core_management_handlers(&server, Arc::clone(&state), trusted_device_peer);
+            let (relay_ctx, _logout_rx, _rev_rx) = crate::access::RelayDeviceContext::new(
+                "trusted-device-1".to_owned(),
+                [0x04; sigo_channel::limits::POINT_SIZE],
+                "env-key".to_owned(),
+                None,
+                None,
+                None,
+            );
+            register_core_management_handlers(
+                &server,
+                Arc::clone(&state),
+                SessionCaller::Relay(relay_ctx),
+            );
             let srv_task = server.spawn_dispatch();
 
             let rpc = RpcClient::new(client_session.clone());
@@ -1625,7 +1631,7 @@ mod tests {
             srv_task.abort();
         }
 
-        // 2. Local owner (`pid > 0, is_local_owner == true`) succeeds on local-only RPCs.
+        // 2. Local owner (`SessionCaller::Local` with `is_local_owner == true`) succeeds on local-only RPCs.
         {
             let (client_io, server_io) = UnixStream::pair().unwrap();
             let client_session = MuxSession::open_local(
@@ -1639,13 +1645,17 @@ mod tests {
                 SessionOptions::default(),
             );
             let server = RpcServer::new(server_session);
-            let local_peer = PeerCredentials {
+            let local_peer = crate::peer::PeerCredentials {
                 uid: crate::paths::current_euid(),
                 pid: std::process::id(),
                 start_time_us: 1,
                 is_local_owner: true,
             };
-            register_core_management_handlers(&server, Arc::clone(&state), local_peer);
+            register_core_management_handlers(
+                &server,
+                Arc::clone(&state),
+                SessionCaller::Local(local_peer),
+            );
             let srv_task = server.spawn_dispatch();
 
             let rpc = RpcClient::new(client_session.clone());

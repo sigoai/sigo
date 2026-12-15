@@ -1,8 +1,10 @@
 //! ECDSA P-256 signing primitives for Environment links, channel key certificates,
 //! `Sigo-Environment` HTTP headers, and Relay v2 challenge-proof handshakes.
 
-use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
+use aws_lc_rs::signature::{
+    ECDSA_P256_SHA256_FIXED_SIGNING, ED25519, EcdsaKeyPair, KeyPair, UnparsedPublicKey,
+};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
@@ -232,6 +234,35 @@ pub fn format_environment_auth_header(
 pub fn host_daemon_challenge_message(environment_id: &str, nonce: &str, standby: bool) -> String {
     let audience = if standby { "host-standby" } else { "host" };
     format!("Sigo relay v2 {audience}\0{environment_id}\0{nonce}")
+}
+
+/// Generates 32 cryptographically random bytes encoded as unpadded base64url (43 chars).
+pub fn random_token_b64u() -> Result<String, ServiceError> {
+    let rng = SystemRandom::new();
+    let mut buf = [0u8; 32];
+    rng.fill(&mut buf)
+        .map_err(|_| ServiceError::Crypto("CSPRNG failure".to_owned()))?;
+    Ok(URL_SAFE_NO_PAD.encode(buf))
+}
+
+/// Verifies an Ed25519 signature (`signature_b64u`) over `message` using a raw 32-byte
+/// Ed25519 public key (`public_key_b64u`, unpadded base64url).
+pub fn verify_ed25519_b64u(public_key_b64u: &str, message: &[u8], signature_b64u: &str) -> bool {
+    let Ok(pub_bytes) = URL_SAFE_NO_PAD.decode(public_key_b64u) else {
+        return false;
+    };
+    if pub_bytes.len() != 32 {
+        return false;
+    }
+    let Ok(sig_bytes) = URL_SAFE_NO_PAD.decode(signature_b64u) else {
+        return false;
+    };
+    if sig_bytes.len() != 64 {
+        return false;
+    }
+    UnparsedPublicKey::new(&ED25519, &pub_bytes)
+        .verify(message, &sig_bytes)
+        .is_ok()
 }
 
 #[cfg(test)]

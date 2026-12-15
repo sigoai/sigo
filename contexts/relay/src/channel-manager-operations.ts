@@ -1,6 +1,10 @@
 import type { Session, Stream, StreamOptions } from "@sigo/secure-channel";
 
-import type { ChannelRequestOptions, Entry } from "./channel-manager-state.ts";
+import type {
+  ChannelManagerOptions,
+  ChannelRequestOptions,
+  Entry,
+} from "./channel-manager-state.ts";
 import { openChannelStream, readChannelStream, type ChannelRead } from "./channel-stream.ts";
 
 interface ChannelOperations {
@@ -24,6 +28,7 @@ export function createChannelOperations(
   entry: (environmentId: string) => Entry,
   start: (target: Entry) => Promise<Session>,
   retainOperation: (target: Entry) => () => void,
+  openProtoRequest?: ChannelManagerOptions["openProtoRequest"],
 ): ChannelOperations {
   async function activeSession(target: Entry, signal?: AbortSignal): Promise<Session> {
     signal?.throwIfAborted();
@@ -72,6 +77,39 @@ export function createChannelOperations(
     body: unknown,
     options: ChannelRequestOptions = {},
   ): Promise<ChannelRead> {
+    if (openProtoRequest) {
+      options.signal?.throwIfAborted();
+      const target = entry(environmentId);
+      const release = retainOperation(target);
+      let protoPromise: Promise<ChannelRead> | undefined;
+      try {
+        const session = await activeSession(target, options.signal);
+        options.signal?.throwIfAborted();
+        protoPromise = openProtoRequest(session, path, body, options);
+        if (protoPromise) {
+          options.beforeSend?.();
+          const response = await protoPromise;
+          return {
+            head: response.head,
+            body: {
+              async *[Symbol.asyncIterator]() {
+                try {
+                  yield* response.body;
+                } finally {
+                  release();
+                }
+              },
+            },
+          };
+        }
+      } catch (error) {
+        release();
+        throw error;
+      }
+      // Route was not handled by proto interceptor (for example `/api/channel/ping`): release
+      // this outer retain and fall through to standard channel stream dispatch.
+      release();
+    }
     const stream = await openOperation(
       environmentId,
       path,

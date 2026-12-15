@@ -68,6 +68,20 @@ export interface ChannelManagerOptions {
     signal: AbortSignal,
   ): Promise<ConnectedChannel>;
   mark?(environmentId: string, phase: RelayPhase): void;
+  /** Optional Protobuf RPC request handler running on the active mux `Session`. */
+  openProtoRequest?(
+    session: Session,
+    path: string,
+    body: unknown,
+    options: ChannelRequestOptions,
+  ): Promise<ChannelRead> | undefined;
+  /** Optional Protobuf topic stream handler running on the active mux `Session`. */
+  openProtoTopic?(
+    session: Session,
+    topic: ChannelTopic<unknown>,
+    cursor: TopicCursor | undefined,
+    signal: AbortSignal,
+  ): AsyncIterable<TopicPublication<unknown>> | undefined;
 }
 
 export interface ChannelRequestOptions {

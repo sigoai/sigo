@@ -17,6 +17,7 @@ import {
   defaultProtoBackendRegistry,
   isProtoTestBackend,
   ProtoBackendNotImplementedError,
+  protoEnvironmentFetch,
 } from "./proto-backend/index.ts";
 
 const encoder = new TextEncoder();
@@ -128,7 +129,7 @@ export async function environmentRequest(
       target,
       path,
       body,
-      session,
+      session ?? channelFrom(body),
     );
     return {
       status: reply.status,
@@ -207,7 +208,7 @@ export async function environmentFetch(
   signal: AbortSignal,
 ): Promise<{ response: Response; session: TestEnvironmentChannel }> {
   if (isProtoTestBackend()) {
-    throw new ProtoBackendNotImplementedError("environmentFetch", path);
+    return protoEnvironmentFetch(path, body, session, signal);
   }
   if (!session) throw new Error("The fixture must open a Secure channel before sending requests.");
   const stream = await openChannelStream(
@@ -251,7 +252,12 @@ export async function environmentStream(
   session?: TestEnvironmentChannel | null,
 ): Promise<{ status: number; lines: AsyncGenerator; close(): void }> {
   if (isProtoTestBackend()) {
-    return defaultProtoBackendRegistry.dispatchDeviceStream(target, path, body, session);
+    return defaultProtoBackendRegistry.dispatchDeviceStream(
+      target,
+      path,
+      body,
+      session ?? channelFrom(body),
+    );
   }
   const controller = new AbortController();
   const { response } = await environmentFetch(

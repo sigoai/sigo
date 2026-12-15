@@ -1771,6 +1771,59 @@ async fn query_local_devices(state_dir: &Path) -> Result<ListLocalDevicesRespons
     ))
 }
 
+/// Validates `--computer <ref>` for `sigo device *`, rejecting remote Computers with the
+/// ADR-0063 error codes (`computer_offline` / `remote_write_disabled` / `account_mismatch`).
+pub(crate) async fn validate_local_device_computer(
+    state_dir: &Path,
+    ref_str: &str,
+    action: &str,
+) -> Result<(), CliError> {
+    let catalog = load_computer_catalog(state_dir).await?;
+    let selected = select_computer(&catalog, Some(ref_str), &format!("sigo device {action}"))?;
+    if selected.computer.local {
+        return Ok(());
+    }
+    if action == "list" {
+        if catalog.link.is_none() {
+            return Err(CliError::new(
+                ErrorCode::AccountMismatch,
+                "Link this Computer to the account before connecting to another Computer.",
+                "sigo computer link",
+            ));
+        }
+        let client = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT)
+            .await
+            .map_err(|_| {
+                CliError::new(
+                    ErrorCode::ComputerOffline,
+                    "Could not confirm the request with the local Computer service.",
+                    "sigo status",
+                )
+            })?;
+        client.close();
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "Remote device listing over Relay is not yet implemented in the Rust CLI.",
+            "sigo device list",
+        ));
+    }
+    if std::env::var("SIGO_ALLOW_REMOTE_WRITES").as_deref() != Ok("1") {
+        return Err(CliError::new(
+            ErrorCode::RemoteWriteDisabled,
+            "Cross-Computer writes are disabled.",
+            "Run the command on the selected Computer.",
+        ));
+    }
+    Err(CliError::new(
+        ErrorCode::Failed,
+        "Device management requires access to the selected Computer.",
+        format!(
+            "Run sigo device {action} on {}.",
+            sanitize_computer_name(&selected.computer.name)
+        ),
+    ))
+}
+
 async fn device_change_async(action: &str, computer_ref: Option<&str>) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     if let Some(ref_str) = computer_ref {
