@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
   chmodSync,
@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -20,9 +21,7 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { cliOutputSchema } from "../../apps/cli/src/contract.ts";
-import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-socket-path.ts";
 import { TEST_CLOUD_ADMIN_SECRET } from "../../apps/server/test/service.ts";
-import { readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   createCloudEnvironment,
   fetchCloudEnvironmentStatus,
@@ -280,10 +279,16 @@ test("compiled attach wakes only the selected Cloud Computer and waits for the o
   );
 });
 
+function legacyNativeSocketPath(stateDirectory: string): string {
+  if (!process.getuid) throw new Error("The Computer service requires Unix domain sockets.");
+  const hash = createHash("sha256").update(realpathSync(stateDirectory)).digest("hex");
+  return join(`/tmp/sigo-${process.getuid()}`, `${hash}.sock`);
+}
+
 /** Interrupt only native client connections. The daemon, Relay and destination core remain live. */
 async function nativeProxy(stateDirectory: string) {
   const rustSocket = rustDaemonSocketPath(stateDirectory);
-  const stable = existsSync(rustSocket) ? rustSocket : environmentSocketPath(stateDirectory);
+  const stable = existsSync(rustSocket) ? rustSocket : legacyNativeSocketPath(stateDirectory);
   const wasSymlink = lstatSync(stable).isSymbolicLink();
   const originalLink = wasSymlink ? readlinkSync(stable) : undefined;
   const movedSocket = wasSymlink
@@ -585,7 +590,17 @@ test("compiled Agent attach uses default writes and delivers its first input onl
   test.skip(!hc, "Requires two isolated real cores and PTYs.");
   test.setTimeout(75_000);
   await withComputers(
-    async ({ from, to, id, run, clientEnv, sourceSocket, destinationProbe, trustSourceDevice }) => {
+    async ({
+      from,
+      to,
+      id,
+      run,
+      clientEnv,
+      sourceSocket,
+      sourceOrigin,
+      destinationProbe,
+      trustSourceDevice,
+    }) => {
       const pending = run(from, "computer", "connect", id);
       expect(pending.code, pending.output).toBe(6);
       const device = devices.parse(JSON.parse(run(to, "device", "list").stdout)).pending[0];
@@ -597,9 +612,7 @@ test("compiled Agent attach uses default writes and delivers its first input onl
       );
       const baseline = await readyProbe(destinationProbe);
       const stateDirectory = String(from.SIGO_STATE_DIR);
-      const credential = readLocalCredential(stateDirectory);
-      if (!credential) throw new Error("Missing isolated Local owner credential.");
-      const owner = await localOwnerFetch(stateDirectory, credential.origin.origin);
+      const owner = await localOwnerFetch(stateDirectory, sourceOrigin);
       const runDir = mkdtempSync("/tmp/sigo-attach-approval-");
       const path = join(runDir, "agent.sock");
       const server = createServer();

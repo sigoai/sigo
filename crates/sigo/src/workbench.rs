@@ -1,5 +1,6 @@
-//! Local CLI workbench commands: `sigo terminal list/view`, `sigo space list/open`
-//! over `WorkbenchService` Protobuf RPCs (ADR-0063, ADR-0072).
+//! CLI workbench commands: `sigo terminal list/view`, `sigo space list/open`
+//! across the local Computer (via `WorkbenchService`) and linked remote Computers
+//! (via `RemoteComputerService`, ADR-0063, ADR-0072).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -9,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use sigo_channel::error::RpcError;
 use sigo_daemon::client::LocalDaemonClient;
-use sigo_daemon::loopback::read_local_owner_info;
+use sigo_daemon::loopback::{issue_local_owner_token, now_unix_ms, read_local_owner_info};
 use sigo_daemon::workbench::{DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_TERMINAL_UNAVAILABLE};
 use sigo_protocol::terminals::v1::{GetCatalogResponse, ReadScreenRequest, WorkbenchTerminalRef};
 use sigo_records::reference::{
@@ -17,14 +18,15 @@ use sigo_records::reference::{
     ReferenceSpace, ReferenceTab, ReferenceTarget, ResourceKind, is_reference_control_char,
     parse_reference, reference_selector, resolve_reference,
 };
+use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::read_instance_holder;
 use url::Url;
 
 use crate::codes::{ErrorCode, ExitCode};
-use crate::computer::{load_computer_catalog, select_computer};
-use crate::local_state::cli_state_dir;
+use crate::computer::{CatalogEntry, ComputerCatalog, load_computer_catalog};
+use crate::local_state::{cli_state_dir, read_active_account_link, read_environment_id_if_exists};
 use crate::output::{CliError, OutputWriter};
-use crate::remote_computer::{RemotePeerSession, connect_remote_peer};
+use crate::remote_computer::{get_remote_workbench_catalog, read_remote_workbench_screen};
 use crate::table::format_table;
 use crate::terminal::{
     TerminalRow, WorkbenchIssue, build_current_thread_runtime, map_daemon_connect_error,
@@ -32,9 +34,10 @@ use crate::terminal::{
 };
 
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-const CATALOG_TIMEOUT: Duration = Duration::from_secs(12);
-const SCREEN_TIMEOUT: Duration = Duration::from_secs(12);
+const CATALOG_TIMEOUT: Duration = Duration::from_secs(16);
+const SCREEN_TIMEOUT: Duration = Duration::from_secs(16);
 const BROWSER_LAUNCH_TIMEOUT: Duration = Duration::from_secs(5);
+const SERVICE_WEB_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const LOCAL_OWNER_FRAGMENT_PARAM: &str = "local-owner";
 
 #[derive(Debug, Clone, Serialize)]
@@ -100,6 +103,20 @@ pub struct ProjectedWorkbenchCatalog {
     pub context: ReferenceContext,
 }
 
+struct LoadedComputer {
+    id: String,
+    name: String,
+    local: bool,
+    entry: Option<CatalogEntry>,
+    snapshot: Option<GetCatalogResponse>,
+}
+
+struct MultiComputerWorkbench {
+    projected: ProjectedWorkbenchCatalog,
+    computers: Vec<LoadedComputer>,
+    account: Option<ComputerCatalog>,
+}
+
 fn sanitize_text(text: &str) -> String {
     text.chars()
         .map(|ch| {
@@ -138,13 +155,29 @@ fn report_issues(output: &mut OutputWriter<'_>, issues: &[WorkbenchIssue]) {
     }
 }
 
-/// Projects a daemon `GetCatalogResponse` into ADR-0063 reference structures, `TerminalRow`s,
+/// Projects a single daemon `GetCatalogResponse` into ADR-0063 reference structures, `TerminalRow`s,
 /// and `SpaceRow`s matching `apps/cli/src/workbench-projection.ts`.
 pub fn project_workbench_catalog(
     resp: &GetCatalogResponse,
     kind: Option<ResourceKind>,
     context: ReferenceContext,
 ) -> ProjectedWorkbenchCatalog {
+    let mut projected = ProjectedWorkbenchCatalog {
+        catalog: Vec::new(),
+        terminal_rows: Vec::new(),
+        space_rows: Vec::new(),
+        issues: Vec::new(),
+        context,
+    };
+    append_projected_computer(&mut projected, resp, kind);
+    projected
+}
+
+fn append_projected_computer(
+    projected: &mut ProjectedWorkbenchCatalog,
+    resp: &GetCatalogResponse,
+    kind: Option<ResourceKind>,
+) {
     let computer_id = resp.environment_id.clone();
     let computer_name = if resp.name.is_empty() {
         "This computer".to_owned()
@@ -154,9 +187,6 @@ pub fn project_workbench_catalog(
 
     let default_target_idx = resp.targets.iter().position(|t| t.name.is_empty());
     let mut ref_targets = Vec::with_capacity(resp.targets.len());
-    let mut terminal_rows = Vec::new();
-    let mut space_rows = Vec::new();
-    let mut issues = Vec::new();
 
     for (idx, target) in resp.targets.iter().enumerate() {
         let target_name = (!target.name.is_empty()).then(|| target.name.clone());
@@ -198,7 +228,7 @@ pub fn project_workbench_catalog(
             } else {
                 space.name.clone()
             };
-            space_rows.push(SpaceRow {
+            projected.space_rows.push(SpaceRow {
                 computer_id: computer_id.clone(),
                 target_id: target.id.clone(),
                 computer: computer_name.clone(),
@@ -250,7 +280,7 @@ pub fn project_workbench_catalog(
                     })
                 }
             };
-            terminal_rows.push(TerminalRow {
+            projected.terminal_rows.push(TerminalRow {
                 computer_id: computer_id.clone(),
                 target_id: target.id.clone(),
                 computer: computer_name.clone(),
@@ -290,7 +320,7 @@ pub fn project_workbench_catalog(
                     "sigo space list",
                 )
             };
-            issues.push(WorkbenchIssue {
+            projected.issues.push(WorkbenchIssue {
                 computer_id: Some(computer_id.clone()),
                 computer_name: Some(computer_name.clone()),
                 target_id: Some(target.id.clone()),
@@ -307,37 +337,20 @@ pub fn project_workbench_catalog(
         });
     }
 
-    let catalog = vec![ReferenceComputer {
+    projected.catalog.push(ReferenceComputer {
         id: computer_id,
         name: Some(computer_name),
         targets: ref_targets,
-    }];
-
-    ProjectedWorkbenchCatalog {
-        catalog,
-        terminal_rows,
-        space_rows,
-        issues,
-        context,
-    }
+    });
 }
 
-async fn fetch_workbench_catalog(
-    state_dir: &Path,
-    kind: Option<ResourceKind>,
-) -> Result<(LocalDaemonClient, ProjectedWorkbenchCatalog), CliError> {
+async fn fetch_local_catalog_raw(state_dir: &Path) -> Result<GetCatalogResponse, CliError> {
     let client = LocalDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT)
         .await
         .map_err(map_daemon_connect_error)?;
-    let resp = match client.get_workbench_catalog(CATALOG_TIMEOUT).await {
-        Ok(resp) => resp,
-        Err(err) => {
-            client.close();
-            return Err(map_daemon_connect_error(err));
-        }
-    };
-    let projected = project_workbench_catalog(&resp, kind, read_reference_context());
-    Ok((client, projected))
+    let resp = client.get_workbench_catalog(CATALOG_TIMEOUT).await;
+    client.close();
+    resp.map_err(map_daemon_connect_error)
 }
 
 fn validate_selector_syntax(
@@ -358,37 +371,6 @@ fn validate_selector_syntax(
         ));
     }
     Ok(())
-}
-
-fn validate_computer_filter(
-    catalog: &[ReferenceComputer],
-    computer_filter: Option<&str>,
-    command: &str,
-) -> Result<(), CliError> {
-    let Some(filter) = computer_filter else {
-        return Ok(());
-    };
-    if parse_reference(filter, ResourceKind::Computer).is_none() {
-        return Err(CliError::new(
-            ErrorCode::Usage,
-            format!("Invalid Computer reference {:?}.", filter),
-            format!(
-                "Run {command} --help for the {} reference format.",
-                ResourceKind::Computer.usage()
-            ),
-        ));
-    }
-    match resolve_reference(catalog, ResourceKind::Computer, Some(filter), None) {
-        ReferenceResolution::Resolved { .. } => Ok(()),
-        _ => Err(CliError::new(
-            ErrorCode::Failed,
-            format!("No Computer matches {:?}.", filter),
-            format!(
-                "Run {command} --help for the {} reference format.",
-                ResourceKind::Computer.usage()
-            ),
-        )),
-    }
 }
 
 fn resolve_workbench_reference(
@@ -507,21 +489,64 @@ fn encode_path_segment(segment: &str) -> String {
     out
 }
 
+fn encode_computer_selector(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if matches!(byte, b'%' | b':' | b'/') {
+            out.push_str(&format!("%{byte:02X}"));
+        } else {
+            out.push(byte as char);
+        }
+    }
+    out
+}
+
+fn official_web_origin_for_service(service_origin: &str) -> Option<&'static str> {
+    match service_origin {
+        "https://api.sigo.sh" => Some("https://sigo.sh"),
+        "https://api.staging.sigo.sh" => Some("https://staging.sigo.sh"),
+        _ => None,
+    }
+}
+
+async fn resolve_service_web_origin(service: &ServiceOrigin) -> Option<String> {
+    if let Some(official) = official_web_origin_for_service(service.as_str()) {
+        return Some(official.to_owned());
+    }
+    let client = ServiceClient::with_timeout(service.clone(), SERVICE_WEB_PROBE_TIMEOUT).ok()?;
+    let meta = client.discover().await.ok()?;
+    let raw = meta.web?;
+    let parsed = Url::parse(&raw).ok()?;
+    if matches!(parsed.scheme(), "http" | "https") && parsed.origin().ascii_serialization() == raw {
+        Some(raw)
+    } else {
+        None
+    }
+}
+
+fn read_running_local_owner_info(
+    state_dir: &Path,
+) -> Option<sigo_daemon::loopback::LocalOwnerInfo> {
+    let holder = read_instance_holder(state_dir, false).ok().flatten();
+    holder.and_then(|_| read_local_owner_info(state_dir))
+}
+
 fn build_local_owner_urls(
     state_dir: &Path,
     path: &str,
     query: &[(&str, &str)],
     include_query_token: bool,
 ) -> Result<(String, String), CliError> {
-    let holder = read_instance_holder(state_dir, false).ok().flatten();
-    let owner = holder.and_then(|_| read_local_owner_info(state_dir));
-    let Some(info) = owner else {
+    let Some(info) = read_running_local_owner_info(state_dir) else {
         return Err(CliError::new(
             ErrorCode::ComputerOffline,
             "Computer service is not running.",
             "sigo daemon run",
         ));
     };
+
+    let signed_token =
+        (!info.secret.is_empty()).then(|| issue_local_owner_token(&info.secret, now_unix_ms()));
 
     let mut base = Url::parse(&info.origin).map_err(|_| {
         CliError::new(
@@ -533,8 +558,8 @@ fn build_local_owner_urls(
     base.set_path(path);
     {
         let mut pairs = base.query_pairs_mut();
-        if include_query_token && !info.secret.is_empty() {
-            pairs.append_pair("token", &info.secret);
+        if include_query_token && let Some(ref token) = signed_token {
+            pairs.append_pair("token", token);
         }
         for (k, v) in query {
             pairs.append_pair(k, v);
@@ -543,15 +568,71 @@ fn build_local_owner_urls(
     let printed = base.to_string();
 
     let mut launch = base;
-    if !include_query_token && !info.secret.is_empty() {
+    if !include_query_token && let Some(ref token) = signed_token {
         let mut frag = Url::parse("http://localhost/").expect("static base URL");
         frag.query_pairs_mut()
-            .append_pair(LOCAL_OWNER_FRAGMENT_PARAM, &info.secret);
+            .append_pair(LOCAL_OWNER_FRAGMENT_PARAM, token);
         if let Some(encoded) = frag.query() {
             launch.set_fragment(Some(encoded));
         }
     }
     Ok((printed, launch.to_string()))
+}
+
+async fn build_resource_urls(
+    state_dir: &Path,
+    service: Option<&ServiceOrigin>,
+    local_owner: bool,
+    path: &str,
+    query: &[(&str, &str)],
+    web_mode: bool,
+) -> Result<(String, String), CliError> {
+    if local_owner {
+        return build_local_owner_urls(state_dir, path, query, !web_mode);
+    }
+
+    let origin = if let Some(svc) = service {
+        if web_mode {
+            resolve_service_web_origin(svc).await
+        } else {
+            official_web_origin_for_service(svc.as_str()).map(str::to_owned)
+        }
+    } else {
+        None
+    };
+
+    let resolved_origin = match origin {
+        Some(o) => o,
+        None => read_running_local_owner_info(state_dir)
+            .map(|info| info.origin)
+            .ok_or_else(|| {
+                CliError::new(
+                    ErrorCode::Failed,
+                    "No trusted Web origin is available for the resource.",
+                    "Check the Service configuration or start the local Computer service.",
+                )
+            })?,
+    };
+
+    let mut url = Url::parse(&resolved_origin).map_err(|_| {
+        CliError::new(
+            ErrorCode::Failed,
+            "No trusted Web origin is available for the resource.",
+            "Check the Service configuration or start the local Computer service.",
+        )
+    })?;
+    url.set_path(path);
+    {
+        let mut pairs = url.query_pairs_mut();
+        for (k, v) in query {
+            pairs.append_pair(k, v);
+        }
+        if let Some(svc) = service {
+            pairs.append_pair("service", svc.as_str());
+        }
+    }
+    let href = url.to_string();
+    Ok((href.clone(), href))
 }
 
 /// Launches the OS browser and waits up to 5 s for the launcher command to exit (matching
@@ -615,53 +696,258 @@ fn open_in_browser_detached(url: &str) {
     let _ = url;
 }
 
-fn encode_computer_selector(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if matches!(byte, b'%' | b':' | b'/') {
-            out.push_str(&format!("%{byte:02X}"));
-        } else {
-            out.push(byte as char);
-        }
-    }
-    out
-}
-
-async fn fetch_remote_workbench_catalog(
+/// Loads local and (when linked or referenced) remote Computer workbench catalogs,
+/// mirroring `apps/cli/src/workbench-catalog.ts#readWorkbenchCatalog`.
+async fn read_workbench_catalog(
     state_dir: &Path,
-    computer_selector: &str,
+    computer_filter: Option<&str>,
+    selector: Option<&str>,
     kind: Option<ResourceKind>,
     command: &str,
-) -> Result<(RemotePeerSession, ProjectedWorkbenchCatalog), CliError> {
-    let account_catalog = load_computer_catalog(state_dir).await?;
-    let encoded = encode_computer_selector(computer_selector);
-    let selected = select_computer(&account_catalog, Some(&encoded), command)?;
-    if !selected.computer.online {
+) -> Result<MultiComputerWorkbench, CliError> {
+    let grammar = if computer_filter.is_some() {
+        Some(ResourceKind::Computer)
+    } else {
+        kind
+    };
+    let raw_ref = computer_filter.or(selector);
+    let parsed_parts = match (grammar, raw_ref) {
+        (Some(g), Some(r)) => match parse_reference(r, g) {
+            Some(parts) => Some(parts),
+            None => {
+                validate_selector_syntax(Some(r), g, command)?;
+                None
+            }
+        },
+        _ => None,
+    };
+    let computer_part = parsed_parts.and_then(|p| p.computer);
+
+    let local_id = read_environment_id_if_exists(state_dir);
+    let active_link = read_active_account_link(state_dir);
+    let need_account = computer_part.is_some() || active_link.is_some();
+
+    let local_res = fetch_local_catalog_raw(state_dir).await;
+    let account_res = if need_account {
+        Some(load_computer_catalog(state_dir).await)
+    } else {
+        None
+    };
+
+    let mut computers: Vec<LoadedComputer> = Vec::new();
+    match &local_res {
+        Ok(snap) => {
+            computers.push(LoadedComputer {
+                id: snap.environment_id.clone(),
+                name: if snap.name.is_empty() {
+                    "This computer".to_owned()
+                } else {
+                    snap.name.clone()
+                },
+                local: true,
+                entry: None,
+                snapshot: Some(snap.clone()),
+            });
+        }
+        Err(_) => {
+            if let Some(id) = local_id {
+                computers.push(LoadedComputer {
+                    id,
+                    name: "This computer".to_owned(),
+                    local: true,
+                    entry: None,
+                    snapshot: None,
+                });
+            }
+        }
+    }
+
+    let (account_data, account_err) = match account_res {
+        Some(Ok(cat)) => (Some(cat), None),
+        Some(Err(err)) => (None, Some(err)),
+        None => (None, None),
+    };
+
+    if let Some(ref acct) = account_data {
+        for entry in &acct.entries {
+            if let Some(known) = computers.iter_mut().find(|c| c.id == entry.computer.id) {
+                if !entry.computer.name.is_empty() {
+                    known.name = entry.computer.name.clone();
+                }
+                known.entry = Some(entry.clone());
+            } else {
+                computers.push(LoadedComputer {
+                    id: entry.computer.id.clone(),
+                    name: entry.computer.name.clone(),
+                    local: entry.computer.local,
+                    entry: Some(entry.clone()),
+                    snapshot: None,
+                });
+            }
+        }
+    }
+
+    let mut issues: Vec<WorkbenchIssue> = Vec::new();
+
+    if let Some(ref comp) = computer_part {
+        let ref_selector = computer_filter
+            .map(str::to_owned)
+            .unwrap_or_else(|| encode_computer_selector(comp));
+        let ref_catalog: Vec<ReferenceComputer> = computers
+            .iter()
+            .map(|c| ReferenceComputer {
+                id: c.id.clone(),
+                name: Some(c.name.clone()),
+                targets: Vec::new(),
+            })
+            .collect();
+        let resolution = resolve_reference(
+            &ref_catalog,
+            ResourceKind::Computer,
+            Some(&ref_selector),
+            None,
+        );
+        if matches!(resolution, ReferenceResolution::Unmatched { .. })
+            && let Some(err) = account_err
+        {
+            return Err(err);
+        }
+        let temp_proj = ProjectedWorkbenchCatalog {
+            catalog: ref_catalog,
+            terminal_rows: Vec::new(),
+            space_rows: Vec::new(),
+            issues: Vec::new(),
+            context: ReferenceContext::default(),
+        };
+        let loc = resolve_workbench_reference(
+            &temp_proj,
+            ResourceKind::Computer,
+            Some(&ref_selector),
+            command,
+        )?;
+        computers.retain(|c| c.id == loc.computer_id);
+    } else if let Some(err) = account_err
+        && (active_link.is_some() || err.code != ErrorCode::SignInRequired)
+    {
+        issues.push(WorkbenchIssue {
+            computer_id: None,
+            computer_name: None,
+            target_id: None,
+            error: err,
+        });
+    }
+
+    // Fetch missing snapshots (local failure if selected, or remote Computers over Relay).
+    let single_explicit = computer_part.is_some();
+    for comp in &mut computers {
+        if comp.local {
+            if let Some(ref mut snap) = comp.snapshot {
+                snap.name = comp.name.clone();
+                continue;
+            }
+            let err = match &local_res {
+                Err(e) => e.clone(),
+                Ok(_) => CliError::new(
+                    ErrorCode::Failed,
+                    "Could not read the selected Computer.",
+                    "sigo status",
+                ),
+            };
+            if single_explicit {
+                return Err(err);
+            }
+            issues.push(WorkbenchIssue {
+                computer_id: Some(comp.id.clone()),
+                computer_name: Some(comp.name.clone()),
+                target_id: None,
+                error: err,
+            });
+            continue;
+        }
+
+        let remote_res: Result<GetCatalogResponse, CliError> = match (&account_data, &comp.entry) {
+            (Some(acct), Some(entry)) => {
+                if !entry.computer.online {
+                    Err(CliError::new(
+                        ErrorCode::ComputerOffline,
+                        "The selected Computer is offline.",
+                        "sigo computer list",
+                    ))
+                } else {
+                    match get_remote_workbench_catalog(state_dir, acct, entry, CATALOG_TIMEOUT)
+                        .await
+                    {
+                        Ok(mut snap) => {
+                            if snap.environment_id != comp.id {
+                                Err(CliError::new(
+                                    ErrorCode::Failed,
+                                    "Unexpected Computer catalog reply.",
+                                    "sigo terminal list",
+                                ))
+                            } else {
+                                if !comp.name.is_empty() {
+                                    snap.name = comp.name.clone();
+                                }
+                                Ok(snap)
+                            }
+                        }
+                        Err(err) => Err(err.into_cli_error()),
+                    }
+                }
+            }
+            _ => Err(CliError::new(
+                ErrorCode::SignInRequired,
+                "Sign in to reach another Computer.",
+                "sigo login",
+            )),
+        };
+
+        match remote_res {
+            Ok(snap) => comp.snapshot = Some(snap),
+            Err(err) => {
+                if single_explicit {
+                    return Err(err);
+                }
+                issues.push(WorkbenchIssue {
+                    computer_id: Some(comp.id.clone()),
+                    computer_name: Some(comp.name.clone()),
+                    target_id: None,
+                    error: err,
+                });
+            }
+        }
+    }
+
+    if !computers.iter().any(|c| c.snapshot.is_some()) {
+        if let Some(first) = issues.into_iter().next() {
+            return Err(first.error);
+        }
+        local_res?;
         return Err(CliError::new(
-            ErrorCode::ComputerOffline,
-            "The selected Computer is offline.",
-            "sigo computer list",
+            ErrorCode::Failed,
+            "Could not read the selected Computer.",
+            "sigo status",
         ));
     }
-    let peer = connect_remote_peer(state_dir, &account_catalog, selected, CATALOG_TIMEOUT)
-        .await
-        .map_err(|err| err.into_cli_error())?;
-    let mut resp = match peer.get_workbench_catalog(CATALOG_TIMEOUT).await {
-        Ok(resp) => resp,
-        Err(_) => {
-            peer.close();
-            return Err(CliError::new(
-                ErrorCode::ComputerOffline,
-                "The selected Computer is offline.",
-                "sigo computer list",
-            ));
-        }
+
+    let mut projected = ProjectedWorkbenchCatalog {
+        catalog: Vec::new(),
+        terminal_rows: Vec::new(),
+        space_rows: Vec::new(),
+        issues,
+        context: read_reference_context(),
     };
-    if !selected.computer.name.is_empty() {
-        resp.name = selected.computer.name.clone();
+    for comp in &computers {
+        if let Some(ref snap) = comp.snapshot {
+            append_projected_computer(&mut projected, snap, kind);
+        }
     }
-    let projected = project_workbench_catalog(&resp, kind, read_reference_context());
-    Ok((peer, projected))
+
+    Ok(MultiComputerWorkbench {
+        projected,
+        computers,
+        account: account_data,
+    })
 }
 
 /// Runs `sigo terminal list [--computer <c>]`.
@@ -679,30 +965,17 @@ pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>
         Err(err) => return output.failure(&err),
     };
 
-    let projected = match rt.block_on(async {
-        let local_res = fetch_workbench_catalog(&state_dir, None).await;
-        if let Some(ref filter) = computer {
-            if let Ok((client, local_proj)) = local_res {
-                client.close();
-                if validate_computer_filter(&local_proj.catalog, Some(filter), command).is_ok() {
-                    return Ok(local_proj);
-                }
-            }
-            let decoded = parse_reference(filter, ResourceKind::Computer)
-                .and_then(|p| p.computer)
-                .unwrap_or_else(|| filter.clone());
-            let (peer, remote_proj) =
-                fetch_remote_workbench_catalog(&state_dir, &decoded, None, command).await?;
-            peer.close();
-            return Ok(remote_proj);
-        }
-        let (client, projected) = local_res?;
-        client.close();
-        Ok::<_, CliError>(projected)
-    }) {
-        Ok(p) => p,
+    let multi = match rt.block_on(read_workbench_catalog(
+        &state_dir,
+        computer.as_deref(),
+        None,
+        None,
+        command,
+    )) {
+        Ok(m) => m,
         Err(err) => return output.failure(&err),
     };
+    let projected = multi.projected;
 
     report_issues(output, &projected.issues);
 
@@ -770,90 +1043,22 @@ pub fn run_terminal_view(
     }
 
     let result = rt.block_on(async {
-        enum CatalogClient {
-            Local(LocalDaemonClient),
-            Remote(RemotePeerSession),
-        }
-        impl CatalogClient {
-            async fn read_screen(
-                &self,
-                req: &ReadScreenRequest,
-            ) -> Result<sigo_protocol::terminals::v1::ReadScreenResponse, RpcError> {
-                match self {
-                    Self::Local(c) => c.read_workbench_screen(req, SCREEN_TIMEOUT).await,
-                    Self::Remote(p) => p.read_workbench_screen(req, SCREEN_TIMEOUT).await,
-                }
-            }
-            fn close(self) {
-                match self {
-                    Self::Local(c) => c.close(),
-                    Self::Remote(p) => p.close(),
-                }
-            }
-        }
+        let multi = read_workbench_catalog(
+            &state_dir,
+            None,
+            reference.as_deref(),
+            Some(ResourceKind::Pane),
+            command,
+        )
+        .await?;
 
-        let computer_part = reference
-            .as_deref()
-            .and_then(|sel| parse_reference(sel, ResourceKind::Pane))
-            .and_then(|parts| parts.computer);
-
-        let (client, projected) = if let Some(comp) = computer_part {
-            let local_res = fetch_workbench_catalog(&state_dir, Some(ResourceKind::Pane)).await;
-            let encoded = encode_computer_selector(&comp);
-            match local_res {
-                Ok((local_client, local_proj))
-                    if validate_computer_filter(&local_proj.catalog, Some(&encoded), command)
-                        .is_ok() =>
-                {
-                    (CatalogClient::Local(local_client), local_proj)
-                }
-                Ok((local_client, _)) => {
-                    local_client.close();
-                    let (peer, remote_proj) = fetch_remote_workbench_catalog(
-                        &state_dir,
-                        &comp,
-                        Some(ResourceKind::Pane),
-                        command,
-                    )
-                    .await?;
-                    (CatalogClient::Remote(peer), remote_proj)
-                }
-                Err(local_err) => {
-                    if let Ok((peer, remote_proj)) = fetch_remote_workbench_catalog(
-                        &state_dir,
-                        &comp,
-                        Some(ResourceKind::Pane),
-                        command,
-                    )
-                    .await
-                    {
-                        (CatalogClient::Remote(peer), remote_proj)
-                    } else {
-                        return Err(local_err);
-                    }
-                }
-            }
-        } else {
-            let (local_client, local_proj) =
-                fetch_workbench_catalog(&state_dir, Some(ResourceKind::Pane)).await?;
-            (CatalogClient::Local(local_client), local_proj)
-        };
-
-        let loc = match resolve_workbench_reference(
-            &projected,
+        let loc = resolve_workbench_reference(
+            &multi.projected,
             ResourceKind::Pane,
             reference.as_deref(),
             command,
-        ) {
-            Ok(loc) => loc,
-            Err(err) => {
-                client.close();
-                return Err(err);
-            }
-        };
-
+        )?;
         let Some(target_id) = loc.target_id.as_deref() else {
-            client.close();
             return Err(CliError::new(
                 ErrorCode::Failed,
                 "The selected Terminal is unavailable.",
@@ -861,19 +1066,17 @@ pub fn run_terminal_view(
             ));
         };
         let Some(address) = loc.terminal_address.as_deref() else {
-            client.close();
             return Err(CliError::new(
                 ErrorCode::Failed,
                 "The selected Terminal is unavailable.",
                 "sigo terminal list",
             ));
         };
-        let Some(terminal) = projected.terminal_rows.iter().find(|row| {
+        let Some(terminal) = multi.projected.terminal_rows.iter().find(|row| {
             row.computer_id == loc.computer_id
                 && row.target_id == target_id
                 && row.address == address
         }) else {
-            client.close();
             return Err(CliError::new(
                 ErrorCode::Failed,
                 "The selected Terminal is unavailable.",
@@ -881,34 +1084,57 @@ pub fn run_terminal_view(
             ));
         };
 
+        let comp = multi.computers.iter().find(|c| c.id == loc.computer_id);
+        let is_local = comp.is_some_and(|c| c.local);
+
         if web {
-            client.close();
             let path = format!(
                 "/computers/{}/terminals/{}/{}",
                 encode_path_segment(&loc.computer_id),
                 encode_path_segment(target_id),
                 encode_path_segment(address),
             );
-            let (url, launch_url) = build_local_owner_urls(&state_dir, &path, &[], false)?;
+            let service = multi.account.as_ref().map(|a| &a.service);
+            let (url, launch_url) =
+                build_resource_urls(&state_dir, service, is_local, &path, &[], true).await?;
             return Ok(ViewOutcome::Web { url, launch_url });
         }
 
-        let resp = client
-            .read_screen(&ReadScreenRequest {
-                reference: Some(WorkbenchTerminalRef {
-                    environment_id: loc.computer_id.clone(),
-                    core_id: target_id.to_owned(),
-                    address: address.to_owned(),
-                }),
-                lines: 0,
-            })
-            .await
-            .map_err(map_screen_rpc_error)?;
-        client.close();
+        let req = ReadScreenRequest {
+            reference: Some(WorkbenchTerminalRef {
+                environment_id: loc.computer_id.clone(),
+                core_id: target_id.to_owned(),
+                address: address.to_owned(),
+            }),
+            lines: 0,
+        };
+
+        let text = if is_local {
+            let client = LocalDaemonClient::connect(&state_dir, LOCAL_CONNECT_TIMEOUT)
+                .await
+                .map_err(map_daemon_connect_error)?;
+            let resp = client.read_workbench_screen(&req, SCREEN_TIMEOUT).await;
+            client.close();
+            resp.map_err(map_screen_rpc_error)?.text
+        } else {
+            let (Some(acct), Some(entry)) =
+                (multi.account.as_ref(), comp.and_then(|c| c.entry.as_ref()))
+            else {
+                return Err(CliError::new(
+                    ErrorCode::SignInRequired,
+                    "Sign in to reach another Computer.",
+                    "sigo login",
+                ));
+            };
+            read_remote_workbench_screen(&state_dir, acct, entry, &req, SCREEN_TIMEOUT)
+                .await
+                .map_err(|err| err.into_cli_error())?
+                .text
+        };
 
         Ok(ViewOutcome::Screen {
             terminal: terminal.clone(),
-            text: resp.text,
+            text,
         })
     });
 
@@ -960,16 +1186,17 @@ pub fn run_space_list(computer: Option<String>, output: &mut OutputWriter<'_>) -
         Err(err) => return output.failure(&err),
     };
 
-    let projected = match rt.block_on(async {
-        let (client, projected) =
-            fetch_workbench_catalog(&state_dir, Some(ResourceKind::Space)).await?;
-        client.close();
-        validate_computer_filter(&projected.catalog, computer.as_deref(), command)?;
-        Ok::<_, CliError>(projected)
-    }) {
-        Ok(p) => p,
+    let multi = match rt.block_on(read_workbench_catalog(
+        &state_dir,
+        computer.as_deref(),
+        None,
+        Some(ResourceKind::Space),
+        command,
+    )) {
+        Ok(m) => m,
         Err(err) => return output.failure(&err),
     };
+    let projected = multi.projected;
 
     report_issues(output, &projected.issues);
 
@@ -1034,12 +1261,17 @@ pub fn run_space_open(
     };
 
     let res = rt.block_on(async {
-        let (client, projected) =
-            fetch_workbench_catalog(&state_dir, Some(ResourceKind::Space)).await?;
-        client.close();
+        let multi = read_workbench_catalog(
+            &state_dir,
+            None,
+            reference.as_deref(),
+            Some(ResourceKind::Space),
+            command,
+        )
+        .await?;
 
         let loc = resolve_workbench_reference(
-            &projected,
+            &multi.projected,
             ResourceKind::Space,
             reference.as_deref(),
             command,
@@ -1058,7 +1290,7 @@ pub fn run_space_open(
                 "sigo space list",
             ));
         };
-        let Some(space) = projected.space_rows.iter().find(|row| {
+        let Some(space) = multi.projected.space_rows.iter().find(|row| {
             row.computer_id == loc.computer_id && row.target_id == target_id && row.id == space_id
         }) else {
             return Err(CliError::new(
@@ -1068,9 +1300,15 @@ pub fn run_space_open(
             ));
         };
 
+        let is_local = multi
+            .computers
+            .iter()
+            .any(|c| c.id == loc.computer_id && c.local);
+        let service = multi.account.as_ref().map(|a| &a.service);
         let path = format!("/computers/{}", encode_path_segment(&loc.computer_id));
         let query = [("core", target_id), ("space", space_id)];
-        let (url, launch_url) = build_local_owner_urls(&state_dir, &path, &query, !web)?;
+        let (url, launch_url) =
+            build_resource_urls(&state_dir, service, is_local, &path, &query, web).await?;
         Ok::<_, CliError>((space.clone(), url, launch_url))
     });
 
@@ -1207,5 +1445,21 @@ mod tests {
     fn encodes_path_segments_safely() {
         assert_eq!(encode_path_segment("abc-123_4.5~6"), "abc-123_4.5~6");
         assert_eq!(encode_path_segment("a/b c%d"), "a%2Fb%20c%25d");
+    }
+
+    #[test]
+    fn official_web_origin_maps_production_and_staging_services() {
+        assert_eq!(
+            official_web_origin_for_service("https://api.sigo.sh"),
+            Some("https://sigo.sh")
+        );
+        assert_eq!(
+            official_web_origin_for_service("https://api.staging.sigo.sh"),
+            Some("https://staging.sigo.sh")
+        );
+        assert_eq!(
+            official_web_origin_for_service("http://127.0.0.1:8787"),
+            None
+        );
     }
 }

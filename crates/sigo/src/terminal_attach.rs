@@ -18,7 +18,6 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::Serialize;
-use sigo_channel::session::MuxStream;
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_protocol::terminals::v1::GetCatalogResponse;
 use sigo_records::records::{
@@ -41,7 +40,8 @@ use crate::computer::{
 use crate::local_state::{cli_state_dir, read_environment_id_if_exists};
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{
-    RemoteConnectError, RemotePeerSession, connect_remote_peer, ensure_local_daemon_running,
+    RemoteConnectError, ensure_local_daemon_running, get_remote_workbench_catalog,
+    open_remote_terminal_attach,
 };
 use crate::terminal::{
     build_current_thread_runtime, fetch_local_catalog, read_reference_context, resolve_pane_or_fail,
@@ -146,31 +146,9 @@ fn geometry_fd() -> libc::c_int {
     }
 }
 
-enum AttachConnection {
-    Local(LocalDaemonClient),
-    Remote(RemotePeerSession),
-}
-
-impl AttachConnection {
-    fn open_terminal_records_stream(&self) -> Option<MuxStream> {
-        match self {
-            Self::Local(c) => c.open_terminal_records_stream().ok(),
-            Self::Remote(p) => p.open_terminal_records_stream().ok(),
-        }
-    }
-
-    fn close(self) {
-        match self {
-            Self::Local(c) => c.close(),
-            Self::Remote(p) => p.close(),
-        }
-    }
-}
-
 struct RemoteAttachTarget {
     catalog: ComputerCatalog,
     entry: CatalogEntry,
-    initial_peer: Option<RemotePeerSession>,
 }
 
 enum AttachTarget {
@@ -271,21 +249,9 @@ async fn try_read_remote_attach_target(
     selector: Option<&str>,
     timeout: Duration,
     require_ready: bool,
-) -> Result<(RemotePeerSession, TerminalReference), RemoteConnectError> {
-    let peer = connect_remote_peer(state_dir, catalog, entry, timeout).await?;
-    let resp = match peer.get_workbench_catalog(timeout).await {
-        Ok(resp) => resp,
-        Err(_) => {
-            peer.close();
-            return Err(RemoteConnectError::ComputerOffline(CliError::new(
-                ErrorCode::ComputerOffline,
-                "The selected Computer is offline.",
-                "sigo computer list",
-            )));
-        }
-    };
+) -> Result<TerminalReference, RemoteConnectError> {
+    let resp = get_remote_workbench_catalog(state_dir, catalog, entry, timeout).await?;
     if resp.environment_id != entry.computer.id {
-        peer.close();
         return Err(RemoteConnectError::Unconfirmed(CliError::new(
             ErrorCode::Failed,
             "Unexpected Computer catalog reply.",
@@ -293,9 +259,8 @@ async fn try_read_remote_attach_target(
         )));
     }
     match resolve_remote_pane_ref(&resp, &entry.computer.name, selector, require_ready) {
-        Some(term_ref) => Ok((peer, term_ref)),
+        Some(term_ref) => Ok(term_ref),
         None => {
-            peer.close();
             if require_ready {
                 Err(RemoteConnectError::ComputerOffline(CliError::new(
                     ErrorCode::ComputerOffline,
@@ -428,12 +393,11 @@ async fn prepare_attach_target(
                 REMOTE_CATALOG_TIMEOUT,
                 false,
             ) => match res {
-                Ok((peer, term_ref)) => {
+                Ok(term_ref) => {
                     return Ok(PreparedAttach::Ready {
                         target: AttachTarget::Remote(Box::new(RemoteAttachTarget {
                             catalog,
                             entry,
-                            initial_peer: Some(peer),
                         })),
                         reference: term_ref,
                     });
@@ -503,13 +467,9 @@ async fn prepare_attach_target(
             ) => res,
         };
         match probe_res {
-            Ok((peer, term_ref)) => {
+            Ok(term_ref) => {
                 return Ok(PreparedAttach::Ready {
-                    target: AttachTarget::Remote(Box::new(RemoteAttachTarget {
-                        catalog,
-                        entry,
-                        initial_peer: Some(peer),
-                    })),
+                    target: AttachTarget::Remote(Box::new(RemoteAttachTarget { catalog, entry })),
                     reference: term_ref,
                 });
             }
@@ -610,12 +570,11 @@ async fn prepare_attach_target(
                     ) => res,
                 };
                 match attempt {
-                    Ok((peer, term_ref)) => {
+                    Ok(term_ref) => {
                         return Ok(PreparedAttach::Ready {
                             target: AttachTarget::Remote(Box::new(RemoteAttachTarget {
                                 catalog,
                                 entry,
-                                initial_peer: Some(peer),
                             })),
                             reference: term_ref,
                         });
@@ -1103,35 +1062,32 @@ async fn run_single_connection(
     sigquit: &mut Option<tokio::signal::unix::Signal>,
     sigwinch: &mut Option<tokio::signal::unix::Signal>,
 ) -> AttemptOutcome {
-    let client = match target {
+    let (client, raw_stream, writable) = match target {
         AttachTarget::Local => {
             let Ok(c) = LocalDaemonClient::connect(state_dir, CONNECT_TIMEOUT).await else {
                 return AttemptOutcome::Disconnected;
             };
-            AttachConnection::Local(c)
+            let Ok(raw_stream) = c.open_terminal_records_stream() else {
+                c.close();
+                return AttemptOutcome::Disconnected;
+            };
+            (c, raw_stream, true)
         }
         AttachTarget::Remote(remote) => {
-            if let Some(peer) = remote.initial_peer.take() {
-                AttachConnection::Remote(peer)
-            } else {
-                match connect_remote_peer(
-                    state_dir,
-                    &remote.catalog,
-                    &remote.entry,
-                    CONNECT_TIMEOUT,
-                )
-                .await
-                {
-                    Ok(peer) => AttachConnection::Remote(peer),
-                    Err(RemoteConnectError::Other(err)) => return AttemptOutcome::Fatal(err),
-                    Err(_) => return AttemptOutcome::Disconnected,
-                }
+            match open_remote_terminal_attach(
+                state_dir,
+                &remote.catalog,
+                &remote.entry,
+                reference,
+                REMOTE_CATALOG_TIMEOUT,
+            )
+            .await
+            {
+                Ok(attached) => (attached.client, attached.stream, attached.writable),
+                Err(RemoteConnectError::Other(err)) => return AttemptOutcome::Fatal(err),
+                Err(_) => return AttemptOutcome::Disconnected,
             }
         }
-    };
-    let Some(raw_stream) = client.open_terminal_records_stream() else {
-        client.close();
-        return AttemptOutcome::Disconnected;
     };
     let stream = Arc::new(raw_stream);
     // Dedicated reader task keeps `MuxStream::recv()` out of `tokio::select!` (it is not cancel-safe).
@@ -1182,12 +1138,24 @@ async fn run_single_connection(
                 match maybe_bytes {
                     Some(bytes) => {
                         state.enqueue_input(bytes, output);
+                        let mut write_denied = false;
                         while let Some(up) = state.next_upstream_to_send(output) {
+                            if !writable && matches!(up, UpstreamRecord::Take { .. }) {
+                                write_denied = true;
+                                break;
+                            }
                             if let Ok(encoded) = encode_upstream(&up)
                                 && stream.send(encoded).await.is_err()
                             {
                                 break;
                             }
+                        }
+                        if write_denied {
+                            break AttemptOutcome::Fatal(CliError::new(
+                                ErrorCode::RemoteWriteDisabled,
+                                "Cross-Computer writes are disabled by a Computer service.",
+                                "Run sigo update on the selected Computer.",
+                            ));
                         }
                     }
                     None => break AttemptOutcome::CleanExit,
@@ -1273,12 +1241,23 @@ async fn run_single_connection(
                             AttachState::report(output, "observing", None);
                             // Flush any queued input immediately if already ready.
                             while let Some(up) = state.next_upstream_to_send(output) {
+                                if !writable && matches!(up, UpstreamRecord::Take { .. }) {
+                                    fatal_or_end = Some(AttemptOutcome::Fatal(CliError::new(
+                                        ErrorCode::RemoteWriteDisabled,
+                                        "Cross-Computer writes are disabled by a Computer service.",
+                                        "Run sigo update on the selected Computer.",
+                                    )));
+                                    break;
+                                }
                                 if let Ok(encoded) = encode_upstream(&up)
                                     && stream.send(encoded).await.is_err()
                                 {
                                     fatal_or_end = Some(AttemptOutcome::Disconnected);
                                     break;
                                 }
+                            }
+                            if fatal_or_end.is_some() {
+                                break;
                             }
                         }
                         DownstreamRecord::Output { mount_id, data } if mount_id == MOUNT_ID => {

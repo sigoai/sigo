@@ -16,9 +16,12 @@ use sigo_protocol::access::v1::{
     SetOwnerPolicyRequest, SetOwnerPolicyResponse,
 };
 use sigo_protocol::environment::v1::{
-    DiagnosticsRequest, DiagnosticsResponse, HelloRequest, HelloResponse, ListLocalDevicesRequest,
-    ListLocalDevicesResponse, MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest,
-    RefreshLinkResponse, StatusRequest, StatusResponse,
+    CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ConnectRemoteComputerRequest,
+    ConnectRemoteComputerResponse, DiagnosticsRequest, DiagnosticsResponse, HelloRequest,
+    HelloResponse, ListLocalDevicesRequest, ListLocalDevicesResponse, ListRemoteDevicesRequest,
+    ListRemoteDevicesResponse, MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest,
+    RefreshLinkResponse, RemoteTerminalAttachInit, RemoteTerminalAttachReply, StatusRequest,
+    StatusResponse,
 };
 use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
@@ -44,6 +47,8 @@ use sigo_protocol::{
     METHOD_OWNER_ACCESS_CONFIRM_DEVICE, METHOD_OWNER_ACCESS_DENY_DEVICE,
     METHOD_OWNER_ACCESS_LIST_DEVICES, METHOD_OWNER_ACCESS_RESTORE_DEVICE,
     METHOD_OWNER_ACCESS_REVOKE_DEVICE, METHOD_OWNER_ACCESS_SET_POLICY,
+    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_REMOTE_COMPUTER_CONNECT,
+    METHOD_REMOTE_COMPUTER_LIST_DEVICES, METHOD_REMOTE_COMPUTER_WORKBENCH,
     METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
     METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
     METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
@@ -710,6 +715,108 @@ impl LocalDaemonClient {
             )
             .await
             .map_err(map_rpc_error)
+    }
+
+    /// Calls `RemoteComputerService/ConnectRemoteComputer` on the local Host daemon.
+    pub async fn connect_remote_computer(
+        &self,
+        req: &ConnectRemoteComputerRequest,
+        timeout: Duration,
+    ) -> Result<ConnectRemoteComputerResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_REMOTE_COMPUTER_CONNECT, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `RemoteComputerService/ListRemoteDevices` on the local Host daemon.
+    pub async fn list_remote_devices(
+        &self,
+        req: &ListRemoteDevicesRequest,
+        timeout: Duration,
+    ) -> Result<ListRemoteDevicesResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_REMOTE_COMPUTER_LIST_DEVICES, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `RemoteComputerService/CallRemoteWorkbench` on the local Host daemon.
+    pub async fn call_remote_workbench(
+        &self,
+        req: &CallRemoteWorkbenchRequest,
+        timeout: Duration,
+    ) -> Result<CallRemoteWorkbenchResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_REMOTE_COMPUTER_WORKBENCH, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Opens a raw local Unix socket mux stream for remote CLI terminal attach bridged over Relay,
+    /// performs the `RemoteTerminalAttachInit` / `RemoteTerminalAttachReply` handshake, and returns
+    /// the ready stream plus handshake reply (`InteractiveTerminal` priority, uncompressed).
+    pub async fn open_remote_terminal_attach(
+        &self,
+        init: &RemoteTerminalAttachInit,
+        timeout: Duration,
+    ) -> Result<(MuxStream, RemoteTerminalAttachReply), LocalClientError> {
+        let header = OpenHeader {
+            method: METHOD_REMOTE_COMPUTER_ATTACH.to_owned(),
+            deadline_ms: 0,
+            trace_id: String::new(),
+        };
+        let stream = self
+            .session
+            .open_stream(
+                StreamOptions::new(StreamPriority::InteractiveTerminal)
+                    .with_compressible(false)
+                    .with_metadata(encode_open_header(&header)),
+            )
+            .map_err(|err| LocalClientError::Rpc(err.to_string()))?;
+
+        if let Err(err) = stream.send(init.encode_to_vec()).await {
+            stream.reset();
+            return Err(LocalClientError::Rpc(err.to_string()));
+        }
+
+        let reply_bytes = match tokio::time::timeout(timeout, stream.recv()).await {
+            Ok(Ok(Some(bytes))) => bytes,
+            Ok(Ok(None)) => {
+                stream.reset();
+                return Err(LocalClientError::Rpc(
+                    "remote attach stream closed".to_owned(),
+                ));
+            }
+            Ok(Err(err)) => {
+                stream.reset();
+                return Err(LocalClientError::Rpc(err.to_string()));
+            }
+            Err(_) => {
+                stream.reset();
+                return Err(LocalClientError::Rpc(
+                    "timed out waiting for remote attach reply".to_owned(),
+                ));
+            }
+        };
+
+        let reply = RemoteTerminalAttachReply::decode(reply_bytes.as_slice()).map_err(|err| {
+            stream.reset();
+            LocalClientError::Rpc(format!("invalid remote attach reply: {err}"))
+        })?;
+        Ok((stream, reply))
     }
 
     /// Opens a dedicated raw mux stream speaking revision 7 binary terminal records

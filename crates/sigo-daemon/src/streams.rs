@@ -1373,7 +1373,21 @@ impl TerminalStreamManager {
         &self,
         stream: MuxStream,
         holder: ControlHolder,
+        revocation_rx: Option<watch::Receiver<bool>>,
+    ) {
+        self.handle_records_stream_with_control(stream, holder, revocation_rx, true)
+            .await;
+    }
+
+    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records with explicit
+    /// control-takeover authorization (`allow_control = false` blocks `Take` for write-disabled
+    /// CLI-originated Relay streams while keeping observation live).
+    pub async fn handle_records_stream_with_control(
+        &self,
+        stream: MuxStream,
+        holder: ControlHolder,
         mut revocation_rx: Option<watch::Receiver<bool>>,
+        allow_control: bool,
     ) {
         tracing::debug!("opened terminal records stream");
         let stream = Arc::new(stream);
@@ -2111,6 +2125,17 @@ impl TerminalStreamManager {
                                 Ordering::Relaxed,
                                 Ordering::Relaxed,
                             );
+                        }
+                        if !allow_control {
+                            let reply = m.control.control_snapshot_for(
+                                m.viewer_id,
+                                channel_session_id,
+                                mount_id,
+                                take_id,
+                                TakeResult::Unavailable,
+                            );
+                            send_record(&reply, &mut encode_scratch, &out_tx);
+                            continue;
                         }
                         let (take_result, broadcast_change) = self
                             .handle_take(

@@ -13,9 +13,10 @@ use sigo_protocol::access::v1::{
 };
 
 use crate::codes::{ErrorCode, ExitCode};
-use crate::computer::validate_local_device_computer;
+use crate::computer::{load_computer_catalog, select_computer, validate_local_device_computer};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
+use crate::remote_computer::list_remote_devices;
 use crate::table::format_table;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -229,11 +230,26 @@ async fn device_list_async(
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
-    if let Some(ref_str) = computer_ref {
-        validate_local_device_computer(&state_dir, ref_str, "list").await?;
-    }
-
-    let state = query_owner_devices(&state_dir).await;
+    let state = if let Some(ref_str) = computer_ref {
+        let catalog = load_computer_catalog(&state_dir).await?;
+        let selected = select_computer(&catalog, Some(ref_str), "sigo device list")?;
+        if selected.computer.local {
+            query_owner_devices(&state_dir).await
+        } else {
+            let remote =
+                list_remote_devices(&state_dir, &catalog, selected, Duration::from_secs(16))
+                    .await
+                    .map_err(|err| err.into_cli_error())?;
+            ListOwnerDevicesResponse {
+                policy: remote.policy,
+                approvals: remote.approvals,
+                devices: remote.devices,
+                revoked: Vec::new(),
+            }
+        }
+    } else {
+        query_owner_devices(&state_dir).await
+    };
     let policy = if state.policy.is_empty() {
         "trust"
     } else {

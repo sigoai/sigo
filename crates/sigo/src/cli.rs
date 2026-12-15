@@ -670,11 +670,7 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
                 device_code,
             } => computer::run_link(token, token_stdin, device_code, output),
             ComputerCommand::Connect { computer } => computer::run_connect(computer, output),
-            ComputerCommand::Update { .. } => output.failure(&CliError::new(
-                ErrorCode::Failed,
-                "This command is not yet implemented in the Rust CLI.",
-                "sigo --help",
-            )),
+            ComputerCommand::Update { computer } => computer::run_update_remote(computer, output),
         },
         Command::Unlink { yes } => computer::run_unlink(yes, output),
         Command::Device { command } => match command {
