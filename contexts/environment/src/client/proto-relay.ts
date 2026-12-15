@@ -35,7 +35,10 @@ import { ProtoCoreUnavailableError, streamProtoEnvironment } from "./proto-strea
 export {
   callProtoAccessOrCatalogRoute,
   isProtoAccessOrCatalogPath,
+  mapPendingApproval,
   mapProtoAccessError,
+  mapTicketState,
+  mapTrustedDevice,
   type ProtoHttpReply,
 } from "./proto-access.ts";
 

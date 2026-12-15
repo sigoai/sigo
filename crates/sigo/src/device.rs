@@ -108,6 +108,27 @@ fn short_id(id: &str) -> &str {
     &id[..end]
 }
 
+fn format_month_day(epoch_ms: i64) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let days = epoch_ms.div_euclid(86_400_000);
+    // Howard Hinnant's civil_from_days algorithm (UTC, zero dependencies).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let month_label = MONTHS
+        .get(month.saturating_sub(1) as usize)
+        .copied()
+        .unwrap_or("Jan");
+    format!("{month_label} {day}")
+}
+
 fn ago_label(at_ms: i64, now_ms: i64) -> String {
     let minutes = (now_ms - at_ms).max(0) / 60_000;
     if minutes < 2 {
@@ -308,10 +329,14 @@ async fn device_list_async(
         let rows: Vec<Vec<String>> = devices
             .iter()
             .map(|dev| {
-                let via = if dev.added_via == "ticket" {
+                let via_base = if dev.added_via == "ticket" {
                     "QR code added"
                 } else {
                     "Account sign-in"
+                };
+                let via = match dev.added_at {
+                    Some(ts) => format!("{via_base} · {}", format_month_day(ts)),
+                    None => via_base.to_owned(),
                 };
                 let active = match dev.last_active_at {
                     Some(ts) => format!("Last active {}", ago_label(ts, now)),
@@ -326,7 +351,7 @@ async fn device_list_async(
                     short_id(&dev.id).to_owned(),
                     sanitize_device_name(dev.name.as_deref()),
                     dev.kind.clone().unwrap_or_else(|| "device".to_owned()),
-                    via.to_owned(),
+                    via,
                     active,
                     unconfirmed,
                 ]
@@ -346,7 +371,11 @@ async fn device_list_async(
             revoked.len()
         ));
         for item in &revoked {
-            lines.push(format!("  {}  Revoked", short_id(&item.id)));
+            lines.push(format!(
+                "  {}  Revoked {}",
+                short_id(&item.id),
+                format_month_day(item.revoked_at)
+            ));
         }
     }
 
@@ -715,5 +744,64 @@ fn map_client_error(err: LocalClientError) -> CliError {
             "sigo status",
         ),
         other => CliError::new(ErrorCode::Failed, other.to_string(), "sigo device list"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_month_day_matches_short_month_and_numeric_day() {
+        assert_eq!(format_month_day(0), "Jan 1");
+        assert_eq!(format_month_day(1_700_000_000_000), "Nov 14");
+        assert_eq!(format_month_day(1_709_164_800_000), "Feb 29");
+    }
+
+    #[test]
+    fn match_candidate_resolves_pending_trusted_and_revoked_prefixes() {
+        let state = ListOwnerDevicesResponse {
+            policy: "approve".to_owned(),
+            approvals: vec![PendingApproval {
+                device_id: "abcdef123456".to_owned() + &"0".repeat(52),
+                name: "Pixel 8".to_owned(),
+                has_name: true,
+                kind: "phone".to_owned(),
+                has_kind: true,
+                code: "ABCD-2345".to_owned(),
+                expires_at_ms: 123_456,
+            }],
+            devices: vec![TrustedDevice {
+                id: "1234567890ab".to_owned() + &"1".repeat(52),
+                name: "iPad Air".to_owned(),
+                has_name: true,
+                kind: "tablet".to_owned(),
+                has_kind: true,
+                added_via: "account".to_owned(),
+                added_at_ms: 1_700_000_000_000,
+                has_added_at: true,
+                last_active_at_ms: 0,
+                has_last_active_at: false,
+                online: false,
+                confirmed: false,
+            }],
+            revoked: vec![RevokedDevice {
+                id: "fedcba987654".to_owned() + &"2".repeat(52),
+                revoked_at_ms: 1_700_000_000_000,
+            }],
+        };
+
+        let pending = match_candidate(&state, "approve", "abcdef").unwrap();
+        assert_eq!(pending.name.as_deref(), Some("Pixel 8"));
+        assert_eq!(pending.approval, Some(("ABCD-2345".to_owned(), 123_456)));
+
+        let confirmed = match_candidate(&state, "confirm", "123456").unwrap();
+        assert_eq!(confirmed.name.as_deref(), Some("iPad Air"));
+
+        let restored = match_candidate(&state, "restore", "fedcba").unwrap();
+        assert!(restored.id.starts_with("fedcba987654"));
+
+        assert!(match_candidate(&state, "approve", "abc").is_err());
+        assert!(match_candidate(&state, "revoke", "ffffff").is_err());
     }
 }
