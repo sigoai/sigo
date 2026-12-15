@@ -138,6 +138,21 @@ test("browser: Pane names search the live layout and focus the matching pane (SI
     await search.fill(renamed);
     await expect(terminals).toHaveCount(1);
     await expect(palette.locator("[cmdk-group-heading]")).toHaveText("Tab 2 · Release");
+    await writeSpaces(socket, layouts("palette-agent"));
+    await search.fill("palette-agent");
+    await expect(agentRow).toHaveCount(1);
+    await expect(subtitle.locator("mark")).toHaveText("palette-agent");
+    await expect(palette.locator("[cmdk-group-heading]")).toHaveText("Tab 2 · Release");
+    await search.press("Enter");
+    await expect(palette).toBeHidden();
+    await expect(
+      page.locator(
+        '[data-scene-role="active"] [data-layout-pane="p-release"] [data-focused="true"]',
+      ),
+    ).toBeVisible();
+
+    await openPalette(page);
+    await search.fill(renamed);
     await writeSpaces(socket, layouts());
     await expect(terminals).toHaveCount(0, { timeout: 20_000 });
   } finally {

@@ -2,6 +2,7 @@ import { parseLayoutView, type LayoutView } from "@sigo/layout/client";
 import {
   layoutReceiptSchema,
   versionedLayoutSchema,
+  unsupportedLayoutIntentErrorSchema,
   type LayoutIntent,
   type VersionedLayout,
   type MovePaneIntent,
@@ -67,6 +68,13 @@ export class LayoutWriteOutcomeUnknown extends Error {
   ) {
     super(message);
     this.name = "LayoutWriteOutcomeUnknown";
+  }
+}
+
+export class LayoutIntentUnsupported extends Error {
+  constructor() {
+    super("Layout intent unsupported.");
+    this.name = "LayoutIntentUnsupported";
   }
 }
 
@@ -191,6 +199,14 @@ async function sendLayoutEdit(
           await onConflict?.(snapshot);
           expected = snapshot.version;
           continue;
+        }
+        if (intent.kind === "rename-pane" && error.response.status === 400) {
+          const body: unknown = await error.response
+            .clone()
+            .json()
+            .catch(() => undefined);
+          if (unsupportedLayoutIntentErrorSchema.safeParse(body).success)
+            throw new LayoutIntentUnsupported();
         }
         if (await isServerOutcomeUnknown(error)) throw new LayoutWriteOutcomeUnknown();
         throw error;

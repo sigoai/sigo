@@ -32,7 +32,7 @@ const EMPTY_MATCH = { tier: "prefix", score: 0, positions: [], field: "title" } 
 /**
  * Sections in their own order. An empty query keeps each section's item order; a query keeps matching items ranked
  * within their section. An item listed in two sections stays in the first unless a subtitle term
- * in another section matches better. Sections left empty are dropped.
+ * in another section matches better or ties the exact title. Sections left empty are dropped.
  */
 export function paletteSections(
   sections: readonly PaletteSection[],
@@ -74,5 +74,8 @@ export function paletteSections(
 
 function betterMatch(candidate: PaletteResult, previous: PaletteResult): boolean {
   const tier = compareMatchTiers(candidate.match.tier, previous.match.tier);
-  return tier < 0 || (tier === 0 && candidate.match.score > previous.match.score);
+  if (tier !== 0) return tier < 0;
+  if (candidate.match.score !== previous.match.score)
+    return candidate.match.score > previous.match.score;
+  return candidate.match.tier === "exact" && !previous.subtitleMatch;
 }

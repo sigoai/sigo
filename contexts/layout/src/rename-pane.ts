@@ -2,6 +2,7 @@ import type { LayoutNode, LayoutSnapshot } from "./contract/document.ts";
 import type { RenamePaneIntent } from "./contract/intents.ts";
 import { isFilePane, isTerminalPane } from "./contract/spaces.ts";
 
+// Rebuild only the ancestors of the renamed Pane to preserve other branches and unknown fields.
 function renameNode(node: LayoutNode, intent: RenamePaneIntent): LayoutNode | undefined {
   if (node.id === intent.paneId) {
     if (!isTerminalPane(node) || isFilePane(node)) return undefined;

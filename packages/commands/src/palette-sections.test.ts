@@ -70,6 +70,23 @@ describe("paletteSections", () => {
     });
   });
 
+  it("keeps exact title ranking and attributes a duplicate to its exact Pane name", () => {
+    const named = terminal("t1", "Review");
+    const groups = paletteSections(
+      [
+        { label: "Tab 1", items: [named] },
+        { label: "Tab 2", items: [{ ...named, subtitleTerms: ["Review"] }] },
+      ],
+      { query: "Review", now: NOW, isOwnerAuthorized: envA },
+    );
+    expect(titles(groups)).toEqual([["Tab 2", ["Review"]]]);
+    expect(groups[0]?.results[0]).toMatchObject({
+      match: { field: "title", tier: "exact" },
+      highlight: [0, 1, 2, 3, 4, 5],
+      subtitleMatch: { text: "Review", positions: [0, 1, 2, 3, 4, 5] },
+    });
+  });
+
   it("lists a terminal shown in two tabs once, under its first tab, and leaves out unauthorized items", () => {
     const foreign = terminal("t9", "other computer", "env-z");
     const groups = paletteSections(

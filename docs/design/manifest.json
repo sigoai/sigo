@@ -2935,7 +2935,7 @@
       "target": {
         "component": "apps/web/src/features/workbench/workbench-pane.tsx#WorkbenchPane"
       },
-      "fixture": "e2e:tooling/tests/pane-rename.spec.ts#renames from the pane menu and palette in native Electron @desktop",
+      "fixture": "e2e:tooling/tests/pane-rename.spec.ts#renames from the title and palette without changing the native Electron window @desktop",
       "status": "implemented"
     },
     {

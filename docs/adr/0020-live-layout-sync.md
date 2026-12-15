@@ -32,8 +32,8 @@ Sigo's sidebar and main area previously polled `herdr-app` every 3 seconds. Beca
 
 Pane drag-and-drop and renaming must feel instant even over Relay, where a write round trip can take 100-300 ms. Clients may therefore apply an intent locally before the server answers, using the same pure reducer the server uses (published from `contexts/layout` `/contract`), and show a temporary Workbench view alongside the authoritative query cache.
 
-- **The server stays the only authority**: the predicted snapshot is always replaced by the snapshot the server returns or the next watch event. A rejected or `obsolete` intent rolls the prediction back with a short notice. Pane moves also animate the rollback.
-- **Not a client-side merge**: clients never combine their state with incoming documents. A prediction is a guess at the server's result for one intent and is discarded as soon as an authoritative snapshot arrives, so the rejection of client-side merge above still holds.
+- **The server stays the only authority**: the query cache holds confirmed layout snapshots. A newer external snapshot supersedes the Workbench's preview. A rejected or `obsolete` edit removes its preview and shows a short notice. Pane moves also animate the rollback.
+- **Predictions stay local**: the Workbench computes each preview with the shared reducer. The next watch version replaces a predicted move. A queued rename can keep its preview through confirmation of an earlier rename from the same Workbench.
 - **Scope**: predictions apply only to intents whose reducer is shared through `/contract` (`move-pane` and `rename-pane`). Intents that need server-side effects, such as creating or ending terminals, keep waiting for the server.
 
-Pane renames from one Workbench to the same core reach the server in submission order. Each new submission predicts from the current authoritative document. A newer authoritative version replaces the prediction, including while another rename is queued.
+Pane renames from one Workbench to the same core reach the server in submission order. The preview shows the queued edits together. A receipt or a watch event with the full expected CAS result confirms the local write and leaves later queued edits visible. A newer external version clears the queue's existing previews. Pending edits still go through the normal server CAS path.

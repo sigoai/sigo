@@ -43,6 +43,7 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
   browser,
 }, testInfo) => {
   test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core");
+  test.setTimeout(60_000);
   const root = mkdtempSync("/tmp/sigo-pane-name-");
   await page.emulateMedia({ colorScheme: "dark" });
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
@@ -51,6 +52,7 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
   try {
     core = await startCore(join(root, "core"), "live-pane-title", undefined, {
       extraTerminals: ["second-terminal"],
+      probeReportsAgent: true,
     });
     const { socketPath, probe, extraAddresses } = core;
     const originalPane = {
@@ -108,6 +110,13 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
           value: { error: "unavailable" },
           hold: true,
         },
+        {
+          path: "/api/layout/edit",
+          match: "Unconfirmed title",
+          status: 504,
+          value: { error: "outcome_unknown" },
+          hold: true,
+        },
       ],
     });
     await local.signIn(page);
@@ -118,7 +127,6 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
     await expect(terminalInput).toBeFocused();
     await expect.poll(probe).toMatchObject({ keys: "" });
     const before = { document: await read(), pty: await probe() };
-    const titleBounds = await paneTitle(page).boundingBox();
     const head = pane(page).locator('[data-slot="pane-card-head"]');
     const headBox = await head.boundingBox();
     if (!headBox) throw new Error("Pane header is unavailable.");
@@ -132,9 +140,19 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
     await expect(editor(page)).toBeFocused();
     await expect(page.locator('[data-slot="pane-drag-ghost"]')).toHaveCount(0);
     await expect(page.locator('[data-layout-pane="p-right"]')).toBeVisible();
+    const status = pane(page).locator('[data-slot="status-dot"]');
+    await expect(status).toBeVisible();
+    await editor(page).press("Escape");
+    const menuBounds = await menu.boundingBox();
+    const statusBounds = await status.boundingBox();
+    const titleAnchor = await paneTitle(page).boundingBox();
+    await paneTitle(page).dblclick();
+    await expect(editor(page)).toBeFocused();
+    expect(await menu.boundingBox()).toEqual(menuBounds);
+    expect(await status.boundingBox()).toEqual(statusBounds);
     const editorBounds = await editor(page).boundingBox();
     expect(editorBounds).toMatchObject({ width: 160, height: 24 });
-    expect(editorBounds && titleBounds && editorBounds.x + 5 - titleBounds.x).toBeCloseTo(0, 0);
+    expect(editorBounds && titleAnchor && editorBounds.x + 5 - titleAnchor.x).toBeCloseTo(0, 0);
     await expect(editor(page)).toHaveValue("live-pane-title");
     expect(
       await editor(page).evaluate((input: HTMLInputElement) => [
@@ -216,8 +234,10 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
     expect(await read()).toEqual(after.document);
 
     const editPath = "/api/layout/edit";
-    async function submitName(name: string) {
-      await paneTitle(page).dblclick();
+    const rightTitle = (target: Page) =>
+      target.locator('[data-layout-pane="p-right"] [data-slot="pane-title"]');
+    async function submitName(name: string, target = paneTitle(page)) {
+      await target.dblclick();
       await editor(page).fill(name);
       await editor(page).press("Enter");
     }
@@ -253,18 +273,81 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
     await expect(paneTitle(page)).toHaveText("Conflicting title");
 
     await api.hold(editPath, "Earlier title");
+    await api.hold(editPath, "Latest title");
     await submitName("Earlier title");
     await expect.poll(api.held).toBe(1);
-    await expect(paneTitle(page)).toHaveText("Earlier title");
     await submitName("Latest title");
     await expect(paneTitle(page)).toHaveText("Latest title");
-    await expect(paneTitle(viewer)).toHaveText("Conflicting title");
+    const renderedTitles = await paneTitle(page).evaluateHandle((title) => {
+      const seen = new Set<string | null>();
+      const observer = new MutationObserver(() => seen.add(title.textContent));
+      observer.observe(title, { childList: true, characterData: true, subtree: true });
+      return { seen, observer };
+    });
+    await api.release();
+    await expect.poll(api.held).toBe(1);
+    await expect(paneTitle(viewer)).toHaveText("Earlier title");
+    await expect(paneTitle(page)).toHaveText("Latest title");
     await api.release();
     await expect(paneTitle(viewer)).toHaveText("Latest title");
-    await expect(paneTitle(page)).toHaveText("Latest title");
+    expect(
+      await renderedTitles.evaluate(({ seen, observer }) => {
+        observer.disconnect();
+        return [...seen];
+      }),
+    ).toEqual([]);
+    await renderedTitles.dispose();
+
+    await api.holdRequestAndReply(editPath, "First pane title");
+    await api.hold(editPath, "Other pane title");
+    await submitName("First pane title");
+    await expect.poll(api.held).toBe(1);
+    await submitName("Other pane title", rightTitle(page));
+    await expect(paneTitle(page)).toHaveText("First pane title");
+    await expect(rightTitle(page)).toHaveText("Other pane title");
+    await api.release();
+    await expect.poll(api.held).toBe(1);
+    await expect(paneTitle(viewer)).toHaveText("First pane title");
+    await expect(rightTitle(viewer)).toHaveText("second-terminal");
+    await expect(rightTitle(page)).toHaveText("Other pane title");
+    await api.release();
+    await expect.poll(api.held).toBe(1);
+    await expect(rightTitle(page)).toHaveText("Other pane title");
+    await api.release();
+    await expect(rightTitle(viewer)).toHaveText("Other pane title");
+
+    await submitName("Unconfirmed title");
+    await expect.poll(api.held).toBe(1);
+    await api.hold(editPath, "Independent pane title");
+    await submitName("Independent pane title", rightTitle(page));
+    await api.release();
+    await expect.poll(api.held).toBe(1);
+    await expect(
+      page.getByText("Could not confirm whether the pane name was saved. Check the current title."),
+    ).toBeVisible();
+    await expect(paneTitle(page)).toHaveText("First pane title");
+    await expect(rightTitle(page)).toHaveText("Independent pane title");
+    await api.release();
+    await expect(rightTitle(viewer)).toHaveText("Independent pane title");
+
     expect(await probe()).toEqual(before.pty);
     const settled = await read();
-    expect(settled.value).toEqual(withTitle("Latest title"));
+    expect(settled.value).toMatchObject({
+      spaces: [
+        {
+          tabs: [
+            {
+              root: {
+                children: [
+                  { id: "p-left", title: "First pane title" },
+                  { id: "p-right", title: "Independent pane title" },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
 
     await api.hold("/api/layout/edit", "Disappearing pane");
     await openRename(page);

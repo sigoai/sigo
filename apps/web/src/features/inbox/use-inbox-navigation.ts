@@ -1,4 +1,9 @@
-import type { LayoutSnapshot, LayoutNode } from "@sigo/layout/contract";
+import {
+  paneName,
+  terminalPaneNodes,
+  type LayoutSnapshot,
+  type LayoutNode,
+} from "@sigo/layout/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { hashKey, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -10,7 +15,7 @@ import { environmentQuery } from "../environment/use-environment.ts";
 import { computerSpaces } from "../workbench/computer-spaces.ts";
 import { layoutQuery, type LayoutView } from "../workbench/layout-api.ts";
 import { findPane } from "../workbench/layout-tree.tsx";
-import { type NamedPanePreference, paneName } from "../workbench/palette-pane-names.ts";
+import type { NamedPanePreference } from "../workbench/palette-pane-names.ts";
 import { useTerminalPeek } from "../workbench/peek/terminal-peek-context.ts";
 import { defaultSpaceSelection } from "../workbench/space-selection.ts";
 import { keepDisplayedScene, opensHere, useSceneNavigation } from "../workbench/use-open-scene.ts";
@@ -34,12 +39,8 @@ function matchesTerminal(node: LayoutNode | undefined, address: string, name?: s
 }
 
 function firstTerminalPane(node: LayoutNode, address: string, name?: string): string | undefined {
-  if (matchesTerminal(node, address, name)) return node.id;
-  if (node.type === "row" || node.type === "column") {
-    for (const child of node.children ?? []) {
-      const found = firstTerminalPane(child, address, name);
-      if (found) return found;
-    }
+  for (const pane of terminalPaneNodes(node)) {
+    if (matchesTerminal(pane, address, name)) return pane.id;
   }
   return undefined;
 }

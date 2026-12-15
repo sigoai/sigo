@@ -190,6 +190,7 @@ export function paneChromeOf(card: PaneCardChrome): PaneChrome {
     ...(card.solo && { solo: true }),
     title: card.title,
     titleEditorWidth: card.titleEditorWidth,
+    titleGroupWidth: card.titleGroupWidth,
     subtitle: card.subtitle,
     icon: agentChromeIcon(card.agent),
     status,

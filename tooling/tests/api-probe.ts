@@ -28,6 +28,7 @@ interface ApiProbe {
   hold(path: string, match?: string): void;
   lose(path: string, match?: string): void;
   holdReply(path: string, match?: string): void;
+  holdRequestAndReply(path: string, match: string): void;
   held(): number;
   release(): void;
   holdRelayResponse(gate: RelayResponseGate): void;
@@ -61,7 +62,7 @@ function probe(config: ApiProbeOptions) {
   const rules: {
     path: string;
     match?: string | undefined;
-    action: "hold" | "hold-reply" | "lose";
+    action: "hold" | "hold-reply" | "hold-request-and-reply" | "lose";
   }[] = config.initialHold ? [{ ...config.initialHold, action: "hold" }] : [];
   const held: (() => void)[] = [];
   const responseGates: RelayResponseGate[] = [];
@@ -112,9 +113,11 @@ function probe(config: ApiProbeOptions) {
       return Response.json(rejected.value, { status: rejected.status });
     }
     const action = takeAction(url.pathname, body);
-    if (action === "hold") await new Promise<void>((resolve) => held.push(resolve));
+    if (action === "hold" || action === "hold-request-and-reply")
+      await new Promise<void>((resolve) => held.push(resolve));
     const response = await nativeFetch(request);
-    if (action === "hold-reply") await new Promise<void>((resolve) => held.push(resolve));
+    if (action === "hold-reply" || action === "hold-request-and-reply")
+      await new Promise<void>((resolve) => held.push(resolve));
     if (action !== "lose") return response;
     // Environment already processed the request: discard the reply so the page cannot tell whether it arrived.
     await response.body?.cancel();
@@ -291,7 +294,7 @@ function probe(config: ApiProbeOptions) {
             return;
           }
           request.status = reply.status;
-          if (action === "hold-reply") {
+          if (action === "hold-reply" || action === "hold-request-and-reply") {
             held.push(() => nativePost.call(original, reply, {}));
             return;
           }
@@ -321,7 +324,9 @@ function probe(config: ApiProbeOptions) {
       );
       original.start();
       worker.start();
-      nativePost.call(this, data, { transfer: [channel.port2] });
+      const send = () => nativePost.call(this, data, { transfer: [channel.port2] });
+      if (action === "hold-request-and-reply") held.push(send);
+      else send();
     },
   );
 
@@ -342,6 +347,8 @@ function probe(config: ApiProbeOptions) {
     hold: (path, match) => rules.push({ path, match, action: "hold" }),
     lose: (path, match) => rules.push({ path, match, action: "lose" }),
     holdReply: (path, match) => rules.push({ path, match, action: "hold-reply" }),
+    holdRequestAndReply: (path, match) =>
+      rules.push({ path, match, action: "hold-request-and-reply" }),
     held: () => held.length,
     release() {
       for (const send of held.splice(0)) send();
@@ -383,6 +390,12 @@ export async function installApiProbe(page: Page, options: ApiProbeOptions = {})
     /** Local workbench: request completed, hold its reply so the edit remains in pending state. */
     holdReply: (path: string, match?: string) =>
       page.evaluate(([value, text]) => window.apiProbe?.holdReply(value, text), [
+        path,
+        match,
+      ] as const),
+    /** Require one release to send the request and another to deliver its reply. */
+    holdRequestAndReply: (path: string, match: string) =>
+      page.evaluate(([value, text]) => window.apiProbe?.holdRequestAndReply(value, text), [
         path,
         match,
       ] as const),

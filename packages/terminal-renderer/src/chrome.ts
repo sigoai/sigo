@@ -125,6 +125,8 @@ export interface PaneChrome {
   readonly title: string;
   /** Width reserved by the live DOM title editor, measured from the normal title origin. */
   readonly titleEditorWidth?: number | undefined;
+  /** Width of the title and subtitle group, held steady during rename. */
+  readonly titleGroupWidth?: number | undefined;
   /** `agent · worktree · branch`, `<Device> just typed`, or the offline computer name. */
   readonly subtitle?: string | undefined;
   /** Leading agent mark: brand colors (`brand`), or monochrome tinted `muted` / `strong`. */
@@ -428,7 +430,7 @@ export function layoutPaneChrome(
   const titleNatural = chrome.titleEditorWidth ?? measure.width(chrome.title, fonts.title);
   const subtitleNatural = chrome.subtitle ? measure.width(chrome.subtitle, fonts.subtitle) : 0;
   const natural = titleNatural + (chrome.subtitle ? metrics.gap + subtitleNatural : 0);
-  const button = Math.min(natural, room);
+  const button = Math.min(natural, chrome.titleGroupWidth ?? room, room);
   const titleWidth = Math.min(titleNatural, button);
   if (chrome.titleEditorWidth === undefined)
     text(chrome.title, fonts.title, chrome.muted ? colors.titleMuted : colors.title, x, titleWidth);
@@ -441,7 +443,8 @@ export function layoutPaneChrome(
       x + titleWidth + metrics.gap,
       subtitleWidth,
     );
-  const statusX = x + button + metrics.gap;
+  const group = Math.min(chrome.titleGroupWidth ?? button, room);
+  const statusX = x + group + metrics.gap;
   // The DOM spinner uses the same reserved glyph box without repainting the canvas on each tick.
   if (chrome.status === "active") return { primitives, activeStatusX: statusX };
   if (status) primitives.push(...statusPrimitives(chrome.status, statusX, middle, tokens));

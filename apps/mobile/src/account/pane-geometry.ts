@@ -1,4 +1,4 @@
-import { isFilePane, isTerminalPane, type LayoutNode } from "@sigo/layout/contract";
+import { isFilePane, isTerminalPane, paneName, type LayoutNode } from "@sigo/layout/contract";
 import {
   terminalPreviewKey,
   type InboxEntry,
@@ -162,7 +162,7 @@ export function describeLayoutPane(
     const entry = lookup.entryOf(environmentId, coreId, address);
     const live = terminal ? terminal.state === "live" : entry !== undefined;
     const title =
-      node.title?.trim() || (terminal ? terminalLabel(terminal) : (entry?.title ?? address));
+      paneName(node) || (terminal ? terminalLabel(terminal) : (entry?.title ?? address));
     const livePreview = previews[terminalPreviewKey(coreId, address)];
     const preview = livePreview?.trim() ? livePreview : paneFallbackPreview(entry, live);
     return {

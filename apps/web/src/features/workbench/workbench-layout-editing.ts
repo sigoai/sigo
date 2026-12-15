@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import {
   directCreateErrorMessage,
+  LayoutIntentUnsupported,
   LayoutPreviewChanged,
   LayoutWriteOutcomeUnknown,
 } from "./layout-api.ts";
@@ -23,25 +24,6 @@ export interface LayoutEditing {
   submit: SubmitLayout;
   renamePane: (intent: RenamePaneIntent) => false | undefined;
   canSplit: boolean;
-}
-
-async function showPaneRenameError(error: unknown) {
-  if (error instanceof HTTPError && error.response.status === 400) {
-    const body: unknown = await error.response
-      .clone()
-      .json()
-      .catch(() => undefined);
-    if (
-      typeof body === "object" &&
-      body &&
-      "error" in body &&
-      body.error === "unsupported_intent"
-    ) {
-      toast.error("The Sigo version on this computer does not support renaming panes.");
-      return;
-    }
-  }
-  toast.error("Could not save the pane name. Please try again.");
 }
 
 export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
@@ -63,8 +45,10 @@ export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
       } else if (failure.error instanceof LayoutWriteOutcomeUnknown) {
         toast.error("Could not confirm whether the pane name was saved. Check the current title.");
         refreshLayout();
+      } else if (failure.error instanceof LayoutIntentUnsupported) {
+        toast.error("The Sigo version on this computer does not support renaming panes.");
       } else {
-        void showPaneRenameError(failure.error);
+        toast.error("Could not save the pane name. Please try again.");
       }
     });
   }

@@ -1,5 +1,6 @@
 import { chatAgentName } from "@sigo/conversations/headless";
 import { chatFileSearch, chatImageRead } from "@sigo/files/client";
+import { paneName } from "@sigo/layout/contract";
 import { formatTerminalId, type ControlHolder } from "@sigo/terminals/contract";
 import { useMutation } from "@tanstack/react-query";
 import { memo, type ReactNode } from "react";
@@ -134,7 +135,8 @@ export const WorkbenchPane = memo(function WorkbenchPane({
   if (worktreeInfo?.branch && worktreeInfo.branch !== worktreeInfo.name)
     metaParts.push(worktreeInfo.branch);
   const baseMeta = metaParts.filter((part): part is string => Boolean(part)).join(" · ");
-  const title = node.title || reported?.title || entry?.name || entry?.title || address || "Pane";
+  const title =
+    paneName(node) || reported?.title || entry?.name || entry?.title || address || "Pane";
   const desktopBridge = useDesktopBridge();
   const localFilePaths = client.target.via === "local" && !machine && !address.includes("/");
   const getPathForFile =
@@ -239,7 +241,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
           pingKey={address ? inboxTerminalKey(reference) : undefined}
           title={title}
           titleEditor={rename.editor}
-          onTitleDoubleClick={rename.canStart ? rename.start : undefined}
+          onTitleDoubleClick={rename.start}
           agent={agent}
           meta={offline ? (targetLoss?.name ?? "") : (chrome?.otherInput ?? baseMeta)}
           metaText={offline ? (targetLoss?.name ?? "") : (chrome?.otherInputText ?? baseMeta)}

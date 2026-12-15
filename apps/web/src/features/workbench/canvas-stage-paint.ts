@@ -19,6 +19,7 @@ function sameChrome(a: PaneChrome, b: PaneChrome): boolean {
     Boolean(a.solo) === Boolean(b.solo) &&
     a.title === b.title &&
     a.titleEditorWidth === b.titleEditorWidth &&
+    a.titleGroupWidth === b.titleGroupWidth &&
     a.subtitle === b.subtitle &&
     a.icon === b.icon &&
     a.status === b.status &&

@@ -3,12 +3,17 @@
  * Selector-level rules and keyframes live here and are imported by apps/web/src/styles.css.
  */
 
-/* The editor overlaps the existing title origin by its inline padding. Reserve room for
-   the agent mark, status and their gaps inside the leading header group at narrow widths. */
+/* Keep the title group's ordinary width while editing, reserving the minimum well
+   width for short titles. The overlay consumes the subtitle's space as its draft grows. */
+.pane-name-title-group::before {
+  content: "";
+  grid-area: 1 / 1;
+  inline-size: calc(var(--spacing-pane-name-min) - var(--spacing-pane-name-padding));
+  pointer-events: none;
+}
 .pane-name-editor {
-  --pane-name-room: calc(100cqi - var(--spacing) * 12 + var(--spacing-pane-name-padding));
+  --pane-name-room: calc(100% + var(--spacing-pane-name-padding));
   field-sizing: content;
-  font-family: "Inter Variable", var(--font-sans);
   min-inline-size: min(var(--spacing-pane-name-min), var(--pane-name-room));
   max-inline-size: min(var(--spacing-pane-name-max), var(--pane-name-room));
   background-color: var(--pane-card-surface);

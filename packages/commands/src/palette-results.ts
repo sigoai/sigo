@@ -3,7 +3,7 @@
 // knowledge of Spaces, terminals, Bots, Tasks, or Commands.
 
 import { itemRefKey, type ItemKind } from "./item-ref.ts";
-import type { ItemMatch } from "./matching.ts";
+import { matchText, prepareQuery, type ItemMatch } from "./matching.ts";
 import { itemOwner, type IsOwnerAuthorized } from "./owner.ts";
 import type { PaletteItem } from "./palette-item.ts";
 import type { PaletteMemory } from "./palette-memory.ts";
@@ -105,6 +105,7 @@ export function rankPaletteItems(
           : 0,
     }),
   });
+  const query = prepareQuery(options.query);
   const perKind = new Map<PaletteItem["ref"]["kind"], number>();
   const results: PaletteResult[] = [];
   for (const { item, match } of ranked) {
@@ -114,7 +115,11 @@ export function rankPaletteItems(
     if (count >= PALETTE_ROWS_PER_KIND) continue;
     perKind.set(kind, count + 1);
     const subtitleTerm =
-      match.field === "title" ? undefined : source.subtitleTerms?.[match.field.term];
+      match.field === "title"
+        ? match.tier === "exact"
+          ? source.subtitleTerms?.find((term) => matchText(query, term)?.tier === "exact")
+          : undefined
+        : source.subtitleTerms?.[match.field.term];
     results.push({
       id: item.id,
       item: source,

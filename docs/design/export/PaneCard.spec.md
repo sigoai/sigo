@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:217838029b0cf440`
+- Source hash: `sha256:0b3ed6afa2cbfba8`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -194,18 +194,17 @@ Only semantic elements, control flow (if / each) and component references are ke
       - img
     - if `{{isShellAgent}}`
       - svg
+  - button aria-pressed=“{{pressed}}” type=“button” title=“{{titleHint}}”
+    - “{{title}}”
+    - “{{meta}}”
+    - if `{{hasDiffStat}}`
+      - “+{{diffAdded}}”
+      - “−{{diffRemoved}}”
   - if `{{isRenaming}}`
     - span role=“textbox” aria-label=“{{renameLabel}}”
       - “{{renameText}}”
       - if `{{hasRenameCaret}}`
     - “{{meta}}”
-  - if `{{isTitleShown}}`
-    - button aria-pressed=“{{pressed}}” type=“button” title=“{{titleHint}}”
-      - “{{title}}”
-      - “{{meta}}”
-      - if `{{hasDiffStat}}`
-        - “+{{diffAdded}}”
-        - “−{{diffRemoved}}”
   - if `{{isAttention}}`
   - if `{{isActive}}`
     - svg

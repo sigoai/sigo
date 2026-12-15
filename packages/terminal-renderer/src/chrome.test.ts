@@ -98,6 +98,15 @@ describe("layoutPaneChrome", () => {
     );
   });
 
+  test("holds the status and menu positions when a short title is edited", () => {
+    const pane = chrome({ title: "sh", subtitle: undefined, titleGroupWidth: 155 });
+    const regular = layoutPaneChrome(pane, TOKENS, 400, MEASURE);
+    const editing = layoutPaneChrome({ ...pane, titleEditorWidth: 155 }, TOKENS, 400, MEASURE);
+    expect(regular.activeStatusX).toBe(201);
+    expect(editing.activeStatusX).toBe(regular.activeStatusX);
+    expect(editing.primitives).toEqual(regular.primitives.filter(({ kind }) => kind !== "text"));
+  });
+
   test("draws the backdrop with curved top corners and the bottom rule from tokens", () => {
     const [backdrop, rule] = primitivesFor(chrome());
     expect(backdrop).toEqual({

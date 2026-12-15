@@ -23,6 +23,7 @@ interface PaneCardChrome {
   readonly solo?: boolean | undefined;
   readonly title: string;
   readonly titleEditorWidth?: number;
+  readonly titleGroupWidth?: number;
   readonly subtitle: string | undefined;
   readonly agent: string | null | undefined;
   readonly status: PaneCardStatus;
@@ -230,16 +231,24 @@ function PaneCard({
   const cols = grid?.cols;
   const rows = grid?.rows;
   const editorSlot = useRef<HTMLSpanElement>(null);
+  const titleGroup = useRef<HTMLSpanElement>(null);
   const editing = titleEditor !== undefined;
+  const canEditTitle = onTitleDoubleClick !== undefined || editing;
   useLayoutEffect(() => {
     if (!publish) return;
-    const slot = editorSlot.current;
+    const slot = editorSlot.current?.firstElementChild;
+    const group = canEditTitle ? titleGroup.current : null;
     function update() {
       publish?.({
         focused,
         ...(solo && { solo: true }),
         title,
-        ...(slot && { titleEditorWidth: slot.getBoundingClientRect().width }),
+        ...(slot &&
+          group && {
+            titleEditorWidth:
+              slot.getBoundingClientRect().right - group.getBoundingClientRect().left,
+          }),
+        ...(group && { titleGroupWidth: group.getBoundingClientRect().width }),
         subtitle,
         agent,
         status,
@@ -251,9 +260,10 @@ function PaneCard({
       });
     }
     update();
-    if (!slot) return;
+    if (!group) return;
     const observer = new ResizeObserver(update);
-    observer.observe(slot);
+    observer.observe(group);
+    if (slot) observer.observe(slot);
     return () => observer.disconnect();
   }, [
     publish,
@@ -261,6 +271,7 @@ function PaneCard({
     solo,
     title,
     editing,
+    canEditTitle,
     subtitle,
     agent,
     status,
@@ -293,25 +304,21 @@ function PaneCard({
       className={className}
     >
       <PaneCardHeader draggable={draggable} onPointerDown={onHeaderPointerDown}>
-        <span
-          className={cn(
-            "flex min-w-0 flex-1 items-center gap-2",
-            editing && "[container-type:inline-size]",
-          )}
-        >
+        <span className="flex min-w-0 flex-1 items-center gap-2">
           <AgentMark agent={agent} data-chrome-paint="" />
-          {editing ? (
-            <span className="flex min-w-0 items-center gap-2">
-              <span ref={editorSlot} className="flex max-w-full flex-none items-center">
-                {titleEditor}
-              </span>
-              {subtitleInk}
-            </span>
-          ) : (
+          <span
+            ref={titleGroup}
+            className={cn(
+              "relative min-w-0",
+              !canEditTitle && "flex",
+              canEditTitle && "pane-name-title-group grid grid-cols-[minmax(0,1fr)] items-center",
+            )}
+          >
             <button
               type="button"
               data-slot="pane-title-trigger"
               aria-pressed={focused}
+              inert={editing}
               onDoubleClick={(event) => {
                 if (
                   event.target instanceof Element &&
@@ -320,10 +327,14 @@ function PaneCard({
                   onTitleDoubleClick?.();
                 }
               }}
-              className="flex min-w-0 cursor-default items-baseline gap-2 border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+              className={cn(
+                "flex min-w-0 cursor-default items-baseline gap-2 border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
+                canEditTitle && "col-start-1 row-start-1",
+                editing && "invisible",
+              )}
             >
               <span
-                data-slot="pane-title"
+                data-slot={editing ? undefined : "pane-title"}
                 data-chrome-paint=""
                 className={cn(
                   "max-w-full flex-none truncate font-semibold",
@@ -334,7 +345,15 @@ function PaneCard({
               </span>
               {subtitleInk}
             </button>
-          )}
+            {editing && (
+              <span className="absolute inset-0 flex min-w-0 items-center gap-2">
+                <span ref={editorSlot} className="contents">
+                  {titleEditor}
+                </span>
+                {subtitleInk}
+              </span>
+            )}
+          </span>
           <PaneStatusIcon status={status} offline={offline} pingKey={pingKey} />
         </span>
         {(showViewSwitch || actions || menu) && (

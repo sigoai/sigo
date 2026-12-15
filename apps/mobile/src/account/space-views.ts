@@ -3,6 +3,8 @@ import {
   isFilePane,
   isTerminalPane,
   nodeTerminals,
+  paneName,
+  terminalPaneNodes,
   paneTerminals,
   type LayoutSpace,
   type LayoutNode,
@@ -126,20 +128,16 @@ function paneViews(
   directory: TerminalDirectory,
   coreId: string,
 ): SpacePaneView[] {
-  if (node.type === "row" || node.type === "column") {
-    return (node.children ?? []).flatMap((child) => paneViews(child, directory, coreId));
-  }
-  const address = node.type === "block" ? node.content?.terminal : undefined;
-  if (!address) return [];
-  const terminal = terminalAt(directory, coreId, address);
-  return [
-    {
+  return Array.from(terminalPaneNodes(node), (pane) => {
+    const address = pane.content.terminal;
+    const terminal = terminalAt(directory, coreId, address);
+    return {
       address,
-      label: node.title?.trim() || (terminal ? terminalLabel(terminal) : address),
+      label: paneName(pane) || (terminal ? terminalLabel(terminal) : address),
       live: terminal?.state === "live",
       place: terminal ? terminalPlaceOf(terminal, directory.name) : undefined,
-    },
-  ];
+    };
+  });
 }
 
 function fileBasename(path: string): string {
