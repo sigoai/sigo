@@ -1509,8 +1509,14 @@ impl TerminalStreamManager {
         holder: ControlHolder,
         revocation_rx: Option<watch::Receiver<bool>>,
     ) {
-        self.handle_records_stream_scoped(stream, holder, "relay".to_owned(), revocation_rx)
-            .await;
+        self.handle_records_stream_scoped_with_control(
+            stream,
+            holder,
+            "relay".to_owned(),
+            revocation_rx,
+            true,
+        )
+        .await;
     }
 
     /// Evicts and closes all retained resumable terminal streams belonging to `resume_scope`
@@ -1537,7 +1543,48 @@ impl TerminalStreamManager {
         stream: MuxStream,
         holder: ControlHolder,
         resume_scope: String,
+        revocation_rx: Option<watch::Receiver<bool>>,
+    ) {
+        self.handle_records_stream_scoped_with_control(
+            stream,
+            holder,
+            resume_scope,
+            revocation_rx,
+            true,
+        )
+        .await;
+    }
+
+    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records with explicit
+    /// control-takeover authorization (`allow_control = false` blocks `Take` for write-disabled
+    /// CLI-originated Relay streams while keeping observation live).
+    pub async fn handle_records_stream_with_control(
+        &self,
+        stream: MuxStream,
+        holder: ControlHolder,
+        revocation_rx: Option<watch::Receiver<bool>>,
+        allow_control: bool,
+    ) {
+        self.handle_records_stream_scoped_with_control(
+            stream,
+            holder,
+            "relay".to_owned(),
+            revocation_rx,
+            allow_control,
+        )
+        .await;
+    }
+
+    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records with explicit
+    /// `ControlHolder` identity, resume-cursor isolation scope, revocation watcher, and
+    /// control-takeover authorization.
+    pub async fn handle_records_stream_scoped_with_control(
+        &self,
+        stream: MuxStream,
+        holder: ControlHolder,
+        resume_scope: String,
         mut revocation_rx: Option<watch::Receiver<bool>>,
+        allow_control: bool,
     ) {
         tracing::debug!("opened terminal records stream");
         let stream = Arc::new(stream);
@@ -2290,6 +2337,17 @@ impl TerminalStreamManager {
                                 Ordering::Relaxed,
                                 Ordering::Relaxed,
                             );
+                        }
+                        if !allow_control {
+                            let reply = m.control.control_snapshot_for(
+                                m.viewer_id,
+                                channel_session_id,
+                                mount_id,
+                                take_id,
+                                TakeResult::Unavailable,
+                            );
+                            send_record(&reply, &mut encode_scratch, &out_tx);
+                            continue;
                         }
                         let (take_result, broadcast_change) = self
                             .handle_take(

@@ -29,7 +29,7 @@ use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptio
 use sigo_protocol::terminals::v1::InboxCursor;
 use sigo_protocol::{
     DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_INBOX_STREAM,
-    METHOD_TERMINAL_RECORDS, is_runtime_method,
+    METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS, METHOD_TERMINAL_RECORDS, is_runtime_method,
 };
 use sigo_records::records::ControlHolder;
 use sigo_service_client::relay::{
@@ -55,6 +55,9 @@ use crate::health::now_unix_ms;
 use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
 use crate::notifications::rpc::register_notifications_handlers;
 use crate::peer::PeerCredentials;
+use crate::remote_computer::{
+    register_remote_computer_handlers, register_remote_computer_target_handlers,
+};
 use crate::rpc_server::{
     DaemonRpcState, register_computer_handlers, register_environment_handlers,
     register_environment_handlers_for_caller, register_terminal_handlers,
@@ -727,6 +730,8 @@ async fn serve_relay_mux_session(
     register_worktree_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workbench_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
+    register_remote_computer_handlers(&server, Arc::clone(&rpc_state), caller.clone());
+    register_remote_computer_target_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
     // ComputerService is Local-owner-only; pass non-owner credentials so Relay callers are refused.
     register_computer_handlers(
@@ -776,6 +781,33 @@ async fn serve_relay_mux_session(
                                 ControlHolder::Device { name: device_name },
                                 resume_scope,
                                 revocation,
+                            )
+                            .await;
+                    });
+                    continue;
+                }
+                if hdr.method == METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS {
+                    if !dispatch_relay.is_active_trusted(&dispatch_state.access) {
+                        mux_stream.reset();
+                        continue;
+                    }
+                    let streams = dispatch_state.streams.clone();
+                    let revocation = dispatch_relay.revocation_receiver();
+                    let allow_control = dispatch_state.allow_remote_writes;
+                    let store = dispatch_state.access.store();
+                    let enrollment = store
+                        .device_enrollment(&dispatch_relay.device_id)
+                        .flatten()
+                        .unwrap_or(0);
+                    let resume_scope = format!("device:{}:{enrollment}", dispatch_relay.device_id);
+                    tokio::spawn(async move {
+                        streams
+                            .handle_records_stream_scoped_with_control(
+                                mux_stream,
+                                ControlHolder::Computer,
+                                resume_scope,
+                                revocation,
+                                allow_control,
                             )
                             .await;
                     });
@@ -911,6 +943,16 @@ pub async fn serve_mux_session(
         SessionCaller::Local(peer.clone()),
     );
     register_computer_handlers(&server, Arc::clone(&rpc_state), peer.clone());
+    register_remote_computer_handlers(
+        &server,
+        Arc::clone(&rpc_state),
+        SessionCaller::Local(peer.clone()),
+    );
+    register_remote_computer_target_handlers(
+        &server,
+        Arc::clone(&rpc_state),
+        SessionCaller::Local(peer.clone()),
+    );
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);

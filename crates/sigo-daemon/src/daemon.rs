@@ -277,6 +277,7 @@ impl RunningDaemon {
             listener.stop().await;
         }
         self.streams.close_all().await;
+        crate::remote_computer::close_for_state_dir(&self.state_dir).await;
         self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
         self.notifications.shutdown().await;
@@ -476,6 +477,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             "inbox".to_owned(),
             "layout".to_owned(),
             "notifications".to_owned(),
+            "remote-computer".to_owned(),
             "runtime-ondemand".to_owned(),
             "status".to_owned(),
             "terminal-directory".to_owned(),

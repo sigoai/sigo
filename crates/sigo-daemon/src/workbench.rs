@@ -23,12 +23,25 @@ pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
 
 /// Handles `WorkbenchService/GetCatalog` across local cores and connected/offline Remote machines.
 pub async fn handle_get_catalog(streams: &TerminalStreamManager) -> GetCatalogResponse {
+    handle_get_catalog_for_caller(streams, true).await
+}
+
+/// Handles workbench catalog projection with `local_owner` controlling whether local core socket
+/// paths and local git checkout roots are resolved (disabled for remote Trusted device callers).
+pub async fn handle_get_catalog_for_caller(
+    streams: &TerminalStreamManager,
+    local_owner: bool,
+) -> GetCatalogResponse {
     let environment_id = streams.local_environment_id();
     let cores = streams.list_core_sessions().await;
     let mut targets = Vec::new();
 
     for (core_id, socket_path, session) in cores {
-        let socket_str = socket_path.to_string_lossy().into_owned();
+        let socket_str = if local_owner {
+            socket_path.to_string_lossy().into_owned()
+        } else {
+            String::new()
+        };
         let list_res = session
             .terminal_list(TerminalListParams {
                 all: Some(true),
@@ -73,7 +86,7 @@ pub async fn handle_get_catalog(streams: &TerminalStreamManager) -> GetCatalogRe
             &local_names,
             &local_cwds,
             &local_titles,
-            true,
+            local_owner,
         )
         .await;
 
@@ -273,22 +286,42 @@ async fn read_spaces_for_target(
     titles: &HashMap<String, String>,
     resolve_local_git: bool,
 ) -> (Vec<WorkbenchSpace>, &'static str) {
-    let params = DocGetParams {
-        name: "herdr.layout".to_owned(),
-        on: machine_name.map(ToOwned::to_owned),
-    };
-    let doc_res: Result<DocGetResult, CoreError> = session
-        .call_typed(METHOD_DOC_GET, &params, CoreRpcCallOptions::default())
-        .await;
+    let mut loaded_doc = None;
+    let mut saw_ready_empty = false;
+    for doc_name in ["herdr-app", "herdr.layout"] {
+        let params = DocGetParams {
+            name: doc_name.to_owned(),
+            on: machine_name.map(ToOwned::to_owned),
+        };
+        let doc_res: Result<DocGetResult, CoreError> = session
+            .call_typed(METHOD_DOC_GET, &params, CoreRpcCallOptions::default())
+            .await;
+        match doc_res {
+            Ok(doc) => {
+                let has_spaces = doc
+                    .value
+                    .get("spaces")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|arr| !arr.is_empty());
+                if has_spaces {
+                    loaded_doc = Some(doc);
+                    break;
+                }
+                saw_ready_empty = true;
+            }
+            Err(CoreError::Rpc(rpc)) if rpc.kind == CoreErrorKind::NotFound => {
+                saw_ready_empty = true;
+            }
+            Err(_) => {
+                if !saw_ready_empty {
+                    return (Vec::new(), "layout_unavailable");
+                }
+            }
+        }
+    }
 
-    let doc = match doc_res {
-        Ok(doc) => doc,
-        Err(CoreError::Rpc(rpc)) if rpc.kind == CoreErrorKind::NotFound => {
-            return (Vec::new(), "ready");
-        }
-        Err(_) => {
-            return (Vec::new(), "layout_unavailable");
-        }
+    let Some(doc) = loaded_doc else {
+        return (Vec::new(), "ready");
     };
 
     let Some(spaces_val) = doc
