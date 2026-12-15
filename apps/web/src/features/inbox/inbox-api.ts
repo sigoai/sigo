@@ -19,8 +19,8 @@ import {
   operationApprovalSchema,
   type OperationApproval,
   type OperationApprovalDecision,
+  type ExtendedInboxMarkAction,
   type InboxEntry,
-  type InboxMarkAction,
   type InboxRequest,
   type QuickReplyInput,
   type TerminalInbox,
@@ -241,7 +241,7 @@ export function useInboxSnapshots(environmentIds: readonly string[]): readonly I
 export async function markInbox(
   current: ComputerScope,
   entry: InboxEntry,
-  action: InboxMarkAction,
+  action: ExtendedInboxMarkAction,
   signal?: AbortSignal,
 ) {
   const client = computerClient(current, entry.reference.environmentId);

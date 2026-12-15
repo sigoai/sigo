@@ -543,3 +543,369 @@ for line in sys.stdin:
     run_hc(&hc, &root, &hc_socket, &["server", "stop"]);
     let _ = fs::remove_dir_all(&root);
 }
+
+#[tokio::test]
+async fn bidirectional_herdr_labels_sync_and_finished_terminal_pin_ignored_against_real_core() {
+    let Some(hc) = resolve_hc() else {
+        eprintln!("skipping real-hc bidirectional label test: hc not found");
+        return;
+    };
+
+    let root = PathBuf::from("/tmp").join(format!("sigo-inbox-labels-{}", Uuid::new_v4()));
+    let state_dir = root.join("state");
+    ensure_private_socket_dir(&root).unwrap();
+    ensure_private_socket_dir(&state_dir).unwrap();
+    let hc_socket = root.join("hc.sock");
+
+    run_hc(&hc, &root, &hc_socket, &["server", "start"]);
+
+    let probe_script = r#"
+import sys
+def report(fields): print('\x1b]7501;' + fields + '\x1b\\', end='', flush=True)
+report('state=working:app=claude')
+for line in sys.stdin:
+    cmd = line.strip()
+    if cmd == 'w': report('state=working:app=claude')
+    elif cmd == 'd': report('state=done:app=claude')
+    elif cmd == 'i': report('state=idle:app=claude')
+    elif cmd == 'b': report('state=blocked:app=claude:kind=question')
+    elif cmd == 'q': break
+"#;
+    let probe_path = root.join("probe.py");
+    fs::write(&probe_path, probe_script).unwrap();
+
+    let run_out = run_hc(
+        &hc,
+        &root,
+        &hc_socket,
+        &[
+            "run",
+            "--bg",
+            "--no-parent",
+            "--no-notify",
+            "--name",
+            "label-probe",
+            "python3",
+            "-u",
+            probe_path.to_str().unwrap(),
+        ],
+    );
+    let address = serde_json::from_str::<serde_json::Value>(&run_out).unwrap()["address"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Wait for initial working status + foreground.
+    for _ in 0..80 {
+        let got: serde_json::Value = serde_json::from_str(&run_hc(
+            &hc,
+            &root,
+            &hc_socket,
+            &["get", &address, "--json"],
+        ))
+        .unwrap();
+        if got["status"]["state"].as_str() == Some("working")
+            && got.get("foreground").is_some_and(|v| !v.is_null())
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let StartOutcome::Started(daemon) = start_daemon(DaemonOptions {
+        state_dir: state_dir.clone(),
+        app_version: "0.1.0-test".to_owned(),
+        host: "cli".to_owned(),
+        port: 0,
+        managed: false,
+        core_config: CoreConfig {
+            source: CoreSourceKind::Explicit,
+            sockets: vec![hc_socket.clone()],
+        },
+        handoff_path: None,
+        replica_credential_reader: None,
+    })
+    .await
+    else {
+        run_hc(&hc, &root, &hc_socket, &["server", "stop"]);
+        panic!("daemon failed to start");
+    };
+
+    let cookie = redeem_local_cookie(&state_dir, &daemon.origin).await;
+    let session = connect_loopback_ws(&daemon.origin, &cookie, true).await;
+    let client = RpcClient::new(session.clone());
+    let mut push_stream =
+        tokio::time::timeout(Duration::from_secs(5), client.accept_server_stream())
+            .await
+            .expect("early stream timeout")
+            .expect("missing early stream");
+    let _initial: StreamInboxResponse =
+        tokio::time::timeout(Duration::from_secs(5), push_stream.recv_response())
+            .await
+            .expect("initial snapshot timeout")
+            .unwrap()
+            .expect("missing initial snapshot");
+
+    // Helper: poll GetInbox until predicate matches our probe entry.
+    async fn wait_entry<F>(
+        client: &RpcClient,
+        address: &str,
+        pred: F,
+    ) -> sigo_protocol::terminals::v1::InboxEntry
+    where
+        F: Fn(&sigo_protocol::terminals::v1::InboxEntry) -> bool,
+    {
+        for _ in 0..60 {
+            let resp: GetInboxResponse = client
+                .unary(
+                    METHOD_INBOX_GET,
+                    &GetInboxRequest {},
+                    RpcCallOptions::default(),
+                )
+                .await
+                .expect("GetInbox");
+            if let Some(entry) = resp
+                .inbox
+                .and_then(|i| {
+                    i.entries
+                        .into_iter()
+                        .find(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
+                })
+                .filter(|e| pred(e))
+            {
+                return entry;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("timed out waiting for expected InboxEntry state for {address}");
+    }
+
+    // 1. External Herdr App sets `herdr.pinned=1` via `hc label` -> Sigo stream & GetInbox see pinned immediately.
+    run_hc(
+        &hc,
+        &root,
+        &hc_socket,
+        &["label", &address, "herdr.pinned=1"],
+    );
+    let pinned_entry = wait_entry(&client, &address, |e| {
+        e.mark.as_ref().is_some_and(|m| m.pinned)
+    })
+    .await;
+    assert!(pinned_entry.mark.as_ref().unwrap().pinned);
+
+    // 2. External Herdr App clears `herdr.pinned=` -> Sigo sees unpinned.
+    run_hc(
+        &hc,
+        &root,
+        &hc_socket,
+        &["label", &address, "herdr.pinned="],
+    );
+    let unpinned_entry = wait_entry(&client, &address, |e| {
+        e.mark.as_ref().is_some_and(|m| !m.pinned)
+    })
+    .await;
+    assert!(!unpinned_entry.mark.as_ref().unwrap().pinned);
+
+    // 3. Probe finishes a turn (`done`, turn >= 1) without `herdr.seen` -> Done (unshared fallback).
+    run_hc(&hc, &root, &hc_socket, &["keys", &address, "d", "enter"]);
+    let done_entry = wait_entry(&client, &address, |e| {
+        e.state == AgentState::Done as i32 && e.group == InboxGroup::Done as i32
+    })
+    .await;
+    assert!(done_entry.turn >= 1);
+    assert!(!done_entry.mark.as_ref().unwrap().read);
+
+    // 4. External Herdr App sets `herdr.seen=<turn>` -> Sigo transitions Done -> Idle.
+    let seen_arg = format!("herdr.seen={}", done_entry.turn);
+    run_hc(&hc, &root, &hc_socket, &["label", &address, &seen_arg]);
+    let idle_entry = wait_entry(&client, &address, |e| {
+        e.group == InboxGroup::Idle as i32 && e.mark.as_ref().is_some_and(|m| m.read)
+    })
+    .await;
+    assert_eq!(idle_entry.state, AgentState::Done as i32);
+
+    // 5. Sigo marks Unread via MarkInbox -> writes `herdr.seen=<turn - 1>` visible to `hc get` and transitions Idle -> Done.
+    let done_id = InboxEntryIdentity {
+        reference: idle_entry.reference.clone(),
+        has_created_at: idle_entry.has_created_at,
+        created_at: idle_entry.created_at,
+        turn: idle_entry.turn,
+        state: idle_entry.state,
+        has_since: idle_entry.has_since,
+        since: idle_entry.since,
+    };
+    let _: MarkInboxResponse = client
+        .unary(
+            METHOD_INBOX_MARK,
+            &MarkInboxRequest {
+                action: InboxMarkAction::Unread as i32,
+                entry: Some(done_id.clone()),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("MarkInbox unread");
+    let got_unread: serde_json::Value = serde_json::from_str(&run_hc(
+        &hc,
+        &root,
+        &hc_socket,
+        &["get", &address, "--json"],
+    ))
+    .unwrap();
+    assert_eq!(
+        got_unread["labels"]["herdr.seen"].as_str(),
+        Some((idle_entry.turn - 1).to_string().as_str())
+    );
+    let unread_done = wait_entry(&client, &address, |e| {
+        e.group == InboxGroup::Done as i32 && e.mark.as_ref().is_some_and(|m| !m.read)
+    })
+    .await;
+    assert_eq!(unread_done.group, InboxGroup::Done as i32);
+
+    // 6. Blocked (`Needs you`) read stays in Environment SQLite and does NOT overwrite `herdr.seen`.
+    run_hc(&hc, &root, &hc_socket, &["keys", &address, "b", "enter"]);
+    let blocked_entry = wait_entry(&client, &address, |e| {
+        e.state == AgentState::Blocked as i32 && e.group == InboxGroup::Attention as i32
+    })
+    .await;
+    let seen_before_blocked_read = serde_json::from_str::<serde_json::Value>(&run_hc(
+        &hc,
+        &root,
+        &hc_socket,
+        &["get", &address, "--json"],
+    ))
+    .unwrap()["labels"]["herdr.seen"]
+        .as_str()
+        .map(ToOwned::to_owned);
+    let blocked_id = InboxEntryIdentity {
+        reference: blocked_entry.reference.clone(),
+        has_created_at: blocked_entry.has_created_at,
+        created_at: blocked_entry.created_at,
+        turn: blocked_entry.turn,
+        state: blocked_entry.state,
+        has_since: blocked_entry.has_since,
+        since: blocked_entry.since,
+    };
+    let _: MarkInboxResponse = client
+        .unary(
+            METHOD_INBOX_MARK,
+            &MarkInboxRequest {
+                action: InboxMarkAction::Read as i32,
+                entry: Some(blocked_id.clone()),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("MarkInbox read blocked");
+    let read_blocked = wait_entry(&client, &address, |e| {
+        e.state == AgentState::Blocked as i32 && e.mark.as_ref().is_some_and(|m| m.read)
+    })
+    .await;
+    assert!(read_blocked.mark.as_ref().unwrap().read);
+    let seen_after_blocked_read = serde_json::from_str::<serde_json::Value>(&run_hc(
+        &hc,
+        &root,
+        &hc_socket,
+        &["get", &address, "--json"],
+    ))
+    .unwrap()["labels"]["herdr.seen"]
+        .as_str()
+        .map(ToOwned::to_owned);
+    assert_eq!(seen_after_blocked_read, seen_before_blocked_read);
+
+    // 7. Exit terminal with `herdr.pinned=1`: finished terminal is ignored in projection, and
+    //    `MarkInbox(Pin)` on a finished terminal does not re-pin it.
+    run_hc(
+        &hc,
+        &root,
+        &hc_socket,
+        &["label", &address, "herdr.pinned=1"],
+    );
+    let _ = wait_entry(&client, &address, |e| {
+        e.mark.as_ref().is_some_and(|m| m.pinned)
+    })
+    .await;
+    run_hc(&hc, &root, &hc_socket, &["keys", &address, "q", "enter"]);
+    for _ in 0..60 {
+        let resp: GetInboxResponse = client
+            .unary(
+                METHOD_INBOX_GET,
+                &GetInboxRequest {},
+                RpcCallOptions::default(),
+            )
+            .await
+            .expect("GetInbox after exit");
+        let still_present = resp.inbox.is_some_and(|i| {
+            i.entries
+                .iter()
+                .any(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
+        });
+        if !still_present {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let after_exit: GetInboxResponse = client
+        .unary(
+            METHOD_INBOX_GET,
+            &GetInboxRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("GetInbox after exit final");
+    assert!(
+        after_exit.inbox.as_ref().is_none_or(|i| i
+            .entries
+            .iter()
+            .all(|e| e.reference.as_ref().is_none_or(|r| r.address != address))),
+        "finished terminal must not appear in Inbox even with herdr.pinned=1"
+    );
+
+    // Unpin via hc directly, then attempt MarkInbox(Pin) on the finished terminal: must be ignored.
+    let _ = Command::new(&hc)
+        .args(["label", &address, "herdr.pinned="])
+        .current_dir(&root)
+        .env("HOME", &root)
+        .env("HC_SOCKET", &hc_socket)
+        .env("XDG_RUNTIME_DIR", &root)
+        .env("XDG_CONFIG_HOME", &root)
+        .env("XDG_STATE_HOME", &root)
+        .env("XDG_DATA_HOME", &root)
+        .env("XDG_CACHE_HOME", &root)
+        .output();
+    let _: MarkInboxResponse = client
+        .unary(
+            METHOD_INBOX_MARK,
+            &MarkInboxRequest {
+                action: InboxMarkAction::Pin as i32,
+                entry: Some(blocked_id),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("MarkInbox pin on finished terminal is a no-op");
+    let finished_get = Command::new(&hc)
+        .args(["get", &address, "--json"])
+        .current_dir(&root)
+        .env("HOME", &root)
+        .env("HC_SOCKET", &hc_socket)
+        .env("XDG_RUNTIME_DIR", &root)
+        .env("XDG_CONFIG_HOME", &root)
+        .env("XDG_STATE_HOME", &root)
+        .env("XDG_DATA_HOME", &root)
+        .env("XDG_CACHE_HOME", &root)
+        .output()
+        .expect("hc get finished");
+    if finished_get.status.success() {
+        let parsed: serde_json::Value = serde_json::from_slice(&finished_get.stdout).unwrap();
+        assert!(
+            parsed["labels"].get("herdr.pinned").is_none(),
+            "finished terminal must not be pinned by MarkInbox(Pin)"
+        );
+    }
+
+    session.close("test done");
+    daemon.stop().await;
+    run_hc(&hc, &root, &hc_socket, &["server", "stop"]);
+    let _ = fs::remove_dir_all(&root);
+}

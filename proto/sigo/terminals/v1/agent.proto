@@ -59,6 +59,7 @@ message AgentEntry {
   bool detached = 17;
   string cwd = 18;
   AgentRequest request = 19;
+  bool pinned = 20;
 }
 
 message ListAgentsRequest {}

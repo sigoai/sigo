@@ -10,6 +10,7 @@ import { terminalReferenceSchema, type TerminalReference } from "./reference.ts"
 export const AGENT_STATES = ["idle", "working", "done", "blocked", "error"] as const;
 export type AgentState = (typeof AGENT_STATES)[number];
 
+export const HERDR_PINNED_LABEL = "herdr.pinned";
 export const HERDR_SEEN_LABEL = "herdr.seen";
 
 /** Core terminal label attached to Bot-owned Run terminals so they stay out of raw terminal Inbox rows (Decision 0049). */
@@ -76,6 +77,8 @@ export interface InboxMark {
   /** When the request is still active at snooze expiry: holds that expiry timestamp so push notifications can fire once more. */
   remindedAt: number | null;
   muted: boolean;
+  /** Shared `herdr.pinned` core label on live terminals; omitted when unpinned (ADR-0072). */
+  pinned?: true | undefined;
 }
 
 /** Unmarked baseline: projected entries start here before Environment-side marks are applied. */
@@ -142,6 +145,7 @@ export const inboxMarkSchema: z.ZodType<InboxMark> = z.object({
   snoozedUntil: timestamp.nullable(),
   remindedAt: timestamp.nullable(),
   muted: z.boolean(),
+  pinned: z.literal(true).optional(),
 });
 
 export const inboxEntrySchema: z.ZodType<InboxEntry> = z.object({
@@ -226,6 +230,18 @@ export function sameInboxRequest(a: InboxRequest, b: InboxRequest): boolean {
 export const INBOX_MARK_ACTIONS = ["read", "snooze", "mute", "unmute"] as const;
 export type InboxMarkAction = (typeof INBOX_MARK_ACTIONS)[number];
 
+/** Extended mark actions including `herdr.pinned` and `herdr.seen` label operations on the Protobuf daemon path (ADR-0072). */
+export const EXTENDED_INBOX_MARK_ACTIONS = [
+  "read",
+  "snooze",
+  "mute",
+  "unmute",
+  "unread",
+  "pin",
+  "unpin",
+] as const;
+export type ExtendedInboxMarkAction = (typeof EXTENDED_INBOX_MARK_ACTIONS)[number];
+
 export const inboxMarkRequestSchema: z.ZodType<{
   action: InboxMarkAction;
   entry: InboxEntryIdentity;
@@ -234,6 +250,15 @@ export const inboxMarkRequestSchema: z.ZodType<{
   entry: inboxEntryIdentitySchema,
 });
 export type InboxMarkRequest = z.infer<typeof inboxMarkRequestSchema>;
+
+export const extendedInboxMarkRequestSchema: z.ZodType<{
+  action: ExtendedInboxMarkAction;
+  entry: InboxEntryIdentity;
+}> = z.object({
+  action: z.enum(EXTENDED_INBOX_MARK_ACTIONS),
+  entry: inboxEntryIdentitySchema,
+});
+export type ExtendedInboxMarkRequest = z.infer<typeof extendedInboxMarkRequestSchema>;
 
 /** Extract snoozed entries into a collapsed row; keep remaining entries in their groups. */
 export function partitionSnoozed(entries: readonly InboxEntry[]): {
