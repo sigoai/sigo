@@ -95,6 +95,11 @@ impl LocalDaemonClient {
         Ok(Self { session, rpc })
     }
 
+    /// Exposes the underlying `RpcClient` for arbitrary Protobuf RPC calls over this Unix socket.
+    pub fn rpc(&self) -> &RpcClient {
+        &self.rpc
+    }
+
     /// Negotiates `EnvironmentService/Hello`.
     pub async fn hello(
         &self,

@@ -13,6 +13,7 @@ pub mod doctor;
 pub mod inbox;
 pub mod local_state;
 pub mod output;
+pub mod runtime_host;
 pub mod status;
 pub mod table;
 pub mod task;
@@ -30,6 +31,9 @@ pub fn run_env() -> i32 {
     if args.first().map(String::as_str) == Some("__complete") {
         let mut stdout = std::io::stdout().lock();
         return completion::run(&args[1..], &mut stdout);
+    }
+    if args.first().map(String::as_str) == Some("--internal-runtime") {
+        return runtime_host::run(&args[1..]);
     }
 
     let no_color = std::env::var_os("NO_COLOR").is_some();

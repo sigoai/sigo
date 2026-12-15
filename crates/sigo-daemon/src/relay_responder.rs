@@ -24,8 +24,9 @@ use sigo_channel::handshake::{
     StaticEnvironmentKey,
 };
 use sigo_channel::limits::POINT_SIZE;
-use sigo_channel::rpc::{RpcServer, decode_open_header};
+use sigo_channel::rpc::{RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame};
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
+use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, is_runtime_method};
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
@@ -531,13 +532,36 @@ pub async fn serve_mux_session(
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
+    let dispatch_state = Arc::clone(&rpc_state);
+    let dispatch_peer = peer;
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
             if is_channel_ping_route(&mux_stream.options().metadata) {
                 tokio::spawn(handle_channel_ping_stream(mux_stream));
                 continue;
             }
-            if decode_open_header(&mux_stream.options().metadata).is_ok() {
+            if let Ok(hdr) = decode_open_header(&mux_stream.options().metadata) {
+                if is_runtime_method(&hdr.method) {
+                    if !dispatch_peer.is_local_owner {
+                        tokio::spawn(async move {
+                            let trailer = Trailer::error(
+                                StatusCode::PermissionDenied,
+                                DOMAIN_CODE_PERMISSION_DENIED,
+                                "Only the local owner or a trusted device may call Runtime procedures.",
+                            );
+                            if !mux_stream.is_cancelled() {
+                                let _ = mux_stream.send(encode_trailer_frame(&trailer)).await;
+                                mux_stream.close();
+                            }
+                        });
+                        continue;
+                    }
+                    let runtime = dispatch_state.runtime.clone();
+                    tokio::spawn(async move {
+                        runtime.forward_rpc_stream(mux_stream, hdr).await;
+                    });
+                    continue;
+                }
                 let srv = Arc::clone(&dispatch_server);
                 tokio::spawn(async move {
                     srv.dispatch_stream(mux_stream).await;
@@ -1117,6 +1141,13 @@ mod tests {
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state_dir.clone(),
                 None,
+            ),
+            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
+                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+                    state_dir.clone(),
+                    env_id.clone(),
+                ),
+                SupervisionRegistry::new(),
             ),
             restart_tx: None,
             allow_remote_writes: false,

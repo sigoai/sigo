@@ -14,12 +14,14 @@ import {
   type BotActionTarget,
 } from "@sigo/bots/headless";
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
+import { createLoopbackChannelCarrier } from "@sigo/relay/channel-client";
 import { createPersistedStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 import { z } from "zod";
 
+import { pageOrigin } from "../account/page-location.ts";
 import {
   fetchDecryptedArchivePage,
   fetchDecryptedBotPresence,
@@ -29,6 +31,7 @@ import {
 } from "../cloud/cloud-api.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { DAEMON_PROTOCOL } from "../environment/daemon-protocol.ts";
 import {
   computerClient,
   environmentKey,
@@ -40,7 +43,7 @@ import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts"
 
 /** Build a `BotApiTransport` over an `EnvironmentClient` (proof-free for local owner, `bots` proof via Relay). */
 export function createWebBotTransport(client: EnvironmentClient): BotApiTransport {
-  return {
+  const orpcTransport: BotApiTransport = {
     async postJson(path, body, signal) {
       try {
         return await client.api
@@ -74,6 +77,31 @@ export function createWebBotTransport(client: EnvironmentClient): BotApiTranspor
         timeout: false,
         throwHttpErrors: false,
       });
+    },
+  };
+
+  if (DAEMON_PROTOCOL !== "proto" || client.target.via !== "local") {
+    return orpcTransport;
+  }
+
+  return {
+    async postJson(path, body, signal) {
+      const { createProtoBotTransport, PROTO_BOT_PATHS } = await import("@sigo/bots/proto");
+      if (!PROTO_BOT_PATHS.has(path)) {
+        return orpcTransport.postJson(path, body, signal);
+      }
+      const transport = createProtoBotTransport(
+        (active) =>
+          createLoopbackChannelCarrier(
+            new URL(pageOrigin()),
+            active ?? new AbortController().signal,
+          ),
+        orpcTransport,
+      );
+      return transport.postJson(path, body, signal);
+    },
+    openStream(path, body, signal) {
+      return orpcTransport.openStream(path, body, signal);
     },
   };
 }

@@ -3,6 +3,10 @@ import { StatusCode, type Trailer } from "./gen/index.ts";
 export const UPDATE_CLIENT_DOMAIN_CODE = "update_client";
 export const UPDATE_DAEMON_DOMAIN_CODE = "update_daemon";
 export const APPROVAL_REQUIRED_DOMAIN_CODE = "approval_required";
+export const RUNTIME_UNAVAILABLE_DOMAIN_CODE = "runtime_unavailable";
+export const BOT_NOT_FOUND_DOMAIN_CODE = "bot_not_found";
+export const BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE = "bot_conversation_version_mismatch";
+export const INVALID_REQUEST_DOMAIN_CODE = "invalid_request";
 
 export class DaemonRpcError extends Error {
   readonly status: StatusCode;

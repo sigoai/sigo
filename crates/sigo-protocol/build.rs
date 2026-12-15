@@ -4,6 +4,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let proto_root = manifest_dir.join("../../proto");
     let proto_files = [
+        proto_root.join("sigo/bots/v1/bots.proto"),
         proto_root.join("sigo/environment/v1/computer.proto"),
         proto_root.join("sigo/environment/v1/hello.proto"),
         proto_root.join("sigo/environment/v1/stream.proto"),

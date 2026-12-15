@@ -1,0 +1,167 @@
+syntax = "proto3";
+
+package sigo.bots.v1;
+
+service BotsService {
+  rpc ListBots(ListBotsRequest) returns (ListBotsResponse);
+  rpc CreateBot(CreateBotRequest) returns (CreateBotResponse);
+  rpc GetBot(GetBotRequest) returns (GetBotResponse);
+  rpc UpdateBot(UpdateBotRequest) returns (UpdateBotResponse);
+  rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse);
+  rpc GetBotDocument(GetBotDocumentRequest) returns (GetBotDocumentResponse);
+  rpc SaveBotDocument(SaveBotDocumentRequest) returns (SaveBotDocumentResponse);
+}
+
+message BotAvatar {
+  uint32 seed = 1;
+  uint32 tone = 2;
+}
+
+message BotGuardrailRule {
+  string id = 1;
+  string label = 2;
+  string description = 3;
+  bool enabled = 4;
+  bool non_delegable = 5;
+  bool has_max_duration_ms = 6;
+  int64 max_duration_ms = 7 [jstype = JS_NUMBER];
+  string pattern = 8;
+}
+
+message BotSummary {
+  string id = 1;
+  string environment_id = 2;
+  string name = 3;
+  string preset = 4;
+  BotAvatar avatar = 5;
+  string responsibility = 6;
+  string runtime = 7;
+  string agent_driver = 8;
+  string status = 9;
+  int64 created_at = 10 [jstype = JS_NUMBER];
+  int64 updated_at = 11 [jstype = JS_NUMBER];
+  int64 last_activity_at = 12 [jstype = JS_NUMBER];
+  string last_message_preview = 13;
+  uint32 last_message_seq = 14;
+  uint32 read_seq = 15;
+  bool unread = 16;
+  uint32 needs_you_count = 17;
+  uint32 in_progress_count = 18;
+  bool has_paused_at = 19;
+  int64 paused_at = 20 [jstype = JS_NUMBER];
+  int64 soul_updated_at = 21 [jstype = JS_NUMBER];
+  string soul_updated_by = 22;
+  int64 memory_updated_at = 23 [jstype = JS_NUMBER];
+  string memory_updated_by = 24;
+  uint32 memory_note_count = 25;
+  string autonomy_level = 26;
+  repeated BotGuardrailRule guardrails = 27;
+}
+
+message BotDocument {
+  string kind = 1;
+  string file_name = 2;
+  string content = 3;
+  int64 updated_at = 4 [jstype = JS_NUMBER];
+  string updated_by = 5;
+}
+
+message BotReplyPart {
+  string id = 1;
+  string kind = 2;
+  string text = 3;
+}
+
+message BotConversationItem {
+  string kind = 1;
+  string id = 2;
+  string bot_id = 3;
+  uint32 seq = 4;
+  string turn_id = 5;
+  string code = 6;
+  string text = 7;
+  repeated BotReplyPart parts = 8;
+  int64 created_at = 9 [jstype = JS_NUMBER];
+  string payload_json = 10;
+}
+
+message BotImports {
+  string soul = 1;
+  string memory = 2;
+  string agents = 3;
+}
+
+message ListBotsRequest {}
+
+message ListBotsResponse {
+  string environment_id = 1;
+  int64 revision = 2 [jstype = JS_NUMBER];
+  repeated BotSummary bots = 3;
+}
+
+message CreateBotRequest {
+  string name = 1;
+  string preset = 2;
+  BotAvatar avatar = 3;
+  string responsibility = 4;
+  string runtime = 5;
+  string agent_driver = 6;
+  BotImports imports = 7;
+}
+
+message CreateBotResponse {
+  BotSummary bot = 1;
+  repeated BotConversationItem items = 2;
+  repeated BotDocument documents = 3;
+}
+
+message GetBotRequest {
+  string bot_id = 1;
+  uint32 protocol_version = 2;
+}
+
+message GetBotResponse {
+  uint32 protocol_version = 1;
+  BotSummary bot = 2;
+  repeated BotConversationItem items = 3;
+  repeated BotDocument documents = 4;
+}
+
+message UpdateBotRequest {
+  string bot_id = 1;
+  string action = 2;
+  string name = 3;
+}
+
+message UpdateBotResponse {
+  BotSummary bot = 1;
+}
+
+message DeleteBotRequest {
+  string bot_id = 1;
+}
+
+message DeleteBotResponse {
+  bool deleted = 1;
+  string bot_id = 2;
+}
+
+message GetBotDocumentRequest {
+  string bot_id = 1;
+  string kind = 2;
+}
+
+message GetBotDocumentResponse {
+  BotDocument document = 1;
+}
+
+message SaveBotDocumentRequest {
+  string bot_id = 1;
+  string kind = 2;
+  string content = 3;
+}
+
+message SaveBotDocumentResponse {
+  BotDocument document = 1;
+  BotSummary bot = 2;
+}

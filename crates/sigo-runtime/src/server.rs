@@ -1,0 +1,206 @@
+//! On-demand Runtime process server running over an inherited private Unix socketpair (ADR-0072).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+#[cfg(unix)]
+use std::os::fd::FromRawFd;
+
+use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
+use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_protocol::{
+    METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_WAKE,
+};
+use thiserror::Error;
+use tokio::net::UnixStream;
+use tokio::sync::watch;
+
+use crate::bots_service::{BotsServiceState, register_bots_handlers};
+use crate::files::BotFileStore;
+use crate::store::BotStore;
+use crate::wake::{
+    RuntimeActivityTracker, RuntimeDrainResponse, RuntimeIdleCheckResponse, RuntimeWakeRequest,
+    RuntimeWakeResponse,
+};
+
+/// Configuration for running an on-demand Runtime host process.
+#[derive(Debug, Clone)]
+pub struct RuntimeHostConfig {
+    pub state_dir: PathBuf,
+    pub environment_id: String,
+    pub environment_name: Option<String>,
+}
+
+/// Errors emitted while bootstrapping or serving the Runtime host process.
+#[derive(Debug, Error)]
+pub enum RuntimeHostError {
+    #[error("failed to open bots store: {0}")]
+    Store(#[from] sigo_store::StoreError),
+    #[error("failed to attach runtime transport: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("failed to initialize runtime mux session: {0}")]
+    Mux(#[from] sigo_channel::error::MuxError),
+}
+
+/// Runs the Runtime host over an already-connected private `UnixStream` until drained,
+/// parent-disconnected, or signalled.
+pub async fn serve_runtime_unix_stream(
+    stream: UnixStream,
+    config: RuntimeHostConfig,
+) -> Result<(), RuntimeHostError> {
+    let store = BotStore::open_in_state_dir(&config.state_dir)?;
+    let files = BotFileStore::new(config.state_dir.join("bots"));
+    let activity = RuntimeActivityTracker::new();
+    let bots_state = Arc::new(BotsServiceState::new(
+        config.environment_id,
+        config.environment_name,
+        store.clone(),
+        files,
+        activity.clone(),
+    ));
+
+    let session =
+        MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
+    let server = RpcServer::new(session.clone());
+    register_bots_handlers(&server, Arc::clone(&bots_state));
+
+    let (drain_tx, mut drain_rx) = watch::channel(false);
+    register_internal_control_handlers(&server, store.clone(), activity, drain_tx);
+
+    let dispatch = server.spawn_dispatch();
+
+    let mut drained = false;
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        let mut sigint = signal(SignalKind::interrupt()).ok();
+        tokio::select! {
+            _ = session.closed() => {}
+            _ = async { let _ = drain_rx.wait_for(|&v| v).await; } => {
+                drained = true;
+            }
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {
+                session.close("runtime terminated");
+            }
+            _ = async {
+                if let Some(ref mut s) = sigint {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {
+                session.close("runtime interrupted");
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        tokio::select! {
+            _ = session.closed() => {}
+            _ = async { let _ = drain_rx.wait_for(|&v| v).await; } => {
+                drained = true;
+            }
+        }
+    }
+    if drained {
+        // Allow the Drain RPC response trailer to flush cleanly before closing the mux.
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        session.close("runtime drained");
+    }
+
+    dispatch.abort();
+    store.close();
+    Ok(())
+}
+
+/// Runs the Runtime host by adopting an inherited Unix socketpair file descriptor (`--fd`).
+#[cfg(unix)]
+pub async fn serve_runtime_inherited_fd(
+    fd: i32,
+    config: RuntimeHostConfig,
+) -> Result<(), RuntimeHostError> {
+    if fd < 3 {
+        return Err(RuntimeHostError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Invalid inherited runtime file descriptor.",
+        )));
+    }
+    // SAFETY: `fd` is uniquely transferred to this child process by `RuntimeSupervisor` via
+    // `dup_inheritable_fd` on an internal Unix socketpair.
+    let std_stream = unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) };
+    std_stream.set_nonblocking(true)?;
+    let tokio_stream = UnixStream::from_std(std_stream)?;
+    serve_runtime_unix_stream(tokio_stream, config).await
+}
+
+fn register_internal_control_handlers(
+    server: &RpcServer,
+    store: BotStore,
+    activity: RuntimeActivityTracker,
+    drain_tx: watch::Sender<bool>,
+) {
+    {
+        let activity = activity.clone();
+        server.handle_unary_bytes(METHOD_RUNTIME_INTERNAL_WAKE, move |body, _ctx| {
+            let activity = activity.clone();
+            async move {
+                let req: RuntimeWakeRequest = serde_json::from_slice(&body).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "invalid_request",
+                        format!("Invalid RuntimeWakeRequest: {err}"),
+                    )
+                })?;
+                activity.record_wake(req.source);
+                let resp = RuntimeWakeResponse {
+                    accepted: true,
+                    pid: std::process::id(),
+                    active_leases: activity.active_leases(),
+                    next_wake_at_ms: activity.next_wake_at_ms(),
+                };
+                serde_json::to_vec(&resp)
+                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
+            }
+        });
+    }
+
+    {
+        server.handle_unary_bytes(METHOD_RUNTIME_INTERNAL_IDLE_CHECK, move |_body, _ctx| {
+            let store = store.clone();
+            let activity = activity.clone();
+            async move {
+                let leases = activity.active_leases();
+                let pending = tokio::task::spawn_blocking(move || store.has_pending_durable_work())
+                    .await
+                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
+                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?;
+                let resp = RuntimeIdleCheckResponse {
+                    idle: leases == 0 && !pending,
+                    active_leases: leases,
+                    next_wake_at_ms: activity.next_wake_at_ms(),
+                };
+                serde_json::to_vec(&resp)
+                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
+            }
+        });
+    }
+
+    {
+        server.handle_unary_bytes(METHOD_RUNTIME_INTERNAL_DRAIN, move |_body, _ctx| {
+            let drain_tx = drain_tx.clone();
+            async move {
+                let _ = drain_tx.send(true);
+                let resp = RuntimeDrainResponse { drained: true };
+                serde_json::to_vec(&resp)
+                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
+            }
+        });
+    }
+}

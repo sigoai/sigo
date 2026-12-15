@@ -116,6 +116,7 @@ fn check_label(id: &str) -> String {
     match id {
         "daemon_registration" => "Service registration".to_owned(),
         "runtime" => "Runtime selection".to_owned(),
+        "runtime_host" => "Runtime host".to_owned(),
         "startup" => "Service startup".to_owned(),
         "daemon" => "Host daemon".to_owned(),
         "core" => "herdr-core".to_owned(),

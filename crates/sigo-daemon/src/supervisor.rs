@@ -112,6 +112,7 @@ pub fn degraded_code_str(code: i32) -> &'static str {
         Ok(DegradedCapabilityCode::CredentialUnavailable) => "credential_unavailable",
         Ok(DegradedCapabilityCode::StoreDegraded) => "store_degraded",
         Ok(DegradedCapabilityCode::WatcherDegraded) => "watcher_degraded",
+        Ok(DegradedCapabilityCode::RuntimeUnavailable) => "runtime_unavailable",
         _ => "degraded",
     }
 }
