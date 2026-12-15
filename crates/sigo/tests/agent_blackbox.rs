@@ -1145,3 +1145,320 @@ fn real_hc_agent_lifecycle_status_overview_and_cjk_completion() {
         .output();
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn herdr_pinned_and_seen_labels_reflect_in_agent_list_and_inbox_bidirectionally_against_real_hc() {
+    let Some(hc_bin) = find_hc_binary() else {
+        eprintln!("skipping real-hc label CLI blackbox test: hc not found");
+        return;
+    };
+
+    let root = temp_root("sigo-cli-labels");
+    let state_dir = root.join("state");
+    let core_dir = root.join("core");
+    fs::create_dir_all(&core_dir).unwrap();
+    let hc_socket = core_dir.join("hc.sock");
+    let receipt_a = root.join("receipt-a.txt");
+    let receipt_b = root.join("receipt-b.txt");
+
+    let run_hc = |args: &[&str]| -> String {
+        let out = Command::new(&hc_bin)
+            .args(args)
+            .env("HOME", &core_dir)
+            .env("HC_SOCKET", &hc_socket)
+            .env("XDG_RUNTIME_DIR", &core_dir)
+            .env("XDG_CONFIG_HOME", &core_dir)
+            .env("XDG_STATE_HOME", &core_dir)
+            .env("XDG_DATA_HOME", &core_dir)
+            .env("XDG_CACHE_HOME", &core_dir)
+            .output()
+            .expect("spawn hc");
+        assert!(
+            out.status.success(),
+            "hc {:?} failed: stdout={}, stderr={}",
+            args,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    let run_sigo_stdin = |args: &[&str], stdin_body: &str| -> (i32, String, String) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_sigo"))
+            .args(args)
+            .env("SIGO_STATE_DIR", &state_dir)
+            .env("HC_SOCKET", &hc_socket)
+            .env("SIGO_SERVICE_ORIGIN", "http://127.0.0.1:1")
+            .env("NO_COLOR", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn sigo with stdin");
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(stdin_body.as_bytes()).unwrap();
+        }
+        let out = child.wait_with_output().expect("wait sigo");
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    run_hc(&["server", "start"]);
+
+    let launch = |title: &str, receipt: &Path| -> String {
+        let out = run_hc(&[
+            "run",
+            "--bg",
+            "--no-parent",
+            "--no-notify",
+            "python3",
+            "-u",
+            "-c",
+            REAL_HC_AGENT_PROBE,
+            title,
+            receipt.to_str().unwrap(),
+        ]);
+        serde_json::from_str::<Value>(&out).unwrap()["address"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    let alpha = launch("alpha-done", &receipt_a);
+    let beta = launch("beta-ask", &receipt_b);
+
+    let daemon = RunningCliDaemon::start(&state_dir, &hc_socket);
+
+    // Move alpha to Done (turn >= 1) and beta to Needs you.
+    run_hc(&["send", &alpha, "finish"]);
+    run_hc(&["send", &beta, "request"]);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (code, out, _) = run_sigo(&state_dir, &hc_socket, &["agent", "list", "--json"], &[]);
+        if code == 0
+            && let Ok(v) = serde_json::from_str::<Value>(&out)
+            && let Some(arr) = v["agents"].as_array()
+            && arr
+                .iter()
+                .any(|a| a["name"] == "alpha-done" && a["state"] == "Done")
+            && arr
+                .iter()
+                .any(|a| a["name"] == "beta-ask" && a["state"] == "Needs you")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for alpha=Done & beta=Needs you: {out}"
+        );
+        std::thread::sleep(Duration::from_millis(60));
+    }
+
+    // 1. External `hc label` sets `herdr.pinned=1` and `herdr.seen=<turn>` on alpha.
+    //    Both `sigo agent list` and `sigo inbox` must immediately reflect pinned=true (sorted first)
+    //    and Done -> Idle!
+    let alpha_turn =
+        serde_json::from_str::<Value>(&run_hc(&["get", &alpha, "--json"])).unwrap()["turn"]
+            .as_u64()
+            .unwrap();
+    assert!(alpha_turn >= 1);
+    run_hc(&[
+        "label",
+        &alpha,
+        "herdr.pinned=1",
+        &format!("herdr.seen={alpha_turn}"),
+    ]);
+
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let (code, list_out, _) =
+            run_sigo(&state_dir, &hc_socket, &["agent", "list", "--json"], &[]);
+        let (inbox_code, inbox_out, _) =
+            run_sigo(&state_dir, &hc_socket, &["inbox", "--json"], &[]);
+        if code == 0
+            && inbox_code == 0
+            && let (Ok(lv), Ok(iv)) = (
+                serde_json::from_str::<Value>(&list_out),
+                serde_json::from_str::<Value>(&inbox_out),
+            )
+            && lv["agents"][0]["name"] == "alpha-done"
+            && lv["agents"][0]["state"] == "Idle"
+            && lv["agents"][0]["pinned"] == true
+            && iv["agents"][0]["name"] == "alpha-done"
+            && iv["agents"][0]["state"] == "Idle"
+            && iv["agents"][0]["pinned"] == true
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "sigo agent list / inbox did not reflect hc herdr.pinned+herdr.seen: list={list_out} inbox={inbox_out}"
+        );
+        std::thread::sleep(Duration::from_millis(60));
+    }
+
+    let (code, human_list, _) = run_sigo(
+        &state_dir,
+        &hc_socket,
+        &["agent", "list"],
+        &[("NO_COLOR", "1")],
+    );
+    assert_eq!(code, 0);
+    assert!(human_list.contains("pinned"), "human list={human_list}");
+    assert!(human_list.contains("Idle"), "human list={human_list}");
+
+    // 2. Sigo writes `MarkInbox(UNREAD)` and `MarkInbox(UNPIN)` via `sigo api` -> visible to `hc get`
+    //    and reflected in `sigo agent list` (Idle -> Done, pinned -> false) & `sigo inbox` (unpinned
+    //    Done leaves inbox, only beta-ask remains).
+    let (get_code, get_inbox_out, get_inbox_err) = run_sigo_stdin(
+        &["api", "sigo.terminals.v1.InboxService/GetInbox", "--json"],
+        "{}",
+    );
+    assert_eq!(get_code, 0, "err={get_inbox_err} out={get_inbox_out}");
+    let inbox_payload = serde_json::from_str::<Value>(&get_inbox_out).unwrap();
+    let alpha_entry = inbox_payload["result"]["inbox"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["reference"]["address"] == alpha)
+        .expect("alpha entry in GetInbox")
+        .clone();
+
+    let mark_body = |action: &str| {
+        json!({
+            "action": action,
+            "entry": {
+                "reference": alpha_entry["reference"],
+                "hasCreatedAt": alpha_entry["hasCreatedAt"],
+                "createdAt": alpha_entry["createdAt"],
+                "turn": alpha_entry["turn"],
+                "state": alpha_entry["state"],
+                "hasSince": alpha_entry["hasSince"],
+                "since": alpha_entry["since"],
+            }
+        })
+        .to_string()
+    };
+
+    let (unread_code, unread_out, unread_err) = run_sigo_stdin(
+        &[
+            "api",
+            "sigo.terminals.v1.InboxService/MarkInbox",
+            "--yes",
+            "--json",
+        ],
+        &mark_body("INBOX_MARK_ACTION_UNREAD"),
+    );
+    assert_eq!(unread_code, 0, "err={unread_err} out={unread_out}");
+    let (unpin_code, unpin_out, unpin_err) = run_sigo_stdin(
+        &[
+            "api",
+            "sigo.terminals.v1.InboxService/MarkInbox",
+            "--yes",
+            "--json",
+        ],
+        &mark_body("INBOX_MARK_ACTION_UNPIN"),
+    );
+    assert_eq!(unpin_code, 0, "err={unpin_err} out={unpin_out}");
+
+    // Verify `hc get` observes both Sigo writes!
+    let hc_after = serde_json::from_str::<Value>(&run_hc(&["get", &alpha, "--json"])).unwrap();
+    assert_eq!(
+        hc_after["labels"]["herdr.seen"].as_str(),
+        Some((alpha_turn - 1).to_string().as_str())
+    );
+    assert!(hc_after["labels"].get("herdr.pinned").is_none());
+
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let (code, list_out, _) =
+            run_sigo(&state_dir, &hc_socket, &["agent", "list", "--json"], &[]);
+        let (inbox_code, inbox_out, _) =
+            run_sigo(&state_dir, &hc_socket, &["inbox", "--json"], &[]);
+        if code == 0
+            && inbox_code == 0
+            && let (Ok(lv), Ok(iv)) = (
+                serde_json::from_str::<Value>(&list_out),
+                serde_json::from_str::<Value>(&inbox_out),
+            )
+            && lv["agents"].as_array().is_some_and(|arr| {
+                arr.iter().any(|a| {
+                    a["name"] == "alpha-done" && a["state"] == "Done" && a["pinned"] == false
+                })
+            })
+            && iv["agents"]
+                .as_array()
+                .is_some_and(|arr| arr.len() == 1 && arr[0]["name"] == "beta-ask")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "sigo CLI did not reflect Sigo UNREAD+UNPIN writes: list={list_out} inbox={inbox_out}"
+        );
+        std::thread::sleep(Duration::from_millis(60));
+    }
+
+    // 3. Sigo writes `PIN` + `READ` -> `hc get` sees `herdr.pinned=1` and `herdr.seen=<turn>`.
+    let (pin_code, pin_out, pin_err) = run_sigo_stdin(
+        &[
+            "api",
+            "sigo.terminals.v1.InboxService/MarkInbox",
+            "--yes",
+            "--json",
+        ],
+        &mark_body("INBOX_MARK_ACTION_PIN"),
+    );
+    assert_eq!(pin_code, 0, "err={pin_err} out={pin_out}");
+    let (read_code, read_out, read_err) = run_sigo_stdin(
+        &[
+            "api",
+            "sigo.terminals.v1.InboxService/MarkInbox",
+            "--yes",
+            "--json",
+        ],
+        &mark_body("INBOX_MARK_ACTION_READ"),
+    );
+    assert_eq!(read_code, 0, "err={read_err} out={read_out}");
+    let hc_repinned = serde_json::from_str::<Value>(&run_hc(&["get", &alpha, "--json"])).unwrap();
+    assert_eq!(hc_repinned["labels"]["herdr.pinned"].as_str(), Some("1"));
+    assert_eq!(
+        hc_repinned["labels"]["herdr.seen"].as_str(),
+        Some(alpha_turn.to_string().as_str())
+    );
+
+    // 4. Killing the pinned terminal excludes it from `sigo agent list` and `sigo inbox`
+    //    (finished terminals ignore `herdr.pinned`).
+    run_hc(&["kill", &alpha]);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let (code, list_out, _) =
+            run_sigo(&state_dir, &hc_socket, &["agent", "list", "--json"], &[]);
+        let (inbox_code, inbox_out, _) =
+            run_sigo(&state_dir, &hc_socket, &["inbox", "--json"], &[]);
+        if code == 0
+            && inbox_code == 0
+            && !list_out.contains("alpha-done")
+            && !inbox_out.contains("alpha-done")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "finished pinned terminal still appeared: list={list_out} inbox={inbox_out}"
+        );
+        std::thread::sleep(Duration::from_millis(60));
+    }
+
+    daemon.stop();
+    let _ = Command::new(&hc_bin)
+        .args(["server", "stop"])
+        .env("HOME", &core_dir)
+        .env("HC_SOCKET", &hc_socket)
+        .output();
+    let _ = fs::remove_dir_all(&root);
+}

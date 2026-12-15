@@ -21,8 +21,10 @@ use herdr_client::layout::{
     closing_terminals, edit_layout_document, find_placed_terminal_ids, layout_ids,
     layout_shows_terminal, resolve_placement_target, space_places, validate_layout_document,
 };
-use herdr_client::session::CoreSession;
-use herdr_client::types::TerminalRunParams;
+use herdr_client::session::{CoreRpcCallOptions, CoreSession};
+use herdr_client::types::{
+    DocGetParams, DocGetResult, METHOD_DOC_GET, MachineState, TerminalRunParams,
+};
 use prost::Message as _;
 use serde_json::Value;
 use sigo_channel::rpc::{
@@ -255,22 +257,42 @@ impl LayoutManager {
         }
     }
 
+    async fn resolve_layout_target(&self, core_id: &str) -> Option<(CoreSession, Option<String>)> {
+        if let Some((_, session)) = self.streams.find_core_session(core_id).await {
+            return Some((session, None));
+        }
+        for (_, _, session) in self.streams.list_core_sessions().await {
+            if let Ok(machines) = session.machine_list().await
+                && let Some(machine) = machines
+                    .machines
+                    .into_iter()
+                    .find(|m| m.id == core_id && !m.name.is_empty())
+            {
+                if machine.state == MachineState::Connected {
+                    return Some((session, Some(machine.name)));
+                }
+                return None;
+            }
+        }
+        None
+    }
+
     async fn read_core_layout_snapshot(
         &self,
         core_id: &str,
     ) -> Result<VersionedSnapshot, CoreError> {
-        let Some((_, session)) = self.streams.find_core_session(core_id).await else {
+        let Some((session, on)) = self.resolve_layout_target(core_id).await else {
             return Err(CoreError::Protocol(
                 herdr_client::error::CoreProtocolError::new("core unavailable"),
             ));
         };
-        read_layout_doc(&session).await
+        read_layout_doc(&session, on.as_deref()).await
     }
 
     /// Handles `LayoutService/ReadLayout`.
     pub async fn read_layout(&self, req: ReadLayoutRequest) -> Result<ReadLayoutResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
-        let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
+        let Some((session, on)) = self.resolve_layout_target(&req.core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
                 DOMAIN_CODE_CORE_UNAVAILABLE,
@@ -278,13 +300,16 @@ impl LayoutManager {
             ));
         };
 
-        let snapshot = read_layout_doc(&session)
+        let snapshot = read_layout_doc(&session, on.as_deref())
             .await
             .map_err(map_layout_core_error)?;
         let cwds = self.agents.terminal_cwds(&req.core_id);
         let places = space_places(snapshot.value.as_ref(), &cwds);
-        let (repositories_json, pending_repositories) =
-            crate::worktree::project_space_repositories(snapshot.value.as_ref(), &cwds).await;
+        let (repositories_json, pending_repositories) = if on.is_some() {
+            (HashMap::new(), Vec::new())
+        } else {
+            crate::worktree::project_space_repositories(snapshot.value.as_ref(), &cwds).await
+        };
 
         Ok(ReadLayoutResponse {
             snapshot: Some(snapshot.to_proto()?),
@@ -346,7 +371,7 @@ impl LayoutManager {
         intent: LayoutIntent,
         closing: Option<CloseMode>,
     ) -> Result<EditLayoutResponse, Trailer> {
-        let before = read_layout_doc(session)
+        let before = read_layout_doc(session, None)
             .await
             .map_err(map_layout_core_error)?;
         if before.version != expected_version {
@@ -400,7 +425,7 @@ impl LayoutManager {
         {
             Ok(res) => res.version,
             Err(err) if err.is_conflict() => {
-                let latest = read_layout_doc(session)
+                let latest = read_layout_doc(session, None)
                     .await
                     .map_err(map_layout_core_error)?;
                 return conflict_response(&latest);
@@ -456,7 +481,7 @@ impl LayoutManager {
         expected_version: u64,
         req: ParsedCreateTerminal,
     ) -> Result<EditLayoutResponse, Trailer> {
-        let initial = read_layout_doc(session)
+        let initial = read_layout_doc(session, None)
             .await
             .map_err(map_layout_core_error)?;
         if initial.version != expected_version {
@@ -620,7 +645,7 @@ impl LayoutManager {
                     return settled_response(&snapshot, false, None, None, None);
                 }
                 Err(err) if err.is_conflict() => {
-                    let latest = match read_layout_doc(session).await {
+                    let latest = match read_layout_doc(session, None).await {
                         Ok(snap) => snap,
                         Err(read_err) => {
                             reclaim_terminal(session, &address).await;
@@ -694,10 +719,10 @@ impl LayoutManager {
         let home = home_dir();
 
         for core_id in &unique_ids {
-            let Some((_, session)) = self.streams.find_core_session(core_id).await else {
+            let Some((session, on)) = self.resolve_layout_target(core_id).await else {
                 continue;
             };
-            let fresh = match read_layout_doc(&session).await {
+            let fresh = match read_layout_doc(&session, on.as_deref()).await {
                 Ok(snap) => snap,
                 Err(_) => continue,
             };
@@ -892,8 +917,21 @@ async fn handle_watch_layout_rpc(
         .await
 }
 
-async fn read_layout_doc(session: &CoreSession) -> Result<VersionedSnapshot, CoreError> {
-    let reply = session.doc_get(HERDR_APP_DOC_NAME).await?;
+async fn read_layout_doc(
+    session: &CoreSession,
+    on: Option<&str>,
+) -> Result<VersionedSnapshot, CoreError> {
+    let reply = if let Some(machine_name) = on {
+        let params = DocGetParams {
+            name: HERDR_APP_DOC_NAME.to_owned(),
+            on: Some(machine_name.to_owned()),
+        };
+        session
+            .call_typed::<_, DocGetResult>(METHOD_DOC_GET, &params, CoreRpcCallOptions::default())
+            .await?
+    } else {
+        session.doc_get(HERDR_APP_DOC_NAME).await?
+    };
     let value = if reply.value.is_null() {
         None
     } else {
@@ -1022,7 +1060,7 @@ async fn release_closed_terminals(
     mode: CloseMode,
     committed: &VersionedSnapshot,
 ) -> Vec<LayoutReleaseFailure> {
-    let latest = read_layout_doc(session).await.ok();
+    let latest = read_layout_doc(session, None).await.ok();
     let operation = match mode {
         CloseMode::End => "end",
         CloseMode::Keep => "label",

@@ -18,12 +18,12 @@ import {
   inboxEventSchema,
   terminalInboxSchema,
   type AgentState,
+  type ExtendedInboxMarkAction,
   type InboxCursor,
   type InboxEntry,
   type InboxEntryIdentity,
   type InboxEvent,
   type InboxGroup,
-  type InboxMarkAction,
   type InboxRequest,
   type TerminalInbox,
 } from "../inbox.ts";
@@ -31,7 +31,7 @@ import type { TerminalReference } from "../reference.ts";
 
 export const INBOX_CORE_UNAVAILABLE_DOMAIN_CODE = "core_unavailable";
 
-export type ExtendedInboxMarkAction = InboxMarkAction | "unread" | "pin" | "unpin";
+export type { ExtendedInboxMarkAction };
 
 export class ProtoInboxCoreUnavailableError extends Error {
   constructor(message = "Local core is unavailable.") {
@@ -151,6 +151,7 @@ export function decodeProtoInboxEntry(entry: ProtoInboxEntry): InboxEntry {
       snoozedUntil: mark?.hasSnoozedUntil ? mark.snoozedUntil : null,
       remindedAt: mark?.hasRemindedAt ? mark.remindedAt : null,
       muted: mark?.muted ?? false,
+      ...(mark?.pinned ? { pinned: true as const } : {}),
     },
   });
 }

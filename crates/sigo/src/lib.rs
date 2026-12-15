@@ -52,8 +52,10 @@ pub fn run_env() -> i32 {
 
     let no_color = std::env::var_os("NO_COLOR").is_some();
     let stderr_is_tty = std::io::stderr().is_terminal();
-    let mut stdout = std::io::stdout().lock();
-    let mut stderr = std::io::stderr().lock();
+    // Do not hold `StdoutLock`/`StderrLock` across long-running commands like `sigo daemon run`:
+    // background Tokio worker threads printing notices would deadlock against a main-thread lock.
+    let mut stdout = std::io::stdout();
+    let mut stderr = std::io::stderr();
     run_with_io(&args, stderr_is_tty, no_color, &mut stdout, &mut stderr)
 }
 

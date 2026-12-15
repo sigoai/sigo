@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sigo_daemon::agents::inbox::{
-    AgentState, InboxEntry, InboxGroup, InboxRequest, agent_state_label, entry_from_proto,
+    AgentState, InboxEntry, InboxGroup, InboxRequest, effective_agent_state_label, entry_from_proto,
 };
 use sigo_daemon::agents::projection::{
     MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text,
@@ -50,6 +50,7 @@ pub struct AgentRow {
     pub message: Option<String>,
     pub progress: Option<u32>,
     pub request: Option<InboxRequest>,
+    pub pinned: bool,
 }
 
 #[derive(Serialize)]
@@ -303,15 +304,18 @@ async fn load_local_agents(
             target: terminal.target.clone(),
             address: terminal.address.clone(),
             name: entry.title.clone(),
-            state: agent_state_label(entry.state),
+            state: effective_agent_state_label(entry.state, entry.group),
             agent: entry.agent.clone(),
             message: entry.message.clone(),
             progress: entry.progress,
             request: entry.request.clone(),
+            pinned: entry.mark.pinned,
         };
         entries_by_key.insert(key, entry.clone());
         selected_order.push(SelectedAgent { entry, row });
     }
+    // Pinned live agents appear first while preserving canonical group/recency order within each half.
+    selected_order.sort_by_key(|item| !item.row.pinned);
 
     let agent_catalog = build_agent_catalog(&projected.catalog, &entries_by_key);
     let workbench_origin = client
@@ -431,6 +435,25 @@ fn choose_agent<'a>(
 
 /// Formats agent rows into a Unicode-width-aligned table matching `apps/cli/src/agent-command.ts`.
 pub fn format_agent_table(agents: &[AgentRow]) -> String {
+    if agents.iter().any(|row| row.pinned) {
+        let rows: Vec<[String; 5]> = agents
+            .iter()
+            .map(|row| {
+                [
+                    sanitize_display(&row.computer),
+                    sanitize_display(&row.name),
+                    row.state.to_owned(),
+                    row.selector.clone(),
+                    if row.pinned {
+                        "pinned".to_owned()
+                    } else {
+                        String::new()
+                    },
+                ]
+            })
+            .collect();
+        return format_table(&rows).join("\n");
+    }
     let rows: Vec<[String; 4]> = agents
         .iter()
         .map(|row| {
@@ -468,7 +491,7 @@ pub fn run_agent_list_impl(
     let agents: Vec<AgentRow> = loaded
         .selected_order
         .into_iter()
-        .filter(|item| !inbox_only || item.entry.group == InboxGroup::Attention)
+        .filter(|item| !inbox_only || item.entry.group == InboxGroup::Attention || item.row.pinned)
         .map(|item| item.row)
         .collect();
 
@@ -563,6 +586,9 @@ pub fn run_view(
                 format!("  Computer: {}", sanitize_display(&row.computer)),
                 format!("  Reference: {}", row.selector),
             ];
+            if row.pinned {
+                lines.push("  Pinned: yes".to_owned());
+            }
             if let Some(ref message) = row.message {
                 lines.push(format!("  Message: {}", sanitize_display(message)));
             }
@@ -893,7 +919,7 @@ pub fn run_wait(
                     match kind {
                         WaitAgentEventKind::Agent => {
                             if let Some(entry) = resp.entry.and_then(entry_from_proto) {
-                                let state = agent_state_label(entry.state);
+                                let state = effective_agent_state_label(entry.state, entry.group);
                                 if output.is_json() {
                                     output.record(&AgentStateRecord {
                                         record_type: "agent_state",

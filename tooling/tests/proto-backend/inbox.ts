@@ -8,7 +8,7 @@ import {
   type StreamProtoInboxOptions,
 } from "../../../contexts/terminals/src/client/proto-inbox.ts";
 import {
-  inboxMarkRequestSchema,
+  extendedInboxMarkRequestSchema,
   inboxResumeRequestSchema,
 } from "../../../contexts/terminals/src/contract.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
@@ -55,7 +55,7 @@ export async function markProtoInboxAsResponse(
 ): Promise<Response> {
   const parsed =
     typeof body === "object" && body !== null && "mark" in body
-      ? inboxMarkRequestSchema.safeParse(body.mark)
+      ? extendedInboxMarkRequestSchema.safeParse(body.mark)
       : undefined;
   if (!parsed?.success) {
     return Response.json({ error: "invalid_request" }, { status: 400 });

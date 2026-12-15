@@ -760,6 +760,11 @@ pub async fn serve_mux_session(
     mut disconnect_rx: watch::Receiver<bool>,
 ) {
     let server = Arc::new(RpcServer::new(session.clone()));
+    register_access_handlers(
+        &server,
+        Arc::clone(&rpc_state),
+        SessionCaller::Local(peer.clone()),
+    );
     register_conversations_handlers_for_caller(
         &server,
         Arc::clone(&rpc_state),
@@ -1666,6 +1671,148 @@ mod tests {
             .expect("responder task must exit immediately on revocation");
 
         let _ = disc_tx.send(true);
+        let _ = fs::remove_dir_all(&state_dir);
+    }
+
+    #[tokio::test]
+    async fn serve_mux_session_exposes_owner_access_and_rejects_device_access() {
+        let state_dir = temp_state_dir("sigo-local-mux-access");
+        let env_id = Uuid::new_v4().to_string();
+        let access = crate::access::AccessManager::new(state_dir.clone());
+        let core_config = CoreConfig {
+            source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+            sockets: vec![],
+        };
+        let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
+        let agents = crate::agents::projection::AgentProjectionManager::new(
+            state_dir.clone(),
+            core_config.clone(),
+            streams.clone(),
+        );
+        let inbox = crate::agents::inbox_service::InboxService::new(
+            agents.clone(),
+            crate::agents::inbox_store::InboxMarksStore::new(
+                &state_dir,
+                env_id.clone(),
+                SupervisionRegistry::new(),
+            ),
+        );
+        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
+            streams.clone(),
+            layout.clone(),
+        );
+        let worktree = crate::worktree::WorktreeManager::new(
+            state_dir.clone(),
+            streams.clone(),
+            agents.clone(),
+            layout.clone(),
+        );
+        let rpc_state = Arc::new(DaemonRpcState {
+            state_dir: state_dir.clone(),
+            app_version: "0.1.0".to_owned(),
+            host: "cli".to_owned(),
+            pid: 1,
+            started_at_ms: 1000,
+            features: vec!["access".to_owned()],
+            workbench_origin: "http://127.0.0.1:1".to_owned(),
+            core_config,
+            relay_state: RelayState::new(),
+            supervision: SupervisionRegistry::new(),
+            access: access.clone(),
+            files: crate::files::FilesManager::new(),
+            streams,
+            agents,
+            inbox,
+            layout,
+            terminal_directory,
+            worktree,
+            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
+                state_dir.clone(),
+                None,
+            ),
+            runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
+                crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+                    state_dir.clone(),
+                    env_id,
+                ),
+                SupervisionRegistry::new(),
+            ),
+            restart_tx: None,
+            allow_remote_writes: false,
+        });
+
+        let (client_carrier, server_carrier) = memory_carrier_pair(LOCAL_CHANNEL_FRAME_BYTES);
+        let (disc_tx, disc_rx) = watch::channel(false);
+        let server_session = MuxSession::open_local(
+            server_carrier,
+            SessionRole::Responder,
+            SessionOptions::default(),
+        );
+        let client_session = MuxSession::open_local(
+            client_carrier,
+            SessionRole::Initiator,
+            SessionOptions::default(),
+        );
+        let owner_peer = PeerCredentials {
+            uid: 0,
+            pid: 0,
+            start_time_us: 0,
+            is_local_owner: true,
+        };
+        let server_task = tokio::spawn(serve_mux_session(
+            server_session,
+            Arc::clone(&rpc_state),
+            owner_peer,
+            disc_rx,
+        ));
+
+        let rpc = RpcClient::new(client_session.clone());
+        let listed: sigo_protocol::access::v1::ListOwnerDevicesResponse = rpc
+            .unary(
+                sigo_protocol::METHOD_OWNER_ACCESS_LIST_DEVICES,
+                &sigo_protocol::access::v1::ListOwnerDevicesRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed.policy, "trust");
+
+        let set_policy: sigo_protocol::access::v1::SetOwnerPolicyResponse = rpc
+            .unary(
+                sigo_protocol::METHOD_OWNER_ACCESS_SET_POLICY,
+                &sigo_protocol::access::v1::SetOwnerPolicyRequest {
+                    policy: "approve".to_owned(),
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(set_policy.policy, "approve");
+
+        let device_err = rpc
+            .unary::<
+                sigo_protocol::access::v1::ListDevicesRequest,
+                sigo_protocol::access::v1::ListDevicesResponse,
+            >(
+                sigo_protocol::METHOD_DEVICE_ACCESS_LIST_DEVICES,
+                &sigo_protocol::access::v1::ListDevicesRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            device_err,
+            sigo_channel::error::RpcError::Status {
+                status,
+                domain_code,
+                ..
+            } if status == sigo_channel::rpc::StatusCode::PermissionDenied as i32
+                && domain_code == sigo_protocol::DOMAIN_CODE_DEVICE_ONLY
+        ));
+
+        let _ = disc_tx.send(true);
+        let _ = server_task.await;
         let _ = fs::remove_dir_all(&state_dir);
     }
 }

@@ -28,6 +28,7 @@ import {
   mapProtoRpcError,
   mapProtoTargetKind,
 } from "./proto-files-mappers.ts";
+import { runProtoSearch } from "./proto-files-search.ts";
 import {
   runProtoReadDiff,
   runProtoReadFile,
@@ -219,6 +220,7 @@ export function createProtoFilesChannelClient(
   const streamHost: ProtoFilesStreamHost = {
     ensureRpc,
     nextOperationId,
+    sessionId,
     lifetimeSignal: lifetime.signal,
     bindExplicitCancel,
     notifyRevokedIfApplicable,
@@ -341,10 +343,8 @@ export function createProtoFilesChannelClient(
       return runProtoReadDiff(streamHost, root, path, requestOptions);
     },
 
-    search() {
-      return Promise.reject(
-        new FilesClientError("unavailable", "search is not available on FilesService yet."),
-      );
+    search(root, query, requestOptions) {
+      return runProtoSearch(streamHost, root, query, requestOptions);
     },
 
     watchRoot(root, onEvent, watchOptions) {
