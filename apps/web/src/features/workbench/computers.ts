@@ -146,7 +146,7 @@ export function useComputers(
   const baseRemotes = !signedIn
     ? []
     : host
-      ? desktopListed.filter(({ self }) => !self)
+      ? desktopListed.filter(({ self, id }) => !self && id !== localEnvironmentId)
       : browser.listed.filter(({ id }) => id !== localEnvironmentId);
   const baseRemoteIds = new Set(baseRemotes.map(({ id }) => id));
   const extraCloudRemotes = signedIn
@@ -227,7 +227,7 @@ export function useComputers(
     localProjection.projection?.localCore.state === "reconnecting";
   const self = desktopListed.find(({ self }) => self);
   const computers: Computer[] = [];
-  if (localDirectory || !remoteInMain)
+  if (host || localDirectory || !remoteInMain)
     computers.push({
       environmentId: localDirectory?.environmentId ?? localEnvironmentId ?? self?.id ?? "",
       name: localDirectory?.name || "This computer",

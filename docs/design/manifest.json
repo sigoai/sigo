@@ -539,6 +539,16 @@
       },
       "fixture": "e2e:tooling/tests/desktop.spec.ts#desktop discovers local core offline, edits layout and terminal, and restores same program after reopen @desktop",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "sidebarCollapsed": "false"
+          },
+          "what": "The signed-in desktop sidebar defaults to This computer until the user saves a computer choice.",
+          "reason": "The board depicts the all-computer view. Desktop opens in the local scope to keep the sidebar focused on the computer in use."
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "DeskShell only hosts the whole-window grid, sidebar collapse and dimMain; focus, panes, viewer, offlineMachine/offlineFor and grid are provided by data and context, platform comes from WorkbenchContext, and workNotice goes through the WorkbenchArea notices slot",
@@ -2453,6 +2463,15 @@
       },
       "fixture": "e2e:tooling/tests/command-palette.spec.ts#desktop: opens command palette with platform shortcut and restores focus to terminal @desktop",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "empty|results"
+          },
+          "what": "The desktop search field shows the computer scope and offers a temporary All computers override.",
+          "reason": "The board shows a single search scope. Matching the sidebar makes the default predictable while keeping cross-computer search one menu away."
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The empty palette footer shows `↵ Open` and `⌘K Actions` only while a row is selected; with no openable previous destination nothing is selected, so only `↑↓ Select` remains",

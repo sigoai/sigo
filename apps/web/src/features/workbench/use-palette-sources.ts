@@ -25,7 +25,7 @@ import { useWorkbench } from "./workbench-context.ts";
 
 export interface PaletteSourcesInput {
   readonly open: boolean;
-  /** Every computer listed for the account; items come from those this device holds current Access to. */
+  /** Computers in the current search scope; items require current Access. */
   readonly computers: readonly Computer[];
   readonly query: string;
   readonly scope: Scope | undefined;

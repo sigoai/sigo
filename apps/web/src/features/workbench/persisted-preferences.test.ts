@@ -18,7 +18,9 @@ test("uses a validated Computer filter on render, shares writes, and keeps the f
   externalWrite(key, "invalid-computer");
   const first = renderHook(useComputerFilter);
   expect(first.result.current.filter).toBe("all");
-  const second = renderHook(useComputerFilter);
+  const local = "11234567-0123-0123-0123-012345678901";
+  const second = renderHook(() => useComputerFilter(local));
+  expect(second.result.current.filter).toBe(local);
   act(() => first.result.current.setFilter(computer));
   expect(second.result.current.filter).toBe(computer);
 
