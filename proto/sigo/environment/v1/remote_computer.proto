@@ -14,6 +14,16 @@ service RemoteComputerService {
   rpc CallRemoteWorkbench(CallRemoteWorkbenchRequest) returns (CallRemoteWorkbenchResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  rpc ListRemoteAgents(ListRemoteAgentsRequest) returns (ListRemoteAgentsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc WaitRemoteAgent(WaitRemoteAgentRequest) returns (stream WaitRemoteAgentResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ReplyRemoteAgent(ReplyRemoteAgentRequest) returns (ReplyRemoteAgentResponse);
+  rpc StopRemoteAgent(StopRemoteAgentRequest) returns (StopRemoteAgentResponse);
+  rpc SendRemoteTerminalInput(SendRemoteTerminalInputRequest) returns (SendRemoteTerminalInputResponse);
+  rpc ExecRemoteTerminalProgram(ExecRemoteTerminalProgramRequest) returns (ExecRemoteTerminalProgramResponse);
 }
 
 // Target-side cross-Computer service served over Relay Noise NK channels (ADR-0063, ADR-0072).
@@ -28,6 +38,16 @@ service RemoteComputerTargetService {
   rpc ReadRemoteWorkbenchScreen(ReadRemoteWorkbenchScreenRequest) returns (ReadRemoteWorkbenchScreenResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  rpc ListTargetAgents(ListTargetAgentsRequest) returns (ListTargetAgentsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc WaitTargetAgent(WaitTargetAgentRequest) returns (stream WaitTargetAgentResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ReplyTargetAgent(ReplyTargetAgentRequest) returns (ReplyTargetAgentResponse);
+  rpc StopTargetAgent(StopTargetAgentRequest) returns (StopTargetAgentResponse);
+  rpc SendTargetTerminalInput(SendTargetTerminalInputRequest) returns (SendTargetTerminalInputResponse);
+  rpc ExecTargetTerminalProgram(ExecTargetTerminalProgramRequest) returns (ExecTargetTerminalProgramResponse);
 }
 
 enum RemoteComputerOutcome {
@@ -40,6 +60,12 @@ enum RemoteComputerOutcome {
   REMOTE_COMPUTER_OUTCOME_UNAVAILABLE = 6;
   REMOTE_COMPUTER_OUTCOME_ERROR = 7;
   REMOTE_COMPUTER_OUTCOME_READY = 8;
+  REMOTE_COMPUTER_OUTCOME_AGENTS = 9;
+  REMOTE_COMPUTER_OUTCOME_AGENT_EVENT = 10;
+  REMOTE_COMPUTER_OUTCOME_AGENT_REPLY = 11;
+  REMOTE_COMPUTER_OUTCOME_AGENT_STOPPED = 12;
+  REMOTE_COMPUTER_OUTCOME_TERMINAL_SENT = 13;
+  REMOTE_COMPUTER_OUTCOME_TERMINAL_EXECUTED = 14;
 }
 
 message RemoteComputerTarget {
@@ -193,4 +219,241 @@ message RemoteTerminalAttachReply {
   string verification_code = 3;
   int64 pending_expires_at_ms = 4 [jstype = JS_NUMBER];
   string error_code = 5;
+}
+
+enum RemoteAgentState {
+  REMOTE_AGENT_STATE_UNSPECIFIED = 0;
+  REMOTE_AGENT_STATE_IDLE = 1;
+  REMOTE_AGENT_STATE_WORKING = 2;
+  REMOTE_AGENT_STATE_DONE = 3;
+  REMOTE_AGENT_STATE_BLOCKED = 4;
+  REMOTE_AGENT_STATE_ERROR = 5;
+}
+
+enum RemoteAgentInboxGroup {
+  REMOTE_AGENT_INBOX_GROUP_UNSPECIFIED = 0;
+  REMOTE_AGENT_INBOX_GROUP_ATTENTION = 1;
+  REMOTE_AGENT_INBOX_GROUP_DONE = 2;
+  REMOTE_AGENT_INBOX_GROUP_ACTIVE = 3;
+  REMOTE_AGENT_INBOX_GROUP_IDLE = 4;
+}
+
+enum RemoteAgentWaitEventKind {
+  REMOTE_AGENT_WAIT_EVENT_KIND_UNSPECIFIED = 0;
+  REMOTE_AGENT_WAIT_EVENT_KIND_AGENT = 1;
+  REMOTE_AGENT_WAIT_EVENT_KIND_DONE = 2;
+  REMOTE_AGENT_WAIT_EVENT_KIND_ERROR = 3;
+}
+
+enum RemoteAgentReplyInputKind {
+  REMOTE_AGENT_REPLY_INPUT_KIND_UNSPECIFIED = 0;
+  REMOTE_AGENT_REPLY_INPUT_KIND_KEY = 1;
+  REMOTE_AGENT_REPLY_INPUT_KIND_TEXT = 2;
+}
+
+message RemoteAgentRequest {
+  RemoteWorkbenchTerminalRef reference = 1;
+  uint64 created_at = 2 [jstype = JS_NUMBER];
+  uint64 turn = 3 [jstype = JS_NUMBER];
+  uint64 blocked_at = 4 [jstype = JS_NUMBER];
+}
+
+message RemoteAgentEntry {
+  RemoteWorkbenchTerminalRef reference = 1;
+  bool has_created_at = 2;
+  uint64 created_at = 3 [jstype = JS_NUMBER];
+  RemoteAgentInboxGroup group = 4;
+  RemoteAgentState state = 5;
+  string title = 6;
+  string agent = 7;
+  string kind = 8;
+  bool has_message = 9;
+  string message = 10;
+  bool has_progress = 11;
+  uint32 progress = 12;
+  bool has_since = 13;
+  uint64 since = 14 [jstype = JS_NUMBER];
+  uint64 turn = 15 [jstype = JS_NUMBER];
+  RemoteWorkbenchTerminalRef parent = 16;
+  bool detached = 17;
+  string cwd = 18;
+  RemoteAgentRequest request = 19;
+  bool pinned = 20;
+}
+
+message ListRemoteAgentsRequest {
+  RemoteComputerTarget target = 1;
+}
+
+message ListRemoteAgentsResponse {
+  RemoteComputerOutcome outcome = 1;
+  repeated RemoteAgentEntry entries = 2;
+  string agent_error_code = 3;
+  string verification_code = 4;
+  int64 pending_expires_at_ms = 5 [jstype = JS_NUMBER];
+  string error_code = 6;
+}
+
+message WaitRemoteAgentRequest {
+  RemoteComputerTarget target = 1;
+  RemoteWorkbenchTerminalRef reference = 2;
+  bool has_created_at = 3;
+  uint64 created_at = 4 [jstype = JS_NUMBER];
+  uint64 timeout_ms = 5 [jstype = JS_NUMBER];
+}
+
+message WaitRemoteAgentResponse {
+  RemoteComputerOutcome outcome = 1;
+  RemoteAgentWaitEventKind event_kind = 2;
+  RemoteAgentEntry entry = 3;
+  string agent_error_code = 4;
+  string verification_code = 5;
+  int64 pending_expires_at_ms = 6 [jstype = JS_NUMBER];
+  string error_code = 7;
+}
+
+message ReplyRemoteAgentRequest {
+  RemoteComputerTarget target = 1;
+  RemoteAgentRequest request = 2;
+  RemoteAgentReplyInputKind input_kind = 3;
+  string input_value = 4;
+}
+
+message ReplyRemoteAgentResponse {
+  RemoteComputerOutcome outcome = 1;
+  string status = 2;
+  RemoteAgentEntry agent = 3;
+  string agent_error_code = 4;
+  string verification_code = 5;
+  int64 pending_expires_at_ms = 6 [jstype = JS_NUMBER];
+  string error_code = 7;
+}
+
+message StopRemoteAgentRequest {
+  RemoteComputerTarget target = 1;
+  RemoteWorkbenchTerminalRef reference = 2;
+  bool has_created_at = 3;
+  uint64 created_at = 4 [jstype = JS_NUMBER];
+  uint64 turn = 5 [jstype = JS_NUMBER];
+  RemoteAgentState state = 6;
+  bool has_since = 7;
+  uint64 since = 8 [jstype = JS_NUMBER];
+}
+
+message StopRemoteAgentResponse {
+  RemoteComputerOutcome outcome = 1;
+  bool stopped = 2;
+  string agent_error_code = 3;
+  string verification_code = 4;
+  int64 pending_expires_at_ms = 5 [jstype = JS_NUMBER];
+  string error_code = 6;
+}
+
+message SendRemoteTerminalInputRequest {
+  RemoteComputerTarget target = 1;
+  RemoteWorkbenchTerminalRef reference = 2;
+  bytes data = 3;
+}
+
+message SendRemoteTerminalInputResponse {
+  RemoteComputerOutcome outcome = 1;
+  bool accepted = 2;
+  string terminal_error_code = 3;
+  string verification_code = 4;
+  int64 pending_expires_at_ms = 5 [jstype = JS_NUMBER];
+  string error_code = 6;
+}
+
+message ExecRemoteTerminalProgramRequest {
+  RemoteComputerTarget target = 1;
+  RemoteWorkbenchTerminalRef reference = 2;
+  repeated string argv = 3;
+  uint32 timeout_seconds = 4;
+}
+
+message ExecRemoteTerminalProgramResponse {
+  RemoteComputerOutcome outcome = 1;
+  bytes stdout = 2;
+  bytes stderr = 3;
+  bool has_exit_code = 4;
+  int32 exit_code = 5;
+  bool timed_out = 6;
+  bool truncated = 7;
+  string terminal_error_code = 8;
+  string verification_code = 9;
+  int64 pending_expires_at_ms = 10 [jstype = JS_NUMBER];
+  string error_code = 11;
+}
+
+message ListTargetAgentsRequest {}
+
+message ListTargetAgentsResponse {
+  repeated RemoteAgentEntry entries = 1;
+  string error_code = 2;
+}
+
+message WaitTargetAgentRequest {
+  RemoteWorkbenchTerminalRef reference = 1;
+  bool has_created_at = 2;
+  uint64 created_at = 3 [jstype = JS_NUMBER];
+  uint64 timeout_ms = 4 [jstype = JS_NUMBER];
+}
+
+message WaitTargetAgentResponse {
+  RemoteAgentWaitEventKind kind = 1;
+  RemoteAgentEntry entry = 2;
+  string error_code = 3;
+}
+
+message ReplyTargetAgentRequest {
+  RemoteAgentRequest request = 1;
+  RemoteAgentReplyInputKind input_kind = 2;
+  string input_value = 3;
+}
+
+message ReplyTargetAgentResponse {
+  string status = 1;
+  string error_code = 2;
+  RemoteAgentEntry agent = 3;
+}
+
+message StopTargetAgentRequest {
+  RemoteWorkbenchTerminalRef reference = 1;
+  bool has_created_at = 2;
+  uint64 created_at = 3 [jstype = JS_NUMBER];
+  uint64 turn = 4 [jstype = JS_NUMBER];
+  RemoteAgentState state = 5;
+  bool has_since = 6;
+  uint64 since = 7 [jstype = JS_NUMBER];
+}
+
+message StopTargetAgentResponse {
+  bool stopped = 1;
+  string error_code = 2;
+}
+
+message SendTargetTerminalInputRequest {
+  RemoteWorkbenchTerminalRef reference = 1;
+  bytes data = 2;
+}
+
+message SendTargetTerminalInputResponse {
+  bool accepted = 1;
+  string error_code = 2;
+}
+
+message ExecTargetTerminalProgramRequest {
+  RemoteWorkbenchTerminalRef reference = 1;
+  repeated string argv = 2;
+  uint32 timeout_seconds = 3;
+}
+
+message ExecTargetTerminalProgramResponse {
+  bytes stdout = 1;
+  bytes stderr = 2;
+  bool has_exit_code = 3;
+  int32 exit_code = 4;
+  bool timed_out = 5;
+  bool truncated = 6;
+  string error_code = 7;
 }

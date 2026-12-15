@@ -294,6 +294,18 @@ pub const METHOD_REMOTE_COMPUTER_LIST_DEVICES: &str =
     "/sigo.environment.v1.RemoteComputerService/ListRemoteDevices";
 pub const METHOD_REMOTE_COMPUTER_WORKBENCH: &str =
     "/sigo.environment.v1.RemoteComputerService/CallRemoteWorkbench";
+pub const METHOD_REMOTE_COMPUTER_LIST_AGENTS: &str =
+    "/sigo.environment.v1.RemoteComputerService/ListRemoteAgents";
+pub const METHOD_REMOTE_COMPUTER_WAIT_AGENT: &str =
+    "/sigo.environment.v1.RemoteComputerService/WaitRemoteAgent";
+pub const METHOD_REMOTE_COMPUTER_REPLY_AGENT: &str =
+    "/sigo.environment.v1.RemoteComputerService/ReplyRemoteAgent";
+pub const METHOD_REMOTE_COMPUTER_STOP_AGENT: &str =
+    "/sigo.environment.v1.RemoteComputerService/StopRemoteAgent";
+pub const METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT: &str =
+    "/sigo.environment.v1.RemoteComputerService/SendRemoteTerminalInput";
+pub const METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM: &str =
+    "/sigo.environment.v1.RemoteComputerService/ExecRemoteTerminalProgram";
 /// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
 pub const METHOD_REMOTE_COMPUTER_ATTACH: &str =
     "/sigo.environment.v1.RemoteComputerService/AttachTerminal";
@@ -306,6 +318,18 @@ pub const METHOD_REMOTE_COMPUTER_TARGET_CATALOG: &str =
     "/sigo.environment.v1.RemoteComputerTargetService/GetRemoteWorkbenchCatalog";
 pub const METHOD_REMOTE_COMPUTER_TARGET_SCREEN: &str =
     "/sigo.environment.v1.RemoteComputerTargetService/ReadRemoteWorkbenchScreen";
+pub const METHOD_REMOTE_COMPUTER_TARGET_LIST_AGENTS: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/ListTargetAgents";
+pub const METHOD_REMOTE_COMPUTER_TARGET_WAIT_AGENT: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/WaitTargetAgent";
+pub const METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/ReplyTargetAgent";
+pub const METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/StopTargetAgent";
+pub const METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/SendTargetTerminalInput";
+pub const METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/ExecTargetTerminalProgram";
 /// Dedicated raw Relay mux stream for CLI-originated remote terminal attach (`device_only`, write-gated).
 pub const METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS: &str =
     "/sigo.environment.v1.RemoteComputerTargetService/TerminalRecords";
@@ -429,6 +453,7 @@ pub const DOMAIN_CODE_PROPOSAL_NOT_FOUND: &str = "proposal_not_found";
 pub const DOMAIN_CODE_VERSION_CONFLICT: &str = "version_conflict";
 pub const DOMAIN_CODE_INVALID_SCHEDULE: &str = "invalid_schedule";
 pub const DOMAIN_CODE_DEVICE_ONLY: &str = "device_only";
+pub const DOMAIN_CODE_REMOTE_WRITE_DISABLED: &str = "remote_write_disabled";
 pub const DOMAIN_CODE_SESSION_REQUIRED: &str = "session_required";
 pub const DOMAIN_CODE_INVALID_PROOF: &str = "invalid_proof";
 pub const DOMAIN_CODE_INVALID_GRANT: &str = "invalid_grant";
