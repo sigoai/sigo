@@ -8,10 +8,10 @@
 //! Layout watch shares `AgentProjectionManager`'s single per-core `events.subscribe` stream via
 //! `DocInvalidatedEvent` broadcasts (zero dedicated document connections per core).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use herdr_client::error::CoreError;
@@ -32,11 +32,11 @@ use sigo_channel::rpc::{
 };
 use sigo_protocol::layout::v1::{
     AgentPreset as ProtoAgentPreset, CloseDisposition, EditLayoutRequest, EditLayoutResponse,
-    LayoutEditConflict, LayoutEditRejected, LayoutEditSettled, LayoutReleaseFailure,
-    MovePaneZone as ProtoMovePaneZone, ReadLayoutRequest, ReadLayoutResponse,
-    SplitDirection as ProtoSplitDirection, VersionedLayoutDocument, WatchLayoutRequest,
-    WatchLayoutResponse, edit_layout_request, edit_layout_response, terminal_launch,
-    terminal_placement,
+    LayoutCaughtUp, LayoutEditConflict, LayoutEditRejected, LayoutEditSettled, LayoutPatch,
+    LayoutReleaseFailure, LayoutTopicCursor, MovePaneZone as ProtoMovePaneZone, ReadLayoutRequest,
+    ReadLayoutResponse, SplitDirection as ProtoSplitDirection, VersionedLayoutDocument,
+    WatchLayoutRequest, WatchLayoutResponse, edit_layout_request, edit_layout_response,
+    terminal_launch, terminal_placement,
 };
 use sigo_protocol::{
     DOMAIN_CODE_CONTROL_DENIED, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
@@ -66,6 +66,10 @@ const MAX_SPLIT_WEIGHT: f64 = 1_000_000.0;
 const MAX_SPLIT_SIZES: usize = 64;
 const MAX_REORDER_SPACES: usize = 1024;
 const MAX_WATCH_CORES: usize = 64;
+const MAX_TOPIC_REPLAY_KEYS: usize = 32;
+const MAX_TOPIC_CHECKPOINTS: usize = 64;
+const MAX_PATCH_DEPTH: usize = 12;
+const MAX_PATCH_OPS: usize = 64;
 
 const PLACE_ATTEMPTS: usize = 3;
 const RECLAIM_TIMEOUT: Duration = Duration::from_secs(10);
@@ -98,12 +102,170 @@ impl VersionedSnapshot {
     }
 }
 
+struct LayoutTopicCheckpoint {
+    seq: u64,
+    views: BTreeMap<String, Value>,
+}
+
+struct LayoutTopicReplay {
+    generation: String,
+    seq: u64,
+    history: VecDeque<LayoutTopicCheckpoint>,
+}
+
+impl LayoutTopicReplay {
+    fn new() -> Self {
+        Self {
+            generation: Uuid::new_v4().to_string(),
+            seq: 0,
+            history: VecDeque::with_capacity(MAX_TOPIC_CHECKPOINTS),
+        }
+    }
+
+    fn find(&self, cursor: &LayoutTopicCursor) -> Option<BTreeMap<String, Value>> {
+        if cursor.generation != self.generation || cursor.seq == 0 {
+            return None;
+        }
+        self.history
+            .iter()
+            .find(|entry| entry.seq == cursor.seq)
+            .map(|entry| entry.views.clone())
+    }
+
+    fn checkpoint(&mut self, views: &BTreeMap<String, Value>) -> LayoutTopicCursor {
+        if let Some(last) = self.history.back()
+            && last.seq == self.seq
+            && last.views == *views
+        {
+            return LayoutTopicCursor {
+                generation: self.generation.clone(),
+                seq: last.seq,
+            };
+        }
+        self.seq = self.seq.saturating_add(1);
+        let cursor = LayoutTopicCursor {
+            generation: self.generation.clone(),
+            seq: self.seq,
+        };
+        self.history.push_back(LayoutTopicCheckpoint {
+            seq: self.seq,
+            views: views.clone(),
+        });
+        while self.history.len() > MAX_TOPIC_CHECKPOINTS {
+            self.history.pop_front();
+        }
+        cursor
+    }
+}
+
+/// Computes a bounded topic JSON patch matching `contexts/relay/src/topic-patch.ts:diffTopicValue`.
+fn diff_topic_value(before: &Value, after: &Value) -> Option<Vec<Value>> {
+    fn visit(old: &Value, next: &Value, path: &mut Vec<Value>, ops: &mut Vec<Value>) -> bool {
+        if old == next {
+            return true;
+        }
+        if ops.len() >= MAX_PATCH_OPS {
+            return false;
+        }
+        if path.len() < MAX_PATCH_DEPTH {
+            if let (Value::Array(old_arr), Value::Array(next_arr)) = (old, next)
+                && old_arr.len() == next_arr.len()
+            {
+                for (index, (o, n)) in old_arr.iter().zip(next_arr.iter()).enumerate() {
+                    path.push(Value::from(index));
+                    if !visit(o, n, path, ops) {
+                        return false;
+                    }
+                    path.pop();
+                }
+                return true;
+            }
+            if let (Value::Object(old_obj), Value::Object(next_obj)) = (old, next) {
+                for key in old_obj.keys() {
+                    if !next_obj.contains_key(key) {
+                        if ops.len() >= MAX_PATCH_OPS {
+                            return false;
+                        }
+                        let mut p = path.clone();
+                        p.push(Value::String(key.clone()));
+                        ops.push(serde_json::json!({ "op": "remove", "path": p }));
+                    }
+                }
+                for (key, next_val) in next_obj {
+                    path.push(Value::String(key.clone()));
+                    match old_obj.get(key) {
+                        Some(old_val) => {
+                            if !visit(old_val, next_val, path, ops) {
+                                return false;
+                            }
+                        }
+                        None => {
+                            if ops.len() >= MAX_PATCH_OPS {
+                                return false;
+                            }
+                            ops.push(serde_json::json!({
+                                "op": "set",
+                                "path": path.clone(),
+                                "value": next_val,
+                            }));
+                        }
+                    }
+                    path.pop();
+                }
+                return true;
+            }
+        }
+        if ops.len() >= MAX_PATCH_OPS {
+            return false;
+        }
+        ops.push(serde_json::json!({
+            "op": "set",
+            "path": path.clone(),
+            "value": next,
+        }));
+        true
+    }
+
+    let mut ops = Vec::new();
+    let mut path = Vec::new();
+    if visit(before, after, &mut path, &mut ops) {
+        Some(ops)
+    } else {
+        None
+    }
+}
+
+fn build_layout_view_value(
+    snapshot: &VersionedSnapshot,
+    places: &HashMap<String, String>,
+    home: Option<&str>,
+) -> Value {
+    let mut obj = serde_json::Map::new();
+    obj.insert("version".to_owned(), Value::from(snapshot.version));
+    obj.insert(
+        "value".to_owned(),
+        snapshot.value.clone().unwrap_or(Value::Null),
+    );
+    if !places.is_empty() {
+        let mut places_obj = serde_json::Map::new();
+        for (k, v) in places {
+            places_obj.insert(k.clone(), Value::String(v.clone()));
+        }
+        obj.insert("places".to_owned(), Value::Object(places_obj));
+    }
+    if let Some(h) = home {
+        obj.insert("home".to_owned(), Value::String(h.to_owned()));
+    }
+    Value::Object(obj)
+}
+
 /// Shared layout service & per-core watch hub owned by `sigo-daemon`.
 #[derive(Clone)]
 pub struct LayoutManager {
     streams: TerminalStreamManager,
     agents: AgentProjectionManager,
     feeds: Arc<Mutex<HashMap<String, Arc<CoreLayoutFeed>>>>,
+    topic_replays: Arc<StdMutex<HashMap<Vec<String>, LayoutTopicReplay>>>,
 }
 
 struct CoreLayoutFeed {
@@ -147,7 +309,32 @@ impl LayoutManager {
             streams,
             agents,
             feeds: Arc::new(Mutex::new(HashMap::new())),
+            topic_replays: Arc::new(StdMutex::new(HashMap::new())),
         }
+    }
+
+    fn checkpoint_topic(
+        &self,
+        key: &[String],
+        views: &BTreeMap<String, Value>,
+        resume: Option<&LayoutTopicCursor>,
+    ) -> (LayoutTopicCursor, Option<BTreeMap<String, Value>>) {
+        let mut guard = self
+            .topic_replays
+            .lock()
+            .expect("layout topic replays lock");
+        if !guard.contains_key(key)
+            && guard.len() >= MAX_TOPIC_REPLAY_KEYS
+            && let Some(evict_key) = guard.keys().next().cloned()
+        {
+            guard.remove(&evict_key);
+        }
+        let replay = guard
+            .entry(key.to_vec())
+            .or_insert_with(LayoutTopicReplay::new);
+        let resumed = resume.and_then(|c| replay.find(c));
+        let cursor = replay.checkpoint(views);
+        (cursor, resumed)
     }
 
     /// Push a freshly committed snapshot into any active watch feed for `core_id`.
@@ -261,14 +448,18 @@ impl LayoutManager {
         if let Some((_, session)) = self.streams.find_core_session(core_id).await {
             return Some((session, None));
         }
-        for (_, _, session) in self.streams.list_core_sessions().await {
+        for (host_core_id, _, session) in self.streams.list_core_sessions().await {
             if let Ok(machines) = session.machine_list().await
                 && let Some(machine) = machines
                     .machines
                     .into_iter()
                     .find(|m| m.id == core_id && !m.name.is_empty())
             {
-                if machine.state == MachineState::Connected {
+                if machine.state == MachineState::Connected
+                    && !self
+                        .streams
+                        .is_machine_blocked(&host_core_id, &machine.name)
+                {
                     return Some((session, Some(machine.name)));
                 }
                 return None;
@@ -714,8 +905,14 @@ impl LayoutManager {
             }
         }
 
+        let topic_mode = req.resume_cursor.is_some();
+        let mut topic_key = unique_ids.clone();
+        topic_key.sort();
+
         let mut subs = Vec::new();
         let mut last_sent = HashMap::<String, u64>::new();
+        let mut current_views = BTreeMap::<String, Value>::new();
+        let mut initial_entries = Vec::new();
         let home = home_dir();
 
         for core_id in &unique_ids {
@@ -729,16 +926,10 @@ impl LayoutManager {
             let sub = self.subscribe_core(core_id, fresh.clone()).await;
             let cwds = self.agents.terminal_cwds(core_id);
             let places = space_places(fresh.value.as_ref(), &cwds);
-            let initial_frame = WatchLayoutResponse {
-                core_id: core_id.clone(),
-                snapshot: Some(fresh.to_proto()?),
-                places,
-                home: home.clone(),
-            };
-            if resp.send(&initial_frame).await.is_err() {
-                return Ok(());
-            }
+            let view_val = build_layout_view_value(&fresh, &places, home.as_deref());
+            current_views.insert(core_id.clone(), view_val);
             last_sent.insert(core_id.clone(), fresh.version);
+            initial_entries.push((core_id.clone(), fresh, places));
             subs.push((core_id.clone(), sub));
         }
 
@@ -748,6 +939,101 @@ impl LayoutManager {
                 DOMAIN_CODE_CORE_UNAVAILABLE,
                 "None of the requested cores are available.",
             ));
+        }
+
+        let (initial_cursor, resumed_views) =
+            self.checkpoint_topic(&topic_key, &current_views, req.resume_cursor.as_ref());
+
+        if topic_mode {
+            if let Some(before_views) = resumed_views {
+                if before_views != current_views {
+                    for (core_id, fresh, places) in &initial_entries {
+                        let after_view = current_views.get(core_id);
+                        let before_view = before_views.get(core_id);
+                        if let (Some(b), Some(a)) = (before_view, after_view) {
+                            if b == a {
+                                continue;
+                            }
+                            if let Some(ops) = diff_topic_value(b, a)
+                                && let Ok(patch_json) = serde_json::to_string(&ops)
+                            {
+                                let patch_frame = WatchLayoutResponse {
+                                    core_id: core_id.clone(),
+                                    snapshot: None,
+                                    places: HashMap::new(),
+                                    home: None,
+                                    cursor: Some(initial_cursor.clone()),
+                                    caught_up: None,
+                                    patch: Some(LayoutPatch {
+                                        core_id: core_id.clone(),
+                                        patch_json,
+                                    }),
+                                };
+                                if resp.send(&patch_frame).await.is_err() {
+                                    return Ok(());
+                                }
+                                continue;
+                            }
+                        }
+                        let full_frame = WatchLayoutResponse {
+                            core_id: core_id.clone(),
+                            snapshot: Some(fresh.to_proto()?),
+                            places: places.clone(),
+                            home: home.clone(),
+                            cursor: Some(initial_cursor.clone()),
+                            caught_up: None,
+                            patch: None,
+                        };
+                        if resp.send(&full_frame).await.is_err() {
+                            return Ok(());
+                        }
+                    }
+                }
+            } else {
+                for (core_id, fresh, places) in &initial_entries {
+                    let initial_frame = WatchLayoutResponse {
+                        core_id: core_id.clone(),
+                        snapshot: Some(fresh.to_proto()?),
+                        places: places.clone(),
+                        home: home.clone(),
+                        cursor: Some(initial_cursor.clone()),
+                        caught_up: None,
+                        patch: None,
+                    };
+                    if resp.send(&initial_frame).await.is_err() {
+                        return Ok(());
+                    }
+                }
+            }
+            let caught_up_frame = WatchLayoutResponse {
+                core_id: String::new(),
+                snapshot: None,
+                places: HashMap::new(),
+                home: None,
+                cursor: Some(initial_cursor.clone()),
+                caught_up: Some(LayoutCaughtUp {
+                    cursor: Some(initial_cursor),
+                }),
+                patch: None,
+            };
+            if resp.send(&caught_up_frame).await.is_err() {
+                return Ok(());
+            }
+        } else {
+            for (core_id, fresh, places) in &initial_entries {
+                let initial_frame = WatchLayoutResponse {
+                    core_id: core_id.clone(),
+                    snapshot: Some(fresh.to_proto()?),
+                    places: places.clone(),
+                    home: home.clone(),
+                    cursor: Some(initial_cursor.clone()),
+                    caught_up: None,
+                    patch: None,
+                };
+                if resp.send(&initial_frame).await.is_err() {
+                    return Ok(());
+                }
+            }
         }
 
         let (tx, mut rx) = mpsc::channel::<(String, VersionedSnapshot)>(32);
@@ -786,11 +1072,36 @@ impl LayoutManager {
                     }
                     let cwds = self.agents.terminal_cwds(&core_id);
                     let places = space_places(snap.value.as_ref(), &cwds);
-                    let frame = WatchLayoutResponse {
-                        core_id: core_id.clone(),
-                        snapshot: Some(snap.to_proto()?),
-                        places,
-                        home: home.clone(),
+                    let next_view = build_layout_view_value(&snap, &places, home.as_deref());
+                    let prev_view = current_views.insert(core_id.clone(), next_view.clone());
+                    let (next_cursor, _) = self.checkpoint_topic(&topic_key, &current_views, None);
+                    let frame = if topic_mode
+                        && let Some(ref before) = prev_view
+                        && let Some(ops) = diff_topic_value(before, &next_view)
+                        && let Ok(patch_json) = serde_json::to_string(&ops)
+                    {
+                        WatchLayoutResponse {
+                            core_id: core_id.clone(),
+                            snapshot: None,
+                            places: HashMap::new(),
+                            home: None,
+                            cursor: Some(next_cursor),
+                            caught_up: None,
+                            patch: Some(LayoutPatch {
+                                core_id: core_id.clone(),
+                                patch_json,
+                            }),
+                        }
+                    } else {
+                        WatchLayoutResponse {
+                            core_id: core_id.clone(),
+                            snapshot: Some(snap.to_proto()?),
+                            places,
+                            home: home.clone(),
+                            cursor: Some(next_cursor),
+                            caught_up: None,
+                            patch: None,
+                        }
                     };
                     if resp.send(&frame).await.is_err() {
                         break;
@@ -827,22 +1138,45 @@ pub fn register_layout_handlers_for_caller(
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_LAYOUT_READ, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = ReadLayoutRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid ReadLayoutRequest: {err}"),
-                    )
-                })?;
-                let resp = state.layout.read_layout(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle(
+            METHOD_LAYOUT_READ,
+            Arc::new(move |req, resp, ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                Box::pin(async move {
+                    let Some(body) = req
+                        .recv_bytes()
+                        .await
+                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
+                    else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            "Missing ReadLayoutRequest message.",
+                        ));
+                    };
+                    if body.len() > 4096 {
+                        resp.reset();
+                        return Ok(());
+                    }
+                    caller.require_workbench_access(&state.access)?;
+                    let parsed = ReadLayoutRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            format!("Invalid ReadLayoutRequest: {err}"),
+                        )
+                    })?;
+                    let reply = state.layout.read_layout(parsed).await?;
+                    if !ctx.is_cancelled() {
+                        resp.send(&reply).await.map_err(|err| {
+                            Trailer::error(StatusCode::Internal, "", err.to_string())
+                        })?;
+                    }
+                    Ok(())
+                })
+            }),
+        );
     }
 
     {

@@ -290,6 +290,28 @@ impl BotsServiceState {
             skills.bind_preset_official_skill(&bot.id, &bot.preset);
         }
         self.turns.auto_assign_ready_coding_plan(&bot.id);
+        let (bot, items) = if bot.preset != "blank" {
+            let onboarding_payload = build_onboarding_connect_payload(&bot.preset);
+            let _ = self.turns.open_decision_card(
+                &bot.id,
+                "setting",
+                &format!("onboarding:connect:{}", bot.id),
+                &onboarding_payload,
+                true,
+            );
+            let refreshed_bot = self
+                .store
+                .get_bot(&bot.id)
+                .map_err(internal_err)?
+                .unwrap_or(bot);
+            let refreshed_items = self
+                .store
+                .list_items(&refreshed_bot.id)
+                .map_err(internal_err)?;
+            (refreshed_bot, refreshed_items)
+        } else {
+            (bot, items)
+        };
         self.turns.emit_bots_updated();
         let documents = self.build_documents(&bot)?;
         let model_readiness_json = self.turns.model_readiness_json(&bot.id);
@@ -1027,6 +1049,41 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
             }),
         );
     }
+}
+
+fn build_onboarding_connect_payload(preset: &str) -> serde_json::Value {
+    let connector_ids: &[&str] = match preset {
+        "issue-to-pr" => &["github", "linear"],
+        "sentry-hotfix" => &["sentry", "github"],
+        "pr-acceptance" => &["github"],
+        _ => &["github", "linear", "sentry", "slack"],
+    };
+    let prompt = match preset {
+        "sentry-hotfix" => {
+            "Connect Sentry and GitHub so I can triage alerts and open verified hotfix PRs. Credentials stay encrypted on this computer."
+        }
+        "issue-to-pr" => {
+            "Issues -> PRs need to know where to pick up work. Connect a service now; add more in chat anytime."
+        }
+        "pr-acceptance" => {
+            "Connect GitHub so I can inspect pull requests, CI checks, and post delivery evidence after your approval."
+        }
+        _ => {
+            "Connect the external services you want this Bot to access. Credentials stay encrypted on this computer."
+        }
+    };
+    serde_json::json!({
+        "title": "Connect services",
+        "prompt": prompt,
+        "settingKind": "connect",
+        "primaryLabel": "Done",
+        "secondaryLabel": "Later",
+        "details": {
+            "connectorIds": connector_ids,
+            "preset": preset,
+            "requestedBy": "onboarding",
+        }
+    })
 }
 
 fn short_hex_12() -> String {

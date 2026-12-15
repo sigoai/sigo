@@ -13,7 +13,7 @@ const shared = {
   define: {
     __SIGO_OFFICIAL_SERVICE__: JSON.stringify(process.env["VITE_SIGO_OFFICIAL_SERVICE"] ?? ""),
     __SIGO_DAEMON_PROTOCOL__: JSON.stringify(
-      process.env["VITE_SIGO_DAEMON_PROTOCOL"] === "proto" ? "proto" : "orpc",
+      process.env["VITE_SIGO_DAEMON_PROTOCOL"] === "orpc" ? "orpc" : "proto",
     ),
   },
 } as const;

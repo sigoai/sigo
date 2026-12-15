@@ -178,6 +178,76 @@ export async function editProtoLayout(
   }
 }
 
+export type ProtoWatchLayoutFrame =
+  | {
+      readonly kind: "snapshot";
+      readonly event: LayoutStreamEvent;
+      readonly cursor?: { readonly generation: string; readonly seq: number } | undefined;
+    }
+  | {
+      readonly kind: "patch";
+      readonly coreId: string;
+      readonly patchJson: string;
+      readonly cursor: { readonly generation: string; readonly seq: number };
+    }
+  | {
+      readonly kind: "caught-up";
+      readonly cursor: { readonly generation: string; readonly seq: number };
+    };
+
+/** Subscribe to `LayoutService/WatchLayout` in topic mode with optional server-side resume cursor. */
+export async function* watchProtoLayoutFrames(
+  rpc: DaemonRpcClient,
+  coreIds: readonly string[],
+  resumeCursor?: { readonly generation: string; readonly seq: number },
+  signal?: AbortSignal,
+): AsyncGenerator<ProtoWatchLayoutFrame, void, undefined> {
+  const iterable = rpc.serverStream(
+    LayoutService.method.watchLayout,
+    {
+      coreIds: [...coreIds],
+      resumeCursor: resumeCursor
+        ? { generation: resumeCursor.generation, seq: resumeCursor.seq }
+        : { generation: "", seq: 0 },
+    },
+    { priority: "metadata", compressible: true, ...(signal && { signal }) },
+  );
+  try {
+    for await (const frame of iterable) {
+      const frameCursor =
+        frame.cursor && frame.cursor.generation && frame.cursor.seq > 0
+          ? { generation: frame.cursor.generation, seq: frame.cursor.seq }
+          : undefined;
+      if (frame.caughtUp) {
+        const cursor =
+          frame.caughtUp.cursor && frame.caughtUp.cursor.generation && frame.caughtUp.cursor.seq > 0
+            ? { generation: frame.caughtUp.cursor.generation, seq: frame.caughtUp.cursor.seq }
+            : frameCursor;
+        if (cursor) yield { kind: "caught-up", cursor };
+        continue;
+      }
+      if (frame.patch && frameCursor) {
+        yield {
+          kind: "patch",
+          coreId: frame.patch.coreId || frame.coreId,
+          patchJson: frame.patch.patchJson,
+          cursor: frameCursor,
+        };
+        continue;
+      }
+      if (frame.snapshot) {
+        yield {
+          kind: "snapshot",
+          event: decodeProtoWatchLayoutEvent(frame),
+          ...(frameCursor && { cursor: frameCursor }),
+        };
+      }
+    }
+  } catch (error) {
+    rethrowLayoutError(error);
+  }
+}
+
 /** Subscribe to `LayoutService/WatchLayout` over an established `DaemonRpcClient`. */
 export async function* watchProtoLayout(
   rpc: DaemonRpcClient,
@@ -191,7 +261,9 @@ export async function* watchProtoLayout(
   );
   try {
     for await (const frame of iterable) {
-      yield decodeProtoWatchLayoutEvent(frame);
+      if (frame.snapshot) {
+        yield decodeProtoWatchLayoutEvent(frame);
+      }
     }
   } catch (error) {
     rethrowLayoutError(error);

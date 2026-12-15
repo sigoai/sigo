@@ -30,7 +30,8 @@ import {
   isProtoAccessOrCatalogPath,
   type ProtoHttpReply,
 } from "./proto-access.ts";
-import { ProtoCoreUnavailableError, streamProtoEnvironment } from "./proto-stream.ts";
+import { callProtoCoreManagementRoute, isProtoCoreManagementPath } from "./proto-core.ts";
+import { ProtoCoreUnavailableError, streamProtoEnvironmentFrames } from "./proto-stream.ts";
 
 export {
   callProtoAccessOrCatalogRoute,
@@ -203,7 +204,16 @@ export function createProtoChannelRequestHandler(): NonNullable<
   ChannelManagerOptions["openProtoRequest"]
 > {
   return (session, path, body, options) => {
-    if (path === CHANNEL_PING_PATH || !isProtoAccessOrCatalogPath(path)) {
+    if (path === CHANNEL_PING_PATH) return undefined;
+    if (isProtoCoreManagementPath(path)) {
+      return callProtoCoreManagementRoute(session, path, body, options.signal).then((reply) => {
+        if (!reply) {
+          return jsonChannelRead({ status: 404, body: { error: "not_found" } });
+        }
+        return jsonChannelRead(reply);
+      });
+    }
+    if (!isProtoAccessOrCatalogPath(path)) {
       return undefined;
     }
     return callProtoAccessOrCatalogRoute(session, path, body, options.signal).then((reply) => {
@@ -279,37 +289,58 @@ function applyEnvironmentEvent(
   return current;
 }
 
+function isEnvironmentSnapshotEvent(value: unknown): value is EnvironmentSnapshotEvent {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "kind" in value &&
+    value.kind === "snapshot" &&
+    "directory" in value
+  );
+}
+
 async function* streamProtoEnvironmentTopic(
   session: Session,
+  resumeCursor: TopicCursor | undefined,
   signal: AbortSignal,
 ): AsyncGenerator<TopicPublication<unknown>, void, undefined> {
-  let generation = "";
-  let seq = 0;
-  let current: EnvironmentSnapshotEvent | undefined;
+  let lastCursor: TopicCursor | undefined = resumeCursor;
+  let caughtUp = false;
   try {
-    for await (const event of streamProtoEnvironment(session, signal)) {
-      if (event.kind === "heartbeat") continue;
-      if (event.kind === "snapshot") {
-        const initial = !current;
-        current = event;
-        if (!generation) {
-          generation = event.incarnation ?? crypto.randomUUID();
-        }
-        seq = Math.max(seq + 1, current.revision, 1);
-        const cursor: TopicCursor = { generation, seq };
-        const value = current;
-        yield { kind: "snapshot", cursor, apply: () => value };
-        if (initial) {
-          yield { kind: "caught-up", cursor };
+    for await (const frame of streamProtoEnvironmentFrames(session, signal, resumeCursor)) {
+      if (frame.kind === "caught-up") {
+        lastCursor = frame.cursor;
+        if (!caughtUp) {
+          caughtUp = true;
+          yield { kind: "caught-up", cursor: frame.cursor };
         }
         continue;
       }
-      if (!current) continue;
-      current = applyEnvironmentEvent(current, event);
-      seq = Math.max(seq + 1, current.revision, 1);
-      const cursor: TopicCursor = { generation, seq };
-      const value = current;
-      yield { kind: "snapshot", cursor, apply: () => value };
+      const event = frame.event;
+      if (event.kind === "heartbeat") continue;
+      if (event.kind === "snapshot") {
+        const generation = event.incarnation ?? lastCursor?.generation ?? crypto.randomUUID();
+        const cursor: TopicCursor = { generation, seq: Math.max(event.revision, 1) };
+        lastCursor = cursor;
+        yield { kind: "snapshot", cursor, apply: () => event };
+        continue;
+      }
+      if (!lastCursor) continue;
+      const from = lastCursor;
+      const cursor: TopicCursor = {
+        generation: from.generation,
+        seq: Math.max(event.revision, from.seq + 1),
+      };
+      lastCursor = cursor;
+      yield {
+        kind: "changes",
+        from,
+        cursor,
+        apply(previous) {
+          if (!isEnvironmentSnapshotEvent(previous)) return previous;
+          return applyEnvironmentEvent(previous, event);
+        },
+      };
     }
   } catch (error) {
     if (error instanceof ProtoCoreUnavailableError) {
@@ -326,9 +357,9 @@ async function* streamProtoEnvironmentTopic(
 export function createProtoChannelTopicHandler(): NonNullable<
   ChannelManagerOptions["openProtoTopic"]
 > {
-  return (session, topic, _cursor, signal) => {
+  return (session, topic, cursor, signal) => {
     if (topic.path === ENVIRONMENT_STREAM_PATH) {
-      return streamProtoEnvironmentTopic(session, signal);
+      return streamProtoEnvironmentTopic(session, cursor, signal);
     }
     return undefined;
   };

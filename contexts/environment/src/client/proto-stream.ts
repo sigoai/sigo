@@ -301,6 +301,54 @@ function mapStreamRpcError(error: unknown): never {
   throw error;
 }
 
+export type ProtoEnvironmentStreamFrame =
+  | { readonly kind: "event"; readonly event: EnvironmentStreamEvent }
+  | {
+      readonly kind: "caught-up";
+      readonly cursor: { readonly generation: string; readonly seq: number };
+    };
+
+/**
+ * Subscribe to `EnvironmentStreamService/StreamEnvironment` with optional topic resume cursor,
+ * yielding both `EnvironmentStreamEvent` updates and server-side `caught-up` markers.
+ */
+export async function* streamProtoEnvironmentFrames(
+  session: Session,
+  signal: AbortSignal,
+  resumeCursor?: { readonly generation: string; readonly seq: number },
+): AsyncGenerator<ProtoEnvironmentStreamFrame, void, undefined> {
+  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
+  try {
+    const request = {
+      resumeCursor: resumeCursor
+        ? { generation: resumeCursor.generation, seq: resumeCursor.seq }
+        : { generation: "", seq: 0 },
+    };
+    for await (const raw of client.serverStream(
+      EnvironmentStreamService.method.streamEnvironment,
+      request,
+      { signal, priority: "metadata", compressible: true },
+    )) {
+      if (raw.event.case === "caughtUp") {
+        const cursor = raw.event.value.cursor;
+        if (cursor && cursor.generation && cursor.seq > 0) {
+          yield {
+            kind: "caught-up",
+            cursor: { generation: cursor.generation, seq: cursor.seq },
+          };
+        }
+        continue;
+      }
+      const event = decodeProtoEnvironmentStreamEvent(raw);
+      if (event) yield { kind: "event", event };
+    }
+  } catch (error) {
+    mapStreamRpcError(error);
+  } finally {
+    client.dispose();
+  }
+}
+
 /** Subscribe to `EnvironmentStreamService/StreamEnvironment` over an established mux `Session`. */
 export async function* streamProtoEnvironment(
   session: Session,

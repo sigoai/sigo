@@ -16,9 +16,9 @@ import { LocalOwnerRequired } from "./channel-port.ts";
 
 export type DaemonProtocol = "orpc" | "proto";
 
-/** Build-time daemon protocol switch (ADR-0072, SIGO-823): defaults to `"orpc"`. */
+/** Build-time daemon protocol switch (ADR-0072, SIGO-873): defaults to `"proto"`; `"orpc"` remains explicit opt-out until SIGO-874. */
 export const DAEMON_PROTOCOL: DaemonProtocol =
-  import.meta.env.VITE_SIGO_DAEMON_PROTOCOL === "proto" ? "proto" : "orpc";
+  import.meta.env.VITE_SIGO_DAEMON_PROTOCOL === "orpc" ? "orpc" : "proto";
 
 async function probeLocalChannelFailure(
   origin: URL,

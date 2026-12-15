@@ -93,8 +93,8 @@ describe("web build-time daemon protocol switch", () => {
     cleanup();
   });
 
-  it("defaults to orpc when VITE_SIGO_DAEMON_PROTOCOL is unset", () => {
-    expect(DAEMON_PROTOCOL).toBe("orpc");
+  it("defaults to proto when VITE_SIGO_DAEMON_PROTOCOL is unset", () => {
+    expect(DAEMON_PROTOCOL).toBe("proto");
   });
 
   it("negotiates hello over local mux in proto mode", async () => {

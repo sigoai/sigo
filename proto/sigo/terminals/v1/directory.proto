@@ -60,9 +60,19 @@ message ReadTerminalPreviewsResponse {
   map<string, string> previews = 1;
 }
 
+message PreviewTopicCursor {
+  string generation = 1;
+  uint64 seq = 2 [jstype = JS_NUMBER];
+}
+
+message TerminalPreviewCaughtUp {
+  PreviewTopicCursor cursor = 1;
+}
+
 message StreamTerminalPreviewsRequest {
   repeated DirectoryTerminalRef references = 1;
   optional uint32 lines = 2;
+  optional PreviewTopicCursor resume_cursor = 3;
 }
 
 message TerminalPreviewDelta {
@@ -72,9 +82,11 @@ message TerminalPreviewDelta {
 
 message StreamTerminalPreviewsResponse {
   uint64 revision = 1 [jstype = JS_NUMBER];
+  optional PreviewTopicCursor cursor = 4;
   oneof event {
     ReadTerminalPreviewsResponse snapshot = 2;
     TerminalPreviewDelta delta = 3;
+    TerminalPreviewCaughtUp caught_up = 5;
   }
 }
 

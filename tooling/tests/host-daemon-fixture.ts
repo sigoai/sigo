@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
+import { isProtoTestBackend } from "./proto-backend/switch.ts";
+
 const INSTANCE_LOCK_FILES = ["instance.lock", "companion.lock"] as const;
 const MAX_DIRECT_SOCKET_BYTES = process.platform === "darwin" ? 96 : 100;
 
@@ -102,9 +104,21 @@ export function rustDaemonSocketPath(stateDirectory: string): string {
 
 /** Resolve lazily so Playwright discovery works before the executable is built. */
 export function compiledSigo(): string {
-  const executable =
-    process.env.SIGO_TEST_CLI ??
-    fileURLToPath(new URL("../../apps/cli/dist-bin/sigo", import.meta.url));
+  if (process.env.SIGO_TEST_CLI) {
+    if (!existsSync(process.env.SIGO_TEST_CLI))
+      throw new Error(`SIGO_TEST_CLI binary not found: ${process.env.SIGO_TEST_CLI}`);
+    return process.env.SIGO_TEST_CLI;
+  }
+  if (isProtoTestBackend()) {
+    const releaseBin = fileURLToPath(new URL("../../target/release/sigo", import.meta.url));
+    if (existsSync(releaseBin)) return releaseBin;
+    const debugBin = fileURLToPath(new URL("../../target/debug/sigo", import.meta.url));
+    if (existsSync(debugBin)) return debugBin;
+    throw new Error(
+      "Run `cargo build --release --locked -p sigo` (or set SIGO_TEST_CLI) before running proto tests.",
+    );
+  }
+  const executable = fileURLToPath(new URL("../../apps/cli/dist-bin/sigo", import.meta.url));
   if (!existsSync(executable))
     throw new Error("Run pnpm build:e2e before launching the compiled Sigo CLI.");
   return executable;

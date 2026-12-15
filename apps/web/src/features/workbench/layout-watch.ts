@@ -10,7 +10,6 @@ import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { layoutKey, layoutLiveKey, layoutSnapshotTopic } from "./layout-keys.ts";
 import { mergeLayoutView } from "./layout-prediction.ts";
-import { shouldUseProtoLocalLayout, watchProtoLocalLayouts } from "./layout-proto.ts";
 
 /** Layout stream reconnect interval: starts fast then backs off up to 10 s; rendered layouts stay available while push is down. */
 const LIVE_RETRY_MIN_MS = 500;
@@ -87,10 +86,6 @@ export function useLayoutLiveBatch(
         }
         controller.signal.throwIfAborted();
         async function* updates() {
-          if (shouldUseProtoLocalLayout(activeClient)) {
-            yield* watchProtoLocalLayouts(targets, controller.signal);
-            return;
-          }
           if (activeClient.topic) {
             for await (const state of activeClient.topic(
               { path: "/api/layout/watch", coreIds: targets },

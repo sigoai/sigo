@@ -78,9 +78,9 @@ const METADATA_PATHS: ReadonlySet<string> = new Set([
 
 const localProtocol = environmentProtocolSession(
   environmentHello(import.meta.env.VITE_SIGO_RELEASE_SHA || version),
-  import.meta.env.VITE_SIGO_DAEMON_PROTOCOL === "proto"
-    ? createProtoLocalProtocolExchange(pageOrigin)
-    : createOrpcLocalProtocolExchange(pageOrigin),
+  import.meta.env.VITE_SIGO_DAEMON_PROTOCOL === "orpc"
+    ? createOrpcLocalProtocolExchange(pageOrigin)
+    : createProtoLocalProtocolExchange(pageOrigin),
 );
 
 /** Negotiate the Local workbench daemon protocol once per session, mapping 403 to LocalOwnerRequired. */

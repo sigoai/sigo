@@ -142,44 +142,75 @@ export function openProtoTerminalDirectoryChannelRequest(
 export function openProtoTerminalPreviewsChannelTopic(
   session: Session,
   topic: ChannelTopic<unknown>,
-  cursor: TopicCursor | undefined,
+  resumeCursor: TopicCursor | undefined,
   signal: AbortSignal,
 ): AsyncIterable<TopicPublication<unknown>> | undefined {
   if (topic.path !== TERMINAL_PREVIEWS_PATH) return undefined;
-  const parsed = terminalPreviewsRequestSchema.safeParse(topic.request?.(cursor) ?? {});
+  const parsed = terminalPreviewsRequestSchema.safeParse(topic.request?.(resumeCursor) ?? {});
   if (!parsed.success) return undefined;
   return (async function* () {
     const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-    const generation = crypto.randomUUID();
-    let current: Record<string, string> = {};
-    let seq = 0;
-    let initial = true;
+    let lastCursor: TopicCursor | undefined = resumeCursor;
+    let caughtUp = false;
     try {
       for await (const frame of rpc.serverStream(
         TerminalDirectoryService.method.streamTerminalPreviews,
         {
           references: parsed.data.references,
           ...(parsed.data.lines !== undefined && { lines: parsed.data.lines }),
+          resumeCursor: resumeCursor
+            ? { generation: resumeCursor.generation, seq: resumeCursor.seq }
+            : { generation: "", seq: 0 },
         },
-        { signal, priority: "metadata" },
+        { signal, priority: "metadata", compressible: true },
       )) {
-        if (frame.event.case === "snapshot") {
-          current = { ...frame.event.value.previews };
-        } else if (frame.event.case === "delta") {
-          const next = { ...current };
-          for (const removed of frame.event.value.removes) delete next[removed];
-          for (const [k, v] of Object.entries(frame.event.value.upserts)) next[k] = v;
-          current = next;
-        } else {
+        const frameCursor: TopicCursor | undefined =
+          frame.cursor && frame.cursor.generation && frame.cursor.seq > 0
+            ? { generation: frame.cursor.generation, seq: frame.cursor.seq }
+            : undefined;
+        if (frame.event.case === "caughtUp") {
+          const cursor =
+            frame.event.value.cursor &&
+            frame.event.value.cursor.generation &&
+            frame.event.value.cursor.seq > 0
+              ? {
+                  generation: frame.event.value.cursor.generation,
+                  seq: frame.event.value.cursor.seq,
+                }
+              : (frameCursor ?? lastCursor);
+          if (!caughtUp && cursor) {
+            caughtUp = true;
+            lastCursor = cursor;
+            yield { kind: "caught-up", cursor };
+          }
           continue;
         }
-        seq += 1;
-        const cursor: TopicCursor = { generation, seq };
-        const value = { ...current };
-        yield { kind: "snapshot", cursor, apply: () => value };
-        if (initial) {
-          initial = false;
-          yield { kind: "caught-up", cursor };
+        if (frame.event.case === "snapshot") {
+          const cursor = frameCursor ?? { generation: crypto.randomUUID(), seq: frame.revision };
+          lastCursor = cursor;
+          const value = { ...frame.event.value.previews };
+          yield { kind: "snapshot", cursor, apply: () => value };
+          continue;
+        }
+        if (frame.event.case === "delta") {
+          if (!frameCursor || !lastCursor) continue;
+          const from = lastCursor;
+          lastCursor = frameCursor;
+          const removes = [...frame.event.value.removes];
+          const upserts = { ...frame.event.value.upserts };
+          yield {
+            kind: "changes",
+            from,
+            cursor: frameCursor,
+            apply(previous) {
+              const next: Record<string, string> = {
+                ...(previous as Record<string, string> | undefined),
+              };
+              for (const removed of removes) delete next[removed];
+              for (const [k, v] of Object.entries(upserts)) next[k] = v;
+              return next;
+            },
+          };
         }
       }
     } catch (error) {

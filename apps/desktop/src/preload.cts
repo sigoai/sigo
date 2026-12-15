@@ -1,12 +1,12 @@
 // Electron sandbox preloads only support CommonJS imports; `import x = require()` is not erasable, so use typed require.
 const electron: typeof import("electron") = require("electron");
 
-// Replaced at build time by tsdown from `VITE_SIGO_DAEMON_PROTOCOL` (defaults to "orpc").
+// Replaced at build time by tsdown from `VITE_SIGO_DAEMON_PROTOCOL` (defaults to "proto"; "orpc" is explicit opt-out until SIGO-874).
 declare const __SIGO_DAEMON_PROTOCOL__: string | undefined;
 const daemonProtocolMode =
-  typeof __SIGO_DAEMON_PROTOCOL__ === "string" && __SIGO_DAEMON_PROTOCOL__ === "proto"
-    ? "proto"
-    : "orpc";
+  typeof __SIGO_DAEMON_PROTOCOL__ === "string" && __SIGO_DAEMON_PROTOCOL__ === "orpc"
+    ? "orpc"
+    : "proto";
 
 // Host API (ADR-0014): exposes only native shell capabilities and the desktop Account session kept
 // in the main process. Environment capabilities (local Environment id, Terminals, devices, core

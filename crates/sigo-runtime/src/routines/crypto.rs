@@ -485,6 +485,108 @@ pub fn build_masked_webhook_url(origin: &str) -> String {
     format!("{base}/wh/••••••••")
 }
 
+fn is_token_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
+}
+
+fn is_url_char(b: u8) -> bool {
+    !b.is_ascii_whitespace() && !matches!(b, b'"' | b'\'' | b'<' | b'>')
+}
+
+/// Scrubs accidentally pasted webhook URLs, `/wh/<token>` paths, or raw `wh_*` tokens from chat
+/// text so secrets are never echoed in Bot conversations or sent to an LLM.
+pub fn scrub_webhook_tokens(text: &str) -> (String, usize) {
+    let mut redacted = 0usize;
+
+    // Pass 1: full http(s)://.../wh/<token{12,}>
+    let mut pass1 = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let is_scheme = (bytes[i..].starts_with(b"https://") || bytes[i..].starts_with(b"http://"))
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric());
+        if is_scheme {
+            let mut end = i;
+            while end < bytes.len() && is_url_char(bytes[end]) {
+                end += 1;
+            }
+            let slice = &text[i..end];
+            if let Some(wh_pos) = slice.find("/wh/") {
+                let tok_start = wh_pos + 4;
+                let tok_len = slice.as_bytes()[tok_start..]
+                    .iter()
+                    .take_while(|&&b| is_token_char(b))
+                    .count();
+                if tok_len >= 12 {
+                    pass1.push_str("[redacted webhook URL]");
+                    let rest = &slice[tok_start + tok_len..];
+                    pass1.push_str(rest);
+                    redacted += 1;
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        let ch = text[i..].chars().next().unwrap();
+        pass1.push(ch);
+        i += ch.len_utf8();
+    }
+
+    // Pass 2: bare /wh/<token{12,}> after start/whitespace/quote/backtick/paren
+    let mut pass2 = String::with_capacity(pass1.len());
+    let bytes2 = pass1.as_bytes();
+    let mut j = 0;
+    while j < bytes2.len() {
+        let valid_prev = j == 0
+            || bytes2[j - 1].is_ascii_whitespace()
+            || matches!(bytes2[j - 1], b'"' | b'\'' | b'`' | b'(');
+        if valid_prev && bytes2[j..].starts_with(b"/wh/") {
+            let tok_len = bytes2[j + 4..]
+                .iter()
+                .take_while(|&&b| is_token_char(b))
+                .count();
+            if tok_len >= 12 {
+                pass2.push_str("[redacted webhook path]");
+                redacted += 1;
+                j += 4 + tok_len;
+                continue;
+            }
+        }
+        let ch = pass1[j..].chars().next().unwrap();
+        pass2.push(ch);
+        j += ch.len_utf8();
+    }
+
+    // Pass 3: raw wh_<token{16,}>
+    let mut pass3 = String::with_capacity(pass2.len());
+    let bytes3 = pass2.as_bytes();
+    let mut k = 0;
+    while k < bytes3.len() {
+        let word_start =
+            k == 0 || !(bytes3[k - 1].is_ascii_alphanumeric() || bytes3[k - 1] == b'_');
+        if word_start && bytes3[k..].starts_with(b"wh_") {
+            let tok_len = bytes3[k + 3..]
+                .iter()
+                .take_while(|&&b| is_token_char(b))
+                .count();
+            let end = k + 3 + tok_len;
+            let word_end = end == bytes3.len()
+                || !(bytes3[end].is_ascii_alphanumeric() || bytes3[end] == b'_');
+            if tok_len >= 16 && word_end {
+                pass3.push_str("[redacted webhook token]");
+                redacted += 1;
+                k = end;
+                continue;
+            }
+        }
+        let ch = pass2[k..].chars().next().unwrap();
+        pass3.push(ch);
+        k += ch.len_utf8();
+    }
+
+    (pass3, redacted)
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
     let mut out = String::with_capacity(64);

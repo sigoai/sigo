@@ -8,7 +8,8 @@ import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import type { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { waitForProcessesExit } from "./core-fixture.ts";
-import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/switch.ts";
 
 // Desktop app fixture: launches Electron with isolated HOME/XDG/state directories, stubs the system browser, and delivers sign-in deep links directly.
 
@@ -67,8 +68,7 @@ export async function launchDesktop(
   }: LaunchOptions = {},
 ) {
   const protoLaneExecutable =
-    daemonExecutable ??
-    (process.env.VITE_SIGO_DAEMON_PROTOCOL === "proto" ? process.env.SIGO_TEST_CLI : undefined);
+    daemonExecutable ?? (isProtoTestBackend() ? compiledSigo() : undefined);
   const protoForegroundExecutable =
     !installedRuntime && manageDaemon && env.SIGO_DESKTOP_DAEMON_MODE !== "external"
       ? protoLaneExecutable

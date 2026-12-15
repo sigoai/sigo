@@ -7,6 +7,7 @@ import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/switch.ts";
 
 // "Start Sigo in the background at login" in General settings (SIGO-65): follows account state when untouched (on at sign-in, off at sign-out),
 // respects manual overrides afterwards, and runs only Host daemon in the background on login launch without opening a window.
@@ -126,7 +127,7 @@ test("start at login runs Host daemon in the background without opening a window
       { timeout: 15_000 },
     )
     .toBe(true);
-  if (process.env.VITE_SIGO_DAEMON_PROTOCOL === "proto") {
+  if (isProtoTestBackend()) {
     await expect
       .poll(
         async () =>

@@ -26,7 +26,7 @@ import {
   type ChannelTopic,
   type TopicPublication,
 } from "@sigo/relay/channel-client";
-import type { TopicCursor } from "@sigo/relay/contract";
+import { applyTopicPatch, type TopicCursor } from "@sigo/relay/contract";
 import type { Session } from "@sigo/secure-channel";
 import { HTTPError, type NormalizedOptions } from "ky";
 
@@ -282,36 +282,85 @@ export function openProtoLayoutChannelRequest(
 export function openProtoLayoutChannelTopic(
   session: Session,
   topic: ChannelTopic<unknown>,
-  cursor: TopicCursor | undefined,
+  resumeCursor: TopicCursor | undefined,
   signal: AbortSignal,
 ): AsyncIterable<TopicPublication<unknown>> | undefined {
   if (topic.path !== "/api/layout/watch") return undefined;
-  const parsed = layoutWatchTargetSchema.safeParse(topic.request?.(cursor) ?? {});
+  const parsed = layoutWatchTargetSchema.safeParse(topic.request?.(resumeCursor) ?? {});
   if (!parsed.success) return undefined;
   const coreIds = "coreIds" in parsed.data ? parsed.data.coreIds : [parsed.data.coreId];
   return (async function* () {
-    const { ProtoLayoutRpcError, watchProtoLayout } = await import("@sigo/layout/proto");
+    const { ProtoLayoutRpcError, watchProtoLayoutFrames } = await import("@sigo/layout/proto");
     const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-    const generation = crypto.randomUUID();
-    const snapshots: Record<string, LayoutView> = {};
-    let seq = 0;
+    let lastCursor: TopicCursor | undefined = resumeCursor;
+    let pendingFull: Record<string, LayoutView> | undefined;
     let caughtUp = false;
     try {
-      for await (const event of watchProtoLayout(rpc, coreIds, signal)) {
-        const coreId = event.coreId ?? coreIds[0];
+      for await (const frame of watchProtoLayoutFrames(rpc, coreIds, resumeCursor, signal)) {
+        if (frame.kind === "caught-up") {
+          if (pendingFull) {
+            const value = pendingFull;
+            pendingFull = undefined;
+            lastCursor = frame.cursor;
+            yield { kind: "snapshot", cursor: frame.cursor, apply: () => value };
+          }
+          if (!caughtUp) {
+            caughtUp = true;
+            lastCursor = frame.cursor;
+            yield { kind: "caught-up", cursor: frame.cursor };
+          }
+          continue;
+        }
+        if (frame.kind === "patch") {
+          const coreId = frame.coreId || coreIds[0];
+          if (!coreId || !lastCursor) continue;
+          const patchOps: unknown = JSON.parse(frame.patchJson);
+          const from = lastCursor;
+          lastCursor = frame.cursor;
+          yield {
+            kind: "changes",
+            from,
+            cursor: frame.cursor,
+            apply(previous) {
+              const map = (previous as Record<string, LayoutView> | undefined) ?? {};
+              const before = map[coreId];
+              if (!before) return map;
+              return { ...map, [coreId]: parseLayoutView(applyTopicPatch(before, patchOps)) };
+            },
+          };
+          continue;
+        }
+        const coreId = frame.event.coreId ?? coreIds[0];
         if (!coreId) continue;
-        snapshots[coreId] = parseLayoutView({
-          ...event.snapshot,
-          ...(event.places && { places: event.places }),
-          ...(event.home && { home: event.home }),
+        const view = parseLayoutView({
+          ...frame.event.snapshot,
+          ...(frame.event.places && { places: frame.event.places }),
+          ...(frame.event.home && { home: frame.event.home }),
         });
-        seq += 1;
-        const cursor: TopicCursor = { generation, seq };
-        const value = { ...snapshots };
-        yield { kind: "snapshot", cursor, apply: () => value };
-        if (!caughtUp && coreIds.every((id) => id in snapshots)) {
-          caughtUp = true;
-          yield { kind: "caught-up", cursor };
+        if (!caughtUp) {
+          pendingFull ??= {};
+          pendingFull[coreId] = view;
+          if (frame.cursor) lastCursor = frame.cursor;
+        } else if (frame.cursor) {
+          const from = lastCursor;
+          lastCursor = frame.cursor;
+          if (from) {
+            yield {
+              kind: "changes",
+              from,
+              cursor: frame.cursor,
+              apply(previous) {
+                const map = (previous as Record<string, LayoutView> | undefined) ?? {};
+                return { ...map, [coreId]: view };
+              },
+            };
+          } else {
+            yield {
+              kind: "snapshot",
+              cursor: frame.cursor,
+              apply: () => ({ [coreId]: view }),
+            };
+          }
         }
       }
     } catch (error) {

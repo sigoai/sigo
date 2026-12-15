@@ -14,14 +14,11 @@ import type { TopicCursor } from "@sigo/relay/contract";
 import { offlineSnapshotMatches } from "@sigo/state";
 import { HTTPError } from "ky";
 
-import { pageOrigin } from "../account/page-location.ts";
-import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
 import { clearWebEnvironment } from "../security/access-scopes.ts";
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { LocalOwnerRequired } from "./channel-port.ts";
 import { WebApprovalPending } from "./channel-worker-bridge.ts";
-import { DAEMON_PROTOCOL, openProtoLocalEnvironmentStream } from "./daemon-protocol.ts";
-import { ensureLocalProtocolReady, type EnvironmentClient } from "./environment-api.ts";
+import { type EnvironmentClient } from "./environment-api.ts";
 import { RemoteAccessRefused, remoteRefusal } from "./remote-access.ts";
 
 async function* decodeChunks(
@@ -95,11 +92,6 @@ export function webProjectionTransport(
       signal.throwIfAborted();
       const client = current();
       async function* followEnvironment() {
-        if (DAEMON_PROTOCOL === "proto" && via === "local" && !readDesktopBridge()) {
-          await ensureLocalProtocolReady(signal);
-          yield* openProtoLocalEnvironmentStream(new URL(pageOrigin()), signal);
-          return;
-        }
         if (!client.topic) {
           const response = await client.api.post(ENVIRONMENT_STREAM_PATH, {
             json: {},

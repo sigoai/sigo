@@ -11,6 +11,7 @@ import { compiledSigo, runHostDaemon } from "../host-daemon-fixture.ts";
 import {
   callProtoLayoutHttpRoute,
   connectProtoLocalDaemon,
+  isProtoTestBackend,
   streamProtoLayoutWatchAsNdjsonResponse,
 } from "../proto-backend/index.ts";
 import {
@@ -28,7 +29,7 @@ import {
 //   loopback path untouched until cutover.
 
 export function isRustDesktopContractMode(): boolean {
-  return process.env.VITE_SIGO_DAEMON_PROTOCOL === "proto" || Boolean(process.env.SIGO_TEST_CLI);
+  return isProtoTestBackend() || Boolean(process.env.SIGO_TEST_CLI);
 }
 
 /**

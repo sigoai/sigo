@@ -36,7 +36,7 @@ export default defineConfig({
   define: {
     "import.meta.env.VITE_SIGO_RELEASE_SHA": JSON.stringify(process.env["SIGO_RELEASE_SHA"] || ""),
     "import.meta.env.VITE_SIGO_DAEMON_PROTOCOL": JSON.stringify(
-      process.env["VITE_SIGO_DAEMON_PROTOCOL"] === "proto" ? "proto" : "orpc",
+      process.env["VITE_SIGO_DAEMON_PROTOCOL"] === "orpc" ? "orpc" : "proto",
     ),
   },
   resolve: {

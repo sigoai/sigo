@@ -54,10 +54,19 @@ fn temp_dir(prefix: &str) -> PathBuf {
     dir
 }
 
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 struct HcServerGuard {
     hc: PathBuf,
     dir: PathBuf,
     socket: PathBuf,
+    pid: Option<u32>,
 }
 
 impl Drop for HcServerGuard {
@@ -75,6 +84,25 @@ impl Drop for HcServerGuard {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
+        #[cfg(unix)]
+        if let Some(pid) = self.pid {
+            // Wait briefly for graceful shutdown; if the isolated server still lingers, terminate it by PID.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < deadline {
+                // SAFETY: kill(pid, 0) only probes process existence.
+                if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            // SAFETY: kill(pid, 0) only probes process existence.
+            if unsafe { libc::kill(pid as libc::pid_t, 0) } == 0 {
+                // SAFETY: pid belongs strictly to this test's isolated hc server.
+                unsafe {
+                    libc::kill(pid as libc::pid_t, libc::SIGKILL);
+                }
+            }
+        }
     }
 }
 
@@ -103,11 +131,26 @@ fn start_isolated_hc(hc: &Path, dir: &Path) -> (HcServerGuard, PathBuf) {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+    let pid = Command::new(hc)
+        .args(["server", "status", "--json"])
+        .env("HOME", dir)
+        .env("XDG_RUNTIME_DIR", dir)
+        .env("XDG_CONFIG_HOME", dir)
+        .env("XDG_DATA_HOME", dir)
+        .env("XDG_STATE_HOME", dir)
+        .env("XDG_CACHE_HOME", dir)
+        .env("HC_SOCKET", &socket)
+        .output()
+        .ok()
+        .and_then(|res| serde_json::from_slice::<Value>(&res.stdout).ok())
+        .and_then(|v| v.get("pid").and_then(Value::as_u64))
+        .and_then(|p| u32::try_from(p).ok());
     (
         HcServerGuard {
             hc: hc.to_path_buf(),
             dir: dir.to_path_buf(),
             socket: socket.clone(),
+            pid,
         },
         socket,
     )
@@ -186,6 +229,9 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     };
 
     let root = temp_dir("sigo-wb");
+    // Drop TempDirGuard last so HcServerGuard::drop can stop both isolated cores while their
+    // sockets still exist (preventing lingering hc --hc-launchd / herdr-core hold children).
+    let _root_guard = TempDirGuard(root.clone());
     let main_repo = root.join("main");
     let linked_repo = root.join("linked");
     fs::create_dir_all(&main_repo).unwrap();
@@ -228,8 +274,10 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
 
     let local_dir = root.join("local");
     let machine_dir = root.join("machine");
-    let (_local_core, local_sock) = start_isolated_hc(&hc, &local_dir);
+    // Start machine core before local core so Drop stops local core (and its machine bridge)
+    // first, then stops machine core, before TempDirGuard removes `root`.
     let (_machine_core, machine_sock) = start_isolated_hc(&hc, &machine_dir);
+    let (_local_core, local_sock) = start_isolated_hc(&hc, &local_dir);
 
     // Register `machine` as a real Remote machine (`box`) on `local`.
     let script = root.join("machine.sh");
@@ -609,6 +657,4 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
         streamed_json["result"]["kind"],
         json!("WAIT_AGENT_EVENT_KIND_ERROR")
     );
-
-    let _ = fs::remove_dir_all(&root);
 }

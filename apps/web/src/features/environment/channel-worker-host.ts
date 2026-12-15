@@ -40,9 +40,12 @@ import {
 import { createWebProtoChannelHandlers } from "./channel-worker-proto.ts";
 export function createChannelWorkerHost(
   connect: ScopeConnect = connectRelay,
+  options?: {
+    readonly protoHandlers?: ReturnType<typeof createWebProtoChannelHandlers>;
+  },
 ): (port: ChannelPort) => void {
   const bindings = new Map<string, Binding>();
-  const protoHandlers = createWebProtoChannelHandlers();
+  const protoHandlers = options?.protoHandlers ?? createWebProtoChannelHandlers();
   const manager = createChannelManager({
     connect(key, intent, signal) {
       const binding = bindings.get(key);

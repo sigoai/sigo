@@ -36,10 +36,6 @@ import {
   useEnvironmentTopology,
 } from "./environment-projection.ts";
 import { remoteRefusal } from "./remote-access.ts";
-import {
-  readProtoLocalTerminalDirectory,
-  shouldUseProtoLocalTerminalDirectory,
-} from "./terminal-directory-proto.ts";
 
 const APPROVAL_POLL_MS = 2_000;
 
@@ -84,10 +80,6 @@ export function useEnvironmentRenewing(): boolean {
 
 async function readLocalEnvironment(client: EnvironmentClient, signal: AbortSignal) {
   try {
-    if (shouldUseProtoLocalTerminalDirectory(client)) {
-      const directory = await readProtoLocalTerminalDirectory(false, signal);
-      return { kind: "directory", directory } as const;
-    }
     const reply = await client.api.post("/api/terminals", { json: {}, signal }).json();
     return { kind: "directory", directory: terminalDirectorySchema.parse(reply) } as const;
   } catch (error) {
@@ -183,7 +175,8 @@ export function useEnvironmentQuery(view: "terminals" | "devices", enabled = tru
       stream.status !== "disconnected");
   const isPending = !data && !isError;
   const isSuccess = Boolean(data) && !isError;
-  const isFetching = (stream.status === "connecting" && !data) || stream.renewing;
+  const isFetching =
+    (stream.status === "connecting" && !data && !stream.coreUnavailable) || stream.renewing;
 
   return {
     ...query,

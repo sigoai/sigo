@@ -199,6 +199,11 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
       });
       await expect(mcpRow).toHaveAttribute("data-has-drift", "true");
 
+      // Move pointer away from the bottom-right corner and wait for stacked toasts to clear so
+      // they do not intercept the click on the right-hand Bot settings panel button.
+      await page.mouse.move(0, 0);
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10_000 });
+
       // Owner reviews and approves updated manifest -> drift clears.
       await mcpRow.locator('[data-slot="mcp-approve-drift-button"]').click();
       await expect(mcpRow.locator('[data-slot="mcp-drift-banner"]')).toHaveCount(0, {

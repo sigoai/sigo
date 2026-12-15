@@ -26,11 +26,6 @@ import {
   type MovePaneRollbackReason,
   type MovePaneTracker,
 } from "./layout-prediction.ts";
-import {
-  readProtoLocalLayout,
-  sendProtoLocalLayoutEdit,
-  shouldUseProtoLocalLayout,
-} from "./layout-proto.ts";
 import { useLayoutLive, useLayoutLiveBatch, useLayoutPushAvailable } from "./layout-watch.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
@@ -155,9 +150,6 @@ export function layoutQuery(
     retry: false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");
-      if (shouldUseProtoLocalLayout(client)) {
-        return readProtoLocalLayout(coreId, signal);
-      }
       const reply = await client.api
         .post("/api/layout", {
           json: { coreId },
@@ -179,15 +171,6 @@ async function sendLayoutEdit(
   intent: LayoutIntent,
   onConflict?: (snapshot: VersionedLayout) => Promise<void> | void,
 ) {
-  if (shouldUseProtoLocalLayout(computer)) {
-    return sendProtoLocalLayoutEdit(
-      coreId,
-      version,
-      intent,
-      onConflict,
-      () => new LayoutWriteOutcomeUnknown(),
-    );
-  }
   let expected = version;
   for (let attempt = 0; attempt < 5; attempt++) {
     if (!computer) {

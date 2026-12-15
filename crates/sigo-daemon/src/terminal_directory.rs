@@ -2,9 +2,9 @@
 //! live read-only terminal previews, and owner-only Desktop screenshot staging
 //! (`sigo.terminals.v1.TerminalDirectoryService`, ADR-0072 / SIGO-842).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
@@ -32,10 +32,11 @@ use sigo_protocol::environment::v1::{
     ProjectedTerminalScratch,
 };
 use sigo_protocol::terminals::v1::{
-    DirectoryTerminalRef, ListDirectoryRequest, ListDirectoryResponse, ReadFinishedScreenRequest,
-    ReadFinishedScreenResponse, ReadTerminalPreviewsRequest, ReadTerminalPreviewsResponse,
-    RerunTerminalRequest, RerunTerminalResponse, StageScreenshotRequest, StageScreenshotResponse,
-    StreamTerminalPreviewsRequest, StreamTerminalPreviewsResponse, TerminalPreviewDelta,
+    DirectoryTerminalRef, ListDirectoryRequest, ListDirectoryResponse, PreviewTopicCursor,
+    ReadFinishedScreenRequest, ReadFinishedScreenResponse, ReadTerminalPreviewsRequest,
+    ReadTerminalPreviewsResponse, RerunTerminalRequest, RerunTerminalResponse,
+    StageScreenshotRequest, StageScreenshotResponse, StreamTerminalPreviewsRequest,
+    StreamTerminalPreviewsResponse, TerminalPreviewCaughtUp, TerminalPreviewDelta,
     stream_terminal_previews_response,
 };
 use sigo_protocol::{
@@ -66,6 +67,8 @@ const DEFAULT_PREVIEW_LINES: usize = 24;
 const MAX_PREVIEW_LINES: usize = 40;
 const MAX_PREVIEW_CHARS: usize = 4096;
 const PREVIEW_REFRESH_DELAY: Duration = Duration::from_millis(120);
+const MAX_PREVIEW_REPLAY_KEYS: usize = 32;
+const MAX_PREVIEW_CHECKPOINTS: usize = 64;
 
 const RERUN_TIMEOUT: Duration = Duration::from_secs(15);
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -102,6 +105,77 @@ impl RerunError {
 
 type RerunSlot = watch::Receiver<Option<Result<String, RerunError>>>;
 
+struct PreviewCheckpoint {
+    seq: u64,
+    previews: HashMap<String, String>,
+}
+
+struct PreviewTopicReplay {
+    generation: String,
+    seq: u64,
+    history: VecDeque<PreviewCheckpoint>,
+}
+
+impl PreviewTopicReplay {
+    fn new() -> Self {
+        Self {
+            generation: Uuid::new_v4().to_string(),
+            seq: 0,
+            history: VecDeque::with_capacity(MAX_PREVIEW_CHECKPOINTS),
+        }
+    }
+
+    fn find(&self, cursor: &PreviewTopicCursor) -> Option<HashMap<String, String>> {
+        if cursor.generation != self.generation || cursor.seq == 0 {
+            return None;
+        }
+        self.history
+            .iter()
+            .find(|c| c.seq == cursor.seq)
+            .map(|c| c.previews.clone())
+    }
+
+    fn checkpoint(&mut self, previews: &HashMap<String, String>) -> PreviewTopicCursor {
+        if let Some(last) = self.history.back()
+            && last.seq == self.seq
+            && last.previews == *previews
+        {
+            return PreviewTopicCursor {
+                generation: self.generation.clone(),
+                seq: last.seq,
+            };
+        }
+        self.seq = self.seq.saturating_add(1);
+        let cursor = PreviewTopicCursor {
+            generation: self.generation.clone(),
+            seq: self.seq,
+        };
+        self.history.push_back(PreviewCheckpoint {
+            seq: self.seq,
+            previews: previews.clone(),
+        });
+        while self.history.len() > MAX_PREVIEW_CHECKPOINTS {
+            self.history.pop_front();
+        }
+        cursor
+    }
+}
+
+fn preview_replay_key(
+    targets: &[DirectoryTerminalRef],
+    environment_id: &str,
+    max_lines: usize,
+) -> String {
+    let mut pairs: Vec<(&str, &str)> = targets
+        .iter()
+        .filter(|r| r.environment_id == environment_id)
+        .map(|r| (r.core_id.as_str(), r.address.as_str()))
+        .collect();
+    pairs.sort_unstable();
+    pairs.dedup();
+    format!("{max_lines}:{pairs:?}")
+}
+
 /// Shared manager for terminal directory, rerun coalescing, finished screen reads,
 /// live previews, and Desktop screenshot staging.
 #[derive(Clone)]
@@ -109,6 +183,7 @@ pub struct TerminalDirectoryManager {
     streams: TerminalStreamManager,
     layout: LayoutManager,
     pending_reruns: Arc<Mutex<HashMap<String, RerunSlot>>>,
+    preview_replays: Arc<StdMutex<HashMap<String, PreviewTopicReplay>>>,
 }
 
 impl TerminalDirectoryManager {
@@ -117,7 +192,29 @@ impl TerminalDirectoryManager {
             streams,
             layout,
             pending_reruns: Arc::new(Mutex::new(HashMap::new())),
+            preview_replays: Arc::new(StdMutex::new(HashMap::new())),
         }
+    }
+
+    fn checkpoint_previews(
+        &self,
+        key: &str,
+        previews: &HashMap<String, String>,
+        resume: Option<&PreviewTopicCursor>,
+    ) -> (PreviewTopicCursor, Option<HashMap<String, String>>) {
+        let mut guard = self.preview_replays.lock().expect("preview replays lock");
+        if !guard.contains_key(key)
+            && guard.len() >= MAX_PREVIEW_REPLAY_KEYS
+            && let Some(evict) = guard.keys().next().cloned()
+        {
+            guard.remove(&evict);
+        }
+        let replay = guard
+            .entry(key.to_owned())
+            .or_insert_with(PreviewTopicReplay::new);
+        let resumed = resume.and_then(|c| replay.find(c));
+        let cursor = replay.checkpoint(previews);
+        (cursor, resumed)
     }
 
     /// Lists all local cores, Remote machines, and their live/finished terminals.
@@ -589,17 +686,63 @@ impl TerminalDirectoryManager {
             return Err(session_required_trailer());
         }
 
-        let mut revision: u64 = 1;
-        let initial = StreamTerminalPreviewsResponse {
-            revision,
-            event: Some(stream_terminal_previews_response::Event::Snapshot(
-                ReadTerminalPreviewsResponse {
-                    previews: current.clone(),
-                },
-            )),
-        };
-        if resp.send_bytes(&initial.encode_to_vec()).await.is_err() {
-            return Ok(());
+        let topic_mode = parsed.resume_cursor.is_some();
+        let replay_key = preview_replay_key(&targets, &environment_id, max_lines);
+        let (initial_cursor, resumed_previews) =
+            self.checkpoint_previews(&replay_key, &current, parsed.resume_cursor.as_ref());
+
+        let mut revision: u64 = initial_cursor.seq.max(1);
+        if topic_mode {
+            if let Some(before) = resumed_previews {
+                if let Some(delta) = diff_preview_maps(&before, &current) {
+                    let delta_msg = StreamTerminalPreviewsResponse {
+                        revision,
+                        cursor: Some(initial_cursor.clone()),
+                        event: Some(stream_terminal_previews_response::Event::Delta(delta)),
+                    };
+                    if resp.send_bytes(&delta_msg.encode_to_vec()).await.is_err() {
+                        return Ok(());
+                    }
+                }
+            } else {
+                let initial = StreamTerminalPreviewsResponse {
+                    revision,
+                    cursor: Some(initial_cursor.clone()),
+                    event: Some(stream_terminal_previews_response::Event::Snapshot(
+                        ReadTerminalPreviewsResponse {
+                            previews: current.clone(),
+                        },
+                    )),
+                };
+                if resp.send_bytes(&initial.encode_to_vec()).await.is_err() {
+                    return Ok(());
+                }
+            }
+            let caught_up = StreamTerminalPreviewsResponse {
+                revision,
+                cursor: Some(initial_cursor.clone()),
+                event: Some(stream_terminal_previews_response::Event::CaughtUp(
+                    TerminalPreviewCaughtUp {
+                        cursor: Some(initial_cursor),
+                    },
+                )),
+            };
+            if resp.send_bytes(&caught_up.encode_to_vec()).await.is_err() {
+                return Ok(());
+            }
+        } else {
+            let initial = StreamTerminalPreviewsResponse {
+                revision,
+                cursor: Some(initial_cursor),
+                event: Some(stream_terminal_previews_response::Event::Snapshot(
+                    ReadTerminalPreviewsResponse {
+                        previews: current.clone(),
+                    },
+                )),
+            };
+            if resp.send_bytes(&initial.encode_to_vec()).await.is_err() {
+                return Ok(());
+            }
         }
 
         // Spawn passive observe-only invalidation watchers for each targeted terminal in this environment.
@@ -689,9 +832,11 @@ impl TerminalDirectoryManager {
                         .await;
                     if let Some(delta) = diff_preview_maps(&current, &next) {
                         current = next;
-                        revision = revision.saturating_add(1);
+                        let (next_cursor, _) = self.checkpoint_previews(&replay_key, &current, None);
+                        revision = next_cursor.seq.max(revision.saturating_add(1));
                         let msg = StreamTerminalPreviewsResponse {
                             revision,
+                            cursor: Some(next_cursor),
                             event: Some(stream_terminal_previews_response::Event::Delta(delta)),
                         };
                         if resp.send_bytes(&msg.encode_to_vec()).await.is_err() {

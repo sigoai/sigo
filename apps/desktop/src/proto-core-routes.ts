@@ -25,12 +25,14 @@ import {
   corePowerEventSchema,
   coreSelectRequestSchema,
   ENVIRONMENT_HELLO_PATH,
+  ENVIRONMENT_STREAM_PATH,
   HOST_DAEMON_STATUS_PATH,
   LOCAL_ENVIRONMENT_PATH,
   type AccountLinkStatus,
   type CoreLogEntry,
   type CoreState,
 } from "@sigo/environment/contract";
+import { ProtoCoreUnavailableError, streamProtoEnvironment } from "@sigo/environment/proto-hello";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 
 import { dispatchProtoAccessRoute } from "./proto-access-routes.ts";
@@ -200,6 +202,59 @@ export async function dispatchProtoOwnerRoute(
     if (pathname === ENVIRONMENT_HELLO_PATH) {
       const result = await unix.hello(request.signal);
       return Response.json(result.reply, { status: 200 });
+    }
+
+    if (pathname === ENVIRONMENT_STREAM_PATH) {
+      const session = await unix.session(request.signal);
+      const controller = new AbortController();
+      const active = AbortSignal.any([request.signal, controller.signal]);
+      const iterator = streamProtoEnvironment(session, active)[Symbol.asyncIterator]();
+      let firstEvent: unknown;
+      try {
+        const first = await iterator.next();
+        if (first.done) {
+          return Response.json({ error: "core_unavailable" }, { status: 503 });
+        }
+        firstEvent = first.value;
+      } catch (error: unknown) {
+        if (error instanceof ProtoCoreUnavailableError) {
+          return Response.json({ error: "core_unavailable" }, { status: 503 });
+        }
+        throw error;
+      }
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        start(sink) {
+          sink.enqueue(encoder.encode(JSON.stringify(firstEvent) + "\n"));
+          void (async () => {
+            try {
+              while (!active.aborted) {
+                const next = await iterator.next();
+                if (next.done) break;
+                sink.enqueue(encoder.encode(JSON.stringify(next.value) + "\n"));
+              }
+            } catch {
+              // Stream cancelled or daemon closed.
+            } finally {
+              try {
+                sink.close();
+              } catch {
+                // Stream already closed.
+              }
+            }
+          })();
+        },
+        cancel() {
+          controller.abort();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/x-ndjson",
+          "Cache-Control": "no-store, no-transform",
+        },
+      });
     }
 
     if (pathname === HOST_DAEMON_STATUS_PATH) {

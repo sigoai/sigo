@@ -60,14 +60,17 @@ afterEach(() => {
 });
 
 describe("test daemon protocol switch", () => {
-  test("defaults to orpc and mirrors VITE_SIGO_DAEMON_PROTOCOL semantics", () => {
-    expect(resolveTestDaemonProtocol({})).toBe("orpc");
-    expect(isProtoTestBackend({})).toBe(false);
+  test("defaults to proto and honors explicit orpc opt-out", () => {
+    expect(resolveTestDaemonProtocol({})).toBe("proto");
+    expect(isProtoTestBackend({})).toBe(true);
+
+    expect(resolveTestDaemonProtocol({ SIGO_TEST_DAEMON_PROTOCOL: "orpc" })).toBe("orpc");
+    expect(isProtoTestBackend({ SIGO_TEST_DAEMON_PROTOCOL: "orpc" })).toBe(false);
 
     expect(resolveTestDaemonProtocol({ SIGO_TEST_DAEMON_PROTOCOL: "proto" })).toBe("proto");
     expect(isProtoTestBackend({ SIGO_TEST_DAEMON_PROTOCOL: "proto" })).toBe(true);
 
-    expect(resolveTestDaemonProtocol({ VITE_SIGO_DAEMON_PROTOCOL: "proto" })).toBe("proto");
+    expect(resolveTestDaemonProtocol({ VITE_SIGO_DAEMON_PROTOCOL: "orpc" })).toBe("orpc");
     expect(
       resolveTestDaemonProtocol({
         SIGO_TEST_DAEMON_PROTOCOL: "orpc",

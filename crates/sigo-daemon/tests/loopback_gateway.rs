@@ -293,9 +293,11 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
     let mut call = client
         .open_call(METHOD_ENVIRONMENT_STREAM, RpcCallOptions::default())
         .unwrap();
-    call.send_request(&StreamEnvironmentRequest {})
-        .await
-        .unwrap();
+    call.send_request(&StreamEnvironmentRequest {
+        resume_cursor: None,
+    })
+    .await
+    .unwrap();
     call.close_requests();
     let stream_err = call
         .recv_response::<StreamEnvironmentResponse>()

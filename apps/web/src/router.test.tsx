@@ -1,6 +1,7 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
 import { ENVIRONMENT_HELLO_PATH } from "@sigo/environment/contract";
+import { LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
 import { queryKeys, remoteEnvironmentKey } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -490,10 +491,13 @@ describe("本机环境连接 × Host 两个维度（ADR-0014）", () => {
       throw new Error("Unexpected Local owner channel.");
     });
     const hello = new URL(ENVIRONMENT_HELLO_PATH, window.location.origin);
+    const localChannel = new URL(LOCAL_CHANNEL_PATH, window.location.origin);
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input) === hello.href) return new Response(null, { status: 403 });
+        const href = String(input);
+        if (href === hello.href || href === localChannel.href)
+          return new Response(null, { status: 403 });
         throw new TypeError("offline");
       }),
     );
