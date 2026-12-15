@@ -4,13 +4,6 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
-import {
-  createReadOnlyGitRunner,
-  type ReadOnlyGitResult,
-  type ReadOnlyGitRunner,
-} from "../../contexts/environment/src/server.ts";
 import {
   terminalDirectorySchema,
   type TerminalReference,
@@ -18,11 +11,13 @@ import {
 import { layoutRpc, startCore, type FixtureMachineOption } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
 import { openLoopbackFilesChannel, openRelayFilesChannel } from "./files-channel.ts";
+import { createGitSpy } from "./files-git-spy.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
-import { startLocalEnvironment } from "./local-environment.ts";
+import { localOwnerFetch, startLocalEnvironment } from "./local-environment.ts";
+import { isProtoTestBackend } from "./proto-backend/index.ts";
 
-// Files Diff view relative to HEAD protocol & browser E2E suite (ADR-0038, ADR-0039, Decision 0081, SIGO-428):
+// Files Diff view relative to HEAD protocol & browser E2E suite (ADR-0038, ADR-0039, Decision 0081, SIGO-428, SIGO-858):
 // 1. Protocol coverage (loopback + hardened git runner): modified, staged added, deleted, untracked,
 //    binary (modified & untracked), >512 KiB oversized (modified & untracked), unchanged, and path safety.
 // 2. Relay encrypted streaming tunnel parity for `file.diff`.
@@ -52,20 +47,6 @@ async function findTerminalReference(
     }
   }
   throw new Error(`Terminal "${terminalName}" not found in directory.`);
-}
-
-async function redeemLocalOwnerCookie(origin: string, stateDirectory: string): Promise<string> {
-  const credential = readLocalCredential(stateDirectory);
-  if (!credential) throw new Error("Missing local credential.");
-  const redeemed = await fetch(new URL("/api/local/session", origin), {
-    method: "POST",
-    headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-  });
-  expect(redeemed.status).toBe(200);
-  const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) throw new Error("Missing local owner cookie.");
-  return cookie;
 }
 
 function createFixtureMachineHandlers(): Pick<FixtureMachineOption, "exec" | "readFile"> {
@@ -169,7 +150,6 @@ async function seedSinglePaneLayout(
 test.describe("file.diff protocol contract (SIGO-428)", () => {
   test("covers modified, added, deleted, untracked, binary, and >512 KiB files with hardened git diff args", async () => {
     const root = mkdtempSync("/tmp/sf-diff-");
-    const stateDirectory = join(root, "state");
     const fixture = createFilesRepoFixture("sigo-diff-proto-");
 
     // Mutate tracked binary and tracked >512 KiB files, plus add untracked binary file.
@@ -187,42 +167,21 @@ test.describe("file.diff protocol contract (SIGO-428)", () => {
       `${oversizedExisting}appended line on oversized file\n`,
     );
 
-    const baseGit = createReadOnlyGitRunner();
-    const observedGitArgs: (readonly string[])[] = [];
-    const spyingGit: ReadOnlyGitRunner = {
-      async run(args, cwd, options): Promise<ReadOnlyGitResult> {
-        observedGitArgs.push(args);
-        return baseGit.run(args, cwd, options);
-      },
-    };
-
+    const gitSpy = createGitSpy(root);
     const core = await startCore(join(root, "c"), "files-diff-proto", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      port: 0,
-      coreSockets: [core.socketPath],
-      files: { gitRunner: spyingGit },
+    const env = await startLocalEnvironment({
+      root,
+      coreSocket: core.socketPath,
+      env: gitSpy.env,
     });
-    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
-    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${hostDaemon.port}`;
-      const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
-      const repoRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "repo-term",
-      );
+      const owner = await env.owner();
+      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
 
-      const opened = await openLoopbackFilesChannel(origin, cookie);
+      const opened = await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(opened.status).toBe(200);
       if (!opened.channel) throw new Error("Expected loopback Files channel.");
 
@@ -245,6 +204,7 @@ test.describe("file.diff protocol contract (SIGO-428)", () => {
         ).toBe(true);
 
         // Verify hardened git diff arguments.
+        const observedGitArgs = gitSpy.readInvocations();
         expect(
           observedGitArgs.some(
             (args) =>
@@ -349,7 +309,7 @@ test.describe("file.diff protocol contract (SIGO-428)", () => {
         opened.channel.close();
       }
     } finally {
-      await hostDaemon.stop();
+      await env.dispose();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -374,20 +334,8 @@ test.describe("file.diff protocol contract (SIGO-428)", () => {
       const trusted = await createDevice();
       const session = await linked.trust(trusted, { name: "Diff Relay Client", kind: "phone" });
       const linkedOrigin = await linked.hostDaemon.origin;
-      const linkedCookie = await redeemLocalOwnerCookie(linkedOrigin, join(linkedRoot, "state"));
-      const repoRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", linkedOrigin), {
-            method: "POST",
-            headers: {
-              Origin: linkedOrigin,
-              Cookie: linkedCookie,
-              "Content-Type": "application/json",
-            },
-            body: "{}",
-          }),
-        "repo-term",
-      );
+      const owner = await localOwnerFetch(join(linkedRoot, "state"), linkedOrigin);
+      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
       const relayOpened = await openRelayFilesChannel(linked.target, trusted, session);
       expect(relayOpened.status).toBe(200);
       if (!relayOpened.channel) throw new Error("Expected open Relay Files channel.");
@@ -415,6 +363,7 @@ test.describe("file.diff protocol contract (SIGO-428)", () => {
       Boolean(process.env.SIGO_TEST_HC),
       "Uses protocol fixture machines; runs in default fixture suite.",
     );
+    test.skip(isProtoTestBackend(), "Remote machine Files support lands in SIGO-859.");
     const root = mkdtempSync("/tmp/sf-diff-rm-");
     const remoteFixture = createFilesRepoFixture("sigo-diff-remote-");
 

@@ -3,25 +3,20 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
-import {
-  createReadOnlyGitRunner,
-  type ReadOnlyGitResult,
-  type ReadOnlyGitRunner,
-} from "../../contexts/environment/src/server.ts";
 import type { FilesChangesSnapshot } from "../../contexts/files/src/contract.ts";
 import {
   terminalDirectorySchema,
   type TerminalReference,
 } from "../../contexts/terminals/src/contract.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
-import { openLoopbackFilesChannel, openPortFilesChannel } from "./files-channel.ts";
+import { openLoopbackFilesChannel } from "./files-channel.ts";
+import { createGitSpy } from "./files-git-spy.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { isProtoTestBackend, openProtoUnixFilesChannel } from "./proto-backend/index.ts";
 
 // Working-tree change markers, per-directory ignored classification, demand-driven shared computation,
-// timeout fallback ("changes unavailable"), and the Files rail Changes list E2E (ADR-0038, Decision 0081, SIGO-422).
+// timeout fallback ("changes unavailable"), and the Files rail Changes list E2E (ADR-0038, Decision 0081, SIGO-422, SIGO-858).
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,24 +44,9 @@ async function findTerminalReference(
   throw new Error(`Terminal "${terminalName}" not found in directory.`);
 }
 
-async function redeemLocalOwnerCookie(origin: string, stateDirectory: string): Promise<string> {
-  const credential = readLocalCredential(stateDirectory);
-  if (!credential) throw new Error("Missing local credential.");
-  const redeemed = await fetch(new URL("/api/local/session", origin), {
-    method: "POST",
-    headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-  });
-  expect(redeemed.status).toBe(200);
-  const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) throw new Error("Missing local owner cookie.");
-  return cookie;
-}
-
 test.describe("Files working-tree changes protocol", () => {
   test("reports A/M/D/untracked statuses, +N/-M counts, and per-dir ignored flags without whole-tree ignored scans", async () => {
     const root = mkdtempSync("/tmp/sf-chg-");
-    const stateDirectory = join(root, "state");
     const fixture = createFilesRepoFixture("sigo-changes-proto-");
 
     // Add a large ignored directory to prove per-directory check-ignore works cleanly without whole-tree status --ignored.
@@ -77,42 +57,21 @@ test.describe("Files working-tree changes protocol", () => {
       writeFileSync(join(nmPkg, `f-${i}.js`), `export const v = ${i};\n`);
     }
 
-    const baseGit = createReadOnlyGitRunner();
-    const observedGitArgs: (readonly string[])[] = [];
-    const spyingGit: ReadOnlyGitRunner = {
-      async run(args, cwd, options): Promise<ReadOnlyGitResult> {
-        observedGitArgs.push(args);
-        return baseGit.run(args, cwd, options);
-      },
-    };
-
+    const gitSpy = createGitSpy(root);
     const core = await startCore(join(root, "c"), "files-changes-proto", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      port: 0,
-      coreSockets: [core.socketPath],
-      files: { gitRunner: spyingGit },
+    const env = await startLocalEnvironment({
+      root,
+      coreSocket: core.socketPath,
+      env: gitSpy.env,
     });
-    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
-    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${hostDaemon.port}`;
-      const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
-      const repoRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "repo-term",
-      );
+      const owner = await env.owner();
+      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
 
-      const opened = await openLoopbackFilesChannel(origin, cookie);
+      const opened = await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(opened.status).toBe(200);
       if (!opened.channel) throw new Error("Expected loopback Files channel.");
 
@@ -182,6 +141,7 @@ test.describe("Files working-tree changes protocol", () => {
         expect(snap.summary).toEqual({ fileCount: 5, added: 4, removed: 1 });
 
         // Never runs `git status --ignored`; uses per-dir `check-ignore -z --stdin` and hardened `status --porcelain=v2 -z`.
+        const observedGitArgs = gitSpy.readInvocations();
         expect(
           observedGitArgs.some((args) => args.includes("status") && args.includes("--ignored")),
         ).toBe(false);
@@ -211,7 +171,7 @@ test.describe("Files working-tree changes protocol", () => {
         opened.channel.close();
       }
     } finally {
-      await hostDaemon.stop();
+      await env.dispose();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -223,85 +183,62 @@ test.describe("Files working-tree changes protocol", () => {
     const stateDirectory = join(root, "state");
     const fixture = createFilesRepoFixture("sigo-changes-share-");
 
-    const baseGit = createReadOnlyGitRunner();
-    let statusRunCount = 0;
-    const countingGit: ReadOnlyGitRunner = {
-      async run(args, cwd, options): Promise<ReadOnlyGitResult> {
-        if (args.includes("status")) {
-          statusRunCount += 1;
-        }
-        return baseGit.run(args, cwd, options);
-      },
-    };
-
+    const gitSpy = createGitSpy(root);
     const core = await startCore(join(root, "c"), "files-changes-share", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      port: 0,
-      coreSockets: [core.socketPath],
-      files: {
-        gitRunner: countingGit,
-        changesDebounceMs: 120,
-        changesMinIntervalMs: 250,
-      },
+    const env = await startLocalEnvironment({
+      root,
+      coreSocket: core.socketPath,
+      env: gitSpy.env,
     });
-    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
-    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${hostDaemon.port}`;
-      const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
-      const repoRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "repo-term",
-      );
+      const owner = await env.owner();
+      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
 
-      const wsOpened = await openLoopbackFilesChannel(origin, cookie);
-      const portOpened = openPortFilesChannel(hostDaemon, cookie);
+      const wsOpened = await openLoopbackFilesChannel(env.origin, owner.cookie);
+      const secondOpened = isProtoTestBackend()
+        ? await openProtoUnixFilesChannel(stateDirectory)
+        : await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(wsOpened.status).toBe(200);
-      expect(portOpened.status).toBe(200);
-      if (!wsOpened.channel || !portOpened.channel) {
+      expect(secondOpened.status).toBe(200);
+      if (!wsOpened.channel || !secondOpened.channel) {
         throw new Error("Expected both channels to open.");
       }
 
       const wsSnapshots: FilesChangesSnapshot[] = [];
-      const portSnapshots: FilesChangesSnapshot[] = [];
+      const secondSnapshots: FilesChangesSnapshot[] = [];
       let stopWs: (() => void) | undefined;
-      let stopPort: (() => void) | undefined;
+      let stopSecond: (() => void) | undefined;
 
       try {
         const wsRoot = await wsOpened.channel.client.openRoot(repoRef);
-        const portRoot = await portOpened.channel.client.openRoot(repoRef);
-        expect(wsRoot.handle).toBe(portRoot.handle);
+        const secondRoot = await secondOpened.channel.client.openRoot(repoRef);
+        expect(wsRoot.handle).toBe(secondRoot.handle);
 
         // Demand-driven: opening roots without observing changes runs zero git status calls.
-        expect(statusRunCount).toBe(0);
+        expect(gitSpy.statusRunCount()).toBe(0);
 
         stopWs = await wsOpened.channel.client.watchChanges(wsRoot.handle, (s) =>
           wsSnapshots.push(s),
         );
-        stopPort = await portOpened.channel.client.watchChanges(portRoot.handle, (s) =>
-          portSnapshots.push(s),
+        stopSecond = await secondOpened.channel.client.watchChanges(secondRoot.handle, (s) =>
+          secondSnapshots.push(s),
         );
 
         await expect.poll(() => wsSnapshots.length, { timeout: 6_000 }).toBeGreaterThanOrEqual(1);
-        await expect.poll(() => portSnapshots.length, { timeout: 6_000 }).toBeGreaterThanOrEqual(1);
+        await expect
+          .poll(() => secondSnapshots.length, { timeout: 6_000 })
+          .toBeGreaterThanOrEqual(1);
 
-        // Allow FSEvents startup to settle, then confirm only ONE shared status run happened for both clients.
-        await sleep(250);
-        expect(statusRunCount).toBe(1);
-        expect(wsSnapshots[0]).toEqual(portSnapshots[0]);
+        // Allow watcher startup to settle, then confirm only ONE shared status run happened for both clients.
+        await sleep(350);
+        expect(gitSpy.statusRunCount()).toBe(1);
+        expect(wsSnapshots[0]).toEqual(secondSnapshots[0]);
 
         // Mutate a file -> ONE shared recomputation updates BOTH clients.
-        const countBeforeEdit = statusRunCount;
+        const countBeforeEdit = gitSpy.statusRunCount();
         writeFileSync(
           join(fixture.repoDir, "README.md"),
           "# Fixture Repo\n\nInitial line.\nModified line.\nSecond edit.\n",
@@ -311,37 +248,37 @@ test.describe("Files working-tree changes protocol", () => {
           .poll(
             () =>
               wsSnapshots.at(-1)?.entries.find((e) => e.path === "README.md")?.added === 2 &&
-              portSnapshots.at(-1)?.entries.find((e) => e.path === "README.md")?.added === 2,
+              secondSnapshots.at(-1)?.entries.find((e) => e.path === "README.md")?.added === 2,
             { timeout: 6_000 },
           )
           .toBe(true);
-        await sleep(250);
-        expect(statusRunCount).toBe(countBeforeEdit + 1);
+        await sleep(400);
+        expect(gitSpy.statusRunCount()).toBe(countBeforeEdit + 1);
 
         // Disconnect both clients -> tracker must stop computing on subsequent mutations.
         stopWs();
         stopWs = undefined;
         wsOpened.channel.close();
-        stopPort();
-        stopPort = undefined;
-        portOpened.channel.close();
+        stopSecond();
+        stopSecond = undefined;
+        secondOpened.channel.close();
 
-        await sleep(250);
-        const countAfterAllLeft = statusRunCount;
+        await sleep(300);
+        const countAfterAllLeft = gitSpy.statusRunCount();
         writeFileSync(
           join(fixture.repoDir, "README.md"),
           "# Fixture Repo\n\nAfter everyone disconnected.\n",
         );
-        await sleep(700);
-        expect(statusRunCount).toBe(countAfterAllLeft);
+        await sleep(1_500);
+        expect(gitSpy.statusRunCount()).toBe(countAfterAllLeft);
       } finally {
         stopWs?.();
-        stopPort?.();
+        stopSecond?.();
         wsOpened.channel.close();
-        portOpened.channel.close();
+        secondOpened.channel.close();
       }
     } finally {
-      await hostDaemon.stop();
+      await env.dispose();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -349,55 +286,25 @@ test.describe("Files working-tree changes protocol", () => {
   });
 
   test("timeout surfaces changes unavailable while preserving previous change set and leaving terminals unaffected", async () => {
+    test.setTimeout(40_000);
     const root = mkdtempSync("/tmp/sf-to-");
-    const stateDirectory = join(root, "state");
     const fixture = createFilesRepoFixture("sigo-changes-timeout-");
 
-    const baseGit = createReadOnlyGitRunner();
-    let statusAttempts = 0;
-    const flakyGit: ReadOnlyGitRunner = {
-      async run(args, cwd, options): Promise<ReadOnlyGitResult> {
-        if (args.includes("status")) {
-          statusAttempts += 1;
-          if (statusAttempts >= 2) {
-            return { ok: false, reason: "timeout" };
-          }
-        }
-        return baseGit.run(args, cwd, options);
-      },
-    };
-
+    const gitSpy = createGitSpy(root, { stallStatusFromAttempt: 2, stallSeconds: 15 });
     const core = await startCore(join(root, "c"), "files-changes-timeout", undefined, {
       extraTerminals: [{ name: "repo-term", cwd: fixture.nestedDir }],
     });
-    const started = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      port: 0,
-      coreSockets: [core.socketPath],
-      files: {
-        gitRunner: flakyGit,
-        changesDebounceMs: 100,
-        changesMinIntervalMs: 200,
-      },
+    const env = await startLocalEnvironment({
+      root,
+      coreSocket: core.socketPath,
+      env: gitSpy.env,
     });
-    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
-    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${hostDaemon.port}`;
-      const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
-      const repoRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "repo-term",
-      );
+      const owner = await env.owner();
+      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
 
-      const opened = await openLoopbackFilesChannel(origin, cookie);
+      const opened = await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(opened.status).toBe(200);
       if (!opened.channel) throw new Error("Expected loopback Files channel.");
 
@@ -415,12 +322,12 @@ test.describe("Files working-tree changes protocol", () => {
         expect(first.unavailable).toBe(false);
         expect(first.summary).toEqual({ fileCount: 4, added: 3, removed: 1 });
 
-        // Wait for watcher startup + rate limit window, then mutate a file to trigger the timed-out 2nd run.
-        await sleep(350);
+        // Wait for watcher startup + 1s rate limit window, then mutate a file to trigger the timed-out 2nd run.
+        await sleep(1_100);
         writeFileSync(join(fixture.repoDir, "README.md"), "# Trigger timeout\n");
 
         await expect
-          .poll(() => snapshots.some((s) => s.unavailable), { timeout: 6_000 })
+          .poll(() => snapshots.some((s) => s.unavailable), { timeout: 18_000 })
           .toBe(true);
         const unavailableSnap = snapshots.find((s) => s.unavailable);
         expect(unavailableSnap?.unavailableReason).toBe("timeout");
@@ -428,11 +335,7 @@ test.describe("Files working-tree changes protocol", () => {
         expect(unavailableSnap?.summary).toEqual(first.summary);
 
         // Terminals and directory browsing remain completely healthy.
-        const terminalsRes = await fetch(new URL("/api/terminals", origin), {
-          method: "POST",
-          headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-          body: "{}",
-        });
+        const terminalsRes = await owner("/api/terminals");
         expect(terminalsRes.status).toBe(200);
         const dirList = await opened.channel.client.listDir(repoRoot.handle, "");
         expect(dirList.entries.length).toBeGreaterThan(0);
@@ -441,7 +344,7 @@ test.describe("Files working-tree changes protocol", () => {
         opened.channel.close();
       }
     } finally {
-      await hostDaemon.stop();
+      await env.dispose();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
