@@ -15,11 +15,18 @@ use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
     PrepareRestartRequest, PrepareRestartResponse, SendInputRequest, SendInputResponse,
 };
+use sigo_protocol::workspaces::v1::{
+    CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetTaskRequest,
+    GetTaskResponse, ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse,
+    SelectWorkspaceRequest, SelectWorkspaceResponse,
+};
 use sigo_protocol::{
     DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_ENVIRONMENT_DIAGNOSTICS,
     METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_TERMINAL_EXEC_PROGRAM,
     METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
-    METHOD_TERMINAL_SEND_INPUT, SUPPORTED_PROTOCOL_VERSIONS,
+    METHOD_TERMINAL_SEND_INPUT, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
+    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
+    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -45,6 +52,9 @@ pub enum LocalClientError {
 
     #[error("permission denied by local daemon")]
     PermissionDenied,
+
+    #[error("{message}")]
+    Domain { code: String, message: String },
 
     #[error("RPC call failed: {0}")]
     Rpc(String),
@@ -194,6 +204,102 @@ impl LocalDaemonClient {
             .map_err(map_rpc_error)
     }
 
+    /// Calls `WorkspaceReplicaService/Catalog`.
+    pub async fn workspace_catalog(
+        &self,
+        req: &CatalogRequest,
+        timeout: Duration,
+    ) -> Result<CatalogResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKSPACES_CATALOG, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `WorkspaceReplicaService/SelectWorkspace`.
+    pub async fn workspace_select(
+        &self,
+        req: &SelectWorkspaceRequest,
+        timeout: Duration,
+    ) -> Result<SelectWorkspaceResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKSPACES_SELECT, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `WorkspaceReplicaService/ListTasks`.
+    pub async fn workspace_list_tasks(
+        &self,
+        req: &ListTasksRequest,
+        timeout: Duration,
+    ) -> Result<ListTasksResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKSPACES_LIST_TASKS, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `WorkspaceReplicaService/GetTask`.
+    pub async fn workspace_get_task(
+        &self,
+        req: &GetTaskRequest,
+        timeout: Duration,
+    ) -> Result<GetTaskResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKSPACES_GET_TASK, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `WorkspaceReplicaService/Mutate`.
+    pub async fn workspace_mutate(
+        &self,
+        req: &MutateRequest,
+        timeout: Duration,
+    ) -> Result<MutateResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKSPACES_MUTATE, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `WorkspaceReplicaService/Forget`.
+    pub async fn workspace_forget(
+        &self,
+        req: &ForgetRequest,
+        timeout: Duration,
+    ) -> Result<ForgetResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKSPACES_FORGET, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
     /// Opens a dedicated raw mux stream speaking revision 7 binary terminal records
     /// (`InteractiveTerminal` priority, compression strictly disabled per ADR-0072).
     pub fn open_terminal_records_stream(&self) -> Result<MuxStream, LocalClientError> {
@@ -236,9 +342,16 @@ fn map_rpc_error(err: RpcError) -> LocalClientError {
             {
                 return LocalClientError::UpdateDaemon { daemon_version };
             }
-            if status == sigo_channel::rpc::StatusCode::PermissionDenied as i32
-                || status == sigo_channel::rpc::StatusCode::Unauthenticated as i32
-            {
+            if status == sigo_channel::rpc::StatusCode::PermissionDenied as i32 {
+                return LocalClientError::PermissionDenied;
+            }
+            if !domain_code.is_empty() {
+                return LocalClientError::Domain {
+                    code: domain_code,
+                    message,
+                };
+            }
+            if status == sigo_channel::rpc::StatusCode::Unauthenticated as i32 {
                 return LocalClientError::PermissionDenied;
             }
             LocalClientError::Rpc(if message.is_empty() {

@@ -1,6 +1,8 @@
 //! Workspace REST catalog, HTTP oRPC sync (`/v1/workspaces/:id/sync/rpc/*`),
 //! and hibernating WebSocket sync (`sigo-workspace-sync.v1`).
 
+use std::time::Duration;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
@@ -10,6 +12,7 @@ use serde_json::Value;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_tls_with_config};
 
 use crate::ServiceClient;
@@ -17,7 +20,18 @@ use crate::error::{ServiceError, ServiceResult};
 use crate::ws_tls_connector;
 
 pub const WORKSPACES_PATH: &str = "/v1/workspaces";
+pub const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";
 pub const WORKSPACE_SYNC_PROTOCOL: &str = "sigo-workspace-sync.v1";
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedTask {
+    pub status: String,
+    pub workspace_id: String,
+    pub task_id: String,
+    #[serde(default)]
+    pub identifier: Option<String>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -115,6 +129,227 @@ pub enum WorkspacePullOutput {
         role: WorkspaceRole,
         collections: Vec<WorkspaceSnapshotCollection>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum StreamedPullHeader {
+    Delta {
+        seq: i64,
+        workspace_key: String,
+        role: WorkspaceRole,
+        changes: Vec<WorkspaceChangeRecord>,
+    },
+    Snapshot {
+        seq: i64,
+        workspace_key: String,
+        role: WorkspaceRole,
+    },
+}
+
+fn parse_streamed_pull_envelope<F>(
+    bytes: &[u8],
+    mut on_snapshot_item: F,
+) -> ServiceResult<StreamedPullHeader>
+where
+    F: FnMut(&str, Value) -> Result<(), String>,
+{
+    use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
+
+    struct EnvelopeSeed<'a, F>(&'a mut F);
+    impl<'de, F: FnMut(&str, Value) -> Result<(), String>> DeserializeSeed<'de>
+        for EnvelopeSeed<'_, F>
+    {
+        type Value = StreamedPullHeader;
+        fn deserialize<D: de::Deserializer<'de>>(
+            self,
+            deserializer: D,
+        ) -> Result<Self::Value, D::Error> {
+            struct EnvVisitor<'a, F>(&'a mut F);
+            impl<'de, F: FnMut(&str, Value) -> Result<(), String>> Visitor<'de> for EnvVisitor<'_, F> {
+                type Value = StreamedPullHeader;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("oRPC pull response envelope")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                    let mut result = None;
+                    while let Some(key) = map.next_key::<String>()? {
+                        if key == "json" {
+                            result = Some(map.next_value_seed(PullSeed(self.0))?);
+                        } else {
+                            let _: de::IgnoredAny = map.next_value()?;
+                        }
+                    }
+                    result.ok_or_else(|| de::Error::missing_field("json"))
+                }
+            }
+            deserializer.deserialize_map(EnvVisitor(self.0))
+        }
+    }
+
+    struct PullSeed<'a, F>(&'a mut F);
+    impl<'de, F: FnMut(&str, Value) -> Result<(), String>> DeserializeSeed<'de> for PullSeed<'_, F> {
+        type Value = StreamedPullHeader;
+        fn deserialize<D: de::Deserializer<'de>>(
+            self,
+            deserializer: D,
+        ) -> Result<Self::Value, D::Error> {
+            struct PullVisitor<'a, F>(&'a mut F);
+            impl<'de, F: FnMut(&str, Value) -> Result<(), String>> Visitor<'de> for PullVisitor<'_, F> {
+                type Value = StreamedPullHeader;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("WorkspacePullOutput")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                    let mut mode: Option<String> = None;
+                    let mut seq: Option<i64> = None;
+                    let mut workspace_key: Option<String> = None;
+                    let mut role: Option<WorkspaceRole> = None;
+                    let mut changes: Option<Vec<WorkspaceChangeRecord>> = None;
+                    while let Some(key) = map.next_key::<String>()? {
+                        match key.as_str() {
+                            "mode" => mode = Some(map.next_value()?),
+                            "seq" => seq = Some(map.next_value()?),
+                            "workspaceKey" => workspace_key = Some(map.next_value()?),
+                            "role" => role = Some(map.next_value()?),
+                            "changes" => changes = Some(map.next_value()?),
+                            "collections" => {
+                                map.next_value_seed(CollectionsSeqSeed(self.0))?;
+                            }
+                            _ => {
+                                let _: de::IgnoredAny = map.next_value()?;
+                            }
+                        }
+                    }
+                    let mode = mode.ok_or_else(|| de::Error::missing_field("mode"))?;
+                    let seq = seq.ok_or_else(|| de::Error::missing_field("seq"))?;
+                    let workspace_key =
+                        workspace_key.ok_or_else(|| de::Error::missing_field("workspaceKey"))?;
+                    let role = role.ok_or_else(|| de::Error::missing_field("role"))?;
+                    match mode.as_str() {
+                        "snapshot" => Ok(StreamedPullHeader::Snapshot {
+                            seq,
+                            workspace_key,
+                            role,
+                        }),
+                        "delta" => Ok(StreamedPullHeader::Delta {
+                            seq,
+                            workspace_key,
+                            role,
+                            changes: changes.unwrap_or_default(),
+                        }),
+                        other => Err(de::Error::custom(format!("unexpected pull mode {other}"))),
+                    }
+                }
+            }
+            deserializer.deserialize_map(PullVisitor(self.0))
+        }
+    }
+
+    struct CollectionsSeqSeed<'a, F>(&'a mut F);
+    impl<'de, F: FnMut(&str, Value) -> Result<(), String>> DeserializeSeed<'de>
+        for CollectionsSeqSeed<'_, F>
+    {
+        type Value = ();
+        fn deserialize<D: de::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+            struct SeqVisitor<'a, F>(&'a mut F);
+            impl<'de, F: FnMut(&str, Value) -> Result<(), String>> Visitor<'de> for SeqVisitor<'_, F> {
+                type Value = ();
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("snapshot collections array")
+                }
+                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+                    while seq.next_element_seed(OneCollectionSeed(self.0))?.is_some() {}
+                    Ok(())
+                }
+            }
+            deserializer.deserialize_seq(SeqVisitor(self.0))
+        }
+    }
+
+    struct OneCollectionSeed<'a, F>(&'a mut F);
+    impl<'de, F: FnMut(&str, Value) -> Result<(), String>> DeserializeSeed<'de>
+        for OneCollectionSeed<'_, F>
+    {
+        type Value = ();
+        fn deserialize<D: de::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+            struct ColVisitor<'a, F>(&'a mut F);
+            impl<'de, F: FnMut(&str, Value) -> Result<(), String>> Visitor<'de> for ColVisitor<'_, F> {
+                type Value = ();
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("WorkspaceSnapshotCollection")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+                    let mut collection: Option<String> = None;
+                    let mut deferred_items: Option<Vec<Value>> = None;
+                    while let Some(key) = map.next_key::<String>()? {
+                        match key.as_str() {
+                            "collection" => {
+                                let name: String = map.next_value()?;
+                                if let Some(items) = deferred_items.take() {
+                                    for item in items {
+                                        (self.0)(&name, item).map_err(de::Error::custom)?;
+                                    }
+                                }
+                                collection = Some(name);
+                            }
+                            "items" => {
+                                if let Some(ref name) = collection {
+                                    map.next_value_seed(ItemsSeqSeed {
+                                        collection: name,
+                                        callback: self.0,
+                                    })?;
+                                } else {
+                                    deferred_items = Some(map.next_value()?);
+                                }
+                            }
+                            _ => {
+                                let _: de::IgnoredAny = map.next_value()?;
+                            }
+                        }
+                    }
+                    Ok(())
+                }
+            }
+            deserializer.deserialize_map(ColVisitor(self.0))
+        }
+    }
+
+    struct ItemsSeqSeed<'a, F> {
+        collection: &'a str,
+        callback: &'a mut F,
+    }
+    impl<'de, F: FnMut(&str, Value) -> Result<(), String>> DeserializeSeed<'de>
+        for ItemsSeqSeed<'_, F>
+    {
+        type Value = ();
+        fn deserialize<D: de::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+            struct ItemsVisitor<'a, F> {
+                collection: &'a str,
+                callback: &'a mut F,
+            }
+            impl<'de, F: FnMut(&str, Value) -> Result<(), String>> Visitor<'de> for ItemsVisitor<'_, F> {
+                type Value = ();
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("snapshot items array")
+                }
+                fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+                    while let Some(item) = seq.next_element::<Value>()? {
+                        (self.callback)(self.collection, item).map_err(de::Error::custom)?;
+                    }
+                    Ok(())
+                }
+            }
+            deserializer.deserialize_seq(ItemsVisitor {
+                collection: self.collection,
+                callback: self.callback,
+            })
+        }
+    }
+
+    let mut de = serde_json::Deserializer::from_slice(bytes);
+    EnvelopeSeed(&mut on_snapshot_item)
+        .deserialize(&mut de)
+        .map_err(|err| ServiceError::InvalidResponse(err.to_string()))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -441,6 +676,58 @@ impl ServiceClient {
         parse_orpc_response(response).await
     }
 
+    /// Calls `POST /v1/workspaces/:id/sync/rpc/pull` and streams snapshot collection items directly
+    /// into `on_snapshot_item` while deserializing, avoiding buffering thousands of `serde_json::Value`
+    /// DOM objects simultaneously in memory.
+    pub async fn pull_workspace_streaming<F>(
+        &self,
+        bearer: &str,
+        workspace_id: &str,
+        since_seq: i64,
+        on_snapshot_item: F,
+    ) -> ServiceResult<StreamedPullHeader>
+    where
+        F: FnMut(&str, Value) -> Result<(), String>,
+    {
+        let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/sync/rpc/pull"))?;
+        let response = self
+            .http()
+            .post(url)
+            .bearer_auth(bearer)
+            .json(&OrpcEnvelope {
+                json: PullInput { since_seq },
+            })
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        if status == 401 {
+            return Err(ServiceError::Unauthorized);
+        }
+        if status == 429 {
+            return Err(ServiceError::RateLimited);
+        }
+        if !(200..300).contains(&status) {
+            let parsed = response.json::<OrpcErrorEnvelope>().await.ok();
+            let (code, message) = match parsed.and_then(|e| e.json) {
+                Some(err) => (err.code, err.message),
+                None => (None, None),
+            };
+            if status == 404 {
+                return Err(ServiceError::NotFound);
+            }
+            if status == 403 {
+                return Err(ServiceError::Forbidden { code });
+            }
+            return Err(ServiceError::Status {
+                status,
+                code,
+                message,
+            });
+        }
+        let body = response.bytes().await?;
+        parse_streamed_pull_envelope(&body, on_snapshot_item)
+    }
+
     /// Calls `POST /v1/workspaces/:id/sync/rpc/mutate` using the oRPC JSON envelope.
     pub async fn mutate_workspace(
         &self,
@@ -457,6 +744,46 @@ impl ServiceClient {
             .send()
             .await?;
         parse_orpc_response(response).await
+    }
+
+    /// Resolves a Task identifier (`PAY-41` or former Workspace key) via `GET /v1/workspaces/tasks/resolve`.
+    pub async fn resolve_task_by_identifier(
+        &self,
+        bearer: &str,
+        identifier: &str,
+        workspace_id: Option<&str>,
+    ) -> ServiceResult<Option<ResolvedTask>> {
+        let mut url = self.endpoint(TASKS_RESOLVE_PATH)?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("identifier", identifier);
+            if let Some(ws_id) = workspace_id {
+                pairs.append_pair("workspaceId", ws_id);
+            }
+        }
+        let response = self.http().get(url).bearer_auth(bearer).send().await?;
+        let status = response.status().as_u16();
+        if status == 404 {
+            return Ok(None);
+        }
+        if status == 401 {
+            return Err(ServiceError::Unauthorized);
+        }
+        if status == 429 {
+            return Err(ServiceError::RateLimited);
+        }
+        if !(200..300).contains(&status) {
+            return Err(ServiceError::Status {
+                status,
+                code: None,
+                message: None,
+            });
+        }
+        let resolved: ResolvedTask = response
+            .json()
+            .await
+            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+        Ok(Some(resolved))
     }
 
     /// Calls `POST /v1/workspaces/:id/sync/rpc/query` using the oRPC JSON envelope.
@@ -509,7 +836,21 @@ impl ServiceClient {
         let (mut stream, response) =
             connect_async_tls_with_config(request, None, false, Some(ws_tls_connector()))
                 .await
-                .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+                .map_err(|err| match err {
+                    tokio_tungstenite::tungstenite::Error::Http(resp) => {
+                        match resp.status().as_u16() {
+                            401 => ServiceError::Unauthorized,
+                            403 => ServiceError::Forbidden { code: None },
+                            404 => ServiceError::NotFound,
+                            status => ServiceError::Status {
+                                status,
+                                code: None,
+                                message: Some("workspace sync upgrade rejected".to_owned()),
+                            },
+                        }
+                    }
+                    other => ServiceError::WebSocket(other.to_string()),
+                })?;
 
         let negotiated = response
             .headers()
@@ -586,9 +927,23 @@ impl WorkspaceSyncStream {
                         None | Some(2) => {
                             let status = parsed.p.get("s").and_then(Value::as_u64).unwrap_or(200);
                             if !(200..300).contains(&status) {
+                                let err_code = parsed
+                                    .p
+                                    .pointer("/b/json/code")
+                                    .and_then(Value::as_str)
+                                    .map(ToOwned::to_owned);
+                                if status == 401 || err_code.as_deref() == Some("UNAUTHORIZED") {
+                                    return Err(ServiceError::Unauthorized);
+                                }
+                                if status == 403 || err_code.as_deref() == Some("FORBIDDEN") {
+                                    return Err(ServiceError::Forbidden { code: err_code });
+                                }
+                                if status == 404 || err_code.as_deref() == Some("NOT_FOUND") {
+                                    return Err(ServiceError::NotFound);
+                                }
                                 return Err(ServiceError::Status {
                                     status: status as u16,
-                                    code: None,
+                                    code: err_code,
                                     message: Some("workspace sync stream rejected".to_owned()),
                                 });
                             }
@@ -613,6 +968,21 @@ impl WorkspaceSyncStream {
                                 }
                                 "done" => return Ok(None),
                                 "error" => {
+                                    let err_code = payload
+                                        .d
+                                        .as_ref()
+                                        .and_then(|d| d.json.get("code"))
+                                        .and_then(Value::as_str)
+                                        .map(ToOwned::to_owned);
+                                    if err_code.as_deref() == Some("UNAUTHORIZED") {
+                                        return Err(ServiceError::Unauthorized);
+                                    }
+                                    if err_code.as_deref() == Some("FORBIDDEN") {
+                                        return Err(ServiceError::Forbidden { code: err_code });
+                                    }
+                                    if err_code.as_deref() == Some("NOT_FOUND") {
+                                        return Err(ServiceError::NotFound);
+                                    }
                                     return Err(ServiceError::Protocol(
                                         "workspace sync stream returned error event".to_owned(),
                                     ));
@@ -636,7 +1006,21 @@ impl WorkspaceSyncStream {
                         .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
                 }
                 Message::Pong(_) => {}
-                Message::Close(_) => return Ok(None),
+                Message::Close(frame) => {
+                    if let Some(frame) = frame {
+                        let raw_code: u16 = frame.code.into();
+                        if raw_code == 4403 {
+                            return Err(ServiceError::Forbidden {
+                                code: Some("REVOKED".to_owned()),
+                            });
+                        }
+                        if raw_code == 4404 {
+                            return Err(ServiceError::NotFound);
+                        }
+                        let _ = CloseCode::from(raw_code);
+                    }
+                    return Ok(None);
+                }
                 Message::Binary(_) | Message::Frame(_) => {}
             }
         }
@@ -644,14 +1028,16 @@ impl WorkspaceSyncStream {
     }
 
     pub async fn close(mut self) -> ServiceResult<()> {
-        let abort = serde_json::json!({ "i": self.stream_id, "t": 4 });
-        let _ = self
-            .stream
-            .send(Message::Text(abort.to_string().into()))
-            .await;
-        self.stream
-            .close(None)
-            .await
-            .map_err(|err| ServiceError::WebSocket(err.to_string()))
+        // Cloudflare Hibernation WebSockets may not echo a Close frame; bound teardown to 100 ms.
+        let _ = tokio::time::timeout(Duration::from_millis(100), async {
+            let abort = serde_json::json!({ "i": self.stream_id, "t": 4 });
+            let _ = self
+                .stream
+                .send(Message::Text(abort.to_string().into()))
+                .await;
+            let _ = self.stream.close(None).await;
+        })
+        .await;
+        Ok(())
     }
 }

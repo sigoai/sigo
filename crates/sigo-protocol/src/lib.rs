@@ -18,6 +18,12 @@ pub mod terminal {
     }
 }
 
+pub mod workspaces {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.workspaces.v1.rs"));
+    }
+}
+
 /// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`.
 pub const METHOD_ENVIRONMENT_HELLO: &str = "/sigo.environment.v1.EnvironmentService/Hello";
 pub const METHOD_ENVIRONMENT_STATUS: &str = "/sigo.environment.v1.EnvironmentService/Status";
@@ -34,10 +40,25 @@ pub const METHOD_TERMINAL_PREPARE_RESTART: &str =
 /// Dedicated raw mux stream path for revision 7 binary terminal records (`InteractiveTerminal`, uncompressed).
 pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminal.v1.TerminalService/Records";
 
+/// Fully qualified RPC method paths for `sigo.workspaces.v1.WorkspaceReplicaService`.
+pub const METHOD_WORKSPACES_CATALOG: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Catalog";
+pub const METHOD_WORKSPACES_SELECT: &str =
+    "/sigo.workspaces.v1.WorkspaceReplicaService/SelectWorkspace";
+pub const METHOD_WORKSPACES_LIST_TASKS: &str =
+    "/sigo.workspaces.v1.WorkspaceReplicaService/ListTasks";
+pub const METHOD_WORKSPACES_GET_TASK: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/GetTask";
+pub const METHOD_WORKSPACES_MUTATE: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Mutate";
+pub const METHOD_WORKSPACES_FORGET: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Forget";
+
 /// Stable domain error codes carried in `sigo.rpc.v1.Trailer.domain_code`.
 pub const DOMAIN_CODE_UPDATE_CLIENT: &str = "update_client";
 pub const DOMAIN_CODE_UPDATE_DAEMON: &str = "update_daemon";
 pub const DOMAIN_CODE_PERMISSION_DENIED: &str = "permission_denied";
+pub const DOMAIN_CODE_SIGN_IN_REQUIRED: &str = "sign_in_required";
+pub const DOMAIN_CODE_ACCOUNT_MISMATCH: &str = "account_mismatch";
+pub const DOMAIN_CODE_SYNC_PENDING: &str = "sync_pending";
+pub const DOMAIN_CODE_USAGE: &str = "usage";
+pub const DOMAIN_CODE_FAILED: &str = "failed";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

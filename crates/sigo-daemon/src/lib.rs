@@ -15,6 +15,7 @@ pub mod rpc_server;
 pub mod service;
 pub mod streams;
 pub mod supervisor;
+pub mod workspace_replica;
 
 #[cfg(test)]
 mod tests {
@@ -68,6 +69,7 @@ mod tests {
                 sockets: vec![state.join("missing-core.sock")],
             },
             handoff_path: None,
+            replica_credential_reader: None,
         })
         .await;
 
@@ -145,6 +147,7 @@ mod tests {
                 sockets: vec![state.join("missing.sock")],
             },
             handoff_path: None,
+            replica_credential_reader: None,
         })
         .await
         {
@@ -211,6 +214,10 @@ mod tests {
                     source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
                     sockets: vec![],
                 },
+            ),
+            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
+                state.clone(),
+                None,
             ),
             restart_tx: None,
         });

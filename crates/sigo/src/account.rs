@@ -88,7 +88,13 @@ struct ActiveCredential {
     bearer: String,
 }
 
-struct ResolvedAccount {
+pub(crate) struct ResolvedAccount {
+    pub service: ServiceOrigin,
+    pub bearer: String,
+    pub user: AccountUser,
+}
+
+struct AccountResolution {
     service: ServiceOrigin,
     credential: ActiveCredential,
     account: AccountUser,
@@ -108,7 +114,7 @@ fn build_runtime() -> Result<tokio::runtime::Runtime, CliError> {
         })
 }
 
-fn read_service_origin() -> Result<ServiceOrigin, CliError> {
+pub(crate) fn read_service_origin() -> Result<ServiceOrigin, CliError> {
     ServiceOrigin::from_env().map_err(|_| {
         CliError::new(
             ErrorCode::Usage,
@@ -237,7 +243,10 @@ async fn release_session_best_effort(service: &ServiceOrigin, bearer: &str) {
     }
 }
 
-async fn resolve_account(state_dir: &Path, check_local: bool) -> Result<ResolvedAccount, CliError> {
+async fn resolve_account(
+    state_dir: &Path,
+    check_local: bool,
+) -> Result<AccountResolution, CliError> {
     let service = read_service_origin()?;
     let (credential, source) = if let Ok(env_token) = std::env::var("SIGO_TOKEN") {
         (
@@ -274,12 +283,53 @@ async fn resolve_account(state_dir: &Path, check_local: bool) -> Result<Resolved
     if check_local {
         check_local_account(state_dir, &service, &session.user.id)?;
     }
-    Ok(ResolvedAccount {
+    Ok(AccountResolution {
         service,
         credential,
         account: session.user,
         source,
     })
+}
+
+pub(crate) async fn resolve_account_for_cli(
+    state_dir: &Path,
+    check_local: bool,
+) -> Result<ResolvedAccount, CliError> {
+    let resolved = resolve_account(state_dir, check_local).await?;
+    Ok(ResolvedAccount {
+        service: resolved.service,
+        bearer: resolved.credential.bearer,
+        user: resolved.account,
+    })
+}
+
+async fn forget_local_replica_async(
+    state_dir: &Path,
+    service_origin: &str,
+    account_id: &str,
+    receipt_id: &str,
+) {
+    crate::workspace::forget_workspace_default(state_dir, service_origin, account_id);
+    if let Ok(client) =
+        sigo_daemon::client::LocalDaemonClient::connect(state_dir, Duration::from_millis(1_500))
+            .await
+    {
+        let res = client
+            .workspace_forget(
+                &sigo_protocol::workspaces::v1::ForgetRequest {
+                    service: service_origin.to_owned(),
+                    account_id: account_id.to_owned(),
+                    receipt_id: receipt_id.to_owned(),
+                },
+                Duration::from_secs(5),
+            )
+            .await;
+        client.close();
+        if res.is_ok() {
+            return;
+        }
+    }
+    forget_local_replica_best_effort(state_dir, service_origin, account_id, receipt_id);
 }
 
 pub fn run_login(
@@ -362,17 +412,18 @@ async fn login_async(
         )
     };
 
-    let persist_result = (|| -> Result<WriteStorageMode, CliError> {
+    let persist_result = {
         let _linked = check_local_account(&state_dir, &service, &account.id)?;
         if let Some(ref prev) = previous
             && prev.account_id != account.id
         {
-            forget_local_replica_best_effort(
+            forget_local_replica_async(
                 &state_dir,
                 service.as_str(),
                 &prev.account_id,
                 prev.receipt_id(),
-            );
+            )
+            .await;
         }
         let to_store = StoredAccountCredential {
             kind: credential.kind,
@@ -381,7 +432,7 @@ async fn login_async(
             receipt_id: Some(Uuid::new_v4().to_string()),
         };
         store.write(&to_store).map_err(map_store_error)
-    })();
+    };
 
     let mode = match persist_result {
         Ok(mode) => mode,
@@ -469,12 +520,13 @@ async fn logout_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     let store = AccountCredentialStore::open(&state_dir, service.as_str());
     let previous = store.read().map_err(map_store_error)?;
     if let Some(ref prev) = previous {
-        forget_local_replica_best_effort(
+        forget_local_replica_async(
             &state_dir,
             service.as_str(),
             &prev.account_id,
             prev.receipt_id(),
-        );
+        )
+        .await;
     }
     store.clear().map_err(map_store_error)?;
 

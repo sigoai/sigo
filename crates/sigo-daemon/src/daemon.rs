@@ -30,6 +30,17 @@ use crate::rpc_server::{
 };
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
+use crate::workspace_replica::{ReplicaCredentialReader, WorkspaceReplicaManager};
+
+/// Wrapper around [`ReplicaCredentialReader`] so [`DaemonOptions`] can derive `Debug`.
+#[derive(Clone)]
+pub struct ReplicaCredentialProvider(pub ReplicaCredentialReader);
+
+impl std::fmt::Debug for ReplicaCredentialProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ReplicaCredentialProvider(<fn>)")
+    }
+}
 
 /// Non-core SQLite stores checked under per-module supervision at daemon startup.
 ///
@@ -52,6 +63,8 @@ pub struct DaemonOptions {
     pub core_config: CoreConfig,
     /// Optional handoff state file (`handoff.pb`) passed across a planned daemon restart.
     pub handoff_path: Option<PathBuf>,
+    /// Optional callback reading stored account credentials for Workspace replica requests.
+    pub replica_credential_reader: Option<ReplicaCredentialProvider>,
 }
 
 /// Live handle to a started in-process or foreground Host daemon.
@@ -64,6 +77,7 @@ pub struct RunningDaemon {
     pub supervision: SupervisionRegistry,
     pub relay_state: RelayState,
     pub streams: TerminalStreamManager,
+    pub workspace_replica: WorkspaceReplicaManager,
     state_dir: PathBuf,
     shutdown_tx: watch::Sender<bool>,
     rpc_listener: Option<LocalRpcListener>,
@@ -143,6 +157,7 @@ impl RunningDaemon {
             .map_err(|err| format!("Failed to write handoff state: {err}"))?;
 
         // 5. Release SQLite WAL instance lock cleanly right before launching replacement.
+        self.workspace_replica.shutdown().await;
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
         }
@@ -198,6 +213,7 @@ impl RunningDaemon {
             listener.stop().await;
         }
         self.streams.close_all().await;
+        self.workspace_replica.shutdown().await;
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
         }
@@ -254,6 +270,10 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     let relay_state = RelayState::new();
     let streams =
         TerminalStreamManager::new(options.state_dir.clone(), options.core_config.clone());
+    let workspace_replica = WorkspaceReplicaManager::new(
+        options.state_dir.clone(),
+        options.replica_credential_reader.map(|p| p.0),
+    );
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (restart_tx, restart_rx) = mpsc::unbounded_channel();
 
@@ -307,12 +327,14 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             "diagnostics".to_owned(),
             "status".to_owned(),
             "terminal_records_v7".to_owned(),
+            "workspace_replica".to_owned(),
         ],
         workbench_origin: owner_info.origin.clone(),
         core_config: options.core_config.clone(),
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
         streams: streams.clone(),
+        workspace_replica: workspace_replica.clone(),
         restart_tx: Some(restart_tx),
     });
 
@@ -338,8 +360,9 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         let _ = record_startup_serving(&options.state_dir, &options.app_version, now_unix_ms());
     }
 
-    // 6. Supervise non-core SQLite stores and Relay connector OFF the `hello` critical path.
+    // 6. Supervise non-core SQLite stores, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
     supervise_non_core_stores(&options.state_dir, &supervision);
+    workspace_replica.resume_pending_outboxes_at_boot();
     spawn_relay_supervisor(
         options.state_dir.clone(),
         relay_state.clone(),
@@ -367,6 +390,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         supervision,
         relay_state,
         streams,
+        workspace_replica,
         state_dir: options.state_dir,
         shutdown_tx,
         rpc_listener: Some(rpc_listener),
