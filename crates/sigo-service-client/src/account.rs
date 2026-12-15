@@ -67,6 +67,20 @@ pub struct ServiceMetadata {
     pub relay: String,
 }
 
+/// Ed25519 public signing key published in a Service's JWKS document.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ServiceSigningKey {
+    pub kid: String,
+    pub kty: String,
+    pub crv: String,
+    pub x: String,
+}
+
+#[derive(Deserialize)]
+struct RawJwksDocument {
+    keys: Vec<serde_json::Value>,
+}
+
 impl ServiceMetadata {
     pub fn relay_origin(&self) -> ServiceResult<ServiceOrigin> {
         ServiceOrigin::parse(&self.relay)
@@ -232,6 +246,54 @@ impl ServiceClient {
             ));
         }
         Ok(metadata)
+    }
+
+    /// Reads the Service's JWKS document and extracts valid Ed25519 signing keys (up to 32 entries).
+    ///
+    /// Enforces that `jwks_url` shares the Service's own origin (never delegating verification
+    /// to another origin).
+    pub async fn fetch_jwks(&self, jwks_url: &str) -> ServiceResult<Vec<ServiceSigningKey>> {
+        let parsed = Url::parse(jwks_url)
+            .map_err(|err| ServiceError::InvalidResponse(format!("invalid jwks URL: {err}")))?;
+        if parsed.origin().ascii_serialization() != self.origin().as_str() {
+            return Err(ServiceError::InvalidResponse(
+                "jwks origin does not match service origin".to_owned(),
+            ));
+        }
+        let response = self.http().get(parsed).send().await?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(ServiceError::Status {
+                status: status.as_u16(),
+                code: None,
+                message: Some("jwks fetch failed".to_owned()),
+            });
+        }
+        let doc: RawJwksDocument = response
+            .json()
+            .await
+            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
+        if doc.keys.len() > 32 {
+            return Err(ServiceError::InvalidResponse(
+                "jwks exceeds maximum key count".to_owned(),
+            ));
+        }
+        let mut keys = Vec::new();
+        for raw in doc.keys {
+            if let Ok(key) = serde_json::from_value::<ServiceSigningKey>(raw)
+                && !key.kid.is_empty()
+                && key.kty == "OKP"
+                && key.crv == "Ed25519"
+                && key.x.len() == 43
+                && key
+                    .x
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                keys.push(key);
+            }
+        }
+        Ok(keys)
     }
 
     /// Reads `GET /api/auth/get-session` with the provided Bearer token (session or PAT).

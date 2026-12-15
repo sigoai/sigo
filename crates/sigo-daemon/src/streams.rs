@@ -864,6 +864,10 @@ impl TerminalStreamManager {
         live
     }
 
+    pub async fn find_core_session(&self, core_id: &str) -> Option<(PathBuf, CoreSession)> {
+        self.find_core(core_id).await
+    }
+
     async fn find_core(&self, core_id: &str) -> Option<(PathBuf, CoreSession)> {
         {
             let guard = self.inner.cores.lock().await;

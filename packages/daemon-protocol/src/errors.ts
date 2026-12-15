@@ -7,6 +7,11 @@ export const RUNTIME_UNAVAILABLE_DOMAIN_CODE = "runtime_unavailable";
 export const BOT_NOT_FOUND_DOMAIN_CODE = "bot_not_found";
 export const BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE = "bot_conversation_version_mismatch";
 export const INVALID_REQUEST_DOMAIN_CODE = "invalid_request";
+export const CORE_UNAVAILABLE_DOMAIN_CODE = "core_unavailable";
+export const LAYOUT_UNAVAILABLE_DOMAIN_CODE = "layout_unavailable";
+export const CONTROL_DENIED_DOMAIN_CODE = "control_denied";
+export const OUTCOME_UNKNOWN_DOMAIN_CODE = "outcome_unknown";
+export const UNSUPPORTED_INTENT_DOMAIN_CODE = "unsupported_intent";
 export const OWNER_ONLY_DOMAIN_CODE = "owner_only";
 
 export class DaemonRpcError extends Error {

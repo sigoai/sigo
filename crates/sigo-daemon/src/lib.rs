@@ -1,5 +1,6 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072).
 
+pub mod access;
 pub mod account_link;
 pub mod agents;
 pub mod client;
@@ -9,6 +10,7 @@ pub mod core_probe;
 pub mod daemon;
 pub mod handoff;
 pub mod health;
+pub mod layout;
 pub mod logging;
 pub mod loopback;
 pub mod paths;
@@ -225,6 +227,7 @@ mod tests {
                 SupervisionRegistry::new(),
             ),
         );
+        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
@@ -239,9 +242,11 @@ mod tests {
             },
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
+            access: crate::access::AccessManager::new(state.clone()),
             streams,
             agents,
             inbox,
+            layout,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state.clone(),
                 None,

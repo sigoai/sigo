@@ -1,9 +1,14 @@
 import { join } from "node:path";
 
 import { issueLocalOwnerToken, readLocalCredential } from "../../../contexts/access/src/server.ts";
+import {
+  callProtoAccessOrCatalogRoute,
+  isProtoAccessOrCatalogPath,
+} from "../../../contexts/environment/src/client/proto-access.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
 import { runHostDaemon } from "../host-daemon-fixture.ts";
 import {
+  callProtoLayoutHttpRoute,
   connectProtoLoopbackDaemon,
   getProtoInboxAsResponse,
   isProtoTestBackend,
@@ -11,6 +16,7 @@ import {
   redeemProtoLocalOwnerCookie,
   streamProtoEnvironmentAsNdjsonResponse,
   streamProtoInboxAsNdjsonResponse,
+  streamProtoLayoutWatchAsNdjsonResponse,
 } from "../proto-backend/index.ts";
 import {
   workbenchClient,
@@ -27,6 +33,30 @@ import {
 function loopbackWire(origin: string, cookie: string): WorkbenchWire {
   return {
     async post(path, body, signal) {
+      if (isProtoAccessOrCatalogPath(path)) {
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        try {
+          let parsedBody: unknown = {};
+          if (body.length > 0) {
+            try {
+              parsedBody = JSON.parse(body);
+            } catch {
+              return { response: Response.json({ error: "invalid_request" }, { status: 400 }) };
+            }
+          }
+          const reply = await callProtoAccessOrCatalogRoute(
+            client.session,
+            path,
+            parsedBody,
+            signal,
+          );
+          if (reply) {
+            return { response: Response.json(reply.body ?? {}, { status: reply.status }) };
+          }
+        } finally {
+          client.close();
+        }
+      }
       const response = await fetch(new URL(path, origin), {
         method: "POST",
         headers: { Origin: origin, "Content-Type": "application/json", Cookie: cookie },
@@ -96,6 +126,59 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
           client.close();
         }
       }
+      if (isProtoAccessOrCatalogPath(path)) {
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        try {
+          let parsedBody: unknown = {};
+          if (body.length > 0) {
+            try {
+              parsedBody = JSON.parse(body);
+            } catch {
+              return { response: Response.json({ error: "invalid_request" }, { status: 400 }) };
+            }
+          }
+          const reply = await callProtoAccessOrCatalogRoute(
+            client.session,
+            path,
+            parsedBody,
+            signal,
+          );
+          if (reply) {
+            return { response: Response.json(reply.body ?? {}, { status: reply.status }) };
+          }
+        } finally {
+          client.close();
+        }
+      }
+      if (
+        (path === "/api/layout" || path === "/api/layout/edit" || path === "/api/layout/watch") &&
+        Buffer.byteLength(body, "utf8") <= 4096
+      ) {
+        let parsed: unknown;
+        try {
+          parsed = body ? JSON.parse(body) : {};
+        } catch {
+          return {
+            response: Response.json({ error: "invalid_request" }, { status: 400 }),
+          };
+        }
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        if (path === "/api/layout/watch") {
+          const response = await streamProtoLayoutWatchAsNdjsonResponse(
+            client.session,
+            parsed,
+            () => client.close(),
+            signal,
+          );
+          return { response };
+        }
+        try {
+          const response = await callProtoLayoutHttpRoute(client.rpc, path, parsed, signal);
+          return { response };
+        } finally {
+          client.close();
+        }
+      }
       const response = await fetch(new URL(path, origin), {
         method: "POST",
         headers: { Origin: origin, "Content-Type": "application/json", Cookie: cookie },
@@ -107,18 +190,10 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
   };
 }
 
-// Non-gateway workbench routes still pending Stage 6/7 Rust capability slices (SIGO-830 records these explicitly).
+// Non-gateway workbench routes still pending Stage 6/7 Rust capability slices.
 const PROTO_LOOPBACK_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
-  "environment-stream":
-    "createTerminal helper inside environment-stream requires /api/layout/edit (Layout slice; StreamEnvironment snapshot/delta/reconnect is verified directly in loopback-gateway.spec.ts)",
-  "layout-conflict": "Layout read/edit endpoints are owned by the Stage 6/7 Layout slice",
-  "layout-watch": "Layout watch stream is owned by the Stage 6/7 Layout slice",
-  "create-terminal": "Layout create-terminal intent is owned by the Stage 6/7 Layout slice",
-  rerun: "Terminal rerun endpoint is owned by the Stage 6/7 Layout/Terminals slice",
+  rerun: "Terminal rerun endpoint is owned by the Stage 6/7 Terminals slice",
   "handoff-report": "Handoff report endpoints are owned by the Stage 6/7 Notifications slice",
-  "owner-devices": "Owner device management endpoints are owned by the Stage 6/7 Access slice",
-  "owner-tickets": "Add phone ticket endpoints are owned by the Stage 6/7 Access slice",
-  "device-policy": "Device policy endpoints are owned by the Stage 6/7 Access slice",
 };
 
 const useProtoRustDaemon = isProtoTestBackend();

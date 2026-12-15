@@ -1,5 +1,11 @@
 //! Generated Protobuf control-plane types and service method paths for Sigo (ADR-0072).
 
+pub mod access {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.access.v1.rs"));
+    }
+}
+
 pub mod bots {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.bots.v1.rs"));
@@ -11,6 +17,12 @@ pub mod descriptor;
 pub mod environment {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.environment.v1.rs"));
+    }
+}
+
+pub mod layout {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.layout.v1.rs"));
     }
 }
 
@@ -38,6 +50,46 @@ pub mod workspaces {
         include!(concat!(env!("OUT_DIR"), "/sigo.workspaces.v1.rs"));
     }
 }
+
+/// Fully qualified RPC method paths for `sigo.access.v1.DeviceAccessService`.
+pub const METHOD_DEVICE_ACCESS_REDEEM_GRANT: &str =
+    "/sigo.access.v1.DeviceAccessService/RedeemGrant";
+pub const METHOD_DEVICE_ACCESS_REDEEM_TICKET: &str =
+    "/sigo.access.v1.DeviceAccessService/RedeemTicket";
+pub const METHOD_DEVICE_ACCESS_GET_APPROVAL_STATUS: &str =
+    "/sigo.access.v1.DeviceAccessService/GetApprovalStatus";
+pub const METHOD_DEVICE_ACCESS_LIST_DEVICES: &str =
+    "/sigo.access.v1.DeviceAccessService/ListDevices";
+pub const METHOD_DEVICE_ACCESS_SET_POLICY: &str = "/sigo.access.v1.DeviceAccessService/SetPolicy";
+pub const METHOD_DEVICE_ACCESS_APPROVE_DEVICE: &str =
+    "/sigo.access.v1.DeviceAccessService/ApproveDevice";
+pub const METHOD_DEVICE_ACCESS_DENY_DEVICE: &str = "/sigo.access.v1.DeviceAccessService/DenyDevice";
+pub const METHOD_DEVICE_ACCESS_CONFIRM_DEVICE: &str =
+    "/sigo.access.v1.DeviceAccessService/ConfirmDevice";
+pub const METHOD_DEVICE_ACCESS_REVOKE_DEVICE: &str =
+    "/sigo.access.v1.DeviceAccessService/RevokeDevice";
+pub const METHOD_DEVICE_ACCESS_LOGOUT: &str = "/sigo.access.v1.DeviceAccessService/Logout";
+
+/// Fully qualified RPC method paths for `sigo.access.v1.OwnerAccessService`.
+pub const METHOD_OWNER_ACCESS_LIST_DEVICES: &str =
+    "/sigo.access.v1.OwnerAccessService/ListOwnerDevices";
+pub const METHOD_OWNER_ACCESS_SET_POLICY: &str =
+    "/sigo.access.v1.OwnerAccessService/SetOwnerPolicy";
+pub const METHOD_OWNER_ACCESS_APPROVE_DEVICE: &str =
+    "/sigo.access.v1.OwnerAccessService/ApproveOwnerDevice";
+pub const METHOD_OWNER_ACCESS_DENY_DEVICE: &str =
+    "/sigo.access.v1.OwnerAccessService/DenyOwnerDevice";
+pub const METHOD_OWNER_ACCESS_CONFIRM_DEVICE: &str =
+    "/sigo.access.v1.OwnerAccessService/ConfirmOwnerDevice";
+pub const METHOD_OWNER_ACCESS_REVOKE_DEVICE: &str =
+    "/sigo.access.v1.OwnerAccessService/RevokeOwnerDevice";
+pub const METHOD_OWNER_ACCESS_RESTORE_DEVICE: &str =
+    "/sigo.access.v1.OwnerAccessService/RestoreOwnerDevice";
+pub const METHOD_OWNER_ACCESS_ISSUE_TICKET: &str = "/sigo.access.v1.OwnerAccessService/IssueTicket";
+pub const METHOD_OWNER_ACCESS_GET_TICKET_STATUS: &str =
+    "/sigo.access.v1.OwnerAccessService/GetTicketStatus";
+pub const METHOD_OWNER_ACCESS_CANCEL_TICKET: &str =
+    "/sigo.access.v1.OwnerAccessService/CancelTicket";
 
 /// Fully qualified RPC method paths for `sigo.bots.v1.BotsService` (served by `sigo-runtime`).
 pub const METHOD_BOTS_LIST: &str = "/sigo.bots.v1.BotsService/ListBots";
@@ -101,6 +153,11 @@ pub const METHOD_COMPUTER_REFRESH_LINK: &str = "/sigo.environment.v1.ComputerSer
 pub const METHOD_COMPUTER_LIST_LOCAL_DEVICES: &str =
     "/sigo.environment.v1.ComputerService/ListLocalDevices";
 
+/// Fully qualified RPC method paths for `sigo.layout.v1.LayoutService`.
+pub const METHOD_LAYOUT_READ: &str = "/sigo.layout.v1.LayoutService/ReadLayout";
+pub const METHOD_LAYOUT_EDIT: &str = "/sigo.layout.v1.LayoutService/EditLayout";
+pub const METHOD_LAYOUT_WATCH: &str = "/sigo.layout.v1.LayoutService/WatchLayout";
+
 /// Fully qualified RPC method paths for `sigo.terminal.v1.TerminalService`.
 pub const METHOD_TERMINAL_LIST_CATALOG: &str = "/sigo.terminal.v1.TerminalService/ListCatalog";
 pub const METHOD_TERMINAL_SEND_INPUT: &str = "/sigo.terminal.v1.TerminalService/SendInput";
@@ -137,6 +194,10 @@ pub const METHOD_WORKSPACES_LIST_DOCUMENTS: &str =
     "/sigo.workspaces.v1.WorkspaceReplicaService/ListDocuments";
 pub const METHOD_WORKSPACES_GET_DOCUMENT: &str =
     "/sigo.workspaces.v1.WorkspaceReplicaService/GetDocument";
+pub const METHOD_WORKSPACES_LIST_PROJECTS: &str =
+    "/sigo.workspaces.v1.WorkspaceReplicaService/ListProjects";
+pub const METHOD_WORKSPACES_GET_PROJECT: &str =
+    "/sigo.workspaces.v1.WorkspaceReplicaService/GetProject";
 pub const METHOD_WORKSPACES_MUTATE: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Mutate";
 pub const METHOD_WORKSPACES_FORGET: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Forget";
 
@@ -155,6 +216,20 @@ pub const DOMAIN_CODE_RUNTIME_UNAVAILABLE: &str = "runtime_unavailable";
 pub const DOMAIN_CODE_BOT_NOT_FOUND: &str = "bot_not_found";
 pub const DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
 pub const DOMAIN_CODE_INVALID_REQUEST: &str = "invalid_request";
+pub const DOMAIN_CODE_DEVICE_ONLY: &str = "device_only";
+pub const DOMAIN_CODE_SESSION_REQUIRED: &str = "session_required";
+pub const DOMAIN_CODE_INVALID_PROOF: &str = "invalid_proof";
+pub const DOMAIN_CODE_INVALID_GRANT: &str = "invalid_grant";
+pub const DOMAIN_CODE_INVALID_TICKET: &str = "invalid_ticket";
+pub const DOMAIN_CODE_DEVICE_REVOKED: &str = "device_revoked";
+pub const DOMAIN_CODE_SERVICE_UNAVAILABLE: &str = "service_unavailable";
+pub const DOMAIN_CODE_UNKNOWN_DEVICE: &str = "unknown_device";
+pub const DOMAIN_CODE_UNKNOWN_REQUEST: &str = "unknown_request";
+pub const DOMAIN_CODE_CURRENT_DEVICE: &str = "current_device";
+pub const DOMAIN_CODE_LAYOUT_UNAVAILABLE: &str = "layout_unavailable";
+pub const DOMAIN_CODE_CONTROL_DENIED: &str = "control_denied";
+pub const DOMAIN_CODE_OUTCOME_UNKNOWN: &str = "outcome_unknown";
+pub const DOMAIN_CODE_UNSUPPORTED_INTENT: &str = "unsupported_intent";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

@@ -1,0 +1,675 @@
+//! Device trust, BootstrapGrant enrollment, approval workflow, AddDeviceTicket management,
+//! and immediate session revocation watch (ADR-0002, ADR-0014, ADR-0066, ADR-0072).
+
+pub mod grant;
+pub mod rpc;
+pub mod store;
+pub mod watch;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use sigo_channel::limits::POINT_SIZE;
+use sigo_channel::rpc::{StatusCode, Trailer};
+use sigo_protocol::{
+    DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY, DOMAIN_CODE_PERMISSION_DENIED,
+    DOMAIN_CODE_SESSION_REQUIRED,
+};
+use sigo_service_client::environments::EnvironmentLinkStatusRequest;
+use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::{ServiceClient, ServiceOrigin};
+use tokio::sync::watch as tokio_watch;
+
+use crate::access::grant::{
+    GrantExpectation, ServiceJwksCache, ValidatedDeviceLabel, device_jwk_from_point,
+    opens_commitment, parse_grant_kid, verification_code, verify_bootstrap_grant,
+};
+use crate::access::store::{
+    AccessStore, ApprovalPollStatus, GrantLink, GrantRedemptionOutcome, StoredDeviceTrust,
+    TicketRedemptionOutcome,
+};
+use crate::access::watch::{AccessRevocationWatch, DeviceSessionWatch};
+use crate::health::now_unix_ms;
+use crate::peer::PeerCredentials;
+use crate::relay_link::read_environment_snapshot;
+
+const LINK_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Parameters for redeeming a BootstrapGrant JWT on an authenticated Relay channel.
+pub struct ChannelGrantRedemption<'a> {
+    pub device_id: &'a str,
+    pub device_public_key: &'a [u8; POINT_SIZE],
+    pub environment_key_b64u: &'a str,
+    pub challenge: &'a str,
+    pub commitment: &'a str,
+    pub grant_jwt: &'a str,
+    pub nonce: &'a str,
+    pub label: Option<&'a ValidatedDeviceLabel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChannelGrantResult {
+    Trusted,
+    Pending { receipt: String, expires_at_ms: i64 },
+    InvalidGrant,
+    DeviceRevoked,
+    ServiceUnavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalDecisionResult {
+    Decided,
+    InvalidProof,
+    UnknownRequest,
+    ServiceUnavailable,
+}
+
+/// Central Access authority held on `DaemonRpcState`.
+///
+/// Combines SQLite persistence (`access.sqlite`), cached Service JWKS verification, and the
+/// in-memory `AccessRevocationWatch` registry so device revocation immediately tears down all
+/// active Relay sessions and child streams.
+#[derive(Clone)]
+pub struct AccessManager {
+    store: AccessStore,
+    watch: AccessRevocationWatch,
+    jwks: ServiceJwksCache,
+}
+
+impl AccessManager {
+    pub fn new(state_dir: PathBuf) -> Self {
+        Self {
+            store: AccessStore::new(state_dir),
+            watch: AccessRevocationWatch::new(),
+            jwks: ServiceJwksCache::new(),
+        }
+    }
+
+    pub fn store(&self) -> &AccessStore {
+        &self.store
+    }
+
+    pub fn watch(&self) -> &AccessRevocationWatch {
+        &self.watch
+    }
+
+    /// Subscribes a live session or stream for `device_id` to immediate revocation notifications.
+    ///
+    /// If `device_id` is not currently trusted in `access.sqlite`, returns a pre-triggered watch
+    /// whose `is_revoked()` is immediately `true`.
+    pub fn watch_device(&self, device_id: &str) -> DeviceSessionWatch {
+        if !self.store.is_trusted(device_id) {
+            return self.watch.already_revoked(device_id);
+        }
+        let guard = self.watch.watch_device(device_id);
+        // Re-check after registering so a concurrent revocation between check and insert cannot be missed.
+        if !self.store.is_trusted(device_id) {
+            self.watch.notify_revoked(device_id);
+        }
+        guard
+    }
+
+    pub fn check_device_trust(&self, device_id: &str) -> StoredDeviceTrust {
+        self.store.check_device_trust(device_id)
+    }
+
+    /// Revokes `device_id` (trusted or not) and immediately tears down all active sessions/streams.
+    pub fn revoke_device(&self, device_id: &str) -> Result<bool, String> {
+        let removed = self.store.revoke_device(device_id)?;
+        self.watch.notify_revoked(device_id);
+        Ok(removed)
+    }
+
+    /// Revokes `device_id` ONLY if it is currently a trusted device (Local owner semantics),
+    /// immediately tearing down all active sessions/streams on success.
+    pub fn revoke_known_device(&self, device_id: &str) -> Result<bool, String> {
+        let removed = self.store.revoke_known_device(device_id)?;
+        if removed {
+            self.watch.notify_revoked(device_id);
+        }
+        Ok(removed)
+    }
+
+    /// Redeems a BootstrapGrant JWT bound to an authenticated Relay channel's device key,
+    /// Flight 1 commitment, and responder challenge.
+    pub async fn redeem_channel_grant(
+        &self,
+        redemption: ChannelGrantRedemption<'_>,
+    ) -> ChannelGrantResult {
+        let ChannelGrantRedemption {
+            device_id,
+            device_public_key,
+            environment_key_b64u,
+            challenge,
+            commitment,
+            grant_jwt,
+            nonce,
+            label,
+        } = redemption;
+        let device_jwk = device_jwk_from_point(device_public_key);
+        if !opens_commitment(commitment, &device_jwk, nonce) {
+            return ChannelGrantResult::InvalidGrant;
+        }
+        let Some(linked) = read_environment_snapshot(self.store.state_dir())
+            .ok()
+            .flatten()
+            .filter(|s| s.unlinked_at.is_none())
+        else {
+            return ChannelGrantResult::InvalidGrant;
+        };
+        let Some(kid) = parse_grant_kid(grant_jwt) else {
+            return ChannelGrantResult::InvalidGrant;
+        };
+        let signing_key = match self.jwks.signing_key(&linked.service_origin, &kid).await {
+            Ok(Some(key)) => key,
+            Ok(None) => return ChannelGrantResult::InvalidGrant,
+            Err(_) => return ChannelGrantResult::ServiceUnavailable,
+        };
+        let now_secs = now_unix_ms() / 1000;
+        let expected = GrantExpectation {
+            issuer: &linked.service_origin,
+            account_id: &linked.account_id,
+            environment_id: &linked.environment_id,
+            now_secs,
+        };
+        let Some(accepted) =
+            verify_bootstrap_grant(grant_jwt, &signing_key, &device_jwk, &expected)
+        else {
+            return ChannelGrantResult::InvalidGrant;
+        };
+
+        let code = verification_code(environment_key_b64u, &device_jwk, challenge, nonce);
+        let link = GrantLink {
+            service: linked.service_origin.clone(),
+            account_id: linked.account_id.clone(),
+            generation: accepted.generation.clone(),
+        };
+
+        match self.check_grant_link(&linked.environment_id, &link).await {
+            Ok(true) => {}
+            Ok(false) => return ChannelGrantResult::InvalidGrant,
+            Err(()) => return ChannelGrantResult::ServiceUnavailable,
+        }
+
+        if accepted.expires_at_ms <= now_unix_ms()
+            || !self.matches_linked_account(&link.service, &link.account_id)
+        {
+            return ChannelGrantResult::InvalidGrant;
+        }
+
+        match self
+            .store
+            .redeem_grant(&accepted, &link, device_id, label, &code)
+        {
+            Ok(GrantRedemptionOutcome::Trusted { .. }) => ChannelGrantResult::Trusted,
+            Ok(GrantRedemptionOutcome::Pending { receipt, request }) => {
+                ChannelGrantResult::Pending {
+                    receipt,
+                    expires_at_ms: request.expires_at_ms,
+                }
+            }
+            Ok(GrantRedemptionOutcome::Replayed) => ChannelGrantResult::InvalidGrant,
+            Ok(GrantRedemptionOutcome::Revoked) => ChannelGrantResult::DeviceRevoked,
+            Err(_) => ChannelGrantResult::InvalidGrant,
+        }
+    }
+
+    /// Redeems an AddDeviceTicket on an authenticated Relay channel.
+    pub fn redeem_channel_ticket(
+        &self,
+        device_id: &str,
+        ticket: &str,
+        label: Option<&ValidatedDeviceLabel>,
+    ) -> TicketRedemptionOutcome {
+        self.store
+            .redeem_ticket(ticket, device_id, label)
+            .unwrap_or(TicketRedemptionOutcome::Invalid)
+    }
+
+    /// Trusted-device approval or denial of a pending approval request.
+    pub async fn decide_channel_approval(
+        &self,
+        acting_device_id: &str,
+        target_device_id: &str,
+        approve: bool,
+    ) -> ApprovalDecisionResult {
+        if !self.store.is_trusted(acting_device_id) {
+            return ApprovalDecisionResult::InvalidProof;
+        }
+        if !approve {
+            return match self.store.deny(target_device_id) {
+                Ok(true) => ApprovalDecisionResult::Decided,
+                _ => ApprovalDecisionResult::UnknownRequest,
+            };
+        }
+        let Some(pending) = self.store.pending_approval_link(target_device_id) else {
+            return ApprovalDecisionResult::UnknownRequest;
+        };
+        let Some(linked) = read_environment_snapshot(self.store.state_dir())
+            .ok()
+            .flatten()
+            .filter(|s| s.unlinked_at.is_none())
+        else {
+            return ApprovalDecisionResult::UnknownRequest;
+        };
+        let link = pending.link.unwrap_or_else(|| GrantLink {
+            service: linked.service_origin.clone(),
+            account_id: linked.account_id.clone(),
+            generation: None,
+        });
+        if !self.matches_linked_account(&link.service, &link.account_id) {
+            return ApprovalDecisionResult::UnknownRequest;
+        }
+        match self.check_grant_link(&linked.environment_id, &link).await {
+            Ok(true) => {}
+            Ok(false) => return ApprovalDecisionResult::UnknownRequest,
+            Err(()) => return ApprovalDecisionResult::ServiceUnavailable,
+        }
+        if !self.matches_linked_account(&link.service, &link.account_id) {
+            return ApprovalDecisionResult::UnknownRequest;
+        }
+        if !self.store.is_trusted(acting_device_id) {
+            return ApprovalDecisionResult::InvalidProof;
+        }
+        match self
+            .store
+            .approve(target_device_id, Some(&pending.receipt_digest))
+        {
+            Ok(true) => ApprovalDecisionResult::Decided,
+            _ => ApprovalDecisionResult::UnknownRequest,
+        }
+    }
+
+    /// Reads the Environment identity public key (87-char base64url) from `environment.sqlite`.
+    pub fn environment_public_key_b64u(&self) -> Option<String> {
+        let snap = read_environment_snapshot(self.store.state_dir())
+            .ok()
+            .flatten()?;
+        let pkcs8 = snap.identity_pkcs8?;
+        EnvironmentSigner::from_pkcs8(&pkcs8)
+            .ok()
+            .map(|s| s.public_key_b64u().to_owned())
+    }
+
+    /// Computes the canonical 43-char base64url Environment public key fingerprint matching
+    /// TS `environmentKeyFingerprint(identity.publicKey, sha256)`.
+    pub fn environment_key_fingerprint_b64u(&self, fallback_environment_id: &str) -> String {
+        use base64::Engine;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use sha2::{Digest, Sha256};
+
+        let digest = if let Some(pin) = self.environment_public_key_b64u() {
+            let raw = URL_SAFE_NO_PAD
+                .decode(pin.as_bytes())
+                .unwrap_or_else(|_| pin.into_bytes());
+            Sha256::digest(&raw)
+        } else {
+            Sha256::digest(fallback_environment_id.as_bytes())
+        };
+        URL_SAFE_NO_PAD.encode(digest)
+    }
+
+    fn matches_linked_account(&self, service: &str, account_id: &str) -> bool {
+        read_environment_snapshot(self.store.state_dir())
+            .ok()
+            .flatten()
+            .filter(|s| s.unlinked_at.is_none())
+            .is_some_and(|s| s.service_origin == service && s.account_id == account_id)
+    }
+
+    async fn check_grant_link(&self, environment_id: &str, link: &GrantLink) -> Result<bool, ()> {
+        let origin = ServiceOrigin::parse(&link.service).map_err(|_| ())?;
+        let client = ServiceClient::with_timeout(origin, LINK_CHECK_TIMEOUT).map_err(|_| ())?;
+        let req = EnvironmentLinkStatusRequest {
+            environment_id: environment_id.to_owned(),
+            account_id: link.account_id.clone(),
+            include_active: Some(true),
+            public_key: None,
+        };
+        let status = client.environment_link_status(&req).await.map_err(|_| ())?;
+        if !status.linked {
+            return Ok(false);
+        }
+        match status.active {
+            None => Ok(link.generation.is_none()),
+            Some(active) => {
+                Ok(active && link.generation.is_some() && status.generation == link.generation)
+            }
+        }
+    }
+}
+
+struct RelayDeviceMutable {
+    trusted: bool,
+    logged_out: bool,
+    enrollment_added_at: Option<Option<i64>>,
+    challenge: Option<String>,
+    commitment: Option<String>,
+    enrollment_running: bool,
+    pending_receipt: Option<String>,
+    approval_granted: bool,
+    session_watch: Option<DeviceSessionWatch>,
+}
+
+/// Live per-connection state for a remote device authenticated over a Relay Noise NK channel.
+pub struct RelayDeviceContext {
+    pub device_id: String,
+    pub public_key: [u8; POINT_SIZE],
+    pub environment_key_b64u: String,
+    state: Mutex<RelayDeviceMutable>,
+    logout_tx: tokio_watch::Sender<bool>,
+    revocation_rx_tx: tokio_watch::Sender<Option<tokio_watch::Receiver<bool>>>,
+}
+
+impl RelayDeviceContext {
+    pub fn new(
+        device_id: String,
+        public_key: [u8; POINT_SIZE],
+        environment_key_b64u: String,
+        challenge: Option<String>,
+        commitment: Option<String>,
+        initial_watch: Option<(DeviceSessionWatch, Option<i64>)>,
+    ) -> (
+        Arc<Self>,
+        tokio_watch::Receiver<bool>,
+        tokio_watch::Receiver<Option<tokio_watch::Receiver<bool>>>,
+    ) {
+        let (logout_tx, logout_rx) = tokio_watch::channel(false);
+        let initial_rev_rx = initial_watch.as_ref().map(|(w, _)| w.receiver());
+        let (revocation_rx_tx, revocation_rx_rx) = tokio_watch::channel(initial_rev_rx);
+        let (trusted, enrollment_added_at, session_watch) = match initial_watch {
+            Some((watch, added_at)) => (true, Some(added_at), Some(watch)),
+            None => (false, None, None),
+        };
+        let ctx = Arc::new(Self {
+            device_id,
+            public_key,
+            environment_key_b64u,
+            state: Mutex::new(RelayDeviceMutable {
+                trusted,
+                logged_out: false,
+                enrollment_added_at,
+                challenge,
+                commitment,
+                enrollment_running: false,
+                pending_receipt: None,
+                approval_granted: false,
+                session_watch,
+            }),
+            logout_tx,
+            revocation_rx_tx,
+        });
+        (ctx, logout_rx, revocation_rx_rx)
+    }
+
+    /// Returns `true` when this Relay channel is actively trusted, not revoked, not logged out,
+    /// and still matches its admitted enrollment row in `access.sqlite`.
+    pub fn is_active_trusted(&self, access: &AccessManager) -> bool {
+        let expected_enrollment = {
+            let guard = self.state.lock().expect("relay device state lock poisoned");
+            if !guard.trusted || guard.logged_out {
+                return false;
+            }
+            if guard
+                .session_watch
+                .as_ref()
+                .is_none_or(DeviceSessionWatch::is_revoked)
+            {
+                return false;
+            }
+            guard.enrollment_added_at
+        };
+        expected_enrollment.is_some()
+            && access.store().device_enrollment(&self.device_id) == expected_enrollment
+    }
+
+    /// Clones a `watch::Receiver<bool>` for the active revocation channel (for child streams).
+    pub fn revocation_receiver(&self) -> Option<tokio_watch::Receiver<bool>> {
+        let guard = self.state.lock().expect("relay device state lock poisoned");
+        guard
+            .session_watch
+            .as_ref()
+            .map(DeviceSessionWatch::receiver)
+    }
+
+    /// Records device activity (at 1-minute resolution) if this session is actively trusted.
+    pub fn record_activity(&self, access: &AccessManager) {
+        let enrollment = {
+            let guard = self.state.lock().expect("relay device state lock poisoned");
+            if !guard.trusted || guard.logged_out {
+                return;
+            }
+            guard.enrollment_added_at
+        };
+        if let Some(added_at) = enrollment {
+            access.store().touch_device(&self.device_id, Some(added_at));
+        }
+    }
+
+    /// Upgrades an untrusted channel to trusted in place and binds a live `DeviceSessionWatch`.
+    pub fn upgrade_to_trusted(&self, access: &AccessManager) -> bool {
+        let watch = access.watch_device(&self.device_id);
+        let enrollment = access.store().device_enrollment(&self.device_id);
+        let Some(added_at) = enrollment else {
+            return false;
+        };
+        if watch.is_revoked() {
+            return false;
+        }
+        let rx = watch.receiver();
+        {
+            let mut guard = self.state.lock().expect("relay device state lock poisoned");
+            if guard.logged_out {
+                return false;
+            }
+            guard.trusted = true;
+            guard.enrollment_added_at = Some(added_at);
+            guard.session_watch = Some(watch);
+        }
+        let _ = self.revocation_rx_tx.send(Some(rx));
+        access.store().touch_device(&self.device_id, Some(added_at));
+        true
+    }
+
+    /// Begins a single-flight grant redemption, consuming the handshake challenge.
+    pub fn begin_grant_redemption(&self) -> Option<(String, String)> {
+        let mut guard = self.state.lock().expect("relay device state lock poisoned");
+        if guard.trusted
+            || guard.logged_out
+            || guard.enrollment_running
+            || guard.pending_receipt.is_some()
+        {
+            return None;
+        }
+        let challenge = guard.challenge.take()?;
+        let commitment = guard.commitment.clone()?;
+        guard.enrollment_running = true;
+        Some((challenge, commitment))
+    }
+
+    pub fn finish_grant_redemption(&self, pending_receipt: Option<String>) {
+        let mut guard = self.state.lock().expect("relay device state lock poisoned");
+        guard.enrollment_running = false;
+        if let Some(receipt) = pending_receipt {
+            guard.pending_receipt = Some(receipt);
+        }
+    }
+
+    pub fn begin_ticket_redemption(&self) -> bool {
+        let mut guard = self.state.lock().expect("relay device state lock poisoned");
+        if guard.logged_out || guard.enrollment_running || guard.pending_receipt.is_some() {
+            return false;
+        }
+        guard.enrollment_running = true;
+        true
+    }
+
+    pub fn finish_ticket_redemption(&self) {
+        let mut guard = self.state.lock().expect("relay device state lock poisoned");
+        guard.enrollment_running = false;
+    }
+
+    pub fn poll_approval_status(&self, access: &AccessManager) -> ApprovalPollStatus {
+        let receipt = {
+            let guard = self.state.lock().expect("relay device state lock poisoned");
+            if guard.approval_granted {
+                return ApprovalPollStatus::Approved;
+            }
+            let Some(ref receipt) = guard.pending_receipt else {
+                return ApprovalPollStatus::Expired;
+            };
+            receipt.clone()
+        };
+        let status = access.store().approval_status(&receipt);
+        if status == ApprovalPollStatus::Approved {
+            let upgraded = self.upgrade_to_trusted(access);
+            if upgraded {
+                let consumed = {
+                    let mut guard = self.state.lock().expect("relay device state lock poisoned");
+                    guard.approval_granted = true;
+                    guard.pending_receipt.take()
+                };
+                if let Some(token) = consumed {
+                    access.store().clear_approval_receipt(&token);
+                }
+            }
+        }
+        status
+    }
+
+    /// Handles `DeviceAccessService/Logout`:
+    /// - If trusted: marks logged out, drops active watch, schedules session disconnect, returns `true`.
+    /// - If pending approval: clears receipt and returns `true`.
+    /// - Otherwise: returns `false` (`session_required`).
+    pub fn logout(&self, access: &AccessManager) -> bool {
+        let is_trusted = self.is_active_trusted(access);
+        if is_trusted {
+            {
+                let mut guard = self.state.lock().expect("relay device state lock poisoned");
+                guard.trusted = false;
+                guard.logged_out = true;
+                guard.session_watch = None;
+            }
+            let logout_tx = self.logout_tx.clone();
+            tokio::spawn(async move {
+                // Allow the LogoutResponse RPC frame to flush cleanly before closing the mux session.
+                tokio::time::sleep(Duration::from_millis(15)).await;
+                let _ = logout_tx.send(true);
+            });
+            return true;
+        }
+        let pending = {
+            let mut guard = self.state.lock().expect("relay device state lock poisoned");
+            if guard.logged_out {
+                None
+            } else {
+                guard.pending_receipt.take()
+            }
+        };
+        if let Some(receipt) = pending {
+            access.store().clear_approval_receipt(&receipt);
+            return true;
+        }
+        false
+    }
+}
+
+/// Authenticated caller identity attached to a mux RPC session.
+///
+/// Strictly separates Local owner callers (Unix socket / loopback `/api/channel/local`) from
+/// remote Relay Noise NK devices so `device_only` and `owner_only` boundaries can never be
+/// confused.
+#[derive(Clone)]
+pub enum SessionCaller {
+    Local(PeerCredentials),
+    Relay(Arc<RelayDeviceContext>),
+}
+
+impl SessionCaller {
+    pub fn is_local_owner(&self) -> bool {
+        matches!(self, Self::Local(peer) if peer.is_local_owner)
+    }
+
+    pub fn relay_context(&self) -> Option<&Arc<RelayDeviceContext>> {
+        match self {
+            Self::Relay(ctx) => Some(ctx),
+            Self::Local(_) => None,
+        }
+    }
+
+    pub fn is_authorized_workbench_caller(&self, access: &AccessManager) -> bool {
+        match self {
+            Self::Local(peer) => peer.is_local_owner,
+            Self::Relay(ctx) => ctx.is_active_trusted(access),
+        }
+    }
+
+    /// Requires Local owner credentials for `OwnerAccessService/*` (returns `owner_only` to Relay devices).
+    pub fn require_owner_access(&self) -> Result<(), Trailer> {
+        match self {
+            Self::Local(peer) if peer.is_local_owner => Ok(()),
+            Self::Relay(_) => Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                DOMAIN_CODE_OWNER_ONLY,
+                "Only the local owner may call this procedure.",
+            )),
+            Self::Local(_) => Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                DOMAIN_CODE_PERMISSION_DENIED,
+                "Only the local owner may call this procedure.",
+            )),
+        }
+    }
+
+    /// Requires a remote Relay device channel for `DeviceAccessService/*` (returns `device_only` to Local owner).
+    pub fn require_relay_device(&self) -> Result<&Arc<RelayDeviceContext>, Trailer> {
+        match self {
+            Self::Relay(ctx) => Ok(ctx),
+            Self::Local(peer) if peer.is_local_owner => Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                DOMAIN_CODE_DEVICE_ONLY,
+                "Only a remote device over a Secure channel may call this procedure.",
+            )),
+            Self::Local(_) => Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                DOMAIN_CODE_PERMISSION_DENIED,
+                "Only a remote device over a Secure channel may call this procedure.",
+            )),
+        }
+    }
+
+    /// Requires an actively trusted remote Relay device (`device_only` to Local owner, `session_required` if untrusted).
+    pub fn require_trusted_relay_device(
+        &self,
+        access: &AccessManager,
+    ) -> Result<&Arc<RelayDeviceContext>, Trailer> {
+        let ctx = self.require_relay_device()?;
+        if !ctx.is_active_trusted(access) {
+            return Err(Trailer::error(
+                StatusCode::Unauthenticated,
+                DOMAIN_CODE_SESSION_REQUIRED,
+                "Trusted device session required.",
+            ));
+        }
+        Ok(ctx)
+    }
+
+    /// Allows either Local owner OR an actively trusted Relay device (for shared workbench/terminal RPCs).
+    pub fn require_workbench_access(&self, access: &AccessManager) -> Result<(), Trailer> {
+        match self {
+            Self::Local(peer) if peer.is_local_owner => Ok(()),
+            Self::Relay(ctx) if ctx.is_active_trusted(access) => Ok(()),
+            Self::Relay(_) => Err(Trailer::error(
+                StatusCode::Unauthenticated,
+                DOMAIN_CODE_SESSION_REQUIRED,
+                "Trusted device session required.",
+            )),
+            Self::Local(_) => Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                DOMAIN_CODE_PERMISSION_DENIED,
+                "Only the local owner or a trusted device may call this procedure.",
+            )),
+        }
+    }
+}

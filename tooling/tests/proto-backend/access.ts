@@ -1,0 +1,221 @@
+import { DEVICE_ACCESS_PATHS, OWNER_ACCESS_PATHS } from "../../../contexts/access/src/contract.ts";
+import {
+  callProtoAccessOrCatalogRoute,
+  isProtoAccessOrCatalogPath,
+  mapProtoAccessError,
+} from "../../../contexts/environment/src/client/proto-access.ts";
+import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
+import {
+  createDaemonRpcClient,
+  EnvironmentService,
+  isDaemonRpcError,
+  StatusCode,
+} from "../../../packages/daemon-protocol/src/index.ts";
+import type { Session } from "../../../packages/secure-channel/src/index.ts";
+import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
+import { connectProtoLocalDaemon } from "./local-client.ts";
+import { streamProtoEnvironmentAsNdjsonResponse } from "./local-owner.ts";
+import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
+
+const DEVICE_PATHS: readonly string[] = [
+  ...Object.values(DEVICE_ACCESS_PATHS),
+  ...Object.values(OWNER_ACCESS_PATHS),
+  "/api/terminals",
+  "/api/companion",
+];
+
+const LOCAL_OWNER_ACCESS_PATHS: readonly string[] = [
+  ...Object.values(OWNER_ACCESS_PATHS),
+  ...Object.values(DEVICE_ACCESS_PATHS),
+];
+
+function isSession(value: unknown): value is Session {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "openStream" in value &&
+    typeof value.openStream === "function" &&
+    "close" in value &&
+    typeof value.close === "function"
+  );
+}
+
+async function dispatchProtoRouteOnSession(
+  session: Session,
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<{ status: number; body: unknown }> {
+  if (isProtoAccessOrCatalogPath(path)) {
+    const reply = await callProtoAccessOrCatalogRoute(session, path, body, signal);
+    if (reply) return reply;
+  }
+  if (path === "/api/companion") {
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const status = await rpc.unary(
+        EnvironmentService.method.status,
+        {},
+        { ...(signal && { signal }), deadlineMs: 15_000 },
+      );
+      return {
+        status: 200,
+        body: {
+          daemon: status.daemon ?? null,
+          linkState: status.linkState,
+          serviceOrigin: status.serviceOrigin,
+          trustedDevices: status.trustedDevices,
+          workbenchOrigin: status.workbenchOrigin,
+          degraded: status.degraded,
+        },
+      };
+    } catch (error) {
+      if (isDaemonRpcError(error)) {
+        const code = error.domainCode;
+        if (error.status === StatusCode.PERMISSION_DENIED) {
+          return { status: 403, body: { error: code || "forbidden" } };
+        }
+        if (error.status === StatusCode.UNAUTHENTICATED) {
+          return { status: 401, body: { error: code || "session_required" } };
+        }
+        if (error.status === StatusCode.NOT_FOUND) {
+          return { status: 404, body: { error: code || "not_found" } };
+        }
+        if (error.status === StatusCode.INVALID_ARGUMENT) {
+          return { status: 400, body: { error: code || "invalid_request" } };
+        }
+        return { status: 500, body: { error: code || "internal" } };
+      }
+      return mapProtoAccessError(error);
+    } finally {
+      rpc.dispose();
+    }
+  }
+  return { status: 404, body: { error: "not_found" } };
+}
+
+/**
+ * Execute a Relay `environmentFetch` call over Protobuf RPCs on an already-opened Noise NK `Session`.
+ */
+export async function protoEnvironmentFetch(
+  path: string,
+  bodyText: string,
+  session: Session | null,
+  signal: AbortSignal,
+): Promise<{ response: Response; session: Session }> {
+  if (!session) {
+    throw new Error("The fixture must open a Secure channel before sending requests.");
+  }
+  if (path === ENVIRONMENT_STREAM_PATH) {
+    const response = await streamProtoEnvironmentAsNdjsonResponse(session, () => {}, signal);
+    return { response, session };
+  }
+  let parsedBody: unknown = {};
+  if (bodyText.length > 0) {
+    try {
+      parsedBody = JSON.parse(bodyText);
+    } catch {
+      return {
+        response: Response.json({ error: "invalid_request" }, { status: 400 }),
+        session,
+      };
+    }
+  }
+  const reply = await dispatchProtoRouteOnSession(session, path, parsedBody, signal);
+  return {
+    response: Response.json(reply.body ?? {}, { status: reply.status }),
+    session,
+  };
+}
+
+async function handleLocalOwnerAccess(
+  context: ProtoLocalOwnerContext,
+  path: string,
+  body: unknown,
+): Promise<Response> {
+  const client = await connectProtoLocalDaemon(context.stateDirectory);
+  try {
+    const reply = await dispatchProtoRouteOnSession(client.session, path, body, context.signal);
+    return Response.json(reply.body ?? {}, { status: reply.status });
+  } finally {
+    client.close();
+  }
+}
+
+/**
+ * Register SIGO-838 Access (Device + Owner) and Relay proto handlers onto the shared test-helper
+ * registry (`docs/agents/proto-test-helpers.md`).
+ */
+export function registerProtoAccessRoutes(registry: ProtoBackendRegistry): void {
+  for (const path of LOCAL_OWNER_ACCESS_PATHS) {
+    registry.registerLocalOwnerRoute(path, (context, body) =>
+      handleLocalOwnerAccess(context, path, body),
+    );
+  }
+
+  for (const path of DEVICE_PATHS) {
+    registry.registerDeviceRequestHandler(
+      path,
+      async (target, routePath, body, existingSession) => {
+        const envTarget = target as EnvironmentTarget;
+        const provided = isSession(existingSession) ? existingSession : undefined;
+        if (!provided) {
+          const temporary = await openTestChannel(envTarget, await createDevice());
+          try {
+            const reply = await dispatchProtoRouteOnSession(
+              temporary.session,
+              routePath,
+              body,
+              AbortSignal.timeout(15_000),
+            );
+            return { status: reply.status, body: reply.body, session: undefined };
+          } finally {
+            temporary.session.close();
+          }
+        }
+        const reply = await dispatchProtoRouteOnSession(
+          provided,
+          routePath,
+          body,
+          AbortSignal.timeout(15_000),
+        );
+        return { status: reply.status, body: reply.body, session: provided };
+      },
+    );
+  }
+
+  registry.registerDeviceStreamHandler(
+    ENVIRONMENT_STREAM_PATH,
+    async (_target, _path, _body, existingSession) => {
+      if (!isSession(existingSession)) {
+        throw new Error("Proto environmentStream requires an active Noise NK session.");
+      }
+      const controller = new AbortController();
+      const response = await streamProtoEnvironmentAsNdjsonResponse(
+        existingSession,
+        () => {},
+        AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
+      );
+      async function* lines() {
+        let pending = "";
+        const decode = new TextDecoder();
+        const reader = response.body?.getReader();
+        try {
+          if (!reader) return;
+          while (true) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            pending += decode.decode(chunk.value, { stream: true });
+            for (let end = pending.indexOf("\n"); end !== -1; end = pending.indexOf("\n")) {
+              yield JSON.parse(pending.slice(0, end)) as unknown;
+              pending = pending.slice(end + 1);
+            }
+          }
+        } finally {
+          await reader?.cancel();
+        }
+      }
+      return { status: response.status, lines: lines(), close: () => controller.abort() };
+    },
+  );
+}
