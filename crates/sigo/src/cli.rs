@@ -117,6 +117,8 @@ enum Command {
         install_command: bool,
         #[arg(long)]
         bin_dir: Option<String>,
+        #[arg(long)]
+        computer: Option<String>,
     },
     /// Print a shell completion script.
     Completion {
@@ -712,7 +714,8 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             bootstrap,
             install_command,
             bin_dir,
-        } => update::run_update(bootstrap, install_command, bin_dir, output),
+            computer,
+        } => update::run_update(bootstrap, install_command, bin_dir, computer, output),
         Command::Completion { shell } => {
             completion_scripts::run(shell, output);
             ExitCode::Success

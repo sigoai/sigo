@@ -58,6 +58,7 @@ function runSigoAsync(
 import { detectBinaryRuntime } from "./host-daemon-memory-benchmark-helpers.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 import { openRecordsChannel } from "./records-channel.ts";
+import { withComputers } from "./remote-computer-fixture.ts";
 import { rustRuntimeStoreDir } from "./worker-upgrade-fixture.ts";
 
 async function requireRustBinary(): Promise<string> {
@@ -517,5 +518,167 @@ test("Rust live signed upgrade resumes terminal with zero gaps and rolls back br
       () => core.stop(),
       () => rmSync(root, { recursive: true, force: true }),
     );
+  }
+});
+
+test("Rust remote Computer update over Relay rolls back unhealthy candidates and preserves PTY across upgrade (SIGO-872)", async () => {
+  const rustBin = await requireRustBinary();
+  test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC for real Relay + herdr-core test.");
+  test.setTimeout(120_000);
+
+  const feed = await startSignedFeed();
+  const wrapperDir = mkdtempSync("/tmp/sigo-remote-upd-bin-");
+  const prevCli = process.env.SIGO_TEST_CLI;
+  const prevCliUpdate = process.env.SIGO_TEST_CLI_UPDATE;
+
+  const makeFeedWrapper = (version: string) =>
+    Buffer.from(
+      [
+        "#!/bin/sh",
+        `export SIGO_RUNTIME_RELEASE_VERSION="${version}"`,
+        `export SIGO_RUNTIME_PUBLIC_KEY="${feed.publicKey}"`,
+        `export SIGO_RUNTIME_UPDATE_ORIGIN="${feed.origin}"`,
+        `exec "${rustBin}" "$@"`,
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+  const v100Path = join(wrapperDir, "sigo-1.0.0");
+  const v110Path = join(wrapperDir, "sigo-1.1.0");
+  writeFileSync(v100Path, makeFeedWrapper("1.0.0"), { mode: 0o700 });
+  writeFileSync(v110Path, makeFeedWrapper("1.1.0"), { mode: 0o700 });
+  chmodSync(v100Path, 0o700);
+  chmodSync(v110Path, 0o700);
+  process.env.SIGO_TEST_CLI = v100Path;
+  process.env.SIGO_TEST_CLI_UPDATE = v110Path;
+
+  const devicesSchema = z.object({
+    pending: z.array(z.object({ deviceId: z.string(), code: z.string() })),
+  });
+
+  try {
+    await withComputers(async ({ from, to, id, run, runNew, clientEnv, destinationProbe }) => {
+      // 1. Enroll and approve source Computer as a Trusted device on destination Computer.
+      expect(runNew(from, "computer", "connect", id).code).toBe(6);
+      const { pending } = devicesSchema.parse(JSON.parse(run(to, "device", "list").stdout));
+      expect(pending).toHaveLength(1);
+      expect(run(to, "device", "approve", pending[0]!.deviceId, "--yes").code).toBe(0);
+
+      const beforeConnect = runNew(from, "computer", "connect", id);
+      expect(beforeConnect.code, beforeConnect.output).toBe(0);
+      expect(JSON.parse(beforeConnect.stdout)).toMatchObject({
+        type: "computer_connect",
+        version: "1.0.0",
+        updateAvailable: true,
+      });
+      const beforeProbe = await destinationProbe();
+
+      // 2. Unhealthy signed candidate (passes rehearsal, exits 23 on daemon run) MUST roll back automatically to 1.0.0!
+      const broken101 = buildReleaseArchive(
+        Buffer.from(
+          '#!/bin/sh\nif [ "$1" = "--internal-rehearse-migrations" ]; then exit 0; fi\nexit 23\n',
+          "utf8",
+        ),
+        "1.0.1",
+      );
+      feed.setRelease("1.0.1", broken101);
+      const badReq = runNew(from, "computer", "update", id);
+      expect(badReq.code, badReq.output).toBe(0);
+      expect(JSON.parse(badReq.stdout)).toMatchObject({ type: "computer_update", id });
+
+      const healthFile = join(String(to.SIGO_STATE_DIR), "daemon-health.json");
+      await expect
+        .poll(
+          () => {
+            if (!existsSync(healthFile)) return undefined;
+            return JSON.parse(readFileSync(healthFile, "utf8")) as {
+              outcome: string;
+              version: string;
+              code: string;
+            };
+          },
+          { timeout: 30_000 },
+        )
+        .toMatchObject({
+          outcome: "failed",
+          version: "1.0.1",
+          code: "upgrade_candidate_unhealthy",
+        });
+
+      // Target Computer MUST automatically roll back and remain reachable at 1.0.0.
+      await expect
+        .poll(
+          () => {
+            const res = runNew(from, "computer", "connect", id);
+            return res.code === 0 ? JSON.parse(res.stdout) : undefined;
+          },
+          { timeout: 30_000 },
+        )
+        .toMatchObject({
+          type: "computer_connect",
+          version: "1.0.0",
+          updateAvailable: true,
+        });
+      expect(existsSync(join(rustRuntimeStoreDir(String(to.HOME)), "current"))).toBe(false);
+
+      // 3. Healthy signed 1.1.0 release upgrades target seamlessly via `sigo update --computer <id>` and preserves live PTY!
+      feed.setRelease("1.1.0", buildReleaseArchive(makeFeedWrapper("1.1.0"), "1.1.0"));
+      const goodReq = runNew(from, "update", "--computer", id);
+      expect(goodReq.code, goodReq.output).toBe(0);
+      expect(JSON.parse(goodReq.stdout)).toMatchObject({ type: "computer_update", id });
+
+      await expect
+        .poll(
+          () => {
+            const res = runNew(from, "computer", "connect", id);
+            return res.code === 0 ? JSON.parse(res.stdout) : undefined;
+          },
+          { timeout: 30_000 },
+        )
+        .toMatchObject({
+          type: "computer_connect",
+          version: "1.1.0",
+          updateAvailable: false,
+        });
+      expect(readlinkSync(join(rustRuntimeStoreDir(String(to.HOME)), "current"))).toBe(
+        "versions/1.1.0",
+      );
+
+      // Verify original herdr-core PTY PID survived cutover and accepts remote terminal writes.
+      // Use async spawn here because `feed` runs in this test process and `runNew` may auto-update `from`.
+      const listed = await runSigoAsync(
+        clientEnv(from),
+        ["--json", "terminal", "list", "--computer", id],
+        v110Path,
+      );
+      expect(listed.code, listed.output).toBe(0);
+      const { terminals } = z
+        .object({
+          terminals: z.array(z.object({ selector: z.string(), name: z.string() })),
+        })
+        .parse(JSON.parse(listed.stdout));
+      const destTerm = terminals.find(({ name }) => name === "destination-terminal");
+      expect(destTerm).toBeDefined();
+
+      const sent = await runSigoAsync(
+        clientEnv(from),
+        ["--json", "terminal", "send", destTerm!.selector, "ok"],
+        v110Path,
+      );
+      expect(sent.code, sent.output).toBe(0);
+      await expect
+        .poll(async () => (await destinationProbe()).keys, { timeout: 10_000 })
+        .toContain("6f6b");
+      const afterProbe = await destinationProbe();
+      expect(afterProbe.pid).toBe(beforeProbe.pid);
+    });
+  } finally {
+    if (prevCli === undefined) delete process.env.SIGO_TEST_CLI;
+    else process.env.SIGO_TEST_CLI = prevCli;
+    if (prevCliUpdate === undefined) delete process.env.SIGO_TEST_CLI_UPDATE;
+    else process.env.SIGO_TEST_CLI_UPDATE = prevCliUpdate;
+    await feed.close();
+    rmSync(wrapperDir, { recursive: true, force: true });
   }
 });

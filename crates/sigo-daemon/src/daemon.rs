@@ -471,31 +471,35 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES")
         .map(|v| v == "1")
         .unwrap_or(true);
+    let mut features = vec![
+        "access".to_owned(),
+        "bots".to_owned(),
+        "cli-agent".to_owned(),
+        "computer".to_owned(),
+        "conversations".to_owned(),
+        "diagnostics".to_owned(),
+        "files".to_owned(),
+        "inbox".to_owned(),
+        "layout".to_owned(),
+        "notifications".to_owned(),
+        "remote-computer".to_owned(),
+        "runtime-ondemand".to_owned(),
+        "status".to_owned(),
+        "terminal-directory".to_owned(),
+        "terminal-records-v7".to_owned(),
+        "workspace-replica".to_owned(),
+        "worktree".to_owned(),
+    ];
+    if crate::updater::has_remote_updater(&options.state_dir) {
+        features.push(crate::updater::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
+    }
     let rpc_state = Arc::new(DaemonRpcState {
         state_dir: options.state_dir.clone(),
         app_version: options.app_version.clone(),
         host: holder.host.clone(),
         pid: u64::from(holder.pid),
         started_at_ms: holder.started_at,
-        features: vec![
-            "access".to_owned(),
-            "bots".to_owned(),
-            "cli-agent".to_owned(),
-            "computer".to_owned(),
-            "conversations".to_owned(),
-            "diagnostics".to_owned(),
-            "files".to_owned(),
-            "inbox".to_owned(),
-            "layout".to_owned(),
-            "notifications".to_owned(),
-            "remote-computer".to_owned(),
-            "runtime-ondemand".to_owned(),
-            "status".to_owned(),
-            "terminal-directory".to_owned(),
-            "terminal-records-v7".to_owned(),
-            "workspace-replica".to_owned(),
-            "worktree".to_owned(),
-        ],
+        features,
         workbench_origin: owner_info.origin.clone(),
         core_config: options.core_config.clone(),
         relay_state: relay_state.clone(),

@@ -1,6 +1,13 @@
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -569,7 +576,9 @@ test("compiled full-restart upgrade resumes a live terminal and rolls back broke
       coreSocket: core.socketPath,
       env: { SIGO_DAEMON_MANAGED: "1" },
       ...(updater && {
-        daemonExecutable: realpathSync(join(root, ".sigo", "runtime", "current", "sigo")),
+        daemonExecutable: existsSync(join(root, ".sigo-host", "runtime", "current", "sigo"))
+          ? stagedReleaseBinary(root)
+          : realpathSync(join(root, ".sigo", "runtime", "current", "sigo")),
       }),
     });
     const { hostDaemon, origin, environmentId, env } = local;
@@ -657,13 +666,24 @@ test("compiled full-restart upgrade resumes a live terminal and rolls back broke
       .poll(() => resumed.output(1).toString(), { intervals: [20], timeout: 5_000 })
       .toContain("KEYS[6d0d]");
     const resumedStart = resumed.records.find((record) => record.kind === "resume_started");
-    expect(resumedStart).toMatchObject({
-      kind: "resume_started",
-      mountId: 1,
-      offset: 0,
-      snapshot: true,
-    });
-    expect(resumedStart?.id).not.toBe(cursor.id);
+    if (updater && isProtoTestBackend()) {
+      // Rust seamless PrepareRestart handoff preserves the 256 KiB resume ring with zero snapshot fallback.
+      expect(resumedStart).toMatchObject({
+        kind: "resume_started",
+        mountId: 1,
+        id: cursor.id,
+        offset: cursor.offset,
+        snapshot: false,
+      });
+    } else {
+      expect(resumedStart).toMatchObject({
+        kind: "resume_started",
+        mountId: 1,
+        offset: 0,
+        snapshot: true,
+      });
+      expect(resumedStart?.id).not.toBe(cursor.id);
+    }
 
     await expect.poll(screen, { intervals: [20], timeout: 10_000 }).toContain("KEYS[6d0d]");
     const elapsed = performance.now() - interruptedAt;

@@ -107,6 +107,13 @@ struct ComputerConnectRecord<'a> {
 }
 
 #[derive(Serialize)]
+struct ComputerUpdateRecord<'a> {
+    #[serde(rename = "type")]
+    record_type: &'static str,
+    id: &'a str,
+}
+
+#[derive(Serialize)]
 struct ComputerUnlinkRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
@@ -211,7 +218,7 @@ pub fn run_update_remote(computer: String, output: &mut OutputWriter<'_>) -> Exi
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(update_remote_async(&computer)) {
+    match rt.block_on(update_remote_async(&computer, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -795,7 +802,10 @@ fn is_remote_update_available(remote_version: &str, local_version: &str) -> bool
     }
 }
 
-async fn update_remote_async(selector: &str) -> Result<(), CliError> {
+async fn update_remote_async(
+    selector: &str,
+    output: &mut OutputWriter<'_>,
+) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let catalog = load_computer_catalog(&state_dir).await?;
     let selected = select_computer(&catalog, Some(selector), "sigo computer update")?;
@@ -807,7 +817,7 @@ async fn update_remote_async(selector: &str) -> Result<(), CliError> {
         ));
     }
     let _ = require_generation(selected.generation.as_deref())?;
-    let info = crate::remote_computer::connect_remote_computer(
+    crate::remote_computer::update_remote_computer(
         &state_dir,
         &catalog,
         selected,
@@ -816,18 +826,19 @@ async fn update_remote_async(selector: &str) -> Result<(), CliError> {
     .await
     .map_err(|err| err.into_cli_error())?;
 
-    if !info.local_allow_remote_writes || !info.allow_remote_writes {
-        return Err(CliError::new(
-            ErrorCode::RemoteWriteDisabled,
-            "Cross-Computer writes are disabled by a Computer service.",
-            "Run sigo update on the selected Computer.",
-        ));
-    }
-    Err(CliError::new(
-        ErrorCode::Failed,
-        "The selected Computer service has no compatible signed remote updater.",
-        "Run sigo update on the selected Computer.",
-    ))
+    let id = &selected.computer.id;
+    let name = sanitize_computer_name(&selected.computer.name);
+    let text = format!(
+        "Signed update requested on {name}. Run sigo computer connect {id} to check its version."
+    );
+    output.result(
+        &ComputerUpdateRecord {
+            record_type: "computer_update",
+            id,
+        },
+        &text,
+    );
+    Ok(())
 }
 
 async fn view_async(

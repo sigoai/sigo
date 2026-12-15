@@ -25,7 +25,7 @@ use sigo_protocol::environment::v1::{
     RemoteTerminalAttachInit, RemoteTerminalAttachReply, ReplyRemoteAgentRequest,
     ReplyRemoteAgentResponse, SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse,
     StatusRequest, StatusResponse, StopRemoteAgentRequest, StopRemoteAgentResponse,
-    WaitRemoteAgentRequest,
+    UpdateRemoteComputerRequest, UpdateRemoteComputerResponse, WaitRemoteAgentRequest,
 };
 use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
@@ -55,12 +55,12 @@ use sigo_protocol::{
     METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM, METHOD_REMOTE_COMPUTER_LIST_AGENTS,
     METHOD_REMOTE_COMPUTER_LIST_DEVICES, METHOD_REMOTE_COMPUTER_REPLY_AGENT,
     METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT, METHOD_REMOTE_COMPUTER_STOP_AGENT,
-    METHOD_REMOTE_COMPUTER_WAIT_AGENT, METHOD_REMOTE_COMPUTER_WORKBENCH,
-    METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
-    METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
-    METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
-    METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK,
-    METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
+    METHOD_REMOTE_COMPUTER_UPDATE, METHOD_REMOTE_COMPUTER_WAIT_AGENT,
+    METHOD_REMOTE_COMPUTER_WORKBENCH, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
+    METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT,
+    METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG,
+    METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT,
+    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
     METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
     SUPPORTED_PROTOCOL_VERSIONS,
 };
@@ -864,6 +864,22 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM, req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Calls `RemoteComputerService/UpdateRemoteComputer` on the local Host daemon.
+    pub async fn update_remote_computer(
+        &self,
+        req: &UpdateRemoteComputerRequest,
+        timeout: Duration,
+    ) -> Result<UpdateRemoteComputerResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_REMOTE_COMPUTER_UPDATE, req, opts)
             .await
             .map_err(map_rpc_error)
     }

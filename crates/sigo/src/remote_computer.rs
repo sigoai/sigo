@@ -14,7 +14,8 @@ use sigo_protocol::environment::v1::{
     ListRemoteDevicesResponse, RemoteAgentEntry, RemoteAgentRequest, RemoteComputerOutcome,
     RemoteComputerTarget, RemoteTerminalAttachInit, RemoteWorkbenchCatalog,
     RemoteWorkbenchScreenQuery, RemoteWorkbenchTerminalRef, ReplyRemoteAgentRequest,
-    SendRemoteTerminalInputRequest, StopRemoteAgentRequest, WaitRemoteAgentRequest,
+    SendRemoteTerminalInputRequest, StopRemoteAgentRequest, UpdateRemoteComputerRequest,
+    WaitRemoteAgentRequest,
 };
 use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
@@ -147,6 +148,11 @@ pub(crate) fn report_remote_failure(code: &str, computer_id: &str) -> RemoteConn
             ErrorCode::Failed,
             "The selected Computer service has no compatible signed remote updater.",
             "Run sigo update on the selected Computer.",
+        )),
+        "unconfirmed" => RemoteConnectError::Other(CliError::new(
+            ErrorCode::Failed,
+            "Could not confirm whether the selected Computer started its signed update.",
+            format!("Run sigo computer connect {computer_id} to check its version."),
         )),
         _ => RemoteConnectError::Unconfirmed(CliError::new(
             ErrorCode::Failed,
@@ -788,6 +794,39 @@ pub(crate) async fn exec_remote_terminal_program(
             truncated: resp.truncated,
             error_code: resp.terminal_error_code,
         }),
+        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+            &resp.verification_code,
+            &entry.computer.id,
+        )),
+        _ => Err(report_remote_failure(&resp.error_code, &entry.computer.id)),
+    }
+}
+
+/// Requests a signed runtime update on a remote Computer via
+/// `RemoteComputerService/UpdateRemoteComputer`.
+pub(crate) async fn update_remote_computer(
+    state_dir: &Path,
+    catalog: &ComputerCatalog,
+    entry: &CatalogEntry,
+    timeout: Duration,
+) -> Result<(), RemoteConnectError> {
+    let target = build_remote_target(catalog, entry)?;
+    let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
+        .await
+        .map_err(map_local_client_error)?;
+    let resp = client
+        .update_remote_computer(
+            &UpdateRemoteComputerRequest {
+                target: Some(target),
+            },
+            timeout,
+        )
+        .await;
+    client.close();
+    let resp = resp.map_err(map_local_client_error)?;
+
+    match RemoteComputerOutcome::try_from(resp.outcome) {
+        Ok(RemoteComputerOutcome::UpdateStarted) => Ok(()),
         Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
