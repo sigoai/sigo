@@ -55,6 +55,21 @@ describe("paletteSections", () => {
     expect(groups[0]?.results[0]?.highlight).toEqual([8, 9, 10]);
   });
 
+  it("attributes a duplicated terminal to the tab whose Pane name best matched the query", () => {
+    const groups = paletteSections(
+      [
+        { label: "Tab 1 · main", items: [{ ...claude, subtitleTerms: ["Token auth"] }] },
+        { label: "Tab 2 · split", items: [{ ...claude, subtitleTerms: ["Auth review"] }] },
+      ],
+      { query: "auth", now: NOW, isOwnerAuthorized: envA },
+    );
+    expect(titles(groups)).toEqual([["Tab 2 · split", ["claude — SIGO-13 wrap-up"]]]);
+    expect(groups[0]?.results[0]?.subtitleMatch).toEqual({
+      text: "Auth review",
+      positions: [0, 1, 2, 3],
+    });
+  });
+
   it("lists a terminal shown in two tabs once, under its first tab, and leaves out unauthorized items", () => {
     const foreign = terminal("t9", "other computer", "env-z");
     const groups = paletteSections(

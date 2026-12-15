@@ -13,6 +13,7 @@ import { computerSpaces } from "./computer-spaces.ts";
 import type { Computer } from "./computers.ts";
 import { layoutQuery } from "./layout-api.ts";
 import { spaceTabSections } from "./palette-inside.ts";
+import { terminalPaneNames } from "./palette-pane-names.ts";
 import { terminalSpaceKey, terminalSpaceNames } from "./terminal-spaces.ts";
 import type { PresentedAction } from "./use-action-presentation.ts";
 import { useWorkbench } from "./workbench-context.ts";
@@ -103,6 +104,15 @@ export function useComputerPaletteItems(
       layoutOf.get(`${environmentId}\n${coreId}`),
     );
     const spaceNames = terminalSpaceNames(directory.cores, coreLayouts);
+    const paneNames = new Map(
+      directory.cores.map(({ coreId }, index) => [
+        coreId,
+        terminalPaneNames(
+          coreLayouts[index]?.value?.spaces.flatMap(({ tabs }) => tabs.map(({ root }) => root)) ??
+            [],
+        ),
+      ]),
+    );
     return spacePaletteItems({
       environmentId,
       computer: name,
@@ -116,6 +126,7 @@ export function useComputerPaletteItems(
         cores: directory.cores,
         entries,
         spaceName: (coreId, address) => spaceNames.get(terminalSpaceKey(coreId, address)),
+        paneNames: (coreId, address) => paneNames.get(coreId)?.get(address),
       }),
       botItems,
     );

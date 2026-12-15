@@ -32,6 +32,7 @@ import { OPEN_TERMINAL_COMMAND, OPEN_TERMINAL_RIGHT_PANE_COMMAND } from "@sigo/t
 import { OPEN_PROJECT_COMMAND, OPEN_WORKSPACE_COMMAND } from "@sigo/workspaces/contract";
 
 import { OPEN_SETTINGS_PAGE_COMMAND } from "../settings/settings-links.ts";
+import type { NamedPanePreference } from "./palette-pane-names.ts";
 
 /** State of the one handler registered for a shortcut-backed Command in the active Workbench. */
 export interface CommandHandlerState {
@@ -56,7 +57,7 @@ export interface PaletteCommandActions {
  */
 export interface PaletteItemHandlers {
   readonly openSpace: (ref: ItemRefOf<"space">) => void;
-  readonly openTerminal: (ref: ItemRefOf<"terminal">) => void;
+  readonly openTerminal: (ref: ItemRefOf<"terminal">, namedPane?: NamedPanePreference) => void;
   readonly openBot: (ref: ItemRefOf<"bot">) => void;
   /** Declines (`false`) when the Task's route is not known on this device. */
   readonly openTask: (ref: ItemRefOf<"task">) => void | false;
@@ -88,6 +89,7 @@ export interface WorkbenchCommandContext extends ExecutionContext {
   readonly botsHidden: boolean;
   readonly palette?: PaletteCommandActions;
   readonly items?: PaletteItemHandlers;
+  readonly namedPane?: NamedPanePreference;
 }
 
 type WorkbenchCommand = AnyCommand<WorkbenchCommandContext>;
@@ -287,7 +289,7 @@ const ITEM_COMMANDS: readonly WorkbenchCommand[] = [
     defaultBindings: ENTER,
     availability: (context) => (context.items ? available : PALETTE_ONLY),
     run: (context, ref: ItemRefOf<"terminal">) =>
-      context.items ? context.items.openTerminal(ref) : false,
+      context.items ? context.items.openTerminal(ref, context.namedPane) : false,
   },
   {
     id: OPEN_TERMINAL_RIGHT_PANE_COMMAND,

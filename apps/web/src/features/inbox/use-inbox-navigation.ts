@@ -10,6 +10,7 @@ import { environmentQuery } from "../environment/use-environment.ts";
 import { computerSpaces } from "../workbench/computer-spaces.ts";
 import { layoutQuery, type LayoutView } from "../workbench/layout-api.ts";
 import { findPane } from "../workbench/layout-tree.tsx";
+import { type NamedPanePreference, paneName } from "../workbench/palette-pane-names.ts";
 import { useTerminalPeek } from "../workbench/peek/terminal-peek-context.ts";
 import { defaultSpaceSelection } from "../workbench/space-selection.ts";
 import { keepDisplayedScene, opensHere, useSceneNavigation } from "../workbench/use-open-scene.ts";
@@ -24,15 +25,19 @@ import { searchId, workbenchSearchSchema } from "../workbench/workbench-links.ts
 import { workbenchPosition, type PanePosition } from "../workbench/workbench-position.ts";
 import { useWorkbenchStores } from "../workbench/workbench-stores.tsx";
 
-function matchesTerminal(node: LayoutNode | undefined, address: string) {
-  return node?.type === "block" && node.content?.terminal === address;
+function matchesTerminal(node: LayoutNode | undefined, address: string, name?: string) {
+  return (
+    node?.type === "block" &&
+    node.content?.terminal === address &&
+    (name === undefined || paneName(node) === name)
+  );
 }
 
-function firstTerminalPane(node: LayoutNode, address: string): string | undefined {
-  if (matchesTerminal(node, address)) return node.id;
+function firstTerminalPane(node: LayoutNode, address: string, name?: string): string | undefined {
+  if (matchesTerminal(node, address, name)) return node.id;
   if (node.type === "row" || node.type === "column") {
     for (const child of node.children ?? []) {
-      const found = firstTerminalPane(child, address);
+      const found = firstTerminalPane(child, address, name);
       if (found) return found;
     }
   }
@@ -43,18 +48,20 @@ export function locateTerminal(
   document: LayoutSnapshot | null,
   address: string,
   current: { spaceId: string; tabId?: string | undefined; paneId?: string | undefined } | undefined,
+  namedPane?: NamedPanePreference,
 ) {
   let firstMatch: PanePosition | undefined;
   let spaceMatch: typeof firstMatch;
   for (const space of document?.spaces ?? []) {
+    if (namedPane?.spaceId !== undefined && namedPane.spaceId !== space.id) continue;
     for (const tab of space.tabs) {
       const inCurrentSpace = current?.spaceId === space.id;
       const inCurrentTab = inCurrentSpace && current?.tabId === tab.id;
       const focused = inCurrentTab && current?.paneId;
       const paneId =
-        focused && matchesTerminal(findPane(tab.root, focused), address)
+        focused && matchesTerminal(findPane(tab.root, focused), address, namedPane?.name)
           ? focused
-          : firstTerminalPane(tab.root, address);
+          : firstTerminalPane(tab.root, address, namedPane?.name);
       if (!paneId) continue;
       const match = { spaceId: space.id, tabId: tab.id, paneId };
       if (inCurrentTab) return match;
@@ -110,6 +117,8 @@ export function useInboxNavigation() {
 interface TerminalOpenOptions {
   /** Consume this route entry with REPLACE once the destination is available. */
   legacy?: boolean;
+  /** Choose the Pane whose name matched in the palette, if it still exists. */
+  namedPane?: NamedPanePreference | undefined;
 }
 
 /** Resolve the authorized target layout before choosing between pane focus and an observing Peek. */
@@ -125,7 +134,7 @@ export function useOpenWorkbenchTerminal() {
   return (
     reference: TerminalReference,
     onOpen?: () => void,
-    { legacy = false }: TerminalOpenOptions = {},
+    { legacy = false, namedPane }: TerminalOpenOptions = {},
   ): Promise<boolean> => {
     const { environmentId, coreId, address } = reference;
     const visible = workbenchPosition(stores);
@@ -161,7 +170,9 @@ export function useOpenWorkbenchTerminal() {
     }
 
     function resolveLayout(snapshot: LayoutView): WindowSceneTarget {
-      const pane = locateTerminal(snapshot.value, address, preferred);
+      const pane =
+        (namedPane && locateTerminal(snapshot.value, address, preferred, namedPane)) ??
+        locateTerminal(snapshot.value, address, preferred);
       opensPeek = !pane;
       if (pane) return { kind: "workbench", environmentId, coreId, ...pane };
 

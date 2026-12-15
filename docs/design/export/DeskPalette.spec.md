@@ -24,8 +24,10 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | view=empty / results / spaces / spaces-switching / actions / inside | desktop | partial | 1 |
 | view=empty / results / spaces / actions / inside | web | partial | 0 |
-| view=pane-name / pane-commands | desktop | not-started | 0 |
-| view=pane-name / pane-commands | web | not-started | 0 |
+| view=pane-name | desktop | partial | 1 |
+| view=pane-commands | desktop | not-started | 0 |
+| view=pane-name | web | partial | 1 |
+| view=pane-commands | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
 

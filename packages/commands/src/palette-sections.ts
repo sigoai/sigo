@@ -3,6 +3,7 @@
 // ranks within each section, and keeps each item once. Pure: no storage, no React.
 
 import { itemRefKey } from "./item-ref.ts";
+import { compareMatchTiers } from "./matching.ts";
 import { itemOwner } from "./owner.ts";
 import type { PaletteItem } from "./palette-item.ts";
 import {
@@ -30,7 +31,8 @@ const EMPTY_MATCH = { tier: "prefix", score: 0, positions: [], field: "title" } 
 
 /**
  * Sections in their own order. An empty query keeps each section's item order; a query keeps matching items ranked
- * within their section. Sections left empty are dropped, and an item listed in two sections stays in the first.
+ * within their section. An item listed in two sections stays in the first unless a subtitle term
+ * in another section matches better. Sections left empty are dropped.
  */
 export function paletteSections(
   sections: readonly PaletteSection[],
@@ -38,11 +40,13 @@ export function paletteSections(
 ): PaletteSectionGroup[] {
   const shown = new Set<string>();
   const groups: PaletteSectionGroup[] = [];
+  const placement = new Map<string, PaletteResult>();
   const query = options.query.trim();
   for (const { label, items, shortcut } of sections) {
     const fresh = items.filter((item) => {
       const id = itemRefKey(item.ref);
-      if (shown.has(id) || !options.isOwnerAuthorized(itemOwner(item.ref))) return false;
+      if (!options.isOwnerAuthorized(itemOwner(item.ref))) return false;
+      if (shown.has(id) && (!query || !item.subtitleTerms?.length)) return false;
       shown.add(id);
       return true;
     });
@@ -55,7 +59,20 @@ export function paletteSections(
           match: EMPTY_MATCH,
           highlight: [],
         }));
-    if (results.length > 0) groups.push({ label, results, ...(shortcut && { shortcut }) });
+    for (const result of results) {
+      const previous = placement.get(result.id);
+      if (!previous || (result.subtitleMatch && betterMatch(result, previous)))
+        placement.set(result.id, result);
+    }
+    groups.push({ label, results, ...(shortcut && { shortcut }) });
   }
-  return groups;
+  return groups.flatMap(({ label, results, shortcut }) => {
+    const visible = results.filter((result) => placement.get(result.id) === result);
+    return visible.length ? [{ label, results: visible, ...(shortcut && { shortcut }) }] : [];
+  });
+}
+
+function betterMatch(candidate: PaletteResult, previous: PaletteResult): boolean {
+  const tier = compareMatchTiers(candidate.match.tier, previous.match.tier);
+  return tier < 0 || (tier === 0 && candidate.match.score > previous.match.score);
 }

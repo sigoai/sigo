@@ -42,13 +42,9 @@ export function usePaletteItemHandlers({
         spaceId: ref.spaceId,
       });
     },
-    openTerminal: (ref) => {
+    openTerminal: (ref, namedPane) => {
       closeForNavigation();
-      void openTerminal({
-        environmentId: ref.environmentId,
-        coreId: ref.coreId,
-        address: ref.address,
-      });
+      void openTerminal(ref, undefined, { namedPane });
     },
     openBot: (ref) => {
       closeForNavigation();
