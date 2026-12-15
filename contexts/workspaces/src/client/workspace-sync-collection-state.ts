@@ -31,16 +31,25 @@ export function createInternalCollection(
   let writer: SyncWriter<Record<string, unknown>> | null = null;
   let readyFlag = false;
   let cachedList: readonly Record<string, unknown>[] | null = null;
-  let pendingBulkMirrorTimer: ReturnType<typeof setTimeout> | null = null;
+  let cancelBulkMirror: (() => void) | null = null;
 
   function cancelPendingBulkMirror(): void {
-    if (pendingBulkMirrorTimer !== null) {
-      clearTimeout(pendingBulkMirrorTimer);
-      pendingBulkMirrorTimer = null;
+    cancelBulkMirror?.();
+    cancelBulkMirror = null;
+  }
+
+  function scheduleBulkMirror(): void {
+    if (typeof requestIdleCallback === "function" && typeof cancelIdleCallback === "function") {
+      const id = requestIdleCallback(flushTanStackSnapshot, { timeout: 100 });
+      cancelBulkMirror = () => cancelIdleCallback(id);
+    } else {
+      const timer = setTimeout(flushTanStackSnapshot, 0);
+      cancelBulkMirror = () => clearTimeout(timer);
     }
   }
 
   function flushTanStackSnapshot(): void {
+    cancelBulkMirror = null;
     if (!writer) return;
     writer.begin({ snapshot: true });
     renderedKeys.clear();
@@ -137,7 +146,7 @@ export function createInternalCollection(
     const uniqueIds = [...new Set(ids)];
     if (uniqueIds.length === 0) return;
 
-    const mirrorDeferred = pendingBulkMirrorTimer !== null;
+    const mirrorDeferred = cancelBulkMirror !== null;
     if (writer && !mirrorDeferred) writer.begin();
     for (const id of uniqueIds) {
       const next = computeEffective(id);
@@ -190,8 +199,8 @@ export function createInternalCollection(
       }
     }
 
-    // For large snapshots (> 500 rows), notify React subscribers immediately so cached first paint
-    // stays well under 100 ms, then mirror into TanStack DB on the next macrotask.
+    // The UI reads the replica directly. Copy large snapshots into TanStack DB during
+    // idle time so its work does not compete with paint, with a timeout for busy tabs.
     if (writer && effectiveRows.size > 500) {
       renderedKeys.clear();
       for (const id of effectiveRows.keys()) {
@@ -199,11 +208,8 @@ export function createInternalCollection(
       }
       readyFlag = true;
       invalidateCachedList();
+      scheduleBulkMirror();
       notify();
-      pendingBulkMirrorTimer = setTimeout(() => {
-        pendingBulkMirrorTimer = null;
-        flushTanStackSnapshot();
-      }, 0);
       return;
     }
 
