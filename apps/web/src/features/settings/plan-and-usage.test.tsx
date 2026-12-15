@@ -52,8 +52,34 @@ describe("PlanAndUsageView", () => {
     expect(screen.queryByText(/trial/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/this month/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Pro" }));
+    const upgrade = screen.getByRole("button", { name: "Upgrade to Pro" });
+    expect(upgrade).toHaveAttribute("data-variant", "accent");
+    fireEvent.click(upgrade);
     expect(onUpgrade).toHaveBeenCalledTimes(1);
+  });
+
+  test("Compare plans is a quiet link and AI models opens Models", () => {
+    const onComparePlans = vi.fn();
+    const onOpenModels = vi.fn();
+    render(
+      <PlanAndUsageView
+        signedIn
+        usage={BASE_PRO_USAGE}
+        onComparePlans={onComparePlans}
+        onOpenModels={onOpenModels}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "Usage" })).toBeInTheDocument();
+    const compare = screen.getByRole("button", { name: "Compare plans" });
+    expect(compare).toHaveAttribute("data-variant", "ghost");
+    fireEvent.click(compare);
+    expect(onComparePlans).toHaveBeenCalledTimes(1);
+    // The plan row holds the page's only primary action, and on Pro it is not an upgrade.
+    expect(document.querySelectorAll('[data-variant="accent"]')).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: /Not included in a plan/ }));
+    expect(onOpenModels).toHaveBeenCalledTimes(1);
   });
 
   test("renders Pro and Max daily quota states with fair-use daily reset note", () => {
@@ -61,7 +87,13 @@ describe("PlanAndUsageView", () => {
     expect(screen.getByText("Pro")).toBeInTheDocument();
     expect(screen.getByText("Cloud computer today")).toBeInTheDocument();
     expect(screen.getByText("0.4 hours")).toBeInTheDocument();
-    expect(screen.getByText("/ 1 hour")).toBeInTheDocument();
+    expect(screen.getByText("0.4 hours").parentElement).toHaveTextContent("0.4 hours of 1 hour");
+    // Below 80% of the limit the count stays plain, without a meter.
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage billing" })).toHaveAttribute(
+      "data-variant",
+      "secondary",
+    );
     expect(screen.getByText(/fair use, not sold separately/)).toBeInTheDocument();
     expect(screen.getByText("cloud-1")).toBeInTheDocument();
     expect(screen.getByText("Running")).toBeInTheDocument();
@@ -78,7 +110,7 @@ describe("PlanAndUsageView", () => {
     render(<PlanAndUsageView signedIn usage={maxUsage} />);
     expect(screen.getByText("Max")).toBeInTheDocument();
     expect(screen.getByText("1.2 hours")).toBeInTheDocument();
-    expect(screen.getByText("/ 4 hours")).toBeInTheDocument();
+    expect(screen.getByText("1.2 hours").parentElement).toHaveTextContent("1.2 hours of 4 hours");
   });
 
   test("renders quotaExhausted state with daily lock note, Upgrade to Max CTA, and paused Cloud environment", () => {
@@ -101,6 +133,10 @@ describe("PlanAndUsageView", () => {
       screen.getByText(/History, tasks, delivery evidence and terminals stay viewable/),
     ).toBeInTheDocument();
     expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "Cloud computer today" })).toHaveAttribute(
+      "aria-valuenow",
+      "100",
+    );
     expect(screen.queryByRole("button", { name: "Buy more hours" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Upgrade to Max" }));

@@ -10,13 +10,7 @@ import {
 } from "@sigo/keymap";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
-import {
-  Button,
-  NativeSelect,
-  NativeSelectOption,
-  SettingsGroup,
-  SettingsSection,
-} from "../../ui/index.ts";
+import { Button, NativeSelect, NativeSelectOption, SettingsRow } from "../../ui/index.ts";
 import { isKeyboardLayoutPending, semanticCharacter } from "../workbench/keyboard-layout.ts";
 import {
   isComposingKey,
@@ -25,11 +19,7 @@ import {
 } from "../workbench/shortcuts.ts";
 import { commandTitle } from "../workbench/workbench-commands.ts";
 import { SettingsField } from "./settings-field.tsx";
-import {
-  isDesktopMacBrowser,
-  webShortcutImpact,
-  webShortcutImpacts,
-} from "./web-shortcut-impact.ts";
+import { isDesktopMacBrowser, webShortcutImpact } from "./web-shortcut-impact.ts";
 
 type Context = "terminal" | "output" | "workbench";
 
@@ -198,88 +188,82 @@ export function ShortcutDiagnostic() {
     setResult(undefined);
   }
 
+  if (!open)
+    return (
+      <SettingsRow
+        role="region"
+        aria-label="Shortcut diagnostics"
+        label="Test a shortcut"
+        description="See which part of Sigo receives a key press"
+      >
+        <Button
+          ref={opener}
+          type="button"
+          variant="secondary"
+          size="small"
+          onClick={() => setOpen(true)}
+        >
+          Test shortcut
+        </Button>
+      </SettingsRow>
+    );
   return (
-    <SettingsSection title="Test shortcut" aria-label="Shortcut diagnostics">
-      <SettingsGroup className="gap-3 p-panel-p">
-        <p className="m-0 text-body-sm text-fg-muted">
-          Shows only the current test press and clears on blur. If nothing is received, the system
-          or browser may have handled it.
-        </p>
-        {configuration.environment.host === "web" && (
-          <p className="m-0 text-body-sm text-fg-muted">
-            While focused in terminal input, active app actions may override browser actions:{" "}
-            {webShortcutImpacts(configuration.environment, desktopMac).map(
-              ({ chord, action, browserAction }) =>
-                `${chord} ${commandTitle(action)} may override ${browserAction}; `,
-            )}
-            Browser behavior is kept outside terminal focus; tabs, windows, address bar, zoom,
-            DevTools, printing, and system shortcuts are managed by the host. Check scope and
-            conflict notices before editing bindings.
-          </p>
-        )}
-        {!open ? (
+    <SettingsRow
+      role="region"
+      aria-label="Shortcut diagnostics"
+      layout="stacked"
+      label="Test a shortcut"
+      description="Shows only the current press and clears when focus leaves the test area. If nothing shows, the system or browser took the key."
+    >
+      <div className="flex flex-col gap-3">
+        <SettingsField label="Preview context" htmlFor="shortcut-diagnostic-context">
+          <NativeSelect
+            id="shortcut-diagnostic-context"
+            className="h-7.5"
+            value={context}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value === "terminal" || value === "output" || value === "workbench")
+                setContext(value);
+              setResult(undefined);
+            }}
+          >
+            <NativeSelectOption value="terminal">Terminal input</NativeSelectOption>
+            <NativeSelectOption value="output">Terminal output</NativeSelectOption>
+            <NativeSelectOption value="workbench">Workbench</NativeSelectOption>
+          </NativeSelect>
+        </SettingsField>
+        <div className="flex flex-wrap gap-2">
           <Button
-            ref={opener}
+            ref={area}
             type="button"
             variant="secondary"
             size="small"
-            className="self-start"
-            onClick={() => setOpen(true)}
+            data-shortcut-diagnostic-active
+            onFocus={() => setFocused(true)}
+            onBlur={endCapture}
           >
-            Test shortcut
+            Test area
           </Button>
-        ) : (
-          <>
-            <SettingsField label="Preview context" htmlFor="shortcut-diagnostic-context">
-              <NativeSelect
-                id="shortcut-diagnostic-context"
-                className="h-7.5"
-                value={context}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  if (value === "terminal" || value === "output" || value === "workbench")
-                    setContext(value);
-                  setResult(undefined);
-                }}
-              >
-                <NativeSelectOption value="terminal">Terminal input</NativeSelectOption>
-                <NativeSelectOption value="output">Terminal output</NativeSelectOption>
-                <NativeSelectOption value="workbench">Workbench</NativeSelectOption>
-              </NativeSelect>
-            </SettingsField>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                ref={area}
-                type="button"
-                variant="secondary"
-                size="small"
-                data-shortcut-diagnostic-active
-                onFocus={() => setFocused(true)}
-                onBlur={endCapture}
-              >
-                Test area
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="small"
-                onClick={() => {
-                  restoreFocus.current = true;
-                  endCapture();
-                  setOpen(false);
-                }}
-              >
-                Close test
-              </Button>
-            </div>
-            {result && (
-              <p role="status" className="m-0 text-body-sm">
-                {result}
-              </p>
-            )}
-          </>
+          <Button
+            type="button"
+            variant="secondary"
+            size="small"
+            onClick={() => {
+              restoreFocus.current = true;
+              endCapture();
+              setOpen(false);
+            }}
+          >
+            Close test
+          </Button>
+        </div>
+        {result && (
+          <p role="status" className="m-0 text-body-sm">
+            {result}
+          </p>
         )}
-      </SettingsGroup>
-    </SettingsSection>
+      </div>
+    </SettingsRow>
   );
 }

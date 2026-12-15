@@ -6,20 +6,24 @@ import {
   type BotSummary,
 } from "@sigo/bots/contract";
 import { GitPullRequest, Image, Lock } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { cn, INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS } from "../../ui/index.ts";
-import { BotSkillsSection } from "../skills/bot-skills-section.tsx";
 import { useNow } from "../workbench/use-now.ts";
+import { BOT_HOME_GROUP_ROW_CLASS } from "./bot-home-card.tsx";
 import { BotMaterialsSection, type SaveBotDocumentFn } from "./bot-materials-section.tsx";
+import { BotSettingsSection } from "./bot-settings-section.tsx";
 
 /**
- * Materials tab of the Bot home panel: delivery evidence, SOUL.md and MEMORY.md, and Skills.
+ * Materials tab of the Bot home panel (DeskBotMaterials `view=list`, decision 0139): Delivery
+ * evidence, Rules and memory, and the Skills section passed in by the panel, 24px apart.
  */
 export function BotHomeMaterialsTab({
   bot,
   proofs,
   documents,
   savingDocument,
+  skillsSection,
   onOpenDocument,
   onSaveDocument,
   onOpenProofDiff,
@@ -30,6 +34,7 @@ export function BotHomeMaterialsTab({
   readonly proofs: readonly BotDeliveryProof[];
   readonly documents: readonly BotDocument[];
   readonly savingDocument: boolean;
+  readonly skillsSection: ReactNode;
   readonly onOpenDocument: (doc: BotDocument) => void;
   readonly onSaveDocument: SaveBotDocumentFn;
   readonly onOpenProofDiff?: ((proof: BotDeliveryProof) => void) | undefined;
@@ -75,14 +80,9 @@ export function BotHomeMaterialsTab({
   });
 
   return (
-    <div className="flex flex-col gap-4.5">
+    <div className="flex flex-col gap-6">
       {deliveryMaterials.length > 0 && (
-        <section
-          aria-label="Delivery evidence"
-          data-slot="bot-materials-delivery"
-          className="flex flex-col gap-1.5"
-        >
-          <h3 className="m-0 px-1 text-body font-bold text-fg">Delivery evidence</h3>
+        <BotSettingsSection label="Delivery evidence" data-slot="bot-materials-delivery">
           <div className={INSET_GROUP_CLASS}>
             {deliveryMaterials.map((item, index) => (
               <button
@@ -97,7 +97,8 @@ export function BotHomeMaterialsTab({
                   else onOpenProofDiff?.(item.proof);
                 }}
                 className={cn(
-                  "flex h-12 w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 text-left text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
+                  BOT_HOME_GROUP_ROW_CLASS,
+                  "cursor-pointer border-0 bg-transparent",
                   index > 0 && INSET_GROUP_DIVIDER_CLASS,
                 )}
               >
@@ -112,12 +113,12 @@ export function BotHomeMaterialsTab({
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-body text-fg">{item.title}</span>
-                  <span className="truncate text-label text-fg-subtle">{item.meta}</span>
+                  <span className="truncate text-label text-fg-muted">{item.meta}</span>
                 </span>
               </button>
             ))}
           </div>
-        </section>
+        </BotSettingsSection>
       )}
 
       <BotMaterialsSection
@@ -129,7 +130,7 @@ export function BotHomeMaterialsTab({
         onOpenDocument={onOpenDocument}
         onSaveDocument={onSaveDocument}
       />
-      <BotSkillsSection environmentId={bot.environmentId} botId={bot.id} />
+      {skillsSection}
     </div>
   );
 }

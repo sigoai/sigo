@@ -51,14 +51,14 @@ test("本机页面键盘访问快捷键设置和命令面板", async ({ page }) 
     });
     await page.goto(url.href);
     const settings = page.getByRole("dialog", { name: "Settings" });
-    const heading = settings.getByRole("heading", { name: "Shortcuts", exact: true });
+    const heading = settings.getByRole("heading", { name: "Shortcuts", exact: true }).first();
     await expect
       .poll(async () => ({
         route: new URL(page.url()).searchParams.get("settings"),
         heading: await heading.isVisible(),
       }))
       .toEqual({ route: "keyboard", heading: true });
-    const search = settings.getByRole("searchbox", { name: "Search actions, keys or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
     await search.fill(
       process.platform === "darwin" ? "⌘D Terminal input" : "Ctrl+Shift+O Terminal input",
     );

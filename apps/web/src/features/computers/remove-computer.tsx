@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
+  COMPACT_CONFIRM_CLASS,
 } from "../../ui/index.ts";
 
 // Remove an offline computer from My computers (decision 0103, boards DeskDevices and WebEnvironments): shared by the
@@ -129,12 +130,12 @@ export function RemoveComputerDialog({ removal }: { removal: ComputerRemoval }) 
   if (!target) return null;
   return (
     <AlertDialog open onOpenChange={(open) => !open && !pending && removal.cancel()}>
-      <AlertDialogContent className="gap-3.5 bg-surface-card p-5 sm:max-w-100">
-        <AlertDialogHeader className="gap-3.5">
-          <AlertDialogTitle className="m-0 text-body-lg font-semibold">
+      <AlertDialogContent className={COMPACT_CONFIRM_CLASS.content}>
+        <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
+          <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>
             Remove {target.name}?
           </AlertDialogTitle>
-          <AlertDialogDescription className="text-body leading-5 text-fg-muted">
+          <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
             It leaves My computers and frees a slot. To add it back, sign in on that computer again.
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -144,7 +145,7 @@ export function RemoveComputerDialog({ removal }: { removal: ComputerRemoval }) 
             <span>{errorText(error, target.name)}</span>
           </p>
         )}
-        <AlertDialogFooter className="mt-1 [&>button]:h-7 [&>button]:flex-none [&>button]:px-3 [&>button]:text-label [&>button]:leading-none">
+        <AlertDialogFooter className={COMPACT_CONFIRM_CLASS.footer}>
           <AlertDialogCancel disabled={pending} className="bg-fill-strong font-medium">
             Cancel
           </AlertDialogCancel>

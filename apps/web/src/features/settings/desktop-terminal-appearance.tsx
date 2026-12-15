@@ -3,8 +3,6 @@ import { useId } from "react";
 
 import {
   cn,
-  NativeSelect,
-  NativeSelectOption,
   SettingsChoiceCard,
   SettingsChoiceGroup,
   SettingsGroup,
@@ -19,6 +17,7 @@ import {
   type Appearance,
   type TerminalSchemePreference,
 } from "./appearance.ts";
+import { SettingsValueMenu } from "./settings-value-menu.tsx";
 import { TERMINAL_FONTS, terminalFontAvailable } from "./terminal-appearance.ts";
 
 // DeskAppearance "Terminal" section: font, font size, and color scheme. Only updates local rendering preferences;
@@ -46,7 +45,7 @@ function SchemeSample({ palette, className }: { palette: TerminalPalette; classN
       <span style={{ color: green }}>●</span> pnpm check
       {"\n"}
       <span style={{ color: yellow }}>?</span> move to done?{"\n"}
-      <span style={{ color: palette.dim }}>{"  "}2 Wait until I finish testing</span>
+      <span style={{ color: palette.dim }}>{"  "}2 Wait for CI</span>
     </samp>
   );
 }
@@ -70,37 +69,32 @@ export function TerminalAppearance({ appearance }: { appearance: Appearance }) {
   const fontId = useId();
   return (
     <SettingsGroup>
-      <SettingsRow
-        label="Font"
-        description="Monospace font; CJK characters align in two columns"
-        htmlFor={fontId}
-      >
-        <NativeSelect
+      <SettingsRow label="Font" description="CJK characters take two columns" htmlFor={fontId}>
+        <SettingsValueMenu
           id={fontId}
-          size="sm"
-          aria-label="Terminal font"
+          label="Terminal font"
           value={appearance.terminalFont}
-          onChange={(event) => {
-            const font = terminalFontSchema.safeParse(event.target.value);
-            if (font.success) saveAppearance({ terminalFont: font.data });
-          }}
-        >
-          {TERMINAL_FONTS.map(({ value, label }) => {
+          choices={TERMINAL_FONTS.map(({ value, label }) => {
             const available = terminalFontAvailable(value);
-            return (
-              <NativeSelectOption key={value} value={value} disabled={!available}>
-                {available ? label : `${label} · not installed`}
-              </NativeSelectOption>
-            );
+            return {
+              value,
+              label: available ? label : `${label} · not installed`,
+              disabled: !available,
+            };
           })}
-        </NativeSelect>
+          onValueChange={(value) => {
+            const font = terminalFontSchema.safeParse(value);
+            if (font.success && font.data !== appearance.terminalFont)
+              saveAppearance({ terminalFont: font.data });
+          }}
+        />
       </SettingsRow>
       <SettingsRow
         label="Font size"
-        description="While observing, only the local view scales; the PTY size on the computer stays the same"
+        description="While observing, only your view scales, not the terminal on the computer"
       >
         <Slider
-          className="w-40"
+          className="w-35"
           min={TERMINAL_FONT_SIZE.min}
           max={TERMINAL_FONT_SIZE.max}
           step={1}
@@ -112,7 +106,9 @@ export function TerminalAppearance({ appearance }: { appearance: Appearance }) {
               saveAppearance({ terminalFontSize: value });
           }}
         />
-        <span className="w-9 text-right font-mono">{appearance.terminalFontSize}px</span>
+        <span className="w-9 text-right text-label text-fg-muted tabular-nums">
+          {appearance.terminalFontSize} px
+        </span>
       </SettingsRow>
       <SettingsRow label="Color scheme" layout="stacked">
         <SettingsChoiceGroup
@@ -128,7 +124,7 @@ export function TerminalAppearance({ appearance }: { appearance: Appearance }) {
             <SettingsChoiceCard
               key={value}
               value={value}
-              className="text-body-sm"
+              className="text-label"
               preview={<SchemePreview scheme={value} />}
             >
               {label}

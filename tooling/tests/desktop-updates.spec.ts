@@ -421,7 +421,7 @@ test("Desktop updates handle silent background failure, manual error, manual dow
   // Switch server to serve a valid manual-mode 0.2.0 manifest and check again.
   mode = "available";
   await updates.getByRole("button", { name: "Check for updates" }).click();
-  await expect(updates.getByText("Version 0.2.0 available")).toBeVisible();
+  await expect(updates.getByText("Version 0.2.0 is available")).toBeVisible();
   await expect(updates.getByRole("alert")).toHaveCount(0);
 
   // Release notes and Download update open the validated GitHub Release URL.
@@ -470,8 +470,8 @@ test("Desktop updates handle silent background failure, manual error, manual dow
     .poll(() => electron.evaluate(() => Reflect.get(globalThis, "openedUrls") as string[]))
     .toEqual([releaseUrl, releaseUrl, releaseUrl]);
 
-  // Toggle Automatically download updates OFF and confirm 0600 persistence in userData (not SIGO_STATE_DIR).
-  const autoSwitch = updates.getByRole("switch", { name: "Automatically download updates" });
+  // Toggle Download updates automatically OFF and confirm 0600 persistence in userData (not SIGO_STATE_DIR).
+  const autoSwitch = updates.getByRole("switch", { name: "Download updates automatically" });
   await expect(autoSwitch).toBeChecked();
   await autoSwitch.click();
   await expect(autoSwitch).not.toBeChecked();
@@ -519,7 +519,7 @@ test("Desktop updates handle silent background failure, manual error, manual dow
   await restartedWindow.goto(`${workbench}?settings=general`);
   const restartedUpdates = restartedWindow.getByRole("region", { name: "Updates" });
   await expect(
-    restartedUpdates.getByRole("switch", { name: "Automatically download updates" }),
+    restartedUpdates.getByRole("switch", { name: "Download updates automatically" }),
   ).not.toBeChecked();
 });
 
@@ -587,8 +587,8 @@ test("Desktop auto-updates transition through downloading progress, downloaded, 
     )
     .toEqual({ label: "Restart to Update (v0.2.0)...", enabled: true });
 
-  // Turn Automatically download updates OFF, restart Electron, and verify manual-trigger flow.
-  const autoSwitch = updates.getByRole("switch", { name: "Automatically download updates" });
+  // Turn Download updates automatically OFF, restart Electron, and verify manual-trigger flow.
+  const autoSwitch = updates.getByRole("switch", { name: "Download updates automatically" });
   await autoSwitch.click();
   await expect(autoSwitch).not.toBeChecked();
 
@@ -604,12 +604,12 @@ test("Desktop auto-updates transition through downloading progress, downloaded, 
   await secondWindow.goto(`${workbench}?settings=general`);
   const secondUpdates = secondWindow.getByRole("region", { name: "Updates" });
   await expect(
-    secondUpdates.getByRole("switch", { name: "Automatically download updates" }),
+    secondUpdates.getByRole("switch", { name: "Download updates automatically" }),
   ).not.toBeChecked();
 
   // Manual check with autoDownload=false stops in available_manual without calling downloadUpdate.
   await secondUpdates.getByRole("button", { name: "Check for updates" }).click();
-  await expect(secondUpdates.getByText("Version 0.2.0 available")).toBeVisible();
+  await expect(secondUpdates.getByText("Version 0.2.0 is available")).toBeVisible();
   await expect(secondUpdates.getByRole("button", { name: "Download update" })).toBeVisible();
   const callsBeforeClick = await app.evaluate(
     () =>

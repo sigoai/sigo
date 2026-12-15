@@ -34,9 +34,9 @@ function SettingsSection({
       className={cn("flex flex-col gap-2", className)}
       {...props}
     >
-      <div className="flex items-center gap-3 pl-3">
+      <div className="flex items-center gap-3 px-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 id={titleId} className="m-0 text-label font-semibold text-fg-subtle">
+          <h2 id={titleId} className="m-0 text-body font-semibold text-fg">
             {title}
           </h2>
           {description && <p className="m-0 text-label text-fg-subtle">{description}</p>}
@@ -60,9 +60,9 @@ function SettingsGroup({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 interface SettingsRowProps extends React.ComponentProps<"div"> {
-  /** Left-side label (`body` 500) */
+  /** Left-side label (`body`, regular weight) */
   label: React.ReactNode;
-  /** Description below the label (`body-sm` muted) */
+  /** Description below the label (`label`, `fg-subtle`): what the setting does */
   description?: React.ReactNode;
   /** Leading identity element on the left of the row. Does not express status. */
   leading?: React.ReactNode;
@@ -75,7 +75,7 @@ interface SettingsRowProps extends React.ComponentProps<"div"> {
   htmlFor?: string;
 }
 
-/** Settings row: minimum height `--row-comfy`; after the first row a `--line-hair` divider inset 16px on both sides (decision 0134). */
+/** Settings row: minimum height `--row-comfy`; content and, after the first row, a `--line-hair` divider sit 12px in from both edges (decisions 0134, 0140). */
 function SettingsRow({
   label,
   description,
@@ -95,9 +95,9 @@ function SettingsRow({
     children.type !== React.Fragment;
   const labelNode =
     htmlFor === undefined ? (
-      <span className="text-body font-medium text-fg">{label}</span>
+      <span className="text-body text-fg">{label}</span>
     ) : (
-      <label htmlFor={htmlFor} className="cursor-pointer text-body font-medium text-fg">
+      <label htmlFor={htmlFor} className="cursor-pointer text-body text-fg">
         {label}
       </label>
     );
@@ -112,8 +112,8 @@ function SettingsRow({
         data-slot="settings-row"
         data-layout="stacked"
         className={cn(
-          "flex flex-col gap-2.5 px-panel-p pt-3 pb-4",
-          "not-first:mx-panel-p not-first:border-t not-first:border-line-hair not-first:px-0",
+          "flex flex-col gap-2.5 px-3 pt-3 pb-4",
+          "not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0",
           className,
         )}
         {...props}
@@ -121,7 +121,7 @@ function SettingsRow({
         <div className="flex min-w-0 flex-col gap-0.5">
           {labelNode}
           {description && (
-            <span id={descriptionId} className="text-body-sm text-fg-muted">
+            <span id={descriptionId} className="text-label text-fg-muted">
               {description}
             </span>
           )}
@@ -134,8 +134,8 @@ function SettingsRow({
     <div
       data-slot="settings-row"
       className={cn(
-        "flex min-h-row-comfy items-center gap-4 px-panel-p py-3",
-        "not-first:mx-panel-p not-first:border-t not-first:border-line-hair not-first:px-0",
+        "flex min-h-row-comfy items-center gap-4 px-3 py-2",
+        "not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0",
         className,
       )}
       {...props}
@@ -144,7 +144,7 @@ function SettingsRow({
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {labelNode}
         {description && (
-          <span id={descriptionId} className="text-body-sm text-fg-muted">
+          <span id={descriptionId} className="text-label text-fg-muted">
             {description}
           </span>
         )}
@@ -202,7 +202,7 @@ function SettingsChoiceCard({ preview, className, children, ...props }: Settings
       {...props}
     >
       {preview !== undefined && <span aria-hidden="true">{preview}</span>}
-      <span className="font-medium">{children}</span>
+      <span>{children}</span>
     </RadioGroupPrimitive.Item>
   );
 }

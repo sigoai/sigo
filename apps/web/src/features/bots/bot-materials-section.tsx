@@ -1,14 +1,17 @@
-import { formatBotRelativeTime, type BotDocument, type BotDocumentKind } from "@sigo/bots/contract";
-import { FileText, Upload } from "lucide-react";
+import type { BotDocument, BotDocumentKind } from "@sigo/bots/contract";
+import { Book, ChevronRight, FileText } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 
 import { cn, INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS, toast } from "../../ui/index.ts";
+import { botDocumentTitle } from "./bot-document-view.tsx";
+import { BOT_HOME_FILE_TAG_CLASS, BOT_HOME_GROUP_ROW_CLASS, formatAgo } from "./bot-home-card.tsx";
 import {
   formatBotMaterialImportRejection,
   formatBotMaterialImportSuccess,
   prepareBotMaterialImports,
   type BotMaterialFileInput,
 } from "./bot-materials-import.ts";
+import { BOT_SETTINGS_TEXT_ACTION_CLASS, BotSettingsSection } from "./bot-settings-section.tsx";
 
 export interface SaveBotDocumentOptions {
   readonly silent?: boolean | undefined;
@@ -56,18 +59,16 @@ function formatDocumentMeta(
   memoryNoteCount: number,
   now: number,
 ): string {
-  const ago = formatBotRelativeTime(doc.updatedAt, now);
-  if (doc.kind === "soul") {
-    return `Role and rules · ${doc.updatedBy === "user" ? "you edited" : `${botName} updated`} ${ago}`;
-  }
-  const notesLabel = memoryNoteCount === 1 ? "1 note saved" : `${memoryNoteCount} notes saved`;
-  return `Memory · ${notesLabel} · ${ago}`;
+  const changed = `${doc.updatedBy === "user" ? "You edited" : `${botName} updated`} ${formatAgo(doc.updatedAt, now)}`;
+  if (doc.kind === "soul") return changed;
+  const notes = memoryNoteCount === 1 ? "1 note" : `${memoryNoteCount} notes`;
+  return `${notes} · ${changed}`;
 }
 
 /**
- * Rules and memory (`SOUL.md` & `MEMORY.md`) section inside Bot Home `Materials` tab.
- * Supports viewing/editing documents and importing local `SOUL.md` / `MEMORY.md` files
- * over the existing document save path.
+ * Rules and memory section of Bot home's Materials tab (decision 0139): "Rules" (`SOUL.md`) and
+ * "Memory" (`MEMORY.md`) rows that open the document view, and "Import", which saves local
+ * `SOUL.md` / `MEMORY.md` files over the matching document.
  */
 export function BotMaterialsSection({
   botName,
@@ -104,32 +105,35 @@ export function BotMaterialsSection({
   }
 
   return (
-    <section aria-label="Rules and memory" className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between px-1">
-        <h3 className="m-0 text-body font-bold text-fg">Rules and memory</h3>
-        <button
-          type="button"
-          data-slot="bot-materials-import-button"
-          aria-label="Import SOUL.md or MEMORY.md"
-          disabled={busy}
-          onClick={() => fileInputRef.current?.click()}
-          className="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-capsule border-0 bg-fill-regular px-2.5 text-caption font-medium text-fg-muted transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Upload aria-hidden="true" className="size-3" />
-          <span>{importing ? "Importing…" : "Import"}</span>
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept=".md,text/markdown"
-          tabIndex={-1}
-          data-slot="bot-materials-import-input"
-          aria-label="Import SOUL.md or MEMORY.md files"
-          onChange={(event) => void handleFileChange(event)}
-          className="sr-only"
-        />
-      </div>
+    <BotSettingsSection
+      label="Rules and memory"
+      description={`${botName} reads both before every task.`}
+      action={
+        <>
+          <button
+            type="button"
+            data-slot="bot-materials-import-button"
+            aria-label="Import SOUL.md or MEMORY.md"
+            disabled={busy}
+            onClick={() => fileInputRef.current?.click()}
+            className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+          >
+            {importing ? "Importing…" : "Import"}
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".md,text/markdown"
+            tabIndex={-1}
+            data-slot="bot-materials-import-input"
+            aria-label="Import SOUL.md or MEMORY.md files"
+            onChange={(event) => void handleFileChange(event)}
+            className="sr-only"
+          />
+        </>
+      }
+    >
       <div className={INSET_GROUP_CLASS}>
         {documents.map((doc, index) => (
           <button
@@ -139,24 +143,31 @@ export function BotMaterialsSection({
             data-doc-kind={doc.kind}
             onClick={() => onOpenDocument(doc)}
             className={cn(
-              "flex h-12 w-full cursor-pointer items-center gap-2.5 border-0 bg-transparent px-3 text-left text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
+              BOT_HOME_GROUP_ROW_CLASS,
+              "cursor-pointer border-0 bg-transparent",
               index > 0 && INSET_GROUP_DIVIDER_CLASS,
             )}
           >
             <span className="grid w-4 flex-none place-items-center text-fg-subtle">
-              <FileText aria-hidden="true" className="size-3.75" />
+              {doc.kind === "soul" ? (
+                <FileText aria-hidden="true" className="size-3.75" />
+              ) : (
+                <Book aria-hidden="true" className="size-3.75" />
+              )}
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate font-mono text-label font-medium text-fg">
-                {doc.fileName}
+              <span className="truncate text-body text-fg">
+                {botDocumentTitle(doc)}{" "}
+                <span className={cn(BOT_HOME_FILE_TAG_CLASS, "ml-0.5")}>{doc.fileName}</span>
               </span>
-              <span className="truncate text-label text-fg-subtle">
+              <span className="truncate text-label text-fg-muted">
                 {formatDocumentMeta(doc, botName, memoryNoteCount, now)}
               </span>
             </span>
+            <ChevronRight aria-hidden="true" className="size-2.5 flex-none text-fg-subtle" />
           </button>
         ))}
       </div>
-    </section>
+    </BotSettingsSection>
   );
 }

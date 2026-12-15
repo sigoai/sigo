@@ -191,7 +191,9 @@ test.describe("Command palette: remaining item kinds (SIGO-739)", () => {
       await expect(palette).toBeHidden();
       await expect(page).toHaveURL(/settings=keyboard/);
       const settings = page.getByRole("dialog", { name: "Settings" });
-      await expect(settings.getByRole("heading", { name: "Shortcuts" })).toBeVisible();
+      await expect(
+        settings.getByRole("heading", { name: "Shortcuts", exact: true }).first(),
+      ).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(settings).toBeHidden();
 

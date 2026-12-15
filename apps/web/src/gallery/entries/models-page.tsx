@@ -5,7 +5,7 @@ import {
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskModels (ADR-0070, Decision 0132, SIGO-805): Settings > Models page states (`empty`, `connected`, `attention`).
+// DeskModels (ADR-0070, decisions 0132 and 0140, SIGO-805): Settings > Models page states (`empty`, `connected`, `attention`, `loading`, `error`).
 
 const noop = () => undefined;
 
@@ -37,7 +37,7 @@ function buildSampleComputers(attention: boolean): readonly ModelsComputerSectio
           statusLabel: "Sign in required",
           tone: "attention",
           meta: "",
-          action: { kind: "sign_in", label: "Sign in", primary: false },
+          action: { kind: "sign_in", label: "Sign in" },
           codingPlan: "claude-code",
         },
         attention
@@ -50,7 +50,7 @@ function buildSampleComputers(attention: boolean): readonly ModelsComputerSectio
               statusLabel: "Key rejected 5 min ago · ••••4f2a",
               tone: "danger",
               meta: "Used by Iris, Atlas",
-              action: { kind: "replace_key", label: "Replace key", primary: true },
+              action: { kind: "replace_key", label: "Replace key" },
               credentialId: "cred_anth",
               providerId: "anthropic",
             }
@@ -79,7 +79,6 @@ function buildSampleComputers(attention: boolean): readonly ModelsComputerSectio
               action: {
                 kind: "add_credit",
                 label: "Add credit",
-                primary: false,
                 url: "https://openrouter.ai/settings/credits",
               },
               credentialId: "cred_or",
@@ -163,6 +162,35 @@ function ModelsPageGallery() {
           <ModelsSettingsPageView
             isEmpty={false}
             computers={buildSampleComputers(true)}
+            onOpenAddProvider={noop}
+            onQuickPick={noop}
+            onSelectRow={noop}
+            onRowAction={noop}
+          />
+        </div>
+      </GalleryState>
+
+      <GalleryState title="Models page: loading" code="view=loading">
+        <div className="w-180 max-w-full rounded-panel bg-surface-card p-8 ring-1 ring-line-hair">
+          <ModelsSettingsPageView
+            isEmpty={false}
+            computers={[]}
+            loading
+            onOpenAddProvider={noop}
+            onQuickPick={noop}
+            onSelectRow={noop}
+            onRowAction={noop}
+          />
+        </div>
+      </GalleryState>
+
+      <GalleryState title="Models page: error" code="view=error">
+        <div className="w-180 max-w-full rounded-panel bg-surface-card p-8 ring-1 ring-line-hair">
+          <ModelsSettingsPageView
+            isEmpty={false}
+            computers={[]}
+            errorMessage="Couldn't load models for this computer."
+            onRetry={noop}
             onOpenAddProvider={noop}
             onQuickPick={noop}
             onSelectRow={noop}

@@ -839,7 +839,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         "data-plan-state",
         "max",
       );
-      await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("/ 4 hours");
+      await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("of 4 hours");
       await expect(
         page.locator('[data-slot="settings-account-card"] [data-slot="account-plan-badge"]'),
       ).toHaveText("Max");

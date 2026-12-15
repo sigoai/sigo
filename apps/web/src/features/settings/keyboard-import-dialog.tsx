@@ -191,7 +191,7 @@ export function KeyboardImportDialog({
           size="small"
           disabled={!canCoordinateKeyboardPreferences()}
         >
-          Import configuration
+          Import...
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -236,7 +236,7 @@ export function KeyboardImportDialog({
           {snapshot?.stored.status === "invalid" && (
             <Alert variant="destructive">
               <AlertDescription>
-                Use Restore all defaults to fix the corrupted configuration before applying.
+                Use Restore defaults to fix the corrupted configuration before applying.
               </AlertDescription>
             </Alert>
           )}

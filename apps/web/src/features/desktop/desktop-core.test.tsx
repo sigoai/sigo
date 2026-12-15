@@ -6,7 +6,7 @@ import { describe, expect, test, vi } from "vitest";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { WorkbenchContext, type Workbench } from "../workbench/workbench-context.ts";
-import { DesktopCoreCard } from "./desktop-core.tsx";
+import { LocalCoreRow } from "./desktop-core.tsx";
 
 function renderCoreCard(coreState: CoreState) {
   const post = vi.fn(() => ({ json: async () => coreState }));
@@ -30,7 +30,7 @@ function renderCoreCard(coreState: CoreState) {
   render(
     <QueryClientProvider client={queryClient}>
       <WorkbenchContext.Provider value={workbench}>
-        <DesktopCoreCard />
+        <LocalCoreRow />
       </WorkbenchContext.Provider>
     </QueryClientProvider>,
   );
@@ -38,7 +38,7 @@ function renderCoreCard(coreState: CoreState) {
   return { post };
 }
 
-describe("DesktopCoreCard", () => {
+describe("LocalCoreRow", () => {
   test("renders unreachable core state with Find again and Choose core opening CorePicker", async () => {
     const { post } = renderCoreCard({
       current: {
@@ -49,8 +49,9 @@ describe("DesktopCoreCard", () => {
     });
 
     const section = await screen.findByRole("region", { name: "Local core" });
-    expect(within(section).getByText("herdr-core not found")).toBeVisible();
-    expect(within(section).getByText("Start herdr-core, or choose another core.")).toBeVisible();
+    expect(
+      within(section).getByText("herdr-core not found · start it, or choose another core"),
+    ).toBeVisible();
 
     const callsBefore = post.mock.calls.length;
     fireEvent.click(within(section).getByRole("button", { name: "Find again" }));
@@ -72,13 +73,12 @@ describe("DesktopCoreCard", () => {
     });
 
     const section = await screen.findByRole("region", { name: "Local core" });
-    expect(within(section).getByText("custom not responding")).toBeVisible();
-    expect(within(section).getByText("Set by HC_SOCKET · not responding")).toBeVisible();
+    expect(within(section).getByText("custom not responding · Set by HC_SOCKET")).toBeVisible();
     expect(within(section).getByRole("button", { name: "Find again" })).toBeVisible();
     expect(within(section).queryByRole("button", { name: "Choose core" })).toBeNull();
   });
 
-  test("renders reachable core card with Change button", async () => {
+  test("renders reachable core row with Change button", async () => {
     renderCoreCard({
       current: {
         source: { kind: "scanned", sockets: ["/tmp/default.sock"] },
@@ -96,9 +96,8 @@ describe("DesktopCoreCard", () => {
     });
 
     const section = await screen.findByRole("region", { name: "Local core" });
-    expect(within(section).getByText("Connected to local herdr-core")).toBeVisible();
-    expect(within(section).getByText("Default core")).toBeVisible();
-    expect(within(section).getByText("2 terminals")).toBeVisible();
-    expect(within(section).getByRole("button", { name: "Change" })).toBeVisible();
+    expect(within(section).getByText("Local core")).toBeVisible();
+    expect(within(section).getByText("Connected to Default core · 2 terminals")).toBeVisible();
+    expect(within(section).getByRole("button", { name: "Change..." })).toBeVisible();
   });
 });

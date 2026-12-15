@@ -44,21 +44,26 @@ test("macOS Web Option preferences save via keyboard and show side-limitation no
     });
     await page.goto(`${local.href}?settings=keyboard`);
     const settings = page.getByRole("dialog", { name: "Settings" });
-    const group = settings.getByRole("radiogroup", { name: "Option key" });
-    await expect(group.getByRole("radio", { name: "Both sides native" })).toBeChecked();
-    await expect(group.getByRole("radio", { name: "Left side only as Alt" })).toBeDisabled();
-    await expect(group.getByRole("radio", { name: "Right side only as Alt" })).toBeDisabled();
-    await expect(
-      settings.getByText(/The current host cannot yet tell left and right Option apart/),
-    ).toBeVisible();
-    await settings.getByRole("region", { name: "Option key" }).screenshot({
+    const option = settings.getByRole("button", { name: /^Option key:/ });
+    await expect(option).toHaveAccessibleName("Option key: Both sides native");
+    await expect(option).toHaveAccessibleDescription(
+      "Left and right Option are not told apart yet",
+    );
+    await option.press("Enter");
+    const menu = page.getByRole("menu");
+    const choice = (name: string) => menu.getByRole("menuitemradio", { name });
+    await expect(choice("Both sides native")).toHaveAttribute("aria-checked", "true");
+    await expect(choice("Left side only as Alt")).toBeDisabled();
+    await expect(choice("Right side only as Alt")).toBeDisabled();
+    await expect(menu).toContainText("Press each Option key once in a terminal.");
+    // The open menu hides the rest of the dialog from the accessibility tree, so capture the page.
+    await page.screenshot({
       path: join(evidenceDir("SIGO-234"), `option-limited-${browserName}.png`),
     });
-    const both = group.getByRole("radio", { name: "Both sides as Alt" });
-    await both.press("Space");
-    await expect(both).toBeChecked();
+    await choice("Both sides as Alt").press("Enter");
+    await expect(option).toHaveAccessibleName("Option key: Both sides as Alt");
     await page.reload();
-    await expect(both).toBeChecked();
+    await expect(option).toHaveAccessibleName("Option key: Both sides as Alt");
     await page.screenshot({
       path: join(evidenceDir("SIGO-234"), `option-settings-${browserName}.png`),
     });

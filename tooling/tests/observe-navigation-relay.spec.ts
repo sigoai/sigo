@@ -300,6 +300,10 @@ test("账号用户经中继打开电脑：代签凭据接入、观察接管、�
       .click();
     await direct.locator('[data-slot="settings-account-card"]').click();
     await direct.getByRole("button", { name: "Revoke", exact: true }).click();
+    await direct
+      .getByRole("alertdialog", { name: /^Revoke / })
+      .getByRole("button", { name: "Revoke device" })
+      .click();
     await expect(page.getByRole("heading", { name: "Could not open this computer" })).toBeVisible();
     await expect(page.getByText("revoked on this computer")).toBeVisible();
     await expect(page.locator("canvas")).toHaveCount(0);

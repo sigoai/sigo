@@ -2,8 +2,9 @@ import { accountQueryKeys } from "@sigo/accounts/headless";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 
-import { Button, cn, FieldError, Input, SettingsRow } from "../../ui/index.ts";
+import { Button, FieldError, Input, SettingsRow } from "../../ui/index.ts";
 import { commonServiceProblemMessage } from "../account/service-switch.tsx";
+import { SETTINGS_FIELD_LABEL_CLASS } from "../settings/settings-field.tsx";
 import { desktopServiceResultSchema, type DesktopServiceResult } from "./desktop-workbench.ts";
 import { useDesktopBridge } from "./use-desktop-bridge.ts";
 
@@ -38,14 +39,23 @@ export interface DesktopServerRowProps {
   readonly official: boolean;
   /** True while browser sign-in is in progress (hides server switch actions and expanded row per DeskDevices board). */
   readonly signingIn: boolean;
+  /** Whether the server address form is open; the card owns it so Sign in can step back to secondary meanwhile. */
+  readonly expanded: boolean;
+  readonly onExpandedChange: (expanded: boolean) => void;
 }
 
 /** Signed-out Server row and inline self-hosted server switch inside the Account SettingsGroup (SIGO-405). */
-export function DesktopServerRow({ server, official, signingIn }: DesktopServerRowProps) {
+export function DesktopServerRow({
+  server,
+  official,
+  signingIn,
+  expanded,
+  onExpandedChange: setExpanded,
+}: DesktopServerRowProps) {
   const desktop = useDesktopBridge();
   const queryClient = useQueryClient();
   const inputId = useId();
-  const [expanded, setExpanded] = useState(false);
+  const helperId = `${inputId}-helper`;
   const [address, setAddress] = useState("");
   const [error, setError] = useState<string | undefined>(undefined);
 
@@ -153,44 +163,51 @@ export function DesktopServerRow({ server, official, signingIn }: DesktopServerR
           ))}
       </SettingsRow>
       {!showForm && error && (
-        <div className="px-panel-p pb-3">
+        <div className="px-3 pb-3">
           <FieldError>{error}</FieldError>
         </div>
       )}
       {showForm && (
+        // Expands inside the card, never a second dialog (decision 0039); the field follows the form rule (decision 0139).
         <form
           data-slot="desktop-server-form"
           noValidate
           onSubmit={handleSubmit}
-          className="m-0 flex max-w-none flex-col gap-2 px-panel-p py-3 not-first:ml-panel-p not-first:border-t not-first:border-line-hair not-first:pl-0"
+          className="m-0 flex max-w-none flex-col gap-3 px-3 py-3 not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0"
         >
-          <div className="flex items-center gap-3.5">
-            <label htmlFor={inputId} className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <span className="text-label text-fg-subtle">Server address</span>
-              <Input
-                id={inputId}
-                type="url"
-                name="server"
-                size="sm"
-                destructive={Boolean(error)}
-                value={address}
-                onChange={(event) => {
-                  setAddress(event.target.value);
-                  if (error) setError(undefined);
-                }}
-                placeholder="https://sigo.example.com"
-                aria-label="Server address"
-                aria-invalid={error ? true : undefined}
-                autoComplete="url"
-                autoCapitalize="none"
-                spellCheck={false}
-                disabled={switchService.isPending}
-                className={cn(
-                  "h-7 rounded-row bg-fill-strong px-2.5 font-mono text-label",
-                  !error && "border-transparent",
-                )}
-              />
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={inputId} className={SETTINGS_FIELD_LABEL_CLASS}>
+              Server address
             </label>
+            <Input
+              id={inputId}
+              type="url"
+              name="server"
+              size="sm"
+              destructive={Boolean(error)}
+              value={address}
+              onChange={(event) => {
+                setAddress(event.target.value);
+                if (error) setError(undefined);
+              }}
+              placeholder="https://sigo.example.com"
+              aria-describedby={helperId}
+              aria-invalid={error ? true : undefined}
+              autoComplete="url"
+              autoCapitalize="none"
+              spellCheck={false}
+              disabled={switchService.isPending}
+              className="h-7.5 px-3 font-mono text-label"
+            />
+            {error ? (
+              <FieldError id={helperId}>{error}</FieldError>
+            ) : (
+              <span id={helperId} className="text-label text-fg-subtle">
+                Starts with https:// and has no path.
+              </span>
+            )}
+          </div>
+          <div className="flex justify-end gap-2">
             {unconfigured ? (
               <Button
                 type="button"
@@ -218,7 +235,6 @@ export function DesktopServerRow({ server, official, signingIn }: DesktopServerR
               Continue
             </Button>
           </div>
-          {error && <FieldError>{error}</FieldError>}
         </form>
       )}
     </>

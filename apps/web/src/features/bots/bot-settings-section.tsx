@@ -48,7 +48,7 @@ export function BotSettingsRowText({
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="truncate text-body text-fg">{title}</span>
       {sub !== undefined && (
-        <span className="flex min-w-0 items-center gap-1.25 truncate text-label text-fg-subtle">
+        <span className="flex min-w-0 items-center gap-1.25 truncate text-label text-fg-muted">
           {sub}
         </span>
       )}
@@ -62,6 +62,7 @@ export function BotSettingsRowText({
  */
 export function BotSettingsSection({
   label,
+  count,
   description,
   action,
   className,
@@ -69,13 +70,23 @@ export function BotSettingsSection({
   ...props
 }: Omit<ComponentProps<"section">, "aria-label"> & {
   readonly label: string;
+  /** Item count after the label in `fg-subtle` ("Skills 6"). */
+  readonly count?: number | undefined;
   readonly description?: ReactNode;
   readonly action?: ReactNode;
 }) {
   return (
     <section aria-label={label} className={cn("flex flex-col", className)} {...props}>
       <div className="flex min-h-4.5 items-center justify-between gap-2 px-1">
-        <h3 className="m-0 text-body font-semibold text-fg">{label}</h3>
+        <h3 className="m-0 text-body font-semibold text-fg">
+          {count === undefined ? (
+            label
+          ) : (
+            <>
+              {label} <span className="font-normal text-fg-subtle">{count}</span>
+            </>
+          )}
+        </h3>
         {action}
       </div>
       {description !== undefined && (

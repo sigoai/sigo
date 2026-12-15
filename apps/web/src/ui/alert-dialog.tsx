@@ -302,6 +302,19 @@ function confirm(options: ConfirmOptions = {}): Promise<boolean> {
   });
 }
 
+/**
+ * Compact confirmation used in Settings (decision 0140): card surface, `body-lg` title, and small right-aligned
+ * buttons instead of the default full-width 40px footer.
+ */
+const COMPACT_CONFIRM_CLASS = {
+  content: "gap-3.5 bg-surface-card p-5 sm:max-w-100",
+  header: "gap-3.5",
+  title: "m-0 text-body-lg font-semibold",
+  description: "text-body leading-5 text-fg-muted",
+  footer:
+    "mt-1 [&>button]:h-6.5 [&>button]:flex-none [&>button]:px-3 [&>button]:text-label [&>button]:leading-4",
+} as const;
+
 export {
   AlertDialog,
   AlertDialogAction,
@@ -315,5 +328,6 @@ export {
   AlertDialogPortal,
   AlertDialogTitle,
   AlertDialogTrigger,
+  COMPACT_CONFIRM_CLASS,
   confirm,
 };

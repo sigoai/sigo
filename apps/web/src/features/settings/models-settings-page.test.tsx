@@ -69,7 +69,7 @@ describe("ModelsSettingsPageView (DeskModels, SIGO-805)", () => {
             statusLabel: "Key rejected 5 min ago · ••••4f2a",
             tone: "danger",
             meta: "Used by Iris, Atlas",
-            action: { kind: "replace_key", label: "Replace key", primary: true },
+            action: { kind: "replace_key", label: "Replace key" },
             credentialId: "cred_anth",
             providerId: "anthropic",
           },
@@ -115,6 +115,50 @@ describe("ModelsSettingsPageView (DeskModels, SIGO-805)", () => {
       "env_local",
       expect.objectContaining({ credentialId: "cred_anth" }),
     );
+    // Kind and status share the second line (decision 0140).
+    expect(screen.getByText("Key rejected 5 min ago · ••••4f2a")).toBeTruthy();
+    expect(screen.getByText(/API key ·/)).toBeTruthy();
+  });
+
+  it("shows one checking row while loading, without sections or the footnote", () => {
+    render(
+      <ModelsSettingsPageView
+        isEmpty={false}
+        computers={[]}
+        loading
+        onOpenAddProvider={vi.fn()}
+        onQuickPick={vi.fn()}
+        onSelectRow={vi.fn()}
+        onRowAction={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain("Checking connected models");
+    expect(screen.queryByRole("button", { name: "Add provider" })).toBeNull();
+    expect(screen.queryByText(/Each Bot picks its model/)).toBeNull();
+  });
+
+  it("replaces the list with one error row whose Try again retries", () => {
+    const onRetry = vi.fn();
+    render(
+      <ModelsSettingsPageView
+        isEmpty
+        computers={[]}
+        errorMessage="Couldn't load models for this computer."
+        onRetry={onRetry}
+        onOpenAddProvider={vi.fn()}
+        onQuickPick={vi.fn()}
+        onSelectRow={vi.fn()}
+        onRowAction={vi.fn()}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Couldn't load models for this computer.");
+    expect(alert.textContent).toContain("Check that it is online, then try again.");
+    expect(screen.queryByText("Connect a model so your Bots can answer")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
 

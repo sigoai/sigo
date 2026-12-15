@@ -12,14 +12,16 @@ import {
 import {
   AccessTokenList,
   AccessTokensEmpty,
+  AccessTokensError,
   AccessTokensIntro,
+  AccessTokensLoading,
 } from "../../features/access-tokens/access-token-list.tsx";
 import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// Settings -> Personal access tokens (board DeskAccessTokens, decision 0100): the list with every expiry treatment, the
-// empty state, and each stacked dialog. These are feature views, not UI library exports, so `covers` stays empty.
+// Settings -> Personal access tokens (board DeskAccessTokens, decisions 0100 and 0140): the list with every expiry
+// treatment, the empty, loading and error states, and each stacked dialog. These are feature views, not UI library exports, so `covers` stays empty.
 
 const NOW = GALLERY_NOW.getTime();
 const HOUR = 60 * 60 * 1000;
@@ -94,7 +96,20 @@ function AccessTokensGallery() {
       </GalleryState>
       <GalleryState title="Empty" code="AccessTokensEmpty">
         <Page>
+          <AccessTokensIntro />
           <AccessTokensEmpty onCreate={noop} />
+        </Page>
+      </GalleryState>
+      <GalleryState title="Loading" code="AccessTokensLoading">
+        <Page>
+          <AccessTokensIntro />
+          <AccessTokensLoading />
+        </Page>
+      </GalleryState>
+      <GalleryState title="Error" code="AccessTokensError">
+        <Page>
+          <AccessTokensIntro />
+          <AccessTokensError onRetry={noop} />
         </Page>
       </GalleryState>
     </>

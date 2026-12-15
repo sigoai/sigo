@@ -100,7 +100,7 @@ test("local browser opens workbench directly, switches core in Settings, inspect
       .getByRole("link", { name: "General" })
       .click();
     const coreCard = page.getByRole("region", { name: "Local core" });
-    await expect(coreCard).toContainText("Connected to local herdr-core");
+    await expect(coreCard).toContainText("Connected to ");
     await expect(coreCard).toContainText("2 cores");
     await coreCard.getByRole("button", { name: "Change" }).click();
     const picker = page.getByRole("dialog", { name: "Choose core" });

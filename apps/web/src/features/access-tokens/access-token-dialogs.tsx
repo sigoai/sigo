@@ -4,7 +4,7 @@ import {
   type CreatePersonalAccessToken,
   PERSONAL_ACCESS_TOKEN_LIMIT,
 } from "@sigo/accounts/contract";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent } from "react";
 
 import {
   AlertDialog,
@@ -41,7 +41,7 @@ const DEFAULT_EXPIRATION: Expiration["value"] = String(
   DEFAULT_PERSONAL_ACCESS_TOKEN_EXPIRATION_DAYS,
 ) as Expiration["value"];
 
-const DIALOG = "gap-3.5 bg-surface-card p-5 sm:max-w-125";
+const DIALOG = "gap-4 bg-surface-card p-5 sm:max-w-125";
 const FIELD_LABEL = "text-label font-medium text-fg-muted";
 
 function iconProps(size: number) {
@@ -64,58 +64,38 @@ function CopyIcon({ size }: { size: number }) {
   );
 }
 
-function Note({
-  tone,
-  icon,
-  children,
-}: {
-  tone: "neutral" | "attention";
-  icon: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      role="note"
-      className={
-        tone === "attention"
-          ? "flex gap-2.5 rounded-card bg-status-attention-dim px-3 py-2.5"
-          : "flex gap-2.5 rounded-card bg-fill-regular px-3 py-2.5"
-      }
-    >
-      <span
-        className={
-          tone === "attention"
-            ? "mt-0.5 flex-none text-status-attention"
-            : "mt-0.5 flex-none text-fg-muted"
-        }
-      >
-        {icon}
-      </span>
-      <span className="text-body-sm text-fg">{children}</span>
-    </div>
-  );
-}
-
 const WARNING_ICON = (
-  <svg {...iconProps(14)} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+  <svg
+    {...iconProps(12)}
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="mt-0.5 flex-none"
+  >
     <path d="M8 1.8l6.4 11.4H1.6z" />
     <path d="M8 6.4v3.2M8 11.6v.1" />
   </svg>
 );
 const LOCK_ICON = (
-  <svg {...iconProps(14)} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+  <svg
+    {...iconProps(14)}
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="mt-px flex-none"
+  >
     <rect x="3" y="7" width="10" height="7" rx="1.5" />
     <path d="M5.5 7V5a2.5 2.5 0 015 0v2" />
   </svg>
 );
 const ERROR_ICON = (
-  <svg {...iconProps(14)} strokeWidth="1.5" strokeLinecap="round" className="mt-0.5 flex-none">
+  <svg {...iconProps(14)} strokeWidth="1.5" strokeLinecap="round" className="mt-px flex-none">
     <circle cx="8" cy="8" r="6.2" />
     <path d="M8 4.8v3.6M8 11v.1" />
   </svg>
 );
 
-/** Create a token: Name (1-64), Expiration (default 90 days), and the full-access note. */
+/** Create a token: Name (1-64), Expiration (default 90 days), and what a token can and cannot do (decision 0140). */
 export function CreateTokenDialog({
   open,
   now,
@@ -150,7 +130,7 @@ export function CreateTokenDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent showCloseButton={false} aria-describedby={undefined} className={DIALOG}>
-        <form onSubmit={submit} className="mt-0 flex w-full max-w-none min-w-0 flex-col gap-3.5">
+        <form onSubmit={submit} className="mt-0 flex w-full max-w-none min-w-0 flex-col gap-4">
           <DialogTitle className="m-0 text-body-lg font-semibold">
             Create Personal access token
           </DialogTitle>
@@ -167,7 +147,7 @@ export function CreateTokenDialog({
               value={name}
               disabled={pending}
               onChange={(event) => setName(event.target.value)}
-              className="h-7.5 bg-surface-card px-2.5 text-body"
+              className="h-7.5 px-3 text-body"
             />
             <span id={`${ids}-name-hint`} className="text-label text-fg-subtle">
               What will use this token? Up to 64 characters.
@@ -199,23 +179,33 @@ export function CreateTokenDialog({
                 </SegmentedToggleGroupItem>
               ))}
             </SegmentedToggleGroup>
-            {expiration.days !== null && (
+            {expiration.days === null ? (
+              // The warning takes the helper's place (decision 0140).
+              <span role="note" className="flex gap-1.5 text-label text-status-attention">
+                {WARNING_ICON}
+                <span>
+                  This token never expires. If it leaks, it keeps working until you revoke it.
+                  Choose an expiry unless a long-running server needs this token.
+                </span>
+              </span>
+            ) : (
               <span className="text-label text-fg-subtle">
                 Expires on {expiresOnLabel(expiration.days, now)}.
               </span>
             )}
           </div>
-          {expiration.days === null && (
-            <Note tone="attention" icon={WARNING_ICON}>
-              This token never expires. If it leaks, it keeps working until you revoke it. Choose an
-              expiry unless a long-running server needs this token.
-            </Note>
-          )}
-          <Note tone="neutral" icon={LOCK_ICON}>
-            Tokens grant full access to your account. Treat them like passwords.
-          </Note>
+          <p
+            role="note"
+            className="m-0 flex gap-2 rounded-card bg-fill-faint px-3 py-2.5 text-label text-fg-muted"
+          >
+            {LOCK_ICON}
+            <span>
+              Treat it like a password: it signs in as you. It can't manage tokens, sign-in methods,
+              or your account, and never makes a device trusted.
+            </span>
+          </p>
           {failure && (
-            <p role="alert" className="m-0 flex gap-2 text-body-sm text-danger">
+            <p role="alert" className="m-0 flex gap-2 text-label text-danger">
               {ERROR_ICON}
               <span>
                 {failure === "limit"
@@ -224,13 +214,13 @@ export function CreateTokenDialog({
               </span>
             </p>
           )}
-          <div className="mt-0.5 flex justify-end gap-2">
+          <div className="mt-1 flex justify-end gap-2">
             <Button
               type="button"
               variant="secondary"
               size="small"
               disabled={pending}
-              className="h-7 bg-fill-strong px-3 font-medium hover:bg-fill-strong/80"
+              className="px-3"
               onClick={() => onOpenChange(false)}
             >
               Cancel
@@ -241,7 +231,7 @@ export function CreateTokenDialog({
               size="small"
               loading={pending}
               disabled={!trimmed}
-              className="h-7 px-3 font-semibold"
+              className="px-3 font-semibold"
             >
               Create token
             </Button>
@@ -298,7 +288,7 @@ export function CreatedTokenDialog({
             type="button"
             variant="accent"
             size="small"
-            className="h-7 px-3 font-semibold"
+            className="px-3 font-semibold"
             onClick={() => onCopy(token.token, "Copied token")}
           >
             <CopyIcon size={12} />
@@ -331,7 +321,7 @@ export function CreatedTokenDialog({
             type="button"
             variant="accent"
             size="small"
-            className="h-7 px-3 font-semibold"
+            className="px-3 font-semibold"
             onClick={onDone}
           >
             Done
@@ -358,8 +348,8 @@ export function RevokeTokenDialog({
 }) {
   return (
     <AlertDialog open onOpenChange={(open) => !open && !pending && onCancel()}>
-      <AlertDialogContent className="gap-3.5 bg-surface-card p-5 sm:max-w-100">
-        <AlertDialogHeader className="gap-3.5">
+      <AlertDialogContent className="gap-4 bg-surface-card p-5 sm:max-w-100">
+        <AlertDialogHeader className="gap-4">
           <AlertDialogTitle className="m-0 text-body-lg font-semibold">
             Revoke {name}?
           </AlertDialogTitle>
@@ -368,19 +358,20 @@ export function RevokeTokenDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {failed && (
-          <p role="alert" className="m-0 flex gap-2 text-body-sm text-danger">
+          <p role="alert" className="m-0 flex gap-2 text-label text-danger">
             {ERROR_ICON}
             <span>Could not revoke the token. Check your network and try again.</span>
           </p>
         )}
-        <AlertDialogFooter className="mt-1 [&>button]:h-7 [&>button]:flex-none [&>button]:px-3 [&>button]:text-label [&>button]:leading-none">
-          <AlertDialogCancel disabled={pending} className="bg-fill-strong font-medium">
+        <AlertDialogFooter className="mt-1 [&>button]:h-6.5 [&>button]:flex-none [&>button]:text-label [&>button]:leading-none">
+          <AlertDialogCancel size="small" disabled={pending} className="px-3">
             Cancel
           </AlertDialogCancel>
           <Button
             type="button"
             variant="destructive"
-            className="font-semibold"
+            size="small"
+            className="px-3 font-semibold"
             loading={pending}
             onClick={onRevoke}
           >

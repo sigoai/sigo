@@ -121,15 +121,15 @@ describe("DesktopUpdatesSection", () => {
       downloadUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
     });
 
-    expect(await within(section).findByText("Version 0.2.0 available")).toBeVisible();
+    expect(await within(section).findByText("Version 0.2.0 is available")).toBeVisible();
     await user.click(within(section).getByRole("button", { name: "Release notes" }));
     expect(bridge.openReleaseNotes).toHaveBeenCalledTimes(1);
     await user.click(within(section).getByRole("button", { name: "Download update" }));
     expect(bridge.openDownloadPage).toHaveBeenCalledTimes(1);
 
-    // Toggle Automatically download updates switch.
+    // Toggle Download updates automatically switch.
     const autoSwitch = within(section).getByRole("switch", {
-      name: "Automatically download updates",
+      name: "Download updates automatically",
     });
     expect(autoSwitch).toBeChecked();
     await user.click(autoSwitch);
@@ -170,7 +170,7 @@ describe("DesktopUpdatesSection", () => {
     renderWithHost(<DesktopUpdatesSection />, host);
 
     const section = await screen.findByRole("region", { name: "Updates" });
-    expect(await within(section).findByText("Version 0.2.0 available")).toBeVisible();
+    expect(await within(section).findByText("Version 0.2.0 is available")).toBeVisible();
 
     // When canAutoUpdate is true, Download update triggers in-app download instead of opening browser.
     await user.click(within(section).getByRole("button", { name: "Download update" }));
@@ -195,7 +195,8 @@ describe("DesktopUpdatesSection", () => {
       name: "Update download progress",
     });
     expect(progressBar).toHaveAttribute("aria-valuenow", "42");
-    expect(within(section).getByRole("button", { name: "Check for updates" })).toBeDisabled();
+    // The status row is the update now, so it offers no manual check.
+    expect(within(section).queryByRole("button", { name: "Check for updates" })).toBeNull();
 
     // Downloaded state renders Restart to update button and calls install().
     bridge.emit({
@@ -228,13 +229,13 @@ describe("DesktopUpdatesSection", () => {
     });
 
     expect(await within(section).findByText("Restarting to update...")).toBeVisible();
-    expect(within(section).getByRole("button", { name: "Check for updates" })).toBeDisabled();
+    expect(within(section).getByRole("button", { name: "Restart to update" })).toBeDisabled();
     expect(
-      within(section).getByRole("switch", { name: "Automatically download updates" }),
+      within(section).getByRole("switch", { name: "Download updates automatically" }),
     ).toBeDisabled();
   });
 
-  test("keeps Restart to update available while surfacing errorMessage when a subsequent manual check fails after download", async () => {
+  test("keeps Restart to update available while surfacing errorMessage when a background check fails after download", async () => {
     const user = userEvent.setup();
     const bridge = makeUpdatesBridge({
       status: "downloaded",
@@ -255,15 +256,52 @@ describe("DesktopUpdatesSection", () => {
     renderWithHost(<DesktopUpdatesSection />, host);
 
     const section = await screen.findByRole("region", { name: "Updates" });
-    expect(await within(section).findByText("Version 0.2.0 ready to install")).toBeVisible();
+    expect(await within(section).findByText("Version 0.2.0 is ready")).toBeVisible();
+    expect(
+      within(section).getByText("You have 0.1.0. Running terminals stay untouched."),
+    ).toBeVisible();
     expect(
       within(section).getByText("Could not check for updates. Please try again."),
     ).toBeVisible();
 
-    // Both Check for updates (retry) and Restart to update remain actionable.
-    await user.click(within(section).getByRole("button", { name: "Check for updates" }));
-    expect(bridge.check).toHaveBeenCalledTimes(1);
+    // The ready update replaces the version row, so Restart to update is its one action.
+    expect(within(section).queryByRole("button", { name: "Check for updates" })).toBeNull();
     await user.click(within(section).getByRole("button", { name: "Restart to update" }));
     expect(bridge.install).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("DesktopGeneral", () => {
+  test("keeps This computer to the status and moves Remove Sigo to Advanced, where it confirms", async () => {
+    const user = userEvent.setup();
+    const change = vi.fn(async () => true);
+    const host = {
+      titleBar: "native" as const,
+      onHostDaemonChange: () => () => undefined,
+      onLoginItemChange: () => () => undefined,
+      computerService: {
+        state: async () => ({ status: "attention", serving: false, busy: false }),
+        change,
+      },
+    } as unknown as DesktopWorkbench;
+
+    renderWithHost(<DesktopGeneral />, host);
+
+    expect(await screen.findByText("Computer service needs attention")).toBeVisible();
+    const computer = screen.getByRole("region", { name: "This computer" });
+    // Going online is the fix after attention, so it is the accent action.
+    expect(within(computer).getByRole("button", { name: "Go online" })).toHaveClass("bg-accent");
+    expect(within(computer).queryByRole("button", { name: "Remove Sigo..." })).toBeNull();
+
+    const advanced = await screen.findByRole("region", { name: "Advanced" });
+    await user.click(within(advanced).getByRole("button", { name: "Remove Sigo..." }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Remove Sigo from this computer?",
+    });
+    const confirm = within(dialog).getByRole("button", { name: "Remove Sigo" });
+    expect(confirm).toHaveClass("bg-danger");
+    expect(change).not.toHaveBeenCalled();
+    await user.click(confirm);
+    expect(change).toHaveBeenCalledWith("uninstall");
   });
 });

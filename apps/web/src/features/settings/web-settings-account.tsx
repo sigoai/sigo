@@ -2,14 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { use } from "react";
 
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  SettingsGroup,
-  SettingsSection,
-  Skeleton,
-} from "../../ui/index.ts";
+import { Alert, AlertDescription, Button, SettingsSection, Skeleton } from "../../ui/index.ts";
 import { signOut } from "../account/account-api.ts";
 import { accountSessionQuery } from "../account/account-session.ts";
 import { leaveApp } from "../account/page-location.ts";
@@ -21,6 +14,7 @@ import { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
 import { LocalAccountLink } from "../environment/local-account-link.tsx";
 import { useEnvironment } from "../environment/use-environment.ts";
 import { WorkbenchContext } from "../workbench/workbench-context.ts";
+import { AccountCard } from "./account-card.tsx";
 import { closeSettingsLink } from "./settings-links.ts";
 
 // "Account and devices" section of the Web settings dialog: combines account name and sign-out here along with this computer's devices and approval toggle.
@@ -58,20 +52,8 @@ function AccountSection({ service }: { service: URL }) {
     );
   return (
     <section aria-label="Account" className="flex flex-col gap-2">
-      <SettingsGroup className="flex-row flex-wrap items-center gap-3.5 p-panel-p">
-        <span
-          aria-hidden="true"
-          className="grid size-10 flex-none place-items-center rounded-capsule bg-fill-strong text-title font-semibold text-fg"
-        >
-          {session.user.name.slice(0, 1).toUpperCase()}
-        </span>
-        <span className="flex min-w-50 flex-1 flex-col gap-0.5">
-          <span className="text-title font-semibold">{session.user.name}</span>
-          <span className="text-body-sm text-fg-muted">
-            {session.user.email} · end-to-end encrypted
-          </span>
-        </span>
-        <a href={serviceHome(service)} className="text-body-sm text-fg-muted hover:text-fg">
+      <AccountCard name={session.user.name} detail={`${session.user.email} · end-to-end encrypted`}>
+        <a href={serviceHome(service)} className="text-label text-fg-muted hover:text-fg">
           My computers
         </a>
         <Button
@@ -83,7 +65,7 @@ function AccountSection({ service }: { service: URL }) {
         >
           Sign out
         </Button>
-      </SettingsGroup>
+      </AccountCard>
       {leave.isError && (
         <Alert variant="destructive">
           <AlertDescription>Failed to sign out. Please try again.</AlertDescription>

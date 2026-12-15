@@ -103,9 +103,7 @@ describe("DesktopSignIn (DeskDevices signed-out phases)", () => {
     expect(await screen.findByRole("heading", { name: "Not Signed In" })).toBeVisible();
     const account = screen.getByRole("region", { name: "Account" });
     expect(within(account).getByText("Get started")).toBeVisible();
-    expect(
-      within(account).getByText(/Terminals on this computer keep working without an account/),
-    ).toBeVisible();
+    expect(within(account).getByText(/Terminals here work without an account/)).toBeVisible();
     expect(within(account).queryByRole("button", { name: /GitHub/i })).toBeNull();
     expect(within(account).queryByRole("button", { name: /Google/i })).toBeNull();
 
@@ -275,7 +273,7 @@ describe("DesktopSignIn (DeskDevices signed-out phases)", () => {
 
     const account = await screen.findByRole("region", { name: "Account" });
     expect(account).toHaveTextContent(
-      "This computer is already linked to zio-314 through sigo computer link. Sign in to manage it here.",
+      "Already linked to zio-314 with sigo computer link. Sign in to manage it here.",
     );
     unmount();
 
@@ -292,7 +290,7 @@ describe("DesktopSignIn (DeskDevices signed-out phases)", () => {
     );
     const fallbackAccount = await screen.findByRole("region", { name: "Account" });
     expect(fallbackAccount).toHaveTextContent(
-      "This computer is already linked to an account through sigo computer link. Sign in to manage it here.",
+      "Already linked to an account with sigo computer link. Sign in to manage it here.",
     );
   });
 

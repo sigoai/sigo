@@ -14,7 +14,12 @@ import { RevokedDevices } from "./revoked-devices.tsx";
 
 // Local owner's "Devices that can access this computer": devices section from DeskDevices, shared between
 // Desktop and local browser. Data and actions write locally to the environment via Host daemon `/api/access/*`;
-// banners, device rows, revoked devices, and the "New-device approval" toggle live in one card.
+// banners, device rows and revoked devices share one group; "New-device approval" is a setting, so it gets its own
+// group under the list and does not read as one more device (decision 0140).
+
+/** The first device row after a notice row draws the 12px-inset divider that SettingsRow only draws between siblings. */
+const LIST_AFTER_NOTICES =
+  "not-first:[&>[data-slot=settings-row]:first-child]:mx-3 not-first:[&>[data-slot=settings-row]:first-child]:border-t not-first:[&>[data-slot=settings-row]:first-child]:border-line-hair not-first:[&>[data-slot=settings-row]:first-child]:px-0";
 
 /** Devices section in settings. */
 export function DesktopDevices() {
@@ -67,15 +72,12 @@ export function DesktopDevices() {
             />
           ))}
           {data.devices.length === 0 ? (
-            <p className="m-0 px-panel-p py-3 text-fg-muted not-first:ml-panel-p not-first:border-t not-first:border-line-hair not-first:pl-0">
+            <p className="m-0 px-3 py-3 text-label text-fg-subtle not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0">
               No devices can access this computer yet. Phones or browsers signed in to the same
               account will appear here after opening this computer.
             </p>
           ) : (
-            <div
-              role="list"
-              className="not-first:[&>[data-slot=settings-row]:first-child]:ml-panel-p not-first:[&>[data-slot=settings-row]:first-child]:border-t not-first:[&>[data-slot=settings-row]:first-child]:border-line-hair not-first:[&>[data-slot=settings-row]:first-child]:pl-0"
-            >
+            <div role="list" className={LIST_AFTER_NOTICES}>
               {data.devices.map((device) => (
                 <DeviceRow
                   key={device.id}
@@ -93,6 +95,10 @@ export function DesktopDevices() {
             pending={act.isPending}
             onRestore={(deviceId) => act.mutate({ action: "restore", deviceId })}
           />
+        </SettingsGroup>
+      )}
+      {data && (
+        <SettingsGroup>
           <ApprovalPolicyRow
             policy={data.policy}
             pending={act.isPending}
