@@ -12,6 +12,7 @@ import { registerProtoModelAccessRoutes } from "./model-access.ts";
 import { registerProtoNotificationsRoutes } from "./notifications.ts";
 import { defaultProtoBackendRegistry } from "./registry.ts";
 import { registerProtoRoutineRoutes } from "./routines.ts";
+import { registerProtoSkillRoutes } from "./skills.ts";
 import { registerProtoTerminalDirectoryRoutes } from "./terminal-directory.ts";
 import { registerProtoWorktreeRoutes } from "./worktree.ts";
 
@@ -28,6 +29,7 @@ registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
 registerProtoModelAccessRoutes(defaultProtoBackendRegistry);
 registerProtoNotificationsRoutes(defaultProtoBackendRegistry);
 registerProtoRoutineRoutes(defaultProtoBackendRegistry);
+registerProtoSkillRoutes(defaultProtoBackendRegistry);
 registerProtoTerminalDirectoryRoutes(defaultProtoBackendRegistry);
 registerProtoWorktreeRoutes(defaultProtoBackendRegistry);
 
@@ -58,6 +60,7 @@ export {
   registerProtoNotificationsRoutes,
 } from "./notifications.ts";
 export { registerProtoRoutineRoutes } from "./routines.ts";
+export { registerProtoSkillRoutes } from "./skills.ts";
 export { registerProtoWorktreeRoutes } from "./worktree.ts";
 export {
   connectProtoLocalDaemon,

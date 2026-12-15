@@ -112,6 +112,10 @@ export function createWebProtoChannelHandlers(): Pick<
         const bots = openProtoBotChannelRequest(session, path, body, options.signal);
         if (bots) return bots;
 
+        const { openProtoSkillChannelRequest } = await import("../skills/skills-proto-channel.ts");
+        const skills = openProtoSkillChannelRequest(session, path, body, options.signal);
+        if (skills) return skills;
+
         return {
           head: { status: 404, headers: { "content-type": "application/json" } },
           body: {

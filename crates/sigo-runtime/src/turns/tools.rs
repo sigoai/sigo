@@ -101,14 +101,43 @@ pub fn builtin_tool_specs() -> Vec<BrainToolSpec> {
                 "required": ["title"]
             }),
         },
+        BrainToolSpec {
+            name: "read_skill".to_owned(),
+            description: "Load the full SKILL.md guide (or a whitelisted relative reference text file) for an enabled Skill on demand.".to_owned(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "slug": { "type": "string", "minLength": 1, "maxLength": 64 },
+                    "referencePath": { "type": "string", "minLength": 1, "maxLength": 240 }
+                },
+                "required": ["slug"]
+            }),
+        },
+        BrainToolSpec {
+            name: "save_skill".to_owned(),
+            description: "Create or update a reusable SKILL.md guide. Untainted user turns save directly; tainted turns require human approval via a Decision card.".to_owned(),
+            parameters: serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "slug": { "type": "string", "minLength": 1, "maxLength": 64 },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+                    "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+                    "body": { "type": "string", "minLength": 1, "maxLength": 131072 },
+                    "references": { "type": "array" },
+                    "derivedFromSkillId": { "type": "string", "maxLength": 128 },
+                    "derivedFromVersionId": { "type": "string", "maxLength": 128 }
+                },
+                "required": ["slug", "name", "description", "body"]
+            }),
+        },
     ]
 }
 
 /// Returns the side-effect class for a registered tool, or `None` if the tool is unknown.
 pub fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
     match name {
-        "bot_read_materials" => Some(ToolEffect::Read),
-        "bot_update_memory" | "bot_create_task" => Some(ToolEffect::OwnWrite),
+        "bot_read_materials" | "read_skill" => Some(ToolEffect::Read),
+        "bot_update_memory" | "bot_create_task" | "save_skill" => Some(ToolEffect::OwnWrite),
         "bot_external_send" => Some(ToolEffect::ExternalSend),
         _ => None,
     }
