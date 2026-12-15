@@ -154,7 +154,9 @@ it("prevents an old replica handle from recreating a database after external del
 
     await deleteWorkspaceSyncReplica(options);
 
-    await expect(replica.saveMetadata({ workspaceKey: "OLD", role: "owner" })).rejects.toThrow();
+    await expect(replica.saveMetadata({ workspaceKey: "OLD", role: "owner" })).rejects.toThrow(
+      "The sync replica was removed.",
+    );
     expect(await indexedDB.databases()).toEqual([]);
 
     const replacement = createIndexedDbWorkspaceStorage(options);
