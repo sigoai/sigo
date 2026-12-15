@@ -46,7 +46,8 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     const tasksUrl = page.url();
     const taskLink = (title: string) => page.getByRole("link", { name: new RegExp(title) });
 
-    await taskLink("Fix Safari pay click").click();
+    const rootLink = page.getByRole("link", { name: /^PAY-1 Fix Safari pay click,/ });
+    await rootLink.click();
     await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("menuitem", { name: "Move to Project" }).hover();
     await page.getByRole("menuitemradio", { name: "Payments v2" }).click();
@@ -120,7 +121,7 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     await breadcrumb.getByRole("button", { name: "Payments v2", exact: true }).click();
     await expect(page.getByRole("button", { name: "Status: In progress" })).toBeVisible();
     await page.getByRole("tab", { name: /^Tasks \d/ }).click();
-    await expect(taskLink("Fix Safari pay click")).toBeVisible();
+    await expect(rootLink).toBeVisible();
     await expect(taskLink("Check fees")).toBeVisible();
     await expect(taskLink("Reconcile failed payouts")).toHaveCount(0);
     await captureProjectDesign(page, platform, "DeskProjectDetail", { state: "tasks" }, [
@@ -149,7 +150,7 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     const filters = page.getByRole("toolbar", { name: "Filters" });
     await filters.getByRole("button", { name: "Project", exact: true }).click();
     await page.getByRole("menuitemradio", { name: "Payments v2" }).click();
-    await expect(taskLink("Fix Safari pay click")).toBeVisible();
+    await expect(rootLink).toBeVisible();
     await expect(taskLink("Update pricing copy")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await captureProjectDesign(page, platform, "DeskTaskList", {

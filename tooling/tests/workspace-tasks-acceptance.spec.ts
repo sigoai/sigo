@@ -384,7 +384,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
     }
   });
 
-  test("meets all 4 Decision 0124 performance budgets with 10,000 real Tasks in Chromium (first load <= 2s + progress, cached first paint <= 100ms + zero skeleton, filter/group/search <= 50ms, remote edit <= 1s)", async ({
+  test("meets all 4 Decision 0124 performance budgets with 10,000 nested and top-level Tasks in Chromium (first load <= 2s + progress, cached first paint <= 100ms + zero skeleton, filter/group/search <= 50ms, remote edit <= 1s)", async ({
     browser,
   }) => {
     const root = mkdtempSync("/tmp/sigo-workspace-tasks-10k-");
@@ -426,6 +426,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           workspaceId: workspace.id,
           count: 10_000,
           ownerAccountIds: [owner.accountId, mei.accountId],
+          nested: true,
         }),
       });
       expect(seedRes.status).toBe(200);
@@ -553,7 +554,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           copy.includes("Getting Payments ready on this device"),
         ),
       ).toBe(true);
-      expect(firstLoadRenderMs).toBeLessThanOrEqual(2_000);
+      expect.soft(firstLoadRenderMs, "first replica mounts within 2 s").toBeLessThanOrEqual(2_000);
       expect(firstLoadWallMs).toBeLessThanOrEqual(2_500);
 
       // Wait briefly for bulk IndexedDB snapshot write to commit cleanly (~20 ms).
@@ -584,7 +585,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         cachedReloadProbe.firstTaskRowPaintedAt - cachedReloadProbe.workspaceMountedAt,
       );
       expect(cachedReloadProbe.skeletonSeen).toBe(false);
-      expect(cachedFirstPaintMs).toBeLessThanOrEqual(100);
+      expect.soft(cachedFirstPaintMs, "cached list paints within 100 ms").toBeLessThanOrEqual(100);
 
       // 3. BUDGET 3: Local filter, group, and search over 10,000 Tasks <= 50 ms!
       // 3a. Filter (Priority -> Urgent)
@@ -613,7 +614,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       await expect(
         ownerPage.getByText("7000 open").or(ownerPage.getByText("7,000 open")),
       ).toBeVisible();
-      expect(filterMs).toBeLessThanOrEqual(50);
+      expect.soft(filterMs, "local filter renders within 50 ms").toBeLessThanOrEqual(50);
 
       // 3b. Scope / Group switch (`My tasks` over 10,000 Tasks)
       const groupSwitchMs = await ownerPage.evaluate(async () => {
@@ -629,7 +630,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         return performance.now() - start;
       });
       await ownerPage.getByRole("radio", { name: "All tasks" }).click();
-      expect(groupSwitchMs).toBeLessThanOrEqual(50);
+      expect.soft(groupSwitchMs, "local group switch renders within 50 ms").toBeLessThanOrEqual(50);
 
       // 3c. Offline/local Cmd+K search over 10,000 Tasks (identifier and title only, ADR-0065)
       await ownerPage.keyboard.press(`${MOD}+k`);
@@ -654,11 +655,14 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       });
       await expect(paletteDialog.getByText("PAY-10000")).toBeVisible();
       await expect(paletteDialog.getByText("Perf needle task #10000")).toBeVisible();
+      await expect(
+        paletteDialog.getByText("Benchmark payment workflow task #9990", { exact: true }),
+      ).toBeVisible();
       // Esc clears the query first, then closes (ADR-0065).
       await ownerPage.keyboard.press("Escape");
       await ownerPage.keyboard.press("Escape");
       await expect(paletteDialog).toBeHidden();
-      expect(searchMs).toBeLessThanOrEqual(50);
+      expect.soft(searchMs, "local search renders within 50 ms").toBeLessThanOrEqual(50);
 
       // 4. BUDGET 4: Online remote edit visible <= 1,000 ms (with 10,000 Tasks loaded in BOTH contexts!).
       memberContext = await browser.newContext({
@@ -687,7 +691,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         timeout: 1_000,
       });
       const remoteEditVisibleMs = Date.now() - remoteEditStart;
-      expect(remoteEditVisibleMs).toBeLessThanOrEqual(1_000);
+      expect.soft(remoteEditVisibleMs, "remote edit renders within 1 s").toBeLessThanOrEqual(1_000);
 
       // Capture DeskTaskList `first-load` design shot cleanly when SIGO_DESIGN_SHOTS is active.
       if (process.env.SIGO_DESIGN_SHOTS) {

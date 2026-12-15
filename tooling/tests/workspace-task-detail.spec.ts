@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
@@ -9,6 +9,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 
 // Workspace Tasks v1 — Web Task detail, URL routing, Deleted Task page, Guest view,
@@ -639,54 +640,30 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
   });
 });
 
-test("creates sub-tasks continuously and navigates between siblings", async ({ browser, page }) => {
-  test.setTimeout(75_000);
-  page.setDefaultTimeout(10_000);
-  const root = mkdtempSync("/tmp/sigo-sub-tasks-");
-  const core = await startCore(join(root, "core"), "workspace-sub-tasks");
-  let localEnv: LocalEnvironment | undefined;
-  let guestContext: BrowserContext | undefined;
-  let disposeService: (() => Promise<void>) | undefined;
-
+async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform) {
+  const fixture = await startProjectAcceptance(browser, platform);
   try {
-    localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
-    const { service } = await startLocalService({ webOrigin: localEnv.origin });
-    disposeService = () => service.dispose();
-    const owner = await createTestAccount(await service.d1(), {
-      name: "Mei",
-      email: "mei-subtasks@example.com",
-    });
-    const createdWs = await service.fetch("/v1/workspaces", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${owner.sessionToken}`,
-        "Content-Type": "application/json",
+    const parent = await createTaskViaRpc(
+      fixture.service,
+      fixture.owner.sessionToken,
+      fixture.workspace.id,
+      {
+        title: "Safari checkout fixes",
+        priority: "high",
+        ownerId: fixture.member.accountId,
+        statusId: "status_in_review",
       },
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
-    });
-    expect(createdWs.status).toBe(201);
-    const workspace = (await createdWs.json()) as { id: string };
-    const guest = await createTestAccount(await service.d1(), {
-      name: "Guest",
-      email: "guest-subtasks@example.com",
-    });
-    await addWorkspaceMember(await service.d1(), workspace.id, guest, {
-      role: "guest",
-      via: "link",
-    });
-    const parent = await createTaskViaRpc(service, owner.sessionToken, workspace.id, {
-      title: "Safari checkout fixes",
-      priority: "high",
-      ownerId: owner.accountId,
-    });
-    await openWorkspaceUrl(
-      page,
-      localEnv,
-      service,
-      owner.sessionToken,
-      workspace.id,
-      parent.identifier,
     );
+    async function openParent(page: Page) {
+      const url = new URL(page.url());
+      url.searchParams.set("tab", "tasks");
+      url.searchParams.set("task", parent.identifier);
+      await page.goto(url.href);
+    }
+
+    const page = await fixture.openMember();
+    page.setDefaultTimeout(10_000);
+    await openParent(page);
     await expect(page.getByRole("button", { name: "Add sub-tasks" })).toBeVisible();
 
     await page.keyboard.press(`${MOD}+Shift+O`);
@@ -697,13 +674,18 @@ test("creates sub-tasks continuously and navigates between siblings", async ({ b
     await expect(composer.getByRole("button", { name: "Owner: Mei" })).toBeVisible();
     await composer.getByRole("button", { name: "Priority: High" }).click();
     await page.getByRole("menuitem", { name: "Medium", exact: true }).click();
-    await title.fill("Checkout test matrix");
+    await composer.getByRole("button", { name: "Owner: Mei" }).click();
+    await page.getByRole("menuitem", { name: "Leen", exact: true }).click();
+    await title.fill("结账测试");
     await title.dispatchEvent("keydown", { key: "Enter", isComposing: true });
-    await expect(page.getByRole("button", { name: "Checkout test matrix" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "结账测试" })).toHaveCount(0);
+    await expect(title).toHaveValue("结账测试");
+    await title.fill("Checkout test matrix");
     await title.press("Enter");
     await expect(title).toBeFocused();
     await expect(title).toBeEmpty();
     await expect(composer.getByRole("button", { name: "Priority: Medium" })).toBeVisible();
+    await expect(composer.getByRole("button", { name: "Owner: Leen" })).toBeVisible();
 
     await title.fill("Check the Apple Pay sheet");
     await title.press("Escape");
@@ -722,7 +704,7 @@ test("creates sub-tasks continuously and navigates between siblings", async ({ b
     );
     await expect(dialog.getByText("Safari checkout fixes")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Priority: High" })).toBeVisible();
-    await captureProjectDesign(page, "web", "DeskNewTask", { state: "sub-task" }, [
+    await captureProjectDesign(page, platform, "DeskNewTask", { state: "sub-task" }, [
       "wide",
       "narrow",
     ]);
@@ -738,7 +720,7 @@ test("creates sub-tasks continuously and navigates between siblings", async ({ b
     await title.press(`${MOD}+Enter`);
     await expect(page.getByRole("button", { name: "Check declined payment" })).toBeVisible();
     await page.getByRole("button", { name: "0/3 sub-tasks completed. Show siblings" }).click();
-    await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "siblings" }, [
+    await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "siblings" }, [
       "wide",
       "narrow",
     ]);
@@ -767,7 +749,7 @@ test("creates sub-tasks continuously and navigates between siblings", async ({ b
     await expect(
       row("Checkout test matrix").getByRole("button", { name: "Priority: Urgent" }),
     ).toBeVisible();
-    await row("Checkout test matrix").getByRole("button", { name: "Owner: Mei" }).click();
+    await row("Checkout test matrix").getByRole("button", { name: "Owner: Leen" }).click();
     await page.getByRole("menuitem", { name: "Unassigned" }).click();
     await expect(
       row("Checkout test matrix").getByRole("button", { name: "Owner: Unassigned" }),
@@ -782,7 +764,19 @@ test("creates sub-tasks continuously and navigates between siblings", async ({ b
     await progress.hover();
     await expect(page.getByRole("tooltip")).toContainText("In review");
     await expect(page.getByRole("tooltip")).toContainText("Canceled, not counted");
-    await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "progress-tip" }, [
+    const popoverColor = await page.evaluate(() => {
+      const sample = document.createElement("div");
+      sample.style.backgroundColor = "var(--surface-popover)";
+      document.body.append(sample);
+      const color = getComputedStyle(sample).backgroundColor;
+      sample.remove();
+      return color;
+    });
+    await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCSS(
+      "background-color",
+      popoverColor,
+    );
+    await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "progress-tip" }, [
       "wide",
       "narrow",
     ]);
@@ -797,16 +791,8 @@ test("creates sub-tasks continuously and navigates between siblings", async ({ b
     );
     await expect(progress).toBeVisible();
 
-    guestContext = await browser.newContext();
-    const guestPage = await guestContext.newPage();
-    await openWorkspaceUrl(
-      guestPage,
-      localEnv,
-      service,
-      guest.sessionToken,
-      workspace.id,
-      parent.identifier,
-    );
+    const guestPage = await fixture.openGuest();
+    await openParent(guestPage);
     const guestSection = guestPage.getByRole("region", { name: "Sub-tasks" });
     await expect(
       guestSection.getByRole("button", { name: "Explain pop-up blocking" }),
@@ -815,11 +801,19 @@ test("creates sub-tasks continuously and navigates between siblings", async ({ b
     await guestPage.keyboard.press(`${MOD}+Shift+O`);
     await expect(guestPage.getByRole("textbox", { name: "Sub-task title" })).toHaveCount(0);
   } finally {
-    await guestContext?.close();
-    await page.close();
-    await localEnv?.dispose();
-    await disposeService?.();
-    await core.stop();
-    rmSync(root, { recursive: true, force: true });
+    await fixture.dispose();
   }
+}
+
+test("creates sub-tasks continuously and navigates between siblings", async ({ browser }) => {
+  test.setTimeout(150_000);
+  await verifyInlineSubTasks(browser, "web");
+});
+
+test("creates sub-tasks continuously and navigates between siblings in Electron @desktop", async ({
+  browser,
+}) => {
+  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires Electron");
+  test.setTimeout(150_000);
+  await verifyInlineSubTasks(browser, "desktop");
 });

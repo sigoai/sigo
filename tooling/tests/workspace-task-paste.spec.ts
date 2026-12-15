@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Locator } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 
 import {
   CREATE_TASK_MUTATION,
@@ -236,6 +236,125 @@ test("replays an offline pasted tree when another member deletes its external pa
       String(c?.found && c.resolved.task?.sortKey) < String(d?.found && d.resolved.task?.sortKey),
     ).toBe(true);
     expect(extra).toEqual({ found: false });
+  } finally {
+    await fixture.dispose();
+  }
+});
+
+test("Reconciles two offline members' moves, paste, and deletion without losing Tasks", async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const fixture = await startProjectAcceptance(browser, "web");
+  try {
+    const tokens = [
+      { id: crypto.randomUUID(), title: "First dependency" },
+      { id: crypto.randomUUID(), title: "Second dependency" },
+      { id: crypto.randomUUID(), title: "Retiring checklist" },
+    ];
+    for (const payload of tokens) {
+      await fixture.client.mutate({
+        mutationId: crypto.randomUUID(),
+        type: CREATE_TASK_MUTATION,
+        payload,
+      });
+    }
+
+    const [owner, member] = await Promise.all([fixture.openOwner(), fixture.openMember()]);
+    const statuses = [owner, member].map((page) =>
+      page.locator('[data-slot="workspace-offline-status"]'),
+    );
+    async function open(page: Page, title: string) {
+      await page.getByRole("link", { name: new RegExp(title) }).click();
+      await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    }
+    const close = (page: Page) =>
+      page
+        .getByRole("navigation", { name: "Breadcrumb" })
+        .getByRole("button", { name: "Payments", exact: true })
+        .click();
+    async function move(page: Page, title: string) {
+      await page.keyboard.press("Shift+P");
+      await page
+        .getByRole("dialog", { name: "Sub-task of..." })
+        .getByRole("option", { name: new RegExp(title) })
+        .click();
+      await expect(
+        page.getByRole("button", { name: new RegExp(`Sub-task of .* ${title}`) }),
+      ).toBeVisible();
+    }
+    await Promise.all(
+      [owner, member].map((page) => page.getByRole("tab", { name: "Tasks", exact: true }).click()),
+    );
+    await Promise.all([open(owner, "First dependency"), open(member, "Second dependency")]);
+    await Promise.all([owner, member].map((page) => page.context().setOffline(true)));
+    await Promise.all(statuses.map((status) => expect(status).toContainText("Offline")));
+    await move(owner, "Second dependency");
+    await move(member, "First dependency");
+
+    await close(owner);
+    await close(member);
+    await open(owner, "Retiring checklist");
+    await open(member, "Retiring checklist");
+    await owner.getByRole("button", { name: "More actions", exact: true }).click();
+    await owner.getByRole("menuitem", { name: /Delete Task/ }).click();
+    await member.getByRole("button", { name: "Add sub-tasks", exact: true }).click();
+    await paste(
+      member.getByRole("textbox", { name: "Sub-task title" }),
+      "- Recovered checklist\n  - Original first step\n  - Original second step",
+    );
+    await member.getByRole("button", { name: "Create 3 sub-tasks", exact: true }).click();
+    await Promise.all(statuses.map((status) => expect(status).toContainText("2 changes pending")));
+
+    await owner.context().setOffline(false);
+    await expect(statuses[0]!).toHaveCount(0);
+    await member.context().setOffline(false);
+    await expect(statuses[1]!).toHaveCount(0);
+    await expect(member.getByRole("heading", { name: "Recovered checklist" })).toBeVisible();
+    await expect(
+      member
+        .getByRole("region", { name: "Sub-tasks", exact: true })
+        .locator('[data-slot="sub-task-row"] button[title]')
+        .filter({ hasText: /^Original (first|second) step$/ }),
+    ).toHaveText(["Original first step", "Original second step"]);
+    await expect(member.getByText("Parent removed", { exact: true })).toBeVisible();
+
+    const read = (number: number) =>
+      fixture.client
+        .query({
+          type: RESOLVE_TASK_BY_NUMBER_QUERY,
+          payload: { number },
+        })
+        .then(({ result }) => resolveTaskByNumberResultSchema.parse(result));
+    const [first, second, deleted, recovered, stepOne, stepTwo, extra] = await Promise.all(
+      [1, 2, 3, 4, 5, 6, 7].map(read),
+    );
+    expect(first).toMatchObject({
+      resolved: { task: { id: tokens[0]?.id, parentTaskId: tokens[1]?.id } },
+    });
+    expect(second).toMatchObject({ resolved: { task: { id: tokens[1]?.id, parentTaskId: null } } });
+    expect(deleted).toMatchObject({ resolved: { deletedInfo: { taskId: tokens[2]?.id } } });
+    expect(recovered).toMatchObject({
+      resolved: { task: { title: "Recovered checklist", parentTaskId: null } },
+    });
+    const recoveredId = recovered?.found ? recovered.resolved.task?.id : undefined;
+    expect(recoveredId).toBeTruthy();
+    expect(stepOne).toMatchObject({
+      resolved: { task: { title: "Original first step", parentTaskId: recoveredId } },
+    });
+    expect(stepTwo).toMatchObject({
+      resolved: { task: { title: "Original second step", parentTaskId: recoveredId } },
+    });
+    expect(extra).toEqual({ found: false });
+
+    await close(member);
+    for (const page of [owner, member]) {
+      await expect(page.getByRole("link", { name: /^PAY-4 Recovered checklist,/ })).toHaveCount(1);
+      await open(page, "Second dependency");
+      await expect(page.getByRole("button", { name: "First dependency", exact: true })).toHaveCount(
+        1,
+      );
+    }
   } finally {
     await fixture.dispose();
   }

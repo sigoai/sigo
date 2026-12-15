@@ -22,7 +22,7 @@ import { FIXED_THEME } from "./shots.ts";
 
 /** Built Gallery site written by `vite build --config vite.gallery.config.ts`, relative to the repo root. */
 export const GALLERY_DIST = "apps/web/node_modules/.cache/sigo-gallery";
-const GALLERY_FIXTURES = "apps/web/src/gallery/fixtures.ts";
+const GALLERY_SHELL_FIXTURES = "apps/web/src/gallery/fixtures-shell.ts";
 /** The built site is served from this origin by request interception, so capture needs no server or network. */
 const GALLERY_ORIGIN = "https://design-gallery.invalid";
 /** Same viewport as the Gallery screenshot baselines (tooling/tests/gallery.spec.ts). */
@@ -87,10 +87,10 @@ export function matchGalleryState(
 
 /** The instant the Gallery pins its clock to (`GALLERY_NOW`), read from the fixtures file. */
 function galleryNow(root: string): Date {
-  const source = readFileSync(join(root, GALLERY_FIXTURES), "utf8");
+  const source = readFileSync(join(root, GALLERY_SHELL_FIXTURES), "utf8");
   const match = /GALLERY_NOW\s*=\s*new Date\("([^"]+)"\)/.exec(source);
   if (!match?.[1])
-    throw new Error(`${GALLERY_FIXTURES} no longer defines GALLERY_NOW as new Date("...")`);
+    throw new Error(`${GALLERY_SHELL_FIXTURES} no longer defines GALLERY_NOW as new Date("...")`);
   return new Date(match[1]);
 }
 

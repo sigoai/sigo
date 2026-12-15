@@ -45,21 +45,25 @@ async function openTask(page: Page, number = 1) {
 }
 
 async function selectText(first: Locator, last?: Locator) {
-  await expect(first.locator('xpath=ancestor::*[@contenteditable="true"]')).toHaveCount(1);
-  const lastHandle = last ? await last.elementHandle() : null;
-  try {
-    await first.evaluate((start, end) => {
-      const firstText = document.createTreeWalker(start, NodeFilter.SHOW_TEXT).nextNode();
-      const lastText = document.createTreeWalker(end ?? start, NodeFilter.SHOW_TEXT).nextNode();
-      const editor = start.closest<HTMLElement>('[contenteditable="true"]');
-      if (!editor || !firstText || !lastText) throw new Error("Cannot select editor text.");
-      editor.focus();
-      const selection = window.getSelection();
-      selection?.setBaseAndExtent(firstText, 0, lastText, lastText.textContent?.length ?? 0);
-    }, lastHandle);
-  } finally {
-    await lastHandle?.dispose();
-  }
+  await expect
+    .poll(async () => {
+      const lastHandle = last ? await last.elementHandle() : null;
+      try {
+        return await first.evaluate((start, end) => {
+          const firstText = document.createTreeWalker(start, NodeFilter.SHOW_TEXT).nextNode();
+          const lastText = document.createTreeWalker(end ?? start, NodeFilter.SHOW_TEXT).nextNode();
+          const editor = start.closest<HTMLElement>('[contenteditable="true"]');
+          if (!firstText || !lastText || !editor || (end && !editor.contains(end))) return false;
+          editor.focus();
+          const selection = window.getSelection();
+          selection?.setBaseAndExtent(firstText, 0, lastText, lastText.textContent?.length ?? 0);
+          return true;
+        }, lastHandle);
+      } finally {
+        await lastHandle?.dispose();
+      }
+    })
+    .toBe(true);
 }
 
 async function seed(fixture: ProjectAcceptance) {
@@ -221,12 +225,8 @@ test("Deduplicates concurrent conversion across members and resumes a lost ackno
     });
     try {
       for (const page of [owner, member]) {
-        await expect
-          .poll(async () => {
-            await selectText(description(page).getByText("Show the card form", { exact: true }));
-            return convert(page).isVisible();
-          })
-          .toBe(true);
+        await selectText(description(page).getByText("Show the card form", { exact: true }));
+        await expect(convert(page)).toBeVisible();
         await convert(page).click();
       }
       await expect.poll(() => ownerReady && memberReady).toBe(true);
@@ -409,3 +409,168 @@ test("Reconciles an offline conversion and blocks Undo for a child edit before i
     await fixture.dispose();
   }
 });
+
+for (const platform of ["web", "desktop"] as const) {
+  test(`Two members and a Guest follow the same sub-task lifecycle${platform === "desktop" ? " @desktop" : ""}`, async ({
+    browser,
+  }) => {
+    test.skip(platform === "desktop" && process.env.SIGO_TEST_DESKTOP !== "1", "Requires Electron");
+    test.setTimeout(150_000);
+    const fixture = await startProjectAcceptance(browser, platform);
+    try {
+      await seed(fixture);
+      const [owner, member, guest] = await Promise.all([
+        fixture.openOwner(),
+        fixture.openMember(),
+        fixture.openGuest(),
+      ]);
+      await Promise.all([owner, member, guest].map((page) => openTask(page)));
+      const section = (page: Page) => page.getByRole("region", { name: "Sub-tasks", exact: true });
+      const child = (page: Page, title: string) =>
+        section(page).getByRole("button", { name: title, exact: true });
+      const composer = (page: Page) => page.getByRole("textbox", { name: "Sub-task title" });
+      const root = (page: Page) => page.getByRole("heading", { name: "Fix Safari checkout" });
+      const peers = [owner, guest];
+      const budget = { timeout: 1_000 };
+      const timings: Record<string, number> = {};
+
+      async function observe(
+        action: string,
+        write: () => Promise<void>,
+        read: (page: Page) => Promise<void>,
+        readers = peers,
+      ) {
+        const start = performance.now();
+        await write();
+        await Promise.all(readers.map(read));
+        const elapsed = Math.round(performance.now() - start);
+        timings[action] = elapsed;
+        expect.soft(elapsed, `${action} reaches both peers within 1 s`).toBeLessThanOrEqual(1_000);
+      }
+
+      await expect(guest.getByRole("button", { name: "Add sub-tasks" })).toHaveCount(0);
+      await guest.keyboard.press(`${projectMod}+Shift+O`);
+      await expect(composer(guest)).toHaveCount(0);
+
+      await member.keyboard.press(`${projectMod}+Shift+O`);
+      await expect(composer(member)).toBeFocused();
+      await composer(member).fill("Inline verification");
+      await observe(
+        "inline creation",
+        () => composer(member).press(`${projectMod}+Enter`),
+        (page) => expect(child(page, "Inline verification")).toBeVisible(budget),
+      );
+
+      await member.keyboard.press(`${projectMod}+Shift+O`);
+      await composer(member).evaluate((input) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", "- Paste verification\n  - 核对结果");
+        input.dispatchEvent(
+          new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }),
+        );
+      });
+      await expect(member.getByRole("checkbox", { name: "Create 核对结果" })).toBeChecked();
+      await observe(
+        "paste",
+        () => member.getByRole("button", { name: "Create 2 sub-tasks" }).press("Enter"),
+        (page) => expect(child(page, "Paste verification")).toBeVisible(budget),
+      );
+
+      await selectText(description(member).getByText("Show the card form", { exact: true }));
+      await expect(convert(member)).toBeVisible();
+      await observe(
+        "conversion",
+        () => member.keyboard.press(`${projectMod}+Shift+O`),
+        (page) => expect(child(page, "Show the card form")).toBeVisible(budget),
+      );
+      await expect(taskMentions(owner)).toHaveCount(1);
+      await expect(convert(guest)).toHaveCount(0);
+      await expect(section(guest).locator('[draggable="true"]')).toHaveCount(0);
+
+      const names = (page: Page) =>
+        section(page)
+          .locator('[data-slot="sub-task-row"] button[title]')
+          .filter({
+            hasText: /^(Paste verification|Inline verification|Show the card form)$/,
+          });
+      await observe(
+        "reorder",
+        () => child(member, "Inline verification").press("Alt+ArrowDown"),
+        (page) =>
+          expect(names(page)).toHaveText(
+            ["Paste verification", "Inline verification", "Show the card form"],
+            budget,
+          ),
+      );
+      await expect(section(member).getByRole("status")).toHaveText(
+        "Inline verification moved to position 2 of 3.",
+      );
+      await expect(child(member, "Inline verification")).toBeFocused();
+
+      await child(member, "Inline verification").press("Enter");
+      await member.keyboard.press("Shift+P");
+      const picker = member.getByRole("dialog", { name: "Sub-task of..." });
+      const parentSearch = picker.getByRole("combobox");
+      await parentSearch.fill("PAY-3");
+      await expect(
+        picker.getByRole("option", { name: /^PAY-3 .*Paste verification/ }),
+      ).toHaveAttribute("aria-selected", "true");
+      await observe(
+        "nest",
+        () => parentSearch.press("Enter"),
+        (page) => expect(child(page, "Inline verification")).toHaveCount(0, budget),
+      );
+      for (const page of peers) {
+        const expand = section(page).getByRole("button", { name: "Expand Paste verification" });
+        await expect(expand).toHaveAttribute("aria-expanded", "false");
+        await expand.press("Enter");
+        await expect(
+          section(page).getByRole("button", { name: "Collapse Paste verification" }),
+        ).toHaveAttribute("aria-expanded", "true");
+        await expect(child(page, "Inline verification")).toBeVisible();
+      }
+
+      await openTask(member);
+      await member
+        .getByRole("button", { name: "Status: Planned", exact: true })
+        .first()
+        .press("Enter");
+      await member.getByRole("menuitem", { name: "Accepted", exact: true }).press("Enter");
+      await observe(
+        "complete all",
+        () => member.getByRole("button", { name: "Complete all", exact: true }).press("Enter"),
+        (page) =>
+          expect(
+            section(page).getByRole("button", { name: "2/2 sub-tasks completed" }),
+          ).toBeVisible(budget),
+      );
+
+      await member.getByRole("button", { name: "More actions", exact: true }).press("Enter");
+      await observe(
+        "delete",
+        () => member.getByRole("menuitem", { name: /Delete Task/ }).press("Enter"),
+        (page) =>
+          expect(page.getByRole("heading", { name: "PAY-1 was deleted" })).toBeVisible(budget),
+      );
+      await expect(guest.getByRole("button", { name: /^Restore/ })).toHaveCount(0);
+      const deletedChildUrl = new URL(member.url());
+      deletedChildUrl.searchParams.set("task", "PAY-2");
+      await member.goto(deletedChildUrl.href);
+      await expect(member.getByRole("heading", { name: "Deleted with PAY-1" })).toBeVisible();
+      await observe(
+        "restore",
+        () => owner.getByRole("button", { name: "Restore PAY-1 and 4 sub-tasks" }).press("Enter"),
+        (page) =>
+          expect(
+            page === member
+              ? page.getByRole("heading", { name: "Inline verification" })
+              : root(page),
+          ).toBeVisible(budget),
+        [member, guest],
+      );
+      console.log("SIGO-893_SUB_TASK_CONVERGENCE=" + JSON.stringify({ platform, ...timings }));
+    } finally {
+      await fixture.dispose();
+    }
+  });
+}
