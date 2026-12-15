@@ -1,25 +1,31 @@
 import { registerProtoAccessRoutes } from "./access.ts";
 import { registerProtoBotRoutes } from "./bots.ts";
 import { registerProtoConnectorRoutes } from "./connectors.ts";
+import { registerProtoConversationsChannel } from "./conversations.ts";
 import { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
 import { registerProtoLayoutRoutes } from "./layout.ts";
 import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
 import { registerProtoModelAccessRoutes } from "./model-access.ts";
 import { defaultProtoBackendRegistry } from "./registry.ts";
+import { registerProtoWorktreeRoutes } from "./worktree.ts";
 
 registerProtoAccessRoutes(defaultProtoBackendRegistry);
 registerProtoBotRoutes(defaultProtoBackendRegistry);
 registerProtoConnectorRoutes(defaultProtoBackendRegistry);
+registerProtoConversationsChannel(defaultProtoBackendRegistry);
 registerProtoCoreOwnerRoutes(defaultProtoBackendRegistry);
 registerProtoLayoutRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
 registerProtoModelAccessRoutes(defaultProtoBackendRegistry);
+registerProtoWorktreeRoutes(defaultProtoBackendRegistry);
 
 export { protoEnvironmentFetch, registerProtoAccessRoutes } from "./access.ts";
 export { registerProtoBotRoutes } from "./bots.ts";
 export { registerProtoConnectorRoutes } from "./connectors.ts";
+export { registerProtoConversationsChannel } from "./conversations.ts";
 export { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
 export { registerProtoModelAccessRoutes } from "./model-access.ts";
+export { registerProtoWorktreeRoutes } from "./worktree.ts";
 export {
   callProtoLayoutHttpRoute,
   registerProtoLayoutRoutes,

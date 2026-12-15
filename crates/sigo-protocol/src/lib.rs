@@ -18,6 +18,12 @@ pub mod connectors {
     }
 }
 
+pub mod conversations {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.conversations.v1.rs"));
+    }
+}
+
 pub mod descriptor;
 
 pub mod environment {
@@ -135,6 +141,10 @@ pub const METHOD_CONNECTORS_MCP_APPROVE_DRIFT: &str =
 pub const METHOD_CONNECTORS_MCP_REMOVE: &str =
     "/sigo.connectors.v1.ConnectorsService/RemoveMcpServer";
 
+/// Fully qualified RPC method paths for `sigo.conversations.v1.ConversationsService`.
+pub const METHOD_CONVERSATIONS_CHANNEL: &str =
+    "/sigo.conversations.v1.ConversationsService/Channel";
+
 /// Fully qualified RPC method paths for `sigo.model_access.v1.ModelAccessService` (served by `sigo-runtime`).
 pub const METHOD_MODEL_ACCESS_GET_OVERVIEW: &str =
     "/sigo.model_access.v1.ModelAccessService/GetOverview";
@@ -242,6 +252,17 @@ pub const METHOD_AGENT_STOP: &str = "/sigo.terminals.v1.AgentService/StopAgent";
 pub const METHOD_WORKBENCH_GET_CATALOG: &str = "/sigo.terminals.v1.WorkbenchService/GetCatalog";
 pub const METHOD_WORKBENCH_READ_SCREEN: &str = "/sigo.terminals.v1.WorkbenchService/ReadScreen";
 
+/// Fully qualified RPC method paths for `sigo.terminals.v1.WorktreeService`.
+pub const METHOD_WORKTREE_GET_CATALOG: &str =
+    "/sigo.terminals.v1.WorktreeService/GetWorktreeCatalog";
+pub const METHOD_WORKTREE_ENTER: &str = "/sigo.terminals.v1.WorktreeService/EnterWorktree";
+pub const METHOD_WORKTREE_GET_AGENT_AVAILABILITY: &str =
+    "/sigo.terminals.v1.WorktreeService/GetAgentAvailability";
+pub const METHOD_WORKTREE_GET_AGENT_LIMITS: &str =
+    "/sigo.terminals.v1.WorktreeService/GetAgentLimits";
+pub const METHOD_WORKTREE_SUMMON_SCRATCH: &str = "/sigo.terminals.v1.WorktreeService/SummonScratch";
+pub const METHOD_WORKTREE_REMOVE_SCRATCH: &str = "/sigo.terminals.v1.WorktreeService/RemoveScratch";
+
 /// Fully qualified RPC method paths for `sigo.workspaces.v1.WorkspaceReplicaService`.
 pub const METHOD_WORKSPACES_CATALOG: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Catalog";
 pub const METHOD_WORKSPACES_SELECT: &str =
@@ -294,6 +315,19 @@ pub const DOMAIN_CODE_AUTH_FAILED: &str = "auth_failed";
 pub const DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW: &str = "manifest_changed_during_review";
 pub const DOMAIN_CODE_INVALID_OAUTH_STATE: &str = "invalid_oauth_state";
 pub const DOMAIN_CODE_UPSTREAM_ERROR: &str = "upstream_error";
+pub const DOMAIN_CODE_WORKTREE_SOURCE_CHANGED: &str = "worktree_source_changed";
+pub const DOMAIN_CODE_WORKTREE_CATALOG_UNAVAILABLE: &str = "worktree_catalog_unavailable";
+pub const DOMAIN_CODE_WORKTREE_EXISTS: &str = "worktree_exists";
+pub const DOMAIN_CODE_WORKTREE_STATE_CHANGED: &str = "worktree_state_changed";
+pub const DOMAIN_CODE_WORKTREE_FAILED: &str = "worktree_failed";
+pub const DOMAIN_CODE_WORKTREE_SPAWN_FAILED: &str = "worktree_spawn_failed";
+pub const DOMAIN_CODE_WORKTREE_OPEN_FAILED: &str = "worktree_open_failed";
+pub const DOMAIN_CODE_INVALID_WORKTREE: &str = "invalid_worktree";
+pub const DOMAIN_CODE_INVALID_BRANCH: &str = "invalid_branch";
+pub const DOMAIN_CODE_AGENT_AVAILABILITY_UNKNOWN: &str = "agent_availability_unknown";
+pub const DOMAIN_CODE_AGENT_LIMITS_UNKNOWN: &str = "agent_limits_unknown";
+pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
+pub const DOMAIN_CODE_OUTSIDE_ROOT: &str = "outside_root";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

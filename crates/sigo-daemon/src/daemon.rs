@@ -38,6 +38,7 @@ use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
 use crate::workspace_replica::{ReplicaCredentialReader, WorkspaceReplicaManager};
+use crate::worktree::WorktreeManager;
 
 /// Wrapper around [`ReplicaCredentialReader`] so [`DaemonOptions`] can derive `Debug`.
 #[derive(Clone)]
@@ -359,6 +360,12 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         streams.clone(),
     );
     let layout = LayoutManager::new(streams.clone(), agents.clone());
+    let worktree = WorktreeManager::new(
+        options.state_dir.clone(),
+        streams.clone(),
+        agents.clone(),
+        layout.clone(),
+    );
     let runtime = RuntimeSupervisor::new(
         RuntimeSupervisorConfig::from_env(
             options.state_dir.clone(),
@@ -430,12 +437,14 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             "bots".to_owned(),
             "cli-agent".to_owned(),
             "computer".to_owned(),
+            "conversations".to_owned(),
             "diagnostics".to_owned(),
             "layout".to_owned(),
             "runtime-ondemand".to_owned(),
             "status".to_owned(),
             "terminal-records-v7".to_owned(),
             "workspace-replica".to_owned(),
+            "worktree".to_owned(),
         ],
         workbench_origin: owner_info.origin.clone(),
         core_config: options.core_config.clone(),
@@ -445,6 +454,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         streams: streams.clone(),
         agents: agents.clone(),
         layout,
+        worktree,
         workspace_replica: workspace_replica.clone(),
         runtime: runtime.clone(),
         restart_tx: Some(restart_tx),

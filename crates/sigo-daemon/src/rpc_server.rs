@@ -68,6 +68,7 @@ use crate::access::rpc::register_access_handlers;
 use crate::access::{AccessManager, SessionCaller};
 use crate::agents::projection::AgentProjectionManager;
 use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
+use crate::conversations::register_conversations_handlers;
 use crate::core_manage::register_core_management_handlers;
 use crate::core_probe::CoreConfig;
 #[cfg(unix)]
@@ -81,6 +82,7 @@ use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
 use crate::workbench::{handle_get_catalog, handle_read_screen};
 use crate::workspace_replica::{ReplicaError, WorkspaceReplicaManager};
+use crate::worktree::{WorktreeManager, register_worktree_handlers};
 
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
 pub struct RestartRequest {
@@ -105,6 +107,7 @@ pub struct DaemonRpcState {
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
     pub layout: LayoutManager,
+    pub worktree: WorktreeManager,
     pub workspace_replica: WorkspaceReplicaManager,
     pub runtime: RuntimeSupervisor,
     pub restart_tx: Option<mpsc::UnboundedSender<RestartRequest>>,
@@ -330,7 +333,9 @@ pub async fn serve_authenticated_mux_session(
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
     register_agent_handlers(&server, Arc::clone(&state), peer.clone());
     register_workbench_handlers(&server, Arc::clone(&state), peer.clone());
+    register_worktree_handlers(&server, Arc::clone(&state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&state), peer.clone());
+    register_conversations_handlers(&server, Arc::clone(&state), peer.clone());
     register_workspace_replica_handlers(&server, Arc::clone(&state), peer.clone());
 
     let dispatch_session = session.clone();
@@ -624,9 +629,26 @@ fn project_core_terminal(term: &CoreTerminal) -> ProjectedTerminal {
         .labels
         .get("sigo.scratch")
         .filter(|root| !root.is_empty() && root.len() <= 4096)
-        .map(|root| ProjectedTerminalScratch {
-            root: root.clone(),
-            foreground_busy: None,
+        .map(|root| {
+            let foreground_busy = if term.state != TerminalState::Live {
+                Some(false)
+            } else if let Some(ref fg) = term.foreground {
+                if let Some(root_pid) = term.pid
+                    && fg.pid > 0
+                {
+                    Some(fg.pid as u32 != root_pid)
+                } else if !fg.argv.is_empty() && !term.argv.is_empty() {
+                    Some(fg.argv != term.argv)
+                } else {
+                    Some(false)
+                }
+            } else {
+                Some(false)
+            };
+            ProjectedTerminalScratch {
+                root: root.clone(),
+                foreground_busy,
+            }
         });
     let chat_hook = term
         .labels
@@ -911,7 +933,8 @@ async fn handle_environment_stream_rpc(
                             | CoreEventType::Keep
                             | CoreEventType::Title
                             | CoreEventType::Labels
-                            | CoreEventType::Lost => {
+                            | CoreEventType::Lost
+                            | CoreEventType::Unknown(_) if matches!(&event_type, CoreEventType::Unknown(k) if k == "foreground") || !matches!(&event_type, CoreEventType::Unknown(_)) => {
                                 let Some(session) = sessions_by_id.get(&core_id) else {
                                     continue;
                                 };

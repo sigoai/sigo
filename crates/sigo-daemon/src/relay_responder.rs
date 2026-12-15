@@ -47,6 +47,7 @@ use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
 use crate::access::rpc::register_access_handlers;
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
+use crate::conversations::register_conversations_handlers_for_caller;
 use crate::health::now_unix_ms;
 use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
 use crate::peer::PeerCredentials;
@@ -56,6 +57,7 @@ use crate::rpc_server::{
     register_terminal_handlers_for_caller, register_workbench_handlers_for_caller,
     register_workspace_replica_handlers_for_caller,
 };
+use crate::worktree::register_worktree_handlers_for_caller;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
@@ -598,8 +600,10 @@ async fn serve_relay_mux_session(
     let caller = SessionCaller::Relay(Arc::clone(&relay_ctx));
     let server = Arc::new(RpcServer::new(session.clone()));
     register_access_handlers(&server, Arc::clone(&rpc_state), caller.clone());
+    register_conversations_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
+    register_worktree_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workbench_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
@@ -1356,6 +1360,12 @@ mod tests {
             streams.clone(),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let worktree = crate::worktree::WorktreeManager::new(
+            state_dir.clone(),
+            streams.clone(),
+            agents.clone(),
+            layout.clone(),
+        );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1371,6 +1381,7 @@ mod tests {
             streams,
             agents,
             layout,
+            worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state_dir.clone(),
                 None,
@@ -1499,6 +1510,12 @@ mod tests {
             streams.clone(),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let worktree = crate::worktree::WorktreeManager::new(
+            state_dir.clone(),
+            streams.clone(),
+            agents.clone(),
+            layout.clone(),
+        );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1514,6 +1531,7 @@ mod tests {
             streams,
             agents,
             layout,
+            worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state_dir.clone(),
                 None,
