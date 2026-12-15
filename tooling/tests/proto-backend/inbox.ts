@@ -6,6 +6,7 @@ import {
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
   ProtoInboxOutcomeUnknownError,
+  ProtoInboxRequestUnavailableError,
   ProtoInboxSessionEndedError,
   ProtoInboxUnauthorizedError,
   streamProtoInboxEvents,
@@ -38,6 +39,9 @@ function mapProtoInboxErrorToResponse(error: unknown): Response {
   }
   if (error instanceof ProtoInboxSessionEndedError) {
     return Response.json({ error: "session_ended" }, { status: 410 });
+  }
+  if (error instanceof ProtoInboxRequestUnavailableError) {
+    return Response.json({ error: "request_unavailable" }, { status: 404 });
   }
   if (error instanceof ProtoInboxCoreUnavailableError) {
     return Response.json({ error: "core_unavailable" }, { status: 503 });
@@ -271,6 +275,7 @@ const DEVICE_UNARY_INBOX_PATHS = [
   "/api/inbox/mark",
   "/api/inbox/preview",
   "/api/inbox/reply",
+  "/api/inbox/approval",
 ] as const;
 
 /**
@@ -317,7 +322,7 @@ export function registerProtoInboxRoutes(registry: ProtoBackendRegistry): void {
     }
   });
 
-  for (const path of ["/api/inbox/preview", "/api/inbox/reply"] as const) {
+  for (const path of ["/api/inbox/preview", "/api/inbox/reply", "/api/inbox/approval"] as const) {
     registry.registerLocalOwnerRoute(path, async (context, body) => {
       const client = await connectProtoLocalDaemon(context.stateDirectory);
       try {

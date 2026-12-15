@@ -740,12 +740,7 @@ async fn serve_relay_mux_session(
     register_computer_handlers(
         &server,
         Arc::clone(&rpc_state),
-        PeerCredentials {
-            uid: 0,
-            pid: 0,
-            start_time_us: 0,
-            is_local_owner: false,
-        },
+        PeerCredentials::non_owner(),
     );
 
     let dispatch_session = session.clone();
@@ -1167,12 +1162,7 @@ pub async fn handle_local_channel_upgrade(
     };
     let session =
         MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
-    let local_owner = PeerCredentials {
-        uid: 0,
-        pid: 0,
-        start_time_us: 0,
-        is_local_owner: true,
-    };
+    let local_owner = PeerCredentials::loopback_owner(0);
     serve_mux_session(session, rpc_state, local_owner, shutdown).await;
     Ok(())
 }
@@ -1617,9 +1607,14 @@ mod tests {
             supervision: SupervisionRegistry::new(),
             access: access_mgr,
             files: crate::files::FilesManager::new(),
-            streams,
+            streams: streams.clone(),
             agents,
             inbox,
+            operation_approvals: crate::operation_approvals::OperationApprovals::new(
+                state_dir.to_path_buf(),
+                streams,
+                tokio::sync::watch::channel(false).1,
+            ),
             notifications,
             layout,
             terminal_directory,
@@ -1793,9 +1788,14 @@ mod tests {
             supervision: SupervisionRegistry::new(),
             access: access.clone(),
             files: crate::files::FilesManager::new(),
-            streams,
+            streams: streams.clone(),
             agents,
             inbox,
+            operation_approvals: crate::operation_approvals::OperationApprovals::new(
+                state_dir.to_path_buf(),
+                streams,
+                tokio::sync::watch::channel(false).1,
+            ),
             notifications,
             layout,
             terminal_directory,
@@ -1940,9 +1940,14 @@ mod tests {
             supervision: SupervisionRegistry::new(),
             access: access.clone(),
             files: crate::files::FilesManager::new(),
-            streams,
+            streams: streams.clone(),
             agents,
             inbox,
+            operation_approvals: crate::operation_approvals::OperationApprovals::new(
+                state_dir.to_path_buf(),
+                streams,
+                tokio::sync::watch::channel(false).1,
+            ),
             notifications,
             layout,
             terminal_directory,
@@ -1974,12 +1979,7 @@ mod tests {
             SessionRole::Initiator,
             SessionOptions::default(),
         );
-        let owner_peer = PeerCredentials {
-            uid: 0,
-            pid: 0,
-            start_time_us: 0,
-            is_local_owner: true,
-        };
+        let owner_peer = PeerCredentials::loopback_owner(0);
         let server_task = tokio::spawn(serve_mux_session(
             server_session,
             Arc::clone(&rpc_state),
@@ -2127,9 +2127,14 @@ mod tests {
             supervision: SupervisionRegistry::new(),
             access: access.clone(),
             files: crate::files::FilesManager::new(),
-            streams,
+            streams: streams.clone(),
             agents,
             inbox,
+            operation_approvals: crate::operation_approvals::OperationApprovals::new(
+                state_dir.to_path_buf(),
+                streams,
+                tokio::sync::watch::channel(false).1,
+            ),
             notifications,
             layout,
             terminal_directory,

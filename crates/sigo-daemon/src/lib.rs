@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod account_link;
+pub mod agent_context;
 pub mod agents;
 pub mod chat_bridge;
 pub mod client;
@@ -20,6 +21,7 @@ pub mod live_preview;
 pub mod logging;
 pub mod loopback;
 pub mod notifications;
+pub mod operation_approvals;
 pub mod paths;
 pub mod peer;
 pub mod relay_link;
@@ -251,6 +253,12 @@ mod tests {
             handoff,
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let operation_approvals = crate::operation_approvals::OperationApprovals::new(
+            state.clone(),
+            streams.clone(),
+            shutdown_rx,
+        );
         let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
             streams.clone(),
             layout.clone(),
@@ -280,6 +288,7 @@ mod tests {
             streams,
             agents,
             inbox,
+            operation_approvals,
             notifications,
             layout,
             terminal_directory,
@@ -304,6 +313,7 @@ mod tests {
             pid: 12345,
             start_time_us: 1,
             is_local_owner: false,
+            origin: crate::peer::PeerOrigin::UnixSocket,
         };
 
         let server = RpcServer::new(server_session);

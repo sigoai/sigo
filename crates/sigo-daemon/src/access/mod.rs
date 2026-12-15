@@ -663,8 +663,13 @@ impl SessionCaller {
 
     /// Requires Local owner credentials for `OwnerAccessService/*` (returns `owner_only` to Relay devices).
     pub fn require_owner_access(&self) -> Result<(), Trailer> {
+        self.require_owner_peer().map(|_| ())
+    }
+
+    /// Requires Local owner credentials and returns the underlying `PeerCredentials`.
+    pub fn require_owner_peer(&self) -> Result<&PeerCredentials, Trailer> {
         match self {
-            Self::Local(peer) if peer.is_local_owner => Ok(()),
+            Self::Local(peer) if peer.is_local_owner => Ok(peer),
             Self::Relay(_) => Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 DOMAIN_CODE_OWNER_ONLY,

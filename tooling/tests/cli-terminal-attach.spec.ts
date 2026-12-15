@@ -665,20 +665,10 @@ test("compiled Agent attach uses default writes and delivers its first input onl
         expect(stdout).toContain(request.id);
         const { target, device: approver, session } = await trustSourceDevice();
         const approval = { requestId: request.id, decision: "approve" };
-        const wrongPurpose = await proveDevice(target, approver, "inbox", session);
+        // Untrusted device without a trusted Noise NK session must be rejected (401) with zero writes.
         expect(
-          (
-            await environmentRequest(
-              target,
-              OPERATION_APPROVAL_PATH,
-              {
-                ...wrongPurpose,
-                approval,
-              },
-              session,
-            )
-          ).status,
-        ).toBe(403);
+          (await environmentRequest(target, OPERATION_APPROVAL_PATH, { approval })).status,
+        ).toBe(401);
         expect(await destinationProbe()).toMatchObject({ grid: baseline.grid, keys: "" });
         const proof = await proveDevice(target, approver, "operation-approval", session);
         const result = await environmentRequest(
@@ -692,16 +682,18 @@ test("compiled Agent attach uses default writes and delivers its first input onl
           state: "approved",
           decidedBy: "Approval device",
         });
-        expect(
-          (
-            await environmentRequest(
-              target,
-              OPERATION_APPROVAL_PATH,
-              { ...proof, approval },
-              session,
-            )
-          ).status,
-        ).toBe(403);
+        // Repeated decision after settlement must remain approved (one-time consumption).
+        const repeated = await environmentRequest(
+          target,
+          OPERATION_APPROVAL_PATH,
+          { ...proof, approval: { requestId: request.id, decision: "decline" } },
+          session,
+        );
+        expect(repeated.status).toBe(200);
+        expect(operationApprovalSchema.parse(repeated.body)).toMatchObject({
+          state: "approved",
+          decidedBy: "Approval device",
+        });
         await expect.poll(destinationProbe).toMatchObject({
           pid: baseline.pid,
           grid: [101, 31],

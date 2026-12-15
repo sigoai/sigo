@@ -264,11 +264,14 @@ pub struct InboxHandoff {
     pub expires_at: u64,
 }
 
+use crate::operation_approvals::OperationApproval;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalInbox {
     pub entries: Vec<InboxEntry>,
     pub fallback: Option<Vec<InboxTerminal>>,
     pub handoff: Option<InboxHandoff>,
+    pub approvals: Vec<OperationApproval>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -845,6 +848,7 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
             entries,
             fallback,
             handoff: None,
+            approvals: Vec::new(),
         },
         answerable,
     }

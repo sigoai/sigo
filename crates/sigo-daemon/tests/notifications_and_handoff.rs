@@ -458,9 +458,14 @@ fn build_rpc_state(
         supervision: supervision.clone(),
         access,
         files: sigo_daemon::files::FilesManager::new(),
-        streams,
+        streams: streams.clone(),
         agents,
         inbox,
+        operation_approvals: sigo_daemon::operation_approvals::OperationApprovals::new(
+            state_dir.to_path_buf(),
+            streams,
+            tokio::sync::watch::channel(false).1,
+        ),
         notifications,
         layout,
         terminal_directory,
@@ -600,6 +605,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         pid: 100,
         start_time_us: 1,
         is_local_owner: true,
+        origin: sigo_daemon::peer::PeerOrigin::UnixSocket,
     };
     let owner_server = RpcServer::new(owner_srv_sess);
     register_notifications_handlers(
@@ -1188,12 +1194,7 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
     register_notifications_handlers(
         &server,
         Arc::clone(&rpc_state),
-        SessionCaller::Local(PeerCredentials {
-            uid: 0,
-            pid: 0,
-            start_time_us: 0,
-            is_local_owner: false,
-        }),
+        SessionCaller::Local(PeerCredentials::non_owner()),
     );
     let dispatch = server.spawn_dispatch();
     let client = RpcClient::new(cli_sess);

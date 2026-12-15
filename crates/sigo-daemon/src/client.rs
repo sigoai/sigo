@@ -90,7 +90,11 @@ pub enum LocalClientError {
     PermissionDenied,
 
     #[error("{message}")]
-    Domain { code: String, message: String },
+    Domain {
+        code: String,
+        message: String,
+        request_id: Option<String>,
+    },
 
     #[error("RPC call failed: {0}")]
     Rpc(String),
@@ -984,9 +988,15 @@ fn map_rpc_error(err: RpcError) -> LocalClientError {
                 return LocalClientError::PermissionDenied;
             }
             if !domain_code.is_empty() {
+                let request_id = details
+                    .get("request_id")
+                    .or_else(|| details.get("requestId"))
+                    .filter(|v| !v.is_empty())
+                    .cloned();
                 return LocalClientError::Domain {
                     code: domain_code,
                     message,
+                    request_id,
                 };
             }
             if status == sigo_channel::rpc::StatusCode::Unauthenticated as i32 {

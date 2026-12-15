@@ -35,6 +35,7 @@ const PROTO_MOBILE_INBOX_PATHS = new Set([
   "/api/inbox/mark",
   "/api/inbox/preview",
   "/api/inbox/reply",
+  "/api/inbox/approval",
 ]);
 
 const PROTO_MOBILE_NOTIFICATIONS_PATHS = new Set(["/api/push/register", "/api/inbox/open"]);

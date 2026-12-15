@@ -20,6 +20,7 @@ const PROTO_INBOX_UNARY_PATHS = new Set([
   "/api/inbox/mark",
   "/api/inbox/preview",
   "/api/inbox/reply",
+  "/api/inbox/approval",
 ]);
 
 const PROTO_NOTIFICATIONS_PATHS = new Set([

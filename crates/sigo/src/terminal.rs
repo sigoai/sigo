@@ -106,6 +106,16 @@ pub fn build_current_thread_runtime() -> Result<tokio::runtime::Runtime, CliErro
 
 pub fn map_daemon_connect_error(err: LocalClientError) -> CliError {
     match err {
+        LocalClientError::Domain {
+            code,
+            message,
+            request_id,
+        } => {
+            if let Some(mapped) = CliError::operation_approval_error(&code, request_id) {
+                return mapped;
+            }
+            CliError::new(ErrorCode::Failed, message, "sigo status")
+        }
         LocalClientError::UpdateClient { .. } => CliError::new(
             ErrorCode::Failed,
             "The local Computer service requires a newer Sigo CLI.",

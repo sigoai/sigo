@@ -9,6 +9,7 @@ import {
   openProtoInboxDisplayChannelRead,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
+  ProtoInboxRequestUnavailableError,
   ProtoInboxUnauthorizedError,
   streamProtoInboxEvents,
 } from "@sigo/terminals/proto-inbox";
@@ -22,6 +23,7 @@ const UNARY_INBOX_PATHS = new Set([
   "/api/inbox/mark",
   "/api/inbox/preview",
   "/api/inbox/reply",
+  "/api/inbox/approval",
 ]);
 
 export interface ProtoInboxRouteRequest {
@@ -42,6 +44,9 @@ function parseJsonBody(body: Uint8Array | undefined): { ok: true; value: unknown
 function mapProtoInboxErrorToResponse(error: unknown): Response | undefined {
   if (error instanceof ProtoInboxCoreUnavailableError) {
     return Response.json({ error: "core_unavailable" }, { status: 503 });
+  }
+  if (error instanceof ProtoInboxRequestUnavailableError) {
+    return Response.json({ error: "request_unavailable" }, { status: 404 });
   }
   if (error instanceof ProtoInboxInvalidRequestError) {
     return Response.json({ error: "invalid_request" }, { status: 400 });

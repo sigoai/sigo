@@ -294,9 +294,14 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
         supervision: SupervisionRegistry::new(),
         access,
         files: sigo_daemon::files::FilesManager::new(),
-        streams,
+        streams: streams.clone(),
         agents,
         inbox,
+        operation_approvals: sigo_daemon::operation_approvals::OperationApprovals::new(
+            state_dir.to_path_buf(),
+            streams,
+            tokio::sync::watch::channel(false).1,
+        ),
         notifications,
         layout,
         terminal_directory,
@@ -487,6 +492,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
             pid: 1,
             start_time_us: 1,
             is_local_owner: true,
+            origin: sigo_daemon::peer::PeerOrigin::UnixSocket,
         }),
     );
     let dispatch = server.spawn_dispatch();
@@ -949,6 +955,7 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
             pid: 1,
             start_time_us: 1,
             is_local_owner: true,
+            origin: sigo_daemon::peer::PeerOrigin::UnixSocket,
         }),
     );
     let dispatch = server.spawn_dispatch();

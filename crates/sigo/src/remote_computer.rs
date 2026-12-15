@@ -164,6 +164,16 @@ pub(crate) fn report_remote_failure(code: &str, computer_id: &str) -> RemoteConn
 
 fn map_local_client_error(err: LocalClientError) -> RemoteConnectError {
     match err {
+        LocalClientError::Domain {
+            code,
+            message,
+            request_id,
+        } => {
+            if let Some(mapped) = CliError::operation_approval_error(&code, request_id) {
+                return RemoteConnectError::Other(mapped);
+            }
+            RemoteConnectError::Other(CliError::new(ErrorCode::Failed, message, "sigo status"))
+        }
         LocalClientError::UpdateClient { .. } => RemoteConnectError::Other(CliError::new(
             ErrorCode::Failed,
             "The local Computer service and this Sigo CLI could not negotiate remote Computer access.",

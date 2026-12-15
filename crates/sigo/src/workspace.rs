@@ -365,7 +365,7 @@ pub async fn workspace_request(
             client.close();
             match result {
                 Ok(reply) => Ok(reply),
-                Err(LocalClientError::Domain { code, message }) => {
+                Err(LocalClientError::Domain { code, message, .. }) => {
                     let cli_code = match code.as_str() {
                         "sign_in_required" => ErrorCode::SignInRequired,
                         "account_mismatch" => ErrorCode::AccountMismatch,
