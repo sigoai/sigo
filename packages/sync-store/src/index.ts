@@ -1,0 +1,269 @@
+import {
+  runNamespaceMigrations,
+  type NamespaceMigrationSet,
+  type SqliteExecutor,
+  type SqliteStore,
+} from "@sigo/sqlite-store";
+
+import {
+  deleteAlarm,
+  pruneRetention,
+  readDueAlarms,
+  scheduleRetention,
+  setAlarm,
+  syncAlarm,
+  type SyncAlarm,
+  type SyncAlarmScheduler,
+} from "./alarms.ts";
+import {
+  appendChange,
+  readRecordedMutation,
+  readSeq,
+  replayChanges,
+  sortSnapshotCollections,
+  type SyncChangeInput,
+  type SyncChangeRecord,
+  type SyncMutationResult,
+  type SyncPullResult,
+  type SyncSnapshotCollection,
+} from "./changes.ts";
+import { syncStoreMigrations, syncStoreTables, type SyncStoreTables } from "./schema.ts";
+
+export { syncStoreSchemaSql } from "./schema.ts";
+export type { SyncAlarm, SyncAlarmScheduler } from "./alarms.ts";
+export type {
+  SyncChangeInput,
+  SyncChangeRecord,
+  SyncMutationResult,
+  SyncPullResult,
+  SyncSnapshotCollection,
+} from "./changes.ts";
+
+export interface SyncStoreOptions {
+  readonly store: SqliteStore;
+  readonly now?: (() => number) | undefined;
+  readonly schema?: NamespaceMigrationSet | undefined;
+  readonly migrations?: readonly NamespaceMigrationSet[] | undefined;
+  readonly changeLogRetentionMs: number;
+  readonly mutationRetentionMs: number;
+  readonly alarmScheduler?: SyncAlarmScheduler | undefined;
+  readonly onMigrationError?: ((error: Error) => Error) | undefined;
+  readonly onBroadcastChanges?:
+    | ((changes: readonly SyncChangeRecord[], excludeSocketId?: string) => void)
+    | undefined;
+}
+
+export interface SyncWriteContext {
+  readonly tx: SqliteExecutor;
+  readonly now: number;
+  emitChange(change: SyncChangeInput): SyncChangeRecord;
+  scheduleAlarm(owner: string, atMs: number): void;
+  cancelAlarm(owner: string): void;
+}
+
+export interface SyncMutateInput<Access> {
+  readonly mutationId: string;
+  readonly type: string;
+  readonly actorAccountId: string;
+  readonly excludeSocketId?: string | undefined;
+  /** Runs inside the transaction before reading an existing mutation receipt. */
+  authorize(tx: SqliteExecutor): Access;
+  apply(context: SyncWriteContext, access: Access): unknown;
+  afterCommit?(now: number): void | Promise<void>;
+}
+
+export interface SyncPullInput<Access extends object> {
+  readonly sinceSeq: number;
+  /** Runs inside the transaction before reading any changes or snapshot data. */
+  authorize(tx: SqliteExecutor): Access;
+  readSnapshot(tx: SqliteExecutor, access: Access): readonly SyncSnapshotCollection[];
+}
+
+/** SQLite-backed sync for a single storage scope. Policy and application data are supplied by the caller. */
+export class SyncStore {
+  private readonly options: SyncStoreOptions;
+  private readonly tables: SyncStoreTables;
+  private readonly schema: NamespaceMigrationSet;
+  private readonly now: () => number;
+  private migrated = false;
+  private migrationFailure: Error | undefined;
+
+  constructor(options: SyncStoreOptions) {
+    this.options = options;
+    this.schema = options.schema ?? syncStoreMigrations;
+    this.tables = syncStoreTables(this.schema.prefix);
+    this.now = options.now ?? Date.now;
+  }
+
+  ensureMigrated(): void {
+    if (this.migrated) return;
+    if (this.migrationFailure) {
+      throw this.options.onMigrationError?.(this.migrationFailure) ?? this.migrationFailure;
+    }
+    try {
+      const { store, migrations = [] } = this.options;
+      runNamespaceMigrations(store, [this.schema, ...migrations], {
+        now: this.now,
+        allowUnregisteredObjects: store.driver === "durable-object",
+      });
+      this.migrated = true;
+    } catch (error) {
+      this.migrationFailure = error instanceof Error ? error : new Error(String(error));
+      throw this.options.onMigrationError?.(this.migrationFailure) ?? this.migrationFailure;
+    }
+  }
+
+  resetMigrationState(): void {
+    this.migrated = false;
+  }
+
+  async pull<Access extends object>(
+    input: SyncPullInput<Access>,
+  ): Promise<SyncPullResult & Access> {
+    this.ensureMigrated();
+    return this.options.store.transaction((tx) => {
+      const access = input.authorize(tx);
+      const seq = readSeq(tx, this.tables.meta);
+      const cutoff = this.now() - this.options.changeLogRetentionMs;
+      const changes = replayChanges(tx, this.tables.changes, input.sinceSeq, seq, cutoff);
+      if (changes !== null) return { ...access, mode: "delta", seq, changes };
+      const collections = sortSnapshotCollections(input.readSnapshot(tx, access));
+      return { ...access, mode: "snapshot", seq, collections };
+    });
+  }
+
+  async mutate<Access>(input: SyncMutateInput<Access>): Promise<SyncMutationResult> {
+    this.ensureMigrated();
+    const now = this.now();
+    const { store, changeLogRetentionMs, mutationRetentionMs } = this.options;
+    const output = store.transaction((tx) => {
+      const access = input.authorize(tx);
+      const existing = readRecordedMutation(tx, this.tables.mutations, input.mutationId);
+      if (existing) return existing;
+      const write = this.createWrite(tx, now, input.actorAccountId);
+      const result = input.apply(write.context, access) ?? null;
+      const seq = readSeq(tx, this.tables.meta);
+      tx.run(
+        `INSERT INTO ${this.tables.mutations}
+         (mutation_id, mutation_type, actor_account_id, seq, result_json, changes_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        input.mutationId,
+        input.type,
+        input.actorAccountId,
+        seq,
+        JSON.stringify(result),
+        JSON.stringify(write.changes),
+        now,
+      );
+      pruneRetention(tx, this.tables, now, changeLogRetentionMs, mutationRetentionMs);
+      return {
+        mutationId: input.mutationId,
+        seq,
+        result,
+        changes: write.changes,
+        deduplicated: false,
+      };
+    });
+    if (!output.deduplicated) {
+      await this.syncDurableAlarm();
+      await input.afterCommit?.(now);
+      this.broadcast(output.changes, input.excludeSocketId);
+    }
+    return output;
+  }
+
+  /** Runs a trusted system write and publishes changes after commit. */
+  async write<T>(now: number, fn: (context: SyncWriteContext) => T): Promise<T> {
+    this.ensureMigrated();
+    const { store, changeLogRetentionMs, mutationRetentionMs } = this.options;
+    const { write, result } = store.transaction((tx) => {
+      const write = this.createWrite(tx, now, null);
+      const result = fn(write.context);
+      if (write.changes.length > 0) {
+        scheduleRetention(tx, this.tables, changeLogRetentionMs, mutationRetentionMs);
+      }
+      return { write, result };
+    });
+    if (write.alarmTouched() || write.changes.length > 0) await this.syncDurableAlarm();
+    this.broadcast(write.changes);
+    return result;
+  }
+
+  private createWrite(
+    tx: SqliteExecutor,
+    now: number,
+    actorAccountId: string | null,
+  ): {
+    readonly context: SyncWriteContext;
+    readonly changes: SyncChangeRecord[];
+    alarmTouched(): boolean;
+  } {
+    const changes: SyncChangeRecord[] = [];
+    let alarmTouched = false;
+    return {
+      changes,
+      alarmTouched: () => alarmTouched,
+      context: {
+        tx,
+        now,
+        emitChange: (change) => {
+          const record = appendChange(tx, this.tables, change, actorAccountId, now);
+          changes.push(record);
+          return record;
+        },
+        scheduleAlarm: (owner, atMs) => {
+          alarmTouched = true;
+          this.setAlarm(tx, owner, atMs);
+        },
+        cancelAlarm: (owner) => {
+          alarmTouched = true;
+          this.deleteAlarm(tx, owner);
+        },
+      },
+    };
+  }
+
+  private broadcast(changes: readonly SyncChangeRecord[], excludeSocketId?: string): void {
+    if (changes.length > 0) this.options.onBroadcastChanges?.(changes, excludeSocketId);
+  }
+
+  hasAlarm(owner: string, tx: SqliteExecutor = this.options.store): boolean {
+    return tx.get(`SELECT 1 FROM ${this.tables.alarms} WHERE owner = ?`, owner) !== undefined;
+  }
+
+  setAlarm(tx: SqliteExecutor, owner: string, atMs: number): void {
+    setAlarm(tx, this.tables.alarms, owner, atMs);
+  }
+
+  deleteAlarm(tx: SqliteExecutor, owner: string): void {
+    deleteAlarm(tx, this.tables.alarms, owner);
+  }
+
+  dueAlarms(now: number): SyncAlarm[] {
+    this.ensureMigrated();
+    return readDueAlarms(this.options.store, this.tables.alarms, now);
+  }
+
+  async processAlarms(
+    now: number,
+    due: readonly SyncAlarm[] = this.dueAlarms(now),
+    nextAlarm?: (alarm: SyncAlarm) => number | undefined,
+  ): Promise<void> {
+    this.ensureMigrated();
+    const { store, changeLogRetentionMs, mutationRetentionMs } = this.options;
+    store.transaction((tx) => {
+      for (const alarm of due) {
+        const next = nextAlarm?.(alarm);
+        if (next === undefined) this.deleteAlarm(tx, alarm.owner);
+        else this.setAlarm(tx, alarm.owner, next);
+      }
+      pruneRetention(tx, this.tables, now, changeLogRetentionMs, mutationRetentionMs);
+    });
+    await this.syncDurableAlarm();
+  }
+
+  async syncDurableAlarm(): Promise<void> {
+    const { store, alarmScheduler } = this.options;
+    if (alarmScheduler) await syncAlarm(store, this.tables.alarms, alarmScheduler);
+  }
+}

@@ -2,22 +2,9 @@ import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import { workspaceRoleSchema } from "../contract.ts";
-import {
-  workspaceChangeOpSchema,
-  workspaceChangeRecordSchema,
-  type WorkspaceChangeRecord,
-  type WorkspaceSnapshotCollection,
-} from "../sync-contract.ts";
-import type {
-  WorkspaceChangeInput,
-  WorkspaceEntityLifecycleEvent,
-} from "./workspace-store-kernel-types.ts";
-
-// Kernel SQL primitives: named alarm owners, row schemas, and the transaction helpers shared by the
-// roster, mutation, read, and lifecycle collaborators.
+import type { WorkspaceEntityLifecycleEvent } from "./workspace-store-kernel-types.ts";
 
 export const KERNEL_PURGE_ALARM_OWNER = "kernel:workspace_purge";
-export const KERNEL_RETENTION_ALARM_OWNER = "kernel:retention_cleanup";
 export const ENTITY_PURGE_ALARM_PREFIX = "kernel:entity_purge:";
 export const ENTITY_PURGE_RETRY_MS = 60_000;
 export const entityPurgeTargetSchema: z.ZodTuple<[z.ZodString, z.ZodString]> = z.tuple([
@@ -46,38 +33,6 @@ export const rosterRowSchema: z.ZodObject<{
 export const counterRowSchema: z.ZodObject<{ value: z.ZodNumber }> = z.object({
   value: z.number().int(),
 });
-export const mutationRowSchema: z.ZodObject<{
-  seq: z.ZodNumber;
-  result_json: z.ZodString;
-  changes_json: z.ZodString;
-}> = z.object({
-  seq: z.number().int(),
-  result_json: z.string(),
-  changes_json: z.string(),
-});
-export const changeRecordListSchema: z.ZodArray<typeof workspaceChangeRecordSchema> = z.array(
-  workspaceChangeRecordSchema,
-);
-export const minCreatedAtRowSchema: z.ZodObject<{
-  min_created_at: z.ZodNullable<z.ZodNumber>;
-}> = z.object({ min_created_at: z.number().int().nullable() });
-export const changeRowSchema: z.ZodObject<{
-  seq: z.ZodNumber;
-  collection: z.ZodString;
-  op: typeof workspaceChangeOpSchema;
-  entity_id: z.ZodString;
-  payload: z.ZodNullable<z.ZodString>;
-  actor_account_id: z.ZodNullable<z.ZodString>;
-  created_at: z.ZodNumber;
-}> = z.object({
-  seq: z.number().int().positive(),
-  collection: z.string(),
-  op: workspaceChangeOpSchema,
-  entity_id: z.string(),
-  payload: z.string().nullable(),
-  actor_account_id: z.string().nullable(),
-  created_at: z.number().int(),
-});
 export const roomRowSchema: z.ZodObject<{
   room_id: z.ZodString;
   entity_type: z.ZodString;
@@ -93,17 +48,6 @@ export const roomRowSchema: z.ZodObject<{
   generation: z.number().int().positive(),
   created_at: z.number().int(),
 });
-export const alarmRowSchema: z.ZodObject<{
-  owner: z.ZodString;
-  scheduled_at: z.ZodNumber;
-}> = z.object({
-  owner: z.string(),
-  scheduled_at: z.number().int(),
-});
-export const minSeqRowSchema: z.ZodObject<{ min_seq: z.ZodNullable<z.ZodNumber> }> = z.object({
-  min_seq: z.number().int().nullable(),
-});
-
 export function readMeta(tx: SqliteExecutor, key: string): string | undefined {
   const raw = tx.get("SELECT value FROM ws_meta WHERE key = ?", key);
   if (!raw) return undefined;
@@ -138,101 +82,4 @@ export function nextCounterTx(tx: SqliteExecutor, name: string): number {
     next,
   );
   return next;
-}
-
-export function emitChangeTx(
-  tx: SqliteExecutor,
-  actorAccountId: string | null,
-  now: number,
-  change: WorkspaceChangeInput,
-): WorkspaceChangeRecord {
-  const nextSeq = readIntMeta(tx, "seq", 0) + 1;
-  writeMeta(tx, "seq", String(nextSeq));
-  const payloadJson =
-    change.payload === undefined || change.payload === null ? null : JSON.stringify(change.payload);
-  tx.run(
-    `INSERT INTO ws_changes (seq, collection, op, entity_id, payload, actor_account_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    nextSeq,
-    change.collection,
-    change.op,
-    change.entityId,
-    payloadJson,
-    actorAccountId,
-    now,
-  );
-  return {
-    seq: nextSeq,
-    collection: change.collection,
-    op: change.op,
-    entityId: change.entityId,
-    payload: change.payload ?? null,
-    actorAccountId,
-    createdAt: now,
-  };
-}
-
-export function setAlarmTx(tx: SqliteExecutor, owner: string, atMs: number): void {
-  tx.run(
-    "INSERT INTO ws_alarms (owner, scheduled_at) VALUES (?, ?) ON CONFLICT(owner) DO UPDATE SET scheduled_at = excluded.scheduled_at",
-    owner,
-    atMs,
-  );
-}
-
-export function deleteAlarmTx(tx: SqliteExecutor, owner: string): void {
-  tx.run("DELETE FROM ws_alarms WHERE owner = ?", owner);
-}
-
-export function sortSnapshotCollections(
-  collections: readonly WorkspaceSnapshotCollection[],
-): WorkspaceSnapshotCollection[] {
-  const open: WorkspaceSnapshotCollection[] = [];
-  const closed: WorkspaceSnapshotCollection[] = [];
-  for (const col of collections) {
-    if (col.phase === "closed") closed.push(col);
-    else open.push(col);
-  }
-  return [...open, ...closed];
-}
-
-export function scheduleNextRetentionAlarmTx(
-  tx: SqliteExecutor,
-  changeLogRetentionMs: number,
-  mutationRetentionMs: number,
-): void {
-  const oldestChangeRow = tx.get("SELECT MIN(created_at) AS min_created_at FROM ws_changes");
-  const oldestChange = oldestChangeRow
-    ? minCreatedAtRowSchema.parse(oldestChangeRow).min_created_at
-    : null;
-  const oldestMutationRow = tx.get("SELECT MIN(created_at) AS min_created_at FROM ws_mutations");
-  const oldestMutation = oldestMutationRow
-    ? minCreatedAtRowSchema.parse(oldestMutationRow).min_created_at
-    : null;
-
-  let nextExpiry: number | null = null;
-  if (oldestChange !== null) {
-    nextExpiry = oldestChange + changeLogRetentionMs;
-  }
-  if (oldestMutation !== null) {
-    const mutationExpiry = oldestMutation + mutationRetentionMs;
-    nextExpiry = nextExpiry === null ? mutationExpiry : Math.min(nextExpiry, mutationExpiry);
-  }
-
-  if (nextExpiry !== null) {
-    setAlarmTx(tx, KERNEL_RETENTION_ALARM_OWNER, nextExpiry);
-  } else {
-    deleteAlarmTx(tx, KERNEL_RETENTION_ALARM_OWNER);
-  }
-}
-
-export function pruneExpiredRetentionTx(
-  tx: SqliteExecutor,
-  now: number,
-  changeLogRetentionMs: number,
-  mutationRetentionMs: number,
-): void {
-  tx.run("DELETE FROM ws_changes WHERE created_at <= ?", now - changeLogRetentionMs);
-  tx.run("DELETE FROM ws_mutations WHERE created_at <= ?", now - mutationRetentionMs);
-  scheduleNextRetentionAlarmTx(tx, changeLogRetentionMs, mutationRetentionMs);
 }

@@ -1,5 +1,5 @@
 import { RPCHandler as FetchRPCHandler } from "@orpc/server/fetch";
-import { encodeHibernationRPCEvent, HibernationPlugin } from "@orpc/server/hibernation";
+import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
 import { readAccountProfiles } from "@sigo/accounts/server";
 import type { CollabAdmissionResult } from "@sigo/collab/room";
@@ -29,6 +29,8 @@ import {
   createCollabRevisionStore,
 } from "./collab-rooms-module.ts";
 import { openDatabase } from "./database.ts";
+import { SyncSocketTransport } from "./sync-socket-transport.ts";
+import { adaptSyncStorage } from "./sync-store-durable-object.ts";
 import {
   applyCollabBodySnapshot,
   evaluateCollabAdmission,
@@ -36,10 +38,8 @@ import {
   registerCollabAttachmentUpload,
 } from "./workspace-store-collab.ts";
 import {
-  adaptStorage,
   createWorkspaceStoreKernel,
   defaultWorkspaceContentModules,
-  hasProtocol,
   parseAttachment,
   WORKSPACE_STORE_HEADER_ACCOUNT_ID,
   WORKSPACE_STORE_HEADER_ROSTER_VERSION,
@@ -62,6 +62,7 @@ export {
 
 export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   private readonly kernel: WorkspaceStoreKernel;
+  private readonly sockets: SyncSocketTransport<SocketAttachment>;
   private readonly revisions: CollabRevisionStore;
   private readonly attachmentRefs: CollabAttachmentRefStore;
   private readonly wsRpcHandler: WebSocketRPCHandler<{
@@ -89,12 +90,14 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
 
   constructor(ctx: DurableObjectState, env: WorkspaceStoreBindings) {
     super(ctx, env);
-    const store = openDurableObjectSqliteStore(adaptStorage(ctx.storage));
+    const store = openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage));
+    this.sockets = new SyncSocketTransport(ctx, parseAttachment);
     this.revisions = createCollabRevisionStore(store, env.CLOUD_STORAGE);
     this.attachmentRefs = createCollabAttachmentRefStore(store, env.CLOUD_STORAGE);
     this.kernel = createWorkspaceStoreKernel({
       ctx,
       store,
+      sockets: this.sockets,
       modules: this.contentModules(env),
       now: () => this.now(),
       resetPurgedState: () => {
@@ -374,23 +377,13 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     const role = this.kernel.getMemberRole(accountId);
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       if (!role) return new Response(null, { status: 404 });
-      const pair = new WebSocketPair();
-      const client = pair[0];
-      const server = pair[1];
-      this.ctx.acceptWebSocket(server);
-      const attachment: SocketAttachment = {
+      return this.sockets.open(request, WORKSPACE_SYNC_PROTOCOL, {
         socketId: crypto.randomUUID(),
         workspaceId,
         accountId,
         role,
         syncStreamId: null,
-      };
-      server.serializeAttachment(attachment);
-      const headers = new Headers();
-      if (hasProtocol(request, WORKSPACE_SYNC_PROTOCOL)) {
-        headers.set("Sec-WebSocket-Protocol", WORKSPACE_SYNC_PROTOCOL);
-      }
-      return new Response(null, { status: 101, webSocket: client, headers });
+      });
     }
 
     const prefix = workspaceSyncRpcBasePath(workspaceId);
@@ -425,11 +418,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
         accountId: attachment.accountId,
         socketId: attachment.socketId,
         onSyncStreamOpened: (streamId, initial) => {
-          const latest = parseAttachment(ws) ?? attachment;
-          ws.serializeAttachment({ ...latest, syncStreamId: streamId });
-          for (const event of buildInitialSyncEvents(initial)) {
-            ws.send(encodeHibernationRPCEvent(streamId, event));
-          }
+          this.sockets.subscribe(ws, streamId, attachment, buildInitialSyncEvents(initial));
         },
       },
     });
