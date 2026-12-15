@@ -130,11 +130,30 @@ impl ModelAccessServiceState {
         }
     }
 
-    fn provider_override(&self, provider: &str) -> Option<&str> {
+    pub(crate) fn provider_override(&self, provider: &str) -> Option<&str> {
         if provider == "custom" {
             return None;
         }
         self.provider_base_urls.get(provider).map(String::as_str)
+    }
+
+    /// Marks an API credential unhealthy (`invalid_key` or `out_of_credit`) after a live turn
+    /// receives an authentication or billing failure, then notifies open clients immediately.
+    pub fn report_credential_runtime_failure(&self, credential_id: &str, status: &str) {
+        if credential_id.is_empty() || !matches!(status, "invalid_key" | "out_of_credit") {
+            return;
+        }
+        let now = now_unix_ms();
+        let _ = self
+            .store
+            .update_credential_check_status(UpdateCredentialCheckInput {
+                id: credential_id.to_owned(),
+                status: status.to_owned(),
+                checked_at: now,
+                region: None,
+                now_ms: now,
+            });
+        self.notify_readiness_changed();
     }
 
     /// Runs login-shell CLI discovery with single-flight coalescing.
@@ -923,6 +942,30 @@ impl ModelAccessServiceState {
             has_next_wake_at: earliest.is_some(),
             next_wake_at: earliest.unwrap_or(0),
         })
+    }
+
+    /// Records an exhausted Coding plan quota window from the live turn runtime, scheduling the
+    /// reset wake timer and broadcasting updated readiness to open clients.
+    pub fn report_quota_exhausted(
+        &self,
+        subscription_key: &str,
+        reason: &str,
+        resets_at: Option<i64>,
+        affected_bot_ids: Vec<String>,
+    ) {
+        let trimmed_reason: String = reason.trim().chars().take(600).collect();
+        let req = ReportQuotaRequest {
+            subscription_key: subscription_key.to_owned(),
+            reason: if trimmed_reason.is_empty() {
+                "Coding plan usage limit reached.".to_owned()
+            } else {
+                trimmed_reason
+            },
+            has_resets_at: resets_at.is_some(),
+            resets_at: resets_at.unwrap_or(0),
+            affected_bot_ids,
+        };
+        let _ = self.report_quota_sync(req);
     }
 
     fn report_quota_sync(&self, req: ReportQuotaRequest) -> Result<ReportQuotaResponse, Trailer> {

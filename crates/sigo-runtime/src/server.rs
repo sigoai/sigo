@@ -112,6 +112,9 @@ pub async fn serve_runtime_unix_stream(
             None
         }
     };
+    if let Some(ref conn_state) = connectors_state {
+        bots_state.turns.set_connectors(Arc::clone(conn_state));
+    }
 
     let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;

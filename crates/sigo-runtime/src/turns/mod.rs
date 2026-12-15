@@ -8,15 +8,16 @@
 //! - Real-time multi-subscriber `StreamBots` fan-out (`part_started`, `part_delta`, `part_completed`,
 //!   `conversation_item`, `decision_card_updated`, `model_readiness_updated`, `turn_finished`).
 
+pub mod adapters;
 pub mod compaction;
 pub mod provider;
 pub mod store;
 pub mod taint;
 pub mod tools;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -27,6 +28,7 @@ use sigo_protocol::bots::v1::{
     MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
     SendBotMessageRequest, SendBotMessageResponse, StopBotTurnRequest, StopBotTurnResponse,
 };
+use sigo_protocol::connectors::v1::ExecuteConnectorToolRequest;
 use sigo_protocol::model_access::v1::{ModelReadiness, ModelSlotTarget};
 use sigo_protocol::{
     DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_BOT_PAUSED, DOMAIN_CODE_DECISION_NOT_FOUND,
@@ -35,17 +37,20 @@ use sigo_protocol::{
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use uuid::Uuid;
 
+use self::adapters::is_session_resume_error_text;
+use self::adapters::mcp_bridge::{BoxMcpToolFuture, McpToolCallResult, McpToolExecutor};
 use self::compaction::{
     CompactionMirrorRecord, estimate_tokens, extract_constraint_candidates,
     format_compaction_summary, render_compaction_mirror_section, verify_constraint_candidates,
 };
 use self::provider::{
-    BrainMessage, ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome,
-    ProviderStreamEvent, ResolvedBrainTarget, invoke_brain_provider,
+    BrainMessage, BrainToolSpec, ModelToolCall, ProviderFailure, ProviderInvokeRequest,
+    ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget, invoke_brain_provider,
 };
 use self::store::{
-    AnswerCardOutcome, DecisionCardView, InsertUserTurnInput, ParkTurnDecisionInput,
-    ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult, TurnRecord, TurnStore,
+    AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView, InsertUserTurnInput,
+    ParkTurnDecisionInput, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
+    TurnRecord, TurnStore, compute_cli_cursor_prefix_hash,
 };
 use self::taint::{
     CapabilityGateDecision, CapabilityGateRequest, ToolEffect, canonical_json,
@@ -54,10 +59,14 @@ use self::taint::{
 use self::tools::{
     builtin_tool_specs, execute_builtin_tool, tool_effect_for_name, wait_at_barrier,
 };
+use crate::connectors::ConnectorsServiceState;
+use crate::connectors::catalog::get_connector_manifest;
+use crate::connectors::mcp_manifest::format_untrusted_mcp_description;
 use crate::files::BotFileStore;
 use crate::model_access::ModelAccessServiceState;
 use crate::model_access::catalog::{
     CLI_SUBSCRIPTION_KINDS, brain_adapter_for_cli_kind, get_provider_endpoint,
+    subscription_key_for_cli,
 };
 use crate::model_access::readiness::bot_model_readiness;
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
@@ -145,7 +154,8 @@ impl ActiveTurnState {
     }
 }
 
-/// Shared durable turn engine coordinated with `BotsServiceState` and `ModelAccessServiceState`.
+/// Shared durable turn engine coordinated with `BotsServiceState`, `ModelAccessServiceState`,
+/// and `ConnectorsServiceState`.
 #[derive(Clone)]
 pub struct TurnEngine {
     environment_id: String,
@@ -154,6 +164,7 @@ pub struct TurnEngine {
     turn_store: TurnStore,
     files: BotFileStore,
     model_access: Option<Arc<ModelAccessServiceState>>,
+    connectors: Arc<OnceLock<Arc<ConnectorsServiceState>>>,
     activity: RuntimeActivityTracker,
     revision: Arc<AtomicI64>,
     events_tx: broadcast::Sender<StreamEventEnvelope>,
@@ -180,6 +191,7 @@ impl TurnEngine {
             turn_store,
             files,
             model_access,
+            connectors: Arc::new(OnceLock::new()),
             activity,
             revision,
             events_tx,
@@ -209,6 +221,12 @@ impl TurnEngine {
 
     pub fn turn_store(&self) -> &TurnStore {
         &self.turn_store
+    }
+
+    /// Wires `ConnectorsServiceState` into the turn engine so Coding plan CLI MCP bridges expose
+    /// and execute granted first-party Connectors and owner-approved remote MCP servers.
+    pub fn set_connectors(&self, connectors: Arc<ConnectorsServiceState>) {
+        let _ = self.connectors.set(connectors);
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<StreamEventEnvelope> {
@@ -596,12 +614,20 @@ impl TurnEngine {
                         .find(|c| c.mode == brain.mode && c.provider == brain.provider)
                 }
                 .ok_or_else(|| "Model credential was not found.".to_owned())?;
-                let api_key = ma
+                let api_key = match ma
                     .store
                     .read_decrypted_secret(&cred.id)
                     .map_err(|e| e.to_string())?
-                    .ok_or_else(|| "Model API key could not be decrypted.".to_owned())?;
-                let base_url = if !cred.base_url.is_empty() {
+                {
+                    Some(secret) => secret,
+                    None if cred.mode == "custom_https" && cred.key_last4.is_empty() => {
+                        String::new()
+                    }
+                    None => return Err("Model API key could not be decrypted.".to_owned()),
+                };
+                let base_url = if let Some(override_url) = ma.provider_override(&cred.provider) {
+                    override_url.to_owned()
+                } else if !cred.base_url.is_empty() {
                     cred.base_url.clone()
                 } else {
                     get_provider_endpoint(
@@ -620,6 +646,7 @@ impl TurnEngine {
                     "openai-completions".to_owned()
                 };
                 Ok(ResolvedBrainTarget::HttpApi {
+                    credential_id: cred.id,
                     provider: cred.provider,
                     protocol,
                     base_url,
@@ -1482,70 +1509,140 @@ impl TurnEngine {
                 }
             };
 
-            let (system_prompt, messages, _epoch) = match self.build_turn_prompt(&bot_id, &turn_id)
-            {
-                Ok(triple) => triple,
-                Err(msg) => {
-                    self.finish_failed(
-                        &bot_id,
-                        &turn_id,
-                        started_at,
-                        retry_item_id.as_deref(),
-                        ProviderFailure {
-                            failure_code: "model_error".to_owned(),
-                            summary: msg,
-                            agent_name: None,
-                            agent_label: None,
-                            output_tail: Vec::new(),
-                            is_quota_exhausted: false,
-                            resets_at: None,
-                        },
-                    );
-                    return;
-                }
-            };
+            let (mut system_prompt, mut messages, mut epoch) =
+                match self.build_turn_prompt(&bot_id, &turn_id) {
+                    Ok(triple) => triple,
+                    Err(msg) => {
+                        self.finish_failed(
+                            &bot_id,
+                            &turn_id,
+                            started_at,
+                            retry_item_id.as_deref(),
+                            ProviderFailure {
+                                failure_code: "model_error".to_owned(),
+                                summary: msg,
+                                agent_name: None,
+                                agent_label: None,
+                                output_tail: Vec::new(),
+                                is_quota_exhausted: false,
+                                resets_at: None,
+                            },
+                        );
+                        return;
+                    }
+                };
 
-            // Automatic context compaction if transcript exceeds budget.
+            // Automatic context compaction if transcript exceeds budget; rebuild prompt and
+            // compaction epoch immediately so stale CLI session cursors are invalidated.
             let est_tokens = estimate_tokens(&system_prompt)
                 + messages
                     .iter()
                     .map(|m| estimate_tokens(&m.text))
                     .sum::<usize>();
-            if est_tokens > COMPACTION_TRIGGER_TOKENS {
-                let _ = self
+            if est_tokens > compaction_trigger_tokens()
+                && self
                     .run_compaction_checkpoint(&bot_id, Some(&turn_id), None)
-                    .await;
+                    .await
+                    .is_ok()
+                && let Ok(rebuilt) = self.build_turn_prompt(&bot_id, &turn_id)
+            {
+                (system_prompt, messages, epoch) = rebuilt;
             }
 
-            let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<ProviderStreamEvent>();
-            let engine_for_stream = self.clone();
-            let bot_for_stream = bot_id.clone();
-            let turn_for_stream = turn_id.clone();
-            let stream_task = tokio::spawn(async move {
-                while let Some(evt) = ev_rx.recv().await {
-                    engine_for_stream.apply_provider_stream_event(
-                        &bot_for_stream,
-                        &turn_for_stream,
-                        evt,
-                    );
-                }
-            });
+            let (tools, mcp_routing) = self.build_mcp_toolset_for_bot(&bot_id);
+            let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
+                if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
+                    Some(Arc::new(TurnMcpToolExecutor {
+                        engine: self.clone(),
+                        bot_id: bot_id.clone(),
+                        turn_id: turn_id.clone(),
+                        routing: mcp_routing,
+                    }))
+                } else {
+                    None
+                };
 
-            let invoke_req = ProviderInvokeRequest {
-                bot_id: bot_id.clone(),
-                target,
-                system_prompt,
-                messages,
-                tools: builtin_tool_specs(),
-                cli_session_id: None,
-                mode_delta: false,
+            // Resolve durable 4-tuple SQLite session cursor for Coding plan CLIs.
+            let (mut mode_delta, mut resume_session_id, mut send_messages) = match &target {
+                ResolvedBrainTarget::SubscriptionCli {
+                    adapter, model_id, ..
+                } => match self.turn_store.resolve_cli_cursor(
+                    &bot_id,
+                    adapter,
+                    model_id,
+                    epoch,
+                    &system_prompt,
+                    &messages,
+                ) {
+                    Ok(CliCursorResolution::Resume {
+                        cli_session_id,
+                        delta_start_index,
+                    }) => (
+                        true,
+                        Some(cli_session_id),
+                        messages[delta_start_index..].to_vec(),
+                    ),
+                    _ => (false, None, messages.clone()),
+                },
+                ResolvedBrainTarget::HttpApi { .. } => (false, None, messages.clone()),
             };
 
-            let step_outcome = invoke_brain_provider(invoke_req, ev_tx, cancel_rx.clone()).await;
-            let _ = stream_task.await;
+            let mut step_outcome;
+            let mut retried_after_resume_error = false;
+            loop {
+                let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<ProviderStreamEvent>();
+                let engine_for_stream = self.clone();
+                let bot_for_stream = bot_id.clone();
+                let turn_for_stream = turn_id.clone();
+                let stream_task = tokio::spawn(async move {
+                    while let Some(evt) = ev_rx.recv().await {
+                        engine_for_stream.apply_provider_stream_event(
+                            &bot_for_stream,
+                            &turn_for_stream,
+                            evt,
+                        );
+                    }
+                });
+
+                let invoke_req = ProviderInvokeRequest {
+                    bot_id: bot_id.clone(),
+                    target: target.clone(),
+                    system_prompt: system_prompt.clone(),
+                    messages: send_messages.clone(),
+                    tools: tools.clone(),
+                    cli_session_id: resume_session_id.clone(),
+                    mode_delta,
+                    mcp_executor: mcp_executor.clone(),
+                };
+
+                step_outcome = invoke_brain_provider(invoke_req, ev_tx, cancel_rx.clone()).await;
+                let _ = stream_task.await;
+
+                // If a resumed delta session failed because the provider's CLI session is missing
+                // or invalid, purge the stale SQLite cursor and retry once in fresh seed mode.
+                if mode_delta
+                    && !retried_after_resume_error
+                    && let ProviderStepOutcome::Failed(ref failure) = step_outcome
+                    && !failure.is_quota_exhausted
+                    && failure.failure_code != "auth_failed"
+                    && is_session_resume_failure(failure)
+                    && let ResolvedBrainTarget::SubscriptionCli { ref adapter, .. } = target
+                {
+                    let _ = self.turn_store.delete_cli_cursor(&bot_id, adapter);
+                    mode_delta = false;
+                    resume_session_id = None;
+                    send_messages = messages.clone();
+                    retried_after_resume_error = true;
+                    continue;
+                }
+                break;
+            }
 
             match step_outcome {
                 ProviderStepOutcome::Aborted { partial_text } => {
+                    if let ResolvedBrainTarget::SubscriptionCli { ref adapter, .. } = target {
+                        let _ = self.turn_store.delete_cli_cursor(&bot_id, adapter);
+                    }
                     let text = {
                         let active = self.active_turns.lock().expect("active turns lock");
                         active
@@ -1563,6 +1660,35 @@ impl TurnEngine {
                     return;
                 }
                 ProviderStepOutcome::Failed(failure) => {
+                    match &target {
+                        ResolvedBrainTarget::SubscriptionCli { cli_kind, .. }
+                            if failure.is_quota_exhausted =>
+                        {
+                            if let Some(ref ma) = self.model_access {
+                                let sub_key = subscription_key_for_cli(cli_kind);
+                                ma.report_quota_exhausted(
+                                    &sub_key,
+                                    &failure.summary,
+                                    failure.resets_at,
+                                    vec![bot_id.clone()],
+                                );
+                            }
+                        }
+                        ResolvedBrainTarget::HttpApi { credential_id, .. }
+                            if matches!(
+                                failure.failure_code.as_str(),
+                                "invalid_key" | "out_of_credit"
+                            ) =>
+                        {
+                            if let Some(ref ma) = self.model_access {
+                                ma.report_credential_runtime_failure(
+                                    credential_id,
+                                    &failure.failure_code,
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
                     self.finish_failed(
                         &bot_id,
                         &turn_id,
@@ -1575,14 +1701,58 @@ impl TurnEngine {
                 ProviderStepOutcome::Completed {
                     text,
                     tool_calls,
-                    cli_session_id: _,
+                    cli_session_id,
                 } => {
                     if !text.is_empty() {
                         final_reply = text;
                     }
                     if tool_calls.is_empty() {
-                        self.finish_done(&bot_id, &turn_id, started_at, &final_reply);
+                        let cursor_update = match (&target, cli_session_id) {
+                            (
+                                ResolvedBrainTarget::SubscriptionCli {
+                                    adapter, model_id, ..
+                                },
+                                Some(sid),
+                            ) if !sid.is_empty() => {
+                                Some((adapter.as_str(), model_id.as_str(), sid))
+                            }
+                            _ => None,
+                        };
+                        self.finish_done(
+                            &bot_id,
+                            &turn_id,
+                            started_at,
+                            &final_reply,
+                            cursor_update,
+                        );
                         return;
+                    }
+
+                    // Persist intermediate cursor before executing tool calls so the next step in
+                    // this turn resumes the same Coding plan session with only `[ToolResult]`.
+                    if let (
+                        ResolvedBrainTarget::SubscriptionCli {
+                            adapter, model_id, ..
+                        },
+                        Some(sid),
+                    ) = (&target, cli_session_id)
+                        && !sid.is_empty()
+                    {
+                        let prefix_hash = compute_cli_cursor_prefix_hash(
+                            adapter,
+                            model_id,
+                            &system_prompt,
+                            &messages,
+                        );
+                        let _ = self.turn_store.upsert_cli_cursor(CliCursorRecord {
+                            bot_id: bot_id.clone(),
+                            adapter: adapter.clone(),
+                            compaction_epoch: epoch,
+                            cli_session_id: sid,
+                            synced_message_count: messages.len() as u32,
+                            prefix_hash,
+                            updated_at: now_unix_ms(),
+                        });
                     }
 
                     // Execute requested tool calls with capability gate + write-ahead idempotency!
@@ -1827,6 +1997,545 @@ impl TurnEngine {
             self.push_live_activity(bot_id, receipt);
         }
         false
+    }
+
+    fn build_completed_history_prompt(
+        &self,
+        bot_id: &str,
+    ) -> Result<(String, Vec<BrainMessage>, u32), String> {
+        let soul = self
+            .files
+            .read_document(bot_id, "soul")
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default();
+        let memory = self
+            .files
+            .read_document(bot_id, "memory")
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default();
+        let mirror = self
+            .turn_store
+            .get_compaction_mirror(bot_id)
+            .map_err(|e| e.to_string())?;
+        let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);
+        let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
+
+        let mut sys_sections = Vec::new();
+        if !soul.trim().is_empty() {
+            sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));
+        }
+        if !memory.trim().is_empty() {
+            sys_sections.push(format!("<memory>\n{}\n</memory>", memory.trim()));
+        }
+        if let Some(ref m) = mirror {
+            sys_sections.push(format!(
+                "<compaction>\n{}\n</compaction>",
+                render_compaction_mirror_section(m)
+            ));
+        }
+        let system_prompt = sys_sections.join("\n\n");
+
+        let mut messages = Vec::new();
+        let items = self
+            .bot_store
+            .list_items(bot_id)
+            .map_err(|e| e.to_string())?;
+        for item in items {
+            if item.seq <= after_seq {
+                continue;
+            }
+            match item.kind.as_str() {
+                "user_message" => messages.push(BrainMessage {
+                    role: "user".to_owned(),
+                    text: item.text,
+                    tool_name: None,
+                    tool_call_id: None,
+                }),
+                "assistant_message" => {
+                    let text: String = item
+                        .parts
+                        .iter()
+                        .filter(|p| p.kind == "text")
+                        .map(|p| p.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if !text.is_empty() {
+                        messages.push(BrainMessage {
+                            role: "assistant".to_owned(),
+                            text,
+                            tool_name: None,
+                            tool_call_id: None,
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok((system_prompt, messages, epoch))
+    }
+
+    fn build_mcp_toolset_for_bot(&self, bot_id: &str) -> (Vec<BrainToolSpec>, McpToolRouting) {
+        let mut specs = builtin_tool_specs();
+        let mut seen: HashSet<String> = specs.iter().map(|t| t.name.clone()).collect();
+        let mut routing = McpToolRouting::default();
+
+        let Some(connectors) = self.connectors.get() else {
+            return (specs, routing);
+        };
+        let Ok(connections) = connectors.store.list_connections() else {
+            return (specs, routing);
+        };
+        let Ok(grants) = connectors.store.list_grants(Some(bot_id)) else {
+            return (specs, routing);
+        };
+        let active_grants: HashSet<String> = grants
+            .into_iter()
+            .filter(|g| g.level != "off")
+            .map(|g| g.connection_id)
+            .collect();
+
+        let mut has_mcp_connection = false;
+        for conn in connections {
+            if conn.status != "active" || !active_grants.contains(&conn.id) {
+                continue;
+            }
+            if conn.kind == "first_party" {
+                if let Some(manifest) = get_connector_manifest(&conn.connector_id) {
+                    for tool in manifest.tools {
+                        if !seen.insert(tool.name.clone()) {
+                            continue;
+                        }
+                        let parameters = serde_json::from_str::<Value>(&tool.input_schema_json)
+                            .unwrap_or_else(
+                                |_| serde_json::json!({ "type": "object", "properties": {} }),
+                            );
+                        specs.push(BrainToolSpec {
+                            name: tool.name.clone(),
+                            description: format!(
+                                "[{} · {}] {}",
+                                manifest.name, tool.effect, tool.description
+                            ),
+                            parameters,
+                        });
+                        routing.routes.insert(
+                            tool.name,
+                            McpToolRoute::FirstParty {
+                                connection_id: conn.id.clone(),
+                            },
+                        );
+                    }
+                }
+            } else if conn.kind == "mcp" {
+                has_mcp_connection = true;
+                if let Some(manifest) = conn.mcp_manifest {
+                    for tool in manifest.tools {
+                        if !tool.enabled || tool.drifted {
+                            continue;
+                        }
+                        if !seen.insert(tool.name.clone()) {
+                            continue;
+                        }
+                        let parameters = serde_json::from_str::<Value>(&tool.input_schema_json)
+                            .unwrap_or_else(
+                                |_| serde_json::json!({ "type": "object", "properties": {} }),
+                            );
+                        let safe_desc = format_untrusted_mcp_description(
+                            &manifest.server_name,
+                            &tool.name,
+                            &tool.description,
+                        );
+                        specs.push(BrainToolSpec {
+                            name: tool.name.clone(),
+                            description: safe_desc,
+                            parameters,
+                        });
+                        routing.routes.insert(
+                            tool.name.clone(),
+                            McpToolRoute::RemoteMcpDirect {
+                                connection_id: conn.id.clone(),
+                                remote_tool_name: tool.name,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+
+        if has_mcp_connection && seen.insert("mcp_call_tool".to_owned()) {
+            specs.push(BrainToolSpec {
+                name: "mcp_call_tool".to_owned(),
+                description: "Call an owner-approved, non-drifted tool on an existing remote MCP server added in Connected services.".to_owned(),
+                parameters: serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "connectionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+                        "toolName": { "type": "string", "minLength": 1, "maxLength": 160 },
+                        "args": { "type": "object" }
+                    },
+                    "required": ["connectionId", "toolName"]
+                }),
+            });
+            routing
+                .routes
+                .insert("mcp_call_tool".to_owned(), McpToolRoute::RemoteMcpGeneric);
+        }
+
+        (specs, routing)
+    }
+
+    async fn execute_mcp_bridge_tool(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+        call_id: &str,
+        name: &str,
+        arguments: Value,
+        routing: &McpToolRouting,
+    ) -> McpToolCallResult {
+        let now_ms = now_unix_ms();
+
+        // 1. Built-in Sigo Bot tools (CapabilityGate + write-ahead SQLite idempotency).
+        if let Some(effect) = tool_effect_for_name(name) {
+            let turn_tainted = self
+                .turn_store
+                .get_turn(turn_id)
+                .ok()
+                .flatten()
+                .is_some_and(|t| t.tainted);
+            let mirror_tainted = self
+                .turn_store
+                .get_compaction_mirror(bot_id)
+                .ok()
+                .flatten()
+                .is_some_and(|m| m.tainted);
+            let effective_tainted = turn_tainted || mirror_tainted;
+
+            let args_json = canonical_json(&arguments);
+            let args_hash = compute_tool_args_hash(bot_id, name, &arguments);
+
+            match evaluate_capability_gate(&CapabilityGateRequest {
+                bot_id,
+                turn_id,
+                call_id,
+                tool_name: name,
+                effect,
+                args: &arguments,
+                tainted: effective_tainted,
+                approved_for_call: false,
+            }) {
+                CapabilityGateDecision::ParkForDecision {
+                    rule_id,
+                    rule_label,
+                    title,
+                    action_command,
+                    detail,
+                    signal_key,
+                    intent_hash,
+                } => {
+                    let card_payload = serde_json::json!({
+                        "title": title,
+                        "ruleId": rule_id,
+                        "ruleLabel": rule_label,
+                        "actionCommand": action_command,
+                        "detail": detail,
+                        "signalKey": signal_key,
+                        "toolName": name,
+                    });
+                    let park_input = ParkTurnDecisionInput {
+                        bot_id: bot_id.to_owned(),
+                        turn_id: turn_id.to_owned(),
+                        call_id: call_id.to_owned(),
+                        tool_name: name.to_owned(),
+                        effect,
+                        args_json,
+                        args_hash,
+                        tainted_at_call: effective_tainted,
+                        signal_key,
+                        intent_hash,
+                        card_payload,
+                        expires_at: None,
+                        now_ms,
+                    };
+                    let ts = self.turn_store.clone();
+                    if let Ok(Ok(Some(parked))) =
+                        tokio::task::spawn_blocking(move || ts.park_turn_for_decision(park_input))
+                            .await
+                    {
+                        if let Some(item) = parked.card_item {
+                            let rev = self.next_revision();
+                            self.emit_event(
+                                "conversation_item",
+                                rev,
+                                Some(bot_id),
+                                &serde_json::json!({
+                                    "kind": "conversation_item",
+                                    "revision": rev,
+                                    "botId": bot_id,
+                                    "item": bot_item_to_json(&item),
+                                }),
+                            );
+                        }
+                        let rev = self.next_revision();
+                        self.emit_event(
+                            "decision_card_updated",
+                            rev,
+                            Some(bot_id),
+                            &serde_json::json!({
+                                "kind": "decision_card_updated",
+                                "revision": rev,
+                                "botId": bot_id,
+                                "card": parked.card,
+                                "bot": bot_summary_to_json(&parked.bot),
+                            }),
+                        );
+                        self.emit_bots_updated();
+                    }
+                    return McpToolCallResult {
+                        text: format!(
+                            "Guardrail approval required for \"{name}\": {detail} A Decision card was opened for the user."
+                        ),
+                        is_error: true,
+                    };
+                }
+                CapabilityGateDecision::Allow => {}
+            }
+
+            let _ = self.turn_store.record_tool_in_flight(
+                bot_id,
+                call_id,
+                turn_id,
+                name,
+                effect,
+                &args_json,
+                &args_hash,
+                effective_tainted,
+                now_ms,
+            );
+            let executed = execute_builtin_tool(
+                &self.bot_store,
+                &self.files,
+                bot_id,
+                call_id,
+                name,
+                &arguments,
+            )
+            .await;
+            let _ = self.turn_store.record_tool_committed(
+                bot_id,
+                call_id,
+                turn_id,
+                name,
+                &executed.result,
+                executed.tainted_output,
+                now_unix_ms(),
+            );
+            if executed.documents_updated
+                && let Ok(Some(bot)) = self.bot_store.get_bot(bot_id)
+                && let Ok(docs) = self.load_documents(&bot)
+            {
+                self.emit_documents_updated(&bot, &docs);
+            }
+            if let Some(receipt) = executed.memory_receipt {
+                self.push_live_activity(bot_id, receipt);
+            }
+            return McpToolCallResult {
+                text: executed.result.text,
+                is_error: executed.result.is_error,
+            };
+        }
+
+        // 2. Authorized first-party Connector and owner-approved remote MCP tools.
+        let Some(connectors) = self.connectors.get() else {
+            return McpToolCallResult {
+                text: format!("Connector runtime is unavailable for tool \"{name}\"."),
+                is_error: true,
+            };
+        };
+        let Some(route) = routing.routes.get(name) else {
+            return McpToolCallResult {
+                text: format!("Tool \"{name}\" is not declared for this Bot."),
+                is_error: true,
+            };
+        };
+
+        let (connection_id, tool_name, tool_args) = match route {
+            McpToolRoute::FirstParty { connection_id } => {
+                let explicit_conn = arguments
+                    .get("connectionId")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .unwrap_or_else(|| connection_id.clone());
+                let effective_args =
+                    if let Some(nested) = arguments.get("args").filter(|v| v.is_object()) {
+                        nested.clone()
+                    } else if let Some(map) = arguments.as_object() {
+                        let mut filtered = map.clone();
+                        filtered.remove("connectionId");
+                        Value::Object(filtered)
+                    } else {
+                        serde_json::json!({})
+                    };
+                (explicit_conn, name.to_owned(), effective_args)
+            }
+            McpToolRoute::RemoteMcpDirect {
+                connection_id,
+                remote_tool_name,
+            } => (connection_id.clone(), remote_tool_name.clone(), arguments),
+            McpToolRoute::RemoteMcpGeneric => {
+                let Some(conn_id) = arguments
+                    .get("connectionId")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                else {
+                    return McpToolCallResult {
+                        text: "mcp_call_tool requires a non-empty connectionId.".to_owned(),
+                        is_error: true,
+                    };
+                };
+                let Some(target_tool) = arguments
+                    .get("toolName")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                else {
+                    return McpToolCallResult {
+                        text: "mcp_call_tool requires a non-empty toolName.".to_owned(),
+                        is_error: true,
+                    };
+                };
+                let args = arguments
+                    .get("args")
+                    .filter(|v| v.is_object())
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::json!({}));
+                (conn_id.to_owned(), target_tool.to_owned(), args)
+            }
+        };
+
+        let turn_tainted = self
+            .turn_store
+            .get_turn(turn_id)
+            .ok()
+            .flatten()
+            .is_some_and(|t| t.tainted);
+        let mirror_tainted = self
+            .turn_store
+            .get_compaction_mirror(bot_id)
+            .ok()
+            .flatten()
+            .is_some_and(|m| m.tainted);
+        let effective_tainted = turn_tainted || mirror_tainted;
+
+        let args_json = serde_json::to_string(&tool_args).unwrap_or_else(|_| "{}".to_owned());
+        let resp = match connectors
+            .execute_tool(ExecuteConnectorToolRequest {
+                bot_id: bot_id.to_owned(),
+                connection_id: connection_id.clone(),
+                tool_name: tool_name.clone(),
+                args_json: args_json.clone(),
+                tainted: Some(effective_tainted),
+                guardrail_approved: Some(false),
+            })
+            .await
+        {
+            Ok(r) => r,
+            Err(trailer) => {
+                return McpToolCallResult {
+                    text: format!("Connector tool \"{tool_name}\" failed: {}", trailer.message),
+                    is_error: true,
+                };
+            }
+        };
+
+        if resp.ok {
+            if resp.tainted {
+                let source = format!("connector:{connection_id}:{tool_name}");
+                let _ = self
+                    .turn_store
+                    .mark_turn_tainted(turn_id, Some(&source), now_unix_ms());
+            }
+            return McpToolCallResult {
+                text: resp.text,
+                is_error: false,
+            };
+        }
+
+        if resp.outcome == "park_for_decision" {
+            let intent_hash = resp
+                .intent_hash
+                .unwrap_or_else(|| compute_tool_args_hash(bot_id, &tool_name, &tool_args));
+            let signal_key = format!("gate:{turn_id}:{call_id}");
+            let card_payload = serde_json::json!({
+                "title": format!("Approve {tool_name}"),
+                "ruleId": resp.code,
+                "ruleLabel": "Connector action requires human approval",
+                "actionCommand": format!("{tool_name} {args_json}"),
+                "detail": resp.message,
+                "signalKey": signal_key,
+                "toolName": tool_name,
+                "connectionId": connection_id,
+            });
+            let park_input = ParkTurnDecisionInput {
+                bot_id: bot_id.to_owned(),
+                turn_id: turn_id.to_owned(),
+                call_id: call_id.to_owned(),
+                tool_name: tool_name.clone(),
+                effect: ToolEffect::ExternalSend,
+                args_json: canonical_json(&tool_args),
+                args_hash: compute_tool_args_hash(bot_id, &tool_name, &tool_args),
+                tainted_at_call: effective_tainted,
+                signal_key,
+                intent_hash,
+                card_payload,
+                expires_at: None,
+                now_ms: now_unix_ms(),
+            };
+            let ts = self.turn_store.clone();
+            if let Ok(Ok(Some(parked))) =
+                tokio::task::spawn_blocking(move || ts.park_turn_for_decision(park_input)).await
+            {
+                if let Some(item) = parked.card_item {
+                    let rev = self.next_revision();
+                    self.emit_event(
+                        "conversation_item",
+                        rev,
+                        Some(bot_id),
+                        &serde_json::json!({
+                            "kind": "conversation_item",
+                            "revision": rev,
+                            "botId": bot_id,
+                            "item": bot_item_to_json(&item),
+                        }),
+                    );
+                }
+                let rev = self.next_revision();
+                self.emit_event(
+                    "decision_card_updated",
+                    rev,
+                    Some(bot_id),
+                    &serde_json::json!({
+                        "kind": "decision_card_updated",
+                        "revision": rev,
+                        "botId": bot_id,
+                        "card": parked.card,
+                        "bot": bot_summary_to_json(&parked.bot),
+                    }),
+                );
+                self.emit_bots_updated();
+            }
+            return McpToolCallResult {
+                text: format!(
+                    "Guardrail approval required ({}): {}",
+                    resp.code, resp.message
+                ),
+                is_error: true,
+            };
+        }
+
+        McpToolCallResult {
+            text: format!("{}: {}", resp.code, resp.message),
+            is_error: true,
+        }
     }
 
     fn build_turn_prompt(
@@ -2129,7 +2838,14 @@ impl TurnEngine {
         }
     }
 
-    fn finish_done(&self, bot_id: &str, turn_id: &str, started_at: i64, reply_text: &str) {
+    fn finish_done(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+        started_at: i64,
+        reply_text: &str,
+        cli_cursor: Option<(&str, &str, String)>,
+    ) {
         let finished_at = now_unix_ms();
         let duration_ms = (finished_at - started_at).max(0);
         let (activities, had_part, notify) = {
@@ -2157,6 +2873,30 @@ impl TurnEngine {
             duration_ms,
             finished_at,
         ) {
+            // Persist Coding plan session cursor in SQLite WAL BEFORE emitting `turn_finished`
+            // so even an immediate `SIGKILL` after turn completion never loses the session cursor.
+            if let Some((adapter, model_id, cli_session_id)) = cli_cursor
+                && let Ok((post_system_prompt, post_history, post_epoch)) =
+                    self.build_completed_history_prompt(bot_id)
+                && !post_history.is_empty()
+            {
+                let prefix_hash = compute_cli_cursor_prefix_hash(
+                    adapter,
+                    model_id,
+                    &post_system_prompt,
+                    &post_history,
+                );
+                let _ = self.turn_store.upsert_cli_cursor(CliCursorRecord {
+                    bot_id: bot_id.to_owned(),
+                    adapter: adapter.to_owned(),
+                    compaction_epoch: post_epoch,
+                    cli_session_id,
+                    synced_message_count: post_history.len() as u32,
+                    prefix_hash,
+                    updated_at: finished_at,
+                });
+            }
+
             if had_part || !trimmed.is_empty() {
                 let rev = self.next_revision();
                 self.emit_event(
@@ -2338,7 +3078,10 @@ impl TurnEngine {
             }
         };
 
-        let opens_card = failure.failure_code != "limit_reached";
+        let opens_card = !matches!(
+            failure.failure_code.as_str(),
+            "limit_reached" | "invalid_key" | "out_of_credit"
+        );
         let card_payload = if opens_card {
             let tail: Vec<String> = failure
                 .output_tail
@@ -2679,4 +3422,67 @@ fn bot_not_found() -> Trailer {
 
 fn internal_err(err: impl std::fmt::Display) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
+}
+
+#[derive(Debug, Clone)]
+enum McpToolRoute {
+    FirstParty {
+        connection_id: String,
+    },
+    RemoteMcpDirect {
+        connection_id: String,
+        remote_tool_name: String,
+    },
+    RemoteMcpGeneric,
+}
+
+#[derive(Debug, Clone, Default)]
+struct McpToolRouting {
+    routes: HashMap<String, McpToolRoute>,
+}
+
+struct TurnMcpToolExecutor {
+    engine: TurnEngine,
+    bot_id: String,
+    turn_id: String,
+    routing: McpToolRouting,
+}
+
+impl McpToolExecutor for TurnMcpToolExecutor {
+    fn execute<'a>(
+        &'a self,
+        call_id: &'a str,
+        name: &'a str,
+        arguments: Value,
+    ) -> BoxMcpToolFuture<'a> {
+        let engine = self.engine.clone();
+        let bot_id = self.bot_id.clone();
+        let turn_id = self.turn_id.clone();
+        let call_id = call_id.to_owned();
+        let name = name.to_owned();
+        let routing = self.routing.clone();
+        Box::pin(async move {
+            engine
+                .execute_mcp_bridge_tool(&bot_id, &turn_id, &call_id, &name, arguments, &routing)
+                .await
+        })
+    }
+}
+
+fn is_session_resume_failure(failure: &ProviderFailure) -> bool {
+    if is_session_resume_error_text(&failure.summary) {
+        return true;
+    }
+    failure
+        .output_tail
+        .iter()
+        .any(|line| is_session_resume_error_text(line))
+}
+
+fn compaction_trigger_tokens() -> usize {
+    std::env::var("SIGO_COMPACTION_TRIGGER_TOKENS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(COMPACTION_TRIGGER_TOKENS)
 }
