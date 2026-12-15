@@ -18,25 +18,32 @@ use herdr_client::types::{
     EventsSubscribeParams, Terminal as CoreTerminal, TerminalListParams, TerminalState,
 };
 use prost::Message;
+use serde::Deserialize;
+use sigo_channel::error::MuxError;
 use sigo_channel::rpc::{
     RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
     decode_open_header,
 };
-use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{
     DaemonDescriptor, DiagnosticsRequest, DiagnosticsResponse, DirectoryFreshness,
     EnvironmentDelta, EnvironmentDirectory, EnvironmentHeartbeat, EnvironmentSnapshot,
-    EnvironmentSnapshotReason, HelloRequest, HelloResponse, LocalCoreConnectionState,
-    LocalCoreStatus, ProjectedCoreDirectory, ProjectedTerminal, ProjectedTerminalScratch,
-    StatusRequest, StatusResponse, StreamEnvironmentRequest, StreamEnvironmentResponse,
-    stream_environment_response,
+    EnvironmentSnapshotReason, HelloRequest, HelloResponse, ListLocalDevicesRequest,
+    LocalCoreConnectionState, LocalCoreStatus, MutateComputerRequest, ProjectedCoreDirectory,
+    ProjectedTerminal, ProjectedTerminalScratch, RefreshLinkRequest, StatusRequest, StatusResponse,
+    StreamEnvironmentRequest, StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ListCatalogRequest, PrepareRestartRequest, PrepareRestartResponse,
     SendInputRequest,
 };
+use sigo_protocol::terminals::v1::{
+    ListAgentsRequest, ReplyAgentRequest, StopAgentRequest, WaitAgentRequest,
+};
 use sigo_protocol::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_PERMISSION_DENIED, METHOD_ENVIRONMENT_DIAGNOSTICS,
+    DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_PERMISSION_DENIED, METHOD_AGENT_LIST,
+    METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
+    METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
     METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_ENVIRONMENT_STREAM,
     METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
     METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, SUPPORTED_PROTOCOL_VERSIONS,
@@ -46,6 +53,8 @@ use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
+use crate::agents::projection::AgentProjectionManager;
+use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
 use crate::core_probe::{CoreConfig, probe_core};
 #[cfg(unix)]
 use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
@@ -75,7 +84,9 @@ pub struct DaemonRpcState {
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
     pub streams: TerminalStreamManager,
+    pub agents: AgentProjectionManager,
     pub restart_tx: Option<mpsc::UnboundedSender<RestartRequest>>,
+    pub allow_remote_writes: bool,
 }
 
 impl DaemonRpcState {
@@ -289,6 +300,8 @@ pub async fn serve_authenticated_mux_session(
     let server = Arc::new(RpcServer::new(session.clone()));
     register_environment_handlers(&server, Arc::clone(&state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
+    register_agent_handlers(&server, Arc::clone(&state), peer.clone());
+    register_computer_handlers(&server, Arc::clone(&state), peer.clone());
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
@@ -296,6 +309,10 @@ pub async fn serve_authenticated_mux_session(
     let dispatch_peer = peer;
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
+            if is_channel_ping_route(&mux_stream.options().metadata) {
+                tokio::spawn(handle_channel_ping_stream(mux_stream));
+                continue;
+            }
             let is_records = decode_open_header(&mux_stream.options().metadata)
                 .is_ok_and(|hdr| hdr.method == METHOD_TERMINAL_RECORDS);
             if is_records {
@@ -323,6 +340,49 @@ pub async fn serve_authenticated_mux_session(
         }
     }
     dispatch.abort();
+}
+
+const CHANNEL_PING_PATH: &str = "/api/channel/ping";
+const CHANNEL_PING_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Deserialize)]
+struct ChannelPingRouteMetadata {
+    path: String,
+    #[serde(default)]
+    method: Option<String>,
+}
+
+fn is_channel_ping_route(metadata: &[u8]) -> bool {
+    let Ok(route) = serde_json::from_slice::<ChannelPingRouteMetadata>(metadata) else {
+        return false;
+    };
+    route.path == CHANNEL_PING_PATH && route.method.as_deref().unwrap_or("POST") == "POST"
+}
+
+async fn handle_channel_ping_stream(stream: MuxStream) {
+    let read_res = tokio::time::timeout(CHANNEL_PING_TIMEOUT, async {
+        let first = stream.recv().await?;
+        let Some(_body) = first else {
+            return Ok::<bool, MuxError>(false);
+        };
+        let eof = stream.recv().await?;
+        Ok(eof.is_none())
+    })
+    .await;
+
+    if !matches!(read_res, Ok(Ok(true))) {
+        stream.reset();
+        return;
+    }
+    if stream
+        .send(br#"{"status":204,"headers":{}}"#.to_vec())
+        .await
+        .is_err()
+    {
+        stream.reset();
+        return;
+    }
+    stream.close();
 }
 
 fn require_local_owner(peer: &PeerCredentials) -> Result<(), Trailer> {
@@ -967,6 +1027,184 @@ pub fn register_terminal_handlers(
                         "Daemon restart aborted.",
                     )),
                 }
+            }
+        });
+    }
+}
+
+/// Registers `AgentService` handlers (`ListAgents`, `WaitAgent`, `ReplyAgent`, `StopAgent`).
+pub fn register_agent_handlers(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+) {
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_AGENT_LIST, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let _req = ListAgentsRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid ListAgentsRequest: {err}"),
+                    )
+                })?;
+                let resp = state.agents.list_agents().await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle(
+            METHOD_AGENT_WAIT,
+            Arc::new(move |req_reader, resp_writer, ctx| {
+                let state = Arc::clone(&state);
+                let peer = peer.clone();
+                Box::pin(async move {
+                    require_local_owner(&peer)?;
+                    let Some(body) = req_reader
+                        .recv_bytes()
+                        .await
+                        .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?
+                    else {
+                        return Err(Trailer::error(
+                            StatusCode::InvalidArgument,
+                            "",
+                            "Missing WaitAgentRequest.",
+                        ));
+                    };
+                    let req = WaitAgentRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            "",
+                            format!("Invalid WaitAgentRequest: {err}"),
+                        )
+                    })?;
+                    state.agents.wait_agent(req, resp_writer, ctx).await
+                })
+            }),
+        );
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_AGENT_REPLY, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = ReplyAgentRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid ReplyAgentRequest: {err}"),
+                    )
+                })?;
+                let resp = state.agents.reply_agent(req).await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_AGENT_STOP, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = StopAgentRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid StopAgentRequest: {err}"),
+                    )
+                })?;
+                let resp = state.agents.stop_agent(req).await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+}
+
+/// Registers `ComputerService` handlers (`MutateComputer`, `RefreshLink`, `ListLocalDevices`).
+pub fn register_computer_handlers(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+) {
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_COMPUTER_MUTATE, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = MutateComputerRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid MutateComputerRequest: {err}"),
+                    )
+                })?;
+                let resp = handle_mutate_computer(
+                    &state.state_dir,
+                    state.allow_remote_writes,
+                    &state.relay_state,
+                    req,
+                )
+                .await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_COMPUTER_REFRESH_LINK, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let _req = RefreshLinkRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid RefreshLinkRequest: {err}"),
+                    )
+                })?;
+                let resp = handle_refresh_link(&state.state_dir, &state.relay_state);
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_COMPUTER_LIST_LOCAL_DEVICES, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let _req = ListLocalDevicesRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid ListLocalDevicesRequest: {err}"),
+                    )
+                })?;
+                let resp = read_local_devices_snapshot(&state.state_dir);
+                Ok(resp.encode_to_vec())
             }
         });
     }

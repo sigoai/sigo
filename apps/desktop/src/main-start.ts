@@ -131,6 +131,7 @@ export async function start(
   void refreshTray();
   app.once("will-quit", () => {
     services.managedHost?.detach();
+    services.unixHost?.detach();
     stopPresence();
     updatesController?.dispose();
     services.quitGuard.dispose();

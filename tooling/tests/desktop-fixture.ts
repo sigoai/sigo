@@ -42,6 +42,13 @@ export interface LaunchOptions {
   env?: Record<string, string | undefined>;
   /** Override startup allowance for a test that provisions native services or a packaged runtime. */
   launchTimeoutMs?: number;
+  /**
+   * External daemon executable to launch alongside Electron (used by the Desktop proto lane when
+   * `VITE_SIGO_DAEMON_PROTOCOL=proto` and `SIGO_TEST_CLI` are set). Set `manageDaemon: false` when
+   * a test manages daemon start/restart itself.
+   */
+  daemonExecutable?: string;
+  manageDaemon?: boolean;
 }
 
 /**
@@ -51,8 +58,17 @@ export interface LaunchOptions {
 export async function launchDesktop(
   root: string,
   service?: URL,
-  { args = [], env = {}, launchTimeoutMs }: LaunchOptions = {},
+  {
+    args = [],
+    env = {},
+    launchTimeoutMs,
+    daemonExecutable,
+    manageDaemon = true,
+  }: LaunchOptions = {},
 ) {
+  const protoLaneExecutable =
+    daemonExecutable ??
+    (process.env.VITE_SIGO_DAEMON_PROTOCOL === "proto" ? process.env.SIGO_TEST_CLI : undefined);
   const isolated = Object.fromEntries(
     Object.entries({
       HOME: root,
@@ -66,16 +82,26 @@ export async function launchDesktop(
       XDG_DATA_HOME: root,
       XDG_CACHE_HOME: root,
       SIGO_STATE_DIR: join(root, "state"),
-      ...(installedDesktop && { HC_SOCKET: join(root, "herdr-core", "default.sock") }),
+      ...((installedDesktop || protoLaneExecutable) && {
+        HC_SOCKET: join(root, "herdr-core", "default.sock"),
+      }),
       ...(service ? { SIGO_SERVICE_ORIGIN: service.origin } : offline),
       ...env,
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   // The packaged UI uses its normal managed client path. Provision the actual bundled binary
   // outside Electron so CI never registers a service in the runner's login session.
+  // In the Desktop proto lane (`VITE_SIGO_DAEMON_PROTOCOL=proto` + `SIGO_TEST_CLI`), launch the
+  // Rust daemon binary against the isolated state directory unless the test manages it directly.
+  const externalRuntime = installedRuntime || (manageDaemon ? protoLaneExecutable : undefined);
   const daemon =
-    installedRuntime &&
-    runHostDaemon({ ...isolated, SIGO_DAEMON_MANAGED: "1" }, 20_000, false, installedRuntime);
+    externalRuntime &&
+    runHostDaemon(
+      { ...isolated, ...(installedRuntime && { SIGO_DAEMON_MANAGED: "1" }) },
+      20_000,
+      false,
+      externalRuntime,
+    );
   let app: ElectronApplication;
   try {
     if (daemon) await daemon.origin;

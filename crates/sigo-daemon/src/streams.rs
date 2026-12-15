@@ -793,6 +793,11 @@ impl TerminalStreamManager {
             .map(|(_, path, session)| (path, session))
     }
 
+    /// Returns all currently reachable `herdr-core` sessions for local projection/verification.
+    pub(crate) async fn list_core_sessions(&self) -> Vec<(String, PathBuf, CoreSession)> {
+        self.refresh_cores().await
+    }
+
     /// Handles `TerminalService/ListCatalog` RPC.
     pub async fn list_catalog(&self) -> ListCatalogResponse {
         let environment_id = self.local_environment_id();

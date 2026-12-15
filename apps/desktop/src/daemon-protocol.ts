@@ -1,10 +1,26 @@
-import { environmentHello } from "@sigo/environment/contract";
 import {
-  LOCAL_CHANNEL_FRAME_BYTES,
-  LOCAL_CHANNEL_PATH,
-  LOCAL_CHANNEL_PROTOCOL,
-} from "@sigo/relay/contract";
-import type { Carrier } from "@sigo/secure-channel";
+  createDaemonRpcClient,
+  EnvironmentService,
+  isDaemonRpcError,
+  StatusCode,
+  UPDATE_CLIENT_DOMAIN_CODE,
+  UPDATE_DAEMON_DOMAIN_CODE,
+  type DaemonRpcClient,
+  type HelloResponse,
+} from "@sigo/daemon-protocol";
+import {
+  environmentHello,
+  type EnvironmentHello,
+  type EnvironmentHelloReply,
+  type EnvironmentProtocol,
+} from "@sigo/environment/contract";
+import {
+  EnvironmentHelloRefused,
+  EnvironmentUpdateRequired,
+} from "@sigo/environment/protocol-session";
+import { openLocalSession, type Carrier } from "@sigo/secure-channel";
+
+import { createDesktopUnixSocketCarrier } from "./unix-socket-carrier.ts";
 
 // Replaced at build time by tsdown from `VITE_SIGO_DAEMON_PROTOCOL` (defaults to "orpc").
 declare const __SIGO_DAEMON_PROTOCOL__: string | undefined;
@@ -12,9 +28,24 @@ declare const __SIGO_DAEMON_PROTOCOL__: string | undefined;
 export type DaemonProtocol = "orpc" | "proto";
 
 export type DesktopProtoCarrierFactory = (
-  owner: { origin: URL; cookie: string },
+  target: { stateDirectory: string },
   signal: AbortSignal,
 ) => Carrier | Promise<Carrier>;
+
+export interface DesktopProtoHelloResult {
+  readonly protocol: EnvironmentProtocol;
+  readonly reply: EnvironmentHelloReply;
+  readonly raw: HelloResponse;
+}
+
+export class InvalidProtoHelloError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidProtoHelloError";
+  }
+}
+
+const FEATURE_NAME_RE = /^[a-z][a-z0-9_-]{0,63}$/;
 
 /** Resolve the build-time daemon protocol for Desktop (defaults to `"orpc"`). */
 export function daemonProtocol(): DaemonProtocol {
@@ -23,116 +54,107 @@ export function daemonProtocol(): DaemonProtocol {
     : "orpc";
 }
 
-type NodeWebSocketCtor = new (
-  url: string | URL,
-  options: { protocols: string[]; headers: Record<string, string> },
-) => WebSocket;
-
-export function createDesktopLoopbackCarrier(
-  owner: { origin: URL; cookie: string },
-  signal: AbortSignal,
-): Carrier {
-  signal.throwIfAborted();
-  const url = new URL(LOCAL_CHANNEL_PATH, owner.origin);
-  url.protocol = owner.origin.protocol === "https:" ? "wss:" : "ws:";
-  const Socket = WebSocket as unknown as NodeWebSocketCtor;
-  const socket = new Socket(url, {
-    protocols: [LOCAL_CHANNEL_PROTOCOL],
-    headers: { Origin: owner.origin.origin, Cookie: owner.cookie },
-  });
-  socket.binaryType = "arraybuffer";
-
-  const messageListeners = new Set<(bytes: Uint8Array<ArrayBuffer>) => void>();
-  const closeListeners = new Set<(reason?: unknown) => void>();
-  let closed: Error | undefined;
-
-  function close(reason?: unknown) {
-    if (closed) return;
-    closed = reason instanceof Error ? reason : new Error("Desktop loopback channel closed.");
-    signal.removeEventListener("abort", onAbort);
-    for (const listener of closeListeners) listener(closed);
-    closeListeners.clear();
-    messageListeners.clear();
-    socket.close();
-  }
-  function onAbort() {
-    close(signal.reason);
-  }
-  signal.addEventListener("abort", onAbort, { once: true });
-
-  const ready = new Promise<void>((resolve, reject) => {
-    socket.addEventListener("open", () => resolve(), { once: true });
-    socket.addEventListener(
-      "close",
-      () => reject(new Error("Desktop loopback channel closed before open.")),
-      { once: true },
-    );
-  });
-  void ready.catch(() => {});
-
-  socket.addEventListener("message", ({ data }: { data: unknown }) => {
-    if (closed) return;
-    if (
-      !(data instanceof ArrayBuffer) ||
-      data.byteLength === 0 ||
-      data.byteLength > LOCAL_CHANNEL_FRAME_BYTES
-    ) {
-      close(new Error("Invalid Desktop loopback channel frame."));
-      return;
+function mapHelloRpcError(error: unknown): never {
+  if (isDaemonRpcError(error)) {
+    const daemonVersion = error.details["daemon_version"] || undefined;
+    if (error.domainCode === UPDATE_CLIENT_DOMAIN_CODE) {
+      throw new EnvironmentUpdateRequired("update_client", daemonVersion);
     }
-    const bytes = new Uint8Array(data);
-    for (const listener of messageListeners) listener(bytes);
-  });
-  socket.addEventListener("close", () => close(), { once: true });
-
-  return {
-    maxFrameSize: LOCAL_CHANNEL_FRAME_BYTES,
-    async open() {
-      if (closed) throw closed;
-      await ready;
-      if (closed) throw closed;
-    },
-    async writable() {
-      if (closed) throw closed;
-      await ready;
-      while (socket.readyState === 1 && socket.bufferedAmount > 4 * LOCAL_CHANNEL_FRAME_BYTES) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 4));
-      }
-      if (closed) throw closed;
-    },
-    async send(bytes) {
-      if (closed) throw closed;
-      if (bytes.byteLength === 0 || bytes.byteLength > LOCAL_CHANNEL_FRAME_BYTES) {
-        throw new Error("Invalid Desktop loopback channel frame length.");
-      }
-      await ready;
-      if (closed) throw closed;
-      socket.send(bytes);
-    },
-    close,
-    onClose(listener) {
-      if (closed) listener(closed);
-      else closeListeners.add(listener);
-      return () => closeListeners.delete(listener);
-    },
-    onMessage(listener) {
-      messageListeners.add(listener);
-      return () => messageListeners.delete(listener);
-    },
-  };
+    if (error.domainCode === UPDATE_DAEMON_DOMAIN_CODE) {
+      throw new EnvironmentUpdateRequired("update_daemon", daemonVersion);
+    }
+    if (error.status === StatusCode.UNIMPLEMENTED) {
+      throw new EnvironmentUpdateRequired("update_daemon", daemonVersion);
+    }
+    if (
+      error.status === StatusCode.PERMISSION_DENIED ||
+      error.status === StatusCode.UNAUTHENTICATED
+    ) {
+      throw new EnvironmentHelloRefused(403);
+    }
+  }
+  throw error;
 }
 
-/** Negotiate `EnvironmentService.Hello` over local mux for Desktop `"proto"` builds. */
+/** Negotiate `EnvironmentService/Hello` over an established local mux RPC client. */
+export async function negotiateUnixProtoHello(
+  rpc: DaemonRpcClient,
+  clientHello: EnvironmentHello,
+  signal: AbortSignal,
+  deadlineMs = 10_000,
+): Promise<DesktopProtoHelloResult> {
+  let response: HelloResponse;
+  try {
+    response = await rpc.unary(
+      EnvironmentService.method.hello,
+      {
+        protocolVersions: clientHello.protocolVersion,
+        appVersion: clientHello.appVersion,
+        features: clientHello.features,
+      },
+      { signal, deadlineMs },
+    );
+  } catch (error: unknown) {
+    mapHelloRpcError(error);
+  }
+
+  if (!clientHello.protocolVersion.includes(response.protocolVersion)) {
+    throw new InvalidProtoHelloError(
+      `Unsupported negotiated protocol version: ${response.protocolVersion}`,
+    );
+  }
+  const allowedClientFeatures = new Set(clientHello.features);
+  for (const feature of response.features) {
+    if (!FEATURE_NAME_RE.test(feature) || !allowedClientFeatures.has(feature)) {
+      throw new InvalidProtoHelloError(`Unexpected negotiated feature: ${feature}`);
+    }
+  }
+  const daemonVersions =
+    response.daemon && response.daemon.protocolVersions.length > 0
+      ? response.daemon.protocolVersions
+      : [response.protocolVersion];
+  const daemonAppVersion = response.daemon?.appVersion || response.appVersion;
+  const daemonFeatures = response.daemon ? response.daemon.features : response.features;
+  for (const feature of daemonFeatures) {
+    if (!FEATURE_NAME_RE.test(feature)) {
+      throw new InvalidProtoHelloError(`Invalid daemon feature name: ${feature}`);
+    }
+  }
+
+  const protocol: EnvironmentProtocol = {
+    kind: "compatible",
+    protocolVersion: response.protocolVersion,
+    features: [...response.features].sort(),
+  };
+  const reply: EnvironmentHelloReply = {
+    daemon: {
+      protocolVersion: daemonVersions,
+      appVersion: daemonAppVersion,
+      features: daemonFeatures,
+    },
+    result: protocol,
+  };
+  return { protocol, reply, raw: response };
+}
+
+/**
+ * Negotiate `EnvironmentService.Hello` over the Rust daemon's local Unix socket mux for Desktop
+ * `"proto"` builds (replacing SIGO-823's temporary loopback WebSocket carrier).
+ */
 export async function negotiateDesktopProtoHello(
-  owner: { origin: URL; cookie: string },
+  target: { stateDirectory: string },
   appVersion: string,
   signal: AbortSignal,
-  openCarrier: DesktopProtoCarrierFactory = createDesktopLoopbackCarrier,
-): Promise<void> {
-  const { requestProtoEnvironmentHello } = await import("@sigo/environment/proto-hello");
-  await requestProtoEnvironmentHello(
-    (active) => openCarrier(owner, active),
-    environmentHello(appVersion),
-    signal,
-  );
+  openCarrier: DesktopProtoCarrierFactory = ({ stateDirectory }, active) =>
+    createDesktopUnixSocketCarrier(stateDirectory, active),
+): Promise<DesktopProtoHelloResult> {
+  const carrier = await openCarrier(target, signal);
+  const session = await openLocalSession(carrier, "initiator");
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  try {
+    return await negotiateUnixProtoHello(rpc, environmentHello(appVersion), signal);
+  } finally {
+    rpc.dispose();
+    session.close();
+  }
 }

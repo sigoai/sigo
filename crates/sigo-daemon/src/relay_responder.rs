@@ -1,0 +1,1205 @@
+//! Relay v2 Noise NK + mux responder and `/api/channel/local` loopback channel handler (ADR-0072).
+//!
+//! All `aws-lc-rs` crypto operations live in this module and are invoked lazily only when a
+//! Computer is linked and serving Relay tunnels — never on local daemon startup or `hello`.
+
+use std::fmt::Write as _;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_PAD};
+use rusqlite::{Connection, params};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use sigo_channel::carrier::{
+    BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
+};
+use sigo_channel::crypto::{AwsLcCryptoProvider, CryptoProvider};
+use sigo_channel::error::MuxError;
+use sigo_channel::handshake::{
+    DeviceAdmission, KeySelection, PeerAdmission, ResponderConfig, ResponderKeySelector,
+    StaticEnvironmentKey,
+};
+use sigo_channel::limits::POINT_SIZE;
+use sigo_channel::rpc::{RpcServer, decode_open_header};
+use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
+use sigo_service_client::relay::{
+    RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
+};
+use sigo_service_client::signing::{
+    CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, ChannelKeyCertificate, EnvironmentSigner,
+};
+use sigo_store::open_query_only_existing;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::sync::{mpsc, watch};
+
+use crate::health::now_unix_ms;
+use crate::peer::PeerCredentials;
+use crate::rpc_server::{
+    DaemonRpcState, register_computer_handlers, register_environment_handlers,
+    register_terminal_handlers,
+};
+
+const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
+const ACCESS_DB_FILE: &str = "access.sqlite";
+pub const CHANNEL_KEY_ROTATE_BEFORE_MS: i64 = 86_400_000;
+pub const CHANNEL_PING_PATH: &str = "/api/channel/ping";
+pub const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
+pub const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
+pub const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
+const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const PING_READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// ASN.1 DER SubjectPublicKeyInfo header for an uncompressed 65-byte P-256 public point.
+const P256_SPKI_HEADER: [u8; 26] = [
+    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a,
+    0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+];
+
+/// Loaded static P-256 channel key pair and its Environment-signed certificate.
+#[derive(Debug, Clone)]
+pub struct EnvironmentChannelKey {
+    pub static_key: StaticEnvironmentKey,
+    pub certificate: ChannelKeyCertificate,
+}
+
+/// Active current (and optional previous) certified channel keys for Noise NK responder termination.
+#[derive(Debug, Clone)]
+pub struct ChannelKeySet {
+    pub current: EnvironmentChannelKey,
+    pub previous: Option<EnvironmentChannelKey>,
+}
+
+/// Trust state of a remote channel device key against local `access.sqlite`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelDeviceTrust {
+    Trusted,
+    Untrusted,
+    Revoked,
+}
+
+/// Computes the canonical 64-char hex device fingerprint matching TS `identifyChannelDevice`
+/// (`SHA-256(SPKI_DER(point))`).
+pub fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
+    let mut spki = [0u8; 26 + POINT_SIZE];
+    spki[..26].copy_from_slice(&P256_SPKI_HEADER);
+    spki[26..].copy_from_slice(point);
+    let digest = Sha256::digest(spki);
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
+}
+
+/// Checks `access.sqlite` (read-only, non-mutating) for whether `device_id` is trusted or revoked.
+pub fn check_device_trust(state_dir: &Path, device_id: &str) -> ChannelDeviceTrust {
+    let db_path = state_dir.join(ACCESS_DB_FILE);
+    if !db_path.exists() {
+        return ChannelDeviceTrust::Untrusted;
+    }
+    let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_millis(500)) else {
+        return ChannelDeviceTrust::Untrusted;
+    };
+    let is_revoked: bool = conn
+        .query_row(
+            "SELECT 1 FROM revoked_devices WHERE id = ?1",
+            params![device_id],
+            |_| Ok(true),
+        )
+        .unwrap_or(false);
+    if is_revoked {
+        return ChannelDeviceTrust::Revoked;
+    }
+    let is_trusted: bool = conn
+        .query_row(
+            "SELECT 1 FROM devices WHERE id = ?1",
+            params![device_id],
+            |_| Ok(true),
+        )
+        .unwrap_or(false);
+    if is_trusted {
+        ChannelDeviceTrust::Trusted
+    } else {
+        ChannelDeviceTrust::Untrusted
+    }
+}
+
+/// Extracts the 32-byte big-endian P-256 private scalar from RFC 5958 PKCS#8 DER
+/// (compatible with both `aws-lc-rs` and Node WebCrypto PKCS#8 exports).
+pub fn extract_p256_scalar_from_pkcs8(pkcs8_der: &[u8]) -> Result<[u8; 32], String> {
+    let (tag, outer, rest) = read_der_tlv(pkcs8_der)?;
+    if tag != 0x30 || !rest.is_empty() {
+        return Err("PKCS#8 outer structure must be a DER SEQUENCE".to_owned());
+    }
+    // version INTEGER (0)
+    let (v_tag, _v_val, after_ver) = read_der_tlv(outer)?;
+    if v_tag != 0x02 {
+        return Err("PKCS#8 missing version INTEGER".to_owned());
+    }
+    // privateKeyAlgorithm SEQUENCE
+    let (alg_tag, _alg_val, after_alg) = read_der_tlv(after_ver)?;
+    if alg_tag != 0x30 {
+        return Err("PKCS#8 missing AlgorithmIdentifier SEQUENCE".to_owned());
+    }
+    // privateKey OCTET STRING (wrapping RFC 5915 ECPrivateKey SEQUENCE)
+    let (pk_tag, pk_val, _trailing) = read_der_tlv(after_alg)?;
+    if pk_tag != 0x04 {
+        return Err("PKCS#8 missing privateKey OCTET STRING".to_owned());
+    }
+    let (ec_tag, ec_inner, _) = read_der_tlv(pk_val)?;
+    if ec_tag != 0x30 {
+        return Err("ECPrivateKey must be a DER SEQUENCE".to_owned());
+    }
+    // ECPrivateKey.version INTEGER (1)
+    let (ec_ver_tag, _ec_ver, after_ec_ver) = read_der_tlv(ec_inner)?;
+    if ec_ver_tag != 0x02 {
+        return Err("ECPrivateKey missing version INTEGER".to_owned());
+    }
+    // ECPrivateKey.privateKey OCTET STRING (up to 32 bytes, left-padded if leading zero stripped)
+    let (scalar_tag, scalar_bytes, _) = read_der_tlv(after_ec_ver)?;
+    if scalar_tag != 0x04 || scalar_bytes.is_empty() || scalar_bytes.len() > 32 {
+        return Err("ECPrivateKey scalar must be a 1..=32-byte OCTET STRING".to_owned());
+    }
+    let mut scalar = [0u8; 32];
+    scalar[32 - scalar_bytes.len()..].copy_from_slice(scalar_bytes);
+    Ok(scalar)
+}
+
+fn read_der_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), String> {
+    let (&tag, rest) = input
+        .split_first()
+        .ok_or_else(|| "truncated DER tag".to_owned())?;
+    let (&first_len, rest) = rest
+        .split_first()
+        .ok_or_else(|| "truncated DER length".to_owned())?;
+    let (len, rest) = if first_len < 0x80 {
+        (usize::from(first_len), rest)
+    } else {
+        let num_bytes = usize::from(first_len & 0x7f);
+        if num_bytes == 0 || num_bytes > 4 || rest.len() < num_bytes {
+            return Err("unsupported DER length encoding".to_owned());
+        }
+        let mut len = 0usize;
+        for &b in &rest[..num_bytes] {
+            len = (len << 8) | usize::from(b);
+        }
+        (len, &rest[num_bytes..])
+    };
+    if rest.len() < len {
+        return Err("truncated DER value".to_owned());
+    }
+    Ok((tag, &rest[..len], &rest[len..]))
+}
+
+fn restore_channel_key(
+    environment_id: &str,
+    secret_pkcs8: &[u8],
+    cert_json: &str,
+) -> Result<EnvironmentChannelKey, String> {
+    let certificate: ChannelKeyCertificate = serde_json::from_str(cert_json)
+        .map_err(|err| format!("invalid channel cert JSON: {err}"))?;
+    let decoded = URL_SAFE_NO_PAD
+        .decode(&certificate.public_key)
+        .map_err(|err| format!("invalid channel key base64url: {err}"))?;
+    let public_key: [u8; POINT_SIZE] = decoded
+        .try_into()
+        .map_err(|_| "channel public key must be 65 bytes".to_owned())?;
+    let private_scalar = extract_p256_scalar_from_pkcs8(secret_pkcs8)?;
+    let derived_pub = AwsLcCryptoProvider
+        .public_point_from_scalar(&private_scalar)
+        .map_err(|err| format!("failed to derive channel public key: {err}"))?;
+    if derived_pub != public_key {
+        return Err("channel private scalar does not match certificate public key".to_owned());
+    }
+    Ok(EnvironmentChannelKey {
+        static_key: StaticEnvironmentKey {
+            environment_id: environment_id.to_owned(),
+            public_key,
+            private_scalar,
+        },
+        certificate,
+    })
+}
+
+/// Loads (and rotates if missing or expiring within 24 hours) the `[current, previous]`
+/// static channel keys from `environment.sqlite`.
+pub fn load_or_rotate_channel_keys(
+    state_dir: &Path,
+    environment_id: &str,
+    identity: &EnvironmentSigner,
+) -> Result<ChannelKeySet, String> {
+    let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
+    let conn = Connection::open(&db_path)
+        .map_err(|err| format!("failed to open environment.sqlite: {err}"))?;
+    let _ = conn.busy_timeout(Duration::from_secs(5));
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS relay_channel_keys (
+            identity_pin TEXT NOT NULL,
+            not_after INTEGER NOT NULL,
+            secret BLOB NOT NULL,
+            certificate TEXT NOT NULL,
+            PRIMARY KEY (identity_pin, not_after)
+        );",
+    )
+    .map_err(|err| err.to_string())?;
+
+    let now = now_unix_ms();
+    let pin = identity.public_key_b64u();
+    let rotate_at = now + CHANNEL_KEY_ROTATE_BEFORE_MS;
+    let _ = conn.execute(
+        "DELETE FROM relay_channel_keys WHERE not_after <= ?1",
+        params![now],
+    );
+
+    let read_top_two = |conn: &Connection| -> Result<Vec<(i64, Vec<u8>, String)>, String> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT not_after, secret, certificate FROM relay_channel_keys
+                 WHERE identity_pin = ?1 AND not_after > ?2
+                 ORDER BY not_after DESC LIMIT 2",
+            )
+            .map_err(|err| err.to_string())?;
+        let rows = stmt
+            .query_map(params![pin, now], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .map_err(|err| err.to_string())?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|err| err.to_string())?);
+        }
+        Ok(out)
+    };
+
+    let existing = read_top_two(&conn)?;
+    let newest_not_after = existing.first().map(|r| r.0).unwrap_or(0);
+    if newest_not_after <= rotate_at {
+        let channel_key = EnvironmentSigner::generate().map_err(|err| err.to_string())?;
+        let cert = ChannelKeyCertificate::sign(
+            identity,
+            environment_id,
+            channel_key.public_key_b64u(),
+            now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
+        )
+        .map_err(|err| err.to_string())?;
+        let cert_json = serde_json::to_string(&cert).map_err(|err| err.to_string())?;
+        conn.execute(
+            "INSERT INTO relay_channel_keys (identity_pin, not_after, secret, certificate)
+             SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
+                 SELECT 1 FROM relay_channel_keys WHERE identity_pin = ?1 AND not_after > ?5
+             )",
+            params![
+                pin,
+                cert.not_after,
+                channel_key.pkcs8_der(),
+                cert_json,
+                rotate_at
+            ],
+        )
+        .map_err(|err| err.to_string())?;
+    }
+
+    let rows = read_top_two(&conn)?;
+    let first = rows
+        .first()
+        .ok_or_else(|| "missing environment channel key".to_owned())?;
+    let current = restore_channel_key(environment_id, &first.1, &first.2)?;
+    let previous = rows
+        .get(1)
+        .and_then(|row| restore_channel_key(environment_id, &row.1, &row.2).ok());
+
+    Ok(ChannelKeySet { current, previous })
+}
+
+struct RelayCarrierSender {
+    tx: RelayDataSender,
+    closer: CarrierCloser,
+}
+
+impl CarrierSender for RelayCarrierSender {
+    fn max_frame_size(&self) -> usize {
+        RELAY_V2_MAX_FRAME
+    }
+
+    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+        Box::pin(async move {
+            if let Some(reason) = self.closer.closed_reason() {
+                return Err(MuxError::SessionClosed(reason));
+            }
+            self.tx.send(frame).await.map_err(|err| {
+                let msg = err.to_string();
+                self.closer.close(msg.clone());
+                MuxError::SessionClosed(msg)
+            })
+        })
+    }
+}
+
+struct RelayCarrierReceiver {
+    rx: RelayDataReceiver,
+    closer: CarrierCloser,
+}
+
+impl CarrierReceiver for RelayCarrierReceiver {
+    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+        Box::pin(async move {
+            if let Some(reason) = self.closer.closed_reason() {
+                return Err(MuxError::SessionClosed(reason));
+            }
+            tokio::select! {
+                maybe = self.rx.recv() => maybe.ok_or_else(|| {
+                    MuxError::SessionClosed(
+                        self.closer
+                            .closed_reason()
+                            .unwrap_or_else(|| "Relay data carrier closed.".to_owned()),
+                    )
+                }),
+                reason = self.closer.closed() => Err(MuxError::SessionClosed(reason)),
+            }
+        })
+    }
+}
+
+/// Adapts a paired `RelayDataChannel` into a `sigo_channel::carrier::CarrierParts`.
+pub fn relay_data_channel_to_carrier(channel: RelayDataChannel) -> Result<CarrierParts, MuxError> {
+    let (tx, rx, relay_closer): (RelayDataSender, RelayDataReceiver, RelayDataCloser) =
+        channel.split();
+    let closer = CarrierCloser::with_callback(move |reason| {
+        relay_closer.close(reason);
+    });
+    CarrierParts::new(
+        RELAY_V2_MAX_FRAME,
+        Box::new(RelayCarrierSender {
+            tx,
+            closer: closer.clone(),
+        }),
+        Box::new(RelayCarrierReceiver {
+            rx,
+            closer: closer.clone(),
+        }),
+        closer,
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChannelRouteMetadata {
+    path: String,
+    #[serde(default)]
+    method: Option<String>,
+}
+
+/// Terminates one Noise NK + mux Secure channel responder session over a Relay carrier.
+///
+/// Supports:
+/// - `0x02` certified channel-key selection & refresh certificate replies;
+/// - Device trust classification against `access.sqlite` (`trusted`, `untrusted`, `revoked`);
+/// - `/api/channel/ping` JSON channel route (`204`);
+/// - Protobuf RPC streams (`EnvironmentService/Hello` for all authenticated peers; privileged RPCs
+///   restricted to trusted devices).
+pub async fn accept_relay_channel(
+    carrier: CarrierParts,
+    rpc_state: Arc<DaemonRpcState>,
+    environment_id: String,
+    identity: Arc<EnvironmentSigner>,
+    mut disconnect_rx: watch::Receiver<bool>,
+) {
+    let key_set =
+        match load_or_rotate_channel_keys(&rpc_state.state_dir, &environment_id, &identity) {
+            Ok(set) => set,
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to load channel keys for Relay responder");
+                carrier.closer.close("channel key unavailable");
+                return;
+            }
+        };
+
+    let current_cert_json = match serde_json::to_vec(&key_set.current.certificate) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            carrier.closer.close("channel certificate encode error");
+            return;
+        }
+    };
+
+    let selector_keys = key_set.clone();
+    let select_fn = Box::new(move |selector: &[u8; POINT_SIZE]| -> KeySelection {
+        let now = now_unix_ms();
+        let candidates =
+            std::iter::once(&selector_keys.current).chain(selector_keys.previous.iter());
+        for candidate in candidates {
+            if &candidate.static_key.public_key == selector && candidate.certificate.not_after > now
+            {
+                return KeySelection::EnvironmentKey(candidate.static_key.clone());
+            }
+        }
+        KeySelection::RefreshCertificate(current_cert_json.clone())
+    });
+
+    let known_revoked = Arc::new(AtomicBool::new(false));
+    let verify_state_dir = rpc_state.state_dir.clone();
+    let verify_revoked = Arc::clone(&known_revoked);
+    let verify_device = Box::new(move |pub_key: &[u8; POINT_SIZE]| -> DeviceAdmission {
+        let device_id = identify_channel_device(pub_key);
+        match check_device_trust(&verify_state_dir, &device_id) {
+            ChannelDeviceTrust::Trusted => DeviceAdmission::Trusted,
+            ChannelDeviceTrust::Revoked => {
+                verify_revoked.store(true, Ordering::SeqCst);
+                DeviceAdmission::Untrusted
+            }
+            ChannelDeviceTrust::Untrusted => DeviceAdmission::Untrusted,
+        }
+    });
+
+    let reply_revoked = Arc::clone(&known_revoked);
+    let mut config = ResponderConfig::new(ResponderKeySelector::Select(select_fn), verify_device);
+    config.reply_to_device = Some(Box::new(move |_pub_key, admission, _intent| {
+        let status = if reply_revoked.load(Ordering::SeqCst) {
+            "revoked"
+        } else {
+            match admission {
+                PeerAdmission::Trusted => "trusted",
+                PeerAdmission::Untrusted => "untrusted",
+            }
+        };
+        Some(format!("{{\"status\":\"{status}\"}}").into_bytes())
+    }));
+
+    let options = SessionOptions {
+        keepalive: Some(KeepaliveConfig::passive_default()),
+        ..Default::default()
+    };
+
+    let session = tokio::select! {
+        res = MuxSession::accept_responder(carrier, config, options) => match res {
+            Ok(session) => session,
+            Err(err) => {
+                tracing::debug!(error = %err, "Relay Noise NK responder handshake ended");
+                return;
+            }
+        },
+        _ = disconnect_rx.wait_for(|&v| v) => return,
+    };
+
+    let auth_ok = tokio::select! {
+        res = session.authenticated() => res.is_ok(),
+        _ = disconnect_rx.wait_for(|&v| v) => {
+            session.close("relay disconnected");
+            return;
+        }
+    };
+    if !auth_ok {
+        return;
+    }
+
+    if known_revoked.load(Ordering::SeqCst) {
+        session.close("device revoked");
+        return;
+    }
+
+    let is_trusted = session
+        .peer_device()
+        .is_some_and(|p| p.admission == PeerAdmission::Trusted);
+    let peer_creds = PeerCredentials {
+        uid: 0,
+        pid: 0,
+        start_time_us: 0,
+        is_local_owner: is_trusted,
+    };
+
+    serve_mux_session(session, rpc_state, peer_creds, disconnect_rx).await;
+}
+
+/// Shared mux stream dispatcher for Relay Noise NK sessions and `/api/channel/local` plaintext sessions.
+///
+/// Uses a dedicated spawned task per stream (never cancelling `MuxStream::recv()` in `tokio::select!`).
+pub async fn serve_mux_session(
+    session: MuxSession,
+    rpc_state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+    mut disconnect_rx: watch::Receiver<bool>,
+) {
+    let server = Arc::new(RpcServer::new(session.clone()));
+    register_environment_handlers(&server, Arc::clone(&rpc_state), peer.clone());
+    register_terminal_handlers(&server, Arc::clone(&rpc_state), peer.clone());
+    register_computer_handlers(&server, Arc::clone(&rpc_state), peer.clone());
+
+    let dispatch_session = session.clone();
+    let dispatch_server = Arc::clone(&server);
+    let dispatch = tokio::spawn(async move {
+        while let Some(mux_stream) = dispatch_session.accept_stream().await {
+            if is_channel_ping_route(&mux_stream.options().metadata) {
+                tokio::spawn(handle_channel_ping_stream(mux_stream));
+                continue;
+            }
+            if decode_open_header(&mux_stream.options().metadata).is_ok() {
+                let srv = Arc::clone(&dispatch_server);
+                tokio::spawn(async move {
+                    srv.dispatch_stream(mux_stream).await;
+                });
+                continue;
+            }
+            mux_stream.reset();
+        }
+    });
+
+    tokio::select! {
+        _ = session.closed() => {}
+        _ = disconnect_rx.wait_for(|&v| v) => {
+            session.close("daemon disconnecting channel");
+        }
+    }
+    dispatch.abort();
+}
+
+fn is_channel_ping_route(metadata: &[u8]) -> bool {
+    let Ok(route) = serde_json::from_slice::<ChannelRouteMetadata>(metadata) else {
+        return false;
+    };
+    route.path == CHANNEL_PING_PATH && route.method.as_deref().unwrap_or("POST") == "POST"
+}
+
+async fn handle_channel_ping_stream(stream: MuxStream) {
+    // Dedicated reader task so `stream.recv()` is never dropped mid-flight.
+    let read_res = tokio::time::timeout(PING_READ_TIMEOUT, async {
+        let first = stream.recv().await?;
+        let Some(_body) = first else {
+            return Ok::<bool, MuxError>(false);
+        };
+        let eof = stream.recv().await?;
+        Ok(eof.is_none())
+    })
+    .await;
+
+    let valid = matches!(read_res, Ok(Ok(true)));
+    if !valid {
+        stream.reset();
+        return;
+    }
+    if stream
+        .send(br#"{"status":204,"headers":{}}"#.to_vec())
+        .await
+        .is_err()
+    {
+        stream.reset();
+        return;
+    }
+    stream.close();
+}
+
+/// Upgrades a loopback HTTP WebSocket request on `/api/channel/local` (subprotocol
+/// `sigo-local-channel-v2`) into a plaintext `MuxSession::open_local` supporting `/api/channel/ping`
+/// and Local owner Protobuf RPCs (`Hello`, `Status`, `Diagnostics`, `TerminalService`, `ComputerService`).
+pub async fn handle_local_channel_upgrade(
+    mut stream: TcpStream,
+    raw_request: &str,
+    expected_host: &str,
+    expected_secret: &str,
+    rpc_state: Arc<DaemonRpcState>,
+    shutdown: watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    let mut lines = raw_request.lines();
+    let request_line = lines.next().unwrap_or("");
+    let target = request_line.split_whitespace().nth(1).unwrap_or("");
+
+    let mut ws_key: Option<String> = None;
+    let mut has_protocol = false;
+    let mut origin_ok = true;
+    let mut authorized = query_token_matches(target, expected_secret);
+
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let val = value.trim();
+        if name.eq_ignore_ascii_case("sec-websocket-key") {
+            ws_key = Some(val.to_owned());
+        } else if name.eq_ignore_ascii_case("sec-websocket-protocol") {
+            if val.split(',').any(|p| p.trim() == LOCAL_CHANNEL_PROTOCOL) {
+                has_protocol = true;
+            }
+        } else if name.eq_ignore_ascii_case("origin") {
+            let expected_ip = format!("http://{expected_host}");
+            let expected_localhost = expected_host
+                .strip_prefix("127.0.0.1:")
+                .map(|port| format!("http://localhost:{port}"));
+            origin_ok = val == expected_ip || expected_localhost.as_deref() == Some(val);
+        } else if name.eq_ignore_ascii_case("authorization") {
+            if let Some(token) = val.strip_prefix("Bearer ")
+                && constant_time_eq(token.trim().as_bytes(), expected_secret.as_bytes())
+            {
+                authorized = true;
+            }
+        } else if name.eq_ignore_ascii_case("cookie") {
+            for cookie in val.split(';') {
+                if let Some((ck, cv)) = cookie.trim().split_once('=')
+                    && (ck == "sigo_local_session" || ck == "sigo_owner")
+                    && constant_time_eq(cv.trim().as_bytes(), expected_secret.as_bytes())
+                {
+                    authorized = true;
+                }
+            }
+        }
+    }
+
+    if !origin_ok {
+        return write_http_error(&mut stream, "403 Forbidden", b"Invalid Origin.").await;
+    }
+    if !authorized {
+        return write_http_error(
+            &mut stream,
+            "401 Unauthorized",
+            b"Local owner session required.",
+        )
+        .await;
+    }
+    let Some(ws_key) = ws_key.filter(|k| !k.is_empty()) else {
+        return write_http_error(
+            &mut stream,
+            "400 Bad Request",
+            b"Missing Sec-WebSocket-Key.",
+        )
+        .await;
+    };
+    if !has_protocol {
+        return write_http_error(
+            &mut stream,
+            "426 Upgrade Required",
+            b"Missing sigo-local-channel-v2 subprotocol.",
+        )
+        .await;
+    }
+
+    let accept = websocket_accept_key(&ws_key);
+    let response = format!(
+        "HTTP/1.1 101 Switching Protocols\r\n\
+         Upgrade: websocket\r\n\
+         Connection: Upgrade\r\n\
+         Sec-WebSocket-Accept: {accept}\r\n\
+         Sec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n"
+    );
+    stream.write_all(response.as_bytes()).await?;
+    stream.flush().await?;
+
+    let Ok(carrier) = local_ws_carrier(stream) else {
+        return Ok(());
+    };
+    let session =
+        MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
+    let local_owner = PeerCredentials {
+        uid: 0,
+        pid: 0,
+        start_time_us: 0,
+        is_local_owner: true,
+    };
+    serve_mux_session(session, rpc_state, local_owner, shutdown).await;
+    Ok(())
+}
+
+fn query_token_matches(target: &str, expected_secret: &str) -> bool {
+    let Some((_, query)) = target.split_once('?') else {
+        return false;
+    };
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=')
+            && k == "token"
+            && constant_time_eq(v.as_bytes(), expected_secret.as_bytes())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+async fn write_http_error(
+    stream: &mut TcpStream,
+    status: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(header.as_bytes()).await?;
+    stream.write_all(body).await?;
+    stream.flush().await
+}
+
+/// Pure-Rust RFC 3174 SHA-1 used solely for the RFC 6455 `Sec-WebSocket-Accept` handshake header.
+fn websocket_accept_key(client_key: &str) -> String {
+    let mut input = Vec::with_capacity(client_key.len() + WS_GUID.len());
+    input.extend_from_slice(client_key.as_bytes());
+    input.extend_from_slice(WS_GUID.as_bytes());
+    let digest = sha1_digest(&input);
+    BASE64_STANDARD.encode(digest)
+}
+
+fn sha1_digest(data: &[u8]) -> [u8; 20] {
+    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+    let bit_len = (data.len() as u64) * 8;
+    let mut padded = data.to_vec();
+    padded.push(0x80);
+    while (padded.len() % 64) != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in padded.as_chunks::<64>().0 {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e] = h;
+        for (i, &word) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A827999u32),
+                20..=39 => (b ^ c ^ d, 0x6ED9EBA1u32),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32),
+                _ => (b ^ c ^ d, 0xCA62C1D6u32),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(word);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+    }
+
+    let mut out = [0u8; 20];
+    for (i, word) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+/// Minimal RFC 6455 binary WebSocket frame carrier for `/api/channel/local` (server-side: masked inbound, unmasked outbound).
+fn local_ws_carrier(stream: TcpStream) -> Result<CarrierParts, MuxError> {
+    let (mut reader, mut writer) = stream.into_split();
+    let closer = CarrierCloser::new();
+    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(64);
+    let (in_tx, in_rx) = mpsc::channel::<Vec<u8>>(64);
+
+    // Writer task (server sends unmasked binary/pong/close frames).
+    let w_closer = closer.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                maybe = out_rx.recv() => {
+                    let Some(frame) = maybe else {
+                        break;
+                    };
+                    if writer.write_all(&frame).await.is_err() || writer.flush().await.is_err() {
+                        w_closer.close("local websocket write failed");
+                        break;
+                    }
+                }
+                _ = w_closer.closed() => {
+                    let _ = writer.write_all(&[0x88, 0x00]).await;
+                    let _ = writer.flush().await;
+                    break;
+                }
+            }
+        }
+    });
+
+    // Reader task (client-to-server frames MUST be masked per RFC 6455 §5.1).
+    let r_closer = closer.clone();
+    let pong_tx = out_tx.clone();
+    tokio::spawn(async move {
+        let mut fragmented: Option<Vec<u8>> = None;
+        loop {
+            let mut hdr = [0u8; 2];
+            if reader.read_exact(&mut hdr).await.is_err() {
+                r_closer.close("local websocket closed");
+                break;
+            }
+            let fin = (hdr[0] & 0x80) != 0;
+            let opcode = hdr[0] & 0x0f;
+            let masked = (hdr[1] & 0x80) != 0;
+            let len_code = hdr[1] & 0x7f;
+            if !masked {
+                r_closer.close("unmasked client websocket frame");
+                break;
+            }
+            let payload_len: usize = match len_code {
+                0..=125 => usize::from(len_code),
+                126 => {
+                    let mut ext = [0u8; 2];
+                    if reader.read_exact(&mut ext).await.is_err() {
+                        r_closer.close("truncated websocket frame length");
+                        break;
+                    }
+                    usize::from(u16::from_be_bytes(ext))
+                }
+                127 => {
+                    let mut ext = [0u8; 8];
+                    if reader.read_exact(&mut ext).await.is_err() {
+                        r_closer.close("truncated websocket frame length");
+                        break;
+                    }
+                    let wide = u64::from_be_bytes(ext);
+                    match usize::try_from(wide) {
+                        Ok(v) => v,
+                        Err(_) => {
+                            r_closer.close("websocket frame length overflow");
+                            break;
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            };
+            if payload_len > LOCAL_CHANNEL_FRAME_BYTES {
+                r_closer.close("local websocket frame exceeds limit");
+                break;
+            }
+            let mut mask = [0u8; 4];
+            if reader.read_exact(&mut mask).await.is_err() {
+                r_closer.close("truncated websocket mask");
+                break;
+            }
+            let mut payload = vec![0u8; payload_len];
+            if reader.read_exact(&mut payload).await.is_err() {
+                r_closer.close("truncated websocket payload");
+                break;
+            }
+            for (i, byte) in payload.iter_mut().enumerate() {
+                *byte ^= mask[i % 4];
+            }
+
+            match opcode {
+                0x8 => {
+                    r_closer.close("local websocket closed by peer");
+                    break;
+                }
+                0x9 => {
+                    let pong = encode_ws_server_frame(0xA, &payload);
+                    let _ = pong_tx.try_send(pong);
+                }
+                0xA => {}
+                0x2 => {
+                    if fin {
+                        if in_tx.send(payload).await.is_err() {
+                            break;
+                        }
+                    } else {
+                        fragmented = Some(payload);
+                    }
+                }
+                0x0 => {
+                    let Some(ref mut buf) = fragmented else {
+                        r_closer.close("unexpected websocket continuation");
+                        break;
+                    };
+                    if buf.len().saturating_add(payload.len()) > LOCAL_CHANNEL_FRAME_BYTES {
+                        r_closer.close("local websocket message exceeds limit");
+                        break;
+                    }
+                    buf.extend_from_slice(&payload);
+                    if fin {
+                        let complete = fragmented.take().unwrap_or_default();
+                        if in_tx.send(complete).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                _ => {
+                    r_closer.close("unsupported websocket opcode");
+                    break;
+                }
+            }
+        }
+    });
+
+    struct LocalWsSender {
+        tx: mpsc::Sender<Vec<u8>>,
+        closer: CarrierCloser,
+    }
+    impl CarrierSender for LocalWsSender {
+        fn max_frame_size(&self) -> usize {
+            LOCAL_CHANNEL_FRAME_BYTES
+        }
+        fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+            Box::pin(async move {
+                if let Some(reason) = self.closer.closed_reason() {
+                    return Err(MuxError::SessionClosed(reason));
+                }
+                if frame.is_empty() || frame.len() > LOCAL_CHANNEL_FRAME_BYTES {
+                    return Err(MuxError::InvalidCarrierFrame);
+                }
+                let encoded = encode_ws_server_frame(0x2, &frame);
+                self.tx.send(encoded).await.map_err(|_| {
+                    MuxError::SessionClosed(
+                        self.closer
+                            .closed_reason()
+                            .unwrap_or_else(|| "local websocket closed".to_owned()),
+                    )
+                })
+            })
+        }
+    }
+
+    struct LocalWsReceiver {
+        rx: mpsc::Receiver<Vec<u8>>,
+        closer: CarrierCloser,
+    }
+    impl CarrierReceiver for LocalWsReceiver {
+        fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+            Box::pin(async move {
+                if let Some(reason) = self.closer.closed_reason() {
+                    return Err(MuxError::SessionClosed(reason));
+                }
+                tokio::select! {
+                    maybe = self.rx.recv() => maybe.ok_or_else(|| {
+                        MuxError::SessionClosed(
+                            self.closer
+                                .closed_reason()
+                                .unwrap_or_else(|| "local websocket closed".to_owned()),
+                        )
+                    }),
+                    reason = self.closer.closed() => Err(MuxError::SessionClosed(reason)),
+                }
+            })
+        }
+    }
+
+    CarrierParts::new(
+        LOCAL_CHANNEL_FRAME_BYTES,
+        Box::new(LocalWsSender {
+            tx: out_tx,
+            closer: closer.clone(),
+        }),
+        Box::new(LocalWsReceiver {
+            rx: in_rx,
+            closer: closer.clone(),
+        }),
+        closer,
+    )
+}
+
+fn encode_ws_server_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(payload.len() + 10);
+    out.push(0x80 | (opcode & 0x0f));
+    if payload.len() < 126 {
+        out.push(payload.len() as u8);
+    } else if payload.len() <= u16::MAX as usize {
+        out.push(126);
+        out.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+    } else {
+        out.push(127);
+        out.extend_from_slice(&(payload.len() as u64).to_be_bytes());
+    }
+    out.extend_from_slice(payload);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    use sigo_channel::carrier::memory_carrier_pair;
+    use sigo_channel::crypto::AwsLcDeviceSigner;
+    use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
+    use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
+    use sigo_channel::rpc::RpcClient;
+    use sigo_protocol::environment::v1::{
+        HelloRequest, HelloResponse, StatusRequest, StatusResponse,
+    };
+    use sigo_protocol::{
+        DOMAIN_CODE_PERMISSION_DENIED, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
+    };
+    use uuid::Uuid;
+
+    use crate::core_probe::CoreConfig;
+    use crate::paths::ensure_private_socket_dir;
+    use crate::relay_link::RelayState;
+    use crate::streams::TerminalStreamManager;
+    use crate::supervisor::SupervisionRegistry;
+
+    fn temp_state_dir(prefix: &str) -> PathBuf {
+        let dir = PathBuf::from("/tmp").join(format!(
+            "{prefix}-{}-{}",
+            std::process::id(),
+            Uuid::new_v4()
+        ));
+        ensure_private_socket_dir(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn extracts_p256_scalar_from_pkcs8_and_derives_matching_point() {
+        let signer = EnvironmentSigner::generate().unwrap();
+        let scalar = extract_p256_scalar_from_pkcs8(signer.pkcs8_der()).unwrap();
+        let derived = AwsLcCryptoProvider
+            .public_point_from_scalar(&scalar)
+            .unwrap();
+        assert_eq!(derived.as_slice(), signer.public_key_bytes());
+    }
+
+    #[test]
+    fn websocket_accept_key_matches_rfc6455_vector() {
+        // RFC 6455 §1.3 test vector
+        assert_eq!(
+            websocket_accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+        );
+    }
+
+    #[tokio::test]
+    async fn noise_nk_responder_serves_hello_and_ping_and_rejects_untrusted_privileged_rpcs() {
+        let state_dir = temp_state_dir("sigo-relay-resp");
+        let env_id = Uuid::new_v4().to_string();
+        let identity = Arc::new(EnvironmentSigner::generate().unwrap());
+        let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+
+        let core_config = CoreConfig {
+            source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+            sockets: vec![],
+        };
+        let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
+        let agents = crate::agents::projection::AgentProjectionManager::new(
+            state_dir.clone(),
+            core_config.clone(),
+            streams.clone(),
+        );
+        let rpc_state = Arc::new(DaemonRpcState {
+            state_dir: state_dir.clone(),
+            app_version: "0.1.0".to_owned(),
+            host: "cli".to_owned(),
+            pid: 1,
+            started_at_ms: 1000,
+            features: vec!["diagnostics".to_owned()],
+            workbench_origin: "http://127.0.0.1:1".to_owned(),
+            core_config,
+            relay_state: RelayState::new(),
+            supervision: SupervisionRegistry::new(),
+            streams,
+            agents,
+            restart_tx: None,
+            allow_remote_writes: false,
+        });
+
+        let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+        let (disc_tx, disc_rx) = watch::channel(false);
+        let responder_task = tokio::spawn(accept_relay_channel(
+            server_carrier,
+            Arc::clone(&rpc_state),
+            env_id.clone(),
+            Arc::clone(&identity),
+            disc_rx,
+        ));
+
+        let device = AwsLcDeviceSigner::generate().unwrap();
+        let mut init_cfg = InitiatorConfig::new(
+            EnvironmentKey {
+                environment_id: env_id.clone(),
+                public_key: keys.current.static_key.public_key,
+            },
+            device,
+        );
+        init_cfg.request_certificate_refresh = true;
+        let client_session =
+            MuxSession::open_initiator(client_carrier, init_cfg, SessionOptions::default())
+                .await
+                .unwrap();
+
+        // Reply indicates untrusted because access.sqlite does not list this device yet.
+        assert_eq!(client_session.reply(), br#"{"status":"untrusted"}"#);
+
+        // 1. `/api/channel/ping` works on the Noise NK mux session.
+        let ping_stream = client_session
+            .open_stream(
+                StreamOptions::new(StreamPriority::Control)
+                    .with_metadata(br#"{"path":"/api/channel/ping"}"#.to_vec()),
+            )
+            .unwrap();
+        ping_stream.send(b"{}".to_vec()).await.unwrap();
+        ping_stream.close();
+        let ping_reply = ping_stream.recv().await.unwrap().unwrap();
+        assert_eq!(ping_reply, br#"{"status":204,"headers":{}}"#);
+        assert!(ping_stream.recv().await.unwrap().is_none());
+
+        // 2. `EnvironmentService/Hello` works over Noise NK mux.
+        let rpc = RpcClient::new(client_session.clone());
+        let hello: HelloResponse = rpc
+            .unary(
+                METHOD_ENVIRONMENT_HELLO,
+                &HelloRequest {
+                    protocol_versions: vec![1],
+                    app_version: "0.1.0".to_owned(),
+                    features: vec!["diagnostics".to_owned()],
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hello.protocol_version, 1);
+
+        // 3. Privileged RPC (`Status`) is rejected for untrusted device.
+        let status_err = rpc
+            .unary::<StatusRequest, StatusResponse>(
+                METHOD_ENVIRONMENT_STATUS,
+                &StatusRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        match status_err {
+            sigo_channel::error::RpcError::Status {
+                status,
+                domain_code,
+                ..
+            } => {
+                assert_eq!(
+                    status,
+                    sigo_channel::rpc::StatusCode::PermissionDenied as i32
+                );
+                assert_eq!(domain_code, DOMAIN_CODE_PERMISSION_DENIED);
+            }
+            other => panic!("expected PermissionDenied, got {other:?}"),
+        }
+
+        let _ = disc_tx.send(true);
+        let _ = responder_task.await;
+        let _ = fs::remove_dir_all(&state_dir);
+    }
+}

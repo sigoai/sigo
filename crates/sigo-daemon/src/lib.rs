@@ -1,6 +1,8 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072).
 
+pub mod agents;
 pub mod client;
+pub mod computer;
 pub mod core_probe;
 pub mod daemon;
 pub mod handoff;
@@ -10,6 +12,7 @@ pub mod loopback;
 pub mod paths;
 pub mod peer;
 pub mod relay_link;
+pub mod relay_responder;
 pub mod resume_ring;
 pub mod rpc_server;
 pub mod service;
@@ -191,6 +194,21 @@ mod tests {
         )
         .unwrap();
 
+        let streams = crate::streams::TerminalStreamManager::new(
+            state.clone(),
+            CoreConfig {
+                source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+                sockets: vec![],
+            },
+        );
+        let agents = crate::agents::projection::AgentProjectionManager::new(
+            state.clone(),
+            CoreConfig {
+                source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+                sockets: vec![],
+            },
+            streams.clone(),
+        );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
@@ -205,14 +223,10 @@ mod tests {
             },
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
-            streams: crate::streams::TerminalStreamManager::new(
-                state.clone(),
-                CoreConfig {
-                    source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
-                    sockets: vec![],
-                },
-            ),
+            streams,
+            agents,
             restart_tx: None,
+            allow_remote_writes: false,
         });
 
         let foreign_peer = PeerCredentials {
