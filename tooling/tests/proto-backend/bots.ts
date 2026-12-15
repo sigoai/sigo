@@ -14,12 +14,16 @@ import {
   deleteBotRequestSchema,
   getBotDocumentRequestSchema,
   getBotRequestSchema,
+  getProofDiffRequestSchema,
   listBotTasksRequestSchema,
+  listDeliveryProofsRequestSchema,
   markBotReadRequestSchema,
+  openLivePreviewRequestSchema,
   replyDecisionCardRequestSchema,
   saveBotDocumentRequestSchema,
   sendBotMessageRequestSchema,
   stopBotTurnRequestSchema,
+  submitDeliveryProofRequestSchema,
   updateBotPolicyRequestSchema,
   updateBotRequestSchema,
   updateBotTaskRequestSchema,
@@ -85,6 +89,18 @@ function validateRouteInput(path: string, body: Record<string, unknown>): boolea
     return updateBotPolicyRequestSchema.safeParse(body).success;
   }
   if (path === BOT_API_PATHS.inbox) return true;
+  if (path === BOT_API_PATHS.submitDelivery) {
+    return submitDeliveryProofRequestSchema.safeParse(body).success;
+  }
+  if (path === BOT_API_PATHS.listProofs) {
+    return listDeliveryProofsRequestSchema.safeParse(body).success;
+  }
+  if (path === BOT_API_PATHS.getProofDiff) {
+    return getProofDiffRequestSchema.safeParse(body).success;
+  }
+  if (path === BOT_API_PATHS.openPreview || path === BOT_API_PATHS.wakePreview) {
+    return openLivePreviewRequestSchema.safeParse(body).success;
+  }
   if (path === BOT_API_PATHS.stream) return botStreamRequestSchema.safeParse(body).success;
   return false;
 }

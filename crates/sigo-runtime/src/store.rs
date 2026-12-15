@@ -260,6 +260,43 @@ CREATE INDEX IF NOT EXISTS bot_delegated_answers_bot_idx
     ON bot_delegated_answers (bot_id, created_at DESC);
 ";
 
+const MIG_V4_SQL: &str = "
+CREATE TABLE IF NOT EXISTS bot_delivery_proofs (
+    id TEXT PRIMARY KEY,
+    bot_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    task_number INTEGER NOT NULL,
+    run_id TEXT,
+    card_id TEXT,
+    title TEXT NOT NULL,
+    elapsed_ms INTEGER NOT NULL,
+    additions INTEGER NOT NULL DEFAULT 0,
+    deletions INTEGER NOT NULL DEFAULT 0,
+    summary_json TEXT NOT NULL,
+    criteria_json TEXT NOT NULL,
+    checks_json TEXT NOT NULL,
+    media_json TEXT NOT NULL,
+    preview_json TEXT NOT NULL,
+    files_json TEXT NOT NULL,
+    total_files INTEGER NOT NULL DEFAULT 0,
+    pr_url TEXT,
+    pr_label TEXT,
+    terminal_core_id TEXT,
+    terminal_address TEXT,
+    terminal_space_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE,
+    FOREIGN KEY (task_id) REFERENCES bot_tasks(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS bot_delivery_proofs_bot_idx
+    ON bot_delivery_proofs (bot_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS bot_delivery_proofs_task_idx
+    ON bot_delivery_proofs (task_id, created_at DESC);
+";
+
 const BOTS_MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -275,6 +312,11 @@ const BOTS_MIGRATIONS: &[Migration] = &[
         version: 3,
         name: "create_bot_tasks_runs_and_delegated_tables",
         sql: MIG_V3_SQL,
+    },
+    Migration {
+        version: 4,
+        name: "create_bot_delivery_proofs_table",
+        sql: MIG_V4_SQL,
     },
 ];
 

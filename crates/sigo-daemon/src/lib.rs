@@ -16,6 +16,7 @@ pub mod files;
 pub mod handoff;
 pub mod health;
 pub mod layout;
+pub mod live_preview;
 pub mod logging;
 pub mod loopback;
 pub mod notifications;

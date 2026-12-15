@@ -32,8 +32,9 @@ use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 use sigo_protocol::{
     DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_RUNTIME_INTERNAL_DRAIN,
-    METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_RELAY_SYNC,
-    METHOD_RUNTIME_INTERNAL_WAKE, METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
+    METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
+    METHOD_RUNTIME_INTERNAL_RELAY_SYNC, METHOD_RUNTIME_INTERNAL_WAKE,
+    METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
 };
 use sigo_store::open_query_only_existing;
 use tokio::net::UnixStream;
@@ -45,6 +46,7 @@ use crate::handoff::dup_inheritable_fd;
 use crate::health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, now_unix_ms, startup_retry_delay_ms_with_bounds,
 };
+use crate::live_preview::LivePreviewBroker;
 use crate::relay_link::read_environment_snapshot;
 use crate::supervisor::SupervisionRegistry;
 
@@ -115,6 +117,34 @@ pub struct RuntimeRelaySyncAck {
     pub routes_synced: usize,
     pub deliveries_processed: usize,
     pub next_wake_at_ms: Option<i64>,
+}
+
+/// Request sent from `sigo-daemon` to `sigo-runtime` before issuing a Live Preview grant.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InternalPreparePreviewRequest {
+    bot_id: String,
+    proof_id: String,
+    wake: bool,
+}
+
+/// Response returned by `sigo-runtime` describing whether a Delivery Proof is previewable.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimePreparePreviewAck {
+    pub ok: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub proof_id: Option<String>,
+    #[serde(default)]
+    pub bot_id: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub target_url: Option<String>,
 }
 
 /// Classified Runtime child exit categories (ADR-0068).
@@ -632,6 +662,7 @@ struct SupervisorState {
 struct SupervisorInner {
     config: RuntimeSupervisorConfig,
     supervision: SupervisionRegistry,
+    live_preview: LivePreviewBroker,
     in_flight: AtomicUsize,
     next_generation: AtomicU64,
     lifecycle_lock: AsyncMutex<()>,
@@ -669,6 +700,7 @@ impl RuntimeSupervisor {
             inner: Arc::new(SupervisorInner {
                 config,
                 supervision,
+                live_preview: LivePreviewBroker::new(),
                 in_flight: AtomicUsize::new(0),
                 next_generation: AtomicU64::new(1),
                 lifecycle_lock: AsyncMutex::new(()),
@@ -683,6 +715,11 @@ impl RuntimeSupervisor {
                 }),
             }),
         }
+    }
+
+    /// Returns the Host daemon's lazily-started Live Preview broker.
+    pub fn live_preview(&self) -> &LivePreviewBroker {
+        &self.inner.live_preview
     }
 
     /// Reconciles durable Runtime demand at daemon startup without spawning Runtime when unused.
@@ -847,6 +884,58 @@ impl RuntimeSupervisor {
         Ok(ack)
     }
 
+    /// Wakes Runtime (if stopped) to validate a Delivery Proof and optionally wake an `asleep`
+    /// Live Preview before `LivePreviewBroker` issues a single-use grant.
+    pub async fn prepare_live_preview(
+        &self,
+        bot_id: &str,
+        proof_id: &str,
+        wake: bool,
+    ) -> Result<RuntimePreparePreviewAck, Trailer> {
+        let _guard = self.enter_in_flight();
+        let active = self
+            .ensure_active(RuntimeWakeSource::Request)
+            .await
+            .map_err(|unavail| unavail.into_trailer())?;
+        let payload = serde_json::to_vec(&InternalPreparePreviewRequest {
+            bot_id: bot_id.to_owned(),
+            proof_id: proof_id.to_owned(),
+            wake,
+        })
+        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?;
+        let raw = active
+            .rpc
+            .unary_bytes(
+                METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
+                payload,
+                RpcCallOptions {
+                    deadline_ms: 15_000,
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(|err| match err {
+                sigo_channel::error::RpcError::Status {
+                    status,
+                    domain_code,
+                    message,
+                    details,
+                } => Trailer {
+                    status,
+                    domain_code,
+                    message,
+                    details,
+                },
+                other => Trailer::error(
+                    StatusCode::Unavailable,
+                    DOMAIN_CODE_RUNTIME_UNAVAILABLE,
+                    format!("Runtime prepare_live_preview failed: {other}"),
+                ),
+            })?;
+        serde_json::from_slice(&raw)
+            .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
+    }
+
     /// Refreshes the supervisor wake timer from persisted `bots.sqlite` Routine schedules without
     /// spawning Runtime (zero-boot compliant).
     pub fn refresh_wake_schedule_from_db(&self) {
@@ -979,6 +1068,7 @@ impl RuntimeSupervisor {
 
     /// Gracefully drains and stops the active Runtime process (if any) and cancels timers.
     pub async fn shutdown(&self) {
+        self.inner.live_preview.close().await;
         {
             let mut st = self.inner.state.lock().expect("runtime state lock");
             st.shutting_down = true;

@@ -61,6 +61,7 @@ use crate::model_access::catalog::{
 };
 use crate::model_access::readiness::bot_model_readiness;
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
+use crate::proofs::ProofCoordinator;
 use crate::store::BotStore;
 use crate::tasks::{TaskCoordinator, list_bot_tasks_for_snapshot};
 use crate::wake::RuntimeActivityTracker;
@@ -161,6 +162,7 @@ pub struct TurnEngine {
     active_turns: Arc<Mutex<HashMap<String, ActiveTurnState>>>,
     published_readiness: Arc<Mutex<HashMap<String, String>>>,
     tasks: Arc<Mutex<Option<Weak<TaskCoordinator>>>>,
+    proofs: Arc<Mutex<Option<Weak<ProofCoordinator>>>>,
 }
 
 impl TurnEngine {
@@ -188,6 +190,7 @@ impl TurnEngine {
             active_turns: Arc::new(Mutex::new(HashMap::new())),
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             tasks: Arc::new(Mutex::new(None)),
+            proofs: Arc::new(Mutex::new(None)),
         };
         let computer_name = engine
             .environment_name
@@ -218,10 +221,22 @@ impl TurnEngine {
         *self.tasks.lock().expect("tasks hook lock") = Some(Arc::downgrade(coordinator));
     }
 
+    pub(crate) fn set_proofs(&self, coordinator: &Arc<ProofCoordinator>) {
+        *self.proofs.lock().expect("proofs hook lock") = Some(Arc::downgrade(coordinator));
+    }
+
     fn tasks(&self) -> Option<Arc<TaskCoordinator>> {
         self.tasks
             .lock()
             .expect("tasks hook lock")
+            .as_ref()
+            .and_then(Weak::upgrade)
+    }
+
+    fn proofs(&self) -> Option<Arc<ProofCoordinator>> {
+        self.proofs
+            .lock()
+            .expect("proofs hook lock")
             .as_ref()
             .and_then(Weak::upgrade)
     }
@@ -467,6 +482,10 @@ impl TurnEngine {
                 .tasks()
                 .map(|coord| list_bot_tasks_for_snapshot(coord.task_store(), target_id))
                 .unwrap_or_default();
+            let proofs = self
+                .proofs()
+                .and_then(|coord| coord.proof_store().list_proofs(target_id, None).ok())
+                .unwrap_or_default();
             let active_turn = self.active_turn_value(target_id);
             let readiness = self.model_readiness_value(target_id);
 
@@ -477,7 +496,7 @@ impl TurnEngine {
                 "tasks": tasks,
                 "decisionCards": cards,
                 "delegatedAnswers": delegated_answers,
-                "proofs": [],
+                "proofs": proofs,
                 "activeTurn": active_turn,
             });
             if let Some(r) = readiness

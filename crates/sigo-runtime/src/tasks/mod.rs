@@ -7,8 +7,8 @@ pub mod supervisor;
 pub mod worktrees;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use herdr_client::types::{AgentStatusState, Terminal};
@@ -40,6 +40,9 @@ use self::supervisor::{
 };
 use self::worktrees::ActiveWorktreeEntry;
 use crate::presets::is_valid_bot_id;
+use crate::proofs::git_diff::{CaptureWorktreeDiffOptions, capture_worktree_diff};
+use crate::proofs::store::CommitDeliveryProofInput;
+use crate::proofs::{BotLivePreviewSpec, ProofCoordinator};
 use crate::store::BotStore;
 use crate::turns::store::DecisionCardView;
 use crate::turns::{TurnEngine, bot_item_to_json, bot_summary_to_json};
@@ -70,6 +73,8 @@ pub struct TaskCoordinator {
     duration_timer_tx: Mutex<Option<watch::Sender<bool>>>,
     /// Per-task failure history surfaced on `Error` DecisionCards (`tried`).
     run_retry_history: Mutex<HashMap<String, Vec<String>>>,
+    /// Optional Delivery Proof coordinator for capturing read-only worktree diffs on run exit 0.
+    proofs: Mutex<Option<Weak<ProofCoordinator>>>,
 }
 
 impl TaskCoordinator {
@@ -92,6 +97,7 @@ impl TaskCoordinator {
             active_run_lease: Mutex::new(None),
             duration_timer_tx: Mutex::new(None),
             run_retry_history: Mutex::new(HashMap::new()),
+            proofs: Mutex::new(None),
         });
 
         // Wire supervisor callbacks back into this coordinator via Weak reference (no leak).
@@ -121,6 +127,18 @@ impl TaskCoordinator {
 
     pub fn task_store(&self) -> &TaskStore {
         &self.task_store
+    }
+
+    pub(crate) fn set_proofs(&self, coordinator: &Arc<ProofCoordinator>) {
+        *self.proofs.lock().expect("proofs hook lock") = Some(Arc::downgrade(coordinator));
+    }
+
+    fn proofs(&self) -> Option<Arc<ProofCoordinator>> {
+        self.proofs
+            .lock()
+            .expect("proofs hook lock")
+            .as_ref()
+            .and_then(Weak::upgrade)
     }
 
     /// Reconciles any persisted active (`running` | `blocked`) runs from `bots.sqlite` on
@@ -1174,7 +1192,89 @@ impl TaskCoordinator {
     }
 
     pub async fn handle_run_succeeded(self: &Arc<Self>, run_id: &str, summary: Option<&str>) {
+        let Ok(Some(run)) = self.task_store.get_run(run_id) else {
+            return;
+        };
+        if matches!(run.status.as_str(), "succeeded" | "canceled") {
+            return;
+        }
+        let Ok(Some(task)) = self.task_store.get_task(&run.task_id) else {
+            return;
+        };
+
         let now_ms = now_unix_ms();
+
+        // Capture read-only git worktree changes before marking run succeeded or cleaning up.
+        if let (Some(wt_path), Some(proofs)) = (run.worktree_path.as_deref(), self.proofs()) {
+            let captured =
+                capture_worktree_diff(Path::new(wt_path), CaptureWorktreeDiffOptions::default())
+                    .await;
+            if !captured.unavailable && captured.total_files > 0 {
+                let _ = self.task_store.update_run(
+                    &run.id,
+                    RunPatch {
+                        status: Some("succeeded".to_owned()),
+                        finished_at: Some(Some(now_ms)),
+                        exit_summary: summary.map(|s| Some(s.to_owned())),
+                        ..Default::default()
+                    },
+                );
+                let terminal_ref = BotTerminalRef {
+                    environment_id: self.environment_id.clone(),
+                    core_id: run.core_id.clone(),
+                    address: run.terminal_address.clone(),
+                    space_id: run.space_id.clone(),
+                };
+                let summary_headline = summary
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .unwrap_or_else(|| format!("Completed work on {}", task.title));
+                let file_word = if captured.total_files == 1 {
+                    "file"
+                } else {
+                    "files"
+                };
+                let diff_line = format!(
+                    "Changed {} {file_word} (+{} −{})",
+                    captured.total_files, captured.additions, captured.deletions
+                );
+                let proof_input = CommitDeliveryProofInput {
+                    bot_id: task.bot_id.clone(),
+                    task_id: task.id.clone(),
+                    run_id: Some(run.id.clone()),
+                    title: Some(task.title.clone()),
+                    elapsed_ms: Some((now_ms - task.created_at).max(1_000)),
+                    summary: vec![summary_headline, diff_line],
+                    criteria: Some(task.acceptance_criteria.clone()),
+                    checks: vec!["Changes captured".to_owned()],
+                    media: Vec::new(),
+                    preview: Some(BotLivePreviewSpec {
+                        state: "unavailable".to_owned(),
+                        title: None,
+                        note: Some("No live preview server detected for this task".to_owned()),
+                        target_url: None,
+                        environment_kind: None,
+                        wake_estimate_seconds: None,
+                    }),
+                    files: captured.files,
+                    additions: Some(captured.additions),
+                    deletions: Some(captured.deletions),
+                    total_files: Some(captured.total_files),
+                    pr_url: None,
+                    pr_label: None,
+                    terminal_ref: Some(terminal_ref),
+                    now_ms,
+                };
+                let _ = tokio::task::spawn_blocking(move || {
+                    proofs.submit_captured_run_proof(proof_input)
+                })
+                .await;
+                self.refresh_active_lease();
+                return;
+            }
+        }
+
         let ts = self.task_store.clone();
         let rid = run_id.to_owned();
         let sum = summary.map(ToOwned::to_owned);

@@ -24,6 +24,7 @@ import {
   botConversationItemSchema,
   botDecisionCardViewSchema,
   botDelegatedAnswerSchema,
+  botDeliveryProofSchema,
   botDocumentSchema,
   botModelReadinessSchema,
   botStreamEventSchema,
@@ -220,6 +221,9 @@ export function decodeProtoGetBotResponse(
   const delegatedAnswers = proto.delegatedAnswersJson
     .filter((raw) => raw.trim().length > 0)
     .map((raw) => botDelegatedAnswerSchema.parse(JSON.parse(raw) as unknown));
+  const proofs = proto.proofsJson
+    .filter((raw) => raw.trim().length > 0)
+    .map((raw) => botDeliveryProofSchema.parse(JSON.parse(raw) as unknown));
   const rawActiveTurn = parseJsonOrUndefined(proto.activeTurnJson);
   const rawReadiness = parseJsonOrUndefined(proto.modelReadinessJson);
   const parsed = getBotResponseSchema.parse({
@@ -229,7 +233,7 @@ export function decodeProtoGetBotResponse(
     tasks,
     decisionCards,
     delegatedAnswers,
-    proofs: [],
+    proofs,
     activeTurn:
       rawActiveTurn !== undefined && rawActiveTurn !== null
         ? activeBotTurnSchema.parse(rawActiveTurn)

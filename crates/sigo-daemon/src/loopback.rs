@@ -998,6 +998,19 @@ async fn handle_connection(
         if let Some(code) = refusal {
             return write_api_error(&mut stream, "403 Forbidden", code, None).await;
         }
+        if path_only.starts_with("/preview/") {
+            return ctx
+                .rpc_state
+                .runtime
+                .live_preview()
+                .handle_main_origin_http(
+                    &mut stream,
+                    &req.method,
+                    &req.target,
+                    Some(ctx.rpc_state.access.clone()),
+                )
+                .await;
+        }
         if req.method != "GET" && req.method != "HEAD" {
             return write_api_error(
                 &mut stream,

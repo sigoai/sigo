@@ -148,6 +148,11 @@ pub const METHOD_BOTS_UPDATE_TASK: &str = "/sigo.bots.v1.BotsService/UpdateBotTa
 pub const METHOD_BOTS_CORRECT_DELEGATED: &str = "/sigo.bots.v1.BotsService/CorrectDelegatedAnswer";
 pub const METHOD_BOTS_UPDATE_POLICY: &str = "/sigo.bots.v1.BotsService/UpdateBotPolicy";
 pub const METHOD_BOTS_GET_INBOX: &str = "/sigo.bots.v1.BotsService/GetBotInbox";
+pub const METHOD_BOTS_SUBMIT_DELIVERY_PROOF: &str = "/sigo.bots.v1.BotsService/SubmitDeliveryProof";
+pub const METHOD_BOTS_LIST_DELIVERY_PROOFS: &str = "/sigo.bots.v1.BotsService/ListDeliveryProofs";
+pub const METHOD_BOTS_GET_PROOF_DIFF: &str = "/sigo.bots.v1.BotsService/GetProofDiff";
+pub const METHOD_BOTS_OPEN_LIVE_PREVIEW: &str = "/sigo.bots.v1.BotsService/OpenLivePreview";
+pub const METHOD_BOTS_WAKE_LIVE_PREVIEW: &str = "/sigo.bots.v1.BotsService/WakeLivePreview";
 
 /// Fully qualified RPC method paths for `sigo.connectors.v1.ConnectorsService` (served by `sigo-runtime`).
 pub const METHOD_CONNECTORS_LIST: &str = "/sigo.connectors.v1.ConnectorsService/ListConnectors";
@@ -256,6 +261,8 @@ pub const METHOD_RUNTIME_INTERNAL_WAKE: &str = "/sigo.runtime.internal/Wake";
 pub const METHOD_RUNTIME_INTERNAL_DRAIN: &str = "/sigo.runtime.internal/Drain";
 pub const METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER: &str = "/sigo.runtime.internal/WebhookDeliver";
 pub const METHOD_RUNTIME_INTERNAL_RELAY_SYNC: &str = "/sigo.runtime.internal/RelaySync";
+pub const METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW: &str =
+    "/sigo.runtime.internal/PrepareLivePreview";
 
 /// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`
 /// and `sigo.environment.v1.EnvironmentStreamService`.
@@ -446,6 +453,7 @@ pub const DOMAIN_CODE_MODEL_NOT_READY: &str = "model_not_ready";
 pub const DOMAIN_CODE_DECISION_NOT_FOUND: &str = "decision_not_found";
 pub const DOMAIN_CODE_TASK_NOT_FOUND: &str = "task_not_found";
 pub const DOMAIN_CODE_DELEGATED_ANSWER_NOT_FOUND: &str = "delegated_answer_not_found";
+pub const DOMAIN_CODE_PROOF_NOT_FOUND: &str = "proof_not_found";
 pub const DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
 pub const DOMAIN_CODE_INVALID_REQUEST: &str = "invalid_request";
 pub const DOMAIN_CODE_ROUTINE_NOT_FOUND: &str = "routine_not_found";

@@ -9,6 +9,7 @@ pub mod connectors;
 pub mod files;
 pub mod model_access;
 pub mod presets;
+pub mod proofs;
 pub mod routines;
 pub mod server;
 pub mod store;
@@ -25,6 +26,10 @@ pub use files::BotFileStore;
 pub use model_access::{
     MODEL_ACCESS_SCHEMA_PLAN, ModelAccessServiceState, ModelAccessStore,
     register_model_access_handlers,
+};
+pub use proofs::{
+    BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia, ProofCoordinator,
+    RuntimePreparePreviewRequest, RuntimePreparePreviewResponse,
 };
 pub use routines::{
     ROUTINES_SCHEMA_PLAN, RoutineStore, RoutinesServiceState, register_routines_handlers,
