@@ -18,7 +18,8 @@ use sigo_protocol::terminal::v1::{
     PrepareRestartRequest, PrepareRestartResponse, SendInputRequest, SendInputResponse,
 };
 use sigo_protocol::terminals::v1::{
-    ListAgentsRequest, ListAgentsResponse, ReplyAgentRequest, ReplyAgentResponse, StopAgentRequest,
+    GetCatalogRequest, GetCatalogResponse, ListAgentsRequest, ListAgentsResponse,
+    ReadScreenRequest, ReadScreenResponse, ReplyAgentRequest, ReplyAgentResponse, StopAgentRequest,
     StopAgentResponse, WaitAgentRequest,
 };
 use sigo_protocol::{
@@ -27,7 +28,8 @@ use sigo_protocol::{
     METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
     METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_TERMINAL_EXEC_PROGRAM,
     METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
-    METHOD_TERMINAL_SEND_INPUT, SUPPORTED_PROTOCOL_VERSIONS,
+    METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN,
+    SUPPORTED_PROTOCOL_VERSIONS,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -313,6 +315,67 @@ impl LocalDaemonClient {
             )
             .await
             .map_err(map_rpc_error)
+    }
+
+    /// Queries `WorkbenchService/GetCatalog` for local targets (including Remote machines),
+    /// Spaces, and Terminals.
+    pub async fn get_workbench_catalog(
+        &self,
+        timeout: Duration,
+    ) -> Result<GetCatalogResponse, LocalClientError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKBENCH_GET_CATALOG, &GetCatalogRequest {}, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Queries `WorkbenchService/ReadScreen` for a local or Remote machine Terminal's screen text.
+    pub async fn read_workbench_screen(
+        &self,
+        req: &ReadScreenRequest,
+        timeout: Duration,
+    ) -> Result<ReadScreenResponse, RpcError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(METHOD_WORKBENCH_READ_SCREEN, req, opts)
+            .await
+    }
+
+    /// Invokes any unary RPC method by full path with raw Protobuf payloads, preserving structured
+    /// `RpcError::Status` trailers for descriptor-driven `sigo api`.
+    pub async fn call_unary_bytes(
+        &self,
+        method: &str,
+        request: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<Vec<u8>, RpcError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc.unary_bytes(method, request, opts).await
+    }
+
+    /// Invokes any server-streaming RPC method by full path with raw Protobuf payloads, preserving
+    /// structured `RpcError::Status` trailers for descriptor-driven `sigo api`.
+    pub async fn call_server_stream_bytes(
+        &self,
+        method: &str,
+        request: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<RpcCallStream, RpcError> {
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc.server_stream_bytes(method, request, opts).await
     }
 
     /// Opens a dedicated raw mux stream speaking revision 7 binary terminal records

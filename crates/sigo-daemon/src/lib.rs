@@ -18,6 +18,7 @@ pub mod rpc_server;
 pub mod service;
 pub mod streams;
 pub mod supervisor;
+pub mod workbench;
 
 #[cfg(test)]
 mod tests {

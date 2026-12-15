@@ -129,7 +129,9 @@ pub fn map_daemon_connect_error(err: LocalClientError) -> CliError {
 
 pub fn read_reference_context() -> ReferenceContext {
     let pane = match (
-        std::env::var("HC_SOCKET").ok().filter(|s| !s.is_empty()),
+        std::env::var("HC_TERMINAL_SOCKET")
+            .ok()
+            .filter(|s| !s.is_empty() && Path::new(s).is_absolute()),
         std::env::var("HC_TERMINAL_ID")
             .ok()
             .filter(|s| !s.is_empty()),
