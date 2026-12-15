@@ -5,6 +5,7 @@
 //! provides the wake / active-lease substrate for Model access, Routines, Connectors, and Skills.
 
 pub mod bots_service;
+pub mod connectors;
 pub mod files;
 pub mod model_access;
 pub mod presets;
@@ -13,6 +14,10 @@ pub mod store;
 pub mod wake;
 
 pub use bots_service::{BotsServiceState, register_bots_handlers};
+pub use connectors::{
+    CONNECTORS_SCHEMA_PLAN, ConnectorHttpClient, ConnectorStore, ConnectorsServiceState,
+    register_connectors_handlers,
+};
 pub use files::BotFileStore;
 pub use model_access::{
     MODEL_ACCESS_SCHEMA_PLAN, ModelAccessServiceState, ModelAccessStore,

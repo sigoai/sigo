@@ -12,6 +12,7 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
+import { LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL } from "../../contexts/relay/src/contract.ts";
 import {
   decodeDownstreamRecord,
   encodeTerminalRecords,
@@ -25,6 +26,8 @@ import {
 import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { isProtoTestBackend } from "./proto-backend/index.ts";
+import { openRecordsChannel } from "./records-channel.ts";
 import {
   activeWorkerPids,
   stagedReleaseBinary,
@@ -58,9 +61,9 @@ async function ownerCookie(local: LocalEnvironment) {
 }
 
 /** Send a WebSocket upgrade request and check only the handshake result (101 or error status and code). */
-function upgrade(origin: string, headers: Record<string, string>) {
+function upgrade(origin: string, headers: Record<string, string>, path = TERMINAL_RECORDS_PATH) {
   return new Promise<{ status: number; error?: string; protocol?: string }>((resolve, reject) => {
-    const request = httpRequest(new URL(TERMINAL_RECORDS_PATH, origin), {
+    const request = httpRequest(new URL(path, origin), {
       headers: {
         Connection: "Upgrade",
         Upgrade: "websocket",
@@ -95,6 +98,23 @@ function upgrade(origin: string, headers: Record<string, string>) {
 
 /** Node-side data channel client: receives downstream records and concatenates terminal bytes per mount. */
 async function openChannel(origin: string, cookie: string) {
+  if (isProtoTestBackend()) {
+    const channel = await openRecordsChannel(origin, cookie);
+    return {
+      records: channel.records,
+      disconnected: () => channel.closed,
+      send(...upstream: UpstreamRecord[]) {
+        channel.send(...upstream);
+      },
+      output(mountId: number) {
+        return channel.output(mountId);
+      },
+      async close() {
+        channel.close();
+        await channel.closed;
+      },
+    };
+  }
   const url = new URL(TERMINAL_RECORDS_PATH, origin);
   url.protocol = "ws:";
   // Node's WebSocket (undici) accepts extra request headers: Local owner cookie and local page Origin.
@@ -141,26 +161,39 @@ test("数据通道握手：没有本机主人 cookie、跨站 Origin、子协议
   try {
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const cookie = await ownerCookie(local);
-    const protocol = { "Sec-WebSocket-Protocol": TERMINAL_RECORDS_PROTOCOL };
-    expect(await upgrade(local.origin, { ...protocol, Origin: local.origin })).toEqual({
+    const wsPath = isProtoTestBackend() ? LOCAL_CHANNEL_PATH : TERMINAL_RECORDS_PATH;
+    const wsProtocol = isProtoTestBackend() ? LOCAL_CHANNEL_PROTOCOL : TERMINAL_RECORDS_PROTOCOL;
+    const mismatchError = isProtoTestBackend()
+      ? "stream_protocol_mismatch"
+      : "terminal_records_protocol_mismatch";
+    const protocol = { "Sec-WebSocket-Protocol": wsProtocol };
+    expect(await upgrade(local.origin, { ...protocol, Origin: local.origin }, wsPath)).toEqual({
       status: 403,
       error: "local_owner_required",
     });
     expect(
-      await upgrade(local.origin, { ...protocol, Cookie: cookie, Origin: "https://evil.example" }),
+      await upgrade(
+        local.origin,
+        { ...protocol, Cookie: cookie, Origin: "https://evil.example" },
+        wsPath,
+      ),
     ).toEqual({ status: 403, error: "wrong_origin" });
     expect(
-      await upgrade(local.origin, {
-        "Sec-WebSocket-Protocol": "sigo.terminal-records.v0",
-        Cookie: cookie,
-        Origin: local.origin,
-      }),
-    ).toEqual({ status: 426, error: "terminal_records_protocol_mismatch" });
+      await upgrade(
+        local.origin,
+        {
+          "Sec-WebSocket-Protocol": "sigo.terminal-records.v0",
+          Cookie: cookie,
+          Origin: local.origin,
+        },
+        wsPath,
+      ),
+    ).toEqual({ status: 426, error: mismatchError });
     expect(
-      await upgrade(local.origin, { ...protocol, Cookie: cookie, Origin: local.origin }),
+      await upgrade(local.origin, { ...protocol, Cookie: cookie, Origin: local.origin }, wsPath),
     ).toEqual({
       status: 101,
-      protocol: TERMINAL_RECORDS_PROTOCOL,
+      protocol: wsProtocol,
     });
 
     const channel = await openChannel(local.origin, cookie);

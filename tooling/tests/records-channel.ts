@@ -19,6 +19,7 @@ import {
   type TestEnvironmentChannel,
 } from "./environment-client.ts";
 import {
+  connectProtoLoopbackDaemon,
   defaultProtoBackendRegistry,
   isProtoTestBackend,
   ProtoBackendNotImplementedError,
@@ -172,6 +173,21 @@ export async function pageCookie(page: Page): Promise<string> {
 
 /** Resolve a terminal address to a full reference via the same-origin terminal directory. */
 export async function referenceFor(page: Page, address: string): Promise<TerminalReference> {
+  if (isProtoTestBackend()) {
+    const origin = new URL(page.url()).origin;
+    const cookie = await pageCookie(page);
+    const client = await connectProtoLoopbackDaemon(origin, cookie);
+    try {
+      const catalog = await client.listCatalog();
+      const target = catalog.targets.find((candidate) =>
+        candidate.terminals.some((item) => item.address === address),
+      );
+      if (!target) throw new Error("Target terminal not found in isolated core.");
+      return { environmentId: catalog.environmentId, coreId: target.id, address };
+    } finally {
+      client.close();
+    }
+  }
   const body: unknown = await page.evaluate(async () => {
     const response = await fetch("/api/terminals", {
       method: "POST",
