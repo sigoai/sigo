@@ -1623,6 +1623,128 @@
           }
         ],
         "$description": "Floating panel inside the window (desktop sidebar, home panel): a line-hair 0.5px edge plus the lift shadow (decision 0055)."
+      },
+      "composer": {
+        "$value": [
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                1,
+                1,
+                1
+              ],
+              "alpha": 0.1,
+              "hex": "#ffffff"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 0,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 0,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0.5,
+              "unit": "px"
+            }
+          },
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.3,
+              "hex": "#000000"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 4,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 20,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0,
+              "unit": "px"
+            }
+          }
+        ],
+        "$description": "Chat composer box at rest: a hairline ring and a soft, wide, faint shadow instead of an outline (decision 0146)."
+      },
+      "composer-focus": {
+        "$value": [
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                1,
+                1,
+                1
+              ],
+              "alpha": 0.18,
+              "hex": "#ffffff"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 0,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 0,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0.5,
+              "unit": "px"
+            }
+          },
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.45,
+              "hex": "#000000"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 4,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 20,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0,
+              "unit": "px"
+            }
+          }
+        ],
+        "$description": "Chat composer box while its field has focus: the same shadow, deeper, with a darker ring (decision 0146)."
       }
     }
   },
@@ -3257,6 +3379,128 @@
           }
         ],
         "$description": "Floating panel inside the window (desktop sidebar, home panel): a line-hair 0.5px edge plus the lift shadow (decision 0055)."
+      },
+      "composer": {
+        "$value": [
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.1,
+              "hex": "#000000"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 0,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 0,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0.5,
+              "unit": "px"
+            }
+          },
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.035,
+              "hex": "#000000"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 4,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 20,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0,
+              "unit": "px"
+            }
+          }
+        ],
+        "$description": "Chat composer box at rest: a hairline ring and a soft, wide, faint shadow instead of an outline (decision 0146)."
+      },
+      "composer-focus": {
+        "$value": [
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.16,
+              "hex": "#000000"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 0,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 0,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0.5,
+              "unit": "px"
+            }
+          },
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.075,
+              "hex": "#000000"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 4,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 20,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0,
+              "unit": "px"
+            }
+          }
+        ],
+        "$description": "Chat composer box while its field has focus: the same shadow, deeper, with a darker ring (decision 0146)."
       }
     }
   },
@@ -3271,7 +3515,9 @@
           "fill-hover": "UI surface does not exist on mobile (desktop-only)",
           "surface-group": "UI surface does not exist on mobile (desktop-only)",
           "elevation-card-hover": "No pointer hover on mobile",
-          "elevation-sidebar": "iPad sidebar sits flush against the edge and does not float"
+          "elevation-sidebar": "iPad sidebar sits flush against the edge and does not float",
+          "elevation-composer": "Mobile composers keep their own look until the mobile Chat pass",
+          "elevation-composer-focus": "Mobile composers keep their own look until the mobile Chat pass"
         }
       }
     },
@@ -4754,7 +5000,9 @@
           "fill-hover": "UI surface does not exist on mobile (desktop-only)",
           "surface-group": "UI surface does not exist on mobile (desktop-only)",
           "elevation-card-hover": "No pointer hover on mobile",
-          "elevation-sidebar": "iPad sidebar sits flush against the edge and does not float"
+          "elevation-sidebar": "iPad sidebar sits flush against the edge and does not float",
+          "elevation-composer": "Mobile composers keep their own look until the mobile Chat pass",
+          "elevation-composer-focus": "Mobile composers keep their own look until the mobile Chat pass"
         }
       }
     },
@@ -6263,7 +6511,9 @@
           "surface-group": "UI surface does not exist on mobile (desktop-only)",
           "elevation-card-hover": "No pointer hover on mobile",
           "elevation-sidebar": "Android has no floating sidebar",
-          "elevation-floating": "Android tab bar is docked to the bottom (M3 NavigationBar), not floating"
+          "elevation-floating": "Android tab bar is docked to the bottom (M3 NavigationBar), not floating",
+          "elevation-composer": "Mobile composers keep their own look until the mobile Chat pass",
+          "elevation-composer-focus": "Mobile composers keep their own look until the mobile Chat pass"
         }
       }
     },
@@ -7615,7 +7865,9 @@
           "surface-group": "UI surface does not exist on mobile (desktop-only)",
           "elevation-card-hover": "No pointer hover on mobile",
           "elevation-sidebar": "Android has no floating sidebar",
-          "elevation-floating": "Android tab bar is docked to the bottom (M3 NavigationBar), not floating"
+          "elevation-floating": "Android tab bar is docked to the bottom (M3 NavigationBar), not floating",
+          "elevation-composer": "Mobile composers keep their own look until the mobile Chat pass",
+          "elevation-composer-focus": "Mobile composers keep their own look until the mobile Chat pass"
         }
       }
     },

@@ -191,7 +191,7 @@ class Component extends DCLogic {
         { name: 'Weekly limit', used: '12%', resets: 'Resets Mon 9:00 AM', bar: 'width: 12%; height: 100%; border-radius: var(--radius-capsule); background: var(--fg-muted);' }
       ],
       s: {
-        box: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 6px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair);',
+        box: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer);',
         text: 'flex: 1; min-width: 0; min-height: 22px; padding: 5px 4px; font-size: 14px; line-height: 22px; color: var(--fg); white-space: normal;',
         plus: 'width: 28px; height: 28px; margin: 2px 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
         // Selector look from decision 0109: caption text, fg-muted, at most 160px
@@ -200,7 +200,7 @@ class Component extends DCLogic {
         status: 'flex: 1; min-width: 0; padding-right: 4px; text-align: right; font-size: 11px; line-height: 16px; color: var(--fg-subtle); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
         caret: 'display: inline-block; width: 1.5px; height: 16px; margin-left: 1px; vertical-align: -3px; background: var(--fg);',
         chip: 'display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; vertical-align: top; border-radius: var(--radius-inner); background: var(--fill-strong); font-family: var(--font-mono); font-size: 11.5px; color: var(--fg);',
-        send: 'width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: ' + (empty ? 'var(--fill-regular); color: var(--fg-muted);' : 'var(--fill-primary); color: var(--fg-on-primary);'),
+        send: 'width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: ' + (empty ? 'var(--fill-faint); color: var(--fg-subtle);' : 'var(--fill-primary); color: var(--fg-on-primary);'),
         srOnly: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);'
       }
     };

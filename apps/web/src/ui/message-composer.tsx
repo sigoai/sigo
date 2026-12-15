@@ -155,7 +155,7 @@ function MessageComposer({
             COMPOSER_SLOT_CLASS,
             "cursor-pointer disabled:cursor-not-allowed",
             sendDisabled
-              ? "bg-fill-faint text-fg-disabled"
+              ? "bg-fill-faint text-fg-subtle"
               : "bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90 disabled:opacity-50",
           )}
         >

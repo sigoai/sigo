@@ -33,7 +33,7 @@ import {
   type SearchChatFiles,
 } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { copyFileText } from "../files/file-view-shared.tsx";
+import { copyText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
 import { HighlightedToolLines } from "./chat-tool-lines.tsx";
 import type { ChatRequestState } from "./use-chat-request.ts";
@@ -246,13 +246,13 @@ export function PaneChatBody({
           text={text}
           variant="chat"
           onOpenFileLink={files && ((path) => files.open({ file: path }))}
-          onCopyCode={(code) => void copyFileText(code, "Copied code", desktopBridge)}
+          onCopyCode={(code) => copyText(code, "Could not copy the code.", desktopBridge)}
         />
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
       onOpenFile={files?.open}
       renderImage={images && ((path) => <SentImage path={path} images={images} />)}
-      onCopy={(text) => void copyFileText(text, "Copied message", desktopBridge)}
+      onCopy={(text) => copyText(text, "Could not copy the message.", desktopBridge)}
       composer={{
         agentName,
         searchFiles: files?.search,

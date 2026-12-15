@@ -14,8 +14,10 @@ import {
 import { Reply } from "lucide-react";
 import type { RefObject } from "react";
 
-import { BotDecisionCard, Button, toast } from "../../ui/index.ts";
+import { BotDecisionCard, Button, MessageActions, toast } from "../../ui/index.ts";
 import { ConnectServicesCardBody } from "../connectors/connect-services-card-body.tsx";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { copyText } from "../files/file-view-shared.tsx";
 import { AutomationCardBody } from "../routines/automation-card-body.tsx";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotFirstMessagePrompts } from "./bot-first-message.tsx";
@@ -112,6 +114,7 @@ export function BotChatTimeline({
   onOpenMedia,
   onCorrectDelegated,
 }: BotChatTimelineProps) {
+  const desktopBridge = useDesktopBridge();
   return (
     <BotTimeline ref={timelineRef}>
       {hasEarlierMessages && (
@@ -244,8 +247,15 @@ export function BotChatTimeline({
           );
         }
         return (
-          <div key={item.id} data-slot="bot-assistant-message" className="min-w-0">
+          <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
             <BotReplyMarkdown text={botReplyText(item.parts)} />
+            {/* The session Chat's hover Copy, a check once copied (decision 0146). */}
+            <MessageActions
+              text={botReplyText(item.parts)}
+              time={undefined}
+              onCopy={(text) => copyText(text, "Could not copy the message.", desktopBridge)}
+              side="start"
+            />
           </div>
         );
       })}

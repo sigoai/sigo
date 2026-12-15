@@ -79,12 +79,12 @@ const OPEN_TERMINAL =
   "-ml-1 h-6.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-label font-medium text-accent hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
 const KEYCAP =
-  "grid size-5 flex-none place-items-center rounded-inner bg-fill-regular font-mono text-caption text-fg-muted";
+  "grid size-5 flex-none place-items-center rounded-inner bg-fill-faint font-mono text-caption text-fg-subtle";
 
 /**
  * Desktop request (RequestCard board `platform=desk`, decisions 0031, 0116, 0117): sits inside the Chat composer above
- * its text field, which draws the frame. Options are rows with their key in a keycap; the first holds keyboard focus
- * (`›`), arrows move it and 1-9 pick. Never infers or highlights a recommended option.
+ * its text field, which draws the frame. Options are rows with their key in a soft keycap; the first holds keyboard
+ * focus (marked by fill-hover, decision 0146), arrows move it and 1-9 pick. Never infers or highlights a recommended option.
  */
 function RequestCard({
   waitedSince,
@@ -266,7 +266,7 @@ function QuestionSteps({
 }
 
 /**
- * The options as rows (decision 0117). The focused one is marked with fill-hover and `›`; it starts on the first, and
+ * The options as rows (decisions 0117, 0146). The focused one is marked with fill-hover; it starts on the first, and
  * takes the keyboard when the request arrives while the keyboard is already in this thread, so a pane in the
  * background never takes focus. Arrows move it, 1-9 pick the option with that key, Enter picks the focused one.
  */
@@ -328,21 +328,12 @@ function RequestOptions({
           onFocus={() => setFocused(index)}
           onClick={() => pick(option)}
           className={cn(
-            "flex w-full cursor-pointer gap-2 rounded-row border-0 bg-transparent px-1 text-left text-body-lg text-fg hover:bg-fill-hover focus-visible:outline-none",
+            "flex w-full cursor-pointer gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-body-lg text-fg transition-colors hover:bg-fill-hover focus-visible:outline-none",
             // A described option grows to two lines; its key and pointer stay on the label's line.
             option.description ? "min-h-8 items-start py-1.5" : "h-8 items-center",
             index === focused && "bg-fill-hover",
           )}
         >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "flex w-2 flex-none items-center font-semibold text-fg-muted",
-              option.description && "h-5.5",
-            )}
-          >
-            {index === focused ? "›" : ""}
-          </span>
           <span
             className={cn(
               KEYCAP,

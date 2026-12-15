@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:cb2d91ed91c59ab6`
+- Source hash: `sha256:3bb0f5ab6f67f72e`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 640 × 1000
@@ -123,7 +123,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-faint`, `--fill-key`, `--fill-regular`, `--fill-segment`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--status-attention`, `--status-attention-dim`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`, `--surface-terminal`
+`--accent`, `--accent-dim`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-faint`, `--fill-key`, `--fill-regular`, `--fill-segment`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-attention`, `--status-attention-dim`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-terminal`
 
 ## Structure
 

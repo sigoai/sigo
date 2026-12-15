@@ -63,8 +63,11 @@ export interface ChatThreadProps {
   onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
   /** Draws an image a message was sent with, filling its thumbnail, over an image icon that shows until it loads. */
   renderImage?: ((path: string) => React.ReactNode) | undefined;
-  /** Copies a message's text from its hover actions; messages have no Copy without it. */
-  onCopy?: ((text: string) => void) | undefined;
+  /**
+   * Copies a message's text from its hover actions; messages have no Copy without it. Resolves `false` when the copy
+   * failed, so Copy keeps its icon instead of showing the check (decision 0146).
+   */
+  onCopy?: ((text: string) => Promise<boolean> | boolean) | undefined;
   /** Key or option pressed on the Request card. */
   onKey: (key: string) => void;
   /** Several questions answered on the Request card (decision 0141): each question's picked option keys, in order. */

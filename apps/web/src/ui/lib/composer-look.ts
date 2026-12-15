@@ -1,9 +1,12 @@
 // The look the session Chat composer (ChatComposer) and the Bot chat composer (MessageComposer) share, so the two read
 // the same (ChatThread and DeskBotChat boards, decision 0119).
 
-/** The floating box: `radius-card`, `surface-float` at rest elevation with a 0.5px `line-hair`, padding 6. */
+/**
+ * The floating box: `radius-panel`, `surface-float` on `elevation-composer` (a hairline and a soft, wide shadow, no
+ * outline), padding 8; the shadow deepens to `elevation-composer-focus` while the field has focus (decision 0146).
+ */
 export const COMPOSER_BOX_CLASS =
-  "rounded-card bg-surface-popover p-1.5 shadow-rest ring-[0.5px] ring-line-hair";
+  "rounded-panel bg-surface-popover p-2 shadow-composer transition-shadow focus-within:shadow-composer-focus";
 
 /** The 28px ghost `+` at the start of the row. */
 export const COMPOSER_PLUS_CLASS =

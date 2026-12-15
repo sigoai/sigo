@@ -344,11 +344,7 @@ function ChatComposer({
             onPick={insert}
           />
         )}
-        {question && (
-          <div className="px-0.5 pt-1.5 pb-2.5 shadow-[inset_0_-1px_0_var(--line-hair)]">
-            {question}
-          </div>
-        )}
+        {question && <div className="px-0.5 pt-1 pb-1.5">{question}</div>}
         <ComposerImages images={images.images} onRemove={images.remove} />
         {/* One row: `+` and Send stay on the draft's last line as it grows (decision 0119). */}
         <div className="flex items-end gap-1">

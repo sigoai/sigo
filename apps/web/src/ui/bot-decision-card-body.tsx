@@ -86,8 +86,8 @@ export function DecisionBody({
           <div
             data-slot="guardrail-rule-box"
             className={cn(
-              "flex flex-col gap-0.5 rounded-inner px-2.5 py-2",
-              isStale ? "bg-fill-faint" : "bg-status-attention-dim",
+              // Neutral: the card's header and ring already carry the alert (decision 0146).
+              "flex flex-col gap-0.5 rounded-inner bg-fill-faint px-2.5 py-2",
             )}
           >
             <span className="text-label text-fg-muted">Trigger rule</span>

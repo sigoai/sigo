@@ -12,7 +12,7 @@ The question an agent is blocked on, or one it asked without stopping while it s
 - Root: `section aria-label="Waiting for reply"`, no frame of its own: the composer draws it and separates the question from its text field with a `line-hair` rule. Vertical gap 8.
 - Header (12 / 16, 4px inset): an icon of a dot inside a ring and the wait label (`Waiting for reply · 4 min`, computed from `waitedSince` and `now`), both `fg-muted`, the label weight 500. Desktop shows no count of other waiting terminals: the sidebar and Inbox count them (0116).
 - Question: 14 / 22, weight 500, 4px inset.
-- `options` mode: one 32px row per option (`radius-row`, transparent, `fill-hover` on hover): a `›` slot, the key in a 20px keycap (`radius-inner`, `fill-regular`, mono 11px `fg-muted`), then the truncated option text at 14px. The focused row has `fill-hover` and the `›` (`fg-muted`, weight 600): focus, never a recommendation.
+- `options` mode: one 32px row per option (`radius-row`, transparent, `fill-hover` on hover): padded 8, the key in a 20px keycap (`radius-inner`, `fill-faint`, mono 11px `fg-subtle`), then the truncated option text at 14px. The focused row has `fill-hover`: focus, never a recommendation (decision [0146](../../../../docs/design/decisions/0146-chat-quality-pass-light-composer-and-copy-check.md) dropped the `›`).
 - Keys mode (no `options`): the terminal's last lines on `surface-terminal` (Quick reply's 12 fit without scrolling; a longer read stays scrolled to its end), read again every second while the card shows so an answered prompt never stays on it; when the agent gave no prompt text, only its window title (Codex's `Action Required | …`), the question line is left out once the lines are there. Then keycap buttons `1` `2` `3` `⏎` `esc`, the hint `Keys go directly to the terminal` (12 / 16, `fg-subtle`), and `Open in terminal` on the right (capsule text button, `accent`, 12px weight 500).
 
 ## Variants
@@ -60,9 +60,9 @@ The Inbox places `OperationApprovalCard` under Needs you. The neutral card shows
 ## Tokens
 
 - `fg`: question and option text
-- `fg-muted`: header icon and wait label, keycap text, focus mark
+- `fg-muted`: header icon and wait label, keycap text
 - `fg-subtle`: keys mode hint
-- `fill-regular`: keycaps
+- `fill-faint`: keycaps
 - `fill-hover`: focused and hovered option, `Open in terminal` hover
 - `radius-row`: option rows
 - `radius-inner`: keycaps
@@ -74,13 +74,13 @@ The Inbox places `OperationApprovalCard` under Needs you. The neutral card shows
 
 ## Accessibility
 
-- Root `section` has `aria-label="Waiting for reply"` (`Answered` when settled); decorative icons and the `›` are `aria-hidden`.
+- Root `section` has `aria-label="Waiting for reply"` (`Answered` when settled); decorative icons are `aria-hidden`.
 - The settled header is a `role="status"` line, so the change is announced without moving focus.
 - Option buttons expose key plus text as their accessible name; key buttons are labelled (`Send key 1`, `Send Enter`).
 
 ## Do not
 
-- Never infer or highlight a recommended option (decision 0031); the `›` marks focus only.
+- Never infer or highlight a recommended option (decision 0031); `fill-hover` marks focus only.
 - Never write directly to the terminal from this component; emit keys via `onKey`.
 - Do not write literal color values.
 

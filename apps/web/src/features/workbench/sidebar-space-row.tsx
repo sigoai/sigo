@@ -1,5 +1,6 @@
+import { webKeyboardHost } from "@sigo/keymap";
 import { Link } from "@tanstack/react-router";
-import { GitBranch, Pencil } from "lucide-react";
+import { FolderOpen, GitBranch, Pencil } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
@@ -9,7 +10,10 @@ import {
   ContextMenuTrigger,
   InitialTile,
   StatusDot,
+  toast,
 } from "../../ui/index.ts";
+import { desktopFileActionResultSchema } from "../desktop/desktop-workbench.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import type { ComputerSpace } from "./computer-spaces.ts";
 import { useSpaceRowSelected } from "./pending-choice.ts";
 import { consumeFocusKey } from "./shortcuts.ts";
@@ -17,7 +21,19 @@ import { opensHere } from "./use-open-scene.ts";
 import { useSpaceChosen } from "./use-workbench-selection.ts";
 import { spaceLink } from "./workbench-links.ts";
 
-// Sidebar row for one Space (MainCards board): selection, nested worktree label, and inline rename.
+// Sidebar row for one Space (MainCards board): selection, nested worktree label, inline rename, and opening its folder on Desktop.
+
+function folderManagerLabel(): string {
+  const { platform } = webKeyboardHost(navigator.userAgent);
+  if (platform === "macos") return "Open in Finder";
+  if (platform === "windows") return "Open in File Explorer";
+  return "Open in File Manager";
+}
+
+async function openSpaceFolder(openFolder: (path: string) => Promise<unknown>, folder: string) {
+  const parsed = desktopFileActionResultSchema.safeParse(await openFolder(folder));
+  if (!parsed.success || !parsed.data.ok) toast.error("Could not open the folder.");
+}
 
 /**
  * Sidebar row for a Space. Subscribes only to its own selection (SIGO-290): driven by the window selection store during in-place local presentation switches,
@@ -25,6 +41,7 @@ import { spaceLink } from "./workbench-links.ts";
  */
 export function SpaceRow({
   environmentId,
+  local,
   space,
   status,
   offline,
@@ -34,6 +51,8 @@ export function SpaceRow({
   onOpen,
 }: {
   environmentId: string;
+  /** The Space's Computer is this computer, so its folder can be opened in the OS file manager. */
+  local: boolean;
   space: ComputerSpace;
   status: "attention" | "active" | undefined;
   offline: boolean;
@@ -53,6 +72,9 @@ export function SpaceRow({
   const nestedLabel =
     space.nested && branch && branch.split("/").at(-1) === space.name ? branch : space.name;
   const nestedTitle = space.nested ? branch || space.name : undefined;
+  const openFolder = useDesktopBridge()?.files?.openFolder;
+  // Remote machine Spaces live on another computer even when listed under this one.
+  const folder = local && !space.machine ? (space.repository?.path ?? space.folder) : undefined;
 
   function commitRename(apply: boolean, next: string) {
     if (settled.current) return;
@@ -191,6 +213,12 @@ export function SpaceRow({
           <Pencil aria-hidden="true" />
           Rename Space
         </ContextMenuItem>
+        {openFolder && folder && (
+          <ContextMenuItem onSelect={() => void openSpaceFolder(openFolder, folder)}>
+            <FolderOpen aria-hidden="true" />
+            {folderManagerLabel()}
+          </ContextMenuItem>
+        )}
       </ContextMenuContent>
     </ContextMenu>
   );

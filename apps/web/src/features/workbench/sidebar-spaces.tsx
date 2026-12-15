@@ -334,6 +334,7 @@ export function ComputerSpaces({
         <SpaceRow
           key={`${space.coreId}/${space.spaceId}`}
           environmentId={environmentId}
+          local={client.target.via === "local"}
           space={space}
           status={spaceStatus.get(`${space.coreId}/${space.spaceId}`)}
           offline={status === "offline" || status === "refused"}

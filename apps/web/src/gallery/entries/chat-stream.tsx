@@ -10,6 +10,7 @@ import {
   ChatToolLines,
   ChatToolRow,
   ChatWorkingLine,
+  MessageActions,
   type ChatEntry,
   type ChatTool,
 } from "../../ui/index.ts";
@@ -33,6 +34,7 @@ import { BACKGROUND_AGENTS } from "./chat-background.tsx";
 // Chat view (SIGO-142): ChatThread and its board states, drawn from transcript entries through the Chat view's own mapping.
 
 const noop = () => undefined;
+const copied = () => true;
 
 export const REQUEST_MODES = [
   { mode: "keys", options: undefined },
@@ -386,11 +388,11 @@ function ChatBlocksGallery() {
       <div className="h-145 w-160 overflow-hidden rounded-card border border-line [&_[data-slot=message-actions]]:opacity-100">
         <ChatThread
           entries={entries}
-          onCopy={block === "turn" ? noop : undefined}
+          onCopy={block === "turn" ? copied : undefined}
           onOpenFile={block === "attachments" ? noop : undefined}
           renderImage={(path) => <GalleryScreenshot wide={path.endsWith("2.png")} />}
           renderMarkdown={(text) => (
-            <MarkdownContent path="" text={text} variant="chat" onCopyCode={noop} />
+            <MarkdownContent path="" text={text} variant="chat" onCopyCode={copied} />
           )}
           onKey={noop}
           onTerminal={noop}
@@ -417,7 +419,8 @@ function GalleryScreenshot({ wide }: { wide: boolean }) {
 export const chatStreamEntries = {
   "chat-thread": { covers: [ChatThread], render: ChatThreadGallery },
   "chat-thread-states": { covers: [ChatThread], render: ChatThreadStatesGallery },
-  "chat-blocks": { covers: [ChatThread], render: ChatBlocksGallery },
+  // Its answers carry the hover Copy row (decision 0146).
+  "chat-blocks": { covers: [ChatThread, MessageActions], render: ChatBlocksGallery },
   "chat-tool-row": { covers: [ChatToolRow, ChatToolLines], render: ChatToolRowGallery },
   "chat-tool-group": { covers: [ChatToolGroup], render: ChatToolGroupGallery },
   "chat-task-board": { covers: [ChatTaskBoard], render: ChatTaskBoardGallery },

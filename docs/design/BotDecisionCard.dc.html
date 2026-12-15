@@ -290,8 +290,8 @@ class Component extends DCLogic {
     // Font tokens exist only in the Desk stylesheet; iOS still writes the font stack
     const mono = ios ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
 
-    // Card surface: guardrail gets an amber outline (decisions 0024 / 0050); others are plain cards. Stale cards drop the amber and mute the text
-    const ring = kind === 'guardrail' && !stale ? (ios ? 'inset 0 0 0 1px var(--status-attention-ring)' : '0 0 0 1px var(--status-attention-ring)') : (ios ? 'none' : 'var(--elevation-rest), 0 0 0 .5px var(--line-hair)');
+    // Card surface: guardrail gets an amber outline (decisions 0024 / 0050); others are plain cards with a hairline (decision 0146 on Desk). Stale cards drop the amber and mute the text
+    const ring = kind === 'guardrail' && !stale ? (ios ? 'inset 0 0 0 1px var(--status-attention-ring)' : '0 0 0 1px var(--status-attention-ring)') : (ios ? 'none' : '0 0 0 .5px var(--line-hair)');
     const tone = stale ? 'var(--fg-subtle)'
       : kind === 'failed' ? 'var(--danger)'
       : kind === 'setting' ? 'var(--fg-muted)'
@@ -304,7 +304,7 @@ class Component extends DCLogic {
     const textTone = stale ? 'var(--fg-muted)' : 'var(--fg)';
     const btnBase = 'height: ' + fs.ctl + 'px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 ' + (ios ? 16 : 14) + 'px; border: 0; border-radius: ' + pill + '; font: inherit; font-size: ' + fs.btn + 'px; font-weight: 600; white-space: nowrap;';
     const primary = btnBase + (stale ? ' background: var(--fill-faint); color: var(--fg-disabled);' : ' background: var(--accent); color: var(--fg-on-accent);');
-    const secondary = btnBase + ' background: ' + (ios ? 'var(--fill-key)' : 'var(--surface-float)') + '; box-shadow: ' + (ios ? 'none' : 'var(--elevation-rest), 0 0 0 .5px var(--line-hair)') + '; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font-weight: 500;';
+    const secondary = btnBase + ' background: ' + (ios ? 'var(--fill-key)' : 'var(--fill-regular)') + '; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font-weight: 500;';
     const ghost = btnBase + ' background: transparent; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--accent)') + '; font-weight: 500; padding: 0 ' + (ios ? 8 : 6) + 'px;';
     const dangerText = btnBase + ' background: transparent; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--danger)') + '; font-weight: 500;';
 
@@ -322,14 +322,14 @@ class Component extends DCLogic {
       title: 'margin: 0; min-width: 0; ' + (ios ? 'flex-basis: 100%; order: 9;' : '') + ' font-size: ' + fs.title + 'px; line-height: ' + fs.tlh + 'px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + textTone + ';',
       diff: 'flex: none; font-family: ' + mono + '; font-size: ' + (fs.small - 1) + 'px;' + (stale ? ' opacity: .7;' : ''),
       meta: 'flex: none; font-size: ' + fs.small + 'px; color: var(--fg-subtle);',
-      terminal: ios ? 'display: none;' : 'flex: none; height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit; font-size: 12px; font-weight: 500;',
+      terminal: ios ? 'display: none;' : 'flex: none; height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit; font-size: 12px; font-weight: 500;',
       staleNote: 'margin: 0; display: flex; align-items: center; gap: 6px; padding: ' + (ios ? '8px 12px' : '6px 10px') + '; border-radius: ' + fs.r + '; background: var(--fill-faint); font-size: ' + fs.small + 'px; line-height: ' + fs.slh + 'px; color: var(--fg-muted);',
       lead: 'margin: 0; color: ' + textTone + ';',
       small: 'font-size: ' + fs.small + 'px; line-height: ' + fs.slh + 'px; color: var(--fg-subtle);',
       body: 'color: ' + textTone + '; font-weight: 500;',
-      option: 'min-height: ' + (ios ? 44 : 30) + 'px; display: flex; align-items: center; gap: ' + (ios ? 12 : 10) + 'px; padding: 0 ' + (ios ? 14 : 14) + 'px; border: 0; border-radius: ' + pill + '; background: ' + (ios ? 'var(--fill-key)' : 'var(--surface-float)') + '; box-shadow: ' + (ios ? 'none' : 'var(--elevation-rest), 0 0 0 .5px var(--line-hair)') + '; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit; font-size: ' + fs.body + 'px; text-align: left;',
+      option: 'min-height: ' + (ios ? 44 : 32) + 'px; display: flex; align-items: center; gap: ' + (ios ? 12 : 10) + 'px; padding: 0 ' + (ios ? 14 : 12) + 'px; border: 0; border-radius: ' + (ios ? pill : 'var(--radius-row)') + '; background: ' + (ios ? 'var(--fill-key)' : 'var(--fill-faint)') + '; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit; font-size: ' + fs.body + 'px; text-align: left;',
       optionKey: 'font-family: ' + mono + '; font-size: ' + (fs.small - 1) + 'px; color: var(--fg-subtle);',
-      ruleBox: 'display: flex; flex-direction: column; gap: 2px; padding: ' + (ios ? '10px 12px' : '8px 10px') + '; border-radius: ' + fs.r + '; background: ' + (stale ? 'var(--fill-faint)' : 'var(--status-attention-dim)') + ';',
+      ruleBox: 'display: flex; flex-direction: column; gap: 2px; padding: ' + (ios ? '10px 12px' : '8px 10px') + '; border-radius: ' + fs.r + '; background: ' + (ios && !stale ? 'var(--status-attention-dim)' : 'var(--fill-faint)') + ';',
       code: 'margin: 0; padding: ' + (ios ? '10px 12px' : '8px 10px') + '; border-radius: ' + fs.r + '; background: var(--surface-terminal); color: ' + (stale ? 'var(--fg-terminal-dim)' : 'var(--fg-terminal)') + '; font-family: ' + mono + '; font-size: ' + (ios ? 13 : 12) + 'px; line-height: ' + (ios ? 19 : 18) + 'px; white-space: pre-wrap; word-break: break-all;',
       inlineCode: 'font-family: ' + mono + '; font-size: ' + (fs.body - 1) + 'px; padding: 1px 6px; border-radius: ' + (ios ? '4px' : 'var(--radius-inner)') + '; background: ' + (ios ? 'var(--fill-segment)' : 'var(--fill-regular)') + ';',
       summary: 'margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px;',

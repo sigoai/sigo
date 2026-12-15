@@ -80,10 +80,8 @@ describe("RequestCard", () => {
 
     const [first, second] = screen.getAllByRole("button");
     expect(first).toHaveAccessibleName("1 Mark as unverified, advance to done");
-    expect(first).toHaveTextContent("›");
     expect(first).toHaveAttribute("tabindex", "0");
     expect(second).toHaveAttribute("tabindex", "-1");
-    expect(second).not.toHaveTextContent("›");
     fireEvent.click(
       screen.getByRole("button", { name: "2 Wait for me to finish testing on Android" }),
     );
@@ -109,7 +107,7 @@ describe("RequestCard", () => {
     first?.focus();
     fireEvent.keyDown(first!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(second);
-    expect(second).toHaveTextContent("›");
+    expect(second).toHaveAttribute("tabindex", "0");
     fireEvent.keyDown(second!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(first!, { key: "ArrowUp" });

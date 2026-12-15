@@ -389,12 +389,17 @@ describe("ChatThread", () => {
     const input = screen.getByRole("textbox", { name: "Message claude" });
     expect(input).toHaveAttribute("rows", "1");
     const composer = input.closest('[data-slot="chat-composer-box"]');
-    expect(composer).toHaveClass("rounded-card", "bg-surface-popover", "shadow-rest");
+    // A soft shadow, no outline; deeper while the field has focus (decision 0146).
+    expect(composer).toHaveClass(
+      "rounded-panel",
+      "shadow-composer",
+      "focus-within:shadow-composer-focus",
+    );
     const sendButton = screen.getByRole("button", { name: "Send" });
     // Send stays on the draft's row (decision 0119).
     expect(sendButton.parentElement).toBe(input.closest("label")?.parentElement);
     expect(sendButton).toBeDisabled();
-    expect(sendButton).toHaveClass("size-8", "rounded-capsule", "bg-fill-regular");
+    expect(sendButton).toHaveClass("size-8", "rounded-capsule", "bg-fill-faint", "text-fg-subtle");
     fireEvent.change(input, { target: { value: "ship it" } });
     expect(sendButton).toBeEnabled();
     expect(sendButton).toHaveClass("bg-fill-primary", "text-fg-on-primary");
@@ -562,8 +567,9 @@ describe("ChatThread", () => {
     expect(screen.getAllByRole("button", { name: "Copy message" })).toHaveLength(1);
   });
 
-  test("offers a message's time and Copy, copying its text; without onCopy only the time remains", () => {
-    const onCopy = vi.fn();
+  test("offers a message's time and Copy, copying its text; without onCopy only the time remains", async () => {
+    // The agent's copy fails: its Copy keeps the icon; the user's turns into a check for 1.5s (decision 0146).
+    const onCopy = vi.fn((text: string) => text === "Fix it");
     const entries: readonly ChatEntry[] = [
       { kind: "user", id: "u", text: "Fix it", time: "09:42" },
       { kind: "markdown", id: "m", text: "Fixed **now**.", time: "09:46", answer: true },
@@ -578,6 +584,11 @@ describe("ChatThread", () => {
     fireEvent.click(userCopy!);
     fireEvent.click(agentCopy!);
     expect(onCopy.mock.calls).toEqual([["Fix it"], ["Fixed **now**."]]);
+    await vi.waitFor(() => expect(userCopy).toHaveAccessibleName("Copied"));
+    expect(agentCopy).toHaveAccessibleName("Copy message");
+    await vi.waitFor(() => expect(userCopy).toHaveAccessibleName("Copy message"), {
+      timeout: 2500,
+    });
     unmount();
     render(<ChatThread entries={entries} onKey={vi.fn()} onTerminal={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Copy message" })).toBeNull();

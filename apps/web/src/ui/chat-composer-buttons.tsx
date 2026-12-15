@@ -99,7 +99,7 @@ function ComposerSendButton({
       className={cn(
         COMPOSER_SLOT_CLASS,
         muted
-          ? "cursor-default bg-fill-regular text-fg-muted"
+          ? "cursor-default bg-fill-faint text-fg-subtle"
           : "cursor-pointer bg-fill-primary text-fg-on-primary hover:bg-fill-primary/90",
       )}
     >

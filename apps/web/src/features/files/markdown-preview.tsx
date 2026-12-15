@@ -6,7 +6,7 @@ import {
   splitCodeLines,
 } from "@sigo/code-view";
 import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
-import { Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { toHast } from "mdast-util-to-hast";
 import {
   Children,
@@ -22,7 +22,7 @@ import {
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 
-import { thinScrollPointer } from "../../ui/index.ts";
+import { thinScrollPointer, useCopied } from "../../ui/index.ts";
 import { renderTokenizedLine } from "./code-line-viewer.tsx";
 import { useSyntaxHighlight, type SyntaxHighlightClient } from "./syntax-highlight-client.ts";
 
@@ -43,8 +43,11 @@ export interface MarkdownContentProps {
   readonly highlightClient?: SyntaxHighlightClient | undefined;
   /** `chat` renders inside a Chat message (Decision 0089); `document` is the file preview. */
   readonly variant?: "document" | "chat" | undefined;
-  /** Copies a fenced code block's source; chat code blocks show `Copy` only when given. */
-  readonly onCopyCode?: ((code: string) => void) | undefined;
+  /**
+   * Copies a fenced code block's source; chat code blocks show `Copy` only when given. Resolves `false` when the copy
+   * failed, so the button keeps `Copy` instead of showing `Copied`.
+   */
+  readonly onCopyCode?: ((code: string) => Promise<boolean> | boolean) | undefined;
 }
 
 export interface MarkdownPreviewProps extends Omit<MarkdownContentProps, "variant" | "onCopyCode"> {
@@ -58,7 +61,7 @@ interface MarkdownRenderContextValue {
   readonly highlightClient: SyntaxHighlightClient | undefined;
   readonly articleRef: RefObject<HTMLElement | null>;
   readonly variant: "document" | "chat";
-  readonly onCopyCode: ((code: string) => void) | undefined;
+  readonly onCopyCode: MarkdownContentProps["onCopyCode"];
 }
 
 const MarkdownRenderContext = createContext<MarkdownRenderContextValue | null>(null);
@@ -141,20 +144,36 @@ function MarkdownCodeBlock({
     <figure className="file-peek-md-figure">
       <figcaption className="file-peek-md-caption">
         <span className="file-peek-md-caption-lang">{lang}</span>
-        {onCopyCode && (
-          <button
-            type="button"
-            aria-label="Copy code"
-            className="file-peek-md-copy"
-            onClick={() => onCopyCode(lines.join("\n"))}
-          >
-            <Copy aria-hidden="true" className="size-2.75" />
-            Copy
-          </button>
-        )}
+        {onCopyCode && <CopyCodeButton code={lines.join("\n")} onCopyCode={onCopyCode} />}
       </figcaption>
       {pre}
     </figure>
+  );
+}
+
+/** A chat code block's Copy: shows `Copied` with a check for a moment instead of raising a toast (decision 0146). */
+function CopyCodeButton({
+  code,
+  onCopyCode,
+}: {
+  readonly code: string;
+  readonly onCopyCode: NonNullable<MarkdownContentProps["onCopyCode"]>;
+}): ReactElement {
+  const [copied, copy] = useCopied();
+  return (
+    <button
+      type="button"
+      aria-label={copied ? "Copied" : "Copy code"}
+      className="file-peek-md-copy"
+      onClick={() => copy(() => onCopyCode(code))}
+    >
+      {copied ? (
+        <Check aria-hidden="true" className="size-3" strokeWidth={1.75} />
+      ) : (
+        <Copy aria-hidden="true" className="size-3" />
+      )}
+      {copied ? "Copied" : "Copy"}
+    </button>
   );
 }
 
