@@ -1,6 +1,5 @@
 import {
   createDaemonRpcClient,
-  FilesFileReadPurpose,
   FilesService,
   FilesTerminalResolveMode,
   isDaemonRpcError,
@@ -10,19 +9,12 @@ import type { Session } from "@sigo/secure-channel";
 import { createStore } from "@sigo/state";
 import type { TerminalReference } from "@sigo/terminals/contract";
 
-import type {
-  FilesChannelEndReason,
-  FilesFileReadMeta,
-  FilesRootInfo,
-  FilesTerminalPathTarget,
-} from "../contract.ts";
+import type { FilesChannelEndReason, FilesRootInfo, FilesTerminalPathTarget } from "../contract.ts";
 import {
   FilesClientError,
   type FilesChannelClient,
   type FilesChannelStoreState,
   type FilesDirListReply,
-  type FilesFileReadOptions,
-  type FilesFileReadReply,
   type FilesOpenFileRootReply,
   type FilesOpenFileRootTarget,
   type FilesOpenSpaceRootTarget,
@@ -31,16 +23,21 @@ import {
   type FilesTerminalResolveReply,
 } from "./files-channel-client-types.ts";
 import {
-  concatReadChunks,
   mapProtoDirEntry,
-  mapProtoFileReadMeta,
   mapProtoRootInfo,
   mapProtoRpcError,
   mapProtoTargetKind,
 } from "./proto-files-mappers.ts";
+import {
+  runProtoReadDiff,
+  runProtoReadFile,
+  runProtoWatchChanges,
+  runProtoWatchRoot,
+  type ProtoFilesStreamHost,
+} from "./proto-files-streams.ts";
 
 // Generated Protobuf FilesService client implementing `FilesChannelClient` over a mux `Session`
-// (ADR-0038, ADR-0039, ADR-0072, SIGO-844).
+// (ADR-0038, ADR-0039, ADR-0072, SIGO-844, SIGO-858).
 
 export interface ProtoFilesChannelClientOptions {
   /** Resolves an authenticated `Session` (loopback WebSocket, Unix socket, or Noise NK Relay). */
@@ -86,7 +83,40 @@ export function createProtoFilesChannelClient(
   let connectPromise: Promise<{ session: Session; rpc: DaemonRpcClient }> | undefined;
   let disposed = false;
   let opCounter = 0;
+  let visible = true;
+  const sessionId = `files-session-${Math.random().toString(36).slice(2)}`;
+  const watchingRootCounts = new Map<string, number>();
+  const openFileCounts = new Map<string, Map<string, number>>();
   const lifetime = new AbortController();
+
+  function syncWatchingRoots(): void {
+    const prev = store.getState();
+    store.setState({ ...prev, watchingRoots: new Set(watchingRootCounts.keys()) });
+  }
+
+  function addWatchingRoot(root: string): () => void {
+    watchingRootCounts.set(root, (watchingRootCounts.get(root) ?? 0) + 1);
+    syncWatchingRoots();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = (watchingRootCounts.get(root) ?? 1) - 1;
+      if (next <= 0) watchingRootCounts.delete(root);
+      else watchingRootCounts.set(root, next);
+      if (!disposed) syncWatchingRoots();
+    };
+  }
+
+  function pushOpenFiles(root: string): void {
+    if (!activeRpc || disposed) return;
+    const paths = [...(openFileCounts.get(root)?.keys() ?? [])].sort();
+    void activeRpc
+      .unary(FilesService.method.setOpenFiles, { sessionId, root, paths }, { priority: "control" })
+      .catch(() => {
+        // Non-fatal open-file tracking hint.
+      });
+  }
 
   function setStatus(
     status: FilesChannelStoreState["status"],
@@ -122,6 +152,20 @@ export function createProtoFilesChannelClient(
           activeSession = session;
           activeRpc = rpc;
           setStatus("open", undefined);
+          if (!visible) {
+            void rpc
+              .unary(
+                FilesService.method.setVisibility,
+                { sessionId, visible: false },
+                { priority: "control" },
+              )
+              .catch(() => {
+                // Best-effort initial visibility sync.
+              });
+          }
+          for (const root of openFileCounts.keys()) {
+            pushOpenFiles(root);
+          }
 
           void session.closed.then(() => {
             if (activeSession !== session) return;
@@ -171,6 +215,15 @@ export function createProtoFilesChannelClient(
       unbind();
     }
   }
+
+  const streamHost: ProtoFilesStreamHost = {
+    ensureRpc,
+    nextOperationId,
+    lifetimeSignal: lifetime.signal,
+    bindExplicitCancel,
+    notifyRevokedIfApplicable,
+    addWatchingRoot,
+  };
 
   return {
     openRoot(
@@ -280,82 +333,12 @@ export function createProtoFilesChannelClient(
       });
     },
 
-    async readFile(
-      root: string,
-      path: string,
-      requestOptions?: FilesFileReadOptions,
-    ): Promise<FilesFileReadReply> {
-      if (requestOptions?.signal?.aborted) {
-        throw new FilesClientError("cancelled", "Operation cancelled.");
-      }
-      const { rpc } = await ensureRpc();
-      const operationId = nextOperationId();
-      const signal = requestOptions?.signal;
-      const unbind = bindExplicitCancel(rpc, operationId, signal);
-
-      try {
-        const stream = rpc.serverStream(
-          FilesService.method.readFile,
-          {
-            root,
-            path,
-            maxBytes: requestOptions?.maxBytes ?? 0,
-            hasMaxBytes: requestOptions?.maxBytes !== undefined,
-            purpose:
-              requestOptions?.purpose === "prefetch"
-                ? FilesFileReadPurpose.PREFETCH
-                : FilesFileReadPurpose.OPEN,
-            operationId,
-          },
-          { priority: "bulk", ...(signal && { signal }) },
-        );
-
-        let meta: FilesFileReadMeta | undefined;
-        let partial = false;
-        let expectedSeq = 0;
-        let totalBytes = 0;
-        const chunks: Uint8Array[] = [];
-
-        for await (const response of stream) {
-          if (response.frame.case === "meta") {
-            meta = mapProtoFileReadMeta(response.frame.value.meta);
-            partial = response.frame.value.partial;
-            requestOptions?.onMeta?.(meta);
-          } else if (response.frame.case === "chunk") {
-            if (!meta) {
-              throw new FilesClientError("protocol_error", "Received chunk before file meta.");
-            }
-            const chunk = response.frame.value;
-            if (chunk.seq !== expectedSeq) {
-              throw new FilesClientError("protocol_error", "Out-of-order file read chunk.");
-            }
-            expectedSeq += 1;
-            totalBytes += chunk.data.byteLength;
-            chunks.push(chunk.data);
-            requestOptions?.onChunk?.(chunk.data, chunk.seq);
-          }
-        }
-
-        if (!meta) {
-          throw new FilesClientError("protocol_error", "File read stream ended without metadata.");
-        }
-        return {
-          meta,
-          bytes: concatReadChunks(chunks, totalBytes),
-          partial,
-        };
-      } catch (error) {
-        notifyRevokedIfApplicable(error);
-        throw mapProtoRpcError(error, signal);
-      } finally {
-        unbind();
-      }
+    readFile(root, path, requestOptions) {
+      return runProtoReadFile(streamHost, root, path, requestOptions);
     },
 
-    readDiff() {
-      return Promise.reject(
-        new FilesClientError("unavailable", "file.diff is not available on FilesService yet."),
-      );
+    readDiff(root, path, requestOptions) {
+      return runProtoReadDiff(streamHost, root, path, requestOptions);
     },
 
     search() {
@@ -364,20 +347,53 @@ export function createProtoFilesChannelClient(
       );
     },
 
-    watchRoot() {
-      return Promise.reject(
-        new FilesClientError("unavailable", "watch is not available on FilesService yet."),
-      );
+    watchRoot(root, onEvent, watchOptions) {
+      return runProtoWatchRoot(streamHost, root, onEvent, watchOptions);
     },
 
-    watchChanges() {
-      return Promise.reject(
-        new FilesClientError("unavailable", "changes.watch is not available on FilesService yet."),
-      );
+    watchChanges(root, onSnapshot, watchOptions) {
+      return runProtoWatchChanges(streamHost, root, onSnapshot, watchOptions);
+    },
+
+    setVisible(nextVisible: boolean): void {
+      if (visible === nextVisible) return;
+      visible = nextVisible;
+      if (!activeRpc || disposed) return;
+      void activeRpc
+        .unary(
+          FilesService.method.setVisibility,
+          { sessionId, visible: nextVisible },
+          { priority: "control" },
+        )
+        .catch(() => {
+          // Best-effort visibility hint.
+        });
+    },
+
+    trackOpenFile(root: string, path: string): () => void {
+      let counts = openFileCounts.get(root);
+      if (!counts) {
+        counts = new Map();
+        openFileCounts.set(root, counts);
+      }
+      counts.set(path, (counts.get(path) ?? 0) + 1);
+      pushOpenFiles(root);
+      let untracked = false;
+      return () => {
+        if (untracked) return;
+        untracked = true;
+        const map = openFileCounts.get(root);
+        if (!map) return;
+        const next = (map.get(path) ?? 1) - 1;
+        if (next <= 0) map.delete(path);
+        else map.set(path, next);
+        if (map.size === 0) openFileCounts.delete(root);
+        pushOpenFiles(root);
+      };
     },
 
     store,
-    isWatchingRoot: () => false,
+    isWatchingRoot: (root: string) => (watchingRootCounts.get(root) ?? 0) > 0,
     getState: store.getState,
     subscribe: store.subscribe,
 

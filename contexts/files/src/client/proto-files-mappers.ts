@@ -1,24 +1,50 @@
 import {
+  FilesChangesUnavailableReason,
+  FilesChangeStatus,
+  FilesDiffLineKind,
+  FilesDiffStatus,
   FilesEntryKind,
   FilesFileKind,
   FilesRootKind,
   FilesTerminalPathTargetKind,
+  FilesWatchEventKind,
   isDaemonRpcError,
   StatusCode,
+  type ProtoFilesAgentWrite,
+  type ProtoFilesChangeEntry,
+  type ProtoFilesChangesSnapshot,
+  type ProtoFilesDiffHunk,
+  type ProtoFilesDiffHunkLine,
   type ProtoFilesDirEntry,
+  type ProtoFilesFileDiffMeta,
   type ProtoFilesFileReadMeta,
   type ProtoFilesRootInfo,
+  type ProtoFilesWatchFileChange,
+  type ProtoWatchEventFrame,
 } from "@sigo/daemon-protocol";
 
 import {
   filesErrorCodeSchema,
+  type FilesAgentWrite,
+  type FilesChangeEntry,
+  type FilesChangesSnapshot,
+  type FilesChangeStatus as ContractChangeStatus,
+  type FilesChangesUnavailableReason as ContractUnavailableReason,
+  type FilesDiffHunk,
+  type FilesDiffHunkLine,
+  type FilesDiffLineKind as ContractDiffLineKind,
+  type FilesDiffStatus as ContractDiffStatus,
   type FilesDirEntry,
   type FilesEntryKind as ContractEntryKind,
+  type FilesFileDiffMeta,
   type FilesFileGitState,
   type FilesFileKind as ContractFileKind,
   type FilesFileReadMeta,
   type FilesRootInfo,
   type FilesTerminalPathTarget,
+  type FilesWatchEvent,
+  type FilesWatchEventKind as ContractWatchEventKind,
+  type FilesWatchFileChange,
 } from "../contract.ts";
 import { FilesClientError, type FilesClientErrorCode } from "./files-channel-client-types.ts";
 
@@ -139,4 +165,139 @@ export function concatReadChunks(chunks: readonly Uint8Array[], totalBytes: numb
     offset += chunk.byteLength;
   }
   return out;
+}
+
+function mapWatchEventKind(kind: FilesWatchEventKind): ContractWatchEventKind {
+  if (kind === FilesWatchEventKind.CREATE) return "create";
+  if (kind === FilesWatchEventKind.DELETE) return "delete";
+  return "update";
+}
+
+function mapWatchFileChange(raw: ProtoFilesWatchFileChange): FilesWatchFileChange {
+  return {
+    path: raw.path,
+    kind: mapWatchEventKind(raw.kind),
+  };
+}
+
+function mapAgentWrite(raw: ProtoFilesAgentWrite): FilesAgentWrite {
+  return {
+    path: raw.path,
+    agentName: raw.hasAgentName && raw.agentName.length > 0 ? raw.agentName : null,
+    updatedAt: raw.updatedAt,
+    expiresAt: raw.expiresAt,
+  };
+}
+
+export function mapProtoWatchEvent(raw: ProtoWatchEventFrame): FilesWatchEvent {
+  return {
+    root: raw.root,
+    seq: raw.seq,
+    dirs: raw.dirs,
+    files: raw.files.map(mapWatchFileChange),
+    gitMetaChanged: raw.gitMetaChanged,
+    changesChanged: raw.changesChanged,
+    ...(raw.branchPresent && { branch: raw.hasBranch ? raw.branch : null }),
+    ...(raw.overflow && { overflow: true }),
+    ...(raw.hasAgentWrites && { agentWrites: raw.agentWrites.map(mapAgentWrite) }),
+  };
+}
+
+function mapChangeStatus(status: FilesChangeStatus): ContractChangeStatus {
+  if (status === FilesChangeStatus.ADDED) return "added";
+  if (status === FilesChangeStatus.DELETED) return "deleted";
+  return "modified";
+}
+
+function mapUnavailableReason(
+  reason: FilesChangesUnavailableReason,
+): ContractUnavailableReason | undefined {
+  if (reason === FilesChangesUnavailableReason.TIMEOUT) return "timeout";
+  if (reason === FilesChangesUnavailableReason.FAILED) return "failed";
+  return undefined;
+}
+
+function mapChangeEntry(raw: ProtoFilesChangeEntry): FilesChangeEntry {
+  return {
+    path: raw.path,
+    status: mapChangeStatus(raw.status),
+    ...(raw.untracked && { untracked: true }),
+    added: raw.hasAdded ? raw.added : null,
+    removed: raw.hasRemoved ? raw.removed : null,
+    ...(raw.binary && { binary: true }),
+  };
+}
+
+export function mapProtoChangesSnapshot(
+  raw: ProtoFilesChangesSnapshot | undefined,
+): FilesChangesSnapshot {
+  if (!raw) {
+    throw new FilesClientError("protocol_error", "Missing FilesChangesSnapshot in server event.");
+  }
+  const reason = mapUnavailableReason(raw.unavailableReason);
+  return {
+    root: raw.root,
+    isGitRepo: raw.isGitRepo,
+    entries: raw.entries.map(mapChangeEntry),
+    summary: {
+      fileCount: raw.summary?.fileCount ?? 0,
+      added: raw.summary?.added ?? 0,
+      removed: raw.summary?.removed ?? 0,
+    },
+    ...(raw.truncated && { truncated: true }),
+    unavailable: raw.unavailable,
+    ...(reason !== undefined && { unavailableReason: reason }),
+  };
+}
+
+function mapDiffStatus(status: FilesDiffStatus): ContractDiffStatus {
+  if (status === FilesDiffStatus.ADDED) return "added";
+  if (status === FilesDiffStatus.DELETED) return "deleted";
+  if (status === FilesDiffStatus.UNTRACKED) return "untracked";
+  if (status === FilesDiffStatus.UNCHANGED) return "unchanged";
+  return "modified";
+}
+
+function mapDiffLineKind(kind: FilesDiffLineKind): ContractDiffLineKind {
+  if (kind === FilesDiffLineKind.ADD) return "add";
+  if (kind === FilesDiffLineKind.REMOVE) return "remove";
+  return "context";
+}
+
+function mapDiffHunkLine(raw: ProtoFilesDiffHunkLine): FilesDiffHunkLine {
+  return {
+    kind: mapDiffLineKind(raw.kind),
+    oldLine: raw.hasOldLine ? raw.oldLine : null,
+    newLine: raw.hasNewLine ? raw.newLine : null,
+    text: raw.text,
+  };
+}
+
+export function mapProtoDiffHunk(raw: ProtoFilesDiffHunk): FilesDiffHunk {
+  return {
+    header: raw.header,
+    oldStart: raw.oldStart,
+    oldLines: raw.oldLines,
+    newStart: raw.newStart,
+    newLines: raw.newLines,
+    lines: raw.lines.map(mapDiffHunkLine),
+  };
+}
+
+export function mapProtoFileDiffMeta(raw: ProtoFilesFileDiffMeta | undefined): FilesFileDiffMeta {
+  if (!raw) {
+    throw new FilesClientError("protocol_error", "Missing FilesFileDiffMeta in server response.");
+  }
+  return {
+    root: raw.root,
+    path: raw.path,
+    status: mapDiffStatus(raw.status),
+    added: raw.added,
+    removed: raw.removed,
+    binary: raw.binary,
+    oversized: raw.oversized,
+    untracked: raw.untracked,
+    sensitive: raw.sensitive,
+    revision: raw.revision,
+  };
 }

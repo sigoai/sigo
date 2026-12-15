@@ -2,11 +2,15 @@
 //! opaque root handles, path & symlink confinement, directory listing, chunked streaming
 //! file reads, terminal path resolution, explicit cancellation, and immediate revocation teardown.
 
+pub mod agent_write;
 pub mod classification;
+pub mod diff;
+pub mod git_changes;
 pub mod local_source;
 pub mod paths;
 pub mod rpc;
 pub mod terminal_resolve;
+pub mod watch;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -32,9 +36,13 @@ use sigo_protocol::{
     DOMAIN_CODE_FILES_SENSITIVE_PREFETCH_DENIED, DOMAIN_CODE_FILES_TERMINAL_NOT_FOUND,
     DOMAIN_CODE_FILES_TIMEOUT, DOMAIN_CODE_FILES_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
 };
-use tokio::sync::watch;
+use tokio::sync::watch as sync_watch;
 use uuid::Uuid;
 
+use crate::agents::projection::AgentProjectionManager;
+use crate::files::agent_write::{AgentWriteSubscription, FilesAgentWriteTracker};
+use crate::files::diff::{FILES_DIFF_DEADLINE, LocalFileDiffResult, compute_local_file_diff};
+use crate::files::git_changes::{ChangesSubscription, FilesChangesTracker};
 use crate::files::local_source::{
     LocalDirListResult, LocalFileReadPrepared, ResolvedLocalRoot, list_local_dir,
     prepare_local_file_read, resolve_local_root,
@@ -44,6 +52,7 @@ use crate::files::paths::{
     split_parent_dir, to_posix_relative, validate_relative_path,
 };
 use crate::files::terminal_resolve::{resolve_local_terminal_path, resolve_remote_terminal_path};
+use crate::files::watch::{LocalFilesWatcher, LocalWatchSubscription};
 use crate::streams::TerminalStreamManager;
 
 pub const FILES_CHANNEL_VERSION: u32 = 1;
@@ -347,17 +356,36 @@ impl RootRegistry {
     }
 }
 
-/// Shared daemon-side Files manager holding opaque root handles and active operation cancellations.
-#[derive(Clone, Default)]
+pub const FILES_MAX_OPEN_WATCHED_FILES: usize = 32;
+
+#[derive(Default)]
+struct SessionTrackingState {
+    visibility: HashMap<String, bool>,
+    open_files: HashMap<(String, String), Vec<String>>,
+}
+
+/// Shared daemon-side Files manager holding opaque root handles, active operation cancellations,
+/// reference-counted filesystem watchers, working-tree changes tracker, and agent-write tracker.
+#[derive(Clone)]
 pub struct FilesManager {
     registry: Arc<Mutex<RootRegistry>>,
-    operations: Arc<Mutex<HashMap<String, watch::Sender<bool>>>>,
+    operations: Arc<Mutex<HashMap<String, sync_watch::Sender<bool>>>>,
+    watcher: LocalFilesWatcher,
+    changes: FilesChangesTracker,
+    agent_writes: FilesAgentWriteTracker,
+    sessions: Arc<Mutex<SessionTrackingState>>,
+}
+
+impl Default for FilesManager {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// RAII guard removing an operation's cancellation handle on completion.
 pub struct OperationGuard {
     key: Option<String>,
-    operations: Arc<Mutex<HashMap<String, watch::Sender<bool>>>>,
+    operations: Arc<Mutex<HashMap<String, sync_watch::Sender<bool>>>>,
 }
 
 impl Drop for OperationGuard {
@@ -405,15 +433,186 @@ pub struct TerminalResolveOutput {
 
 impl FilesManager {
     pub fn new() -> Self {
-        Self::default()
+        let watcher = LocalFilesWatcher::new();
+        let changes = FilesChangesTracker::new(watcher.clone());
+        let agent_writes = FilesAgentWriteTracker::new(&watcher);
+        Self {
+            registry: Arc::new(Mutex::new(RootRegistry::default())),
+            operations: Arc::new(Mutex::new(HashMap::new())),
+            watcher,
+            changes,
+            agent_writes,
+            sessions: Arc::new(Mutex::new(SessionTrackingState::default())),
+        }
+    }
+
+    pub fn get_root(&self, root_handle: &str) -> Option<ManagedFilesRoot> {
+        self.registry
+            .lock()
+            .expect("files registry lock poisoned")
+            .roots_by_handle
+            .get(root_handle)
+            .cloned()
+    }
+
+    pub fn watcher(&self) -> &LocalFilesWatcher {
+        &self.watcher
+    }
+
+    pub fn changes_tracker(&self) -> &FilesChangesTracker {
+        &self.changes
+    }
+
+    pub fn agent_write_tracker(&self) -> &FilesAgentWriteTracker {
+        &self.agent_writes
+    }
+
+    pub fn bind_agent_runtime(
+        &self,
+        streams: &TerminalStreamManager,
+        agents: &AgentProjectionManager,
+    ) {
+        self.agent_writes.bind_runtime(streams, agents);
+    }
+
+    pub async fn watch_root(
+        &self,
+        root_handle: &str,
+        streams: &TerminalStreamManager,
+        agents: &AgentProjectionManager,
+        cancel: &mut sync_watch::Receiver<bool>,
+    ) -> Result<
+        (
+            ManagedFilesRoot,
+            LocalWatchSubscription,
+            AgentWriteSubscription,
+        ),
+        FilesError,
+    > {
+        let managed = self
+            .get_root(root_handle)
+            .ok_or_else(|| FilesError::root_not_found("Unknown Files root handle."))?;
+        if managed.is_remote_machine {
+            return Err(FilesError::remote_machine_unsupported());
+        }
+        self.agent_writes.bind_runtime(streams, agents);
+        let watch_sub = self
+            .watcher
+            .watch(root_handle.to_owned(), &managed.resolved, cancel)
+            .await?;
+        let agent_sub = self
+            .agent_writes
+            .observe(managed.resolved.root_path.clone());
+        Ok((managed, watch_sub, agent_sub))
+    }
+
+    pub fn watch_changes(
+        &self,
+        root_handle: &str,
+    ) -> Result<(ManagedFilesRoot, ChangesSubscription), FilesError> {
+        let managed = self
+            .get_root(root_handle)
+            .ok_or_else(|| FilesError::root_not_found("Unknown Files root handle."))?;
+        if managed.scoped_file_path.is_some() {
+            return Err(FilesError::outside_root(
+                "Changes tracking is not allowed for a single-file root.",
+            ));
+        }
+        if managed.is_remote_machine {
+            return Err(FilesError::remote_machine_unsupported());
+        }
+        let sub = self
+            .changes
+            .observe(root_handle.to_owned(), managed.resolved.clone());
+        Ok((managed, sub))
+    }
+
+    pub async fn read_diff(
+        &self,
+        root_handle: &str,
+        relative_path: &str,
+        cancel: &mut sync_watch::Receiver<bool>,
+    ) -> Result<LocalFileDiffResult, FilesError> {
+        let checked = validate_relative_path(relative_path).map_err(FilesError::invalid_path)?;
+        if checked.is_empty() {
+            return Err(FilesError::not_file("Path is a directory."));
+        }
+        let managed = self
+            .get_root(root_handle)
+            .ok_or_else(|| FilesError::root_not_found("Unknown Files root handle."))?;
+        if let Some(ref scoped) = managed.scoped_file_path
+            && scoped != checked
+        {
+            return Err(FilesError::outside_root(
+                "File path is outside the scoped file root.",
+            ));
+        }
+        if managed.is_remote_machine {
+            return Err(FilesError::remote_machine_unsupported());
+        }
+        compute_local_file_diff(
+            &managed.resolved,
+            root_handle,
+            managed.info.revision,
+            checked,
+            FILES_DIFF_DEADLINE,
+            cancel,
+        )
+        .await
+    }
+
+    pub fn set_visibility(&self, session_id: &str, visible: bool) {
+        let mut sessions = self.sessions.lock().expect("files sessions lock poisoned");
+        sessions.visibility.insert(session_id.to_owned(), visible);
+    }
+
+    pub fn is_session_visible(&self, session_id: &str) -> bool {
+        let sessions = self.sessions.lock().expect("files sessions lock poisoned");
+        sessions.visibility.get(session_id).copied().unwrap_or(true)
+    }
+
+    pub fn set_open_files(
+        &self,
+        session_id: &str,
+        root_handle: &str,
+        paths: Vec<String>,
+    ) -> Result<(), FilesError> {
+        if paths.len() > FILES_MAX_OPEN_WATCHED_FILES {
+            return Err(FilesError::limit_exceeded("Too many tracked open files."));
+        }
+        let mut validated = Vec::with_capacity(paths.len());
+        for p in paths {
+            let checked = validate_relative_path(&p).map_err(FilesError::invalid_path)?;
+            if checked.is_empty() {
+                return Err(FilesError::invalid_path(
+                    "Open file path must not be empty.",
+                ));
+            }
+            validated.push(checked.to_owned());
+        }
+        let mut sessions = self.sessions.lock().expect("files sessions lock poisoned");
+        if validated.is_empty() {
+            sessions
+                .open_files
+                .remove(&(session_id.to_owned(), root_handle.to_owned()));
+        } else {
+            sessions
+                .open_files
+                .insert((session_id.to_owned(), root_handle.to_owned()), validated);
+        }
+        Ok(())
     }
 
     /// Registers an optional client-chosen `operation_id` so `CancelOperation` can abort it.
     pub fn register_operation(
         &self,
         operation_id: &str,
-    ) -> (watch::Sender<bool>, watch::Receiver<bool>, OperationGuard) {
-        let (tx, rx) = watch::channel(false);
+    ) -> (
+        sync_watch::Sender<bool>,
+        sync_watch::Receiver<bool>,
+        OperationGuard,
+    ) {
+        let (tx, rx) = sync_watch::channel(false);
         let key = if operation_id.is_empty() {
             None
         } else {
@@ -571,7 +770,7 @@ impl FilesManager {
         streams: &TerminalStreamManager,
         environment_id: &str,
         reference: &FilesTerminalRef,
-        cancel: &mut watch::Receiver<bool>,
+        cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<FilesRootInfo, FilesError> {
         let location = Self::resolve_terminal_location(streams, environment_id, reference)
             .await
@@ -590,7 +789,7 @@ impl FilesManager {
         environment_id: &str,
         core_id: &str,
         file_path: &str,
-        cancel: &mut watch::Receiver<bool>,
+        cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<(FilesRootInfo, String), FilesError> {
         if !is_valid_absolute_path(file_path) {
             return Err(FilesError::invalid_path("Expected an absolute file path."));
@@ -653,7 +852,7 @@ impl FilesManager {
         session: &CoreSession,
         raw_path: &str,
         canonical_target: Option<&Path>,
-        cancel: &mut watch::Receiver<bool>,
+        cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<Option<FilePaneAuth>, FilesError> {
         // 1. Check active `herdr-app` LayoutSnapshot `{ file: { path } }` blocks.
         if let Some(layout) = Self::read_layout_value(session, None).await {
@@ -715,7 +914,7 @@ impl FilesManager {
         environment_id: &str,
         core_id: &str,
         space_id: &str,
-        cancel: &mut watch::Receiver<bool>,
+        cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<FilesRootInfo, FilesError> {
         if environment_id.is_empty() || core_id.is_empty() || space_id.is_empty() {
             return Err(FilesError::root_not_found(
@@ -802,7 +1001,7 @@ impl FilesManager {
         reference: &FilesTerminalRef,
         target: &FilesTerminalPathTarget,
         mode: FilesTerminalResolveMode,
-        cancel: &mut watch::Receiver<bool>,
+        cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<TerminalResolveOutput, FilesError> {
         let location = Self::resolve_terminal_location(streams, environment_id, reference)
             .await
@@ -934,7 +1133,7 @@ impl FilesManager {
         &self,
         root_handle: &str,
         relative_path: &str,
-        cancel: &mut watch::Receiver<bool>,
+        cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<(String, LocalDirListResult), FilesError> {
         let checked = validate_relative_path(relative_path)
             .map_err(FilesError::invalid_path)?
@@ -965,7 +1164,7 @@ impl FilesManager {
         relative_path: &str,
         max_bytes: Option<u64>,
         purpose: FilesFileReadPurpose,
-        cancel: &watch::Receiver<bool>,
+        cancel: &sync_watch::Receiver<bool>,
     ) -> Result<LocalFileReadPrepared, FilesError> {
         let checked = validate_relative_path(relative_path).map_err(FilesError::invalid_path)?;
         if checked.is_empty() {

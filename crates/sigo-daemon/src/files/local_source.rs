@@ -11,7 +11,7 @@ use sigo_protocol::files::v1::{
     FilesDirEntry, FilesEntryKind, FilesFileKind, FilesFileReadMeta, FilesFileReadPurpose,
     FilesRootKind,
 };
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
 
@@ -81,15 +81,50 @@ fn check_cancelled(cancel: &watch::Receiver<bool>) -> Result<(), FilesError> {
     Ok(())
 }
 
-/// Runs a hardened read-only Git command with `kill_on_drop(true)` and optional stdin.
-async fn run_readonly_git(
+/// Detailed outcome from running a hardened read-only Git subprocess.
+#[derive(Debug)]
+pub enum GitRunOutcome {
+    Success { stdout: Vec<u8>, stderr: Vec<u8> },
+    Failed { stderr: Vec<u8> },
+    MaxBufferExceeded,
+    Timeout,
+    Cancelled,
+    SpawnFailed,
+}
+
+const STDERR_CAP_BYTES: usize = 64 * 1024;
+
+async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
+    mut reader: R,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, bool), io::Error> {
+    let mut out = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = reader.read(&mut buf).await?;
+        if n == 0 {
+            return Ok((out, false));
+        }
+        if out.len().saturating_add(n) > max_bytes {
+            return Ok((out, true));
+        }
+        out.extend_from_slice(&buf[..n]);
+    }
+}
+
+/// Runs a hardened read-only Git command with `kill_on_drop(true)`, bounded stdout/stderr,
+/// explicit cancellation, and deadline enforcement.
+pub async fn run_readonly_git_full(
     args: &[&str],
     cwd: &Path,
     stdin_bytes: Option<&[u8]>,
+    max_stdout_bytes: usize,
     timeout: Duration,
     cancel: &mut watch::Receiver<bool>,
-) -> Result<Option<Vec<u8>>, FilesError> {
-    check_cancelled(cancel)?;
+) -> GitRunOutcome {
+    if *cancel.borrow() {
+        return GitRunOutcome::Cancelled;
+    }
     let mut cmd = Command::new("git");
     cmd.args(args)
         .current_dir(cwd)
@@ -102,12 +137,12 @@ async fn run_readonly_git(
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
 
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(_) => return Ok(None),
+        Err(_) => return GitRunOutcome::SpawnFailed,
     };
 
     if let Some(bytes) = stdin_bytes
@@ -120,21 +155,73 @@ async fn run_readonly_git(
         });
     }
 
-    let output = tokio::select! {
-        res = tokio::time::timeout(timeout, child.wait_with_output()) => match res {
-            Ok(Ok(out)) => out,
-            Ok(Err(_)) => return Ok(None),
-            Err(_) => return Err(FilesError::timeout("Git operation timed out.")),
-        },
-        _ = cancel.wait_for(|&c| c) => {
-            return Err(FilesError::cancelled());
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    let run_fut = async {
+        let stdout_fut = async {
+            match stdout_pipe {
+                Some(pipe) => match read_capped(pipe, max_stdout_bytes).await {
+                    Ok((_, true)) => Err(true),
+                    Ok((buf, false)) => Ok(buf),
+                    Err(_) => Err(false),
+                },
+                None => Ok(Vec::new()),
+            }
+        };
+        let stderr_fut = async {
+            match stderr_pipe {
+                Some(pipe) => Ok(read_capped(pipe, STDERR_CAP_BYTES)
+                    .await
+                    .map(|(b, _)| b)
+                    .unwrap_or_default()),
+                None => Ok(Vec::new()),
+            }
+        };
+        let (stdout, stderr) = match tokio::try_join!(stdout_fut, stderr_fut) {
+            Ok(pair) => pair,
+            Err(true) => {
+                let _ = child.start_kill();
+                let _ = child.wait().await;
+                return GitRunOutcome::MaxBufferExceeded;
+            }
+            Err(false) => {
+                let _ = child.start_kill();
+                let _ = child.wait().await;
+                return GitRunOutcome::SpawnFailed;
+            }
+        };
+        match child.wait().await {
+            Ok(status) if status.success() => GitRunOutcome::Success { stdout, stderr },
+            Ok(_) => GitRunOutcome::Failed { stderr },
+            Err(_) => GitRunOutcome::SpawnFailed,
         }
     };
 
-    if output.status.success() {
-        Ok(Some(output.stdout))
-    } else {
-        Ok(None)
+    tokio::select! {
+        res = tokio::time::timeout(timeout, run_fut) => match res {
+            Ok(outcome) => outcome,
+            Err(_) => GitRunOutcome::Timeout,
+        },
+        _ = cancel.wait_for(|&c| c) => GitRunOutcome::Cancelled,
+    }
+}
+
+/// Runs a hardened read-only Git command with `kill_on_drop(true)` and optional stdin.
+pub async fn run_readonly_git(
+    args: &[&str],
+    cwd: &Path,
+    stdin_bytes: Option<&[u8]>,
+    timeout: Duration,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<Option<Vec<u8>>, FilesError> {
+    match run_readonly_git_full(args, cwd, stdin_bytes, 8 * 1024 * 1024, timeout, cancel).await {
+        GitRunOutcome::Success { stdout, .. } => Ok(Some(stdout)),
+        GitRunOutcome::Timeout => Err(FilesError::timeout("Git operation timed out.")),
+        GitRunOutcome::Cancelled => Err(FilesError::cancelled()),
+        GitRunOutcome::Failed { .. }
+        | GitRunOutcome::MaxBufferExceeded
+        | GitRunOutcome::SpawnFailed => Ok(None),
     }
 }
 
