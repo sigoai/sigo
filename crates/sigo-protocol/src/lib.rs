@@ -265,6 +265,29 @@ pub const METHOD_COMPUTER_REFRESH_LINK: &str = "/sigo.environment.v1.ComputerSer
 pub const METHOD_COMPUTER_LIST_LOCAL_DEVICES: &str =
     "/sigo.environment.v1.ComputerService/ListLocalDevices";
 
+/// Fully qualified RPC method paths for `sigo.environment.v1.RemoteComputerService` (Local owner only).
+pub const METHOD_REMOTE_COMPUTER_CONNECT: &str =
+    "/sigo.environment.v1.RemoteComputerService/ConnectRemoteComputer";
+pub const METHOD_REMOTE_COMPUTER_LIST_DEVICES: &str =
+    "/sigo.environment.v1.RemoteComputerService/ListRemoteDevices";
+pub const METHOD_REMOTE_COMPUTER_WORKBENCH: &str =
+    "/sigo.environment.v1.RemoteComputerService/CallRemoteWorkbench";
+/// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
+pub const METHOD_REMOTE_COMPUTER_ATTACH: &str =
+    "/sigo.environment.v1.RemoteComputerService/AttachTerminal";
+
+/// Fully qualified RPC method paths for `sigo.environment.v1.RemoteComputerTargetService`
+/// (Trusted Relay device only; refuses Local owners with `device_only`).
+pub const METHOD_REMOTE_COMPUTER_TARGET_STATUS: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/GetRemoteStatus";
+pub const METHOD_REMOTE_COMPUTER_TARGET_CATALOG: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/GetRemoteWorkbenchCatalog";
+pub const METHOD_REMOTE_COMPUTER_TARGET_SCREEN: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/ReadRemoteWorkbenchScreen";
+/// Dedicated raw Relay mux stream for CLI-originated remote terminal attach (`device_only`, write-gated).
+pub const METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS: &str =
+    "/sigo.environment.v1.RemoteComputerTargetService/TerminalRecords";
+
 /// Fully qualified RPC method paths for `sigo.files.v1.FilesService`.
 pub const METHOD_FILES_HELLO: &str = "/sigo.files.v1.FilesService/FilesHello";
 pub const METHOD_FILES_OPEN_ROOT: &str = "/sigo.files.v1.FilesService/OpenRoot";

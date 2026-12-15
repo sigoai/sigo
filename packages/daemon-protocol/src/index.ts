@@ -13,6 +13,7 @@ export {
   CORE_UNAVAILABLE_DOMAIN_CODE,
   DaemonRpcError,
   DECISION_NOT_FOUND_DOMAIN_CODE,
+  DEVICE_ONLY_DOMAIN_CODE,
   INVALID_OAUTH_STATE_DOMAIN_CODE,
   INVALID_REQUEST_DOMAIN_CODE,
   INVALID_SCHEDULE_DOMAIN_CODE,
@@ -48,6 +49,7 @@ export * from "./files.ts";
 export * from "./inbox.ts";
 export * from "./layout.ts";
 export * from "./model-access.ts";
+export * from "./remote-computer.ts";
 export * from "./worktree.ts";
 export {
   AccountLinkLoginSchema,

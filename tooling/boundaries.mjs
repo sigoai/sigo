@@ -50,7 +50,6 @@ const e2eSpecFile = /^tooling\/tests\/[^/]+\.spec\.ts$/;
 export const SPEC_SERVER_IMPORT_ALLOWLIST = new Set([
   "tooling/tests/bootstrap-grant.spec.ts",
   "tooling/tests/cli-doctor.spec.ts",
-  "tooling/tests/cli-terminal-attach.spec.ts",
   "tooling/tests/cloud-environment-integration.spec.ts",
   "tooling/tests/desktop-single-service.spec.ts",
   "tooling/tests/terminal-data-channel.spec.ts",

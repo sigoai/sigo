@@ -45,11 +45,11 @@ use sigo_protocol::{
     METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
     METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
     METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_ENVIRONMENT_STREAM,
-    METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
-    METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
-    METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
-    METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK,
-    METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
+    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
+    METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT,
+    METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG,
+    METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT,
+    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
     METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
     SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method, negotiate_hello,
 };
@@ -72,6 +72,10 @@ use crate::layout::{LayoutManager, register_layout_handlers};
 use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
+use crate::remote_computer::{
+    handle_remote_attach_stream, register_remote_computer_handlers,
+    register_remote_computer_target_handlers,
+};
 use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
@@ -355,6 +359,16 @@ pub async fn serve_authenticated_mux_session_with_options(
     register_workbench_handlers(&server, Arc::clone(&state), peer.clone());
     register_worktree_handlers(&server, Arc::clone(&state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&state), peer.clone());
+    register_remote_computer_handlers(
+        &server,
+        Arc::clone(&state),
+        SessionCaller::Local(peer.clone()),
+    );
+    register_remote_computer_target_handlers(
+        &server,
+        Arc::clone(&state),
+        SessionCaller::Local(peer.clone()),
+    );
     register_conversations_handlers(&server, Arc::clone(&state), peer.clone());
     register_workspace_replica_handlers(&server, Arc::clone(&state), peer.clone());
 
@@ -388,6 +402,18 @@ pub async fn serve_authenticated_mux_session_with_options(
                 let streams = dispatch_state.streams.clone();
                 tokio::spawn(async move {
                     streams.handle_records_stream(mux_stream).await;
+                });
+            } else if decoded_header
+                .as_ref()
+                .is_some_and(|hdr| hdr.method == METHOD_REMOTE_COMPUTER_ATTACH)
+            {
+                if !dispatch_peer.is_local_owner {
+                    mux_stream.reset();
+                    continue;
+                }
+                let attach_state = Arc::clone(&dispatch_state);
+                tokio::spawn(async move {
+                    handle_remote_attach_stream(mux_stream, attach_state).await;
                 });
             } else if let Some(hdr) = decoded_header
                 && is_runtime_method(&hdr.method)

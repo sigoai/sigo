@@ -1,0 +1,196 @@
+syntax = "proto3";
+
+package sigo.environment.v1;
+
+import "sigo/access/v1/access.proto";
+
+// Local-owner cross-Computer initiator service (ADR-0063, ADR-0072).
+// Refuses Relay callers with `owner_only`.
+service RemoteComputerService {
+  rpc ConnectRemoteComputer(ConnectRemoteComputerRequest) returns (ConnectRemoteComputerResponse);
+  rpc ListRemoteDevices(ListRemoteDevicesRequest) returns (ListRemoteDevicesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc CallRemoteWorkbench(CallRemoteWorkbenchRequest) returns (CallRemoteWorkbenchResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// Target-side cross-Computer service served over Relay Noise NK channels (ADR-0063, ADR-0072).
+// Accepts ONLY actively trusted Relay devices; refuses Local owners with `device_only`.
+service RemoteComputerTargetService {
+  rpc GetRemoteStatus(GetRemoteStatusRequest) returns (GetRemoteStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetRemoteWorkbenchCatalog(GetRemoteWorkbenchCatalogRequest) returns (GetRemoteWorkbenchCatalogResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ReadRemoteWorkbenchScreen(ReadRemoteWorkbenchScreenRequest) returns (ReadRemoteWorkbenchScreenResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+enum RemoteComputerOutcome {
+  REMOTE_COMPUTER_OUTCOME_UNSPECIFIED = 0;
+  REMOTE_COMPUTER_OUTCOME_CONNECTED = 1;
+  REMOTE_COMPUTER_OUTCOME_PENDING = 2;
+  REMOTE_COMPUTER_OUTCOME_DEVICES = 3;
+  REMOTE_COMPUTER_OUTCOME_CATALOG = 4;
+  REMOTE_COMPUTER_OUTCOME_SCREEN = 5;
+  REMOTE_COMPUTER_OUTCOME_UNAVAILABLE = 6;
+  REMOTE_COMPUTER_OUTCOME_ERROR = 7;
+  REMOTE_COMPUTER_OUTCOME_READY = 8;
+}
+
+message RemoteComputerTarget {
+  string service_origin = 1;
+  string computer_id = 2;
+  string generation = 3;
+  string bearer = 4;
+}
+
+message RemoteWorkbenchTerminal {
+  string address = 1;
+  string name = 2;
+  string title = 3;
+  string state = 4;
+}
+
+message RemoteWorkbenchPane {
+  string id = 1;
+  string name = 2;
+  string terminal_address = 3;
+}
+
+message RemoteWorkbenchTab {
+  string id = 1;
+  string name = 2;
+  repeated RemoteWorkbenchPane panes = 3;
+}
+
+message RemoteWorkbenchSpace {
+  string id = 1;
+  string name = 2;
+  string checkout_directory = 3;
+  repeated RemoteWorkbenchTab tabs = 4;
+}
+
+message RemoteWorkbenchTarget {
+  string id = 1;
+  string name = 2;
+  string socket_path = 3;
+  string status = 4;
+  repeated RemoteWorkbenchSpace spaces = 5;
+  repeated RemoteWorkbenchTerminal terminals = 6;
+}
+
+message RemoteWorkbenchCatalog {
+  string environment_id = 1;
+  string name = 2;
+  repeated RemoteWorkbenchTarget targets = 3;
+}
+
+message RemoteWorkbenchTerminalRef {
+  string environment_id = 1;
+  string core_id = 2;
+  string address = 3;
+}
+
+message RemoteWorkbenchScreenQuery {
+  RemoteWorkbenchTerminalRef reference = 1;
+  uint32 lines = 2;
+}
+
+message RemoteWorkbenchScreen {
+  string text = 1;
+}
+
+message ConnectRemoteComputerRequest {
+  RemoteComputerTarget target = 1;
+}
+
+message ConnectRemoteComputerResponse {
+  RemoteComputerOutcome outcome = 1;
+  string version = 2;
+  repeated string features = 3;
+  bool allow_remote_writes = 4;
+  bool local_allow_remote_writes = 5;
+  string verification_code = 6;
+  int64 pending_expires_at_ms = 7 [jstype = JS_NUMBER];
+  string error_code = 8;
+}
+
+message ListRemoteDevicesRequest {
+  RemoteComputerTarget target = 1;
+}
+
+message ListRemoteDevicesResponse {
+  RemoteComputerOutcome outcome = 1;
+  string current_device_id = 2;
+  string policy = 3;
+  repeated sigo.access.v1.TrustedDevice devices = 4;
+  repeated sigo.access.v1.PendingApproval approvals = 5;
+  string verification_code = 6;
+  int64 pending_expires_at_ms = 7 [jstype = JS_NUMBER];
+  string error_code = 8;
+}
+
+message CallRemoteWorkbenchRequest {
+  RemoteComputerTarget target = 1;
+  oneof operation {
+    GetRemoteWorkbenchCatalogRequest catalog = 2;
+    RemoteWorkbenchScreenQuery screen = 3;
+  }
+}
+
+message CallRemoteWorkbenchResponse {
+  RemoteComputerOutcome outcome = 1;
+  RemoteWorkbenchCatalog catalog = 2;
+  RemoteWorkbenchScreen screen = 3;
+  string unavailable_reason = 4;
+  string verification_code = 5;
+  int64 pending_expires_at_ms = 6 [jstype = JS_NUMBER];
+  string error_code = 7;
+}
+
+message GetRemoteStatusRequest {}
+
+message GetRemoteStatusResponse {
+  uint32 protocol_version = 1;
+  string app_version = 2;
+  repeated string features = 3;
+  string environment_id = 4;
+  bool allow_remote_writes = 5;
+}
+
+message GetRemoteWorkbenchCatalogRequest {}
+
+message GetRemoteWorkbenchCatalogResponse {
+  RemoteWorkbenchCatalog catalog = 1;
+}
+
+message ReadRemoteWorkbenchScreenRequest {
+  RemoteWorkbenchTerminalRef reference = 1;
+  uint32 lines = 2;
+}
+
+message ReadRemoteWorkbenchScreenResponse {
+  string text = 1;
+}
+
+// Handshake frames exchanged at the start of the raw local Unix socket stream
+// `/sigo.environment.v1.RemoteComputerService/AttachTerminal` before switching to rev-7 binary records.
+message RemoteTerminalAttachInit {
+  RemoteComputerTarget target = 1;
+  string environment_id = 2;
+  string core_id = 3;
+  string address = 4;
+}
+
+message RemoteTerminalAttachReply {
+  RemoteComputerOutcome outcome = 1;
+  bool writable = 2;
+  string verification_code = 3;
+  int64 pending_expires_at_ms = 4 [jstype = JS_NUMBER];
+  string error_code = 5;
+}

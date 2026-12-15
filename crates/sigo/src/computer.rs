@@ -19,7 +19,7 @@ use sigo_service_client::environments::{
 use sigo_service_client::pat::{
     PersonalAccessTokenError, parse_personal_access_token, personal_access_token_expiry_warning,
 };
-use sigo_service_client::signing::{ChannelKeyCertificate, environment_link_message};
+use sigo_service_client::signing::environment_link_message;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::{AcquireOutcome, InstanceLock};
 
@@ -60,8 +60,6 @@ pub(crate) struct ComputerView {
 #[derive(Clone)]
 pub(crate) struct CatalogEntry {
     pub(crate) generation: Option<String>,
-    pub(crate) public_key: String,
-    pub(crate) channel_key_certificate: Option<ChannelKeyCertificate>,
     pub(crate) computer: ComputerView,
 }
 
@@ -203,6 +201,17 @@ pub fn run_connect(computer: String, output: &mut OutputWriter<'_>) -> ExitCode 
         Err(err) => return output.failure(&err),
     };
     match rt.block_on(connect_async(&computer, output)) {
+        Ok(()) => ExitCode::Success,
+        Err(err) => output.failure(&err),
+    }
+}
+
+pub fn run_update_remote(computer: String, output: &mut OutputWriter<'_>) -> ExitCode {
+    let rt = match build_runtime() {
+        Ok(rt) => rt,
+        Err(err) => return output.failure(&err),
+    };
+    match rt.block_on(update_remote_async(&computer)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -372,8 +381,6 @@ fn convert_environment(env: AccountEnvironment, local_id: Option<&str>) -> Catal
     let local = local_id.is_some_and(|id| id == env.id);
     CatalogEntry {
         generation: env.generation,
-        public_key: env.public_key,
-        channel_key_certificate: env.channel_key_certificate,
         computer: ComputerView {
             id: env.id,
             name: env.name,
@@ -745,7 +752,7 @@ async fn connect_async(selector: &str, output: &mut OutputWriter<'_>) -> Result<
         ));
     }
     let _ = require_generation(selected.generation.as_deref())?;
-    let peer = crate::remote_computer::connect_remote_peer(
+    let info = crate::remote_computer::connect_remote_computer(
         &state_dir,
         &catalog,
         selected,
@@ -755,28 +762,17 @@ async fn connect_async(selector: &str, output: &mut OutputWriter<'_>) -> Result<
     .map_err(|err| err.into_cli_error())?;
 
     let app_version = crate::update::current_app_version();
-    let hello = peer
-        .hello(
-            &app_version,
-            vec!["computer".to_owned()],
-            Duration::from_secs(8),
-        )
-        .await
-        .map_err(|_| {
-            peer.close();
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not confirm access to the selected Computer.",
-                "sigo computer list",
-            )
-        })?;
-    peer.close();
-
     let id = &selected.computer.id;
     let name = sanitize_computer_name(&selected.computer.name);
-    let version = &hello.app_version;
-    let update_available = false;
-    let text = format!("Connected to {name} (Sigo {version}).");
+    let version = &info.version;
+    let update_available = is_remote_update_available(version, &app_version);
+    let text = if update_available {
+        format!(
+            "Connected to {name} (Sigo {version}).\nThe Computer service is older. Run sigo computer update {id} to request a signed update."
+        )
+    } else {
+        format!("Connected to {name} (Sigo {version}).")
+    };
     output.result(
         &ComputerConnectRecord {
             record_type: "computer_connect",
@@ -787,6 +783,51 @@ async fn connect_async(selector: &str, output: &mut OutputWriter<'_>) -> Result<
         &text,
     );
     Ok(())
+}
+
+fn is_remote_update_available(remote_version: &str, local_version: &str) -> bool {
+    match (
+        sigo_release::SemVer::parse(remote_version),
+        sigo_release::SemVer::parse(local_version),
+    ) {
+        (Ok(remote), Ok(local)) => remote < local,
+        _ => false,
+    }
+}
+
+async fn update_remote_async(selector: &str) -> Result<(), CliError> {
+    let state_dir = cli_state_dir();
+    let catalog = load_computer_catalog(&state_dir).await?;
+    let selected = select_computer(&catalog, Some(selector), "sigo computer update")?;
+    if selected.computer.local {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "Update this Computer with sigo update.",
+            "sigo update",
+        ));
+    }
+    let _ = require_generation(selected.generation.as_deref())?;
+    let info = crate::remote_computer::connect_remote_computer(
+        &state_dir,
+        &catalog,
+        selected,
+        Duration::from_secs(16),
+    )
+    .await
+    .map_err(|err| err.into_cli_error())?;
+
+    if !info.local_allow_remote_writes || !info.allow_remote_writes {
+        return Err(CliError::new(
+            ErrorCode::RemoteWriteDisabled,
+            "Cross-Computer writes are disabled by a Computer service.",
+            "Run sigo update on the selected Computer.",
+        ));
+    }
+    Err(CliError::new(
+        ErrorCode::Failed,
+        "The selected Computer service has no compatible signed remote updater.",
+        "Run sigo update on the selected Computer.",
+    ))
 }
 
 async fn view_async(
@@ -1951,8 +1992,6 @@ mod tests {
             entries: vec![
                 CatalogEntry {
                     generation: Some("gen-1".to_owned()),
-                    public_key: String::new(),
-                    channel_key_certificate: None,
                     computer: ComputerView {
                         id: "11111111-1111-1111-1111-111111111111".to_owned(),
                         name: "Studio".to_owned(),
@@ -1965,8 +2004,6 @@ mod tests {
                 },
                 CatalogEntry {
                     generation: Some("gen-2".to_owned()),
-                    public_key: String::new(),
-                    channel_key_certificate: None,
                     computer: ComputerView {
                         id: "22222222-2222-2222-2222-222222222222".to_owned(),
                         name: "Studio Mini".to_owned(),
@@ -2013,6 +2050,14 @@ mod tests {
         assert!(validate_rename_input("bad\nline").is_err());
         assert!(validate_rename_input(&"a".repeat(65)).is_err());
         assert_eq!(validate_rename_input(&"a".repeat(64)).unwrap().len(), 64);
+    }
+
+    #[test]
+    fn detects_older_remote_computer_version_for_update_hint() {
+        assert!(is_remote_update_available("1.0.0", "1.1.0"));
+        assert!(!is_remote_update_available("1.1.0", "1.1.0"));
+        assert!(!is_remote_update_available("1.2.0", "1.1.0"));
+        assert!(!is_remote_update_available("invalid", "1.1.0"));
     }
 
     #[test]

@@ -22,6 +22,7 @@ pub mod paths;
 pub mod peer;
 pub mod relay_link;
 pub mod relay_responder;
+pub mod remote_computer;
 pub mod resume_ring;
 pub mod rpc_server;
 pub mod runtime_supervisor;
