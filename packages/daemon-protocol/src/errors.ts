@@ -22,6 +22,8 @@ export const AUTH_FAILED_DOMAIN_CODE = "auth_failed";
 export const MANIFEST_CHANGED_DURING_REVIEW_DOMAIN_CODE = "manifest_changed_during_review";
 export const INVALID_OAUTH_STATE_DOMAIN_CODE = "invalid_oauth_state";
 export const UPSTREAM_ERROR_DOMAIN_CODE = "upstream_error";
+export const TERMINAL_UNAVAILABLE_DOMAIN_CODE = "terminal_unavailable";
+export const PREVIEW_UNAVAILABLE_DOMAIN_CODE = "preview_unavailable";
 
 export class DaemonRpcError extends Error {
   readonly status: StatusCode;

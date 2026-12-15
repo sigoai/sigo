@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package sigo.terminals.v1;
+
+import "sigo/environment/v1/stream.proto";
+
+// Terminal directory, finished-terminal rerun, finished screen snapshot,
+// read-only live terminal previews, and owner-only Desktop screenshot staging (ADR-0072, SIGO-842).
+service TerminalDirectoryService {
+  rpc ListDirectory(ListDirectoryRequest) returns (ListDirectoryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc RerunTerminal(RerunTerminalRequest) returns (RerunTerminalResponse);
+  rpc ReadFinishedScreen(ReadFinishedScreenRequest) returns (ReadFinishedScreenResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ReadTerminalPreviews(ReadTerminalPreviewsRequest) returns (ReadTerminalPreviewsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc StreamTerminalPreviews(StreamTerminalPreviewsRequest) returns (stream StreamTerminalPreviewsResponse);
+  rpc StageScreenshot(StageScreenshotRequest) returns (StageScreenshotResponse);
+}
+
+message DirectoryTerminalRef {
+  string environment_id = 1;
+  string core_id = 2;
+  string address = 3;
+}
+
+message ListDirectoryRequest {
+  bool refresh = 1;
+}
+
+message ListDirectoryResponse {
+  sigo.environment.v1.EnvironmentDirectory directory = 1;
+}
+
+message RerunTerminalRequest {
+  DirectoryTerminalRef reference = 1;
+}
+
+message RerunTerminalResponse {
+  string address = 1;
+}
+
+message ReadFinishedScreenRequest {
+  DirectoryTerminalRef reference = 1;
+}
+
+message ReadFinishedScreenResponse {
+  string text = 1;
+}
+
+message ReadTerminalPreviewsRequest {
+  repeated DirectoryTerminalRef references = 1;
+  optional uint32 lines = 2;
+}
+
+message ReadTerminalPreviewsResponse {
+  map<string, string> previews = 1;
+}
+
+message StreamTerminalPreviewsRequest {
+  repeated DirectoryTerminalRef references = 1;
+  optional uint32 lines = 2;
+}
+
+message TerminalPreviewDelta {
+  map<string, string> upserts = 1;
+  repeated string removes = 2;
+}
+
+message StreamTerminalPreviewsResponse {
+  uint64 revision = 1 [jstype = JS_NUMBER];
+  oneof event {
+    ReadTerminalPreviewsResponse snapshot = 2;
+    TerminalPreviewDelta delta = 3;
+  }
+}
+
+message StageScreenshotRequest {
+  DirectoryTerminalRef target = 1;
+  string name = 2;
+  bytes data = 3;
+}
+
+message StageScreenshotResponse {
+  string path = 1;
+}

@@ -254,6 +254,10 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
         ),
     );
     let layout = LayoutManager::new(streams.clone(), agents.clone());
+    let terminal_directory = sigo_daemon::terminal_directory::TerminalDirectoryManager::new(
+        streams.clone(),
+        layout.clone(),
+    );
     let worktree = WorktreeManager::new(
         state_dir.clone(),
         streams.clone(),
@@ -277,6 +281,7 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
         agents,
         inbox,
         layout,
+        terminal_directory,
         worktree,
         workspace_replica: WorkspaceReplicaManager::new(state_dir.clone(), None),
         runtime: RuntimeSupervisor::new(

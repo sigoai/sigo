@@ -26,6 +26,7 @@ pub mod runtime_supervisor;
 pub mod service;
 pub mod streams;
 pub mod supervisor;
+pub mod terminal_directory;
 pub mod terminal_images;
 pub mod updater;
 pub mod workbench;
@@ -233,6 +234,10 @@ mod tests {
             ),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
+            streams.clone(),
+            layout.clone(),
+        );
         let worktree = crate::worktree::WorktreeManager::new(
             state.clone(),
             streams.clone(),
@@ -259,6 +264,7 @@ mod tests {
             agents,
             inbox,
             layout,
+            terminal_directory,
             worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state.clone(),

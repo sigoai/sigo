@@ -83,6 +83,7 @@ use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
+use crate::terminal_directory::{TerminalDirectoryManager, register_terminal_directory_handlers};
 use crate::workbench::{handle_get_catalog, handle_read_screen};
 use crate::workspace_replica::{ReplicaError, WorkspaceReplicaManager};
 use crate::worktree::{WorktreeManager, register_worktree_handlers};
@@ -112,6 +113,7 @@ pub struct DaemonRpcState {
     pub agents: AgentProjectionManager,
     pub inbox: InboxService,
     pub layout: LayoutManager,
+    pub terminal_directory: TerminalDirectoryManager,
     pub worktree: WorktreeManager,
     pub workspace_replica: WorkspaceReplicaManager,
     pub runtime: RuntimeSupervisor,
@@ -354,6 +356,7 @@ pub async fn serve_authenticated_mux_session_with_options(
         SessionCaller::Local(peer.clone()),
     );
     register_layout_handlers(&server, Arc::clone(&state), peer.clone());
+    register_terminal_directory_handlers(&server, Arc::clone(&state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
     register_agent_handlers(&server, Arc::clone(&state), peer.clone());
     register_inbox_handlers(&server, Arc::clone(&state), peer.clone());

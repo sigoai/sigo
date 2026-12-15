@@ -9,6 +9,11 @@ import {
 import { startHostDaemon } from "../../../apps/host-daemon/src/daemon.ts";
 import { compiledSigo, runHostDaemon } from "../host-daemon-fixture.ts";
 import {
+  callProtoLayoutHttpRoute,
+  connectProtoLocalDaemon,
+  streamProtoLayoutWatchAsNdjsonResponse,
+} from "../proto-backend/index.ts";
+import {
   workbenchClient,
   type ContractCore,
   type ContractEnvironment,
@@ -83,6 +88,40 @@ export async function startRustDesktopContract({
         return workbenchClient(
           {
             async post(path, body, signal) {
+              if (
+                (path === "/api/layout" ||
+                  path === "/api/layout/edit" ||
+                  path === "/api/layout/watch") &&
+                Buffer.byteLength(body, "utf8") <= 4096
+              ) {
+                let parsed: unknown = {};
+                if (body.length > 0) {
+                  try {
+                    parsed = JSON.parse(body);
+                  } catch {
+                    return {
+                      response: Response.json({ error: "invalid_request" }, { status: 400 }),
+                    };
+                  }
+                }
+                const client = await connectProtoLocalDaemon(stateDirectory);
+                if (path === "/api/layout/watch") {
+                  const response = await streamProtoLayoutWatchAsNdjsonResponse(
+                    client.session,
+                    parsed,
+                    () => client.close(),
+                    signal,
+                  );
+                  return { response };
+                }
+                try {
+                  return {
+                    response: await callProtoLayoutHttpRoute(client.rpc, path, parsed, signal),
+                  };
+                } finally {
+                  client.close();
+                }
+              }
               const request = new Request(`sigo-local://workbench${path}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },

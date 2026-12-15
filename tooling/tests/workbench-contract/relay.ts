@@ -21,7 +21,6 @@ const PROTO_RELAY_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
   "layout-watch": "Layout watch stream is owned by the Stage 7 Layout slice (SIGO-841)",
   "create-terminal":
     "Layout create-terminal intent is owned by the Stage 7 Layout slice (SIGO-841)",
-  rerun: "Terminal rerun endpoint is owned by the Stage 7 Terminals workbench slice (SIGO-842)",
   "oversized-body": "Oversized JSON request body limit is enforced per-RPC in Protobuf mux framing",
   "core-choice":
     "Core selection and log endpoints are owned by the Stage 7 Core management slice (SIGO-840)",

@@ -725,6 +725,10 @@ mod tests {
             streams.clone(),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
+            streams.clone(),
+            layout.clone(),
+        );
         let inbox = crate::agents::inbox_service::InboxService::new(
             agents.clone(),
             crate::agents::inbox_store::InboxMarksStore::new(
@@ -756,6 +760,7 @@ mod tests {
             agents,
             inbox,
             layout,
+            terminal_directory,
             worktree,
             workspace_replica: WorkspaceReplicaManager::new(state_dir.to_path_buf(), None),
             runtime: RuntimeSupervisor::new(

@@ -39,6 +39,7 @@ use crate::rpc_server::{
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
+use crate::terminal_directory::TerminalDirectoryManager;
 use crate::workspace_replica::{ReplicaCredentialReader, WorkspaceReplicaManager};
 use crate::worktree::WorktreeManager;
 
@@ -371,6 +372,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     );
     let inbox = InboxService::new(agents.clone(), inbox_marks.clone());
     let layout = LayoutManager::new(streams.clone(), agents.clone());
+    let terminal_directory = TerminalDirectoryManager::new(streams.clone(), layout.clone());
     let worktree = WorktreeManager::new(
         options.state_dir.clone(),
         streams.clone(),
@@ -455,6 +457,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             "layout".to_owned(),
             "runtime-ondemand".to_owned(),
             "status".to_owned(),
+            "terminal-directory".to_owned(),
             "terminal-records-v7".to_owned(),
             "workspace-replica".to_owned(),
             "worktree".to_owned(),
@@ -469,6 +472,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         agents: agents.clone(),
         inbox: inbox.clone(),
         layout,
+        terminal_directory,
         worktree,
         workspace_replica: workspace_replica.clone(),
         runtime: runtime.clone(),

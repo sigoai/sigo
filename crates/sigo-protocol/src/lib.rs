@@ -295,6 +295,20 @@ pub const METHOD_INBOX_GET: &str = "/sigo.terminals.v1.InboxService/GetInbox";
 pub const METHOD_INBOX_STREAM: &str = "/sigo.terminals.v1.InboxService/StreamInbox";
 pub const METHOD_INBOX_MARK: &str = "/sigo.terminals.v1.InboxService/MarkInbox";
 
+/// Fully qualified RPC method paths for `sigo.terminals.v1.TerminalDirectoryService`.
+pub const METHOD_TERMINAL_DIRECTORY_LIST: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/ListDirectory";
+pub const METHOD_TERMINAL_DIRECTORY_RERUN: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/RerunTerminal";
+pub const METHOD_TERMINAL_DIRECTORY_READ_FINISHED_SCREEN: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/ReadFinishedScreen";
+pub const METHOD_TERMINAL_DIRECTORY_READ_PREVIEWS: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/ReadTerminalPreviews";
+pub const METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/StreamTerminalPreviews";
+pub const METHOD_TERMINAL_DIRECTORY_STAGE_SCREENSHOT: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/StageScreenshot";
+
 /// Fully qualified RPC method paths for `sigo.terminals.v1.WorkbenchService`.
 pub const METHOD_WORKBENCH_GET_CATALOG: &str = "/sigo.terminals.v1.WorkbenchService/GetCatalog";
 pub const METHOD_WORKBENCH_READ_SCREEN: &str = "/sigo.terminals.v1.WorkbenchService/ReadScreen";
@@ -392,6 +406,7 @@ pub const DOMAIN_CODE_INVALID_BRANCH: &str = "invalid_branch";
 pub const DOMAIN_CODE_AGENT_AVAILABILITY_UNKNOWN: &str = "agent_availability_unknown";
 pub const DOMAIN_CODE_AGENT_LIMITS_UNKNOWN: &str = "agent_limits_unknown";
 pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
+pub const DOMAIN_CODE_PREVIEW_UNAVAILABLE: &str = "preview_unavailable";
 pub const DOMAIN_CODE_OUTSIDE_ROOT: &str = "outside_root";
 
 /// Supported Environment protocol versions for this build.

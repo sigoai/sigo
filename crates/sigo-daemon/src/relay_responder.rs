@@ -59,6 +59,9 @@ use crate::rpc_server::{
     register_terminal_handlers_for_caller, register_workbench_handlers_for_caller,
     register_workspace_replica_handlers_for_caller,
 };
+use crate::terminal_directory::{
+    register_terminal_directory_handlers, register_terminal_directory_handlers_for_caller,
+};
 use crate::worktree::register_worktree_handlers_for_caller;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
@@ -607,6 +610,11 @@ async fn serve_relay_mux_session(
     register_files_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_inbox_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
+    register_terminal_directory_handlers_for_caller(
+        &server,
+        Arc::clone(&rpc_state),
+        caller.clone(),
+    );
     register_worktree_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workbench_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
@@ -759,6 +767,7 @@ pub async fn serve_mux_session(
         SessionCaller::Local(peer.clone()),
     );
     register_layout_handlers(&server, Arc::clone(&rpc_state), peer.clone());
+    register_terminal_directory_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_inbox_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&rpc_state), peer.clone());
@@ -1378,6 +1387,10 @@ mod tests {
             ),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
+            streams.clone(),
+            layout.clone(),
+        );
         let worktree = crate::worktree::WorktreeManager::new(
             state_dir.clone(),
             streams.clone(),
@@ -1401,6 +1414,7 @@ mod tests {
             agents,
             inbox,
             layout,
+            terminal_directory,
             worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state_dir.clone(),
@@ -1538,6 +1552,10 @@ mod tests {
             ),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
+            streams.clone(),
+            layout.clone(),
+        );
         let worktree = crate::worktree::WorktreeManager::new(
             state_dir.clone(),
             streams.clone(),
@@ -1561,6 +1579,7 @@ mod tests {
             agents,
             inbox,
             layout,
+            terminal_directory,
             worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state_dir.clone(),

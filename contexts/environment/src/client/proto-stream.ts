@@ -156,13 +156,18 @@ function mapMachineStatus(machine: ProtoMachineTargetStatus): MachineTargetStatu
 }
 
 function mapProjectedTerminal(terminal: ProtoProjectedTerminal): ProjectedTerminal {
+  const isFinished = terminal.state === "finished" || terminal.state === "exited";
   return {
     address: terminal.address,
     name: terminal.name ?? null,
     title: terminal.title,
-    state: terminal.state === "finished" || terminal.state === "exited" ? "finished" : "live",
+    state: isFinished ? "finished" : "live",
     ...(terminal.cwd !== undefined && { cwd: terminal.cwd }),
-    ...(terminal.exitCode !== undefined && { exitCode: terminal.exitCode }),
+    ...(isFinished
+      ? { exitCode: terminal.exitCode ?? null }
+      : terminal.exitCode !== undefined
+        ? { exitCode: terminal.exitCode }
+        : {}),
     ...(terminal.finishedAtMs !== undefined && { finishedAt: terminal.finishedAtMs }),
     ...(terminal.program !== undefined && {
       program: {
@@ -205,6 +210,12 @@ function mapDirectory(dir: ProtoEnvironmentDirectory): EnvironmentDirectory {
     ...(dir.coreStatus !== undefined && { coreStatus: mapLocalCoreStatus(dir.coreStatus) }),
     cores: dir.cores.map(mapProjectedCore),
   };
+}
+
+export function decodeProtoEnvironmentDirectory(
+  dir: ProtoEnvironmentDirectory,
+): EnvironmentDirectory {
+  return mapDirectory(dir);
 }
 
 /** Convert a Protobuf `StreamEnvironmentResponse` into a validated `EnvironmentStreamEvent`. */

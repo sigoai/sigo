@@ -10,6 +10,7 @@ import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
 import { registerProtoModelAccessRoutes } from "./model-access.ts";
 import { defaultProtoBackendRegistry } from "./registry.ts";
 import { registerProtoRoutineRoutes } from "./routines.ts";
+import { registerProtoTerminalDirectoryRoutes } from "./terminal-directory.ts";
 import { registerProtoWorktreeRoutes } from "./worktree.ts";
 
 registerProtoAccessRoutes(defaultProtoBackendRegistry);
@@ -23,6 +24,7 @@ registerProtoLayoutRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
 registerProtoModelAccessRoutes(defaultProtoBackendRegistry);
 registerProtoRoutineRoutes(defaultProtoBackendRegistry);
+registerProtoTerminalDirectoryRoutes(defaultProtoBackendRegistry);
 registerProtoWorktreeRoutes(defaultProtoBackendRegistry);
 
 export { protoEnvironmentFetch, registerProtoAccessRoutes } from "./access.ts";
@@ -82,6 +84,12 @@ export {
   resolveTestDaemonProtocol,
   type TestDaemonProtocol,
 } from "./switch.ts";
+export {
+  callProtoTerminalDirectoryHttpRoute,
+  isProtoTerminalDirectoryPath,
+  registerProtoTerminalDirectoryRoutes,
+  streamProtoTerminalPreviewsAsNdjsonResponse,
+} from "./terminal-directory.ts";
 export {
   attachUnixSocketCarrier,
   createUnixSocketCarrier,
