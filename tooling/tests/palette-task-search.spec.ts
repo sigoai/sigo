@@ -43,6 +43,7 @@ async function seedTasks(
   owner: TestAccount,
   workspaceId: string,
   titles: readonly string[],
+  parentTitle?: string,
 ) {
   const session = openWorkspaceSyncSession({
     workspaceId,
@@ -53,6 +54,13 @@ async function seedTasks(
   try {
     await session.ready;
     for (const title of titles) await createTaskOptimistically(session, { title }).confirmed;
+    if (parentTitle) {
+      const parent = await createTaskOptimistically(session, { title: parentTitle }).confirmed;
+      await createTaskOptimistically(session, {
+        title: "Confirm webhook coverage",
+        parentTaskId: parent.id,
+      }).confirmed;
+    }
   } finally {
     session.close();
   }
@@ -92,7 +100,13 @@ test.describe("Command palette: account-wide Task search (SIGO-742)", () => {
       await addWorkspaceMember(d1, ops.id, leen, { invitedBy: mei });
       await addWorkspaceMember(d1, docs.id, leen, { invitedBy: mei });
       await seedTasks(service, leen, payments.id, ["Checkout redesign", "Operations sweep audit"]);
-      await seedTasks(service, mei, ops.id, ["Checkout alerts", "Rotate keys"]);
+      await seedTasks(
+        service,
+        mei,
+        ops.id,
+        ["Checkout alerts", "Rotate keys"],
+        "Make notifications reliable",
+      );
       await seedTasks(service, mei, docs.id, ["Release notes draft"]);
       await seedTasks(service, eve, secret.id, ["Checkout secret plan"]);
 
@@ -132,6 +146,19 @@ test.describe("Command palette: account-wide Task search (SIGO-742)", () => {
       await expect(palette.locator('[data-kind="task"]', { hasText: "PAY-1" })).toHaveCount(1);
       await expect(palette.getByText("Checkout secret plan")).toHaveCount(0);
       expect(searches).toEqual(["checkout"]);
+
+      // Remote sub-tasks carry parent context even though Ops has no local replica on this device.
+      await search.fill("Confirm webhook coverage");
+      const subTask = palette.locator('[data-kind="task"]', {
+        hasText: "OPS-4 Confirm webhook coverage",
+      });
+      await expect(subTask.locator('[data-slot="task-parent-title"]')).toHaveText(
+        "Make notifications reliable",
+      );
+      await expect(subTask.locator('[data-slot="task-parent-title"]')).toHaveAttribute(
+        "title",
+        "OPS-3 Make notifications reliable",
+      );
 
       // Late remote prefix matches (OPS-1, OPS-2) land above the local fuzzy match (PAY-2 Operations sweep audit),
       // while the row the user moved to before they arrived stays selected.

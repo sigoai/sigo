@@ -52,6 +52,23 @@ describe("Task Palette items", () => {
     expect(search("safari", tasks)).toEqual(["PAY-41 Fix Safari pay click"]);
   });
 
+  it("shows a live parent's title on its sub-task without changing how it matches", () => {
+    const [parent, child] = tasks;
+    if (!parent || !child) throw new Error("Expected two Tasks");
+    const rows = [parent, { ...child, parentTaskId: parent.id }];
+    const items = taskPaletteItems({
+      workspaceId: "ws-1",
+      workspaceName: "Payments",
+      tasks: rows,
+      statusName: () => "Planned",
+    });
+    expect(items[1]?.accessories?.parent).toEqual({
+      title: "Fix Safari pay click",
+      identifier: "PAY-41",
+    });
+    expect(search("safari", rows)).toEqual(["PAY-41 Fix Safari pay click"]);
+  });
+
   it("never match a word that appears only in the description", () => {
     expect(search("idempotency", tasks)).toEqual([]);
   });
@@ -85,7 +102,14 @@ describe("taskSearchPaletteItems", () => {
   it("projects remote search hits like local Task items, without status or description", () => {
     const items = taskSearchPaletteItems(
       [
-        { workspaceId: "ws-2", taskId: "t7", number: 7, identifier: "OPS-7", title: "Rotate keys" },
+        {
+          workspaceId: "ws-2",
+          taskId: "t7",
+          number: 7,
+          identifier: "OPS-7",
+          title: "Rotate keys",
+          parent: { title: "Audit access", identifier: "OPS-3" },
+        },
         { workspaceId: "ws-gone", taskId: "t8", number: 8, identifier: "OLD-8", title: "Old" },
       ],
       (workspaceId) => (workspaceId === "ws-2" ? "Ops" : undefined),
@@ -95,6 +119,7 @@ describe("taskSearchPaletteItems", () => {
         ref: { kind: "task", workspaceId: "ws-2", taskId: "t7" },
         title: "OPS-7 Rotate keys",
         subtitle: "Ops",
+        accessories: { parent: { title: "Audit access", identifier: "OPS-3" } },
         searchTerms: [],
         primaryCommand: "open-task",
         enterable: false,

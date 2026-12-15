@@ -8,7 +8,6 @@ import { isEditableShortcutTarget, isTaskComposingKey } from "./task-undo-stack.
 interface UseTaskListKeyboardOptions {
   readonly canMutate: boolean;
   readonly newTaskOpen: boolean;
-  readonly isProjectList: boolean;
   readonly layout: TaskLayout;
   readonly projectId: string | undefined;
   readonly flatItems: readonly VirtualListItem[];
@@ -28,7 +27,6 @@ interface UseTaskListKeyboardOptions {
 export function useTaskListKeyboard({
   canMutate,
   newTaskOpen,
-  isProjectList,
   layout,
   projectId,
   flatItems,
@@ -61,7 +59,7 @@ export function useTaskListKeyboard({
       return;
     }
 
-    if (isProjectList && layout === "kanban" && !(event.metaKey || event.ctrlKey)) return;
+    if (layout === "kanban") return;
 
     // List navigation (`ArrowDown`/`J`, `ArrowUp`/`K`, `Enter`).
     if (!hasModifier && !event.shiftKey && (key === "ArrowDown" || lower === "j")) {

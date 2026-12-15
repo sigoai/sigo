@@ -25,22 +25,26 @@ export function taskPaletteTitle(identifier: string | null, title: string): stri
 /** One item per live Task; the title leads with the identifier (`SIGO-723 Project lifecycle`). */
 export function taskPaletteItems(snapshot: TaskPaletteSnapshot): PaletteItem[] {
   const { workspaceId, workspaceName, statusName } = snapshot;
-  return snapshot.tasks.flatMap((task) =>
-    task.deletedAt === null
-      ? [
-          {
-            ref: { kind: "task", workspaceId, taskId: task.id },
-            title: taskPaletteTitle(task.identifier, task.title),
-            subtitle: [workspaceName, statusName(task.statusId)]
-              .filter((part): part is string => Boolean(part))
-              .join(" · "),
-            searchTerms: [],
-            primaryCommand: OPEN_TASK_COMMAND,
-            enterable: false,
-          } satisfies PaletteItem,
-        ]
-      : [],
-  );
+  const liveTasks = snapshot.tasks.filter((task) => task.deletedAt === null);
+  const byId = new Map(liveTasks.map((task) => [task.id, task]));
+  const items: PaletteItem[] = [];
+  for (const task of liveTasks) {
+    const parent = task.parentTaskId === null ? undefined : byId.get(task.parentTaskId);
+    items.push({
+      ref: { kind: "task", workspaceId, taskId: task.id },
+      title: taskPaletteTitle(task.identifier, task.title),
+      subtitle: [workspaceName, statusName(task.statusId)]
+        .filter((part): part is string => Boolean(part))
+        .join(" · "),
+      ...(parent && {
+        accessories: { parent: { title: parent.title, identifier: parent.identifier } },
+      }),
+      searchTerms: [],
+      primaryCommand: OPEN_TASK_COMMAND,
+      enterable: false,
+    });
+  }
+  return items;
 }
 
 /**
@@ -57,6 +61,7 @@ export function taskSearchPaletteItems(
       ref: { kind: "task", workspaceId: hit.workspaceId, taskId: hit.taskId },
       title: taskPaletteTitle(hit.identifier, hit.title),
       ...(subtitle && { subtitle }),
+      ...(hit.parent && { accessories: { parent: hit.parent } }),
       searchTerms: [],
       primaryCommand: OPEN_TASK_COMMAND,
       enterable: false,

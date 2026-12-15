@@ -9,6 +9,7 @@ import {
   DEFAULT_TASK_STATUSES,
   queryTasks,
   type QueryTasksResult,
+  type TaskListPresentationOptions,
   type TaskListFilters,
   type TaskListScope,
   type TaskRow,
@@ -69,12 +70,14 @@ export interface UseFilteredWorkspaceTasksOptions {
   readonly currentAccountId?: string | null | undefined;
   readonly filters?: TaskListFilters | undefined;
   readonly search?: string | undefined;
+  readonly list?: TaskListPresentationOptions | undefined;
   readonly now?: number | undefined;
   readonly includeEmptyOpenGroups?: boolean | undefined;
 }
 
 export interface UseFilteredWorkspaceTasksResult extends QueryTasksResult {
   readonly statuses: readonly TaskStatusRow[];
+  readonly tasks: readonly TaskRow[];
   readonly isReady: boolean;
 }
 
@@ -95,11 +98,13 @@ export function useFilteredWorkspaceTasks(
     currentAccountId: options.currentAccountId,
     filters: options.filters,
     search: options.search,
+    list: options.list,
     now: options.now,
     includeEmptyOpenGroups: options.includeEmptyOpenGroups,
   });
   return {
     ...queried,
+    tasks: tasks.items,
     statuses: statuses.items,
     isReady: tasks.isReady && statuses.isReady,
   };

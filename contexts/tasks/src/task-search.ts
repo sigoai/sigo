@@ -90,12 +90,19 @@ const matchTierSchema: z.ZodEnum<{
   fuzzy: "fuzzy";
 }> = z.enum(["exact", "prefix", "word-initial", "fuzzy"]);
 
+const taskSearchParentSchema: z.ZodObject<{ title: z.ZodString; identifier: z.ZodString }> =
+  z.object({
+    title: z.string(),
+    identifier: z.string().min(1),
+  });
+
 /** One hit inside a Workspace, with its match quality so the service can merge Workspaces by relevance. */
 export const workspaceTaskHitSchema: z.ZodObject<{
   taskId: z.ZodString;
   number: z.ZodNumber;
   identifier: z.ZodString;
   title: z.ZodString;
+  parent: z.ZodOptional<typeof taskSearchParentSchema>;
   tier: typeof matchTierSchema;
   score: z.ZodNumber;
 }> = z.object({
@@ -103,6 +110,7 @@ export const workspaceTaskHitSchema: z.ZodObject<{
   number: z.number().int().positive(),
   identifier: z.string().min(1),
   title: z.string(),
+  parent: taskSearchParentSchema.optional(),
   tier: matchTierSchema,
   score: z.number(),
 });
@@ -120,12 +128,14 @@ export const taskSearchHitSchema: z.ZodObject<{
   number: z.ZodNumber;
   identifier: z.ZodString;
   title: z.ZodString;
+  parent: z.ZodOptional<typeof taskSearchParentSchema>;
 }> = z.object({
   workspaceId: z.string().min(1),
   taskId: taskIdSchema,
   number: z.number().int().positive(),
   identifier: z.string().min(1),
   title: z.string(),
+  parent: taskSearchParentSchema.optional(),
 });
 export type TaskSearchHit = z.infer<typeof taskSearchHitSchema>;
 
