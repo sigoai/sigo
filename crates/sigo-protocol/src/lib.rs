@@ -12,11 +12,27 @@ pub mod rpc {
     }
 }
 
+pub mod terminal {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.terminal.v1.rs"));
+    }
+}
+
 /// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`.
 pub const METHOD_ENVIRONMENT_HELLO: &str = "/sigo.environment.v1.EnvironmentService/Hello";
 pub const METHOD_ENVIRONMENT_STATUS: &str = "/sigo.environment.v1.EnvironmentService/Status";
 pub const METHOD_ENVIRONMENT_DIAGNOSTICS: &str =
     "/sigo.environment.v1.EnvironmentService/Diagnostics";
+
+/// Fully qualified RPC method paths for `sigo.terminal.v1.TerminalService`.
+pub const METHOD_TERMINAL_LIST_CATALOG: &str = "/sigo.terminal.v1.TerminalService/ListCatalog";
+pub const METHOD_TERMINAL_SEND_INPUT: &str = "/sigo.terminal.v1.TerminalService/SendInput";
+pub const METHOD_TERMINAL_EXEC_PROGRAM: &str = "/sigo.terminal.v1.TerminalService/ExecProgram";
+pub const METHOD_TERMINAL_PREPARE_RESTART: &str =
+    "/sigo.terminal.v1.TerminalService/PrepareRestart";
+
+/// Dedicated raw mux stream path for revision 7 binary terminal records (`InteractiveTerminal`, uncompressed).
+pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminal.v1.TerminalService/Records";
 
 /// Stable domain error codes carried in `sigo.rpc.v1.Trailer.domain_code`.
 pub const DOMAIN_CODE_UPDATE_CLIENT: &str = "update_client";

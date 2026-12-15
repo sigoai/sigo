@@ -2297,8 +2297,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sigo-channel",
  "sigo-daemon",
  "sigo-protocol",
+ "sigo-records",
  "sigo-service-client",
  "sigo-store",
  "tokio",
@@ -2326,6 +2328,7 @@ dependencies = [
 name = "sigo-daemon"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "herdr-client",
  "libc",
  "prost",
@@ -2335,6 +2338,7 @@ dependencies = [
  "sha2 0.10.9",
  "sigo-channel",
  "sigo-protocol",
+ "sigo-records",
  "sigo-service-client",
  "sigo-store",
  "thiserror",
@@ -2351,6 +2355,15 @@ dependencies = [
  "prost-build",
  "protox",
  "sigo-channel",
+]
+
+[[package]]
+name = "sigo-records"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

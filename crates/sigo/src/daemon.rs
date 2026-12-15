@@ -9,6 +9,7 @@ use sigo_daemon::core_probe::{
     CoreConfig, CoreReportJson, describe_core_human, format_core_report_json,
 };
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, record_failure_and_backoff, start_daemon};
+use sigo_daemon::handoff::ENV_HANDOFF_PATH;
 use sigo_daemon::loopback::read_local_owner_info;
 use sigo_daemon::service::{
     ServiceError, ServiceManagerKind, ServiceState, daemon_registration, install_service,
@@ -201,6 +202,9 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
 
     let state_dir = cli_state_dir();
     let managed = std::env::var("SIGO_DAEMON_MANAGED").as_deref() == Ok("1");
+    let handoff_path = std::env::var_os(ENV_HANDOFF_PATH)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
     let core_config = CoreConfig::from_env(explicit_sockets);
 
     // Bounded worker & blocking thread pools keep idle footprint well under the 20 MiB budget (ADR-0072).
@@ -232,6 +236,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
             port,
             managed,
             core_config: core_config.clone(),
+            handoff_path,
         })
         .await
         {
@@ -271,7 +276,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
                     DAEMON_RUN_NEXT,
                 ))
             }
-            StartOutcome::Started(daemon) => {
+            StartOutcome::Started(mut daemon) => {
                 if !json_mode {
                     let mut out = std::io::stdout().lock();
                     let _ = writeln!(out, "Listening at {}", daemon.origin);
@@ -307,8 +312,39 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
                     let _ = std::io::stdout().flush();
                 }
 
-                let _ = stop_rx.wait_for(|&stopped| stopped).await;
-                daemon.stop().await;
+                #[cfg(unix)]
+                {
+                    use tokio::signal::unix::{SignalKind, signal};
+                    let mut sigusr2 = signal(SignalKind::user_defined2()).ok();
+                    tokio::select! {
+                        _ = stop_rx.wait_for(|&stopped| stopped) => {
+                            daemon.stop().await;
+                        }
+                        maybe_req = daemon.recv_restart_request() => {
+                            if let Some(req) = maybe_req {
+                                let _ = daemon
+                                    .perform_planned_restart(req.next_executable, Some(req.reply))
+                                    .await;
+                            } else {
+                                daemon.stop().await;
+                            }
+                        }
+                        _ = async {
+                            if let Some(ref mut s) = sigusr2 {
+                                s.recv().await;
+                            } else {
+                                std::future::pending::<()>().await;
+                            }
+                        } => {
+                            let _ = daemon.perform_planned_restart(None, None).await;
+                        }
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = stop_rx.wait_for(|&stopped| stopped).await;
+                    daemon.stop().await;
+                }
                 ExitCode::Success
             }
         }

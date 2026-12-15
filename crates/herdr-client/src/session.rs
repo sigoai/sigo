@@ -351,6 +351,78 @@ impl Drop for CoreEventSubscription {
     }
 }
 
+/// Lightweight cloneable writer half of a `CoreTerminalChannel` (`send_input`, `send_resize`,
+/// `send_facts`, `close`), allowing a background task to drain inbound frames and return byte
+/// credits independently.
+#[derive(Clone)]
+pub struct CoreTerminalWriter {
+    channel: u32,
+    size_control: bool,
+    automatic_input: bool,
+    cmd_tx: mpsc::UnboundedSender<DriverCmd>,
+}
+
+impl CoreTerminalWriter {
+    pub fn channel(&self) -> u32 {
+        self.channel
+    }
+
+    pub fn size_control(&self) -> bool {
+        self.size_control
+    }
+
+    pub fn send_input(&self, data: &[u8]) -> Result<(), CoreError> {
+        self.send_raw_frame(FrameKind::Data, data.to_vec())
+    }
+
+    pub fn send_automatic_input(&self, data: &[u8]) -> Result<(), CoreError> {
+        let kind = if self.automatic_input {
+            FrameKind::AutomaticInput
+        } else {
+            FrameKind::Data
+        };
+        self.send_raw_frame(kind, data.to_vec())
+    }
+
+    pub fn send_resize(&self, grid: Grid) -> Result<(), CoreError> {
+        self.send_raw_frame(FrameKind::Resize, encode_resize_payload(grid).to_vec())
+    }
+
+    pub fn send_size_control(&self, grid: Grid, active: bool) -> Result<(), CoreError> {
+        self.send_raw_frame(
+            FrameKind::SizeControl,
+            encode_size_control_payload(grid, active).to_vec(),
+        )
+    }
+
+    pub fn send_facts(&self, display: &Display) -> Result<(), CoreError> {
+        let payload = encode_facts_payload(display)?;
+        self.send_raw_frame(FrameKind::Facts, payload)
+    }
+
+    pub fn close(&self) {
+        let _ = self.cmd_tx.send(DriverCmd::CloseAttachChannel {
+            channel: self.channel,
+        });
+    }
+
+    fn send_raw_frame(&self, kind: FrameKind, payload: Vec<u8>) -> Result<(), CoreError> {
+        self.cmd_tx
+            .send(DriverCmd::SendAttachFrame {
+                channel: self.channel,
+                kind,
+                payload,
+            })
+            .map_err(|_| {
+                CoreError::session(CoreSessionError::new(
+                    CoreSessionErrorStage::Stream,
+                    CoreSessionErrorCode::Closed,
+                    "Core session is closed.",
+                ))
+            })
+    }
+}
+
 /// Live `terminal.attach` framed channel handle.
 pub struct CoreTerminalChannel {
     channel: u32,
@@ -384,6 +456,17 @@ impl CoreTerminalChannel {
         self.automatic_input
     }
 
+    /// Returns a cloneable writer handle for sending input/resize/facts while another task drains
+    /// inbound frames and returns byte credits.
+    pub fn writer(&self) -> CoreTerminalWriter {
+        CoreTerminalWriter {
+            channel: self.channel,
+            size_control: self.size_control,
+            automatic_input: self.automatic_input,
+            cmd_tx: self.cmd_tx.clone(),
+        }
+    }
+
     /// Receive the next `DATA`, `RESIZE`, or `SIZE_CONTROL` frame, or `None` on peer close.
     pub async fn next_frame(&mut self) -> Option<Result<AttachFrame, CoreError>> {
         let item = self.rx.recv().await;
@@ -391,6 +474,11 @@ impl CoreTerminalChannel {
             self.closed = true;
         }
         item
+    }
+
+    /// Non-blocking drain of any already-buffered inbound frames (used during planned handoff).
+    pub fn try_next_frame(&mut self) -> Option<Result<AttachFrame, CoreError>> {
+        self.rx.try_recv().ok()
     }
 
     /// Send raw interactive input bytes (`DATA` frame).
@@ -570,6 +658,21 @@ impl CoreSession {
         handoff: CoreConnectionHandoff,
         options: CoreSessionOptions,
     ) -> Result<Self, CoreError> {
+        let (session, _) = Self::adopt_handoff_with_channels(handoff, Vec::new(), options)?;
+        Ok(session)
+    }
+
+    /// Adopt a live `herdr-core` socket AND pre-register its active `terminal.attach` channels
+    /// BEFORE draining any `unparsed_inbound` bytes or reading from the socket.
+    ///
+    /// Pre-existing `outstanding_credit` entries for adopted channels are returned to `herdr-core`
+    /// immediately so PTY output never stalls across a planned daemon restart.
+    #[cfg(unix)]
+    pub fn adopt_handoff_with_channels(
+        handoff: CoreConnectionHandoff,
+        specs: Vec<AdoptedAttachSpec>,
+        options: CoreSessionOptions,
+    ) -> Result<(Self, Vec<CoreTerminalChannel>), CoreError> {
         handoff.stream.set_nonblocking(true).map_err(|err| {
             CoreError::session(CoreSessionError::new(
                 CoreSessionErrorStage::Connect,
@@ -585,15 +688,38 @@ impl CoreSession {
             ))
         })?;
         let identity = handoff.metadata.identity();
-        Ok(Self::spawn_from_stream(
+        let mut initial_attach = HashMap::with_capacity(specs.len());
+        let mut channel_rxs = Vec::with_capacity(specs.len());
+        for spec in specs {
+            let (tx, rx) = mpsc::unbounded_channel();
+            initial_attach.insert(spec.channel, AttachChannelState { tx });
+            channel_rxs.push((spec, rx));
+        }
+        let session = Self::spawn_from_stream_with_channels(
             handoff.metadata.socket_path,
             stream,
             identity,
             handoff.metadata.unparsed_inbound,
             handoff.metadata.outstanding_credit,
             handoff.metadata.next_rpc_id.max(2),
+            initial_attach,
+            true,
             options,
-        ))
+        );
+        let channels = channel_rxs
+            .into_iter()
+            .map(|(spec, rx)| CoreTerminalChannel {
+                channel: spec.channel,
+                terminal: spec.terminal,
+                resize_notifications: spec.resize_notifications,
+                size_control: spec.size_control,
+                automatic_input: spec.automatic_input,
+                rx,
+                cmd_tx: session.inner.cmd_tx.clone(),
+                closed: false,
+            })
+            .collect();
+        Ok((session, channels))
     }
 
     /// Re-register an existing framed `terminal.attach` channel on an adopted session so inbound
@@ -651,6 +777,31 @@ impl CoreSession {
         next_rpc_id: u64,
         options: CoreSessionOptions,
     ) -> Self {
+        Self::spawn_from_stream_with_channels(
+            path,
+            stream,
+            identity,
+            initial_inbound,
+            initial_credit,
+            next_rpc_id,
+            HashMap::new(),
+            false,
+            options,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_from_stream_with_channels(
+        path: PathBuf,
+        stream: UnixStream,
+        identity: HandshakeIdentity,
+        initial_inbound: Vec<u8>,
+        initial_credit: BTreeMap<u32, u32>,
+        next_rpc_id: u64,
+        initial_attach: HashMap<u32, AttachChannelState>,
+        return_initial_credit: bool,
+        options: CoreSessionOptions,
+    ) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (close_tx, close_rx) = watch::channel(None);
         let (heartbeat_tx, _) = tokio::sync::broadcast::channel(32);
@@ -680,6 +831,8 @@ impl CoreSession {
                 initial_inbound,
                 initial_credit,
                 next_rpc_id,
+                initial_attach,
+                return_initial_credit,
                 cmd_rx,
                 close_tx,
             )
@@ -1218,6 +1371,37 @@ impl CoreSession {
             CoreRpcCallOptions {
                 write: true,
                 ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// Execute a program directly on the core host (`machine.exec`).
+    pub async fn machine_exec(
+        &self,
+        argv: &[String],
+        cwd: Option<&str>,
+        on: Option<&str>,
+        timeout_seconds: Option<u32>,
+        rpc_timeout: Option<Duration>,
+    ) -> Result<crate::types::ExecResult, CoreError> {
+        let mut params = serde_json::Map::new();
+        params.insert("argv".to_owned(), json!(argv));
+        if let Some(dir) = cwd {
+            params.insert("cwd".to_owned(), json!(dir));
+        }
+        if let Some(machine) = on {
+            params.insert("on".to_owned(), json!(machine));
+        }
+        if let Some(secs) = timeout_seconds {
+            params.insert("timeout".to_owned(), json!(secs));
+        }
+        self.call_typed(
+            "machine.exec",
+            &Value::Object(params),
+            CoreRpcCallOptions {
+                write: true,
+                timeout: rpc_timeout,
             },
         )
         .await
@@ -1785,12 +1969,15 @@ impl DriverState {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_driver(
     inner: Arc<CoreSessionInner>,
     stream: UnixStream,
     initial_inbound: Vec<u8>,
     initial_credit: BTreeMap<u32, u32>,
     next_rpc_id: u64,
+    initial_attach: HashMap<u32, AttachChannelState>,
+    return_initial_credit: bool,
     mut cmd_rx: mpsc::UnboundedReceiver<DriverCmd>,
     close_tx: watch::Sender<Option<CoreError>>,
 ) {
@@ -1800,12 +1987,26 @@ async fn run_driver(
         outbound_buf: Vec::new(),
         pending_rpcs: HashMap::new(),
         event_channels: HashMap::new(),
-        attach_channels: HashMap::new(),
+        attach_channels: initial_attach,
         closing_channels: HashSet::new(),
         aborted_channel_rpcs: HashSet::new(),
         outstanding_credit: initial_credit,
         next_rpc_id,
     };
+
+    if return_initial_credit && state.inner.identity.framed {
+        let to_return: Vec<(u32, u32)> = state
+            .outstanding_credit
+            .iter()
+            .filter_map(|(&ch, &owed)| {
+                (owed > 0 && state.attach_channels.contains_key(&ch)).then_some((ch, owed))
+            })
+            .collect();
+        for (ch, owed) in to_return {
+            state.outstanding_credit.remove(&ch);
+            let _ = state.queue_frame(ch, FrameKind::Credit, &encode_credit_payload(owed));
+        }
+    }
 
     if !state.inbound_buf.is_empty()
         && let Err(err) = state.drain_inbound()

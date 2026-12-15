@@ -2,24 +2,37 @@ use serde::Serialize;
 
 /// Canonical CLI exit codes defined in ADR-0063.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
 pub enum ExitCode {
-    Success = 0,
-    Failed = 1,
-    Usage = 2,
-    SignInRequired = 3,
-    AccountMismatch = 4,
-    ComputerOffline = 5,
-    ApprovalRequired = 6,
-    RemoteWriteDisabled = 7,
-    DocumentConflict = 8,
-    WaitTimeout = 9,
-    CloudWakeFailed = 10,
+    Success,
+    Failed,
+    Usage,
+    SignInRequired,
+    AccountMismatch,
+    ComputerOffline,
+    ApprovalRequired,
+    RemoteWriteDisabled,
+    DocumentConflict,
+    WaitTimeout,
+    CloudWakeFailed,
+    Custom(i32),
 }
 
 impl ExitCode {
     pub const fn as_i32(self) -> i32 {
-        self as i32
+        match self {
+            Self::Success => 0,
+            Self::Failed => 1,
+            Self::Usage => 2,
+            Self::SignInRequired => 3,
+            Self::AccountMismatch => 4,
+            Self::ComputerOffline => 5,
+            Self::ApprovalRequired => 6,
+            Self::RemoteWriteDisabled => 7,
+            Self::DocumentConflict => 8,
+            Self::WaitTimeout => 9,
+            Self::CloudWakeFailed => 10,
+            Self::Custom(code) => code,
+        }
     }
 }
 

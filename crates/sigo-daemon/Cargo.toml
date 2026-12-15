@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 herdr-client = { version = "0.1.0", path = "../herdr-client" }
 prost = "0.14"
 rusqlite = { version = "0.44", features = ["bundled"] }
@@ -15,6 +16,7 @@ serde_json = "1"
 sha2 = "0.10"
 sigo-channel = { version = "0.1.0", path = "../sigo-channel" }
 sigo-protocol = { version = "0.1.0", path = "../sigo-protocol" }
+sigo-records = { version = "0.1.0", path = "../sigo-records" }
 sigo-service-client = { version = "0.1.0", path = "../sigo-service-client" }
 sigo-store = { version = "0.1.0", path = "../sigo-store" }
 thiserror = "2"

@@ -6,7 +6,7 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
-use crate::{account, daemon, doctor, status, version};
+use crate::{account, daemon, doctor, status, terminal, terminal_attach, version};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -283,7 +283,7 @@ enum TerminalCommand {
     Send { reference: String, text: String },
     /// Execute a program in a Terminal's working directory.
     Exec {
-        #[arg(required = true, num_args = 2..)]
+        #[arg(required = true, num_args = 2.., trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
 }
@@ -663,6 +663,19 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             completion_scripts::run(shell, output);
             ExitCode::Success
         }
+        Command::Terminal { command } => match command {
+            TerminalCommand::List { computer } => terminal::run_list(computer, output),
+            TerminalCommand::Attach { reference } => terminal_attach::run_attach(reference, output),
+            TerminalCommand::Send { reference, text } => {
+                terminal::run_send(reference, text, output)
+            }
+            TerminalCommand::Exec { args } => terminal::run_exec(args, output),
+            TerminalCommand::View { .. } => output.failure(&CliError::new(
+                ErrorCode::Failed,
+                "This command is not yet implemented in the Rust CLI.",
+                "sigo --help",
+            )),
+        },
         Command::Status => status::run_status(output),
         Command::Doctor { offline } => doctor::run_doctor(offline, output),
         Command::Overview => {

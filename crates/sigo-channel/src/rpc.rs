@@ -677,6 +677,12 @@ impl RpcServer {
         })
     }
 
+    /// Dispatches a single incoming client-opened RPC stream.
+    pub async fn dispatch_stream(&self, stream: MuxStream) {
+        let handlers = Arc::clone(&self.handlers);
+        dispatch_rpc_stream(Arc::new(stream), handlers).await;
+    }
+
     /// Starts dispatching incoming client-opened RPC streams on this session until the session closes.
     pub fn spawn_dispatch(&self) -> tokio::task::JoinHandle<()> {
         let session = self.session.clone();

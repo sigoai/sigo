@@ -1,4 +1,5 @@
-//! Local Unix domain socket listener running plaintext `sigo-channel` mux + Protobuf RPCs (ADR-0072).
+//! Local Unix domain socket listener running plaintext `sigo-channel` mux + Protobuf RPCs +
+//! dedicated raw revision 7 terminal records streams (ADR-0072).
 
 use std::collections::HashMap;
 use std::fs;
@@ -6,29 +7,46 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[cfg(unix)]
+use std::os::fd::FromRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use prost::Message;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
+use sigo_channel::rpc::{RpcServer, StatusCode, Trailer, decode_open_header};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{
     DaemonDescriptor, DiagnosticsRequest, DiagnosticsResponse, HelloRequest, HelloResponse,
     StatusRequest, StatusResponse,
 };
+use sigo_protocol::terminal::v1::{
+    ExecProgramRequest, ListCatalogRequest, PrepareRestartRequest, PrepareRestartResponse,
+    SendInputRequest,
+};
 use sigo_protocol::{
     DOMAIN_CODE_PERMISSION_DENIED, METHOD_ENVIRONMENT_DIAGNOSTICS, METHOD_ENVIRONMENT_HELLO,
-    METHOD_ENVIRONMENT_STATUS, SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello,
+    METHOD_ENVIRONMENT_STATUS, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
+    METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT,
+    SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello,
 };
 use tokio::net::UnixListener;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::core_probe::{CoreConfig, probe_core};
+#[cfg(unix)]
+use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
 use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
+use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
 
-/// Shared immutable + live state served by `EnvironmentService` RPC handlers.
+/// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
+pub struct RestartRequest {
+    pub next_executable: Option<String>,
+    pub reply: oneshot::Sender<Result<PrepareRestartResponse, String>>,
+}
+
+/// Shared immutable + live state served by `EnvironmentService` and `TerminalService` handlers.
 #[derive(Clone)]
 pub struct DaemonRpcState {
     pub state_dir: PathBuf,
@@ -41,6 +59,8 @@ pub struct DaemonRpcState {
     pub core_config: CoreConfig,
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
+    pub streams: TerminalStreamManager,
+    pub restart_tx: Option<mpsc::UnboundedSender<RestartRequest>>,
 }
 
 impl DaemonRpcState {
@@ -49,7 +69,8 @@ impl DaemonRpcState {
             .ok()
             .flatten()
             .map(|s| s.environment_id)
-            .unwrap_or_default();
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| self.streams.local_environment_id());
         DaemonDescriptor {
             environment_id,
             app_version: self.app_version.clone(),
@@ -62,10 +83,16 @@ impl DaemonRpcState {
     }
 }
 
-/// Active local Unix socket server handle; removes the socket file on `stop()`.
+/// Active local Unix socket server handle.
+///
+/// Supports either normal shutdown (unlinking the socket file) or planned restart handoff
+/// (`stop_and_take_listener()`, keeping the bound socket and returning the live listener fd).
 pub struct LocalRpcListener {
     socket_path: PathBuf,
-    task: tokio::task::JoinHandle<()>,
+    generation_socket_path: Option<PathBuf>,
+    stop_accept_tx: watch::Sender<bool>,
+    close_clients_tx: watch::Sender<bool>,
+    task: tokio::task::JoinHandle<Option<std::os::unix::net::UnixListener>>,
 }
 
 impl LocalRpcListener {
@@ -73,17 +100,61 @@ impl LocalRpcListener {
         &self.socket_path
     }
 
+    /// Gracefully stops accepting new connections, closes active client sessions, and unlinks the
+    /// local socket file.
     pub async fn stop(self) {
+        let _ = self.stop_accept_tx.send(true);
+        let _ = self.close_clients_tx.send(true);
         let _ = self.task.await;
         let _ = fs::remove_file(&self.socket_path);
+        if let Some(gen_path) = self.generation_socket_path {
+            let _ = fs::remove_file(gen_path);
+        }
+    }
+
+    /// Stops accepting new connections WITHOUT unlinking the socket file, returning the live
+    /// `std::os::unix::net::UnixListener` for fd inheritance across planned restart AND a trigger
+    /// to close remaining old client sessions once the replacement daemon is listening.
+    #[cfg(unix)]
+    pub async fn stop_and_take_listener(
+        self,
+    ) -> (
+        Option<std::os::unix::net::UnixListener>,
+        watch::Sender<bool>,
+        PathBuf,
+    ) {
+        let _ = self.stop_accept_tx.send(true);
+        let listener = self.task.await.ok().flatten();
+        (listener, self.close_clients_tx, self.socket_path)
     }
 }
 
-/// Binds the owner-only local Unix socket (`0600` in a `0700` directory) and starts serving
-/// `EnvironmentService/{Hello,Status,Diagnostics}` over `sigo-channel` mux.
+/// How the local RPC Unix listener should be acquired at daemon startup.
+#[derive(Debug, Clone)]
+pub enum ListenerStartMode {
+    /// Normal bind (replaces any stale socket file).
+    Fresh,
+    /// Adopt an inherited listening socket fd from a planned restart handoff.
+    #[cfg(unix)]
+    InheritedFd { fd: i32, socket_path: PathBuf },
+    /// Bind a new generation socket and atomically swap a symlink over the stable socket path.
+    #[cfg(unix)]
+    AtomicGenerationSwap,
+}
+
+/// Binds (or adopts) the owner-only local Unix socket (`0600` in a `0700` directory) and starts
+/// serving `EnvironmentService/*`, `TerminalService/*`, and raw revision 7 terminal records streams.
 pub fn start_local_rpc_listener(
     rpc_state: Arc<DaemonRpcState>,
     shutdown: watch::Receiver<bool>,
+) -> Result<LocalRpcListener, SocketPermissionError> {
+    start_local_rpc_listener_with_mode(rpc_state, shutdown, ListenerStartMode::Fresh)
+}
+
+pub fn start_local_rpc_listener_with_mode(
+    rpc_state: Arc<DaemonRpcState>,
+    shutdown: watch::Receiver<bool>,
+    mode: ListenerStartMode,
 ) -> Result<LocalRpcListener, SocketPermissionError> {
     let endpoint = resolve_socket_endpoint(&rpc_state.state_dir)?;
     let Some(parent) = endpoint.path.parent() else {
@@ -91,27 +162,54 @@ pub fn start_local_rpc_listener(
     };
     ensure_private_socket_dir(parent)?;
 
-    // Remove any stale socket file left by an earlier crashed process (refuse non-socket entries).
-    if let Ok(meta) = fs::symlink_metadata(&endpoint.path) {
+    let (listener, socket_path, generation_socket_path) = match mode {
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::FileTypeExt;
-            if meta.file_type().is_socket() || meta.file_type().is_symlink() {
-                let _ = fs::remove_file(&endpoint.path);
+        ListenerStartMode::InheritedFd { fd, socket_path } => {
+            let _ = set_cloexec(fd);
+            // SAFETY: `fd` is a uniquely inherited listening Unix domain socket transferred across
+            // planned daemon restart via `HandoffEnvelope`.
+            let std_listener = unsafe { std::os::unix::net::UnixListener::from_raw_fd(fd) };
+            std_listener.set_nonblocking(true)?;
+            let tokio_listener = UnixListener::from_std(std_listener)?;
+            let resolved = if socket_path.as_os_str().is_empty() {
+                endpoint.path
             } else {
-                return Err(SocketPermissionError::UnexpectedFile {
-                    path: endpoint.path,
-                });
-            }
+                socket_path
+            };
+            (tokio_listener, resolved, None)
         }
-    }
+        #[cfg(unix)]
+        ListenerStartMode::AtomicGenerationSwap => {
+            let (std_listener, gen_path) = bind_atomic_generation_socket(&endpoint.path)?;
+            std_listener.set_nonblocking(true)?;
+            let tokio_listener = UnixListener::from_std(std_listener)?;
+            (tokio_listener, endpoint.path, Some(gen_path))
+        }
+        ListenerStartMode::Fresh => {
+            // Remove any stale socket file left by an earlier crashed process (refuse non-socket entries).
+            if let Ok(meta) = fs::symlink_metadata(&endpoint.path) {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::FileTypeExt;
+                    if meta.file_type().is_socket() || meta.file_type().is_symlink() {
+                        let _ = fs::remove_file(&endpoint.path);
+                    } else {
+                        return Err(SocketPermissionError::UnexpectedFile {
+                            path: endpoint.path,
+                        });
+                    }
+                }
+            }
+            let listener = UnixListener::bind(&endpoint.path)?;
+            #[cfg(unix)]
+            fs::set_permissions(&endpoint.path, fs::Permissions::from_mode(0o600))?;
+            (listener, endpoint.path, None)
+        }
+    };
 
-    let listener = UnixListener::bind(&endpoint.path)?;
-    #[cfg(unix)]
-    fs::set_permissions(&endpoint.path, fs::Permissions::from_mode(0o600))?;
+    let (stop_accept_tx, mut stop_accept_rx) = watch::channel(false);
+    let (close_clients_tx, close_clients_rx) = watch::channel(false);
 
-    let socket_path = endpoint.path;
-    let cleanup_path = socket_path.clone();
     let task = tokio::spawn(async move {
         let mut shutdown = shutdown;
         loop {
@@ -121,21 +219,32 @@ pub fn start_local_rpc_listener(
                         break;
                     };
                     let state = Arc::clone(&rpc_state);
+                    let mut client_close_rx = close_clients_rx.clone();
                     tokio::spawn(async move {
-                        handle_unix_connection(stream, state).await;
+                        handle_unix_connection(stream, state, &mut client_close_rx).await;
                     });
                 }
+                _ = stop_accept_rx.wait_for(|&v| v) => break,
                 _ = shutdown.wait_for(|&v| v) => break,
             }
         }
-        drop(listener);
-        let _ = fs::remove_file(&cleanup_path);
+        listener.into_std().ok()
     });
 
-    Ok(LocalRpcListener { socket_path, task })
+    Ok(LocalRpcListener {
+        socket_path,
+        generation_socket_path,
+        stop_accept_tx,
+        close_clients_tx,
+        task,
+    })
 }
 
-async fn handle_unix_connection(stream: tokio::net::UnixStream, state: Arc<DaemonRpcState>) {
+async fn handle_unix_connection(
+    stream: tokio::net::UnixStream,
+    state: Arc<DaemonRpcState>,
+    close_clients_rx: &mut watch::Receiver<bool>,
+) {
     let peer = match identify_unix_peer(&stream) {
         Ok(peer) => peer,
         Err(_) => return,
@@ -146,10 +255,42 @@ async fn handle_unix_connection(stream: tokio::net::UnixStream, state: Arc<Daemo
     else {
         return;
     };
-    let server = RpcServer::new(session.clone());
-    register_environment_handlers(&server, state, peer);
-    let dispatch = server.spawn_dispatch();
-    let _ = session.closed().await;
+    let server = Arc::new(RpcServer::new(session.clone()));
+    register_environment_handlers(&server, Arc::clone(&state), peer.clone());
+    register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
+
+    let dispatch_session = session.clone();
+    let dispatch_server = Arc::clone(&server);
+    let dispatch_state = Arc::clone(&state);
+    let dispatch_peer = peer;
+    let dispatch = tokio::spawn(async move {
+        while let Some(mux_stream) = dispatch_session.accept_stream().await {
+            let is_records = decode_open_header(&mux_stream.options().metadata)
+                .is_ok_and(|hdr| hdr.method == METHOD_TERMINAL_RECORDS);
+            if is_records {
+                if !dispatch_peer.is_local_owner {
+                    mux_stream.reset();
+                    continue;
+                }
+                let streams = dispatch_state.streams.clone();
+                tokio::spawn(async move {
+                    streams.handle_records_stream(mux_stream).await;
+                });
+            } else {
+                let srv = Arc::clone(&dispatch_server);
+                tokio::spawn(async move {
+                    srv.dispatch_stream(mux_stream).await;
+                });
+            }
+        }
+    });
+
+    tokio::select! {
+        _ = session.closed() => {}
+        _ = close_clients_rx.wait_for(|&v| v) => {
+            session.close("daemon restarting");
+        }
+    }
     dispatch.abort();
 }
 
@@ -282,6 +423,124 @@ pub fn register_environment_handlers(
                     degraded: state.supervision.snapshot(),
                 };
                 Ok(resp.encode_to_vec())
+            }
+        });
+    }
+}
+
+/// Registers `TerminalService` handlers (`ListCatalog`, `SendInput`, `ExecProgram`, `PrepareRestart`).
+pub fn register_terminal_handlers(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+) {
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_TERMINAL_LIST_CATALOG, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let _req = ListCatalogRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid ListCatalogRequest: {err}"),
+                    )
+                })?;
+                let resp = state.streams.list_catalog().await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_TERMINAL_SEND_INPUT, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = SendInputRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid SendInputRequest: {err}"),
+                    )
+                })?;
+                let resp = state.streams.send_input(req).await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        server.handle_unary_bytes(METHOD_TERMINAL_EXEC_PROGRAM, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = ExecProgramRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid ExecProgramRequest: {err}"),
+                    )
+                })?;
+                let resp = state.streams.exec_program(req).await;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_TERMINAL_PREPARE_RESTART, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let peer = peer.clone();
+            async move {
+                require_local_owner(&peer)?;
+                let req = PrepareRestartRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        format!("Invalid PrepareRestartRequest: {err}"),
+                    )
+                })?;
+                let Some(tx) = &state.restart_tx else {
+                    return Err(Trailer::error(
+                        StatusCode::Unimplemented,
+                        "",
+                        "Planned restart handoff is not enabled for this daemon instance.",
+                    ));
+                };
+                let (reply_tx, reply_rx) = oneshot::channel();
+                let next_executable =
+                    (!req.next_executable.is_empty()).then_some(req.next_executable);
+                tx.send(RestartRequest {
+                    next_executable,
+                    reply: reply_tx,
+                })
+                .map_err(|_| {
+                    Trailer::error(
+                        StatusCode::Unavailable,
+                        "",
+                        "Daemon is already shutting down.",
+                    )
+                })?;
+                match reply_rx.await {
+                    Ok(Ok(resp)) => Ok(resp.encode_to_vec()),
+                    Ok(Err(msg)) => Err(Trailer::error(StatusCode::Internal, "", msg)),
+                    Err(_) => Err(Trailer::error(
+                        StatusCode::Unavailable,
+                        "",
+                        "Daemon restart aborted.",
+                    )),
+                }
             }
         });
     }

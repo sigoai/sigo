@@ -3,13 +3,16 @@
 pub mod client;
 pub mod core_probe;
 pub mod daemon;
+pub mod handoff;
 pub mod health;
 pub mod loopback;
 pub mod paths;
 pub mod peer;
 pub mod relay_link;
+pub mod resume_ring;
 pub mod rpc_server;
 pub mod service;
+pub mod streams;
 pub mod supervisor;
 
 #[cfg(test)]
@@ -63,6 +66,7 @@ mod tests {
                 source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,
                 sockets: vec![state.join("missing-core.sock")],
             },
+            handoff_path: None,
         })
         .await;
 
@@ -139,6 +143,7 @@ mod tests {
                 source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,
                 sockets: vec![state.join("missing.sock")],
             },
+            handoff_path: None,
         })
         .await
         {
@@ -199,6 +204,14 @@ mod tests {
             },
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
+            streams: crate::streams::TerminalStreamManager::new(
+                state.clone(),
+                CoreConfig {
+                    source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+                    sockets: vec![],
+                },
+            ),
+            restart_tx: None,
         });
 
         let foreign_peer = PeerCredentials {

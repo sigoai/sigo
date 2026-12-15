@@ -12,6 +12,8 @@ pub mod local_state;
 pub mod output;
 pub mod status;
 pub mod table;
+pub mod terminal;
+pub mod terminal_attach;
 pub mod version;
 
 use std::io::{IsTerminal, Write};

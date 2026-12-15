@@ -82,7 +82,18 @@ impl<'a> OutputWriter<'a> {
         };
         if let Ok(line) = serde_json::to_string(&envelope) {
             let _ = writeln!(self.stdout, "{line}");
+            let _ = self.stdout.flush();
         }
+    }
+
+    pub fn write_raw_stdout(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.stdout.write_all(bytes)?;
+        self.stdout.flush()
+    }
+
+    pub fn write_raw_stderr(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.stderr.write_all(bytes)?;
+        self.stderr.flush()
     }
 
     pub fn result<T: Serialize>(&mut self, body: &T, text: &str) {
