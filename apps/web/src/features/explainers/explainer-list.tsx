@@ -21,7 +21,7 @@ function ExplainerRows({ items, label }: { items: readonly ExplainerSummary[]; l
               {...explainerLink(item.id)}
               className="flex items-center gap-4 rounded-row p-2 py-3.5 text-fg no-underline hover:bg-fill-hover"
             >
-              <span className="grid h-11 w-17 flex-none place-items-center rounded-inner border border-line-hair bg-surface-canvas text-accent">
+              <span className="grid h-11 w-17 flex-none place-items-center rounded-inner border border-line-hair bg-surface-ground text-accent">
                 <NotebookText aria-hidden="true" className="size-5" />
               </span>
               <span className="min-w-0 flex-1 truncate text-body-lg font-semibold">

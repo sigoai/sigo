@@ -106,7 +106,7 @@ export function ExplainerReader({
       ) : (
         <div
           role="status"
-          className="grid flex-1 place-items-center bg-surface-canvas p-8 text-center text-fg-muted"
+          className="grid flex-1 place-items-center bg-surface-ground p-8 text-center text-fg-muted"
         >
           {loading ? (
             "Loading Explainer"

@@ -37,7 +37,7 @@ export function ExplainerContentFrame({ html, version }: { html: string; version
     return (
       <div
         role="status"
-        className="grid flex-1 place-items-center bg-surface-canvas p-8 text-fg-muted"
+        className="grid flex-1 place-items-center bg-surface-ground p-8 text-fg-muted"
       >
         This version needs an isolated script runtime to open.
       </div>
@@ -51,7 +51,7 @@ export function ExplainerContentFrame({ html, version }: { html: string; version
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       srcDoc={document.source}
-      className="min-h-0 w-full flex-1 border-0 bg-surface-canvas"
+      className="min-h-0 w-full flex-1 border-0 bg-surface-ground"
     />
   );
 }
