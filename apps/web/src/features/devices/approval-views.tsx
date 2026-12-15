@@ -110,7 +110,7 @@ export function ApprovalBanner({
   );
 }
 
-/** Toggle row for new-device approval: the second line says what the current value does (decision 0140). */
+/** Toggle row for new-device approval: the second line says what the current value does (decision 0143). */
 export function ApprovalPolicyRow({
   policy,
   pending,

@@ -25,7 +25,7 @@ import {
 } from "./settings-field.tsx";
 import { useShortcutBindingEditor } from "./use-shortcut-binding-editor.ts";
 
-// DeskKeyboardSettings binding editor (decision 0140): Recording use, Recording mode and Scope; the Combination
+// DeskKeyboardSettings binding editor (decision 0143): Recording use, Recording mode and Scope; the Combination
 // field whose helper is the recorder's status or error; then "Other options", Cancel and the one primary Save.
 
 /** A recorded key inside a row or the recorder (DeskKeyboardSettings `.keys kbd`). */

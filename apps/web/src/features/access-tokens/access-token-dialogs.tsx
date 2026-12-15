@@ -95,7 +95,7 @@ const ERROR_ICON = (
   </svg>
 );
 
-/** Create a token: Name (1-64), Expiration (default 90 days), and what a token can and cannot do (decision 0140). */
+/** Create a token: Name (1-64), Expiration (default 90 days), and what a token can and cannot do (decision 0143). */
 export function CreateTokenDialog({
   open,
   now,
@@ -180,7 +180,7 @@ export function CreateTokenDialog({
               ))}
             </SegmentedToggleGroup>
             {expiration.days === null ? (
-              // The warning takes the helper's place (decision 0140).
+              // The warning takes the helper's place (decision 0143).
               <span role="note" className="flex gap-1.5 text-label text-status-attention">
                 {WARNING_ICON}
                 <span>

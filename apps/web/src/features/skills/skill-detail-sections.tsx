@@ -75,7 +75,7 @@ export function SkillReferenceFiles({ files }: { readonly files: readonly SkillR
 
 /**
  * Versions of a skill, newest first: the current one is marked "Current"; an older one offers
- * "Restore", which saves its content as a new version (decision 0139), unless it was revoked or
+ * "Restore", which saves its content as a new version (decision 0142), unless it was revoked or
  * the skill is read-only.
  */
 export function SkillVersions({

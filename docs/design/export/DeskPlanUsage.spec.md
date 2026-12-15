@@ -3,7 +3,7 @@
 # Desktop · Plan (DeskPlanUsage)
 
 - Source: [DeskPlanUsage.dc.html](../DeskPlanUsage.dc.html)
-- Source hash: `sha256:ac41fb9515bc0acf`
+- Source hash: `sha256:cb8f03e28ce01d35`
 - Page title: Desktop · Plan
 - Group: Desktop / Web
 - Preview size: 1440 × 900

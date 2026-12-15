@@ -6,7 +6,7 @@ import { effectiveOptionMode, useOptionSideCapability } from "../workbench/termi
 import { SettingsValueMenu } from "./settings-value-menu.tsx";
 import { saveTerminalOptionMode, useTerminalOptionMode } from "./terminal-keyboard-preferences.ts";
 
-// TerminalOptionSettings (decision 0140): one value-menu row in Shortcuts > Terminal input. Its second line says what
+// TerminalOptionSettings (decision 0143): one value-menu row in Shortcuts > Terminal input. Its second line says what
 // the current choice does; side-specific choices stay in the menu, disabled, until left and right Option are told apart.
 
 const options: Record<TerminalOptionMode, string> = {

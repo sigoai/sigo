@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:831afb646f8f92a0`
+- Source hash: `sha256:bbd79c2ed991292b`
 - Page title: Sigo general settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900

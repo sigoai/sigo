@@ -119,7 +119,7 @@ export function KeyboardBackupSettings({ host }: { host: KeyboardPreferences["ho
   );
 }
 
-/** "Restore defaults..." confirms in an alert dialog with a destructive "Restore defaults" (decision 0140). */
+/** "Restore defaults..." confirms in an alert dialog with a destructive "Restore defaults" (decision 0143). */
 function KeyboardRestoreDialog({
   host,
   onOpen,

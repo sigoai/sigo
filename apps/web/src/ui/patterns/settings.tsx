@@ -75,7 +75,7 @@ interface SettingsRowProps extends React.ComponentProps<"div"> {
   htmlFor?: string;
 }
 
-/** Settings row: minimum height `--row-comfy`; content and, after the first row, a `--line-hair` divider sit 12px in from both edges (decisions 0134, 0140). */
+/** Settings row: minimum height `--row-comfy`; content and, after the first row, a `--line-hair` divider sit 12px in from both edges (decisions 0134, 0143). */
 function SettingsRow({
   label,
   description,

@@ -5496,7 +5496,7 @@
             "focus": "true|false"
           },
           "what": "Delivery evidence meta keeps the task number and short time (#41 · 18m) instead of ZIO-41 · 18 min ago",
-          "reason": "0139 keeps the Delivery evidence rows as they are; the task key is not on BotDeliveryProof"
+          "reason": "0142 keeps the Delivery evidence rows as they are; the task key is not on BotDeliveryProof"
         },
         {
           "state": {
@@ -5566,7 +5566,7 @@
             "focus": "true|false"
           },
           "what": "Restore saves the older version as a new version instead of making that version current",
-          "reason": "The skills API has no endpoint that activates an older version; saveSkill always writes a new version, which 0139 allows (no confirmation)"
+          "reason": "The skills API has no endpoint that activates an older version; saveSkill always writes a new version, which 0142 allows (no confirmation)"
         }
       ]
     },

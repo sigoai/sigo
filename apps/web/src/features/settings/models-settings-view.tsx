@@ -67,7 +67,7 @@ export interface ModelsSettingsPageViewProps {
   ) => void;
 }
 
-/** Row geometry of `SettingsRow` (decision 0140): 44px, content and divider 12px in from both edges. */
+/** Row geometry of `SettingsRow` (decision 0143): 44px, content and divider 12px in from both edges. */
 const ROW_CLASS =
   "flex min-h-row-comfy items-center gap-3 px-3 py-2 not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0";
 
@@ -269,7 +269,7 @@ function ComputerSection({
 }
 
 /**
- * Pure presentation surface for Settings › Models (`DeskModels.dc.html`, decisions 0132 and 0140).
+ * Pure presentation surface for Settings › Models (`DeskModels.dc.html`, decisions 0132 and 0143).
  * Shared between the live Settings dialog and the Component Gallery.
  */
 export function ModelsSettingsPageView({

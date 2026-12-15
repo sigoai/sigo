@@ -15,7 +15,7 @@ import { BotMaterialsSection, type SaveBotDocumentFn } from "./bot-materials-sec
 import { BotSettingsSection } from "./bot-settings-section.tsx";
 
 /**
- * Materials tab of the Bot home panel (DeskBotMaterials `view=list`, decision 0139): Delivery
+ * Materials tab of the Bot home panel (DeskBotMaterials `view=list`, decision 0142): Delivery
  * evidence, Rules and memory, and the Skills section passed in by the panel, 24px apart.
  */
 export function BotHomeMaterialsTab({

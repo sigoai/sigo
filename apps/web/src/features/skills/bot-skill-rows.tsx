@@ -33,7 +33,7 @@ const ROW_FOCUS_CLASS =
   "has-[>[data-row-link]:focus-visible]:ring-2 has-[>[data-row-link]:focus-visible]:ring-line-focus has-[>[data-row-link]:focus-visible]:ring-inset";
 
 /**
- * One skill row (decision 0139): a bare 16px source glyph, `/slug` in mono and one line, then a
+ * One skill row (decision 0142): a bare 16px source glyph, `/slug` in mono and one line, then a
  * Switch for "available to {Bot}", or "Needs review" for an untrusted skill without your
  * description. The row's link is stretched over the whole row and the Switch sits above it, so no
  * control is nested in another. Repository skills have no Switch.

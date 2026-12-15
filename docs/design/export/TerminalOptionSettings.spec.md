@@ -3,7 +3,7 @@
 # Desktop · Terminal Option settings (TerminalOptionSettings)
 
 - Source: [TerminalOptionSettings.dc.html](../TerminalOptionSettings.dc.html)
-- Source hash: `sha256:ea68eed54e2bb4a1`
+- Source hash: `sha256:2e14339bfb8c183e`
 - Page title: Terminal Option settings
 - Group: Desktop / Web
 - Preview size: 720 × 340

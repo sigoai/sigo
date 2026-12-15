@@ -127,7 +127,7 @@ function CloudEnvironmentRows({
 }
 
 /**
- * Pure presentation for Settings -> `Plan and usage` (DeskPlanUsage board, decision 0140, ADR-0046). The plan row's
+ * Pure presentation for Settings -> `Plan and usage` (DeskPlanUsage board, decision 0143, ADR-0046). The plan row's
  * main button is the page's one primary action when it upgrades; Compare plans is a quiet link. Usage shows what the
  * code meters today, cloud computer time; the board's Workspace, Task, Bot, Routine, MCP and storage limits wait for ADR-0044.
  */

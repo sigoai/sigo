@@ -61,7 +61,7 @@ class Component extends DCLogic {
       item('models', 'Models', 'DeskModels.dc.html'),
       // Personal access tokens (decision 0100, ADR-0050): its own section, separate from Account and devices; needs an account, so hidden when signed out
       item('tokens', 'Personal access tokens', 'DeskAccessTokens.dc.html')
-      // No Notifications or Labs items: neither has a page in the app (decision 0140)
+      // No Notifications or Labs items: neither has a page in the app (decision 0143)
     ].filter((n) => (desktop || n.name !== 'General') && (signedIn || n.name !== 'Personal access tokens'));
     const accountOn = page === 'account';
     // Plan tag on the account card: paid plans in accent, Free neutral

@@ -38,9 +38,9 @@ body{margin:0}
           </button>
         </header>
         <main style="flex: 1; min-height: 0; overflow: hidden">
-          <!-- Settings form pattern (decision 0140): one-line intro, then sections of label, optional one-line description, surface-group group with 12px inset dividers, 44px rows -->
+          <!-- Settings form pattern (decision 0143): one-line intro, then sections of label, optional one-line description, surface-group group with 12px inset dividers, 44px rows -->
           <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 24px">
-            <!-- Purpose in one line (decision 0140). What a token cannot do moves to the Create dialog, where it matters -->
+            <!-- Purpose in one line (decision 0143). What a token cannot do moves to the Create dialog, where it matters -->
             <p style="{{intro}}">Let scripts, CI, and the <code style="{{code}}">sigo</code> CLI sign in to your account without a browser.</p>
 
             <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
@@ -129,7 +129,7 @@ body{margin:0}
         </main>
       </div>
 
-      <!-- Create: stacked inside Settings like Workspace settings dialogs (decision 0100). Fields follow decision 0140: label above, 30px capsule control, helper below; Create token is the one primary action -->
+      <!-- Create: stacked inside Settings like Workspace settings dialogs (decision 0100). Fields follow decision 0143: label above, 30px capsule control, helper below; Create token is the one primary action -->
       <sc-if value="{{creating}}" hint-placeholder-val="{{ false }}">
         <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
         <form role="dialog" aria-modal="true" aria-labelledby="create-title" style="{{dialog}}">
@@ -226,7 +226,7 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const view = this.props.view ?? 'list';
-    // Settings form kit (decision 0140), the same in every Settings board: section label 13/18 600 fg, optional 12/16 fg-subtle description,
+    // Settings form kit (decision 0143), the same in every Settings board: section label 13/18 600 fg, optional 12/16 fg-subtle description,
     // surface-group group (radius-card, elevation-rest) with 44px rows whose content and hairline dividers sit 12px in from both edges;
     // a row's second line is 12/16 fg-muted, since fg-subtle measures 4.17:1 on dark surface-group
     const section = 'display: flex; flex-direction: column; gap: 8px;';

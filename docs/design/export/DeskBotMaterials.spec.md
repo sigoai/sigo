@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:4480562de084f8dc`
+- Source hash: `sha256:b80b4e9da54ace4b`
 - Page title: Desktop · Bot home Materials
 - Group: Desktop / Web
 - Preview size: 340 × 1160

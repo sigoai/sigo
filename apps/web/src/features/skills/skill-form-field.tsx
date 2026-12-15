@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { cn } from "../../ui/index.ts";
 
 /**
- * Single-line field (decision 0139): the house `Input` at 30px on `fill-regular`, capsule-shaped,
+ * Single-line field (decision 0142): the house `Input` at 30px on `fill-regular`, capsule-shaped,
  * with a 2px `line-focus` ring outside it on focus. Pass as `Input` `className` with `size="sm"`.
  */
 export function skillInputClass(invalid = false): string {
@@ -27,7 +27,7 @@ export function fieldMessageId(controlId: string): string {
 }
 
 /**
- * One field of a Bot home form (decision 0139): a visible label above (12/16, 500, `fg-muted`,
+ * One field of a Bot home form (decision 0142): a visible label above (12/16, 500, `fg-muted`,
  * inset 4px), an optional quiet action on the label row, the control, then the helper (12/16
  * `fg-subtle`) or, when present, the error in `danger` in its place. Without `htmlFor` the label is
  * plain text over a read-only value.

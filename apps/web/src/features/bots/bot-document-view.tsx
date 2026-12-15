@@ -10,7 +10,7 @@ import {
   BotHomeUnsavedMarker,
 } from "./bot-home-card.tsx";
 
-/** Rules is `SOUL.md`, Memory is `MEMORY.md` (decision 0139). */
+/** Rules is `SOUL.md`, Memory is `MEMORY.md` (decision 0142). */
 export function botDocumentTitle(doc: BotDocument): string {
   return doc.kind === "soul" ? "Rules" : "Memory";
 }

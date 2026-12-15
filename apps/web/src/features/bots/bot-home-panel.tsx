@@ -37,7 +37,7 @@ import { BotActionsMenu, BotSettingsView } from "./bot-settings-view.tsx";
 
 type HomeTab = "tasks" | "materials";
 
-/** A sub-view of the card opened from Materials (decision 0139). */
+/** A sub-view of the card opened from Materials (decision 0142). */
 type HomeSubView =
   | { readonly kind: "document"; readonly doc: BotDocumentKind }
   | { readonly kind: "skill"; readonly slug: string }
@@ -52,7 +52,7 @@ const EMPTY_PROOFS: readonly BotDeliveryProof[] = [];
 
 /**
  * Right-rail Bot home panel (DeskBotChat and DeskBotMaterials boards, ADR-0071, decisions 0051,
- * 0133, 0134, 0137 & 0139): an empty 44px title-bar row over its own card. Home holds the settings
+ * 0133, 0134, 0137 & 0142): an empty 44px title-bar row over its own card. Home holds the settings
  * gear in the card's top-right corner, the centred identity with `Tasks | Materials`, and one
  * thin-scroll body: grouped Tasks (`Needs you`, `In progress`, `Planned`, folded `Done N`) or
  * Materials. Settings, Rules / Memory, a skill and Import skill open as sub-views with a card bar.

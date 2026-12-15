@@ -303,7 +303,7 @@ function confirm(options: ConfirmOptions = {}): Promise<boolean> {
 }
 
 /**
- * Compact confirmation used in Settings (decision 0140): card surface, `body-lg` title, and small right-aligned
+ * Compact confirmation used in Settings (decision 0143): card surface, `body-lg` title, and small right-aligned
  * buttons instead of the default full-width 40px footer.
  */
 const COMPACT_CONFIRM_CLASS = {

@@ -115,7 +115,7 @@ describe("ModelsSettingsPageView (DeskModels, SIGO-805)", () => {
       "env_local",
       expect.objectContaining({ credentialId: "cred_anth" }),
     );
-    // Kind and status share the second line (decision 0140).
+    // Kind and status share the second line (decision 0143).
     expect(screen.getByText("Key rejected 5 min ago · ••••4f2a")).toBeTruthy();
     expect(screen.getByText(/API key ·/)).toBeTruthy();
   });

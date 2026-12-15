@@ -15,7 +15,7 @@ import {
   thinScrollPointer,
 } from "../../ui/index.ts";
 
-/** "2h ago", or "just now" (Materials row copy, decision 0139). */
+/** "2h ago", or "just now" (Materials row copy, decision 0142). */
 export function formatAgo(timestampMs: number, nowMs: number): string {
   const ago = formatBotRelativeTime(timestampMs, nowMs);
   return ago === "just now" ? ago : `${ago} ago`;
@@ -29,7 +29,7 @@ export const BOT_HOME_BAR_TITLE_CLASS =
 export const BOT_HOME_FILE_TAG_CLASS = "font-mono text-caption font-normal text-fg-muted";
 
 /**
- * A sub-view's primary action in the card bar (Save, Import, Fork to edit; decision 0139): a 28px
+ * A sub-view's primary action in the card bar (Save, Import, Fork to edit; decision 0142): a 28px
  * capsule that stays disabled until there is something to save; focus draws a 2px `line-focus` ring
  * with a 2px `surface-card` gap.
  */
@@ -37,7 +37,7 @@ export const BOT_HOME_BAR_ACTION_CLASS =
   "h-7 px-3 text-body focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card";
 
 /**
- * Full-bleed row of a Materials inset group (decision 0139): hover fills `fill-hover`, and keyboard
+ * Full-bleed row of a Materials inset group (decision 0142): hover fills `fill-hover`, and keyboard
  * focus draws an inset 2px `line-focus` ring that takes the group's corner radius on the first and
  * last row, so the group's clip never cuts it. Pair with `INSET_GROUP_DIVIDER_CLASS` after the first.
  */
@@ -59,7 +59,7 @@ export function BotHomeUnsavedMarker() {
 
 /**
  * 44px card bar of a Bot home sub-view: Back, then the title and actions passed as children. With
- * unsaved changes Back asks before discarding them (decision 0139).
+ * unsaved changes Back asks before discarding them (decision 0142).
  */
 export function BotHomeCardBar({
   backLabel,

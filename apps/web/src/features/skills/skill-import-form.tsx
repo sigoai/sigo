@@ -30,7 +30,7 @@ export interface SkillImportDraft {
 }
 
 /**
- * The command an import creates and what blocks it (decision 0139): the Name comes from the front
+ * The command an import creates and what blocks it (decision 0142): the Name comes from the front
  * matter until you type one; errors sit on Name (no name, invalid, an Official skill's name, or a
  * name you already have).
  */

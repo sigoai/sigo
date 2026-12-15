@@ -40,7 +40,7 @@ function downloadSkillMarkdown(slug: string, markdown: string) {
   }
 }
 
-/** "Revoke /slug?" (decision 0139): names what happens to forks, lists the affected skills, and is destructive. */
+/** "Revoke /slug?" (decision 0142): names what happens to forks, lists the affected skills, and is destructive. */
 function SkillRevokeDialog({
   preview,
   botName,

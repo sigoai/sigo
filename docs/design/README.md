@@ -927,11 +927,11 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 
 ### Desktop · Bot home Materials (DeskBotMaterials)
 
-- Delivery evidence meta keeps the task number and short time (#41 · 18m) instead of ZIO-41 · 18 min ago. Reason: 0139 keeps the Delivery evidence rows as they are; the task key is not on BotDeliveryProof (Desktop view=list, focus=true / false)
+- Delivery evidence meta keeps the task number and short time (#41 · 18m) instead of ZIO-41 · 18 min ago. Reason: 0142 keeps the Delivery evidence rows as they are; the task key is not on BotDeliveryProof (Desktop view=list, focus=true / false)
 - Relative times use the app's short form (2h ago, 1d ago) instead of 2 h ago / yesterday. Reason: The shared formatBotRelativeTime formatter is used everywhere in Bot home (Desktop view=list, focus=true / false)
 - Back and the more-actions button reuse the rail's icon button, whose hover is radius-inner rather than a capsule. Reason: The rail's icon button is shared with the Bot home bar; one hover shape for all rail icon buttons (Desktop view=rules / memory, focus=true / false, Desktop view=skill / skillOfficial / skillUntrusted, focus=true / false, Desktop view=import / importError, focus=true / false)
 - Version rows read 'You · 1d ago' instead of 'You · yesterday' / 'Created · Dec 2'. Reason: The shared formatBotRelativeTime formatter is used everywhere in Bot home (Desktop view=skill / skillOfficial / skillUntrusted, focus=true / false)
-- Restore saves the older version as a new version instead of making that version current. Reason: The skills API has no endpoint that activates an older version; saveSkill always writes a new version, which 0139 allows (no confirmation) (Desktop view=skill / skillOfficial / skillUntrusted, focus=true / false)
+- Restore saves the older version as a new version instead of making that version current. Reason: The skills API has no endpoint that activates an older version; saveSkill always writes a new version, which 0142 allows (no confirmation) (Desktop view=skill / skillOfficial / skillUntrusted, focus=true / false)
 - Placeholder text is fg-muted and the field border brightens on focus besides the 2px ring. Reason: These come from the house Input and Textarea, shared by every form (Desktop view=import / importError, focus=true / false)
 
 ### Desktop · New Bot (DeskBotNew)

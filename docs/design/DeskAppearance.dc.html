@@ -38,7 +38,7 @@ body{margin:0}
           </button>
         </header>
         <main style="flex: 1; min-height: 0; overflow: hidden">
-          <!-- Form pattern (decision 0140): section label, surface-group group, 44px rows with 12px inset dividers. Visual choices keep preview cards; a choice of a value is a quiet value menu; one-of-few is a segmented control. Changes apply at once, no Save -->
+          <!-- Form pattern (decision 0143): section label, surface-group group, 44px rows with 12px inset dividers. Visual choices keep preview cards; a choice of a value is a quiet value menu; one-of-few is a segmented control. Changes apply at once, no Save -->
           <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 24px">
 
       <section style="{{section}}">
@@ -111,7 +111,7 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // Settings form kit (decision 0140), the same in every Settings board: section label 13/18 600 fg, optional 12/16 fg-subtle description,
+    // Settings form kit (decision 0143), the same in every Settings board: section label 13/18 600 fg, optional 12/16 fg-subtle description,
     // surface-group group (radius-card, elevation-rest) with 44px rows whose content and hairline dividers sit 12px in from both edges;
     // a row's second line is 12/16 fg-muted, since fg-subtle measures 4.17:1 on dark surface-group
     const section = 'display: flex; flex-direction: column; gap: 8px;';

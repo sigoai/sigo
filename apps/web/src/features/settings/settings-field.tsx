@@ -2,10 +2,10 @@ import type { ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 
-/** Visible field label in Settings forms (decisions 0139, 0140): placeholders never stand in for it. */
+/** Visible field label in Settings forms (decisions 0142, 0143): placeholders never stand in for it. */
 export const SETTINGS_FIELD_LABEL_CLASS = "text-label font-medium text-fg-muted";
 
-/** 30px capsule well of a Settings field (decision 0139): `fill-regular`, an inset `line-well` hairline, a 2px `line-focus` ring. */
+/** 30px capsule well of a Settings field (decision 0142): `fill-regular`, an inset `line-well` hairline, a 2px `line-focus` ring. */
 export const SETTINGS_FIELD_WELL_CLASS =
   "h-7.5 rounded-capsule border-0 bg-fill-regular text-body text-fg inset-ring-1 inset-ring-line-well outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
 

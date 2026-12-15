@@ -15,14 +15,14 @@ import { RevokeDeviceDialog } from "./revoke-device-dialog.tsx";
 
 // Device list and "new device connected" notices, matching the "Devices that can access this computer" section of DeskDevices.
 
-/** Status column (dot and text) with a fixed width, so statuses line up across My computers and the device list (decision 0140). */
+/** Status column (dot and text) with a fixed width, so statuses line up across My computers and the device list (decision 0143). */
 export const STATUS_COLUMN_CLASS =
   "flex flex-none items-center gap-1.5 text-label text-fg-muted sm:w-32.5";
 
 /** Row action width shared by Remove and Revoke; rows without an action keep an empty slot of the same width. */
 export const ROW_ACTION_CLASS = "w-17.5 flex-none";
 
-/** Notice row inside a device group: same geometry as SettingsRow, content and divider 12px in (decision 0140). */
+/** Notice row inside a device group: same geometry as SettingsRow, content and divider 12px in (decision 0143). */
 export const NOTICE_ROW_CLASS =
   "flex min-h-row-comfy items-center gap-3 px-3 py-2 text-body not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0";
 

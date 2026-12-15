@@ -13,11 +13,11 @@ import {
 } from "../../ui/index.ts";
 import { activeTokenCount, isTokenExpired, tokenRowDisplay } from "./access-token-display.ts";
 
-// Personal access tokens page body (board DeskAccessTokens, decisions 0100 and 0140): intro, loading and error states,
+// Personal access tokens page body (board DeskAccessTokens, decisions 0100 and 0143): intro, loading and error states,
 // empty state with usage snippets, or the token list with the active count. Presentational only; the section wires
 // data and dialogs.
 
-/** Rows sit 12px in from both edges; every row after the first draws a hairline above (decision 0140). */
+/** Rows sit 12px in from both edges; every row after the first draws a hairline above (decision 0143). */
 const INSET_ROW =
   "px-3 not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0";
 
@@ -58,7 +58,7 @@ function ClockIcon() {
   );
 }
 
-/** One-line intro (decision 0140); what a token cannot do lives in the Create dialog. */
+/** One-line intro (decision 0143); what a token cannot do lives in the Create dialog. */
 export function AccessTokensIntro() {
   return (
     <p className="m-0 px-3 text-body text-fg-muted">

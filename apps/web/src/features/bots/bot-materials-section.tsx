@@ -66,7 +66,7 @@ function formatDocumentMeta(
 }
 
 /**
- * Rules and memory section of Bot home's Materials tab (decision 0139): "Rules" (`SOUL.md`) and
+ * Rules and memory section of Bot home's Materials tab (decision 0142): "Rules" (`SOUL.md`) and
  * "Memory" (`MEMORY.md`) rows that open the document view, and "Import", which saves local
  * `SOUL.md` / `MEMORY.md` files over the matching document.
  */

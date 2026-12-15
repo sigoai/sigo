@@ -18,7 +18,7 @@ import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskBotMaterials (decision 0139): Bot home's Materials tab and its sub-views at rail size, with the
+// DeskBotMaterials (decision 0142): Bot home's Materials tab and its sub-views at rail size, with the
 // board's Iris content. The list shows the Materials body only; the identity above it is DeskBotChat.
 
 const noop = () => undefined;

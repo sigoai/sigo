@@ -16,7 +16,7 @@ export interface SettingsValueChoice<T extends string> {
 }
 
 /**
- * Quiet value menu at the end of a Settings row (decisions 0137, 0140): the current value and an up-down
+ * Quiet value menu at the end of a Settings row (decisions 0137, 0143): the current value and an up-down
  * chevron, no fill until hover. Disabled choices stay listed; `note` under them says how to enable them.
  */
 export function SettingsValueMenu<T extends string>({

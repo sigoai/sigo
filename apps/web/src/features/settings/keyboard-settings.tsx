@@ -20,7 +20,7 @@ import { ShortcutDiagnostic } from "./shortcut-diagnostic.tsx";
 import { TerminalExitCalibration } from "./terminal-exit-calibration.tsx";
 import { isDesktopMacBrowser, webShortcutImpacts } from "./web-shortcut-impact.ts";
 
-// Shortcuts page (DeskKeyboardSettings, decision 0140), in order of use: search and the Shortcuts list, then
+// Shortcuts page (DeskKeyboardSettings, decision 0143), in order of use: search and the Shortcuts list, then
 // Terminal input (Copy on select, Option key), then Advanced (Test a shortcut, Backup and restore).
 
 export function KeyboardSettings() {
@@ -140,7 +140,7 @@ function KeyboardActionList({ desktop }: { desktop: boolean }) {
   );
 }
 
-/** Web: one line on the browser keys terminal input takes over, with a disclosure that lists them (decision 0140). */
+/** Web: one line on the browser keys terminal input takes over, with a disclosure that lists them (decision 0143). */
 function BrowserKeysLine({ impacts }: { impacts: ReturnType<typeof webShortcutImpacts> }) {
   const [open, setOpen] = useState(false);
   const listId = useId();

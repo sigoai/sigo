@@ -21,7 +21,7 @@ import {
   useSetDesktopAutoDownload,
 } from "../desktop/use-desktop-updates.ts";
 
-// Desktop-only "Updates" section inside Settings -> General (ADR-0051, DeskSettingsGeneral, decision 0140).
+// Desktop-only "Updates" section inside Settings -> General (ADR-0051, DeskSettingsGeneral, decision 0143).
 // One status row says where this copy stands and holds its action; once a newer version is known that row
 // becomes the update, with its primary action (Download update, Restart to update). Then the auto-download switch.
 

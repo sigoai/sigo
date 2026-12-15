@@ -14,7 +14,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { AccessTokensApi } from "./access-tokens-api.ts";
 import { TokensBody } from "./access-tokens-section.tsx";
 
-// Settings -> Personal access tokens (decisions 0100, 0140): loading and error take the list's place, Retry reloads,
+// Settings -> Personal access tokens (decisions 0100, 0143): loading and error take the list's place, Retry reloads,
 // deleting an expired token needs no confirmation, and Revoke confirms with a destructive "Revoke token".
 
 const DAY = 86_400_000;

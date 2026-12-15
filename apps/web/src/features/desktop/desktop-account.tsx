@@ -9,7 +9,7 @@ import { useDesktopBridge } from "./use-desktop-bridge.ts";
 // Signed-out Account and devices view (DeskDevices board `account` axis, decision 0080):
 // centered placeholder avatar + "Not Signed In", one Account section with a single Sign in entry
 // (provider is chosen on the login page in the system browser) and a Server row underneath. While the server
-// address form is open, its Continue is the one primary action and Sign in steps back to secondary (decision 0140).
+// address form is open, its Continue is the one primary action and Sign in steps back to secondary (decision 0143).
 // Account credentials stay in the main process; this component only displays state and triggers IPC actions.
 
 export function linkText(state: Extract<DesktopAccountState, { kind: "signed_in" }>) {

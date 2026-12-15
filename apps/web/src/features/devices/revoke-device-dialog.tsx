@@ -11,7 +11,7 @@ import {
 } from "../../ui/index.ts";
 
 /**
- * "Revoke {device}?" (DeskDevices removal=revokeDevice, decision 0140): the ordinary Revoke confirms because the device
+ * "Revoke {device}?" (DeskDevices removal=revokeDevice, decision 0143): the ordinary Revoke confirms because the device
  * loses access at once. "Not me, revoke" on a new-device notice does not: the owner decided that urgent path stays one
  * click, and Restore under Revoked brings the device back.
  */

@@ -21,7 +21,7 @@ import {
 } from "./desktop-computer-status.tsx";
 import { DesktopUpdatesSection } from "./desktop-updates.tsx";
 
-// "General" settings page (DeskSettingsGeneral, decision 0140): Startup, Updates, This computer, then Advanced
+// "General" settings page (DeskSettingsGeneral, decision 0143): Startup, Updates, This computer, then Advanced
 // (Local core, Remove Sigo). The local browser has no Host, so it shows only This computer and Local core.
 
 const loginItemKey = ["desktop-login-item"] as const;

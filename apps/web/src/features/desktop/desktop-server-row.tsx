@@ -168,7 +168,7 @@ export function DesktopServerRow({
         </div>
       )}
       {showForm && (
-        // Expands inside the card, never a second dialog (decision 0039); the field follows the form rule (decision 0139).
+        // Expands inside the card, never a second dialog (decision 0039); the field follows the form rule (decision 0142).
         <form
           data-slot="desktop-server-form"
           noValidate

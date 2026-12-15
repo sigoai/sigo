@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>body{margin:0}</style>
 </helmet>
-<!-- Bot home on its Materials tab (decision 0139), drawn at rail size: 340 wide, an empty 44px title-bar row, then Bot home's card (decision 0137). The board is taller than a 900px window so every view shows whole; DeskBotChat imports the list view at window height, where the card body scrolls with thin-scroll. Rules, Memory, a skill and Import skill open as sub-views of the card with a 44px card bar: Back, the title, the primary action (disabled until there is something to save) and a More menu where there are more actions -->
+<!-- Bot home on its Materials tab (decision 0142), drawn at rail size: 340 wide, an empty 44px title-bar row, then Bot home's card (decision 0137). The board is taller than a 900px window so every view shows whole; DeskBotChat imports the list view at window height, where the card body scrolls with thin-scroll. Rules, Memory, a skill and Import skill open as sub-views of the card with a 44px card bar: Back, the title, the primary action (disabled until there is something to save) and a More menu where there are more actions -->
 <aside aria-label="Iris home" class="{{themeClass}}" style="position: relative; width: 100%; height: {{height}}; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 6px 6px 2px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
   <div aria-hidden="true" style="height: 44px; flex: none"></div>
   <div style="position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
@@ -287,7 +287,7 @@ class Component extends DCLogic {
     const isSkill = view === 'skill' || view === 'skillOfficial' || view === 'skillUntrusted';
     const isImport = view === 'import' || view === 'importError';
 
-    // Inset-group row (decisions 0134, 0139): full-bleed so hover and focus fill the row; the divider is drawn inset 12px.
+    // Inset-group row (decisions 0134, 0142): full-bleed so hover and focus fill the row; the divider is drawn inset 12px.
     // A row at the group's top or bottom takes the group's radius, so the inset focus ring follows the clip instead of being cut by it.
     const groupRow = (h, i, n, state) => {
       const top = i === 0, bottom = i === n - 1;
@@ -298,7 +298,7 @@ class Component extends DCLogic {
     };
     const rows = (list, h) => list.map((x, i) => Object.assign(x, { divider: i > 0, rowStyle: groupRow(h, i, list.length, x.state) }));
 
-    // Fields (decision 0139): label above, helper below, error replaces the helper. Single-line = 30px capsule; multi-line = radius-card; bodies in mono.
+    // Fields (decision 0142): label above, helper below, error replaces the helper. Single-line = 30px capsule; multi-line = radius-card; bodies in mono.
     // Rest: fill-regular with an inset line-well hairline. Focus: a 2px line-focus ring outside the shape. Error: danger hairline, 2px danger ring when focused.
     const ring = (state) => state === 'focus' ? 'box-shadow: 0 0 0 2px var(--line-focus);'
       : state === 'error' ? 'box-shadow: inset 0 0 0 1px var(--danger);'

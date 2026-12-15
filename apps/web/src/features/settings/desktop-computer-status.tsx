@@ -25,7 +25,7 @@ import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useHostDaemonStatus } from "../environment/use-local-environment.ts";
 
-// DeskComputerService (decision 0140): "This computer" holds only the service status and its one action;
+// DeskComputerService (decision 0143): "This computer" holds only the service status and its one action;
 // "Remove Sigo from this computer" lives under General > Advanced (DeskSettingsGeneral) and confirms.
 
 const computerServiceSchema = z.object({

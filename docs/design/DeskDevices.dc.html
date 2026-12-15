@@ -38,7 +38,7 @@ body{margin:0}
           </button>
         </header>
         <main style="flex: 1; min-height: 0; overflow: hidden">
-          <!-- Form pattern (decision 0140): sections of label, optional one-line description, surface-group group with 12px inset dividers, 44px rows. Device and computer icons are drawn bare, without tiles (decision 0134) -->
+          <!-- Form pattern (decision 0143): sections of label, optional one-line description, surface-group group with 12px inset dividers, 44px rows. Device and computer icons are drawn bare, without tiles (decision 0134) -->
           <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 24px">
       <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
       <section aria-label="Account" style="{{group}}">
@@ -181,7 +181,7 @@ body{margin:0}
               <span style="width: 130px; flex: none; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--fg-muted)">
                 <span style="{{d.dotStyle}}"></span>{{d.activity}}
               </span>
-              <!-- The ordinary Revoke confirms first (decision 0140, removal=revokeDevice): the device loses access at once -->
+              <!-- The ordinary Revoke confirms first (decision 0143, removal=revokeDevice): the device loses access at once -->
               <button type="button" aria-label="Revoke {{d.name}}" style="{{btn}} width: 70px">Revoke</button>
             </div>
           </sc-for>
@@ -204,7 +204,7 @@ body{margin:0}
     </section>
   </div>
 
-  <!-- Revoke device: opened by the ordinary Revoke on a device row (here iPhone 17 Pro), never by Not me, revoke; destructive, so it confirms like Remove computer; Restore under Revoked brings it back (decision 0140) -->
+  <!-- Revoke device: opened by the ordinary Revoke on a device row (here iPhone 17 Pro), never by Not me, revoke; destructive, so it confirms like Remove computer; Restore under Revoked brings it back (decision 0143) -->
   <sc-if value="{{revokingDevice}}" hint-placeholder-val="{{ false }}">
     <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
     <div role="alertdialog" aria-modal="true" aria-labelledby="revoke-title" aria-describedby="revoke-body" style="{{dialogNarrow}}">
@@ -242,7 +242,7 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const approval = this.props.requireApproval ?? false;
-    // Settings form kit (decision 0140), the same in every Settings board: section label 13/18 600 fg, optional 12/16 fg-subtle description,
+    // Settings form kit (decision 0143), the same in every Settings board: section label 13/18 600 fg, optional 12/16 fg-subtle description,
     // surface-group group (radius-card, elevation-rest) with 44px rows whose content and hairline dividers sit 12px in from both edges;
     // a row's second line is 12/16 fg-muted, since fg-subtle measures 4.17:1 on dark surface-group
     const section = 'display: flex; flex-direction: column; gap: 8px;';
