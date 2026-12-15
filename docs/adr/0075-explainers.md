@@ -4,9 +4,9 @@ status: accepted
 
 # Explainers: Agent-Made Pages That Belong to a Person First
 
-Date: 2026-12-15. The owner confirmed the name, ownership, versions, follow-ups, Workspace sharing, public links, comments, storage, publishing, source comparison, agent reading, and public checks one by one. The agent decided the rest on delegation from the owner under the brief "best practice, no legacy constraints": sections marked _(delegated)_ and the interaction rules in [Design Decision 0146](../design/decisions/0146-explainers.md).
+Date: 2026-12-15. The owner confirmed the name, ownership, versions, follow-ups, Workspace sharing, public links, comments, storage, publishing, source comparison, agent reading, public checks, the store, and content isolation one by one. The agent decided the rest on delegation from the owner under the brief "best practice, no legacy constraints": sections marked _(delegated)_ and the interaction rules in [Design Decision 0146](../design/decisions/0146-explainers.md).
 
-Revises [ADR-0034](./0034-board-docs-and-designs.md) and [ADR-0052](./0052-workspace-membership-invitations-and-join-quota.md), which allow no per-item sharing, for this content type only. Adds commands and a longer-lived approval to [ADR-0063](./0063-sigo-cli.md).
+Revises [ADR-0034](./0034-board-docs-and-designs.md) and [ADR-0052](./0052-workspace-membership-invitations-and-join-quota.md), which allow no per-item sharing, for this content type only. Adds commands and a longer-lived approval to [ADR-0063](./0063-sigo-cli.md). Follows the data split of [ADR-0059](./0059-local-first-workspace-sync.md) for Account data, and extends the API style of [ADR-0044](./0044-contract-first-orpc-for-workspace-apis.md) to this context.
 
 Agents make self-contained HTML pages that explain an architecture or a plan. People come back to them weeks later, ask follow-up questions, and send them to people outside Sigo. A Document is a set of blocks that several people edit, and a Design Frame has a fixed size and no scripts, so Sigo has no place to keep these pages.
 
@@ -34,9 +34,10 @@ Agents make self-contained HTML pages that explain an architecture or a plan. Pe
 
 - A version is one HTML page. Long content uses sections and in-page links. Several pages that link to each other are out of scope.
 - The page runs scripts but has no network access and no Sigo sign-in state. Publishing copies every external script, style, font, and image into the version, so the page looks the same years later and opens where a CDN is blocked. A resource that cannot be copied fails the publish and names the resource, so the agent can fix it.
+- For fonts, publishing copies only the `unicode-range` files that cover characters the page uses. A page with Inter, Noto Sans SC, and JetBrains Mono takes about 6.4 MB with every file and about 1.4 MB with the used ones.
 - A version is at most 16 MB after copying. Links to other sites open in a new browser tab.
 - Publishing renders the page once at desktop and phone width. The render supplies the thumbnail and the searchable text. A page that scrolls sideways at phone width is published with a warning returned to the agent.
-- The page keeps no state between visits. Anything people should be able to change belongs in a Document or a Task.
+- The page keeps no state between visits and has no browser storage. Anything people should be able to change belongs in a Document or a Task.
 - Interactive product prototypes stay out of scope, as in ADR-0034. If they are built, they belong to Designs.
 
 ### Knowing whether it still holds
@@ -56,8 +57,8 @@ Agents make self-contained HTML pages that explain an architecture or a plan. Pe
 ### Sharing with a Workspace
 
 - Sharing does not transfer ownership. While the owner is a member, the Workspace reads the owner's Explainer. An Explainer is shared with at most one Workspace at a time.
-- When the owner leaves or is removed, the Workspace keeps a copy of the latest version, and existing links in the Workspace open that copy. The copy belongs to the Workspace Owner, uses their storage, and reads `Made by <name>` with the label `Former member`. The original stays with the person who made it, and the two no longer affect each other.
-- The copy does not include the source note, follow-ups, earlier versions, or the public link. Those stay with the original.
+- When the owner leaves or is removed, the Workspace keeps a copy of the latest version, and existing links in the Workspace open that copy. The copy is Workspace content like a Task or Document: it belongs to the Workspace, stays with it when ownership is transferred, counts toward the Workspace Owner's storage, and reads `Made by <name>` with the label `Former member`. The original stays with the person who made it, and the two no longer affect each other.
+- The copy does not include the source note, follow-ups, earlier versions, or the public link. Those stay with the original. Members can read, link to, and comment on the copy, and the Workspace Owner can remove it. _(delegated)_ Nobody can ask follow-ups on it, revise it, or open a public link to it.
 - While still a member, the owner can stop sharing at any time. This leaves no copy, and links in the Workspace read `No longer shared`.
 - The Workspace Owner can remove a shared Explainer from the Workspace. This never deletes the original.
 - _(delegated)_ An Owner or Member role is needed to share into a Workspace; a Guest cannot. A shared Explainer can be linked to one Project there.
@@ -92,10 +93,21 @@ Agents make self-contained HTML pages that explain an architecture or a plan. Pe
 - An automatic check covers the whole file, including comments and scripts a reader would not see. Text that is certainly a secret, such as an API key, private key, or access token, blocks publishing and offers `Ask agent to remove`. Internal host names, email addresses, local paths, personal names, and hidden text are pointed out, and the person decides.
 - A clean result reads `No secrets found by automatic check`, never `Safe to share`.
 - For now, public pages are served from their own subdomain, `pages.sigo.sh`, which serves nothing else (decided by the owner). The content cannot send requests or submit forms anywhere, including to Sigo. A self-hosted service needs a separate host name for public links.
-- Because a subdomain counts as the same site as the rest of Sigo, isolation does not rely on the domain: the content always runs in a sandbox with an opaque origin, Sigo sets no cookie for the whole of `sigo.sh`, and the API refuses requests that come from `pages.sigo.sh`.
+- Because a subdomain counts as the same site as the rest of Sigo, isolation does not rely on the domain. Sigo sets no cookie for the whole of `sigo.sh`, the API refuses requests that come from `pages.sigo.sh`, and the content follows the rules in "Isolating the content".
+- Public responses are sent with `no-store` and never enter an edge cache, so turning a link off takes effect at once.
 - Public addresses carry an identifier that does not depend on the host name, so a later move to another domain can redirect every existing link.
 - A bar outside the content, which the content cannot cover, reads `Made with Sigo` and `Content is not verified by Sigo`, with a way to report the page. Sigo can turn off an abusive link and tells its owner.
 - _(delegated)_ The public page leaves out the owner's name unless they turn it on while approving.
+
+### Isolating the content
+
+These rules apply everywhere the content is shown, in the app and on the public page.
+
+- The content runs in a frame with an opaque origin: the sandbox never includes `allow-same-origin`. Sigo's own bar is outside that frame.
+- The sandbox is also set in the content's own response headers, so opening the content address directly, without the frame, gives it no more rights.
+- The content security policy allows only what is inside the version. It blocks every connection, form, and WebRTC, and DNS prefetching is off.
+- A policy on the content does not stop it from navigating its own frame, which would send a request. The surrounding page therefore limits where the frame may go with `frame-src`.
+- A small script is added when the content is shown, not stored in the version. It reports what the reader selected. The content can imitate its messages, so Sigo treats them as quoted data, and asking or commenting always needs a click in Sigo's own interface.
 
 ### Who may approve _(delegated)_
 
@@ -132,10 +144,22 @@ Agents make self-contained HTML pages that explain an architecture or a plan. Pe
 - Versions use the owner's storage, and the owner's plan decides how much version history is shown ([ADR-0046](./0046-feature-plans-own-models-and-one-billing-channel.md)). The latest version and the public version are always shown.
 - Over the storage limit, new publishes wait on the computer. Existing Explainers and public links keep working.
 
-### Bounded context _(delegated)_
+### Stores
 
-- A new `contexts/explainers` owns Explainers, versions, follow-ups, public links, and sharing. They are Account data, so they do not live in `WorkspaceStore`.
-- Sharing adds one entry to the Workspace: the Explainer's id, title, thumbnail, and current version. `WorkspaceStore` holds that entry and the comments, so members sync them like other Workspace content while the page itself loads on demand and recently opened ones stay readable offline.
+- A new `contexts/explainers` owns Explainers, versions, follow-ups, public links, and sharing.
+- `ExplainerStore` is a SQLite Durable Object, one per Account, and the only authority for that Account's Explainers. It holds everything except page content, keeps the search index, pushes new versions and answers to the person's devices, and holds follow-ups until a computer takes them. It is to an Account what `WorkspaceStore` is to a Workspace, and both use one shared sync core.
+- Page content and thumbnails are R2 objects. A version's object is never rewritten.
+- `WorkspaceStore` gains an Explainers module with the shared entry (title, thumbnail, current version) and the comments, so members sync them like other Workspace content while the page loads on demand. Recently opened pages stay readable offline. The entry has its own id, which stays the same when it becomes a copy, so links in the Workspace keep working.
+- The shared entry is not an authority. Each time a member opens a page, the service asks `ExplainerStore` whether it is still shared there. A copy has no such check, because the Workspace owns its content.
+- Changes that cross stores are recorded with the change that causes them and retried until they succeed. Turning a public link off is the exception: the public copy is deleted first, and the person sees it as off only after that succeeds.
+- D1 holds only what must be found across Accounts: reports about public pages.
+
+### Services _(delegated)_
+
+- Public pages are served by their own Worker, which can read only a separate R2 bucket. Approving a version copies it there and turning the link off deletes it, so a fault in the public page cannot reach private content.
+- Cloudflare Browser Rendering opens each version without network access to make its thumbnail and searchable text. When it fails or its quota is used up, the publish still succeeds without a thumbnail, and the searchable text is taken from the HTML.
+- The API is contract-first oRPC under `/v1/explainers`. This is the separate decision ADR-0044 asks for before another context uses oRPC.
+- The computer side of publishing, answering, checking follow-ups, and comparing source files is written in Rust ([ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md)).
 - `sigo explainer` has `publish`, `list`, `view`, `answer`, `share`, and `delete`.
 
 ## Not in the first release
@@ -150,9 +174,12 @@ A backend or database for pages, form collection, custom domains, visitor statis
 - **Owned by a Workspace, with an `only me` setting.** Rejected: private Explainers would use the Workspace Owner's storage, have no clear owner after their author leaves, and need per-person filtering in a sync protocol that sends every member the whole Workspace. ADR-0034 rejected personal ownership with on-demand sharing for Documents and Designs because several people edit them together. People do not edit Explainers directly; an agent revises them.
 - **A shared Explainer leaves with its owner.** Rejected: links in Tasks and Documents would break, and the team would lose knowledge it is using.
 - **Sharing hands the Explainer to the Workspace.** Rejected: the maker would lose control of the public link, follow-ups, and deletion, which discourages sharing.
+- **The copy a Workspace keeps belongs to its Owner's Account.** Rejected: after an ownership transfer the copy would stay with the former Owner.
+- **Explainers in D1.** Rejected for the reasons in ADR-0059: one database of at most 10 GB holds every Account, all writes share it, and it cannot push changes to devices. Follow-ups and searchable text keep growing.
+- **Public pages served by the API Worker.** Rejected: one fault in it could expose private Explainers.
 - **Publish only when the person asks.** Rejected: whether an explanation is worth keeping is known only weeks later, when the local file is already lost.
 - **Keep everything in one flat list.** Rejected: short-lived explanations would bury the ones people return to.
-- **Allow resources from a list of CDNs at view time,** as Claude Code artifacts do. Rejected: pages would change or break over the years, and each view would tell a third party who is reading.
+- **Allow resources from a list of CDNs at view time,** as Claude artifacts do. Rejected: pages would change or break over the years, and each view would tell a third party who is reading.
 - **Show only the date and commit.** Rejected: most readers would assume the content still holds.
 - **Mark it outdated on any new commit.** Rejected: in an active repository every Explainer would be marked within a day, and the mark would be ignored.
 - **End-to-end encryption until an Explainer is shared.** Rejected: Sigo has no key that follows an account across devices, and losing every trusted device would make the content unreadable forever, which defeats long-term keeping.
@@ -174,6 +201,9 @@ A backend or database for pages, form collection, custom domains, visitor statis
 
 ## Consequences
 
+- The sync core of `WorkspaceStore` has to be separated from Workspaces before `ExplainerStore` can use it, which makes the first slice larger.
+- The public page adds a Worker and a bucket to deploy, for self-hosting too.
+- Nothing counts stored bytes against the plan limits of ADR-0046 yet. `ExplainerStore` counts its own, and a total across content types needs separate work.
 - Team knowledge does not build up on its own: someone has to share an Explainer with the Workspace.
 - Resuming an ended conversation is designed but not built, and the second delivery step of a follow-up depends on it. The first release can ship with steps 1 and 3.
 - Waiting for an offline computer is new: today a message to an offline computer fails and is not queued.
