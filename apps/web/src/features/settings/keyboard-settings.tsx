@@ -142,10 +142,10 @@ function KeyboardActionRow({
   const scopes = action.editableScopes;
   const editable = id !== undefined && scopes && scopes.length > 0;
   return (
-    <li className="grid min-h-row-comfy grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-2.5 pr-4 not-first:border-t not-first:border-line-hair max-sm:grid-cols-1">
+    <li className="mr-panel-p grid min-h-row-comfy grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-2.5 not-first:border-t not-first:border-line-hair max-sm:grid-cols-1">
       <div>
         <span className="text-body font-medium">{action.label}</span>
-        <p className="m-0 text-caption text-fg-muted">
+        <p className="m-0 text-body-sm text-fg-muted">
           {action.scope} · {action.target}
         </p>
         <p className="m-0 text-body-sm text-fg-muted">

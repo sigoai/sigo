@@ -24,6 +24,7 @@ import {
   useShortcutConfiguration,
 } from "../workbench/shortcuts.ts";
 import { commandTitle } from "../workbench/workbench-commands.ts";
+import { SettingsField } from "./settings-field.tsx";
 import {
   isDesktopMacBrowser,
   webShortcutImpact,
@@ -229,57 +230,53 @@ export function ShortcutDiagnostic() {
           </Button>
         ) : (
           <>
-            <label
-              htmlFor="shortcut-diagnostic-context"
-              className="text-body-sm font-medium text-fg"
-            >
-              Preview context
-            </label>
-            <NativeSelect
-              id="shortcut-diagnostic-context"
-              size="sm"
-              value={context}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === "terminal" || value === "output" || value === "workbench")
-                  setContext(value);
-                setResult(undefined);
-              }}
-            >
-              <NativeSelectOption value="terminal">Terminal input</NativeSelectOption>
-              <NativeSelectOption value="output">Terminal output</NativeSelectOption>
-              <NativeSelectOption value="workbench">Workbench</NativeSelectOption>
-            </NativeSelect>
-            <Button
-              ref={area}
-              type="button"
-              variant="secondary"
-              size="small"
-              className="self-start"
-              data-shortcut-diagnostic-active
-              onFocus={() => setFocused(true)}
-              onBlur={endCapture}
-            >
-              Test area
-            </Button>
+            <SettingsField label="Preview context" htmlFor="shortcut-diagnostic-context">
+              <NativeSelect
+                id="shortcut-diagnostic-context"
+                className="h-7.5"
+                value={context}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "terminal" || value === "output" || value === "workbench")
+                    setContext(value);
+                  setResult(undefined);
+                }}
+              >
+                <NativeSelectOption value="terminal">Terminal input</NativeSelectOption>
+                <NativeSelectOption value="output">Terminal output</NativeSelectOption>
+                <NativeSelectOption value="workbench">Workbench</NativeSelectOption>
+              </NativeSelect>
+            </SettingsField>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                ref={area}
+                type="button"
+                variant="secondary"
+                size="small"
+                data-shortcut-diagnostic-active
+                onFocus={() => setFocused(true)}
+                onBlur={endCapture}
+              >
+                Test area
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="small"
+                onClick={() => {
+                  restoreFocus.current = true;
+                  endCapture();
+                  setOpen(false);
+                }}
+              >
+                Close test
+              </Button>
+            </div>
             {result && (
               <p role="status" className="m-0 text-body-sm">
                 {result}
               </p>
             )}
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              className="self-start"
-              onClick={() => {
-                restoreFocus.current = true;
-                endCapture();
-                setOpen(false);
-              }}
-            >
-              Close test
-            </Button>
           </>
         )}
       </SettingsGroup>

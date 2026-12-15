@@ -4,6 +4,7 @@ import { shortcutTriggerLabel } from "@sigo/keymap";
 import { Kbd, NativeSelect, NativeSelectOption, cn, Button } from "../../ui/index.ts";
 import { type ShortcutConfiguration } from "../workbench/shortcut-configuration.ts";
 import { commandTitle } from "../workbench/workbench-commands.ts";
+import { SETTINGS_FIELD_LABEL_CLASS, SettingsField } from "./settings-field.tsx";
 import { useShortcutBindingEditor } from "./use-shortcut-binding-editor.ts";
 import { isDesktopMacBrowser, webShortcutImpacts } from "./web-shortcut-impact.ts";
 
@@ -70,15 +71,12 @@ export function ShortcutBindingEditor({
           zoom, DevTools, printing, and system-reserved combinations remain managed by the host.
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
         {canAddAlias && (
-          <div className="flex flex-col gap-1">
-            <label htmlFor={useIdForRecording} className="text-body-sm font-medium">
-              Recording use
-            </label>
+          <SettingsField label="Recording use" htmlFor={useIdForRecording}>
             <NativeSelect
               id={useIdForRecording}
-              size="sm"
+              className="h-7.5"
               value={draft.use}
               onChange={(event) => {
                 resetDraft({
@@ -91,11 +89,11 @@ export function ShortcutBindingEditor({
               <NativeSelectOption value="primary">Replace primary binding</NativeSelectOption>
               <NativeSelectOption value="alias">Add alias</NativeSelectOption>
             </NativeSelect>
-          </div>
+          </SettingsField>
         )}
-        <fieldset className="m-0 border-0 p-0">
-          <legend className="mb-1 text-body-sm font-medium">Recording mode</legend>
-          <div className="flex flex-wrap gap-3 text-body-sm">
+        <fieldset className="m-0 min-w-0 border-0 p-0">
+          <legend className={cn("mb-1.5 p-0", SETTINGS_FIELD_LABEL_CLASS)}>Recording mode</legend>
+          <div className="flex min-h-7.5 flex-wrap items-center gap-x-3 gap-y-1 text-body">
             <label className="flex items-center gap-1.5">
               <input
                 type="radio"
@@ -122,13 +120,10 @@ export function ShortcutBindingEditor({
             </label>
           </div>
         </fieldset>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={scopeId} className="text-body-sm font-medium">
-            Scope
-          </label>
+        <SettingsField label="Scope" htmlFor={scopeId}>
           <NativeSelect
             id={scopeId}
-            size="sm"
+            className="h-7.5"
             value={scope}
             disabled={sameUserScope || draft.terminal}
             onChange={(event) => {
@@ -143,7 +138,7 @@ export function ShortcutBindingEditor({
               </NativeSelectOption>
             ))}
           </NativeSelect>
-        </div>
+        </SettingsField>
       </div>
       <p id={helpId} className="m-0 text-body-sm text-fg-muted">
         Record a combination. Tab moves out of the recorder; Escape cancels recording.
