@@ -649,11 +649,23 @@ async fn serve_relay_mux_session(
                     }
                     let streams = dispatch_state.streams.clone();
                     let revocation = dispatch_relay.revocation_receiver();
+                    let store = dispatch_state.access.store();
+                    let enrollment = store
+                        .device_enrollment(&dispatch_relay.device_id)
+                        .flatten()
+                        .unwrap_or(0);
+                    let device_name = store
+                        .list_devices()
+                        .into_iter()
+                        .find(|d| d.id == dispatch_relay.device_id)
+                        .and_then(|d| d.name);
+                    let resume_scope = format!("device:{}:{enrollment}", dispatch_relay.device_id);
                     tokio::spawn(async move {
                         streams
-                            .handle_records_stream_as(
+                            .handle_records_stream_scoped(
                                 mux_stream,
-                                ControlHolder::Device { name: None },
+                                ControlHolder::Device { name: device_name },
+                                resume_scope,
                                 revocation,
                             )
                             .await;

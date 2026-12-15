@@ -11,12 +11,24 @@ import type { TestService } from "../../apps/server/test/service.ts";
 import { beginChannelGrant } from "../../contexts/access/src/channel-client.ts";
 import { AccountApi } from "../../contexts/accounts/src/client.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
+import { ENVIRONMENT_STREAM_PATH } from "../../contexts/environment/src/contract.ts";
 import {
   createCertifiedChannelConnector,
   createChannelManager,
   openRelayCarrier,
+  type ChannelManagerOptions,
+  type ChannelRead,
 } from "../../contexts/relay/src/channel-client.ts";
-import { readEnvironmentLinkETag } from "../../contexts/relay/src/contract.ts";
+import {
+  CHANNEL_PING_PATH,
+  readEnvironmentLinkETag,
+  type TopicCursor,
+} from "../../contexts/relay/src/contract.ts";
+import {
+  TERMINAL_PREVIEWS_PATH,
+  TERMINAL_RECORDS_PATH,
+} from "../../contexts/terminals/src/contract.ts";
+import { encodeOpenHeader } from "../../packages/daemon-protocol/src/index.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
@@ -28,6 +40,11 @@ import {
   type TestDevice,
 } from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
+import {
+  isProtoTestBackend,
+  protoEnvironmentFetch,
+  TERMINAL_RECORDS_MUX_METHOD,
+} from "./proto-backend/index.ts";
 
 const catalog = z.object({
   computers: z.array(z.object({ id: z.string(), online: z.boolean(), local: z.boolean() })),
@@ -113,20 +130,195 @@ export async function fixtureSecureChannel(
           } as unknown as string[]),
       ).carrier,
     ...(enroll && {
-      enrollment: (signal) =>
-        beginChannelGrant(
-          {
-            key: device.key,
-            pin: environment.publicKey,
-            sha256: async (bytes) => new Uint8Array(createHash("sha256").update(bytes).digest()),
-            issueGrant: (key, active) => api.requestBootstrapGrant(environmentId, key, active),
-            label: { name: "Test device", kind: "browser" },
-          },
-          signal,
-        ),
+      enrollment: async (signal) => {
+        const grantOptions = {
+          key: device.key,
+          pin: environment.publicKey,
+          sha256: async (bytes: Uint8Array) =>
+            new Uint8Array(createHash("sha256").update(bytes).digest()),
+          issueGrant: (key: TestDevice["key"], active?: AbortSignal) =>
+            api.requestBootstrapGrant(environmentId, key, active),
+          label: { name: "Test device", kind: "browser" as const },
+        };
+        if (isProtoTestBackend()) {
+          const { beginProtoChannelGrant } =
+            await import("../../contexts/environment/src/client/proto-relay.ts");
+          return beginProtoChannelGrant(grantOptions, signal);
+        }
+        return beginChannelGrant(grantOptions, signal);
+      },
     }),
   });
-  return createChannelManager({ connect: (_id, early, signal) => connect(early, signal) });
+  const protoOptions: Pick<
+    ChannelManagerOptions,
+    "openProtoRequest" | "openProtoTopic" | "openProtoStream"
+  > = isProtoTestBackend()
+    ? {
+        openProtoRequest(session, path, body, options) {
+          if (path === CHANNEL_PING_PATH) return undefined;
+          return (async (): Promise<ChannelRead> => {
+            const { response } = await protoEnvironmentFetch(
+              path,
+              JSON.stringify(body ?? {}),
+              session,
+              options.signal ?? new AbortController().signal,
+            );
+            const headers: Record<string, string> = {};
+            response.headers.forEach((value, key) => {
+              headers[key] = value;
+            });
+            return {
+              head: { status: response.status, headers },
+              body: {
+                async *[Symbol.asyncIterator]() {
+                  const reader = response.body?.getReader();
+                  if (!reader) return;
+                  try {
+                    while (true) {
+                      const next = await reader.read();
+                      if (next.done) break;
+                      yield new Uint8Array(next.value);
+                    }
+                  } finally {
+                    await reader.cancel().catch(() => undefined);
+                    reader.releaseLock();
+                  }
+                },
+              },
+            };
+          })();
+        },
+        openProtoTopic(session, topic, cursor: TopicCursor | undefined, signal) {
+          if (topic.path === ENVIRONMENT_STREAM_PATH) {
+            return (async function* () {
+              const { createProtoChannelTopicHandler } =
+                await import("../../contexts/environment/src/client/proto-relay.ts");
+              const stream = createProtoChannelTopicHandler()(session, topic, cursor, signal);
+              if (stream) yield* stream;
+            })();
+          }
+          if (topic.path === "/api/layout/watch") {
+            return (async function* () {
+              const { watchProtoLayout } =
+                await import("../../contexts/layout/src/client/proto-layout.ts");
+              const { parseLayoutView } = await import("../../contexts/layout/src/client.ts");
+              const { layoutWatchTargetSchema } =
+                await import("../../contexts/layout/src/contract.ts");
+              const { createDaemonRpcClient } =
+                await import("../../packages/daemon-protocol/src/index.ts");
+              const parsed = layoutWatchTargetSchema.safeParse(topic.request?.(cursor) ?? {});
+              if (!parsed.success) return;
+              const coreIds = "coreIds" in parsed.data ? parsed.data.coreIds : [parsed.data.coreId];
+              const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+              const generation = crypto.randomUUID();
+              const snapshots: Record<string, unknown> = {};
+              let seq = 0;
+              let caughtUp = false;
+              try {
+                for await (const event of watchProtoLayout(rpc, coreIds, signal)) {
+                  const coreId = event.coreId ?? coreIds[0];
+                  if (!coreId) continue;
+                  snapshots[coreId] = parseLayoutView({
+                    ...event.snapshot,
+                    ...(event.places && { places: event.places }),
+                    ...(event.home && { home: event.home }),
+                  });
+                  seq += 1;
+                  const nextCursor: TopicCursor = { generation, seq };
+                  const value = { ...snapshots };
+                  yield { kind: "snapshot" as const, cursor: nextCursor, apply: () => value };
+                  if (!caughtUp && coreIds.every((id) => id in snapshots)) {
+                    caughtUp = true;
+                    yield { kind: "caught-up" as const, cursor: nextCursor };
+                  }
+                }
+              } finally {
+                rpc.dispose();
+              }
+            })();
+          }
+          if (topic.path === TERMINAL_PREVIEWS_PATH) {
+            return (async function* () {
+              const { terminalPreviewsRequestSchema } =
+                await import("../../contexts/terminals/src/contract.ts");
+              const { createDaemonRpcClient, TerminalDirectoryService } =
+                await import("../../packages/daemon-protocol/src/index.ts");
+              const parsed = terminalPreviewsRequestSchema.safeParse(topic.request?.(cursor) ?? {});
+              if (!parsed.success) return;
+              const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+              const generation = crypto.randomUUID();
+              let current: Record<string, string> = {};
+              let seq = 0;
+              let initial = true;
+              try {
+                for await (const frame of rpc.serverStream(
+                  TerminalDirectoryService.method.streamTerminalPreviews,
+                  {
+                    references: parsed.data.references,
+                    ...(parsed.data.lines !== undefined && { lines: parsed.data.lines }),
+                  },
+                  { signal, priority: "metadata" },
+                )) {
+                  if (frame.event.case === "snapshot") {
+                    current = { ...frame.event.value.previews };
+                  } else if (frame.event.case === "delta") {
+                    const next = { ...current };
+                    for (const removed of frame.event.value.removes) delete next[removed];
+                    for (const [k, v] of Object.entries(frame.event.value.upserts)) next[k] = v;
+                    current = next;
+                  } else {
+                    continue;
+                  }
+                  seq += 1;
+                  const nextCursor: TopicCursor = { generation, seq };
+                  const value = { ...current };
+                  yield { kind: "snapshot" as const, cursor: nextCursor, apply: () => value };
+                  if (initial) {
+                    initial = false;
+                    yield { kind: "caught-up" as const, cursor: nextCursor };
+                  }
+                }
+              } finally {
+                rpc.dispose();
+              }
+            })();
+          }
+          return undefined;
+        },
+        openProtoStream(session, path, options, signal) {
+          if (path !== TERMINAL_RECORDS_PATH) return undefined;
+          return Promise.resolve().then(() => {
+            signal?.throwIfAborted();
+            const stream = session.openStream({
+              ...options,
+              compressible: false,
+              metadata: encodeOpenHeader({
+                method: TERMINAL_RECORDS_MUX_METHOD,
+                deadlineMs: 0,
+                traceId: "",
+              }),
+            });
+            const cancel = () => stream.reset();
+            signal?.addEventListener("abort", cancel, { once: true });
+            void stream.finished.then(() => signal?.removeEventListener("abort", cancel));
+            return {
+              stream,
+              opened: {
+                head: { status: 200, headers: {} },
+                body: stream.messages,
+              },
+            };
+          });
+        },
+      }
+    : {};
+  return createChannelManager({
+    connect: async (_id, early, signal) => {
+      const connected = await connect(early, signal);
+      return isProtoTestBackend() ? { ...connected, earlyAccepted: false } : connected;
+    },
+    ...protoOptions,
+  });
 }
 
 export async function withComputers(

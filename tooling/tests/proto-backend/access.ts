@@ -6,13 +6,21 @@ import {
 } from "../../../contexts/environment/src/client/proto-access.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
 import {
+  CoreManagementService,
   createDaemonRpcClient,
   EnvironmentService,
+  EnvironmentStreamService,
   isDaemonRpcError,
+  LayoutService,
   StatusCode,
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
+import {
+  getProtoInboxAsResponse,
+  markProtoInboxAsResponse,
+  streamProtoInboxAsNdjsonResponse,
+} from "./inbox.ts";
 import { callProtoLayoutHttpRoute, streamProtoLayoutWatchAsNdjsonResponse } from "./layout.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import { streamProtoEnvironmentAsNdjsonResponse } from "./local-owner.ts";
@@ -26,6 +34,8 @@ import {
 const DEVICE_PATHS: readonly string[] = [
   ...Object.values(DEVICE_ACCESS_PATHS),
   ...Object.values(OWNER_ACCESS_PATHS),
+  ENVIRONMENT_STREAM_PATH,
+  "/api/layout/watch",
   "/api/terminals",
   "/api/companion",
 ];
@@ -55,6 +65,99 @@ async function dispatchProtoRouteOnSession(
   if (isProtoAccessOrCatalogPath(path)) {
     const reply = await callProtoAccessOrCatalogRoute(session, path, body, signal);
     if (reply) return reply;
+  }
+  if (path === ENVIRONMENT_STREAM_PATH || path === "/api/layout/watch") {
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const options = { ...(signal && { signal }), deadlineMs: 15_000 };
+      if (path === ENVIRONMENT_STREAM_PATH) {
+        const iterable = rpc.serverStream(
+          EnvironmentStreamService.method.streamEnvironment,
+          {},
+          options,
+        );
+        const iterator = iterable[Symbol.asyncIterator]();
+        await iterator.next();
+        await iterator.return?.();
+        return { status: 200, body: {} };
+      }
+      const coreId =
+        typeof body === "object" &&
+        body !== null &&
+        "coreId" in body &&
+        typeof body.coreId === "string"
+          ? body.coreId
+          : "";
+      const iterable = rpc.serverStream(
+        LayoutService.method.watchLayout,
+        { coreIds: coreId ? [coreId] : [] },
+        options,
+      );
+      const iterator = iterable[Symbol.asyncIterator]();
+      await iterator.next();
+      await iterator.return?.();
+      return { status: 200, body: {} };
+    } catch (error) {
+      if (isDaemonRpcError(error)) {
+        const code = error.domainCode;
+        if (error.status === StatusCode.UNAUTHENTICATED) {
+          return { status: 401, body: { error: code || "session_required" } };
+        }
+        if (error.status === StatusCode.PERMISSION_DENIED) {
+          return { status: 403, body: { error: code || "forbidden" } };
+        }
+        if (error.status === StatusCode.NOT_FOUND) {
+          return { status: 404, body: { error: code || "not_found" } };
+        }
+        if (error.status === StatusCode.INVALID_ARGUMENT) {
+          return { status: 400, body: { error: code || "invalid_request" } };
+        }
+        return { status: 500, body: { error: code || "internal" } };
+      }
+      return mapProtoAccessError(error);
+    } finally {
+      rpc.dispose();
+    }
+  }
+  if (path === "/api/core" || path === "/api/core/select" || path === "/api/core/log") {
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const options = { ...(signal && { signal }), deadlineMs: 15_000 };
+      if (path === "/api/core") {
+        await rpc.unary(CoreManagementService.method.getCoreState, {}, options);
+        return { status: 200, body: {} };
+      }
+      if (path === "/api/core/select") {
+        const socket =
+          typeof body === "object" &&
+          body !== null &&
+          "socket" in body &&
+          typeof body.socket === "string"
+            ? body.socket
+            : "";
+        await rpc.unary(CoreManagementService.method.selectCore, { socket }, options);
+        return { status: 200, body: {} };
+      }
+      await rpc.unary(CoreManagementService.method.getCoreLog, {}, options);
+      return { status: 200, body: {} };
+    } catch (error) {
+      if (isDaemonRpcError(error)) {
+        const code = error.domainCode;
+        if (error.status === StatusCode.PERMISSION_DENIED) {
+          return { status: 403, body: { error: code || "owner_only" } };
+        }
+        if (error.status === StatusCode.UNAUTHENTICATED) {
+          return { status: 401, body: { error: code || "session_required" } };
+        }
+        if (error.status === StatusCode.INVALID_ARGUMENT) {
+          return { status: 400, body: { error: code || "invalid_request" } };
+        }
+        return { status: 500, body: { error: code || "internal" } };
+      }
+      return mapProtoAccessError(error);
+    } finally {
+      rpc.dispose();
+    }
   }
   if (path === "/api/companion") {
     const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
@@ -112,10 +215,6 @@ export async function protoEnvironmentFetch(
   if (!session) {
     throw new Error("The fixture must open a Secure channel before sending requests.");
   }
-  if (path === ENVIRONMENT_STREAM_PATH) {
-    const response = await streamProtoEnvironmentAsNdjsonResponse(session, () => {}, signal);
-    return { response, session };
-  }
   let parsedBody: unknown = {};
   if (bodyText.length > 0) {
     try {
@@ -126,6 +225,31 @@ export async function protoEnvironmentFetch(
         session,
       };
     }
+  }
+  if (path === ENVIRONMENT_STREAM_PATH) {
+    const response = await streamProtoEnvironmentAsNdjsonResponse(
+      session,
+      () => {},
+      signal,
+      parsedBody,
+    );
+    return { response, session };
+  }
+  if (path === "/api/inbox" || path === "/api/inbox/mark" || path === "/api/inbox/stream") {
+    if (path === "/api/inbox/stream") {
+      const response = await streamProtoInboxAsNdjsonResponse(
+        session,
+        () => {},
+        parsedBody,
+        signal,
+      );
+      return { response, session };
+    }
+    const response =
+      path === "/api/inbox"
+        ? await getProtoInboxAsResponse(session, signal)
+        : await markProtoInboxAsResponse(session, parsedBody, signal);
+    return { response, session };
   }
   if (isProtoTerminalDirectoryPath(path)) {
     if (

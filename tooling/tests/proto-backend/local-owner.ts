@@ -4,6 +4,7 @@ import {
   ProtoCoreUnavailableError,
   streamProtoEnvironment,
 } from "../../../contexts/environment/src/client/proto-hello.ts";
+import { applyEnvironmentStreamEvent } from "../../../contexts/environment/src/contract.ts";
 import {
   LOCAL_CHANNEL_FRAME_BYTES,
   LOCAL_CHANNEL_PATH,
@@ -233,14 +234,17 @@ export async function connectProtoLoopbackDaemon(
 }
 
 /**
- * Open a Web `Response` streaming NDJSON `EnvironmentStreamEvent` lines backed by Protobuf
- * `EnvironmentStreamService/StreamEnvironment` over the given `Session`.
+ * Open a Web `Response` streaming NDJSON `EnvironmentStreamEvent` lines (or `TopicFrame` lines
+ * when `body` contains `"subscription"`) backed by Protobuf `EnvironmentStreamService/StreamEnvironment`.
  */
 export async function streamProtoEnvironmentAsNdjsonResponse(
   session: Session,
   onClose: () => void,
   signal?: AbortSignal,
+  requestBody?: unknown,
 ): Promise<Response> {
+  const isTopicSubscription =
+    typeof requestBody === "object" && requestBody !== null && "subscription" in requestBody;
   const controller = new AbortController();
   const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
   const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
@@ -252,7 +256,7 @@ export async function streamProtoEnvironmentAsNdjsonResponse(
   const iterator = iterable[Symbol.asyncIterator]();
 
   // Pull the first frame before returning HTTP 200 so `core_unavailable` maps cleanly to 503.
-  let firstEvent: unknown;
+  let firstEvent: ReturnType<typeof decodeProtoEnvironmentStreamEvent>;
   try {
     const first = await iterator.next();
     if (first.done) {
@@ -276,8 +280,42 @@ export async function streamProtoEnvironmentAsNdjsonResponse(
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     start(sink) {
+      let projectionState =
+        firstEvent && isTopicSubscription
+          ? applyEnvironmentStreamEvent(undefined, firstEvent).state
+          : undefined;
+      let generation =
+        firstEvent?.kind === "snapshot" && firstEvent.incarnation
+          ? firstEvent.incarnation
+          : crypto.randomUUID();
+      let seq = 0;
+
+      const emitSnapshotTopicFrame = (caughtUp: boolean) => {
+        if (!projectionState) return;
+        seq = Math.max(seq + 1, projectionState.revision, 1);
+        const cursor = { generation, seq };
+        const value = {
+          kind: "snapshot" as const,
+          revision: projectionState.revision,
+          generation: projectionState.generation,
+          reason: "initial" as const,
+          incarnation: generation,
+          directory: projectionState.directory,
+          localCore: projectionState.localCore,
+          machines: projectionState.machines,
+        };
+        sink.enqueue(encoder.encode(JSON.stringify({ kind: "snapshot", cursor, value }) + "\n"));
+        if (caughtUp) {
+          sink.enqueue(encoder.encode(JSON.stringify({ kind: "caught-up", cursor }) + "\n"));
+        }
+      };
+
       if (firstEvent !== undefined) {
-        sink.enqueue(encoder.encode(JSON.stringify(firstEvent) + "\n"));
+        if (isTopicSubscription) {
+          emitSnapshotTopicFrame(true);
+        } else {
+          sink.enqueue(encoder.encode(JSON.stringify(firstEvent) + "\n"));
+        }
       }
       void (async () => {
         try {
@@ -285,7 +323,15 @@ export async function streamProtoEnvironmentAsNdjsonResponse(
             const next = await iterator.next();
             if (next.done) break;
             const decoded = decodeProtoEnvironmentStreamEvent(next.value);
-            if (decoded !== undefined) {
+            if (decoded === undefined) continue;
+            if (isTopicSubscription) {
+              if (decoded.kind === "heartbeat") continue;
+              if (decoded.kind === "snapshot" && decoded.incarnation) {
+                generation = decoded.incarnation;
+              }
+              projectionState = applyEnvironmentStreamEvent(projectionState, decoded).state;
+              emitSnapshotTopicFrame(false);
+            } else {
               sink.enqueue(encoder.encode(JSON.stringify(decoded) + "\n"));
             }
           }
@@ -332,12 +378,13 @@ export function registerProtoLocalOwnerRoutes(registry: ProtoBackendRegistry): v
     });
   });
 
-  registry.registerLocalOwnerRoute("/api/environment/stream", async (context) => {
+  registry.registerLocalOwnerRoute("/api/environment/stream", async (context, body) => {
     const client = await connectProtoLocalDaemon(context.stateDirectory);
     return streamProtoEnvironmentAsNdjsonResponse(
       client.session,
       () => client.close(),
       context.signal,
+      body,
     );
   });
 }

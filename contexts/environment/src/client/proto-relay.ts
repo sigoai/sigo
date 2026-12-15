@@ -310,9 +310,9 @@ async function* streamProtoEnvironmentTopic(
         const initial = !current;
         current = event;
         if (!generation) {
-          generation = event.incarnation ?? `proto-${event.generation}`;
+          generation = event.incarnation ?? crypto.randomUUID();
         }
-        seq += 1;
+        seq = Math.max(seq + 1, current.revision, 1);
         const cursor: TopicCursor = { generation, seq };
         const value = project(current);
         yield { kind: "snapshot", cursor, apply: () => value };
@@ -323,7 +323,7 @@ async function* streamProtoEnvironmentTopic(
       }
       if (!current) continue;
       current = applyEnvironmentEvent(current, event);
-      seq += 1;
+      seq = Math.max(seq + 1, current.revision, 1);
       const cursor: TopicCursor = { generation, seq };
       const value = project(current);
       yield { kind: "snapshot", cursor, apply: () => value };

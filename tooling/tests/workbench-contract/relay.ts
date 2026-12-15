@@ -10,20 +10,9 @@ import { workbenchClient, type ContractCaseId, type WorkbenchTransport } from ".
 
 // A real Host daemon and Account fixture with a Secure channel for each Trusted device.
 
-// Non-Access / non-gateway workbench routes still pending subsequent Stage 7 Rust slices (SIGO-838 records these explicitly).
+// Only structural Protobuf mux framing differences remain in Stage 8 (SIGO-856 removed the Stage 7 route deviations).
 const PROTO_RELAY_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
-  "environment-stream":
-    "createTerminal helper inside environment-stream requires /api/layout/edit (Layout slice SIGO-841)",
-  "inbox-stream-mark":
-    "Inbox stream and mark endpoints are owned by the Stage 7 Inbox slice (SIGO-846)",
-  "inbox-snapshot": "Inbox snapshot endpoint is owned by the Stage 7 Inbox slice (SIGO-846)",
-  "layout-conflict": "Layout read/edit endpoints are owned by the Stage 7 Layout slice (SIGO-841)",
-  "layout-watch": "Layout watch stream is owned by the Stage 7 Layout slice (SIGO-841)",
-  "create-terminal":
-    "Layout create-terminal intent is owned by the Stage 7 Layout slice (SIGO-841)",
   "oversized-body": "Oversized JSON request body limit is enforced per-RPC in Protobuf mux framing",
-  "core-choice":
-    "Core selection and log endpoints are owned by the Stage 7 Core management slice (SIGO-840)",
 };
 
 const useProtoRustDaemon = isProtoTestBackend();

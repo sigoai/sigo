@@ -10,6 +10,7 @@ pub mod conversations;
 pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;
+pub mod environment_projection;
 pub mod files;
 pub mod handoff;
 pub mod health;

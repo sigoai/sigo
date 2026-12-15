@@ -2,7 +2,7 @@ import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import type { ChannelManagerOptions, ChannelTopic } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH, type TopicCursor } from "@sigo/relay/contract";
 import { inboxChannelTopic } from "@sigo/terminals/client";
-import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
+import { TERMINAL_PREVIEWS_PATH, TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
 
 import { DAEMON_PROTOCOL } from "./daemon-protocol.ts";
 
@@ -25,16 +25,50 @@ export function createWebProtoChannelHandlers(): Pick<
   return {
     openProtoRequest(session, path, body, options) {
       if (path === CHANNEL_PING_PATH) return undefined;
-      return import("@sigo/environment/proto-relay").then(async (mod) => {
+      return (async () => {
+        const { openProtoTerminalDirectoryChannelRequest } =
+          await import("./terminal-directory-proto-channel.ts");
+        const terminalDir = openProtoTerminalDirectoryChannelRequest(
+          session,
+          path,
+          body,
+          options.signal,
+        );
+        if (terminalDir) return terminalDir;
+
+        const { openProtoLayoutChannelRequest } = await import("../workbench/layout-proto.ts");
+        const layout = openProtoLayoutChannelRequest(session, path, body, options.signal);
+        if (layout) return layout;
+
+        const encoder = new TextEncoder();
+        if (path === "/api/inbox" || path === "/api/inbox/mark") {
+          const { callProtoInboxChannelRoute } = await import("@sigo/terminals/proto-inbox");
+          const reply = await callProtoInboxChannelRoute(session, path, body, options.signal);
+          if (reply) {
+            const bytes = encoder.encode(JSON.stringify(reply.body ?? {}));
+            return {
+              head: { status: reply.status, headers: { "content-type": "application/json" } },
+              body: {
+                async *[Symbol.asyncIterator]() {
+                  yield bytes;
+                },
+              },
+            };
+          }
+        }
+
+        const mod = await import("@sigo/environment/proto-relay");
         const pending = mod.createProtoChannelRequestHandler()(session, path, body, options);
         if (pending) return pending;
+
         const { openProtoWorktreeChannelRequest } = await import("../workbench/worktree-proto.ts");
         const worktree = openProtoWorktreeChannelRequest(session, path, body, options.signal);
         if (worktree) return worktree;
+
         const { openProtoBotChannelRequest } = await import("../bots/bots-proto-channel.ts");
         const bots = openProtoBotChannelRequest(session, path, body, options.signal);
         if (bots) return bots;
-        const encoder = new TextEncoder();
+
         return {
           head: { status: 404, headers: { "content-type": "application/json" } },
           body: {
@@ -43,7 +77,7 @@ export function createWebProtoChannelHandlers(): Pick<
             },
           },
         };
-      });
+      })();
     },
     openProtoTopic(
       session,
@@ -51,6 +85,21 @@ export function createWebProtoChannelHandlers(): Pick<
       cursor: TopicCursor | undefined,
       signal: AbortSignal,
     ) {
+      if (topic.path === "/api/layout/watch") {
+        return (async function* () {
+          const { openProtoLayoutChannelTopic } = await import("../workbench/layout-proto.ts");
+          const stream = openProtoLayoutChannelTopic(session, topic, cursor, signal);
+          if (stream) yield* stream;
+        })();
+      }
+      if (topic.path === TERMINAL_PREVIEWS_PATH) {
+        return (async function* () {
+          const { openProtoTerminalPreviewsChannelTopic } =
+            await import("./terminal-directory-proto-channel.ts");
+          const stream = openProtoTerminalPreviewsChannelTopic(session, topic, cursor, signal);
+          if (stream) yield* stream;
+        })();
+      }
       if (topic.path !== ENVIRONMENT_STREAM_PATH && topic.path !== inboxChannelTopic.path) {
         return undefined;
       }

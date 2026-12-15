@@ -56,7 +56,6 @@ export const SPEC_SERVER_IMPORT_ALLOWLIST = new Set([
   "tooling/tests/desktop-single-service.spec.ts",
   "tooling/tests/files-remote-machine.spec.ts",
   "tooling/tests/files-search.spec.ts",
-  "tooling/tests/host-daemon-workers.spec.ts",
   "tooling/tests/terminal-data-channel.spec.ts",
   "tooling/tests/terminal-viewer-split.spec.ts",
   "tooling/tests/write-outcome-unknown.spec.ts",
