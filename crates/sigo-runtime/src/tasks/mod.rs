@@ -187,6 +187,54 @@ impl TaskCoordinator {
         self.refresh_active_lease();
     }
 
+    /// Cancels all active (`in_progress` | `waiting`) tasks and their live runs for Bot migration,
+    /// preserving `needs_you` (pending acceptance) tasks untouched.
+    pub async fn interrupt_active_tasks_for_migration(
+        self: &Arc<Self>,
+        bot_id: &str,
+    ) -> Result<(Vec<String>, u32), Trailer> {
+        let tasks = self
+            .task_store
+            .list_tasks(Some(bot_id))
+            .map_err(internal_err)?;
+        let pending_acceptance = tasks.iter().filter(|t| t.status == "needs_you").count() as u32;
+        let active_ids: Vec<String> = tasks
+            .iter()
+            .filter(|t| t.status == "in_progress" || t.status == "waiting")
+            .map(|t| t.id.clone())
+            .collect();
+
+        if let Ok(runs) = self.task_store.list_active_runs_for_bot(bot_id) {
+            for run in runs {
+                let term = BotTerminalRef {
+                    environment_id: self.environment_id.clone(),
+                    core_id: run.core_id,
+                    address: run.terminal_address,
+                    space_id: run.space_id,
+                };
+                self.supervisor.stop_run(&term).await;
+            }
+        }
+        self.supervisor.cleanup_bot_worktrees(bot_id).await;
+
+        let now_ms = now_unix_ms();
+        let mut interrupted = Vec::with_capacity(active_ids.len());
+        for task_id in active_ids {
+            let ts = self.task_store.clone();
+            let bid = bot_id.to_owned();
+            let tid = task_id.clone();
+            let cancelled = tokio::task::spawn_blocking(move || ts.cancel_task(&bid, &tid, now_ms))
+                .await
+                .map_err(internal_err)?
+                .map_err(internal_err)?;
+            if cancelled.is_some() {
+                interrupted.push(task_id);
+            }
+        }
+        self.refresh_active_lease();
+        Ok((interrupted, pending_acceptance))
+    }
+
     // ---- Public Protobuf RPC Implementations ----
 
     pub fn list_tasks(&self, bot_id: &str) -> Result<ListBotTasksResponse, Trailer> {

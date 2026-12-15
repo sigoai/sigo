@@ -388,6 +388,39 @@ impl TurnEngine {
             .unwrap_or(Value::Null)
     }
 
+    pub fn is_bot_busy(&self, bot_id: &str) -> bool {
+        let guard = self.active_turns.lock().expect("active turns lock");
+        guard.get(bot_id).is_some_and(|st| !st.finished)
+    }
+
+    pub async fn wait_for_turn_idle(&self, bot_id: &str) {
+        let notify = {
+            let guard = self.active_turns.lock().expect("active turns lock");
+            guard
+                .get(bot_id)
+                .filter(|st| !st.finished)
+                .map(|st| Arc::clone(&st.done_notify))
+        };
+        if let Some(done) = notify {
+            let _ = tokio::time::timeout(Duration::from_secs(5), done.notified()).await;
+        }
+    }
+
+    pub async fn cancel_active_turn_for_migration(&self, bot_id: &str) {
+        let notify = {
+            let guard = self.active_turns.lock().expect("active turns lock");
+            if let Some(st) = guard.get(bot_id).filter(|st| !st.finished) {
+                let _ = st.cancel_tx.send(true);
+                Some(Arc::clone(&st.done_notify))
+            } else {
+                None
+            }
+        };
+        if let Some(done) = notify {
+            let _ = tokio::time::timeout(Duration::from_secs(3), done.notified()).await;
+        }
+    }
+
     pub fn emit_bots_updated(&self) {
         if let Ok(bots) = self.bot_store.list_bots() {
             let rev = self.next_revision();

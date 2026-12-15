@@ -7,6 +7,7 @@
 //! reporting, Desktop handoff focus/presence tracking, and a clean `BotPushSource` hook for
 //! Stage 9 (`SIGO-867`).
 
+pub mod bot_push;
 pub mod crypto;
 pub mod handoff;
 pub mod rpc;
@@ -546,8 +547,15 @@ impl NotificationsManager {
             .as_ref()
             .map(|(p, _)| self.inner.marks.decorate(&p.inbox).entries);
 
-        if let Some(ref entries) = decorated_entries {
-            let bot_la = bot_source.as_ref().map(|s| s.live_activity());
+        let bot_la = bot_source.as_ref().map(|s| s.live_activity());
+        let has_bot_la = bot_la
+            .as_ref()
+            .is_some_and(|la| la.running > 0 || la.waiting > 0);
+        if decorated_entries.is_some()
+            || has_bot_la
+            || self.inner.transport.has_reported_live_activity()
+        {
+            let entries = decorated_entries.as_deref().unwrap_or(&[]);
             self.inner
                 .transport
                 .report_live_activity(entries, &trusted, bot_la.as_ref())

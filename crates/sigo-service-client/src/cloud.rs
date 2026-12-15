@@ -33,6 +33,22 @@ pub fn cloud_environment_hibernate_path(environment_id: &str) -> String {
     format!("{CLOUD_ENVIRONMENTS_PATH}/{environment_id}/hibernate")
 }
 
+pub fn bot_presence_snapshot_path(environment_id: &str) -> String {
+    format!("/v1/environments/{environment_id}/bot-presence")
+}
+
+pub fn bot_read_snapshot_path(environment_id: &str, bot_id: &str) -> String {
+    format!("/v1/environments/{environment_id}/bots/{bot_id}/read-snapshot")
+}
+
+pub fn bot_read_archive_page_path(environment_id: &str, bot_id: &str, page_id: &str) -> String {
+    format!("/v1/environments/{environment_id}/bots/{bot_id}/read-snapshot/pages/{page_id}")
+}
+
+pub fn bot_migration_snapshot_path(environment_id: &str, bot_id: &str) -> String {
+    format!("/v1/environments/{environment_id}/bots/{bot_id}/migration-snapshot")
+}
+
 /// Lifecycle state reported by `CloudEnvironmentDO`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -131,6 +147,45 @@ pub struct CloudUsageSummary {
     pub exhausted: bool,
     pub resets_at: String,
     pub environments: Vec<CloudEnvironmentSummary>,
+}
+
+/// Payload sent on `PUT /v1/environments/:id/bot-presence`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotPresenceSnapshotUpload {
+    pub snapshot_seq: i64,
+    pub key_id: String,
+    pub ciphertext: String,
+    pub updated_at: i64,
+}
+
+/// Payload sent on `PUT /v1/environments/:id/bots/:botId/read-snapshot`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotReadSnapshotUpload {
+    pub snapshot_seq: i64,
+    pub content_hash: String,
+    pub ciphertext: String,
+    pub updated_at: i64,
+}
+
+/// Payload sent on `PUT /v1/environments/:id/bots/:botId/read-snapshot/pages/:pageId`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotReadArchivePageUpload {
+    pub content_hash: String,
+    pub ciphertext: String,
+    pub updated_at: i64,
+}
+
+/// Payload sent on `PUT /v1/environments/:id/bots/:botId/migration-snapshot`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotMigrationSnapshotUpload {
+    pub snapshot_seq: i64,
+    pub content_hash: String,
+    pub ciphertext: String,
+    pub updated_at: i64,
 }
 
 #[derive(Deserialize)]
@@ -294,6 +349,95 @@ impl ServiceClient {
             return Err(map_error_status(status, code));
         }
         Ok(response.json::<CloudEnvironmentStatus>().await.ok())
+    }
+
+    async fn signed_put_json<T: Serialize>(
+        &self,
+        signer: &EnvironmentSigner,
+        path: &str,
+        payload: &T,
+    ) -> ServiceResult<bool> {
+        let body = serde_json::to_vec(payload).map_err(|err| {
+            ServiceError::Protocol(format!("encode snapshot upload failed: {err}"))
+        })?;
+        let response = self
+            .signed_environment_request(signer, Method::PUT, path, body)
+            .await?;
+        let status = response.status().as_u16();
+        if (200..300).contains(&status) {
+            return Ok(true);
+        }
+        if status == 409 {
+            return Ok(false);
+        }
+        let code = response
+            .json::<CloudErrorBody>()
+            .await
+            .ok()
+            .and_then(|b| b.error);
+        Err(map_error_status(status, code))
+    }
+
+    /// Uploads an E2E-encrypted Bot presence snapshot (`PUT /v1/environments/:id/bot-presence`).
+    pub async fn put_bot_presence_snapshot(
+        &self,
+        signer: &EnvironmentSigner,
+        environment_id: &str,
+        upload: &BotPresenceSnapshotUpload,
+    ) -> ServiceResult<bool> {
+        self.signed_put_json(signer, &bot_presence_snapshot_path(environment_id), upload)
+            .await
+    }
+
+    /// Uploads an E2E-encrypted Bot read snapshot (`PUT /v1/environments/:id/bots/:botId/read-snapshot`).
+    pub async fn put_bot_read_snapshot(
+        &self,
+        signer: &EnvironmentSigner,
+        environment_id: &str,
+        bot_id: &str,
+        upload: &BotReadSnapshotUpload,
+    ) -> ServiceResult<bool> {
+        self.signed_put_json(
+            signer,
+            &bot_read_snapshot_path(environment_id, bot_id),
+            upload,
+        )
+        .await
+    }
+
+    /// Uploads an E2E-encrypted Bot cold-archive page
+    /// (`PUT /v1/environments/:id/bots/:botId/read-snapshot/pages/:pageId`).
+    pub async fn put_bot_read_archive_page(
+        &self,
+        signer: &EnvironmentSigner,
+        environment_id: &str,
+        bot_id: &str,
+        page_id: &str,
+        upload: &BotReadArchivePageUpload,
+    ) -> ServiceResult<bool> {
+        self.signed_put_json(
+            signer,
+            &bot_read_archive_page_path(environment_id, bot_id, page_id),
+            upload,
+        )
+        .await
+    }
+
+    /// Uploads an E2E-encrypted Bot migration snapshot
+    /// (`PUT /v1/environments/:id/bots/:botId/migration-snapshot`).
+    pub async fn put_bot_migration_snapshot(
+        &self,
+        signer: &EnvironmentSigner,
+        environment_id: &str,
+        bot_id: &str,
+        upload: &BotMigrationSnapshotUpload,
+    ) -> ServiceResult<bool> {
+        self.signed_put_json(
+            signer,
+            &bot_migration_snapshot_path(environment_id, bot_id),
+            upload,
+        )
+        .await
     }
 }
 

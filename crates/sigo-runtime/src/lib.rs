@@ -11,6 +11,7 @@ pub mod model_access;
 pub mod presets;
 pub mod routines;
 pub mod server;
+pub mod snapshots;
 pub mod store;
 pub mod tasks;
 pub mod turns;
@@ -32,6 +33,10 @@ pub use routines::{
 #[cfg(unix)]
 pub use server::serve_runtime_inherited_fd;
 pub use server::{RuntimeHostConfig, RuntimeHostError, serve_runtime_unix_stream};
+pub use snapshots::{
+    BotSnapshotPublisher, BotSnapshotsServiceState, SnapshotPublisherConfig,
+    register_bot_snapshots_handlers,
+};
 pub use store::{BOTS_SCHEMA_PLAN, BOTS_SQLITE_FILE, BotStore};
 pub use tasks::TaskCoordinator;
 pub use turns::{StreamEventEnvelope, TurnEngine};

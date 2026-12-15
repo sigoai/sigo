@@ -79,6 +79,9 @@ pub struct InternalRelaySyncResponse {
     pub next_wake_at_ms: Option<i64>,
 }
 
+/// Callback notified whenever Routine outputs or Bot mute preferences change.
+pub type RoutineChangeHook = Arc<dyn Fn() + Send + Sync>;
+
 /// Shared state backing `sigo.routines.v1.RoutinesService` inside `sigo-runtime`.
 #[derive(Clone)]
 pub struct RoutinesServiceState {
@@ -88,6 +91,7 @@ pub struct RoutinesServiceState {
     pub activity: RuntimeActivityTracker,
     pub relay: RelayWebhookHttpClient,
     pending_proposal_urls: Arc<Mutex<HashMap<String, (String, String)>>>,
+    on_change: Arc<Mutex<Option<RoutineChangeHook>>>,
 }
 
 impl RoutinesServiceState {
@@ -108,9 +112,25 @@ impl RoutinesServiceState {
             activity,
             relay,
             pending_proposal_urls: Arc::new(Mutex::new(HashMap::new())),
+            on_change: Arc::new(Mutex::new(None)),
         };
         state.refresh_next_wake();
         Ok(state)
+    }
+
+    pub fn set_on_change(&self, hook: RoutineChangeHook) {
+        *self.on_change.lock().expect("routine change hook lock") = Some(hook);
+    }
+
+    fn notify_changed(&self) {
+        let hook = self
+            .on_change
+            .lock()
+            .expect("routine change hook lock")
+            .clone();
+        if let Some(cb) = hook {
+            cb();
+        }
     }
 
     /// Computes and publishes the earliest scheduled future wake timestamp to the activity tracker.
@@ -981,6 +1001,7 @@ impl RoutinesServiceState {
             .store
             .set_bot_muted(&req.bot_id, req.muted, now_unix_ms())
             .map_err(internal_err)?;
+        self.notify_changed();
         Ok(SetBotRoutineMuteResponse {
             bot_id: req.bot_id,
             notifications_muted,
@@ -1313,6 +1334,7 @@ impl RoutinesServiceState {
                 reason: "duplicate_operation".to_owned(),
             });
         }
+        self.notify_changed();
 
         Ok(RunRoutineNowResponse {
             executed: true,

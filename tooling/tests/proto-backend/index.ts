@@ -1,4 +1,5 @@
 import { registerProtoAccessRoutes } from "./access.ts";
+import { registerProtoBotSnapshotRoutes } from "./bot-snapshots.ts";
 import { registerProtoBotRoutes } from "./bots.ts";
 import { registerProtoConnectorRoutes } from "./connectors.ts";
 import { registerProtoConversationsChannel } from "./conversations.ts";
@@ -16,6 +17,7 @@ import { registerProtoWorktreeRoutes } from "./worktree.ts";
 
 registerProtoAccessRoutes(defaultProtoBackendRegistry);
 registerProtoBotRoutes(defaultProtoBackendRegistry);
+registerProtoBotSnapshotRoutes(defaultProtoBackendRegistry);
 registerProtoConnectorRoutes(defaultProtoBackendRegistry);
 registerProtoConversationsChannel(defaultProtoBackendRegistry);
 registerProtoCoreOwnerRoutes(defaultProtoBackendRegistry);
@@ -30,6 +32,7 @@ registerProtoTerminalDirectoryRoutes(defaultProtoBackendRegistry);
 registerProtoWorktreeRoutes(defaultProtoBackendRegistry);
 
 export { protoEnvironmentFetch, registerProtoAccessRoutes } from "./access.ts";
+export { registerProtoBotSnapshotRoutes } from "./bot-snapshots.ts";
 export { registerProtoBotRoutes } from "./bots.ts";
 export { registerProtoConnectorRoutes } from "./connectors.ts";
 export { registerProtoConversationsChannel } from "./conversations.ts";

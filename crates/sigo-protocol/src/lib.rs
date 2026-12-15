@@ -149,6 +149,14 @@ pub const METHOD_BOTS_CORRECT_DELEGATED: &str = "/sigo.bots.v1.BotsService/Corre
 pub const METHOD_BOTS_UPDATE_POLICY: &str = "/sigo.bots.v1.BotsService/UpdateBotPolicy";
 pub const METHOD_BOTS_GET_INBOX: &str = "/sigo.bots.v1.BotsService/GetBotInbox";
 
+/// Fully qualified RPC method paths for `sigo.bots.v1.BotSnapshotsService` (served by `sigo-runtime`).
+pub const METHOD_BOT_SNAPSHOTS_GET_KEY: &str = "/sigo.bots.v1.BotSnapshotsService/GetSnapshotKey";
+pub const METHOD_BOT_SNAPSHOTS_PUBLISH: &str = "/sigo.bots.v1.BotSnapshotsService/PublishSnapshots";
+pub const METHOD_BOT_SNAPSHOTS_EXPORT_MIGRATION: &str =
+    "/sigo.bots.v1.BotSnapshotsService/ExportMigration";
+pub const METHOD_BOT_SNAPSHOTS_IMPORT_MIGRATION: &str =
+    "/sigo.bots.v1.BotSnapshotsService/ImportMigration";
+
 /// Fully qualified RPC method paths for `sigo.connectors.v1.ConnectorsService` (served by `sigo-runtime`).
 pub const METHOD_CONNECTORS_LIST: &str = "/sigo.connectors.v1.ConnectorsService/ListConnectors";
 pub const METHOD_CONNECTORS_OAUTH_START: &str =
@@ -256,6 +264,8 @@ pub const METHOD_RUNTIME_INTERNAL_WAKE: &str = "/sigo.runtime.internal/Wake";
 pub const METHOD_RUNTIME_INTERNAL_DRAIN: &str = "/sigo.runtime.internal/Drain";
 pub const METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER: &str = "/sigo.runtime.internal/WebhookDeliver";
 pub const METHOD_RUNTIME_INTERNAL_RELAY_SYNC: &str = "/sigo.runtime.internal/RelaySync";
+pub const METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS: &str = "/sigo.runtime.internal/FlushSnapshots";
+pub const METHOD_RUNTIME_INTERNAL_BOT_EVENTS: &str = "/sigo.runtime.internal/BotEvents";
 
 /// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`
 /// and `sigo.environment.v1.EnvironmentStreamService`.
@@ -503,6 +513,9 @@ pub const DOMAIN_CODE_OUTSIDE_ROOT: &str = "outside_root";
 pub const DOMAIN_CODE_SESSION_ENDED: &str = "session_ended";
 pub const DOMAIN_CODE_DELIVERY_UNAVAILABLE: &str = "delivery_unavailable";
 pub const DOMAIN_CODE_NOT_FOUND: &str = "not_found";
+pub const DOMAIN_CODE_HASH_MISMATCH: &str = "hash_mismatch";
+pub const DOMAIN_CODE_DECRYPTION_FAILED: &str = "decryption_failed";
+pub const DOMAIN_CODE_INVALID_BUNDLE: &str = "invalid_bundle";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

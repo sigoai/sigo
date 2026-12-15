@@ -488,6 +488,10 @@ impl RoutineStore {
         Ok(Self { sqlite, vault })
     }
 
+    pub fn vault(&self) -> &RoutineVault {
+        &self.vault
+    }
+
     pub fn list_routines(&self, bot_id: Option<&str>) -> Result<Vec<RoutineSummary>, StoreError> {
         let bot_id = bot_id.map(str::to_owned);
         self.sqlite.read(|conn| {

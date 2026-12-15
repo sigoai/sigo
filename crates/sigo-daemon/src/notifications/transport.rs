@@ -169,6 +169,11 @@ impl PushTransport {
         !self.config.direct_expo
     }
 
+    pub fn has_reported_live_activity(&self) -> bool {
+        let mem = self.memory.lock().expect("transport memory lock");
+        mem.live_activity_reported.is_some() || !mem.credential_live_activity.is_empty()
+    }
+
     fn supports_origin(&self, origin: &str) -> bool {
         let mem = self.memory.lock().expect("transport memory lock");
         mem.unsupported

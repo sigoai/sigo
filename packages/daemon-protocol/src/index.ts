@@ -1,3 +1,4 @@
+export * from "./bot-snapshots.ts";
 export * from "./bots.ts";
 export { createProto, decodeProto, encodeProto } from "./codec.ts";
 export * from "./connectors.ts";
