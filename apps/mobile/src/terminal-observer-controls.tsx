@@ -6,6 +6,7 @@ import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
 import { holderLabel } from "./terminal-other-input.tsx";
 import { useTerminalTools } from "./terminal-tools-menu.tsx";
+import { terminalToolId } from "./terminal-tools.ts";
 import { Button, Tag, TerminalKeyBar } from "./ui/index.ts";
 
 export function useObserverControls(props: TerminalObserverProps, session: ObserverSession) {
@@ -116,6 +117,7 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     address: link.reference.address,
     coreId: link.reference.coreId,
     href: link.href,
+    terminalId: terminalToolId(link.reference, props.environmentState?.projection),
     folder: place?.folder,
     computer: place?.computer,
     canRead,

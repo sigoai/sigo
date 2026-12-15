@@ -4,14 +4,13 @@ import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { terminalToolInfo, terminalToolOptions, type TerminalToolKey } from "./terminal-tools.ts";
 import { ChoiceSheet, GlassIconButton, Sheet, Tag, useCopy, useSheet } from "./ui/index.ts";
 
-// Terminal "More" menu: consolidates reading screen text, panning/scrolling history, and copying the
-// link into a discoverable entry point. Terminal address, core, and working directory remain as
-// info rows instead of cluttering the terminal body; accessibility actions move here rather than being removed.
+// Terminal "More" menu: screen text, terminal history, and clipboard actions.
 
 export interface TerminalToolsMenuProps {
   readonly address: string;
   readonly coreId: string;
   readonly href: string;
+  readonly terminalId: string | undefined;
   readonly folder: string | undefined;
   readonly computer: string | undefined;
   readonly canRead: boolean;
@@ -31,6 +30,7 @@ export function useTerminalTools({
   address,
   coreId,
   href,
+  terminalId,
   folder,
   computer,
   canRead,
@@ -40,48 +40,50 @@ export function useTerminalTools({
   onToggleHistory,
   testID = "terminal-more",
 }: TerminalToolsMenuProps) {
-  const sheet = useSheet<TerminalToolKey>();
+  const sheet = useSheet<() => void>();
   const { copy, isCopied, error } = useCopy();
-  const copied = isCopied(href);
-  const copyFailed = error === href;
-  const options = terminalToolOptions({
-    canRead,
-    canToggleHistory,
-    historyOn,
-  });
+  const copyTarget = (value: string | null) =>
+    value === href ? "link" : value === terminalId ? "ID" : undefined;
+  const failedTarget = copyTarget(error);
+  const copiedTarget = copyTarget(
+    isCopied(href) ? href : terminalId && isCopied(terminalId) ? terminalId : null,
+  );
+  const copyError = failedTarget && `Could not copy terminal ${failedTarget}`;
+  const announcement = copyError ?? (copiedTarget && `Terminal ${copiedTarget} copied`);
+  const options = terminalToolOptions({ canRead, canToggleHistory, historyOn, terminalId });
   const info = terminalToolInfo({ address, coreId, folder, computer });
-  const footer = copyFailed ? `${info}\nCould not copy terminal link. Please try again.` : info;
+  const footer = copyError ? `${info}\n${copyError}. Please try again.` : info;
 
   useEffect(() => {
-    if (copyFailed) AccessibilityInfo.announceForAccessibility("Could not copy terminal link");
-    else if (copied) AccessibilityInfo.announceForAccessibility("Terminal link copied");
-  }, [copied, copyFailed]);
+    if (announcement) AccessibilityInfo.announceForAccessibility(announcement);
+  }, [announcement]);
 
-  function run(key: TerminalToolKey) {
-    if (key === "read") onReadScreen();
-    else if (key === "history") onToggleHistory();
-    else copy(href);
+  function select(key: TerminalToolKey) {
+    if (key === "read") sheet.confirm(onReadScreen);
+    else if (key === "history") sheet.confirm(onToggleHistory);
+    else if (key === "copy") sheet.confirm(() => copy(href));
+    else if (terminalId !== undefined) sheet.confirm(() => copy(terminalId));
   }
 
   async function present() {
     const outcome = await sheet.present();
-    if (outcome.status === "confirmed") run(outcome.value);
+    if (outcome.status === "confirmed") outcome.value();
   }
 
   return {
     testID,
     open: () => void present(),
-    feedback: copyFailed ? (
-      <Tag tone="destructive">Copy failed</Tag>
-    ) : copied ? (
-      <Tag tone="success">Copied</Tag>
+    feedback: copyError ? (
+      <Tag tone="destructive">{copyError}</Tag>
+    ) : announcement ? (
+      <Tag tone="success">{announcement}</Tag>
     ) : null,
     sheet: (
       <Sheet controller={sheet} testID={`${testID}-sheet`}>
         <ChoiceSheet<TerminalToolKey>
           title="Terminal"
           options={options}
-          onSelect={sheet.confirm}
+          onSelect={select}
           testID={testID}
           footer={footer}
         />

@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| names=auto / named | ios | not-started | 0 |
+| names=auto / named | ios | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSPaneMap` into `docs/design/export/IOSPaneMap/`, 2×, not committed):
 

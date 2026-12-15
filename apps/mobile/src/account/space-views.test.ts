@@ -70,6 +70,23 @@ function space(spaceId: string, nested: boolean): ComputerSpace {
 }
 
 describe("spaceTabs", () => {
+  test("keeps different pane names for the same terminal and falls back after clearing", () => {
+    const namedLayout = structuredClone(layout);
+    namedLayout.value!.spaces[0]!.tabs[0]!.root.children = [
+      { id: "pane-a", type: "block", title: "Review", content: { terminal: "t1" } },
+      { id: "pane-b", type: "block", title: "构建 🚀", content: { terminal: "t1" } },
+      { id: "pane-c", type: "block", title: null, content: { terminal: "t1" } },
+    ];
+
+    const [tab] = spaceTabs(namedLayout, "sp-main", directory, "core-a");
+
+    expect(tab?.panes.map(({ address, label }) => ({ address, label }))).toEqual([
+      { address: "t1", label: "Review" },
+      { address: "t1", label: "构建 🚀" },
+      { address: "t1", label: "编辑器" },
+    ]);
+  });
+
   test("按布局顺序给出标签和窗格，终端目录里的名字与运行状态对齐", () => {
     expect(spaceTabs(layout, "sp-main", directory, "core-a")).toEqual([
       {

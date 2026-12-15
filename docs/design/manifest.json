@@ -3432,8 +3432,19 @@
         "names": "auto|named"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/account/pane-map.tsx#LivePaneMap"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": { "names": "named" },
+          "what": "Named pane cards appear on Space detail with the existing tab chips and add-terminal action",
+          "reason": "The terminal-origin Panes sheet shown on the board depends on the separate terminal navigation changes.",
+          "ticket": "SIGO-877"
+        }
+      ]
     },
     {
       "board": "IOSCompose",
@@ -4874,8 +4885,19 @@
         "scroll": "top"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": { "overlay": "more" },
+          "what": "The tools sheet shows the copy actions after the diagnostic actions, and the view switch stays in the title menu",
+          "reason": "The board's native More menu and its Changes and Panes actions depend on the separate terminal navigation changes.",
+          "ticket": "SIGO-877"
+        }
+      ]
     },
     {
       "board": "IOSTerminal",

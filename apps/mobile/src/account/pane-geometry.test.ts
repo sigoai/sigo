@@ -109,6 +109,41 @@ describe("pane-geometry", () => {
     });
   });
 
+  it("projects each pane name independently and restores its terminal title when cleared", () => {
+    const directory: TerminalDirectory = {
+      environmentId: "env-1",
+      name: "MacBook Pro",
+      cores: [
+        {
+          coreId: "core-1",
+          name: "default",
+          terminals: [{ address: "t1", name: null, title: "Live title", state: "live" }],
+        },
+      ],
+    };
+    const lookup = buildPaneStatusLookup([]);
+    const titles = ["Review", "构建与交付检查 🛠️🚀".repeat(4), null, "   "];
+    const panes = titles.map((title, index) =>
+      describeLayoutPane(
+        { id: `p-${index}`, type: "block", title, content: { terminal: "t1" } },
+        directory,
+        "env-1",
+        "core-1",
+        lookup,
+        {},
+        0,
+      ),
+    );
+
+    expect(panes.map(({ title }) => title)).toEqual([
+      "Review",
+      "构建与交付检查 🛠️🚀".repeat(4),
+      "Live title",
+      "Live title",
+    ]);
+    expect(panes.map(({ reference }) => reference?.address)).toEqual(["t1", "t1", "t1", "t1"]);
+  });
+
   it("describes terminal panes with live previews, fallback messages, and file placeholders", () => {
     const now = 10_000_000;
     const directory: TerminalDirectory = {

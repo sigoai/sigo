@@ -39,7 +39,7 @@ export function layoutFailureState(
 /** Pane within a tab: terminal address and its display info from the computer directory (layout may be newer than directory). */
 export interface SpacePaneView {
   address: string;
-  /** Terminal name; falls back to address when absent from the directory. */
+  /** Pane name when set, otherwise the terminal title or address. */
   label: string;
   live: boolean;
   /** Terminal screen subtitle context: cwd folder name + computer name; undefined if missing from directory. */
@@ -121,14 +121,25 @@ export function terminalPlaceOf(
   return { ...(folder ? { folder } : {}), ...(computer ? { computer } : {}) };
 }
 
-function paneView(directory: TerminalDirectory, coreId: string, address: string): SpacePaneView {
+function paneViews(
+  node: LayoutNode,
+  directory: TerminalDirectory,
+  coreId: string,
+): SpacePaneView[] {
+  if (node.type === "row" || node.type === "column") {
+    return (node.children ?? []).flatMap((child) => paneViews(child, directory, coreId));
+  }
+  const address = node.type === "block" ? node.content?.terminal : undefined;
+  if (!address) return [];
   const terminal = terminalAt(directory, coreId, address);
-  return {
-    address,
-    label: terminal ? terminalLabel(terminal) : address,
-    live: terminal?.state === "live",
-    place: terminal ? terminalPlaceOf(terminal, directory.name) : undefined,
-  };
+  return [
+    {
+      address,
+      label: node.title?.trim() || (terminal ? terminalLabel(terminal) : address),
+      live: terminal?.state === "live",
+      place: terminal ? terminalPlaceOf(terminal, directory.name) : undefined,
+    },
+  ];
 }
 
 function fileBasename(path: string): string {
@@ -184,7 +195,7 @@ export function spaceTabs(
     const view: SpaceTabView = {
       id: tab.id,
       name: tabLabel({ name: tab.name, panes: nodeTerminals(tab.root) }, terminals),
-      panes: nodeTerminals(tab.root).map((address) => paneView(directory, coreId, address)),
+      panes: paneViews(tab.root, directory, coreId),
     };
     if (placeholders.length > 0) view.placeholders = placeholders;
     return view;

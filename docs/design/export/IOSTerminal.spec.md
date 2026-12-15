@@ -39,7 +39,7 @@ Manifest records (`docs/design/manifest.json`):
 | mode=observe, scroll=scrolled | android | partial | 0 |
 | mode=observe / control, input=keys, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 0 |
 | mode=control, input=box, composer=expanded, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 3 |
-| mode=observe, overlay=more, prompt=none, interrupted=none, pinch=false, scroll=top | ios | not-started | 0 |
+| mode=observe, overlay=more, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 1 |
 | mode=control, input=box / keys, composer=line, keyboard=down, overlay=none, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 0 |
 | mode=control, input=box, composer=line, keyboard=up, overlay=sendMenu, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 1 |
 | mode=control, input=box, composer=expanded, keyboard=up, overlay=history, prompt=none, interrupted=none, pinch=false, scroll=top | ios | partial | 1 |
