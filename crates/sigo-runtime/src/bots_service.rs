@@ -2,24 +2,30 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use prost::Message;
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::bots::v1::{
-    BotDocument, BotSummary, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
-    DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
-    GetBotResponse, ListBotsRequest, ListBotsResponse, SaveBotDocumentRequest,
-    SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
+    AnswerDecisionCardRequest, BotDocument, BotSummary, CompactBotContextRequest, CreateBotRequest,
+    CreateBotResponse, DeleteBotRequest, DeleteBotResponse, GetBotDocumentRequest,
+    GetBotDocumentResponse, GetBotRequest, GetBotResponse, ListBotsRequest, ListBotsResponse,
+    MarkBotReadRequest, ReplyDecisionCardRequest, SaveBotDocumentRequest, SaveBotDocumentResponse,
+    SendBotMessageRequest, StopBotTurnRequest, StreamBotsRequest, StreamBotsResponse,
+    UpdateBotRequest, UpdateBotResponse,
 };
 use sigo_protocol::{
     DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
-    DOMAIN_CODE_INVALID_REQUEST, METHOD_BOTS_CREATE, METHOD_BOTS_DELETE, METHOD_BOTS_GET,
-    METHOD_BOTS_GET_DOCUMENT, METHOD_BOTS_LIST, METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_UPDATE,
+    DOMAIN_CODE_INVALID_REQUEST, METHOD_BOTS_ANSWER_DECISION, METHOD_BOTS_COMPACT,
+    METHOD_BOTS_CREATE, METHOD_BOTS_DELETE, METHOD_BOTS_GET, METHOD_BOTS_GET_DOCUMENT,
+    METHOD_BOTS_LIST, METHOD_BOTS_MARK_READ, METHOD_BOTS_REPLY_DECISION, METHOD_BOTS_SAVE_DOCUMENT,
+    METHOD_BOTS_SEND_MESSAGE, METHOD_BOTS_STOP_TURN, METHOD_BOTS_STREAM, METHOD_BOTS_UPDATE,
 };
+use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
 use crate::files::BotFileStore;
+use crate::model_access::ModelAccessServiceState;
 use crate::presets::{
     BOT_CONVERSATION_PROTOCOL_VERSION, MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS,
     MAX_BOT_NAME_CHARS, MAX_BOT_RESPONSIBILITY_CHARS, build_initial_memory_markdown,
@@ -28,6 +34,7 @@ use crate::presets::{
     is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
 use crate::store::{BotStore, InsertBotRecord};
+use crate::turns::TurnEngine;
 use crate::wake::RuntimeActivityTracker;
 
 /// Shared state backing `BotsService` inside `sigo-runtime`.
@@ -38,6 +45,7 @@ pub struct BotsServiceState {
     pub store: BotStore,
     pub files: BotFileStore,
     pub activity: RuntimeActivityTracker,
+    pub turns: TurnEngine,
     revision: Arc<AtomicI64>,
 }
 
@@ -49,22 +57,47 @@ impl BotsServiceState {
         files: BotFileStore,
         activity: RuntimeActivityTracker,
     ) -> Self {
+        Self::new_with_model_access(
+            environment_id,
+            environment_name,
+            store,
+            files,
+            None,
+            activity,
+        )
+    }
+
+    pub fn new_with_model_access(
+        environment_id: String,
+        environment_name: Option<String>,
+        store: BotStore,
+        files: BotFileStore,
+        model_access: Option<Arc<ModelAccessServiceState>>,
+        activity: RuntimeActivityTracker,
+    ) -> Self {
+        let revision = Arc::new(AtomicI64::new(1));
+        let turns = TurnEngine::new(
+            environment_id.clone(),
+            environment_name.clone(),
+            store.clone(),
+            files.clone(),
+            model_access,
+            activity.clone(),
+            Arc::clone(&revision),
+        );
         Self {
             environment_id,
             environment_name,
             store,
             files,
             activity,
-            revision: Arc::new(AtomicI64::new(1)),
+            turns,
+            revision,
         }
     }
 
     pub fn current_revision(&self) -> i64 {
         self.revision.load(Ordering::Acquire)
-    }
-
-    fn bump_revision(&self) -> i64 {
-        self.revision.fetch_add(1, Ordering::AcqRel) + 1
     }
 
     fn build_documents(&self, bot: &BotSummary) -> Result<Vec<BotDocument>, Trailer> {
@@ -215,12 +248,15 @@ impl BotsServiceState {
             }
         };
 
-        self.bump_revision();
+        self.turns.auto_assign_ready_coding_plan(&bot.id);
+        self.turns.emit_bots_updated();
         let documents = self.build_documents(&bot)?;
+        let model_readiness_json = self.turns.model_readiness_json(&bot.id);
         Ok(CreateBotResponse {
             bot: Some(bot),
             items,
             documents,
+            model_readiness_json,
         })
     }
 
@@ -240,11 +276,25 @@ impl BotsServiceState {
         };
         let items = self.store.list_items(&req.bot_id).map_err(internal_err)?;
         let documents = self.build_documents(&bot)?;
+        let cards = self
+            .turns
+            .turn_store()
+            .list_decision_cards(&req.bot_id)
+            .map_err(internal_err)?;
+        let decision_cards_json: Vec<String> = cards
+            .iter()
+            .filter_map(|c| serde_json::to_string(c).ok())
+            .collect();
+        let active_turn_json = self.turns.active_turn_json(&req.bot_id);
+        let model_readiness_json = self.turns.model_readiness_json(&req.bot_id);
         Ok(GetBotResponse {
             protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             bot: Some(bot),
             items,
             documents,
+            decision_cards_json,
+            active_turn_json,
+            model_readiness_json,
         })
     }
 
@@ -279,7 +329,7 @@ impl BotsServiceState {
         let Some(bot) = updated else {
             return Err(bot_not_found());
         };
-        self.bump_revision();
+        self.turns.emit_bots_updated();
         Ok(UpdateBotResponse { bot: Some(bot) })
     }
 
@@ -292,7 +342,7 @@ impl BotsServiceState {
             return Err(bot_not_found());
         }
         let _ = self.files.delete_bot_files(&req.bot_id);
-        self.bump_revision();
+        self.turns.emit_bot_deleted(&req.bot_id);
         Ok(DeleteBotResponse {
             deleted: true,
             bot_id: req.bot_id,
@@ -353,7 +403,9 @@ impl BotsServiceState {
         else {
             return Err(bot_not_found());
         };
-        self.bump_revision();
+        let all_docs = self.build_documents(&updated)?;
+        self.turns.emit_documents_updated(&updated, &all_docs);
+        self.turns.emit_bots_updated();
 
         let file_name = document_file_name(&req.kind)
             .unwrap_or("SOUL.md")
@@ -482,6 +534,218 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
                 Ok(resp.encode_to_vec())
             }
         });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_SEND_MESSAGE, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = SendBotMessageRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = state.turns.send_message(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_STOP_TURN, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = StopBotTurnRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = state.turns.stop_turn(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_MARK_READ, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = MarkBotReadRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = tokio::task::spawn_blocking(move || state.turns.mark_read(req))
+                    .await
+                    .map_err(internal_err)??;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_ANSWER_DECISION, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = AnswerDecisionCardRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = state.turns.answer_decision(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_REPLY_DECISION, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = ReplyDecisionCardRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = state.turns.reply_decision(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle_unary_bytes(METHOD_BOTS_COMPACT, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            async move {
+                let _lease = state.activity.acquire_lease();
+                let req = CompactBotContextRequest::decode(body.as_slice()).map_err(decode_err)?;
+                let resp = state.turns.compact_context(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle(
+            METHOD_BOTS_STREAM,
+            Arc::new(move |req_stream, resp_stream, ctx| {
+                let state = Arc::clone(&state);
+                Box::pin(async move {
+                    let first = req_stream
+                        .recv_bytes()
+                        .await
+                        .map_err(internal_err)?;
+                    let Some(body) = first else {
+                        return Err(invalid_request("Missing StreamBotsRequest."));
+                    };
+                    let req = StreamBotsRequest::decode(body.as_slice()).map_err(decode_err)?;
+                    if req.protocol_version != 0
+                        && req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION
+                    {
+                        return Err(Trailer::error(
+                            StatusCode::FailedPrecondition,
+                            DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH,
+                            "Unsupported Bot conversation protocol version.",
+                        ));
+                    }
+                    let target_bot = if req.bot_id.trim().is_empty() {
+                        None
+                    } else {
+                        let id = req.bot_id.trim().to_owned();
+                        if !is_valid_bot_id(&id) {
+                            return Err(invalid_request("Invalid botId."));
+                        }
+                        Some(id)
+                    };
+
+                    // Subscribe BEFORE snapshotting so no live events are missed.
+                    let mut rx = state.turns.subscribe();
+                    let snapshot = {
+                        let st = Arc::clone(&state);
+                        let target = target_bot.clone();
+                        tokio::task::spawn_blocking(move || {
+                            st.turns
+                                .build_snapshot_event(target.as_deref(), |bot| st.build_documents(bot))
+                        })
+                        .await
+                        .map_err(internal_err)??
+                    };
+
+                    let snap_frame = StreamBotsResponse {
+                        kind: snapshot.kind,
+                        revision: snapshot.revision,
+                        protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+                        event_json: snapshot.event_json,
+                    };
+                    if resp_stream.send_bytes(&snap_frame.encode_to_vec()).await.is_err() {
+                        return Ok(());
+                    }
+
+                    let mut heartbeat = tokio::time::interval(Duration::from_secs(15));
+                    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    heartbeat.tick().await;
+
+                    loop {
+                        tokio::select! {
+                            _ = ctx.cancelled() => break,
+                            _ = heartbeat.tick() => {
+                                let rev = state.turns.current_revision();
+                                let at = now_unix_ms();
+                                let hb_json = serde_json::json!({
+                                    "kind": "heartbeat",
+                                    "revision": rev,
+                                    "at": at,
+                                }).to_string();
+                                let frame = StreamBotsResponse {
+                                    kind: "heartbeat".to_owned(),
+                                    revision: rev,
+                                    protocol_version: 0,
+                                    event_json: hb_json,
+                                };
+                                if resp_stream.send_bytes(&frame.encode_to_vec()).await.is_err() {
+                                    break;
+                                }
+                            }
+                            ev = rx.recv() => {
+                                match ev {
+                                    Ok(envelope) => {
+                                        if let Some(ref target) = target_bot
+                                            && let Some(ref ev_bot) = envelope.bot_id
+                                            && ev_bot != target
+                                        {
+                                            continue;
+                                        }
+                                        let frame = StreamBotsResponse {
+                                            kind: envelope.kind,
+                                            revision: envelope.revision,
+                                            protocol_version: 0,
+                                            event_json: envelope.event_json,
+                                        };
+                                        if resp_stream.send_bytes(&frame.encode_to_vec()).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    Err(RecvError::Lagged(_)) => {
+                                        let st = Arc::clone(&state);
+                                        let target = target_bot.clone();
+                                        let resnap = tokio::task::spawn_blocking(move || {
+                                            st.turns.build_snapshot_event(target.as_deref(), |bot| st.build_documents(bot))
+                                        })
+                                        .await
+                                        .map_err(internal_err)?;
+                                        if let Ok(s) = resnap {
+                                            let frame = StreamBotsResponse {
+                                                kind: s.kind,
+                                                revision: s.revision,
+                                                protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+                                                event_json: s.event_json,
+                                            };
+                                            if resp_stream.send_bytes(&frame.encode_to_vec()).await.is_err() {
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    Err(RecvError::Closed) => break,
+                                }
+                            }
+                        }
+                    }
+                    Ok(())
+                })
+            }),
+        );
     }
 }
 

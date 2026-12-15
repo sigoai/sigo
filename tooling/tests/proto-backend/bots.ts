@@ -1,26 +1,30 @@
-import { BotConversationError } from "../../../contexts/bots/src/client/bot-conversation-protocol.ts";
 import {
   callProtoBotRoute,
-  ProtoBotRpcError,
+  mapProtoBotErrorToHttpReply,
+  openProtoBotStreamResponse,
+  PROTO_BOT_PATHS,
 } from "../../../contexts/bots/src/client/proto-bots.ts";
 import {
+  answerDecisionCardRequestSchema,
   BOT_API_PATHS,
-  BOT_CONVERSATION_VERSION_MISMATCH,
+  botStreamRequestSchema,
   createBotRequestSchema,
   deleteBotRequestSchema,
   getBotDocumentRequestSchema,
   getBotRequestSchema,
+  markBotReadRequestSchema,
+  replyDecisionCardRequestSchema,
   saveBotDocumentRequestSchema,
+  sendBotMessageRequestSchema,
+  stopBotTurnRequestSchema,
   updateBotRequestSchema,
 } from "../../../contexts/bots/src/contract.ts";
 import {
-  BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE,
-  BOT_NOT_FOUND_DOMAIN_CODE,
+  createDaemonRpcClient,
   INVALID_REQUEST_DOMAIN_CODE,
-  isDaemonRpcError,
-  RUNTIME_UNAVAILABLE_DOMAIN_CODE,
-  StatusCode,
 } from "../../../packages/daemon-protocol/src/index.ts";
+import type { Session } from "../../../packages/secure-channel/src/index.ts";
+import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
 
@@ -28,56 +32,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function mapBotErrorToHttpResponse(error: unknown): Response {
-  if (error instanceof BotConversationError) {
-    if (error.kind === "not_found") {
-      return Response.json({ error: BOT_NOT_FOUND_DOMAIN_CODE }, { status: 404 });
-    }
-    if (error.kind === "unsupported_version") {
-      return Response.json({ error: BOT_CONVERSATION_VERSION_MISMATCH }, { status: 409 });
-    }
-    return Response.json({ error: "invalid_response" }, { status: 502 });
-  }
-
-  const rpcErr =
-    error instanceof ProtoBotRpcError
-      ? { status: error.status, domainCode: error.domainCode }
-      : isDaemonRpcError(error)
-        ? { status: error.status, domainCode: error.domainCode }
-        : undefined;
-
-  if (rpcErr) {
-    if (
-      rpcErr.domainCode === INVALID_REQUEST_DOMAIN_CODE ||
-      rpcErr.status === StatusCode.INVALID_ARGUMENT
-    ) {
-      return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
-    }
-    if (rpcErr.domainCode === BOT_NOT_FOUND_DOMAIN_CODE || rpcErr.status === StatusCode.NOT_FOUND) {
-      return Response.json({ error: BOT_NOT_FOUND_DOMAIN_CODE }, { status: 404 });
-    }
-    if (
-      rpcErr.domainCode === BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE ||
-      rpcErr.status === StatusCode.FAILED_PRECONDITION
-    ) {
-      return Response.json(
-        { error: BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE },
-        { status: 409 },
-      );
-    }
-    if (
-      rpcErr.domainCode === RUNTIME_UNAVAILABLE_DOMAIN_CODE ||
-      rpcErr.status === StatusCode.UNAVAILABLE
-    ) {
-      return Response.json({ error: RUNTIME_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
-    }
-    if (rpcErr.status === StatusCode.PERMISSION_DENIED) {
-      return Response.json({ error: "permission_denied" }, { status: 403 });
-    }
-    return Response.json({ error: rpcErr.domainCode || "rpc_error" }, { status: 500 });
-  }
-
-  return Response.json({ error: RUNTIME_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+function isSession(value: unknown): value is Session {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "openStream" in value &&
+    typeof value.openStream === "function" &&
+    "close" in value &&
+    typeof value.close === "function"
+  );
 }
 
 function validateRouteInput(path: string, body: Record<string, unknown>): boolean {
@@ -92,6 +55,16 @@ function validateRouteInput(path: string, body: Record<string, unknown>): boolea
   if (path === BOT_API_PATHS.saveDocument) {
     return saveBotDocumentRequestSchema.safeParse(body).success;
   }
+  if (path === BOT_API_PATHS.message) return sendBotMessageRequestSchema.safeParse(body).success;
+  if (path === BOT_API_PATHS.stop) return stopBotTurnRequestSchema.safeParse(body).success;
+  if (path === BOT_API_PATHS.markRead) return markBotReadRequestSchema.safeParse(body).success;
+  if (path === BOT_API_PATHS.answerDecision) {
+    return answerDecisionCardRequestSchema.safeParse(body).success;
+  }
+  if (path === BOT_API_PATHS.replyDecision) {
+    return replyDecisionCardRequestSchema.safeParse(body).success;
+  }
+  if (path === BOT_API_PATHS.stream) return botStreamRequestSchema.safeParse(body).success;
   return false;
 }
 
@@ -105,34 +78,138 @@ async function handleLocalOwnerBotRoute(
     return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
   }
   const client = await connectProtoLocalDaemon(context.stateDirectory);
+  if (path === BOT_API_PATHS.stream) {
+    return openProtoBotStreamResponse(client.rpc, payload, context.signal, () => client.close());
+  }
   try {
     const result = await callProtoBotRoute(client.rpc, path, payload, context.signal);
     return Response.json(result, { status: 200 });
   } catch (error) {
-    return mapBotErrorToHttpResponse(error);
+    const reply = mapProtoBotErrorToHttpReply(error);
+    return Response.json(reply.body, { status: reply.status });
   } finally {
     client.close();
   }
 }
 
-const BOT_LOCAL_OWNER_ROUTES: readonly string[] = [
-  BOT_API_PATHS.list,
-  BOT_API_PATHS.create,
-  BOT_API_PATHS.get,
-  BOT_API_PATHS.update,
-  BOT_API_PATHS.delete,
-  BOT_API_PATHS.getDocument,
-  BOT_API_PATHS.saveDocument,
-];
+async function dispatchBotRouteOnSession(
+  session: Session,
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<{ status: number; body: unknown }> {
+  const payload = body === undefined ? {} : body;
+  if (!isRecord(payload) || !validateRouteInput(path, payload)) {
+    return { status: 400, body: { error: INVALID_REQUEST_DOMAIN_CODE } };
+  }
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  try {
+    const result = await callProtoBotRoute(rpc, path, payload, signal);
+    return { status: 200, body: result };
+  } catch (error) {
+    return mapProtoBotErrorToHttpReply(error);
+  } finally {
+    rpc.dispose();
+  }
+}
+
+const BOT_UNARY_ROUTES: readonly string[] = [...PROTO_BOT_PATHS];
 
 /**
- * Register SIGO-836 Bots CRUD & Materials Protobuf routes onto the shared proto test-helper
- * registry (see `docs/agents/proto-test-helpers.md`).
+ * Register Bots CRUD, Materials, durable turn, decision card, and streaming Protobuf routes onto
+ * the shared proto test-helper registry (see `docs/agents/proto-test-helpers.md`).
  */
 export function registerProtoBotRoutes(registry: ProtoBackendRegistry): void {
-  for (const route of BOT_LOCAL_OWNER_ROUTES) {
+  for (const route of [...BOT_UNARY_ROUTES, BOT_API_PATHS.stream]) {
     registry.registerLocalOwnerRoute(route, (context, body) =>
       handleLocalOwnerBotRoute(route, context, body),
     );
   }
+
+  for (const route of BOT_UNARY_ROUTES) {
+    registry.registerDeviceRequestHandler(
+      route,
+      async (target, routePath, body, existingSession) => {
+        const envTarget = target as EnvironmentTarget;
+        const provided = isSession(existingSession) ? existingSession : undefined;
+        if (!provided) {
+          const temporary = await openTestChannel(envTarget, await createDevice());
+          try {
+            const reply = await dispatchBotRouteOnSession(
+              temporary.session,
+              routePath,
+              body,
+              AbortSignal.timeout(15_000),
+            );
+            return { status: reply.status, body: reply.body, session: undefined };
+          } finally {
+            temporary.session.close();
+          }
+        }
+        const reply = await dispatchBotRouteOnSession(
+          provided,
+          routePath,
+          body,
+          AbortSignal.timeout(15_000),
+        );
+        return { status: reply.status, body: reply.body, session: provided };
+      },
+    );
+  }
+
+  registry.registerDeviceStreamHandler(
+    BOT_API_PATHS.stream,
+    async (target, _path, body, existingSession) => {
+      const payload = body === undefined ? {} : body;
+      const envTarget = target as EnvironmentTarget;
+      const provided = isSession(existingSession) ? existingSession : undefined;
+      const temporary = provided
+        ? undefined
+        : await openTestChannel(envTarget, await createDevice());
+      const session = provided ?? temporary!.session;
+      const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+      const controller = new AbortController();
+      let closed = false;
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        rpc.dispose();
+        temporary?.session.close();
+      };
+      const response = await openProtoBotStreamResponse(
+        rpc,
+        isRecord(payload) ? payload : {},
+        AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
+        cleanup,
+      );
+      async function* lines() {
+        let pending = "";
+        const decode = new TextDecoder();
+        const reader = response.body?.getReader();
+        try {
+          if (!reader) return;
+          while (true) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            pending += decode.decode(chunk.value, { stream: true });
+            for (let end = pending.indexOf("\n"); end !== -1; end = pending.indexOf("\n")) {
+              yield JSON.parse(pending.slice(0, end)) as unknown;
+              pending = pending.slice(end + 1);
+            }
+          }
+        } finally {
+          await reader?.cancel();
+          cleanup();
+        }
+      }
+      return {
+        status: response.status,
+        lines: lines(),
+        close: () => {
+          controller.abort();
+          cleanup();
+        },
+      };
+    },
+  );
 }

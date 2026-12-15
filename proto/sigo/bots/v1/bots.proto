@@ -10,6 +10,13 @@ service BotsService {
   rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse);
   rpc GetBotDocument(GetBotDocumentRequest) returns (GetBotDocumentResponse);
   rpc SaveBotDocument(SaveBotDocumentRequest) returns (SaveBotDocumentResponse);
+  rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse);
+  rpc StopBotTurn(StopBotTurnRequest) returns (StopBotTurnResponse);
+  rpc MarkBotRead(MarkBotReadRequest) returns (MarkBotReadResponse);
+  rpc AnswerDecisionCard(AnswerDecisionCardRequest) returns (AnswerDecisionCardResponse);
+  rpc ReplyDecisionCard(ReplyDecisionCardRequest) returns (ReplyDecisionCardResponse);
+  rpc StreamBots(StreamBotsRequest) returns (stream StreamBotsResponse);
+  rpc CompactBotContext(CompactBotContextRequest) returns (CompactBotContextResponse);
 }
 
 message BotAvatar {
@@ -113,6 +120,7 @@ message CreateBotResponse {
   BotSummary bot = 1;
   repeated BotConversationItem items = 2;
   repeated BotDocument documents = 3;
+  string model_readiness_json = 4;
 }
 
 message GetBotRequest {
@@ -125,6 +133,9 @@ message GetBotResponse {
   BotSummary bot = 2;
   repeated BotConversationItem items = 3;
   repeated BotDocument documents = 4;
+  repeated string decision_cards_json = 5;
+  string active_turn_json = 6;
+  string model_readiness_json = 7;
 }
 
 message UpdateBotRequest {
@@ -164,4 +175,92 @@ message SaveBotDocumentRequest {
 message SaveBotDocumentResponse {
   BotDocument document = 1;
   BotSummary bot = 2;
+}
+
+message SendBotMessageRequest {
+  string bot_id = 1;
+  string text = 2;
+  string operation_id = 3;
+  string untrusted_source = 4;
+}
+
+message SendBotMessageResponse {
+  BotSummary bot = 1;
+  string turn_id = 2;
+  BotConversationItem user_item = 3;
+  bool steered = 4;
+}
+
+message StopBotTurnRequest {
+  string bot_id = 1;
+  string turn_id = 2;
+}
+
+message StopBotTurnResponse {
+  string status = 1;
+  string reason = 2;
+}
+
+message MarkBotReadRequest {
+  string bot_id = 1;
+  uint32 read_seq = 2;
+}
+
+message MarkBotReadResponse {
+  BotSummary bot = 1;
+}
+
+message AnswerDecisionCardRequest {
+  string bot_id = 1;
+  string card_id = 2;
+  uint32 expected_version = 3;
+  string answer_json = 4;
+  string device_label = 5;
+}
+
+message AnswerDecisionCardResponse {
+  bool ok = 1;
+  string reason = 2;
+  string detail = 3;
+  string card_json = 4;
+  BotSummary bot = 5;
+  string task_json = 6;
+}
+
+message ReplyDecisionCardRequest {
+  string bot_id = 1;
+  string card_id = 2;
+  string text = 3;
+  string operation_id = 4;
+}
+
+message ReplyDecisionCardResponse {
+  BotSummary bot = 1;
+  BotConversationItem user_item = 2;
+  bool routed_to_terminal = 3;
+}
+
+message StreamBotsRequest {
+  string bot_id = 1;
+  uint32 protocol_version = 2;
+}
+
+message StreamBotsResponse {
+  string kind = 1;
+  int64 revision = 2 [jstype = JS_NUMBER];
+  uint32 protocol_version = 3;
+  string event_json = 4;
+}
+
+message CompactBotContextRequest {
+  string bot_id = 1;
+  string instructions = 2;
+}
+
+message CompactBotContextResponse {
+  uint32 compaction_epoch = 1;
+  uint32 compacted_through_seq = 2;
+  bool tainted = 3;
+  uint32 constraint_count = 4;
+  string summary = 5;
 }

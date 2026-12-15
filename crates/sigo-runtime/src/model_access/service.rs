@@ -63,6 +63,8 @@ struct DiscoveryFlight {
     in_flight: Option<Arc<Notify>>,
 }
 
+type ReadinessChangedHook = Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>;
+
 /// Shared state backing `ModelAccessService` inside `sigo-runtime`.
 #[derive(Clone)]
 pub struct ModelAccessServiceState {
@@ -73,6 +75,7 @@ pub struct ModelAccessServiceState {
     allow_loopback_custom: bool,
     discovery_flight: Arc<AsyncMutex<DiscoveryFlight>>,
     quota_timer: Arc<Mutex<QuotaTimerState>>,
+    on_readiness_changed: ReadinessChangedHook,
 }
 
 impl ModelAccessServiceState {
@@ -94,6 +97,7 @@ impl ModelAccessServiceState {
                 scheduled_wake_at: None,
                 handle: None,
             })),
+            on_readiness_changed: Arc::new(Mutex::new(None)),
         };
         state.sync_quota_wake_timer();
         Ok(state)
@@ -105,6 +109,25 @@ impl ModelAccessServiceState {
             handle.abort();
         }
         guard.scheduled_wake_at = None;
+    }
+
+    /// Registers a listener notified whenever CLI discovery, slots, credentials, or quota change.
+    pub fn set_on_readiness_changed(&self, callback: Arc<dyn Fn() + Send + Sync>) {
+        *self
+            .on_readiness_changed
+            .lock()
+            .expect("readiness callback lock") = Some(callback);
+    }
+
+    fn notify_readiness_changed(&self) {
+        let cb = self
+            .on_readiness_changed
+            .lock()
+            .expect("readiness callback lock")
+            .clone();
+        if let Some(cb) = cb {
+            cb();
+        }
     }
 
     fn provider_override(&self, provider: &str) -> Option<&str> {
@@ -266,6 +289,7 @@ impl ModelAccessServiceState {
             }
         };
         let recommended_coding_cli = pick_recommended_coding_cli(&detected);
+        self.notify_readiness_changed();
         Ok(DetectCliAgentsResponse {
             detected_clis: detected,
             recommended_coding_cli,
@@ -315,6 +339,7 @@ impl ModelAccessServiceState {
             .upsert_bot_model(bot_id, &brain, routine_cheap.as_ref(), now_unix_ms())
             .map_err(store_err)?;
         let readiness = self.readiness_of_sync(bot_id)?;
+        self.notify_readiness_changed();
 
         Ok(UpdateSlotsResponse {
             slots: Some(slots),
@@ -437,6 +462,7 @@ impl ModelAccessServiceState {
                 (None, None)
             };
 
+            state.notify_readiness_changed();
             Ok(ConnectCredentialResponse {
                 credential: Some(saved),
                 slots,
@@ -561,6 +587,7 @@ impl ModelAccessServiceState {
                 (None, None)
             };
 
+            state.notify_readiness_changed();
             Ok(ConnectCustomEndpointResponse {
                 credential: Some(saved),
                 slots,
@@ -711,6 +738,7 @@ impl ModelAccessServiceState {
         .map_err(store_err)?
         .ok_or_else(credential_not_found_trailer)?;
 
+        self.notify_readiness_changed();
         Ok(ReplaceCredentialResponse {
             credential: Some(updated),
         })
@@ -783,6 +811,7 @@ impl ModelAccessServiceState {
         .map_err(store_err)?
         .ok_or_else(credential_not_found_trailer)?;
 
+        self.notify_readiness_changed();
         Ok(RecheckCredentialResponse {
             credential: Some(updated),
             ok: probe_ok,
@@ -832,6 +861,7 @@ impl ModelAccessServiceState {
                 http_status: None,
             })),
             DisconnectCredentialOutcome::Disconnected(updated_bot_ids) => {
+                self.notify_readiness_changed();
                 Ok(DisconnectCredentialResponse {
                     deleted: true,
                     credential_id: cred_id.to_owned(),
@@ -955,6 +985,7 @@ impl ModelAccessServiceState {
             .map_err(store_err)?;
 
         self.sync_quota_wake_timer();
+        self.notify_readiness_changed();
         Ok(ReportQuotaResponse {
             window: Some(window),
         })
@@ -970,6 +1001,7 @@ impl ModelAccessServiceState {
             .clear_quota_window(subscription_key, now_unix_ms())
             .map_err(store_err)?;
         self.sync_quota_wake_timer();
+        self.notify_readiness_changed();
         Ok(ClearQuotaResponse {
             window: Some(window),
             flushed_batches,
