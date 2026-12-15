@@ -11,6 +11,7 @@ import {
   StatusDot,
   type Status,
 } from "../../ui/index.ts";
+import { TaskParentTitle } from "../tasks/task-parent-title.tsx";
 
 // One row of the Command palette Results list (DeskPalette `results`, decision 0130): lead tile, title with matched
 // characters in `accent`, subtitle, status dot, kind label in `fg-subtle`, then the effective shortcut. Command rows keep
@@ -113,6 +114,7 @@ export function PaletteResultRow({
 }) {
   const { item, kind, highlight, subtitleMatch, id } = result;
   const status = item.accessories?.agentState;
+  const parent = item.accessories?.parent;
   const shortcuts = item.accessories?.shortcut ?? [];
   // The current Space is last in the Spaces Scope and says so (decision 0130).
   const subtitle = result.current
@@ -129,6 +131,15 @@ export function PaletteResultRow({
     >
       <Lead result={result} bot={bot} />
       <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        {parent && (
+          <>
+            <TaskParentTitle parent={parent} className="max-w-[35%] min-w-7 shrink-[100000]" />
+            <ChevronRight
+              aria-hidden="true"
+              className="size-3 flex-none self-center text-fg-subtle"
+            />
+          </>
+        )}
         <span data-slot="palette-title" className="truncate font-medium">
           <Highlighted text={item.title} positions={highlight} />
         </span>

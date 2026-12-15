@@ -12,10 +12,16 @@ import {
   type ShortcutId,
 } from "@sigo/keymap";
 
+import { isTaskParentCommand, type TaskParentCommandId } from "../tasks/task-move-commands.ts";
 import { bindingIssueLabel, type ShortcutConfiguration } from "./shortcut-configuration.ts";
 import { commandTitle, type WorkbenchCommandContext } from "./workbench-commands.ts";
 
-export type PresentedActionId = ShortcutId | "add-phone" | "new-bot" | "show-bots";
+export type PresentedActionId =
+  | ShortcutId
+  | TaskParentCommandId
+  | "add-phone"
+  | "new-bot"
+  | "show-bots";
 
 export interface PresentedAction {
   id: PresentedActionId;
@@ -41,7 +47,13 @@ interface BindingPresentation {
 }
 
 function isPresentedActionId(id: string): id is PresentedActionId {
-  return isShortcutId(id) || id === "add-phone" || id === "new-bot" || id === "show-bots";
+  return (
+    isShortcutId(id) ||
+    isTaskParentCommand(id) ||
+    id === "add-phone" ||
+    id === "new-bot" ||
+    id === "show-bots"
+  );
 }
 
 function searchText(action: Omit<PresentedAction, "searchText">): string {
@@ -138,7 +150,9 @@ export function presentWorkbenchCommands(
     const keys = isShortcutId(id)
       ? shortcutBindings(id, presentation)
       : {
-          bindings: [],
+          bindings: command.defaultBindings[context.platform].map((chord) =>
+            shortcutChordLabel(chord, context.platform),
+          ),
           bindingStatus: undefined,
           mode: undefined,
           scope: "Workbench",

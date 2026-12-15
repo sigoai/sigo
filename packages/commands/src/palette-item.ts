@@ -16,6 +16,8 @@ export interface PaletteItemAccessories {
   readonly offline?: boolean;
   /** Effective shortcut labels for the item's primary Command. */
   readonly shortcut?: readonly string[];
+  /** Parent context displayed before the item's searchable title. */
+  readonly parent?: { readonly title: string; readonly identifier: string | null };
   /** Why the item's primary Command cannot run now (for example `Computer offline`); the row is disabled. */
   readonly unavailable?: string;
 }

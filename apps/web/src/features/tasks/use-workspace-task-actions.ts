@@ -14,11 +14,12 @@ import {
   type CreateTasksOptimisticallyHandle,
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
-import type { ResolvedTask, TaskRow } from "@sigo/tasks/contract";
+import type { MoveTaskPositionInput, ResolvedTask, TaskRow } from "@sigo/tasks/contract";
 import { uuidv7 } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import type { RefObject } from "react";
 
+import { moveWorkspaceTask } from "./task-move-actions.ts";
 import type { TaskUndoEntry } from "./task-undo-stack.ts";
 import {
   createSyncTokenProvider,
@@ -43,6 +44,7 @@ interface UseWorkspaceTaskActionsOptions {
     readonly kind: "undo" | "rejected" | "info";
     readonly message: string;
     readonly undoable: boolean;
+    readonly detail?: string | undefined;
   }) => void;
   readonly dismissToast: () => void;
 }
@@ -193,9 +195,14 @@ export function useWorkspaceTaskActions({
     });
   }
 
-  function recordWorkspaceUndo(mutationId: string, label: string, undo: () => void): void {
+  function recordWorkspaceUndo(
+    mutationId: string,
+    label: string,
+    undo: () => void,
+    detail?: string,
+  ): void {
     undoStackRef.current.push({ kind: "workspace", mutationId, label, undo });
-    showToast({ kind: "undo", message: label, undoable: true });
+    showToast({ kind: "undo", message: label, detail, undoable: true });
   }
 
   function undoLast(): void {
@@ -219,6 +226,9 @@ export function useWorkspaceTaskActions({
     resolveTaskIdentifier,
     showInfoToast,
     recordWorkspaceUndo,
+    moveTask: (move: MoveTaskPositionInput) => {
+      if (session && canMutate) moveWorkspaceTask(session, workspaceKey, move, recordWorkspaceUndo);
+    },
     undoLast,
   };
 }

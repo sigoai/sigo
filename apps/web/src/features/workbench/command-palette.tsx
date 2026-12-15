@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from "../../ui/index.ts";
 import { AddPhoneDialog } from "../devices/desktop-add-phone.tsx";
+import { isTaskParentCommand } from "../tasks/task-move-commands.ts";
 import { visibleComputers, type Computer } from "./computers.ts";
 import { usePaletteAccount } from "./palette-account.ts";
 import { PaletteActionPanel } from "./palette-action-panel.tsx";
@@ -301,7 +302,10 @@ export function CommandPalette({
         terminalCommands,
         restoreFocus: () => restoreFocus(generation),
       });
-    else commands.run(row.id);
+    else {
+      if (isTaskParentCommand(row.id)) onOpenChange();
+      commands.run(row.id);
+    }
   }
 
   return (

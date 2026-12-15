@@ -7,16 +7,23 @@ export interface TaskSibling {
   readonly sortKey: string;
 }
 
+export function compareTaskPositions(
+  a: Pick<TaskRow, "id" | "sortKey">,
+  b: Pick<TaskRow, "id" | "sortKey">,
+): number {
+  const aKey = a.sortKey ?? "";
+  const bKey = b.sortKey ?? "";
+  if (aKey !== bKey) return aKey < bKey ? -1 : 1;
+  return a.id < b.id ? -1 : Number(a.id !== b.id);
+}
+
 /** Returns ordered keys for an insertion before a sibling, or at the end when omitted. */
 export function orderTaskInsertion(
   siblings: readonly TaskSibling[],
   count: number,
   beforeTaskId?: string,
 ): string[] | null {
-  const ordered = siblings.toSorted((a, b) => {
-    if (a.sortKey !== b.sortKey) return a.sortKey < b.sortKey ? -1 : 1;
-    return a.id < b.id ? -1 : Number(a.id !== b.id);
-  });
+  const ordered = siblings.toSorted(compareTaskPositions);
   const index =
     beforeTaskId === undefined
       ? ordered.length

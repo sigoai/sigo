@@ -2,6 +2,7 @@ import type { CreateTasksOptimisticallyInput } from "@sigo/tasks/client";
 import {
   isStatusCategoryClosed,
   resolveSubTaskDefaults,
+  type MoveTaskPositionInput,
   type SubTaskProgress,
   type TaskRow,
   type TaskStatusRow,
@@ -29,6 +30,7 @@ import {
   writeNewTaskDraft,
   type NewTaskDraft,
 } from "./task-draft-storage.ts";
+import { useSubTaskMoves } from "./use-sub-task-moves.ts";
 
 interface TaskRowWithDepth {
   readonly row: TaskRow;
@@ -78,6 +80,7 @@ export function SubTasksSection({
   onCreate,
   onCreateBatch,
   onUpdate,
+  onMove,
   getToken,
   initialExpandedRows,
   initialHideCompleted,
@@ -99,6 +102,7 @@ export function SubTasksSection({
   readonly onOpenTask: (task: TaskRow) => void;
   readonly onCreate: (draft: NewTaskSubmitPayload) => void;
   readonly onCreateBatch: (batch: CreateTasksOptimisticallyInput) => void;
+  readonly onMove?: ((input: MoveTaskPositionInput) => void) | undefined;
   readonly onUpdate: ComponentProps<typeof SubTaskRow>["onUpdate"];
   readonly getToken?: (() => Promise<string>) | undefined;
   readonly initialExpandedRows?: readonly string[] | undefined;
@@ -115,7 +119,6 @@ export function SubTasksSection({
   const children = childrenByParent.get(parent.id) ?? [];
   const hasChildren = children.length > 0;
   const showingChildren = expanded || composerOpen;
-  if (!canMutate && !hasChildren) return null;
   const { rows, hidden } = visibleSubTasks(
     parent.id,
     childrenByParent,
@@ -125,6 +128,13 @@ export function SubTasksSection({
     ),
     hideCompleted,
   );
+  const moves = useSubTaskMoves({
+    childrenByParent,
+    visibleRows: rows,
+    moveTask: canMutate ? onMove : undefined,
+    expand: (id) => setExpandedRows((previous) => new Set(previous).add(id)),
+  });
+  if (!canMutate && !hasChildren) return null;
   const defaultStatusId = statuses.find((status) => status.isDefault)?.id;
 
   function saveDraft(draft: NewTaskDraft) {
@@ -196,6 +206,11 @@ export function SubTasksSection({
 
   return (
     <section aria-label="Sub-tasks" data-slot="sub-tasks-section" className="min-w-0">
+      {canMutate && onMove && (
+        <p role="status" className="sr-only">
+          {moves.announcement}
+        </p>
+      )}
       {hasChildren ? (
         <div className="flex min-h-7 items-center gap-1.5">
           <Button
@@ -257,6 +272,7 @@ export function SubTasksSection({
             <SubTaskRow
               key={row.id}
               task={row}
+              move={moves.forRow(row)}
               statuses={statuses}
               members={members}
               progress={progressByParent.get(row.id)}

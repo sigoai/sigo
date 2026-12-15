@@ -9,7 +9,13 @@ import {
   type CreateTasksOptimisticallyHandle,
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
-import type { ResolvedTask, TaskRow } from "@sigo/tasks/contract";
+import {
+  MOVE_TASK_MUTATION,
+  moveTaskInputSchema,
+  type MoveTaskPositionInput,
+  type ResolvedTask,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import type {
   WorkspaceMutationRejection,
@@ -238,7 +244,13 @@ export interface WorkspaceTasksContextValue {
     workspaceId?: string,
   ) => Promise<ResolvedTask | null>;
   readonly undoLast: () => void;
-  readonly recordWorkspaceUndo: (mutationId: string, label: string, undo: () => void) => void;
+  readonly moveTask: (move: MoveTaskPositionInput) => void;
+  readonly recordWorkspaceUndo: (
+    mutationId: string,
+    label: string,
+    undo: () => void,
+    detail?: string,
+  ) => void;
   readonly showInfoToast: (message: string) => void;
   readonly dismissToast: () => void;
   readonly getAuthToken: () => Promise<string>;
@@ -367,4 +379,16 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
     return "You no longer have permission to edit Tasks in this Workspace.";
   }
   return rejection.reason || "Could not save that change.";
+}
+
+export function formatTaskMoveRejection(
+  rejection: WorkspaceMutationRejection,
+): Pick<TaskToastNotice, "message" | "detail"> | undefined {
+  if (rejection.type !== MOVE_TASK_MUTATION) return undefined;
+  const move = moveTaskInputSchema.safeParse(rejection.payload);
+  if (!move.success) return undefined;
+  return {
+    message: "undoOperationId" in move.data ? "Could not undo" : "Task moved back",
+    detail: formatMutationRejectionMessage(rejection),
+  };
 }

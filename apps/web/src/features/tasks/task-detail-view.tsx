@@ -27,9 +27,11 @@ import {
 import { TaskDetailTitle } from "./task-detail-title.tsx";
 import { indexTaskChildren, taskAncestors } from "./task-detail-tree.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
+import { TaskParentPicker } from "./task-parent-picker.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
 import { formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
+import { useTaskParentPicker } from "./use-task-parent-picker.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Workspace Task detail view matching DeskTaskDetail (`planned`, `menu`, `owner-cleared`, `guest`,
@@ -103,6 +105,7 @@ export function TaskDetailView({
     openNewTask,
     updateTask,
     deleteTask,
+    moveTask,
     undoLast,
     showInfoToast,
     dismissToast,
@@ -117,6 +120,13 @@ export function TaskDetailView({
   const ancestors = taskAncestors(task, taskRows);
   const parent = ancestors.at(-1);
   const childrenByParent = indexTaskChildren(taskRows);
+  const parentPicker = useTaskParentPicker({
+    task,
+    ancestors,
+    childrenByParent,
+    canMutate,
+    moveTask,
+  });
   const progressByParent = selectSubTaskProgress(taskRows, statuses);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -238,6 +248,7 @@ export function TaskDetailView({
     openNewTask,
     onOpenSubTasks: () => setSubTaskComposerOpen(true),
     onDeleteTask: handleDeleteTask,
+    onSetParent: () => parentPicker.run("set-task-parent"),
   });
 
   function openRelatedTask(related: TaskRow) {
@@ -272,6 +283,17 @@ export function TaskDetailView({
       aria-label={`Task ${displayIdentifier} ${task.title}`}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-card text-body text-fg"
     >
+      {parentPicker.mode && (
+        <TaskParentPicker
+          mode={parentPicker.mode}
+          task={task}
+          rows={taskRows}
+          excluded={parentPicker.excluded}
+          statuses={statuses}
+          onSelect={parentPicker.select}
+          onClose={parentPicker.close}
+        />
+      )}
       <TaskDetailHeader
         workspaceName={workspace.name}
         project={project}
@@ -286,6 +308,7 @@ export function TaskDetailView({
         }
         menuOpen={menuOpen}
         onMenuOpenChange={setMenuOpen}
+        onTaskParentCommand={parentPicker.run}
         copyLinkHint={copyLinkHint}
         copyIdHint={copyIdHint}
         deleteHint={deleteHint}
@@ -372,6 +395,7 @@ export function TaskDetailView({
               onComposerOpenChange={setSubTaskComposerOpen}
               onOpenTask={openRelatedTask}
               onUpdate={updateTask}
+              onMove={moveTask}
               onCreate={({ description, ...input }) => {
                 const handle = createTask(input);
                 if (description.trim().length > 0) {

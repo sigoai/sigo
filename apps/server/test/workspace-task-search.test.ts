@@ -39,7 +39,9 @@ describe("Account-wide Task search for the Command palette (SIGO-742)", () => {
     await joinMemberViaInviteLink(service, mei.sessionToken, leen.sessionToken, payments.id);
     const [checkout] = await withTasks(service, mei.sessionToken, payments.id, [
       "Checkout redesign",
-      "Refund flow",
+    ]);
+    await withTasks(service, mei.sessionToken, payments.id, [
+      { title: "Refund flow", parentTaskId: checkout?.id },
     ]);
     const [alerts] = await withTasks(service, mei.sessionToken, ops.id, ["Checkout alerts"]);
     await withTasks(service, eve.sessionToken, secret.id, ["Checkout secret plan"]);
@@ -79,7 +81,10 @@ describe("Account-wide Task search for the Command palette (SIGO-742)", () => {
       fetch: accountFetch(service, leen.sessionToken),
       query: "pay-2",
     });
-    expect(byIdentifier.hits[0]?.title).toBe("Refund flow");
+    expect(byIdentifier.hits[0]).toMatchObject({
+      title: "Refund flow",
+      parent: { title: "Checkout redesign", identifier: "PAY-1" },
+    });
     const byNumber = await searchWorkspaceTasks({
       origin: service.origin.origin,
       fetch: accountFetch(service, leen.sessionToken),

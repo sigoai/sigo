@@ -32,6 +32,7 @@ import { OPEN_TERMINAL_COMMAND, OPEN_TERMINAL_RIGHT_PANE_COMMAND } from "@sigo/t
 import { OPEN_PROJECT_COMMAND, OPEN_WORKSPACE_COMMAND } from "@sigo/workspaces/contract";
 
 import { OPEN_SETTINGS_PAGE_COMMAND } from "../settings/settings-links.ts";
+import { taskMoveCommands, type TaskParentCommands } from "../tasks/task-move-commands.ts";
 import type { NamedPanePreference } from "./palette-pane-names.ts";
 
 /** State of the one handler registered for a shortcut-backed Command in the active Workbench. */
@@ -89,6 +90,8 @@ export interface WorkbenchCommandContext extends ExecutionContext {
   readonly botsHidden: boolean;
   readonly palette?: PaletteCommandActions;
   readonly items?: PaletteItemHandlers;
+  readonly taskParentCommands?: TaskParentCommands | undefined;
+  readonly moveFocusedSubTask?: (direction: -1 | 1) => void;
   readonly namedPane?: NamedPanePreference;
 }
 
@@ -342,6 +345,7 @@ const SHORTCUT_COMMAND_IDS = Object.keys(DESKTOP_DEFAULTS).filter(isShortcutId);
  */
 export const WORKBENCH_COMMANDS: CommandRegistry<WorkbenchCommandContext> = createCommandRegistry([
   ...SHORTCUT_COMMAND_IDS.map(shortcutCommand),
+  ...taskMoveCommands,
   paletteCommand(
     "new-bot",
     "New Bot",

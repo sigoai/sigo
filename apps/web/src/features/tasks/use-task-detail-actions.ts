@@ -29,6 +29,7 @@ interface UseTaskDetailActionsOptions {
   readonly openNewTask: () => void;
   readonly onOpenSubTasks: () => void;
   readonly onDeleteTask: () => void;
+  readonly onSetParent: () => void;
 }
 
 /**
@@ -49,6 +50,7 @@ export function useTaskDetailActions({
   openNewTask,
   onOpenSubTasks,
   onDeleteTask,
+  onSetParent,
 }: UseTaskDetailActionsOptions) {
   const copyAbortRef = useRef<AbortController | null>(null);
 
@@ -130,6 +132,11 @@ export function useTaskDetailActions({
     if (lower === "s" && !event.shiftKey) {
       event.preventDefault();
       setActivePicker("status");
+      return;
+    }
+    if (lower === "p" && event.shiftKey) {
+      event.preventDefault();
+      onSetParent();
       return;
     }
     if (lower === "p" && !event.shiftKey) {

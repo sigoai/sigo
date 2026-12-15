@@ -85,6 +85,80 @@ describe("Task local query engine", () => {
     ]);
   });
 
+  it("nests matching siblings in shared order and keeps filtered or cross-category children visible", () => {
+    const tasks = [
+      makeTask({ id: "root", statusId: "status_in_progress", priority: "low" }),
+      makeTask({
+        id: "second",
+        parentTaskId: "root",
+        sortKey: "a1",
+        statusId: "status_in_review",
+        priority: "urgent",
+        ownerId: "me",
+      }),
+      makeTask({
+        id: "first",
+        parentTaskId: "root",
+        sortKey: "a0",
+        statusId: "status_in_progress",
+        ownerId: "me",
+      }),
+      makeTask({
+        id: "grandchild",
+        parentTaskId: "first",
+        sortKey: "a0",
+        statusId: "status_in_review",
+      }),
+      makeTask({ id: "planned", parentTaskId: "root", sortKey: "a2" }),
+    ];
+
+    const nested = queryTasks({ tasks, list: { subTasks: "nested" } });
+    const rows = nested.groups.flatMap((group) => group.listRows ?? []);
+    expect(rows.map(({ task, depth, expanded }) => [task.id, depth, expanded])).toEqual([
+      ["root", 0, true],
+      ["first", 1, true],
+      ["grandchild", 2, undefined],
+      ["second", 1, undefined],
+      ["planned", 0, undefined],
+    ]);
+    expect(nested.groups.map(({ category, count }) => [category, count])).toEqual([
+      ["started", 4],
+      ["unstarted", 1],
+    ]);
+
+    const mine = queryTasks({
+      tasks,
+      list: { subTasks: "nested" },
+      scope: "mine",
+      currentAccountId: "me",
+    });
+    expect(mine.groups[0]?.listRows?.map(({ task, depth }) => [task.id, depth])).toEqual([
+      ["second", 0],
+      ["first", 0],
+    ]);
+    const collapsed = queryTasks({
+      tasks,
+      list: { subTasks: "nested", collapsedTaskIds: new Set(["root"]) },
+    });
+    expect(collapsed.totalCount).toBe(5);
+    expect(collapsed.groups[0]).toMatchObject({
+      count: 4,
+      listRows: [{ task: { id: "root" }, expanded: false }],
+    });
+
+    const flat = queryTasks({ tasks, list: { subTasks: "flat" } });
+    expect(flat.groups[0]?.listRows?.map(({ task, depth }) => [task.id, depth])).toEqual([
+      ["second", 0],
+      ["root", 0],
+      ["first", 0],
+      ["grandchild", 0],
+    ]);
+    const hidden = queryTasks({ tasks, list: { subTasks: "hidden" }, search: "default" });
+    expect(hidden.totalCount).toBe(1);
+    expect([...hidden.matchesByTaskId.keys()]).toEqual(["root"]);
+    expect(hidden.groups.flatMap(({ tasks }) => tasks.map(({ id }) => id))).toEqual(["root"]);
+  });
+
   it("groups by category in Started -> Unstarted -> Backlog -> folded Completed/Canceled order and sorts by priority within groups", () => {
     const tasks: TaskRow[] = [
       makeTask({
@@ -303,6 +377,8 @@ describe("Task local query engine", () => {
           ? `Fix Safari payment flow #${String(num)}`
           : `Regular work item #${String(num)}`,
         statusId,
+        parentTaskId: i % 48 < 8 ? null : `task-${String(num - 8)}`,
+        sortKey: i % 48 < 8 ? null : "a0",
         priority,
         ownerId,
         dueDate,
@@ -327,6 +403,7 @@ describe("Task local query engine", () => {
     const t0 = performance.now();
     const allGrouped = queryTasks({
       tasks,
+      list: { subTasks: "nested" },
       statuses: DEFAULT_TASK_STATUSES,
       now,
     });
@@ -340,6 +417,7 @@ describe("Task local query engine", () => {
       tasks,
       statuses: DEFAULT_TASK_STATUSES,
       scope: "mine",
+      list: { subTasks: "nested" },
       currentAccountId: "acc-1",
       filters: {
         priorities: ["urgent", "high", "medium", "low"],

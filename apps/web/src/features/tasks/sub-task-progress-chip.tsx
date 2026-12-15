@@ -6,10 +6,12 @@ import { TaskStatusGlyph } from "./task-glyphs.tsx";
 
 export function SubTaskProgressChip({
   progress,
+  largeTarget = false,
   className,
   ...buttonProps
 }: Omit<ComponentPropsWithRef<"button">, "children"> & {
   readonly progress: SubTaskProgress | undefined;
+  readonly largeTarget?: boolean;
 }) {
   if (!progress || progress.total === 0) return null;
   const { total, completed, started, counts, canceled } = progress;
@@ -25,6 +27,8 @@ export function SubTaskProgressChip({
             className={cn(
               "inline-flex h-5 flex-none items-center gap-1 rounded-capsule border border-line-hair bg-transparent px-1.5 text-label text-fg-muted tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
               (buttonProps.onClick || buttonProps["aria-haspopup"]) && "cursor-pointer",
+              largeTarget &&
+                "relative h-7 border-transparent before:pointer-events-none before:absolute before:inset-x-0 before:top-1/2 before:h-5 before:-translate-y-1/2 before:rounded-capsule before:border before:border-line-hair before:content-['']",
               className,
             )}
           >

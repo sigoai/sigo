@@ -121,3 +121,9 @@ export { previewTaskMove } from "./contract/task-move-preview.ts";
 export { resolveSubTaskDefaults } from "./domain/sub-task-defaults.ts";
 export { selectSubTaskProgress, type SubTaskProgress } from "./domain/sub-task-progress.ts";
 export { formatTaskParentRecovery, taskParentRecoveryNotice } from "./domain/task-recovery-copy.ts";
+
+export type {
+  SubTaskDisplayMode,
+  TaskListPresentationOptions,
+  TaskListPresentationRow,
+} from "./domain/task-list-rows.ts";

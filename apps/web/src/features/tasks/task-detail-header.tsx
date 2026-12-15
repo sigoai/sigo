@@ -13,6 +13,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
+import type { TaskParentCommandId } from "./task-move-commands.ts";
 import { TaskProjectOptions } from "./task-project-picker.tsx";
 
 export function TaskDetailHeader({
@@ -40,6 +41,7 @@ export function TaskDetailHeader({
   onCloseTask,
   onOpenProject,
   onChangeProject,
+  onTaskParentCommand,
 }: {
   readonly workspaceName: string;
   readonly project: WorkspaceProject | undefined;
@@ -64,6 +66,7 @@ export function TaskDetailHeader({
   readonly onDeleteTask: () => void;
   readonly onCloseTask: () => void;
   readonly onOpenProject: ((project: WorkspaceProject) => void) | undefined;
+  readonly onTaskParentCommand: (id: TaskParentCommandId) => void;
   readonly onChangeProject: (projectId: string | null) => void;
 }) {
   return (
@@ -130,6 +133,25 @@ export function TaskDetailHeader({
                   projectId={project?.id ?? null}
                   onChange={onChangeProject}
                 />
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
+          {canMutate && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>Mark as</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent aria-label="Mark as">
+                <DropdownMenuItem onSelect={() => onTaskParentCommand("add-existing-sub-task")}>
+                  Parent of...
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onTaskParentCommand("set-task-parent")}>
+                  <span>Sub-task of...</span>
+                  <DropdownMenuShortcut>Shift P</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                {parentTaskId !== null && (
+                  <DropdownMenuItem onSelect={() => onTaskParentCommand("remove-task-parent")}>
+                    Remove parent
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           )}
