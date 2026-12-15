@@ -1500,6 +1500,7 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
+        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let workspace_replica =
             crate::workspace_replica::WorkspaceReplicaManager::new(dir.clone(), None);
         let runtime = crate::runtime_supervisor::RuntimeSupervisor::new(
@@ -1523,6 +1524,7 @@ mod tests {
             access: crate::access::AccessManager::new(dir.clone()),
             streams,
             agents,
+            layout,
             workspace_replica,
             runtime,
             restart_tx: None,

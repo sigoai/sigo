@@ -1,0 +1,282 @@
+syntax = "proto3";
+
+package sigo.model_access.v1;
+
+service ModelAccessService {
+  rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse);
+  rpc DetectCliAgents(DetectCliAgentsRequest) returns (DetectCliAgentsResponse);
+  rpc UpdateSlots(UpdateSlotsRequest) returns (UpdateSlotsResponse);
+  rpc ConnectCredential(ConnectCredentialRequest) returns (ConnectCredentialResponse);
+  rpc ConnectCustomEndpoint(ConnectCustomEndpointRequest) returns (ConnectCustomEndpointResponse);
+  rpc ReplaceCredential(ReplaceCredentialRequest) returns (ReplaceCredentialResponse);
+  rpc RecheckCredential(RecheckCredentialRequest) returns (RecheckCredentialResponse);
+  rpc DisconnectCredential(DisconnectCredentialRequest) returns (DisconnectCredentialResponse);
+  rpc GetCredentialBalance(GetCredentialBalanceRequest) returns (GetCredentialBalanceResponse);
+  rpc DiscoverCustomModels(DiscoverCustomModelsRequest) returns (DiscoverCustomModelsResponse);
+  rpc GetQuota(GetQuotaRequest) returns (GetQuotaResponse);
+  rpc ReportQuota(ReportQuotaRequest) returns (ReportQuotaResponse);
+  rpc ClearQuota(ClearQuotaRequest) returns (ClearQuotaResponse);
+  rpc StartCodingPlanSignIn(StartCodingPlanSignInRequest) returns (StartCodingPlanSignInResponse);
+}
+
+message ModelCredentialSummary {
+  string id = 1;
+  string environment_id = 2;
+  string provider = 3;
+  string mode = 4;
+  string base_url = 5;
+  string key_last4 = 6;
+  string status = 7;
+  bool has_checked_at = 8;
+  int64 checked_at = 9 [jstype = JS_NUMBER];
+  string region = 10;
+  string protocol = 11;
+  int64 created_at = 12 [jstype = JS_NUMBER];
+  int64 updated_at = 13 [jstype = JS_NUMBER];
+}
+
+message DetectedCliAgent {
+  string id = 1;
+  string binary = 2;
+  string display_name = 3;
+  bool detected = 4;
+  string status = 5;
+  string executable_path = 6;
+  string version = 7;
+  string brain_adapter_kind = 8;
+  string coding_run_command = 9;
+  int64 updated_at = 10 [jstype = JS_NUMBER];
+}
+
+message ModelSlotTarget {
+  string mode = 1;
+  string provider = 2;
+  string model_id = 3;
+  string credential_id = 4;
+  string cli_kind = 5;
+}
+
+message ModelSlotConfig {
+  string bot_id = 1;
+  ModelSlotTarget brain = 2;
+  ModelSlotTarget routine_cheap = 3;
+  int64 updated_at = 4 [jstype = JS_NUMBER];
+}
+
+message ModelReadinessFix {
+  string kind = 1;
+  string coding_plan = 2;
+  string command = 3;
+  string guide_url = 4;
+  bool has_resets_at = 5;
+  int64 resets_at = 6 [jstype = JS_NUMBER];
+  string credential_id = 7;
+  string provider_name = 8;
+  string billing_url = 9;
+}
+
+message ModelReadiness {
+  string state = 1;
+  string coding_plan = 2;
+  string credential_id = 3;
+  ModelReadinessFix fix = 4;
+  bool has_checked_at = 5;
+  int64 checked_at = 6 [jstype = JS_NUMBER];
+}
+
+message CodingPlanReadiness {
+  string coding_plan = 1;
+  string display_name = 2;
+  ModelReadiness readiness = 3;
+}
+
+message QuotaWindowState {
+  string subscription_key = 1;
+  string environment_id = 2;
+  string status = 3;
+  bool has_exhausted_at = 4;
+  int64 exhausted_at = 5 [jstype = JS_NUMBER];
+  bool has_resets_at = 6;
+  int64 resets_at = 7 [jstype = JS_NUMBER];
+  uint32 probe_count = 8;
+  bool has_reason = 9;
+  string reason = 10;
+  repeated string affected_bot_ids = 11;
+  uint32 queued_count = 12;
+  int64 updated_at = 13 [jstype = JS_NUMBER];
+}
+
+message CoalescedQuotaEvent {
+  string id = 1;
+  string subscription_key = 2;
+  string target_key = 3;
+  string bot_id = 4;
+  string task_id = 5;
+  string routine_id = 6;
+  string source = 7;
+  string entity_key = 8;
+  string latest_payload_json = 9;
+  uint32 event_count = 10;
+  int64 first_seen_at = 11 [jstype = JS_NUMBER];
+  int64 last_seen_at = 12 [jstype = JS_NUMBER];
+}
+
+message SignInTerminalRef {
+  string core_id = 1;
+  string address = 2;
+}
+
+message GetOverviewRequest {
+  string bot_id = 1;
+}
+
+message GetOverviewResponse {
+  string environment_id = 1;
+  repeated ModelCredentialSummary credentials = 2;
+  repeated DetectedCliAgent detected_clis = 3;
+  repeated CodingPlanReadiness coding_plans = 4;
+  ModelSlotConfig bot_model = 5;
+  repeated ModelSlotConfig bot_models = 6;
+  ModelReadiness readiness = 7;
+  repeated QuotaWindowState quota_windows = 8;
+}
+
+message DetectCliAgentsRequest {}
+
+message DetectCliAgentsResponse {
+  repeated DetectedCliAgent detected_clis = 1;
+  string recommended_coding_cli = 2;
+}
+
+message UpdateSlotsRequest {
+  string bot_id = 1;
+  ModelSlotTarget brain = 2;
+  ModelSlotTarget routine_cheap = 3;
+}
+
+message UpdateSlotsResponse {
+  ModelSlotConfig slots = 1;
+  ModelReadiness readiness = 2;
+}
+
+message ConnectCredentialRequest {
+  string provider = 1;
+  string api_key = 2;
+  string model_id = 3;
+  string bot_id = 4;
+}
+
+message ConnectCredentialResponse {
+  ModelCredentialSummary credential = 1;
+  ModelSlotConfig slots = 2;
+  ModelReadiness readiness = 3;
+}
+
+message DiscoverCustomModelsRequest {
+  string base_url = 1;
+  string protocol = 2;
+  string api_key = 3;
+}
+
+message DiscoverCustomModelsResponse {
+  string normalized_base_url = 1;
+  repeated string models = 2;
+}
+
+message ConnectCustomEndpointRequest {
+  string base_url = 1;
+  string protocol = 2;
+  string api_key = 3;
+  string model_id = 4;
+  string bot_id = 5;
+}
+
+message ConnectCustomEndpointResponse {
+  ModelCredentialSummary credential = 1;
+  ModelSlotConfig slots = 2;
+  ModelReadiness readiness = 3;
+}
+
+message ReplaceCredentialRequest {
+  string credential_id = 1;
+  string api_key = 2;
+  string model_id = 3;
+}
+
+message ReplaceCredentialResponse {
+  ModelCredentialSummary credential = 1;
+}
+
+message RecheckCredentialRequest {
+  string credential_id = 1;
+}
+
+message RecheckCredentialResponse {
+  ModelCredentialSummary credential = 1;
+  bool ok = 2;
+  string error_code = 3;
+}
+
+message DisconnectCredentialRequest {
+  string credential_id = 1;
+  ModelSlotTarget replacement = 2;
+}
+
+message DisconnectCredentialResponse {
+  bool deleted = 1;
+  string credential_id = 2;
+  repeated string updated_bot_ids = 3;
+}
+
+message GetCredentialBalanceRequest {
+  string credential_id = 1;
+}
+
+message GetCredentialBalanceResponse {
+  string credential_id = 1;
+  string provider = 2;
+  string status = 3;
+  bool has_amount = 4;
+  double amount = 5;
+  string currency = 6;
+  string formatted = 7;
+}
+
+message GetQuotaRequest {}
+
+message GetQuotaResponse {
+  repeated QuotaWindowState windows = 1;
+  repeated CoalescedQuotaEvent queued_events = 2;
+  bool has_next_wake_at = 3;
+  int64 next_wake_at = 4 [jstype = JS_NUMBER];
+}
+
+message ReportQuotaRequest {
+  string subscription_key = 1;
+  bool has_resets_at = 2;
+  int64 resets_at = 3 [jstype = JS_NUMBER];
+  string reason = 4;
+  repeated string affected_bot_ids = 5;
+}
+
+message ReportQuotaResponse {
+  QuotaWindowState window = 1;
+}
+
+message ClearQuotaRequest {
+  string subscription_key = 1;
+}
+
+message ClearQuotaResponse {
+  QuotaWindowState window = 1;
+  uint32 flushed_batches = 2;
+}
+
+message StartCodingPlanSignInRequest {
+  string coding_plan = 1;
+}
+
+message StartCodingPlanSignInResponse {
+  SignInTerminalRef terminal = 1;
+  string command = 2;
+}

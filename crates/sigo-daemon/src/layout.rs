@@ -1,0 +1,1687 @@
+//! Shared `herdr-app` layout service (`ReadLayout`, `EditLayout`, `WatchLayout`) for `sigo-daemon`
+//! (ADR-0008, ADR-0017, ADR-0072 / SIGO-841).
+//!
+//! Uses `herdr_client::layout`'s `serde_json` (`preserve_order`) in-place editing so every unknown
+//! field, unknown node type (`webview`, `stack`, `floating`, `mod`), and existing key order in
+//! `herdr-app` survives every intent edit untouched.
+//!
+//! Layout watch shares `AgentProjectionManager`'s single per-core `events.subscribe` stream via
+//! `DocInvalidatedEvent` broadcasts (zero dedicated document connections per core).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use herdr_client::error::CoreError;
+use herdr_client::layout::{
+    CreateTerminalPlacement, HERDR_APP_DOC_NAME, LayoutEditOutcome, LayoutIntent, MovePaneTarget,
+    MovePaneZone, SplitChildSize, SplitDirection, StartedTerminal, already_placed,
+    closing_terminals, edit_layout_document, find_placed_terminal_ids, layout_ids,
+    layout_shows_terminal, resolve_placement_target, space_places, validate_layout_document,
+};
+use herdr_client::session::CoreSession;
+use herdr_client::types::TerminalRunParams;
+use prost::Message as _;
+use serde_json::Value;
+use sigo_channel::rpc::{
+    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
+};
+use sigo_protocol::layout::v1::{
+    AgentPreset as ProtoAgentPreset, CloseDisposition, EditLayoutRequest, EditLayoutResponse,
+    LayoutEditConflict, LayoutEditRejected, LayoutEditSettled, LayoutReleaseFailure,
+    MovePaneZone as ProtoMovePaneZone, ReadLayoutRequest, ReadLayoutResponse,
+    SplitDirection as ProtoSplitDirection, VersionedLayoutDocument, WatchLayoutRequest,
+    WatchLayoutResponse, edit_layout_request, edit_layout_response, terminal_launch,
+    terminal_placement,
+};
+use sigo_protocol::{
+    DOMAIN_CODE_CONTROL_DENIED, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
+    DOMAIN_CODE_LAYOUT_UNAVAILABLE, DOMAIN_CODE_OUTCOME_UNKNOWN, DOMAIN_CODE_UNSUPPORTED_INTENT,
+    METHOD_LAYOUT_EDIT, METHOD_LAYOUT_READ, METHOD_LAYOUT_WATCH,
+};
+use tokio::sync::{Mutex, broadcast, mpsc, watch};
+use uuid::Uuid;
+
+use crate::access::SessionCaller;
+use crate::agents::projection::{AgentProjectionManager, DocInvalidationReason};
+use crate::peer::PeerCredentials;
+use crate::rpc_server::DaemonRpcState;
+use crate::streams::TerminalStreamManager;
+
+const HERDR_SPACE_LABEL: &str = "herdr.space";
+const HERDR_TAB_LABEL: &str = "herdr.tab";
+const HERDR_SEEN_LABEL: &str = "herdr.seen";
+const TERMINAL_NAME_LABEL: &str = "sigo.name";
+const SCRATCH_LABEL: &str = "sigo.scratch";
+
+const MAX_ID_LEN: usize = 256;
+const MAX_NAME_LEN: usize = 100;
+const MAX_PATH_LEN: usize = 4096;
+const MAX_COMMAND_LEN: usize = 1000;
+const MAX_SPLIT_WEIGHT: f64 = 1_000_000.0;
+const MAX_SPLIT_SIZES: usize = 64;
+const MAX_REORDER_SPACES: usize = 1024;
+const MAX_WATCH_CORES: usize = 64;
+
+const PLACE_ATTEMPTS: usize = 3;
+const RECLAIM_TIMEOUT: Duration = Duration::from_secs(10);
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
+const WATCH_RETRY_MIN: Duration = Duration::from_millis(250);
+const WATCH_RETRY_MAX: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct VersionedSnapshot {
+    pub version: u64,
+    pub value: Option<Value>,
+}
+
+impl VersionedSnapshot {
+    fn to_proto(&self) -> Result<VersionedLayoutDocument, Trailer> {
+        let value_json = match &self.value {
+            Some(v) => Some(serde_json::to_string(v).map_err(|err| {
+                Trailer::error(
+                    StatusCode::Internal,
+                    DOMAIN_CODE_LAYOUT_UNAVAILABLE,
+                    format!("Failed to serialize layout document: {err}"),
+                )
+            })?),
+            None => None,
+        };
+        Ok(VersionedLayoutDocument {
+            version: self.version,
+            value_json,
+        })
+    }
+}
+
+/// Shared layout service & per-core watch hub owned by `sigo-daemon`.
+#[derive(Clone)]
+pub struct LayoutManager {
+    streams: TerminalStreamManager,
+    agents: AgentProjectionManager,
+    feeds: Arc<Mutex<HashMap<String, Arc<CoreLayoutFeed>>>>,
+}
+
+struct CoreLayoutFeed {
+    core_id: String,
+    latest: watch::Sender<VersionedSnapshot>,
+    subscribers: AtomicUsize,
+    stop_tx: watch::Sender<bool>,
+}
+
+struct FeedSubscription {
+    manager: LayoutManager,
+    feed: Arc<CoreLayoutFeed>,
+    rx: watch::Receiver<VersionedSnapshot>,
+}
+
+impl Drop for FeedSubscription {
+    fn drop(&mut self) {
+        if self.feed.subscribers.fetch_sub(1, Ordering::AcqRel) == 1 {
+            let _ = self.feed.stop_tx.send(true);
+            let feeds = Arc::clone(&self.manager.feeds);
+            let core_id = self.feed.core_id.clone();
+            let feed_ptr = Arc::clone(&self.feed);
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move {
+                    let mut map = feeds.lock().await;
+                    if let Some(current) = map.get(&core_id)
+                        && Arc::ptr_eq(current, &feed_ptr)
+                        && current.subscribers.load(Ordering::Acquire) == 0
+                    {
+                        map.remove(&core_id);
+                    }
+                });
+            }
+        }
+    }
+}
+
+impl LayoutManager {
+    pub fn new(streams: TerminalStreamManager, agents: AgentProjectionManager) -> Self {
+        Self {
+            streams,
+            agents,
+            feeds: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    /// Push a freshly committed snapshot into any active watch feed for `core_id`.
+    pub async fn notify(&self, core_id: &str, snapshot: VersionedSnapshot) {
+        let feed = {
+            let map = self.feeds.lock().await;
+            map.get(core_id).cloned()
+        };
+        if let Some(feed) = feed {
+            let current_ver = feed.latest.borrow().version;
+            if snapshot.version > current_ver {
+                feed.latest.send_replace(snapshot);
+            }
+        }
+    }
+
+    async fn subscribe_core(&self, core_id: &str, fresh: VersionedSnapshot) -> FeedSubscription {
+        let mut map = self.feeds.lock().await;
+        if let Some(existing) = map.get(core_id)
+            && !*existing.stop_tx.borrow()
+        {
+            existing.subscribers.fetch_add(1, Ordering::AcqRel);
+            if fresh.version != existing.latest.borrow().version {
+                existing.latest.send_replace(fresh);
+            }
+            let rx = existing.latest.subscribe();
+            return FeedSubscription {
+                manager: self.clone(),
+                feed: Arc::clone(existing),
+                rx,
+            };
+        }
+
+        let (latest_tx, rx) = watch::channel(fresh);
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let feed = Arc::new(CoreLayoutFeed {
+            core_id: core_id.to_owned(),
+            latest: latest_tx,
+            subscribers: AtomicUsize::new(1),
+            stop_tx,
+        });
+        map.insert(core_id.to_owned(), Arc::clone(&feed));
+        drop(map);
+
+        let mgr = self.clone();
+        let feed_task = Arc::clone(&feed);
+        tokio::spawn(async move {
+            mgr.run_core_watch_feed(feed_task, stop_rx).await;
+        });
+
+        FeedSubscription {
+            manager: self.clone(),
+            feed,
+            rx,
+        }
+    }
+
+    async fn run_core_watch_feed(
+        &self,
+        feed: Arc<CoreLayoutFeed>,
+        mut stop_rx: watch::Receiver<bool>,
+    ) {
+        let mut invalidations = self.agents.subscribe_doc_invalidations();
+        let mut retry_delay = WATCH_RETRY_MIN;
+
+        loop {
+            let need_read = tokio::select! {
+                _ = stop_rx.wait_for(|&v| v) => return,
+                ev = invalidations.recv() => match ev {
+                    Ok(ev) => {
+                        ev.core_id == feed.core_id
+                            && ev.doc_name == HERDR_APP_DOC_NAME
+                            && !(ev.reason == DocInvalidationReason::Event
+                                && ev.version.is_some_and(|v| v <= feed.latest.borrow().version))
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => true,
+                    Err(broadcast::error::RecvError::Closed) => return,
+                },
+            };
+
+            if !need_read {
+                continue;
+            }
+
+            loop {
+                if *stop_rx.borrow() {
+                    return;
+                }
+                match self.read_core_layout_snapshot(&feed.core_id).await {
+                    Ok(snapshot) => {
+                        retry_delay = WATCH_RETRY_MIN;
+                        if snapshot.version != feed.latest.borrow().version {
+                            feed.latest.send_replace(snapshot);
+                        }
+                        break;
+                    }
+                    Err(_) => {
+                        let wait = retry_delay;
+                        retry_delay = (retry_delay * 2).min(WATCH_RETRY_MAX);
+                        tokio::select! {
+                            _ = stop_rx.wait_for(|&v| v) => return,
+                            _ = tokio::time::sleep(wait) => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    async fn read_core_layout_snapshot(
+        &self,
+        core_id: &str,
+    ) -> Result<VersionedSnapshot, CoreError> {
+        let Some((_, session)) = self.streams.find_core_session(core_id).await else {
+            return Err(CoreError::Protocol(
+                herdr_client::error::CoreProtocolError::new("core unavailable"),
+            ));
+        };
+        read_layout_doc(&session).await
+    }
+
+    /// Handles `LayoutService/ReadLayout`.
+    pub async fn read_layout(&self, req: ReadLayoutRequest) -> Result<ReadLayoutResponse, Trailer> {
+        validate_id(&req.core_id, "core_id")?;
+        let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
+            return Err(Trailer::error(
+                StatusCode::NotFound,
+                DOMAIN_CODE_CORE_UNAVAILABLE,
+                format!("Core `{}` is unavailable.", req.core_id),
+            ));
+        };
+
+        let snapshot = read_layout_doc(&session)
+            .await
+            .map_err(map_layout_core_error)?;
+        let cwds = self.agents.terminal_cwds(&req.core_id);
+        let places = space_places(snapshot.value.as_ref(), &cwds);
+
+        Ok(ReadLayoutResponse {
+            snapshot: Some(snapshot.to_proto()?),
+            places,
+            home: home_dir(),
+            pending_repositories: Vec::new(),
+            repositories_json: HashMap::new(),
+        })
+    }
+
+    /// Handles `LayoutService/EditLayout`.
+    pub async fn edit_layout(
+        &self,
+        req: EditLayoutRequest,
+        may_control: bool,
+    ) -> Result<EditLayoutResponse, Trailer> {
+        validate_id(&req.core_id, "core_id")?;
+        let parsed = parse_proto_intent(req.intent)?;
+
+        let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
+            return Err(Trailer::error(
+                StatusCode::NotFound,
+                DOMAIN_CODE_CORE_UNAVAILABLE,
+                format!("Core `{}` is unavailable.", req.core_id),
+            ));
+        };
+
+        match parsed {
+            ParsedIntent::CreateTerminal(create) => {
+                if !may_control {
+                    return Err(Trailer::error(
+                        StatusCode::PermissionDenied,
+                        DOMAIN_CODE_CONTROL_DENIED,
+                        "Control permission is required to create a terminal.",
+                    ));
+                }
+                self.handle_create_terminal(&req.core_id, &session, req.version, create)
+                    .await
+            }
+            ParsedIntent::Standard { intent, closing } => {
+                if closing == Some(CloseMode::End) && !may_control {
+                    return Err(Trailer::error(
+                        StatusCode::PermissionDenied,
+                        DOMAIN_CODE_CONTROL_DENIED,
+                        "Control permission is required to end terminals.",
+                    ));
+                }
+                self.handle_standard_edit(&req.core_id, &session, req.version, intent, closing)
+                    .await
+            }
+        }
+    }
+
+    async fn handle_standard_edit(
+        &self,
+        core_id: &str,
+        session: &CoreSession,
+        expected_version: u64,
+        intent: LayoutIntent,
+        closing: Option<CloseMode>,
+    ) -> Result<EditLayoutResponse, Trailer> {
+        let before = read_layout_doc(session)
+            .await
+            .map_err(map_layout_core_error)?;
+        if before.version != expected_version {
+            return conflict_response(&before);
+        }
+
+        let closed_terminals = if closing.is_some() {
+            before
+                .value
+                .as_ref()
+                .map(|doc| closing_terminals(doc, &intent))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+
+        let edited = edit_layout_document(
+            before.version,
+            before.value.as_ref(),
+            expected_version,
+            &intent,
+            None,
+        );
+
+        let (obsolete, created_tab_id, created_pane_id, focused_pane_id) = match edited.outcome {
+            LayoutEditOutcome::Conflict => return conflict_response(&before),
+            LayoutEditOutcome::Settled {
+                obsolete,
+                created_tab_id,
+                created_pane_id,
+                focused_pane_id,
+            } => (obsolete, created_tab_id, created_pane_id, focused_pane_id),
+        };
+
+        let Some(after_doc) = edited.after else {
+            return Ok(EditLayoutResponse {
+                result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
+                    snapshot: Some(before.to_proto()?),
+                    obsolete,
+                    created_tab_id,
+                    created_pane_id,
+                    focused_pane_id,
+                    release_failures: Vec::new(),
+                })),
+            });
+        };
+
+        let committed_version = match session
+            .doc_set(HERDR_APP_DOC_NAME, expected_version, after_doc.clone())
+            .await
+        {
+            Ok(res) => res.version,
+            Err(err) if err.is_conflict() => {
+                let latest = read_layout_doc(session)
+                    .await
+                    .map_err(map_layout_core_error)?;
+                return conflict_response(&latest);
+            }
+            Err(err) => return Err(map_layout_core_error(err)),
+        };
+
+        let snapshot = VersionedSnapshot {
+            version: committed_version,
+            value: Some(after_doc),
+        };
+
+        let release_failures = if let Some(mode) = closing
+            && !closed_terminals.is_empty()
+            && !obsolete
+            && snapshot.version > expected_version
+        {
+            release_closed_terminals(session, &closed_terminals, mode, &snapshot).await
+        } else {
+            Vec::new()
+        };
+
+        if let LayoutIntent::SplitPane { ref terminal, .. } = intent
+            && !obsolete
+            && snapshot.version > expected_version
+        {
+            let mut clear = BTreeMap::new();
+            clear.insert(SCRATCH_LABEL.to_owned(), String::new());
+            let _ =
+                tokio::time::timeout(CLOSE_TIMEOUT, session.terminal_label(terminal, clear)).await;
+        }
+
+        if !obsolete {
+            self.notify(core_id, snapshot.clone()).await;
+        }
+
+        Ok(EditLayoutResponse {
+            result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
+                snapshot: Some(snapshot.to_proto()?),
+                obsolete,
+                created_tab_id,
+                created_pane_id,
+                focused_pane_id,
+                release_failures,
+            })),
+        })
+    }
+
+    async fn handle_create_terminal(
+        &self,
+        core_id: &str,
+        session: &CoreSession,
+        expected_version: u64,
+        req: ParsedCreateTerminal,
+    ) -> Result<EditLayoutResponse, Trailer> {
+        let initial = read_layout_doc(session)
+            .await
+            .map_err(map_layout_core_error)?;
+        if initial.version != expected_version {
+            return conflict_response(&initial);
+        }
+
+        let initial_doc = initial
+            .value
+            .clone()
+            .unwrap_or_else(|| serde_json::json!({ "spaces": [] }));
+        if already_placed(&initial_doc, &req.id) {
+            return settled_response(&initial, false, None, None, None);
+        }
+
+        let Some(target) = resolve_placement_target(&initial_doc, &req.placement) else {
+            return settled_response(&initial, true, None, None, None);
+        };
+
+        let inherit = matches!(
+            req.placement,
+            CreateTerminalPlacement::TabCurrentDirectory { .. }
+                | CreateTerminalPlacement::SplitCurrentDirectory { .. }
+        );
+        if inherit && (req.worktree.is_some() || req.new_worktree.is_some()) {
+            return Ok(rejected_response("invalid_worktree"));
+        }
+
+        let home = home_dir().unwrap_or_else(|| "/".to_owned());
+        let (mut cwd, fallback_cwd) = if inherit {
+            let source_cwd = match target.source_terminal.as_deref() {
+                Some(addr) => read_terminal_cwd(session, addr).await,
+                None => None,
+            };
+            let space_cwd = if source_cwd.is_none()
+                && matches!(
+                    req.placement,
+                    CreateTerminalPlacement::TabCurrentDirectory { .. }
+                ) {
+                target
+                    .space_folder
+                    .as_deref()
+                    .filter(|p| is_existing_dir(p))
+                    .map(ToOwned::to_owned)
+            } else {
+                None
+            };
+            let resolved = source_cwd.or(space_cwd).unwrap_or_else(|| home.clone());
+            let fallback = (!matches!(req.run, ParsedTerminalLaunch::AgentPreset(_))
+                && resolved != home)
+                .then_some(home.clone());
+            (resolved, fallback)
+        } else {
+            let requested_folder = match &req.placement {
+                CreateTerminalPlacement::Space {
+                    folder: Some(folder),
+                    ..
+                } if is_existing_dir(folder) => Some(folder.clone()),
+                _ => None,
+            };
+            let resolved = if let Some(folder) = requested_folder {
+                folder
+            } else if let Some(ref worktree) = req.worktree {
+                if !is_existing_dir(worktree) {
+                    return Ok(rejected_response("invalid_worktree"));
+                }
+                worktree.clone()
+            } else {
+                home.clone()
+            };
+            let fallback = (!matches!(req.run, ParsedTerminalLaunch::AgentPreset(_))
+                && resolved != home)
+                .then_some(home.clone());
+            (resolved, fallback)
+        };
+
+        if let Some(ref new_wt) = req.new_worktree {
+            if req.worktree.is_none() {
+                return Ok(rejected_response("invalid_worktree"));
+            }
+            match create_git_worktree(&cwd, &new_wt.name, &new_wt.branch).await {
+                Ok(new_cwd) => cwd = new_cwd,
+                Err(code) => return Ok(rejected_response(code)),
+            }
+        }
+
+        let ids = layout_ids(&req.id);
+        let target_space_id = match &req.placement {
+            CreateTerminalPlacement::Space { .. } => ids.space_id.clone(),
+            CreateTerminalPlacement::Tab { space_id }
+            | CreateTerminalPlacement::TabCurrentDirectory { space_id, .. }
+            | CreateTerminalPlacement::Split { space_id, .. }
+            | CreateTerminalPlacement::SplitCurrentDirectory { space_id, .. } => space_id.clone(),
+        };
+        let target_tab_id = match &req.placement {
+            CreateTerminalPlacement::Space { .. }
+            | CreateTerminalPlacement::Tab { .. }
+            | CreateTerminalPlacement::TabCurrentDirectory { .. } => ids.tab_id.clone(),
+            CreateTerminalPlacement::Split { tab_id, .. }
+            | CreateTerminalPlacement::SplitCurrentDirectory { tab_id, .. } => tab_id.clone(),
+        };
+
+        let shell = login_shell();
+        let argv = terminal_argv(&shell, &req.run);
+        let mut labels = BTreeMap::new();
+        labels.insert(HERDR_SPACE_LABEL.to_owned(), target_space_id);
+        labels.insert(HERDR_TAB_LABEL.to_owned(), target_tab_id);
+        labels.insert(HERDR_SEEN_LABEL.to_owned(), "0".to_owned());
+        if let Some(ref name) = req.name
+            && !name.is_empty()
+        {
+            labels.insert(TERMINAL_NAME_LABEL.to_owned(), name.clone());
+        }
+
+        let address = run_session_terminal(session, argv, Some(cwd.clone()), fallback_cwd, labels)
+            .await
+            .map_err(map_layout_core_error)?;
+
+        let actual_cwd = match session.terminal_get(&address).await {
+            Ok(term) if !term.cwd.trim().is_empty() => Some(term.cwd),
+            _ => Some(cwd),
+        };
+
+        let started = StartedTerminal {
+            address: address.clone(),
+            cwd: actual_cwd,
+        };
+        let intent = LayoutIntent::CreateTerminal {
+            id: req.id.clone(),
+            placement: req.placement.clone(),
+            name: req.name.clone(),
+        };
+
+        let mut current = initial;
+        for attempt in 1..=PLACE_ATTEMPTS {
+            let edited = edit_layout_document(
+                current.version,
+                current.value.as_ref(),
+                current.version,
+                &intent,
+                Some(&started),
+            );
+            let Some(after_doc) = edited.after else {
+                reclaim_terminal(session, &address).await;
+                let obsolete = matches!(
+                    edited.outcome,
+                    LayoutEditOutcome::Settled { obsolete: true, .. }
+                );
+                return settled_response(&current, obsolete, None, None, None);
+            };
+
+            match session
+                .doc_set(HERDR_APP_DOC_NAME, current.version, after_doc.clone())
+                .await
+            {
+                Ok(res) => {
+                    let snapshot = VersionedSnapshot {
+                        version: res.version,
+                        value: Some(after_doc),
+                    };
+                    self.notify(core_id, snapshot.clone()).await;
+                    return settled_response(&snapshot, false, None, None, None);
+                }
+                Err(err) if err.is_conflict() => {
+                    let latest = match read_layout_doc(session).await {
+                        Ok(snap) => snap,
+                        Err(read_err) => {
+                            reclaim_terminal(session, &address).await;
+                            return Err(map_layout_core_error(read_err));
+                        }
+                    };
+                    if let Some(ref latest_doc) = latest.value {
+                        if layout_shows_terminal(latest_doc, &address) {
+                            let (created_tab_id, created_pane_id) =
+                                find_placed_terminal_ids(latest_doc, &req.placement, &address);
+                            self.notify(core_id, latest.clone()).await;
+                            return settled_response(
+                                &latest,
+                                false,
+                                created_tab_id,
+                                created_pane_id,
+                                None,
+                            );
+                        }
+                        if already_placed(latest_doc, &req.id) {
+                            reclaim_terminal(session, &address).await;
+                            return settled_response(&latest, false, None, None, None);
+                        }
+                    }
+                    if attempt >= PLACE_ATTEMPTS {
+                        reclaim_terminal(session, &address).await;
+                        return conflict_response(&latest);
+                    }
+                    current = latest;
+                }
+                Err(err) => {
+                    if !err.is_write_outcome_unknown() {
+                        reclaim_terminal(session, &address).await;
+                    }
+                    return Err(map_layout_core_error(err));
+                }
+            }
+        }
+
+        reclaim_terminal(session, &address).await;
+        conflict_response(&current)
+    }
+
+    /// Handles `LayoutService/WatchLayout` (server-streaming RPC).
+    pub async fn watch_layout(
+        &self,
+        req: WatchLayoutRequest,
+        resp: &RpcResponseWriter,
+        ctx: &RpcContext,
+        mut revocation_rx: Option<watch::Receiver<bool>>,
+    ) -> Result<(), Trailer> {
+        if req.core_ids.is_empty() || req.core_ids.len() > MAX_WATCH_CORES {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                DOMAIN_CODE_INVALID_REQUEST,
+                "WatchLayout requires between 1 and 64 core IDs.",
+            ));
+        }
+
+        let mut unique_ids = Vec::with_capacity(req.core_ids.len());
+        let mut seen = HashSet::new();
+        for id in req.core_ids {
+            validate_id(&id, "core_id")?;
+            if seen.insert(id.clone()) {
+                unique_ids.push(id);
+            }
+        }
+
+        let mut subs = Vec::new();
+        let mut last_sent = HashMap::<String, u64>::new();
+        let home = home_dir();
+
+        for core_id in &unique_ids {
+            let Some((_, session)) = self.streams.find_core_session(core_id).await else {
+                continue;
+            };
+            let fresh = match read_layout_doc(&session).await {
+                Ok(snap) => snap,
+                Err(_) => continue,
+            };
+            let sub = self.subscribe_core(core_id, fresh.clone()).await;
+            let cwds = self.agents.terminal_cwds(core_id);
+            let places = space_places(fresh.value.as_ref(), &cwds);
+            let initial_frame = WatchLayoutResponse {
+                core_id: core_id.clone(),
+                snapshot: Some(fresh.to_proto()?),
+                places,
+                home: home.clone(),
+            };
+            if resp.send(&initial_frame).await.is_err() {
+                return Ok(());
+            }
+            last_sent.insert(core_id.clone(), fresh.version);
+            subs.push((core_id.clone(), sub));
+        }
+
+        if subs.is_empty() {
+            return Err(Trailer::error(
+                StatusCode::NotFound,
+                DOMAIN_CODE_CORE_UNAVAILABLE,
+                "None of the requested cores are available.",
+            ));
+        }
+
+        let (tx, mut rx) = mpsc::channel::<(String, VersionedSnapshot)>(32);
+        let mut forwarders = Vec::with_capacity(subs.len());
+        for (core_id, mut sub) in subs {
+            let tx = tx.clone();
+            forwarders.push(tokio::spawn(async move {
+                // Keep `sub` alive for the full watch lifetime so Drop decrements subscribers.
+                while sub.rx.changed().await.is_ok() {
+                    let snap = sub.rx.borrow_and_update().clone();
+                    if tx.send((core_id.clone(), snap)).await.is_err() {
+                        break;
+                    }
+                }
+                drop(sub);
+            }));
+        }
+        drop(tx);
+
+        loop {
+            tokio::select! {
+                _ = ctx.cancelled() => break,
+                _ = async {
+                    if let Some(ref mut rx) = revocation_rx {
+                        let _ = rx.wait_for(|&revoked| revoked).await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                }, if revocation_rx.is_some() => break,
+                maybe_update = rx.recv() => {
+                    let Some((core_id, snap)) = maybe_update else {
+                        break;
+                    };
+                    if last_sent.get(&core_id).copied() == Some(snap.version) {
+                        continue;
+                    }
+                    let cwds = self.agents.terminal_cwds(&core_id);
+                    let places = space_places(snap.value.as_ref(), &cwds);
+                    let frame = WatchLayoutResponse {
+                        core_id: core_id.clone(),
+                        snapshot: Some(snap.to_proto()?),
+                        places,
+                        home: home.clone(),
+                    };
+                    if resp.send(&frame).await.is_err() {
+                        break;
+                    }
+                    last_sent.insert(core_id, snap.version);
+                }
+            }
+        }
+
+        for task in forwarders {
+            task.abort();
+        }
+        Ok(())
+    }
+}
+
+/// Registers `LayoutService` handlers (`ReadLayout`, `EditLayout`, `WatchLayout`) on an `RpcServer`
+/// for a Local owner peer.
+pub fn register_layout_handlers(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+) {
+    register_layout_handlers_for_caller(server, state, SessionCaller::Local(peer));
+}
+
+/// Registers `LayoutService` handlers (`ReadLayout`, `EditLayout`, `WatchLayout`) on an `RpcServer`
+/// for either a Local owner or a Trusted Relay device caller.
+pub fn register_layout_handlers_for_caller(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+) {
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(METHOD_LAYOUT_READ, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            async move {
+                caller.require_workbench_access(&state.access)?;
+                let req = ReadLayoutRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        format!("Invalid ReadLayoutRequest: {err}"),
+                    )
+                })?;
+                let resp = state.layout.read_layout(req).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(METHOD_LAYOUT_EDIT, move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            async move {
+                caller.require_workbench_access(&state.access)?;
+                let req = EditLayoutRequest::decode(body.as_slice()).map_err(|err| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        format!("Invalid EditLayoutRequest: {err}"),
+                    )
+                })?;
+                let may_control = caller.is_local_owner() || state.allow_remote_writes;
+                let resp = state.layout.edit_layout(req, may_control).await?;
+                Ok(resp.encode_to_vec())
+            }
+        });
+    }
+
+    {
+        let state = Arc::clone(&state);
+        server.handle(
+            METHOD_LAYOUT_WATCH,
+            Arc::new(move |req, resp, ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                Box::pin(
+                    async move { handle_watch_layout_rpc(req, resp, ctx, state, caller).await },
+                )
+            }),
+        );
+    }
+}
+
+async fn handle_watch_layout_rpc(
+    req: RpcRequestReader,
+    resp: RpcResponseWriter,
+    ctx: RpcContext,
+    state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+) -> Result<(), Trailer> {
+    caller.require_workbench_access(&state.access)?;
+    let revocation_rx = caller
+        .relay_context()
+        .and_then(|relay| relay.revocation_receiver());
+    let Some(first) = req
+        .recv_bytes()
+        .await
+        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
+    else {
+        return Err(Trailer::error(
+            StatusCode::InvalidArgument,
+            DOMAIN_CODE_INVALID_REQUEST,
+            "Missing WatchLayoutRequest message.",
+        ));
+    };
+    let parsed = WatchLayoutRequest::decode(first.as_slice()).map_err(|err| {
+        Trailer::error(
+            StatusCode::InvalidArgument,
+            DOMAIN_CODE_INVALID_REQUEST,
+            format!("Invalid WatchLayoutRequest: {err}"),
+        )
+    })?;
+    state
+        .layout
+        .watch_layout(parsed, &resp, &ctx, revocation_rx)
+        .await
+}
+
+async fn read_layout_doc(session: &CoreSession) -> Result<VersionedSnapshot, CoreError> {
+    let reply = session.doc_get(HERDR_APP_DOC_NAME).await?;
+    let value = if reply.value.is_null() {
+        None
+    } else {
+        validate_layout_document(&reply.value).map_err(|err| {
+            CoreError::Protocol(herdr_client::error::CoreProtocolError::new(err.to_string()))
+        })?;
+        Some(reply.value)
+    };
+    Ok(VersionedSnapshot {
+        version: reply.version,
+        value,
+    })
+}
+
+fn map_layout_core_error(err: CoreError) -> Trailer {
+    if err.is_write_outcome_unknown() {
+        return Trailer::error(
+            StatusCode::DeadlineExceeded,
+            DOMAIN_CODE_OUTCOME_UNKNOWN,
+            "Layout write outcome is unknown.",
+        );
+    }
+    Trailer::error(
+        StatusCode::Unavailable,
+        DOMAIN_CODE_LAYOUT_UNAVAILABLE,
+        err.to_string(),
+    )
+}
+
+fn conflict_response(snapshot: &VersionedSnapshot) -> Result<EditLayoutResponse, Trailer> {
+    Ok(EditLayoutResponse {
+        result: Some(edit_layout_response::Result::Conflict(LayoutEditConflict {
+            snapshot: Some(snapshot.to_proto()?),
+        })),
+    })
+}
+
+fn settled_response(
+    snapshot: &VersionedSnapshot,
+    obsolete: bool,
+    created_tab_id: Option<String>,
+    created_pane_id: Option<String>,
+    focused_pane_id: Option<String>,
+) -> Result<EditLayoutResponse, Trailer> {
+    Ok(EditLayoutResponse {
+        result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
+            snapshot: Some(snapshot.to_proto()?),
+            obsolete,
+            created_tab_id,
+            created_pane_id,
+            focused_pane_id,
+            release_failures: Vec::new(),
+        })),
+    })
+}
+
+fn rejected_response(code: &str) -> EditLayoutResponse {
+    EditLayoutResponse {
+        result: Some(edit_layout_response::Result::Rejected(LayoutEditRejected {
+            code: code.to_owned(),
+        })),
+    }
+}
+
+async fn run_session_terminal(
+    session: &CoreSession,
+    argv: Vec<String>,
+    cwd: Option<String>,
+    fallback_cwd: Option<String>,
+    labels: BTreeMap<String, String>,
+) -> Result<String, CoreError> {
+    let params = TerminalRunParams {
+        argv: Some(argv),
+        cwd,
+        labels: Some(labels),
+        keep: Some(false),
+        no_parent: Some(true),
+        no_notify: Some(true),
+        ..Default::default()
+    };
+    match session.terminal_run(params.clone()).await {
+        Ok(res) => Ok(res.address),
+        Err(CoreError::Rpc(ref rpc_err))
+            if rpc_err.kind.as_str() == "spawn_failed" && fallback_cwd.is_some() =>
+        {
+            let mut retry_params = params;
+            retry_params.cwd = fallback_cwd;
+            let res = session.terminal_run(retry_params).await?;
+            Ok(res.address)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+async fn kill_and_rm_terminal(session: &CoreSession, address: &str) -> Result<(), CoreError> {
+    match session.terminal_kill(address).await {
+        Ok(_) => {}
+        Err(CoreError::Rpc(ref rpc_err)) if rpc_err.is_not_found() => return Ok(()),
+        Err(err) => return Err(err),
+    }
+    match session.terminal_rm(address).await {
+        Ok(_) => Ok(()),
+        Err(CoreError::Rpc(ref rpc_err)) if rpc_err.is_not_found() => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+async fn reclaim_terminal(session: &CoreSession, address: &str) {
+    let _ = tokio::time::timeout(RECLAIM_TIMEOUT, kill_and_rm_terminal(session, address)).await;
+}
+
+async fn read_terminal_cwd(session: &CoreSession, address: &str) -> Option<String> {
+    let term = session.terminal_get(address).await.ok()?;
+    let candidate = term
+        .foreground
+        .as_ref()
+        .map(|fg| fg.cwd.as_str())
+        .filter(|c| !c.trim().is_empty())
+        .or_else(|| (!term.cwd.trim().is_empty()).then_some(term.cwd.as_str()))?;
+    is_existing_dir(candidate).then(|| candidate.to_owned())
+}
+
+async fn release_closed_terminals(
+    session: &CoreSession,
+    terminals: &[String],
+    mode: CloseMode,
+    committed: &VersionedSnapshot,
+) -> Vec<LayoutReleaseFailure> {
+    let latest = read_layout_doc(session).await.ok();
+    let operation = match mode {
+        CloseMode::End => "end",
+        CloseMode::Keep => "label",
+    };
+    let mut failures = Vec::new();
+
+    for address in terminals {
+        if latest.is_none() && mode == CloseMode::End {
+            failures.push(LayoutReleaseFailure {
+                address: address.clone(),
+                operation: operation.to_owned(),
+                reason: "unconfirmed".to_owned(),
+            });
+            continue;
+        }
+        let active_doc = latest
+            .as_ref()
+            .and_then(|s| s.value.as_ref())
+            .or(committed.value.as_ref());
+        if active_doc.is_some_and(|doc| layout_shows_terminal(doc, address)) {
+            if mode == CloseMode::End {
+                failures.push(LayoutReleaseFailure {
+                    address: address.clone(),
+                    operation: operation.to_owned(),
+                    reason: "still_in_layout".to_owned(),
+                });
+            }
+            continue;
+        }
+
+        let res = match mode {
+            CloseMode::End => {
+                tokio::time::timeout(CLOSE_TIMEOUT, kill_and_rm_terminal(session, address)).await
+            }
+            CloseMode::Keep => {
+                let mut clear = BTreeMap::new();
+                clear.insert(HERDR_SPACE_LABEL.to_owned(), String::new());
+                clear.insert(HERDR_TAB_LABEL.to_owned(), String::new());
+                clear.insert(TERMINAL_NAME_LABEL.to_owned(), String::new());
+                tokio::time::timeout(CLOSE_TIMEOUT, session.terminal_label(address, clear))
+                    .await
+                    .map(|inner| inner.map(|_| ()))
+            }
+        };
+        if !matches!(res, Ok(Ok(()))) {
+            failures.push(LayoutReleaseFailure {
+                address: address.clone(),
+                operation: operation.to_owned(),
+                reason: "unconfirmed".to_owned(),
+            });
+        }
+    }
+    failures
+}
+
+async fn create_git_worktree(
+    base_dir: &str,
+    name: &str,
+    branch: &str,
+) -> Result<String, &'static str> {
+    let check_branch = tokio::process::Command::new("git")
+        .args(["-C", base_dir, "check-ref-format", "--branch", branch])
+        .output()
+        .await
+        .map_err(|_| "worktree_failed")?;
+    if !check_branch.status.success() {
+        return Err("invalid_branch");
+    }
+
+    let top = tokio::process::Command::new("git")
+        .args(["-C", base_dir, "rev-parse", "--show-toplevel"])
+        .output()
+        .await
+        .map_err(|_| "worktree_failed")?;
+    if !top.status.success() {
+        return Err("worktree_failed");
+    }
+    let repo_root = String::from_utf8_lossy(&top.stdout).trim().to_owned();
+    let repo_path = Path::new(&repo_root);
+    let repo_name = repo_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("worktree_failed")?;
+    let parent = repo_path.parent().ok_or("worktree_failed")?;
+    let worktrees_dir = parent.join(format!("{repo_name}.worktrees"));
+    let target = worktrees_dir.join(name);
+    if target.exists() {
+        return Err("worktree_exists");
+    }
+    let _ = std::fs::create_dir_all(&worktrees_dir);
+
+    let branch_exists = tokio::process::Command::new("git")
+        .args([
+            "-C",
+            base_dir,
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ])
+        .status()
+        .await
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if branch_exists {
+        return Err("worktree_exists");
+    }
+
+    let added = tokio::process::Command::new("git")
+        .args([
+            "-C",
+            base_dir,
+            "worktree",
+            "add",
+            "-b",
+            branch,
+            target.to_str().ok_or("worktree_failed")?,
+            "HEAD",
+        ])
+        .output()
+        .await
+        .map_err(|_| "worktree_failed")?;
+    if !added.status.success() {
+        let stderr = String::from_utf8_lossy(&added.stderr);
+        if stderr.contains("already exists") || stderr.contains("already checked out") {
+            return Err("worktree_exists");
+        }
+        return Err("worktree_failed");
+    }
+    Ok(target.to_string_lossy().into_owned())
+}
+
+fn is_existing_dir(path: &str) -> bool {
+    Path::new(path).is_dir()
+}
+
+fn home_dir() -> Option<String> {
+    if let Ok(home) = std::env::var("HOME")
+        && !home.trim().is_empty()
+    {
+        return Some(home);
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: `getuid` and `getpwuid` return a process-owned static passwd entry pointer.
+        unsafe {
+            let pw = libc::getpwuid(libc::getuid());
+            if !pw.is_null()
+                && !(*pw).pw_dir.is_null()
+                && let Ok(s) = std::ffi::CStr::from_ptr((*pw).pw_dir).to_str()
+                && !s.is_empty()
+            {
+                return Some(s.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn login_shell() -> String {
+    #[cfg(unix)]
+    {
+        // SAFETY: `getuid` and `getpwuid` return a process-owned static passwd entry pointer.
+        unsafe {
+            let pw = libc::getpwuid(libc::getuid());
+            if !pw.is_null()
+                && !(*pw).pw_shell.is_null()
+                && let Ok(s) = std::ffi::CStr::from_ptr((*pw).pw_shell).to_str()
+                && !s.is_empty()
+            {
+                return s.to_owned();
+            }
+        }
+    }
+    if let Ok(shell) = std::env::var("SHELL")
+        && !shell.is_empty()
+    {
+        return shell;
+    }
+    "/bin/sh".to_owned()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CloseMode {
+    Keep,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ParsedAgentPreset {
+    Claude,
+    Codex,
+    OpenCode,
+    Antigravity,
+}
+
+impl ParsedAgentPreset {
+    fn program(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::OpenCode => "opencode",
+            Self::Antigravity => "agy",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ParsedTerminalLaunch {
+    Shell,
+    Command(String),
+    AgentPreset(ParsedAgentPreset),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ParsedNewWorktree {
+    name: String,
+    branch: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ParsedCreateTerminal {
+    id: String,
+    placement: CreateTerminalPlacement,
+    run: ParsedTerminalLaunch,
+    worktree: Option<String>,
+    new_worktree: Option<ParsedNewWorktree>,
+    name: Option<String>,
+}
+
+enum ParsedIntent {
+    CreateTerminal(ParsedCreateTerminal),
+    Standard {
+        intent: LayoutIntent,
+        closing: Option<CloseMode>,
+    },
+}
+
+fn terminal_argv(shell: &str, launch: &ParsedTerminalLaunch) -> Vec<String> {
+    match launch {
+        ParsedTerminalLaunch::Shell => vec![shell.to_owned(), "-l".to_owned()],
+        ParsedTerminalLaunch::Command(cmd) => {
+            vec![
+                shell.to_owned(),
+                "-l".to_owned(),
+                "-c".to_owned(),
+                cmd.clone(),
+            ]
+        }
+        ParsedTerminalLaunch::AgentPreset(preset) => {
+            target_login_argv(&format!("{} <&3 >&4 2>&5 3<&- 4>&- 5>&-", preset.program()))
+        }
+    }
+}
+
+fn target_login_argv(command: &str) -> Vec<String> {
+    vec![
+        "/bin/sh".to_owned(),
+        "-c".to_owned(),
+        r#"exec 3<&0 4>&1 5>&2; exec "${SHELL:-/bin/sh}" -l -c "$1" </dev/null >/dev/null 2>&1"#
+            .to_owned(),
+        "sigo-agent".to_owned(),
+        command.to_owned(),
+    ]
+}
+
+fn invalid_req(msg: impl Into<String>) -> Trailer {
+    Trailer::error(
+        StatusCode::InvalidArgument,
+        DOMAIN_CODE_INVALID_REQUEST,
+        msg,
+    )
+}
+
+fn validate_id(value: &str, field: &str) -> Result<(), Trailer> {
+    if value.is_empty() || value.len() > MAX_ID_LEN {
+        return Err(invalid_req(format!("Invalid {field}.")));
+    }
+    Ok(())
+}
+
+fn validate_uuid(value: &str, field: &str) -> Result<(), Trailer> {
+    Uuid::parse_str(value).map_err(|_| invalid_req(format!("Invalid UUID in {field}.")))?;
+    Ok(())
+}
+
+fn validate_optional_name(value: Option<String>, field: &str) -> Result<Option<String>, Trailer> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim().to_owned();
+    if trimmed.is_empty() || trimmed.chars().count() > MAX_NAME_LEN {
+        return Err(invalid_req(format!("Invalid {field}.")));
+    }
+    Ok(Some(trimmed))
+}
+
+fn validate_absolute_file_path(value: &str) -> Result<(), Trailer> {
+    if value.is_empty() || value.len() > MAX_PATH_LEN {
+        return Err(invalid_req("Invalid file path."));
+    }
+    if value.bytes().any(|b| b <= 0x1f || b == 0x7f) {
+        return Err(invalid_req("File path contains control characters."));
+    }
+    let is_posix = value.starts_with('/');
+    let is_unc = value.starts_with("\\\\");
+    let is_drive = value.len() >= 3
+        && value.as_bytes()[0].is_ascii_alphabetic()
+        && value.as_bytes()[1] == b':'
+        && matches!(value.as_bytes()[2], b'\\' | b'/');
+    if !is_posix && !is_unc && !is_drive {
+        return Err(invalid_req("Expected an absolute file path."));
+    }
+    Ok(())
+}
+
+fn parse_split_direction(raw: i32) -> Result<SplitDirection, Trailer> {
+    match ProtoSplitDirection::try_from(raw) {
+        Ok(ProtoSplitDirection::Right) => Ok(SplitDirection::Right),
+        Ok(ProtoSplitDirection::Down) => Ok(SplitDirection::Down),
+        _ => Err(invalid_req("Invalid split direction.")),
+    }
+}
+
+fn parse_close_disposition(raw: i32) -> Result<CloseMode, Trailer> {
+    match CloseDisposition::try_from(raw) {
+        Ok(CloseDisposition::Unspecified) | Ok(CloseDisposition::Keep) => Ok(CloseMode::Keep),
+        Ok(CloseDisposition::End) => Ok(CloseMode::End),
+        Err(_) => Err(invalid_req("Invalid close disposition.")),
+    }
+}
+
+fn parse_move_zone(raw: i32) -> Result<MovePaneZone, Trailer> {
+    match ProtoMovePaneZone::try_from(raw) {
+        Ok(ProtoMovePaneZone::Left) => Ok(MovePaneZone::Left),
+        Ok(ProtoMovePaneZone::Right) => Ok(MovePaneZone::Right),
+        Ok(ProtoMovePaneZone::Top) => Ok(MovePaneZone::Top),
+        Ok(ProtoMovePaneZone::Bottom) => Ok(MovePaneZone::Bottom),
+        Ok(ProtoMovePaneZone::Center) => Ok(MovePaneZone::Center),
+        _ => Err(invalid_req("Invalid move pane zone.")),
+    }
+}
+
+fn validate_worktree_name(name: &str) -> Result<(), Trailer> {
+    if name.is_empty()
+        || name.len() > 32
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    {
+        return Err(invalid_req("Invalid worktree name."));
+    }
+    Ok(())
+}
+
+fn validate_worktree_branch(branch: &str) -> Result<(), Trailer> {
+    if branch.is_empty()
+        || branch.len() > 255
+        || branch.starts_with('-')
+        || branch.contains("@{")
+        || branch.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(invalid_req("Invalid worktree branch."));
+    }
+    Ok(())
+}
+
+fn parse_proto_intent(
+    intent: Option<edit_layout_request::Intent>,
+) -> Result<ParsedIntent, Trailer> {
+    let Some(intent) = intent else {
+        return Err(Trailer::error(
+            StatusCode::InvalidArgument,
+            DOMAIN_CODE_UNSUPPORTED_INTENT,
+            "Missing or unsupported layout intent.",
+        ));
+    };
+
+    match intent {
+        edit_layout_request::Intent::CreateTerminal(c) => {
+            validate_uuid(&c.id, "intent.id")?;
+            let placement = match c.placement.and_then(|p| p.kind) {
+                Some(terminal_placement::Kind::Space(sp)) => {
+                    let name = validate_optional_name(sp.name, "placement.name")?;
+                    let folder = match sp.folder {
+                        Some(f) => {
+                            let t = f.trim().to_owned();
+                            if t.is_empty() || t.len() > MAX_PATH_LEN {
+                                return Err(invalid_req("Invalid placement.folder."));
+                            }
+                            Some(t)
+                        }
+                        None => None,
+                    };
+                    CreateTerminalPlacement::Space { name, folder }
+                }
+                Some(terminal_placement::Kind::Tab(tb)) => {
+                    validate_id(&tb.space_id, "placement.space_id")?;
+                    CreateTerminalPlacement::Tab {
+                        space_id: tb.space_id,
+                    }
+                }
+                Some(terminal_placement::Kind::TabCurrentDirectory(tb)) => {
+                    validate_id(&tb.space_id, "placement.space_id")?;
+                    if let Some(ref t) = tb.terminal {
+                        validate_id(t, "placement.terminal")?;
+                    }
+                    CreateTerminalPlacement::TabCurrentDirectory {
+                        space_id: tb.space_id,
+                        terminal: tb.terminal,
+                    }
+                }
+                Some(terminal_placement::Kind::Split(sp)) => {
+                    validate_id(&sp.space_id, "placement.space_id")?;
+                    validate_id(&sp.tab_id, "placement.tab_id")?;
+                    validate_id(&sp.pane_id, "placement.pane_id")?;
+                    CreateTerminalPlacement::Split {
+                        space_id: sp.space_id,
+                        tab_id: sp.tab_id,
+                        pane_id: sp.pane_id,
+                        direction: parse_split_direction(sp.direction)?,
+                    }
+                }
+                Some(terminal_placement::Kind::SplitCurrentDirectory(sp)) => {
+                    validate_id(&sp.space_id, "placement.space_id")?;
+                    validate_id(&sp.tab_id, "placement.tab_id")?;
+                    validate_id(&sp.pane_id, "placement.pane_id")?;
+                    if let Some(ref t) = sp.terminal {
+                        validate_id(t, "placement.terminal")?;
+                    }
+                    CreateTerminalPlacement::SplitCurrentDirectory {
+                        space_id: sp.space_id,
+                        tab_id: sp.tab_id,
+                        pane_id: sp.pane_id,
+                        direction: parse_split_direction(sp.direction)?,
+                        terminal: sp.terminal,
+                    }
+                }
+                None => return Err(invalid_req("Missing create_terminal.placement.")),
+            };
+
+            let run = match c.run.and_then(|r| r.kind) {
+                Some(terminal_launch::Kind::Shell(_)) => ParsedTerminalLaunch::Shell,
+                Some(terminal_launch::Kind::Command(cmd)) => {
+                    let trimmed = cmd.command.trim().to_owned();
+                    if trimmed.is_empty() || trimmed.chars().count() > MAX_COMMAND_LEN {
+                        return Err(invalid_req("Invalid command launch."));
+                    }
+                    ParsedTerminalLaunch::Command(trimmed)
+                }
+                Some(terminal_launch::Kind::AgentPreset(ap)) => {
+                    let preset = match ProtoAgentPreset::try_from(ap.preset) {
+                        Ok(ProtoAgentPreset::Claude) => ParsedAgentPreset::Claude,
+                        Ok(ProtoAgentPreset::Codex) => ParsedAgentPreset::Codex,
+                        Ok(ProtoAgentPreset::Opencode) => ParsedAgentPreset::OpenCode,
+                        Ok(ProtoAgentPreset::Antigravity) => ParsedAgentPreset::Antigravity,
+                        _ => return Err(invalid_req("Invalid agent preset.")),
+                    };
+                    ParsedTerminalLaunch::AgentPreset(preset)
+                }
+                None => return Err(invalid_req("Missing create_terminal.run.")),
+            };
+
+            if let Some(ref wt) = c.worktree
+                && (wt.is_empty() || wt.len() > MAX_PATH_LEN)
+            {
+                return Err(invalid_req("Invalid worktree path."));
+            }
+            let new_worktree = match c.new_worktree {
+                Some(nw) => {
+                    validate_worktree_name(&nw.name)?;
+                    validate_worktree_branch(&nw.branch)?;
+                    Some(ParsedNewWorktree {
+                        name: nw.name,
+                        branch: nw.branch,
+                    })
+                }
+                None => None,
+            };
+            let name = validate_optional_name(c.name, "intent.name")?;
+
+            Ok(ParsedIntent::CreateTerminal(ParsedCreateTerminal {
+                id: c.id,
+                placement,
+                run,
+                worktree: c.worktree,
+                new_worktree,
+                name,
+            }))
+        }
+        edit_layout_request::Intent::SplitPane(sp) => {
+            validate_uuid(&sp.id, "intent.id")?;
+            validate_id(&sp.space_id, "space_id")?;
+            validate_id(&sp.tab_id, "tab_id")?;
+            validate_id(&sp.pane_id, "pane_id")?;
+            validate_id(&sp.terminal, "terminal")?;
+            let direction = parse_split_direction(sp.direction)?;
+            Ok(ParsedIntent::Standard {
+                intent: LayoutIntent::SplitPane {
+                    id: sp.id,
+                    space_id: sp.space_id,
+                    tab_id: sp.tab_id,
+                    pane_id: sp.pane_id,
+                    terminal: sp.terminal,
+                    direction,
+                    title: None,
+                },
+                closing: None,
+            })
+        }
+        edit_layout_request::Intent::OpenFilePane(of) => {
+            validate_uuid(&of.id, "intent.id")?;
+            validate_id(&of.space_id, "space_id")?;
+            validate_id(&of.tab_id, "tab_id")?;
+            validate_id(&of.pane_id, "pane_id")?;
+            validate_absolute_file_path(&of.path)?;
+            let direction = parse_split_direction(of.direction)?;
+            Ok(ParsedIntent::Standard {
+                intent: LayoutIntent::OpenFilePane {
+                    id: of.id,
+                    space_id: of.space_id,
+                    tab_id: of.tab_id,
+                    pane_id: of.pane_id,
+                    path: of.path,
+                    direction,
+                },
+                closing: None,
+            })
+        }
+        edit_layout_request::Intent::ClosePane(cp) => {
+            validate_id(&cp.space_id, "space_id")?;
+            validate_id(&cp.tab_id, "tab_id")?;
+            validate_id(&cp.pane_id, "pane_id")?;
+            let mode = parse_close_disposition(cp.disposition)?;
+            Ok(ParsedIntent::Standard {
+                intent: LayoutIntent::ClosePane {
+                    space_id: cp.space_id,
+                    tab_id: cp.tab_id,
+                    pane_id: cp.pane_id,
+                    disposition: Some(match mode {
+                        CloseMode::Keep => "keep".to_owned(),
+                        CloseMode::End => "end".to_owned(),
+                    }),
+                },
+                closing: Some(mode),
+            })
+        }
+        edit_layout_request::Intent::CloseTab(ct) => {
+            validate_id(&ct.space_id, "space_id")?;
+            validate_id(&ct.tab_id, "tab_id")?;
+            let mode = parse_close_disposition(ct.disposition)?;
+            Ok(ParsedIntent::Standard {
+                intent: LayoutIntent::CloseTab {
+                    space_id: ct.space_id,
+                    tab_id: ct.tab_id,
+                    disposition: Some(match mode {
+                        CloseMode::Keep => "keep".to_owned(),
+                        CloseMode::End => "end".to_owned(),
+                    }),
+                },
+                closing: Some(mode),
+            })
+        }
+        edit_layout_request::Intent::Rename(rn) => {
+            validate_id(&rn.space_id, "space_id")?;
+            if let Some(ref tid) = rn.tab_id {
+                validate_id(tid, "tab_id")?;
+            }
+            let trimmed = rn.name.trim().to_owned();
+            if trimmed.chars().count() > MAX_NAME_LEN {
+                return Err(invalid_req("Rename name exceeds 100 characters."));
+            }
+            Ok(ParsedIntent::Standard {
+                intent: LayoutIntent::Rename {
+                    space_id: rn.space_id,
+                    tab_id: rn.tab_id,
+                    name: trimmed,
+                },
+                closing: None,
+            })
+        }
+        edit_layout_request::Intent::MoveTab(mt) => {
+            validate_id(&mt.space_id, "space_id")?;
+            validate_id(&mt.tab_id, "tab_id")?;
+            Ok(ParsedIntent::Standard {
+                intent: LayoutIntent::MoveTab {
+                    space_id: mt.space_id,
+                    tab_id: mt.tab_id,
+                    index: mt.index as usize,
+                },
+                closing: None,
+            })
+        }
+        edit_layout_request::Intent::ResizeSplit(rs) => {
+            validate_id(&rs.space_id, "space_id")?;
+            validate_id(&rs.tab_id, "tab_id")?;
+            validate_id(&rs.split_id, "split_id")?;
+            if rs.sizes.len() < 2 || rs.sizes.len() > MAX_SPLIT_SIZES {
+                return Err(invalid_req("resize_split.sizes must have 2..=64 entries."));
+            }
+            let mut sizes = Vec::with_capacity(rs.sizes.len());
+            for sz in rs.sizes {
+                validate_id(&sz.id, "sizes[].id")?;
+                if !sz.weight.is_finite() || sz.weight <= 0.0 || sz.weight > MAX_SPLIT_WEIGHT {
+                    return Err(invalid_req("Invalid split weight."));
+                }
+                sizes.push(SplitChildSize {
+                    id: sz.id,
+                    weight: sz.weight,
+                });
+            }
+            Ok(ParsedIntent::Standard {
+                intent: LayoutIntent::ResizeSplit {
+                    space_id: rs.space_id,
+                    tab_id: rs.tab_id,
+                    split_id: rs.split_id,
+                    sizes,
+                },
+                closing: None,
+            })
+        }
+        edit_layout_request::Intent::ReorderSpaces(ro) => {
+            if ro.order.len() > MAX_REORDER_SPACES {
+                return Err(invalid_req("reorder_spaces.order exceeds limit."));
+            }
+            for id in &ro.order {
+                validate_id(id, "order[]")?;
+            }
+            Ok(ParsedIntent::Standard {
+                intent: LayoutIntent::ReorderSpaces { order: ro.order },
+                closing: None,
+            })
+        }
+        edit_layout_request::Intent::MovePane(mp) => {
+            if let Some(ref id) = mp.id {
+                validate_uuid(id, "move_pane.id")?;
+            }
+            validate_id(&mp.space_id, "space_id")?;
+            validate_id(&mp.tab_id, "tab_id")?;
+            validate_id(&mp.pane_id, "pane_id")?;
+            let Some(target) = mp.target else {
+                return Err(invalid_req("Missing move_pane.target."));
+            };
+            validate_id(&target.pane_id, "target.pane_id")?;
+            let zone = parse_move_zone(target.zone)?;
+            if target.pane_id == "root" && zone == MovePaneZone::Center {
+                return Err(invalid_req("Root target cannot use center zone."));
+            }
+            Ok(ParsedIntent::Standard {
+                intent: LayoutIntent::MovePane {
+                    id: mp.id,
+                    space_id: mp.space_id,
+                    tab_id: mp.tab_id,
+                    pane_id: mp.pane_id,
+                    target: MovePaneTarget {
+                        pane_id: target.pane_id,
+                        zone,
+                    },
+                },
+                closing: None,
+            })
+        }
+    }
+}

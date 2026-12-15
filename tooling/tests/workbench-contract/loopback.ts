@@ -8,10 +8,12 @@ import {
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
 import { runHostDaemon } from "../host-daemon-fixture.ts";
 import {
+  callProtoLayoutHttpRoute,
   connectProtoLoopbackDaemon,
   isProtoTestBackend,
   redeemProtoLocalOwnerCookie,
   streamProtoEnvironmentAsNdjsonResponse,
+  streamProtoLayoutWatchAsNdjsonResponse,
 } from "../proto-backend/index.ts";
 import {
   workbenchClient,
@@ -100,6 +102,35 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
           client.close();
         }
       }
+      if (
+        (path === "/api/layout" || path === "/api/layout/edit" || path === "/api/layout/watch") &&
+        Buffer.byteLength(body, "utf8") <= 4096
+      ) {
+        let parsed: unknown;
+        try {
+          parsed = body ? JSON.parse(body) : {};
+        } catch {
+          return {
+            response: Response.json({ error: "invalid_request" }, { status: 400 }),
+          };
+        }
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        if (path === "/api/layout/watch") {
+          const response = await streamProtoLayoutWatchAsNdjsonResponse(
+            client.session,
+            parsed,
+            () => client.close(),
+            signal,
+          );
+          return { response };
+        }
+        try {
+          const response = await callProtoLayoutHttpRoute(client.rpc, path, parsed, signal);
+          return { response };
+        } finally {
+          client.close();
+        }
+      }
       const response = await fetch(new URL(path, origin), {
         method: "POST",
         headers: { Origin: origin, "Content-Type": "application/json", Cookie: cookie },
@@ -111,16 +142,11 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
   };
 }
 
-// Non-gateway workbench routes still pending Stage 6/7 Rust capability slices (SIGO-830 records these explicitly).
+// Non-gateway workbench routes still pending Stage 6/7 Rust capability slices.
 const PROTO_LOOPBACK_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
-  "environment-stream":
-    "createTerminal helper inside environment-stream requires /api/layout/edit (Layout slice; StreamEnvironment snapshot/delta/reconnect is verified directly in loopback-gateway.spec.ts)",
   "inbox-stream-mark": "Inbox stream and mark endpoints are owned by the Stage 6/7 Inbox slice",
   "inbox-snapshot": "Inbox snapshot endpoint is owned by the Stage 6/7 Inbox slice",
-  "layout-conflict": "Layout read/edit endpoints are owned by the Stage 6/7 Layout slice",
-  "layout-watch": "Layout watch stream is owned by the Stage 6/7 Layout slice",
-  "create-terminal": "Layout create-terminal intent is owned by the Stage 6/7 Layout slice",
-  rerun: "Terminal rerun endpoint is owned by the Stage 6/7 Layout/Terminals slice",
+  rerun: "Terminal rerun endpoint is owned by the Stage 6/7 Terminals slice",
   "handoff-report": "Handoff report endpoints are owned by the Stage 6/7 Notifications slice",
 };
 

@@ -1,17 +1,27 @@
 import { registerProtoAccessRoutes } from "./access.ts";
 import { registerProtoBotRoutes } from "./bots.ts";
 import { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
+import { registerProtoLayoutRoutes } from "./layout.ts";
 import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
+import { registerProtoModelAccessRoutes } from "./model-access.ts";
 import { defaultProtoBackendRegistry } from "./registry.ts";
 
 registerProtoAccessRoutes(defaultProtoBackendRegistry);
 registerProtoBotRoutes(defaultProtoBackendRegistry);
 registerProtoCoreOwnerRoutes(defaultProtoBackendRegistry);
+registerProtoLayoutRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
+registerProtoModelAccessRoutes(defaultProtoBackendRegistry);
 
 export { protoEnvironmentFetch, registerProtoAccessRoutes } from "./access.ts";
 export { registerProtoBotRoutes } from "./bots.ts";
 export { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
+export { registerProtoModelAccessRoutes } from "./model-access.ts";
+export {
+  callProtoLayoutHttpRoute,
+  registerProtoLayoutRoutes,
+  streamProtoLayoutWatchAsNdjsonResponse,
+} from "./layout.ts";
 export {
   connectProtoLocalDaemon,
   DEFAULT_PROTO_PROTOCOL_VERSIONS,
