@@ -141,6 +141,9 @@ pub async fn serve_runtime_unix_stream(
             None
         }
     };
+    if let Some(ref conn_state) = connectors_state {
+        bots_state.turns.set_connectors(Arc::clone(conn_state));
+    }
 
     let skills_state = Arc::new(
         SkillsServiceState::open(store.sqlite().clone(), &config.state_dir, activity.clone())

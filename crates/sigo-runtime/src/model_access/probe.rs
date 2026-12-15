@@ -148,7 +148,7 @@ impl ServerCertVerifier for ExtraCaCertVerifier {
     }
 }
 
-fn build_http_client() -> reqwest::Client {
+pub(crate) fn build_http_client() -> reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
