@@ -205,6 +205,7 @@ function renderDetail(options: {
       >
         <TaskDetailView
           task={options.task}
+          onOpenTask={vi.fn()}
           onCloseTask={options.onCloseTask ?? vi.fn()}
           now={NOW}
           {...(options.eventsOverride !== undefined && { eventsOverride: options.eventsOverride })}

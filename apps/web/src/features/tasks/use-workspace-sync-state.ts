@@ -25,7 +25,7 @@ import {
 } from "../documents/document-search-registry.ts";
 import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
 import {
-  clearNewTaskDraft,
+  clearWorkspaceTaskDrafts,
   clearPendingNewTaskCollabIds,
   rememberSyncedWorkspaceId,
 } from "./task-draft-storage.ts";
@@ -109,7 +109,7 @@ export function useWorkspaceSyncState({
   }
 
   const handleRevoked = useEffectEvent((revokedWorkspaceId: string, reason: string) => {
-    clearNewTaskDraft(serviceOrigin, revokedWorkspaceId);
+    clearWorkspaceTaskDrafts(serviceOrigin, revokedWorkspaceId);
     clearPendingNewTaskCollabIds(serviceOrigin, revokedWorkspaceId);
     clearExpandedDocumentIds(serviceOrigin, revokedWorkspaceId);
     void clearWorkspaceCollabStorage(revokedWorkspaceId);

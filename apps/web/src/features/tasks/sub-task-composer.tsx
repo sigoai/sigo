@@ -1,0 +1,151 @@
+import type { TaskStatusRow } from "@sigo/tasks/contract";
+import type { WorkspaceMember } from "@sigo/workspaces/contract";
+import { Maximize2 } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+
+import { Button } from "../../ui/index.ts";
+import type { NewTaskSubmitPayload } from "./new-task-dialog.tsx";
+import type { NewTaskDraft } from "./task-draft-storage.ts";
+import { TaskStatusGlyph } from "./task-glyphs.tsx";
+import { TaskOwnerPicker, TaskPriorityPicker } from "./task-pickers.tsx";
+import { isAppleTaskKeyboard, isTaskComposingKey } from "./task-undo-stack.ts";
+
+export function SubTaskComposer({
+  readInitialDraft,
+  statuses,
+  members,
+  onDraftChange,
+  onCreate,
+  onClose,
+  onExpand,
+}: {
+  readonly readInitialDraft: () => NewTaskDraft;
+  readonly statuses: readonly TaskStatusRow[];
+  readonly members: readonly WorkspaceMember[];
+  readonly onDraftChange: (draft: NewTaskDraft) => void;
+  readonly onCreate: (draft: NewTaskSubmitPayload) => void;
+  readonly onClose: () => void;
+  readonly onExpand: (draft: NewTaskDraft) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const composingRef = useRef(false);
+  const [draft, setDraft] = useState(readInitialDraft);
+  const title = draft.title.trim();
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  function updateDraft(patch: Partial<NewTaskDraft>) {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    onDraftChange(next);
+  }
+
+  function submit(close: boolean) {
+    if (title.length === 0 || composingRef.current) return;
+    onCreate({
+      title,
+      description: draft.description,
+      statusId: draft.statusId,
+      priority: draft.priority,
+      ownerId: draft.ownerId,
+      dueDate: draft.dueDate,
+    });
+    if (close) {
+      onClose();
+    } else {
+      setDraft({
+        ...draft,
+        title: "",
+        description: "",
+        statusId: statuses.find((status) => status.isDefault)?.id ?? draft.statusId,
+        dueDate: null,
+      });
+      inputRef.current?.focus();
+    }
+  }
+
+  function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (composingRef.current || isTaskComposingKey(event)) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      submit(event.metaKey || event.ctrlKey);
+    }
+  }
+
+  return (
+    <div
+      role="group"
+      aria-label="Sub-task composer"
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          !composingRef.current &&
+          !isTaskComposingKey(event) &&
+          event.target instanceof Node &&
+          event.currentTarget.contains(event.target)
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
+      className="mt-2 flex flex-col gap-2 rounded-panel border border-line-control bg-surface-card p-2.5"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <TaskStatusGlyph status={statuses.find(({ id }) => id === draft.statusId)} />
+        <input
+          ref={inputRef}
+          type="text"
+          aria-label="Sub-task title"
+          placeholder="Sub-task title"
+          maxLength={500}
+          value={draft.title}
+          onChange={(event) => updateDraft({ title: event.target.value })}
+          onCompositionStart={() => {
+            composingRef.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingRef.current = false;
+          }}
+          onKeyDown={handleInputKeyDown}
+          className="h-7 min-w-0 flex-1 border-0 bg-transparent p-0 text-body text-fg outline-none placeholder:text-fg-subtle"
+        />
+        <Button
+          variant="ghost"
+          size="small"
+          iconOnly
+          aria-label="Expand to New Task"
+          onClick={() => onExpand(draft)}
+        >
+          <Maximize2 aria-hidden="true" className="size-3.5" />
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <TaskPriorityPicker
+          value={draft.priority}
+          onChange={(priority) => updateDraft({ priority })}
+        />
+        <TaskOwnerPicker
+          value={draft.ownerId}
+          members={members}
+          onChange={(ownerId) => updateDraft({ ownerId })}
+        />
+        <span className="flex-1" />
+        <span className="hidden text-label text-fg-muted lg:inline">
+          <kbd className="font-sans">{isAppleTaskKeyboard ? "\u2318\u21b5" : "Ctrl\u21b5"}</kbd>{" "}
+          Create and close
+        </span>
+        <Button variant="ghost" size="small" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="accent" size="small" disabled={!title} onClick={() => submit(false)}>
+          Create <kbd className="font-sans opacity-70">{"\u21b5"}</kbd>
+        </Button>
+      </div>
+    </div>
+  );
+}

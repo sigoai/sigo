@@ -6,6 +6,7 @@ import {
   DEFAULT_TASK_STATUSES,
   TASK_PRIORITIES,
   queryTasks,
+  selectSubTaskProgress,
   type TaskPriority,
   type TaskRow,
 } from "./contract.ts";
@@ -32,6 +33,38 @@ function makeTask(overrides: Partial<TaskRow> & { readonly id: string }): TaskRo
     ...overrides,
   };
 }
+
+describe("Direct sub-task progress", () => {
+  it("counts Started statuses including review and excludes canceled and deleted Tasks", () => {
+    const progress = selectSubTaskProgress(
+      [
+        makeTask({ id: "parent" }),
+        makeTask({ id: "accepted", parentTaskId: "parent", statusId: "status_accepted" }),
+        makeTask({ id: "working", parentTaskId: "parent", statusId: "status_in_progress" }),
+        makeTask({ id: "review", parentTaskId: "parent", statusId: "status_in_review" }),
+        makeTask({ id: "canceled", parentTaskId: "parent", statusId: "status_duplicate" }),
+        makeTask({ id: "deleted", parentTaskId: "parent", deletedAt: 1 }),
+        makeTask({ id: "grandchild", parentTaskId: "accepted" }),
+        makeTask({ id: "canceled-only", parentTaskId: "grandchild", statusId: "status_canceled" }),
+      ],
+      DEFAULT_TASK_STATUSES,
+    );
+    expect(progress.get("parent")).toMatchObject({
+      total: 3,
+      completed: 1,
+      started: 2,
+      canceled: 1,
+      counts: [
+        { status: { id: "status_in_progress" }, count: 1 },
+        { status: { id: "status_in_review" }, count: 1 },
+        { status: { id: "status_accepted" }, count: 1 },
+      ],
+    });
+    expect(progress.get("accepted")).toMatchObject({ total: 1, completed: 0 });
+    expect(progress.get("grandchild")).toMatchObject({ total: 0, canceled: 1 });
+    expect(progress.has("review")).toBe(false);
+  });
+});
 
 describe("Task local query engine", () => {
   const now = Date.UTC(2026, 11, 11, 12, 0, 0); // 2026-12-11

@@ -43,8 +43,13 @@ export function createBlankNewTaskDraft(
   };
 }
 
-export function newTaskDraftKey(serviceOrigin: string, workspaceId: string): string {
-  return `${NEW_TASK_DRAFT_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:${encodeURIComponent(workspaceId)}`;
+export function newTaskDraftKey(
+  serviceOrigin: string,
+  workspaceId: string,
+  parentId?: string,
+): string {
+  const key = `${NEW_TASK_DRAFT_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:${encodeURIComponent(workspaceId)}`;
+  return parentId === undefined ? key : `${key}:${encodeURIComponent(parentId)}`;
 }
 
 export function hasNewTaskDraftContent(
@@ -63,9 +68,13 @@ export function hasNewTaskDraftContent(
   );
 }
 
-export function readNewTaskDraft(serviceOrigin: string, workspaceId: string): NewTaskDraft | null {
+export function readNewTaskDraft(
+  serviceOrigin: string,
+  workspaceId: string,
+  parentId?: string,
+): NewTaskDraft | null {
   try {
-    const raw = localStorage.getItem(newTaskDraftKey(serviceOrigin, workspaceId));
+    const raw = localStorage.getItem(newTaskDraftKey(serviceOrigin, workspaceId, parentId));
     if (!raw) return null;
     const parsedJson: unknown = JSON.parse(raw);
     const parsed = newTaskDraftSchema.safeParse(parsedJson);
@@ -80,24 +89,40 @@ export function writeNewTaskDraft(
   serviceOrigin: string,
   workspaceId: string,
   draft: NewTaskDraft,
+  parentId?: string,
 ): void {
   try {
-    localStorage.setItem(newTaskDraftKey(serviceOrigin, workspaceId), JSON.stringify(draft));
+    localStorage.setItem(
+      newTaskDraftKey(serviceOrigin, workspaceId, parentId),
+      JSON.stringify(draft),
+    );
   } catch {
     // Quota exceeded or storage disabled: in-memory form still works.
   }
 }
 
-export function clearNewTaskDraft(serviceOrigin: string, workspaceId: string): void {
+export function clearNewTaskDraft(
+  serviceOrigin: string,
+  workspaceId: string,
+  parentId?: string,
+): void {
   try {
-    localStorage.removeItem(newTaskDraftKey(serviceOrigin, workspaceId));
+    localStorage.removeItem(newTaskDraftKey(serviceOrigin, workspaceId, parentId));
   } catch {
     // Storage unavailable: no persisted draft to clear.
   }
 }
 
+export function clearWorkspaceTaskDrafts(serviceOrigin: string, workspaceId: string): void {
+  clearNewTaskDraft(serviceOrigin, workspaceId);
+  clearTaskDraftsByPrefix(`${newTaskDraftKey(serviceOrigin, workspaceId)}:`);
+}
+
 export function clearAllNewTaskDrafts(serviceOrigin: string): void {
-  const prefix = `${NEW_TASK_DRAFT_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:`;
+  clearTaskDraftsByPrefix(`${NEW_TASK_DRAFT_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:`);
+}
+
+function clearTaskDraftsByPrefix(prefix: string): void {
   try {
     const keysToRemove: string[] = [];
     for (let index = 0; index < localStorage.length; index += 1) {

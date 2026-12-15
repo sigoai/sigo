@@ -9,6 +9,7 @@ import {
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   createTaskInputSchema,
   formatTaskIdentifier,
+  resolveSubTaskDefaults,
   updateTaskInputSchema,
   type TaskEventKind,
   type TaskRow,
@@ -75,21 +76,41 @@ export function handleCreateTask(
     throw new WorkspaceStoreError("INVALID_MUTATION", `Unknown Task status: ${statusId}`);
   }
 
-  const ownerId = input.ownerId ?? null;
-  assertValidOwner(ctx, ownerId);
-
   const parentTaskId = input.parentTaskId ?? null;
   if (parentTaskId !== null && parentTaskId === input.id) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "A Task cannot be its own parent.");
   }
 
-  const priority = input.priority ?? "none";
   const dueDate = input.dueDate ?? null;
   const projectId =
     parentTaskId === null
       ? (input.projectId ?? null)
       : projectFromParent(ctx.tx, input.id, parentTaskId, input.projectId);
   if (parentTaskId === null) assertActiveProject(ctx.tx, projectId);
+  const parent =
+    parentTaskId !== null && (input.priority === undefined || input.ownerId === undefined)
+      ? readStoredTask(ctx.tx, parentTaskId)
+      : null;
+  const siblingOwnerIds =
+    parent && input.ownerId === undefined
+      ? ctx.tx
+          .all(
+            "SELECT DISTINCT owner_id FROM tasks WHERE parent_task_id = ? AND deleted_at IS NULL",
+            parent.id,
+          )
+          .map((row) => (typeof row["owner_id"] === "string" ? row["owner_id"] : null))
+      : [];
+  const inherited = parent
+    ? resolveSubTaskDefaults(
+        { projectId, priority: parent.priority, ownerId: parent.owner_id },
+        siblingOwnerIds,
+        ctx.actorAccountId,
+      )
+    : undefined;
+  const priority = input.priority ?? inherited?.priority ?? "none";
+  const ownerId = input.ownerId === undefined ? (inherited?.ownerId ?? null) : input.ownerId;
+  assertValidOwner(ctx, ownerId);
+
   const [sortKey = null] = taskInsertionKeys(
     ctx.tx,
     parentTaskId,
