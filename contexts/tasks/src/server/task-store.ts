@@ -23,11 +23,16 @@ import {
   taskCommentSchema,
   taskCompletionSchema,
 } from "../contract.ts";
+import {
+  UNDO_TASK_DISPOSITION_MUTATION,
+  UPDATE_MANY_TASKS_MUTATION,
+} from "../contract/task-disposition.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
+import { handleUndoTaskDisposition, handleUpdateManyTasks } from "./task-store-disposition.ts";
 import { handleMoveTask } from "./task-store-move.ts";
 import { handleCreateTask, handleUpdateTask } from "./task-store-mutations.ts";
 import { purgeExpiredTaskBatches } from "./task-store-purge.ts";
@@ -72,6 +77,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       [CREATE_TASK_MUTATION]: handleCreateTask,
       [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
       [UPDATE_TASK_MUTATION]: handleUpdateTask,
+      [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
+      [UNDO_TASK_DISPOSITION_MUTATION]: handleUndoTaskDisposition,
       [MOVE_TASK_MUTATION]: handleMoveTask,
       [DELETE_TASK_MUTATION]: handleDeleteTask,
       [RESTORE_TASK_MUTATION]: handleRestoreTask,

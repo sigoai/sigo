@@ -27,8 +27,8 @@ import {
   type TaskPriority,
   type TaskRow,
 } from "../contract.ts";
+import { taskDeletionRows } from "../domain/task-subtree.ts";
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
-import { taskDeletionRows } from "./task-subtree.ts";
 
 export interface CreateTaskOptimisticallyInput {
   readonly title: string;

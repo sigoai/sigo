@@ -1,6 +1,7 @@
 export * from "./contract/tasks.ts";
 export * from "./contract/task-context.ts";
 export * from "./contract/deleted-tasks.ts";
+export * from "./contract/task-disposition.ts";
 
 export {
   TASK_DUE_SOON_DAYS,
@@ -127,3 +128,5 @@ export type {
   TaskListPresentationOptions,
   TaskListPresentationRow,
 } from "./domain/task-list-rows.ts";
+
+export { indexLiveTaskChildren, selectTaskDisposition } from "./domain/task-subtree.ts";

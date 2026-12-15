@@ -9,6 +9,7 @@ import {
   createManyTasksResultSchema,
   type CreateTaskResult,
   RESTORE_TASK_MUTATION,
+  UNDO_TASK_DISPOSITION_MUTATION,
   createTaskResultSchema,
   taskParentRecoveryNotice,
   restoreTaskResultSchema,
@@ -137,13 +138,13 @@ export function useWorkspaceSyncState({
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
     undoStackRef.current.remove(rejection.mutationId);
-    showToast({
-      kind: "rejected",
-      ...(formatTaskMoveRejection(rejection) ?? {
-        message: formatMutationRejectionMessage(rejection),
-      }),
-      undoable: false,
-    });
+    const copy =
+      rejection.type === UNDO_TASK_DISPOSITION_MUTATION && rejection.code === "CONFLICT"
+        ? { message: "Could not undo", detail: rejection.reason }
+        : (formatTaskMoveRejection(rejection) ?? {
+            message: formatMutationRejectionMessage(rejection),
+          });
+    showToast({ kind: "rejected", ...copy, undoable: false });
   });
 
   const handleAcknowledged = useEffectEvent((type: string, result: unknown) => {

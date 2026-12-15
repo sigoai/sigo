@@ -182,5 +182,17 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       name: "record_guarded_task_creation_batches",
       sql: taskCreateBatchSql,
     },
+    {
+      version: 10,
+      name: "track_task_status_write_ownership",
+      sql: `
+        CREATE TABLE task_status_writes (
+          task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+          operation_id TEXT NOT NULL,
+          actor_account_id TEXT NOT NULL,
+          previous_status_id TEXT NOT NULL
+        );
+      `,
+    },
   ],
 };

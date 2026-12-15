@@ -2,6 +2,7 @@ import type { CreateTasksOptimisticallyInput } from "@sigo/tasks/client";
 import {
   isStatusCategoryClosed,
   resolveSubTaskDefaults,
+  selectTaskDisposition,
   type MoveTaskPositionInput,
   type SubTaskProgress,
   type TaskRow,
@@ -31,6 +32,7 @@ import {
   type NewTaskDraft,
 } from "./task-draft-storage.ts";
 import { useSubTaskMoves } from "./use-sub-task-moves.ts";
+import { formatTaskRef } from "./use-task-detail-layout.ts";
 
 interface TaskRowWithDepth {
   readonly row: TaskRow;
@@ -136,6 +138,9 @@ export function SubTasksSection({
   });
   if (!canMutate && !hasChildren) return null;
   const defaultStatusId = statuses.find((status) => status.isDefault)?.id;
+  const acceptedStatus = statuses.find(({ anchor }) => anchor === "accepted");
+  const showAcceptancePrompt =
+    acceptedStatus && selectTaskDisposition(childrenByParent, parent, statuses).canAccept;
 
   function saveDraft(draft: NewTaskDraft) {
     writeNewTaskDraft(serviceOrigin, workspace.id, draft, parent.id);
@@ -266,6 +271,30 @@ export function SubTasksSection({
           Add sub-tasks
         </Button>
       ) : null}
+      {showAcceptancePrompt && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2.5 pt-0.5 pb-1 pl-5.5 text-body text-fg-muted"
+        >
+          <span>All sub-tasks are done.</span>
+          {canMutate && (
+            <Button
+              variant="ghost"
+              size="small"
+              onClick={() =>
+                onUpdate(
+                  parent,
+                  { statusId: acceptedStatus.id },
+                  `${formatTaskRef(parent, workspace.key)} moved to ${acceptedStatus.name}`,
+                )
+              }
+              className="bg-fill-regular text-fg"
+            >
+              Mark as {acceptedStatus.name}
+            </Button>
+          )}
+        </div>
+      )}
       {showingChildren && hasChildren && (
         <>
           {rows.map(({ row, depth }) => (

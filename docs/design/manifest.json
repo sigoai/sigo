@@ -6322,13 +6322,41 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "direct-done|all-done|closed|canceled|closed-limit|completed-all|convert|converted|convert-conflict",
+        "state": "convert|converted|convert-conflict",
         "width": "wide|narrow",
         "platform": "desktop"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "direct-done|all-done|closed|canceled|completed-all",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Closing parent Tasks in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "closed-limit",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Parent close limit in Electron @desktop",
+      "status": "partial"
     },
     {
       "board": "DeskTaskDetail",
@@ -6475,13 +6503,41 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "direct-done|all-done|closed|canceled|closed-limit|completed-all|convert|converted|convert-conflict",
+        "state": "convert|converted|convert-conflict",
         "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "direct-done|all-done|closed|canceled|completed-all",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Closing parent Tasks on the Web",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "closed-limit",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Parent close limit on the Web",
+      "status": "partial"
     },
     {
       "board": "DeskTaskDetail",

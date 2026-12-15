@@ -273,7 +273,9 @@ describe("TaskDetailView", () => {
     expect(session.getCollection(tasksCollectionDescriptor).get("t-41")?.title).toBe(
       "Fix Safari 17 pay click",
     );
-    expect(screen.getByRole("status")).toHaveTextContent("PAY-41 renamed");
+    expect(
+      screen.getByText("PAY-41 renamed", { exact: true }).closest('[role="status"]'),
+    ).toBeVisible();
 
     // Cmd+Z outside editable input reverts title.
     fireEvent.keyDown(window, { key: "z", metaKey: true });

@@ -8,6 +8,9 @@ import type { TaskToastNotice } from "./workspace-tasks-sync-context.tsx";
 // Renders both undoable mutation notices (`PAY-38 moved to Accepted` + `Undo Cmd+Z`) and
 // non-blocking server rejection notices (`PAY-41 was deleted by Mei`, no modal dialogs).
 
+const toastButtonClassName =
+  "inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-surface-popover px-3 text-label font-semibold text-fg shadow-rest ring-1 ring-line-hair outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus";
+
 export function TaskUndoToast({
   notice,
   onUndo,
@@ -34,7 +37,7 @@ export function TaskUndoToast({
         <div
           className={cn(
             "font-medium",
-            !notice.detail && "truncate",
+            !notice.detail && !notice.action && "truncate",
             notice.kind === "rejected" && "text-danger",
           )}
         >
@@ -42,12 +45,17 @@ export function TaskUndoToast({
         </div>
         {notice.detail && <div className="text-caption text-fg-muted">{notice.detail}</div>}
       </div>
+      {notice.action && (
+        <button type="button" onClick={notice.action.onSelect} className={toastButtonClassName}>
+          {notice.action.label}
+        </button>
+      )}
       {notice.undoable && (
         <button
           type="button"
           aria-keyshortcuts="Meta+Z"
           onClick={onUndo}
-          className="inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-surface-popover px-3 text-label font-semibold text-fg shadow-rest ring-1 ring-line-hair outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+          className={toastButtonClassName}
         >
           <span>Undo</span>
           <kbd className="font-sans text-caption font-normal text-fg-subtle">{undoKeyHint}</kbd>

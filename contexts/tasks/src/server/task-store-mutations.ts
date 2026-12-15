@@ -15,9 +15,11 @@ import {
   type CreateTaskResult,
   type TaskEventKind,
   type TaskRow,
+  type UpdateTaskInput,
   type TaskStatusRow,
 } from "../contract.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
+import { recordTaskStatusWrite } from "./task-status-writes.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   assertActiveProject,
@@ -213,7 +215,10 @@ export function handleUpdateTask(
   if (!parsed.success) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid update task input.");
   }
-  const input = parsed.data;
+  return { task: applyTaskUpdate(ctx, parsed.data) };
+}
+
+export function applyTaskUpdate(ctx: WorkspaceMutationContext, input: UpdateTaskInput): TaskRow {
   const hasField =
     input.title !== undefined ||
     input.statusId !== undefined ||
@@ -330,7 +335,7 @@ export function handleUpdateTask(
     });
   }
   if (events.length === 0) {
-    return { task: toTaskRow(existing, ctx.workspaceKey, previousProjectId) };
+    return toTaskRow(existing, ctx.workspaceKey, previousProjectId);
   }
 
   ctx.tx.run(
@@ -347,6 +352,9 @@ export function handleUpdateTask(
     ctx.now,
     existing.id,
   );
+
+  if (nextStatusId !== existing.status_id)
+    recordTaskStatusWrite(ctx, existing.id, existing.status_id);
 
   const previousCategory = nextStatusRow && readStatusById(ctx.tx, existing.status_id)?.category;
   for (const ev of events) {
@@ -396,5 +404,5 @@ export function handleUpdateTask(
     startProjectForTask(ctx, task.projectId);
   }
 
-  return { task };
+  return task;
 }

@@ -33,7 +33,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=deleted / owner-cleared / guest, platform=web, width=wide | web | partial | 1 |
 | state=co-editing / history / slash / uploading, platform=web, width=wide | web | implemented | 1 |
 | state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 1 |
-| state=direct-done / all-done / closed / canceled / closed-limit / completed-all / convert / converted / convert-conflict, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=convert / converted / convert-conflict, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=direct-done / all-done / closed / canceled / completed-all, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=closed-limit, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=paste-preview / paste-limit / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
 | state=drag-order / drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=parent-picker / moved-project, width=wide / narrow, platform=desktop | desktop | partial | 0 |
@@ -43,7 +45,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=offline-top-level / offline-no-project, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=progress-tip / siblings, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=direct-done / all-done / closed / canceled / closed-limit / completed-all / convert / converted / convert-conflict, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=convert / converted / convert-conflict, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=direct-done / all-done / closed / canceled / completed-all, width=wide / narrow, platform=web | web | partial | 0 |
+| state=closed-limit, width=wide / narrow, platform=web | web | partial | 0 |
 | state=paste-preview / paste-limit / paste-created, width=wide / narrow, platform=web | web | partial | 2 |
 | state=drag-order / drag-nest, width=wide / narrow, platform=web | web | partial | 0 |
 | state=parent-picker / moved-project, width=wide / narrow, platform=web | web | partial | 0 |
@@ -156,6 +160,18 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=running, width=narrow | light | `DeskTaskDetail/platform-desktop__state-running__width-narrow.light.png` |
 | platform=desktop, state=planned, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-planned__width-narrow.dark.png` |
 | platform=desktop, state=planned, width=narrow | light | `DeskTaskDetail/platform-desktop__state-planned__width-narrow.light.png` |
+| platform=desktop, state=convert, width=wide | dark | `DeskTaskDetail/platform-desktop__state-convert__width-wide.dark.png` |
+| platform=desktop, state=convert, width=wide | light | `DeskTaskDetail/platform-desktop__state-convert__width-wide.light.png` |
+| platform=desktop, state=convert, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-convert__width-narrow.dark.png` |
+| platform=desktop, state=convert, width=narrow | light | `DeskTaskDetail/platform-desktop__state-convert__width-narrow.light.png` |
+| platform=desktop, state=converted, width=wide | dark | `DeskTaskDetail/platform-desktop__state-converted__width-wide.dark.png` |
+| platform=desktop, state=converted, width=wide | light | `DeskTaskDetail/platform-desktop__state-converted__width-wide.light.png` |
+| platform=desktop, state=converted, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-converted__width-narrow.dark.png` |
+| platform=desktop, state=converted, width=narrow | light | `DeskTaskDetail/platform-desktop__state-converted__width-narrow.light.png` |
+| platform=desktop, state=convert-conflict, width=wide | dark | `DeskTaskDetail/platform-desktop__state-convert-conflict__width-wide.dark.png` |
+| platform=desktop, state=convert-conflict, width=wide | light | `DeskTaskDetail/platform-desktop__state-convert-conflict__width-wide.light.png` |
+| platform=desktop, state=convert-conflict, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-convert-conflict__width-narrow.dark.png` |
+| platform=desktop, state=convert-conflict, width=narrow | light | `DeskTaskDetail/platform-desktop__state-convert-conflict__width-narrow.light.png` |
 | platform=desktop, state=direct-done, width=wide | dark | `DeskTaskDetail/platform-desktop__state-direct-done__width-wide.dark.png` |
 | platform=desktop, state=direct-done, width=wide | light | `DeskTaskDetail/platform-desktop__state-direct-done__width-wide.light.png` |
 | platform=desktop, state=direct-done, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-direct-done__width-narrow.dark.png` |
@@ -172,26 +188,14 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=canceled, width=wide | light | `DeskTaskDetail/platform-desktop__state-canceled__width-wide.light.png` |
 | platform=desktop, state=canceled, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-canceled__width-narrow.dark.png` |
 | platform=desktop, state=canceled, width=narrow | light | `DeskTaskDetail/platform-desktop__state-canceled__width-narrow.light.png` |
-| platform=desktop, state=closed-limit, width=wide | dark | `DeskTaskDetail/platform-desktop__state-closed-limit__width-wide.dark.png` |
-| platform=desktop, state=closed-limit, width=wide | light | `DeskTaskDetail/platform-desktop__state-closed-limit__width-wide.light.png` |
-| platform=desktop, state=closed-limit, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-closed-limit__width-narrow.dark.png` |
-| platform=desktop, state=closed-limit, width=narrow | light | `DeskTaskDetail/platform-desktop__state-closed-limit__width-narrow.light.png` |
 | platform=desktop, state=completed-all, width=wide | dark | `DeskTaskDetail/platform-desktop__state-completed-all__width-wide.dark.png` |
 | platform=desktop, state=completed-all, width=wide | light | `DeskTaskDetail/platform-desktop__state-completed-all__width-wide.light.png` |
 | platform=desktop, state=completed-all, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-completed-all__width-narrow.dark.png` |
 | platform=desktop, state=completed-all, width=narrow | light | `DeskTaskDetail/platform-desktop__state-completed-all__width-narrow.light.png` |
-| platform=desktop, state=convert, width=wide | dark | `DeskTaskDetail/platform-desktop__state-convert__width-wide.dark.png` |
-| platform=desktop, state=convert, width=wide | light | `DeskTaskDetail/platform-desktop__state-convert__width-wide.light.png` |
-| platform=desktop, state=convert, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-convert__width-narrow.dark.png` |
-| platform=desktop, state=convert, width=narrow | light | `DeskTaskDetail/platform-desktop__state-convert__width-narrow.light.png` |
-| platform=desktop, state=converted, width=wide | dark | `DeskTaskDetail/platform-desktop__state-converted__width-wide.dark.png` |
-| platform=desktop, state=converted, width=wide | light | `DeskTaskDetail/platform-desktop__state-converted__width-wide.light.png` |
-| platform=desktop, state=converted, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-converted__width-narrow.dark.png` |
-| platform=desktop, state=converted, width=narrow | light | `DeskTaskDetail/platform-desktop__state-converted__width-narrow.light.png` |
-| platform=desktop, state=convert-conflict, width=wide | dark | `DeskTaskDetail/platform-desktop__state-convert-conflict__width-wide.dark.png` |
-| platform=desktop, state=convert-conflict, width=wide | light | `DeskTaskDetail/platform-desktop__state-convert-conflict__width-wide.light.png` |
-| platform=desktop, state=convert-conflict, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-convert-conflict__width-narrow.dark.png` |
-| platform=desktop, state=convert-conflict, width=narrow | light | `DeskTaskDetail/platform-desktop__state-convert-conflict__width-narrow.light.png` |
+| platform=desktop, state=closed-limit, width=wide | dark | `DeskTaskDetail/platform-desktop__state-closed-limit__width-wide.dark.png` |
+| platform=desktop, state=closed-limit, width=wide | light | `DeskTaskDetail/platform-desktop__state-closed-limit__width-wide.light.png` |
+| platform=desktop, state=closed-limit, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-closed-limit__width-narrow.dark.png` |
+| platform=desktop, state=closed-limit, width=narrow | light | `DeskTaskDetail/platform-desktop__state-closed-limit__width-narrow.light.png` |
 | platform=desktop, state=paste-preview, width=wide | dark | `DeskTaskDetail/platform-desktop__state-paste-preview__width-wide.dark.png` |
 | platform=desktop, state=paste-preview, width=wide | light | `DeskTaskDetail/platform-desktop__state-paste-preview__width-wide.light.png` |
 | platform=desktop, state=paste-preview, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-paste-preview__width-narrow.dark.png` |
@@ -284,6 +288,18 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=siblings, width=wide | light | `DeskTaskDetail/platform-desktop__state-siblings__width-wide.light.png` |
 | platform=desktop, state=siblings, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-siblings__width-narrow.dark.png` |
 | platform=desktop, state=siblings, width=narrow | light | `DeskTaskDetail/platform-desktop__state-siblings__width-narrow.light.png` |
+| platform=web, state=convert, width=wide | dark | `DeskTaskDetail/platform-web__state-convert__width-wide.dark.png` |
+| platform=web, state=convert, width=wide | light | `DeskTaskDetail/platform-web__state-convert__width-wide.light.png` |
+| platform=web, state=convert, width=narrow | dark | `DeskTaskDetail/platform-web__state-convert__width-narrow.dark.png` |
+| platform=web, state=convert, width=narrow | light | `DeskTaskDetail/platform-web__state-convert__width-narrow.light.png` |
+| platform=web, state=converted, width=wide | dark | `DeskTaskDetail/platform-web__state-converted__width-wide.dark.png` |
+| platform=web, state=converted, width=wide | light | `DeskTaskDetail/platform-web__state-converted__width-wide.light.png` |
+| platform=web, state=converted, width=narrow | dark | `DeskTaskDetail/platform-web__state-converted__width-narrow.dark.png` |
+| platform=web, state=converted, width=narrow | light | `DeskTaskDetail/platform-web__state-converted__width-narrow.light.png` |
+| platform=web, state=convert-conflict, width=wide | dark | `DeskTaskDetail/platform-web__state-convert-conflict__width-wide.dark.png` |
+| platform=web, state=convert-conflict, width=wide | light | `DeskTaskDetail/platform-web__state-convert-conflict__width-wide.light.png` |
+| platform=web, state=convert-conflict, width=narrow | dark | `DeskTaskDetail/platform-web__state-convert-conflict__width-narrow.dark.png` |
+| platform=web, state=convert-conflict, width=narrow | light | `DeskTaskDetail/platform-web__state-convert-conflict__width-narrow.light.png` |
 | platform=web, state=direct-done, width=wide | dark | `DeskTaskDetail/platform-web__state-direct-done__width-wide.dark.png` |
 | platform=web, state=direct-done, width=wide | light | `DeskTaskDetail/platform-web__state-direct-done__width-wide.light.png` |
 | platform=web, state=direct-done, width=narrow | dark | `DeskTaskDetail/platform-web__state-direct-done__width-narrow.dark.png` |
@@ -300,26 +316,14 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=canceled, width=wide | light | `DeskTaskDetail/platform-web__state-canceled__width-wide.light.png` |
 | platform=web, state=canceled, width=narrow | dark | `DeskTaskDetail/platform-web__state-canceled__width-narrow.dark.png` |
 | platform=web, state=canceled, width=narrow | light | `DeskTaskDetail/platform-web__state-canceled__width-narrow.light.png` |
-| platform=web, state=closed-limit, width=wide | dark | `DeskTaskDetail/platform-web__state-closed-limit__width-wide.dark.png` |
-| platform=web, state=closed-limit, width=wide | light | `DeskTaskDetail/platform-web__state-closed-limit__width-wide.light.png` |
-| platform=web, state=closed-limit, width=narrow | dark | `DeskTaskDetail/platform-web__state-closed-limit__width-narrow.dark.png` |
-| platform=web, state=closed-limit, width=narrow | light | `DeskTaskDetail/platform-web__state-closed-limit__width-narrow.light.png` |
 | platform=web, state=completed-all, width=wide | dark | `DeskTaskDetail/platform-web__state-completed-all__width-wide.dark.png` |
 | platform=web, state=completed-all, width=wide | light | `DeskTaskDetail/platform-web__state-completed-all__width-wide.light.png` |
 | platform=web, state=completed-all, width=narrow | dark | `DeskTaskDetail/platform-web__state-completed-all__width-narrow.dark.png` |
 | platform=web, state=completed-all, width=narrow | light | `DeskTaskDetail/platform-web__state-completed-all__width-narrow.light.png` |
-| platform=web, state=convert, width=wide | dark | `DeskTaskDetail/platform-web__state-convert__width-wide.dark.png` |
-| platform=web, state=convert, width=wide | light | `DeskTaskDetail/platform-web__state-convert__width-wide.light.png` |
-| platform=web, state=convert, width=narrow | dark | `DeskTaskDetail/platform-web__state-convert__width-narrow.dark.png` |
-| platform=web, state=convert, width=narrow | light | `DeskTaskDetail/platform-web__state-convert__width-narrow.light.png` |
-| platform=web, state=converted, width=wide | dark | `DeskTaskDetail/platform-web__state-converted__width-wide.dark.png` |
-| platform=web, state=converted, width=wide | light | `DeskTaskDetail/platform-web__state-converted__width-wide.light.png` |
-| platform=web, state=converted, width=narrow | dark | `DeskTaskDetail/platform-web__state-converted__width-narrow.dark.png` |
-| platform=web, state=converted, width=narrow | light | `DeskTaskDetail/platform-web__state-converted__width-narrow.light.png` |
-| platform=web, state=convert-conflict, width=wide | dark | `DeskTaskDetail/platform-web__state-convert-conflict__width-wide.dark.png` |
-| platform=web, state=convert-conflict, width=wide | light | `DeskTaskDetail/platform-web__state-convert-conflict__width-wide.light.png` |
-| platform=web, state=convert-conflict, width=narrow | dark | `DeskTaskDetail/platform-web__state-convert-conflict__width-narrow.dark.png` |
-| platform=web, state=convert-conflict, width=narrow | light | `DeskTaskDetail/platform-web__state-convert-conflict__width-narrow.light.png` |
+| platform=web, state=closed-limit, width=wide | dark | `DeskTaskDetail/platform-web__state-closed-limit__width-wide.dark.png` |
+| platform=web, state=closed-limit, width=wide | light | `DeskTaskDetail/platform-web__state-closed-limit__width-wide.light.png` |
+| platform=web, state=closed-limit, width=narrow | dark | `DeskTaskDetail/platform-web__state-closed-limit__width-narrow.dark.png` |
+| platform=web, state=closed-limit, width=narrow | light | `DeskTaskDetail/platform-web__state-closed-limit__width-narrow.light.png` |
 | platform=web, state=paste-preview, width=wide | dark | `DeskTaskDetail/platform-web__state-paste-preview__width-wide.dark.png` |
 | platform=web, state=paste-preview, width=wide | light | `DeskTaskDetail/platform-web__state-paste-preview__width-wide.light.png` |
 | platform=web, state=paste-preview, width=narrow | dark | `DeskTaskDetail/platform-web__state-paste-preview__width-narrow.dark.png` |

@@ -194,6 +194,7 @@ export interface TaskToastNotice {
   readonly kind: "undo" | "rejected" | "info";
   readonly message: string;
   readonly detail?: string | undefined;
+  readonly action?: { readonly label: string; readonly onSelect: () => void } | undefined;
   readonly recoveredTask?:
     | {
         readonly identifier: string;

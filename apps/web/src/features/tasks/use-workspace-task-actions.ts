@@ -19,12 +19,14 @@ import { uuidv7 } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import type { RefObject } from "react";
 
+import { closeTaskWithUndo } from "./task-disposition-action.ts";
 import { moveWorkspaceTask } from "./task-move-actions.ts";
 import type { TaskUndoEntry } from "./task-undo-stack.ts";
 import {
   createSyncTokenProvider,
   buildRevertPatch,
   formatTaskRef,
+  type TaskToastNotice,
 } from "./workspace-tasks-sync-helpers.ts";
 
 interface UseWorkspaceTaskActionsOptions {
@@ -40,12 +42,7 @@ interface UseWorkspaceTaskActionsOptions {
   readonly undoStackRef: RefObject<
     ReturnType<typeof import("./task-undo-stack.ts").createTaskUndoStack>
   >;
-  readonly showToast: (notice: {
-    readonly kind: "undo" | "rejected" | "info";
-    readonly message: string;
-    readonly undoable: boolean;
-    readonly detail?: string | undefined;
-  }) => void;
+  readonly showToast: (notice: Omit<TaskToastNotice, "id">) => void;
   readonly dismissToast: () => void;
 }
 
@@ -101,7 +98,22 @@ export function useWorkspaceTaskActions({
     patch: Omit<UpdateTaskOptimisticallyInput, "id">,
     toastMessage: string,
   ): void {
-    if (!session) return;
+    if (!canMutate || !session) return;
+    if (
+      patch.statusId !== undefined &&
+      Object.keys(patch).length === 1 &&
+      closeTaskWithUndo({
+        session,
+        task,
+        statusId: patch.statusId,
+        workspaceKey,
+        toastMessage,
+        stack: undoStackRef.current,
+        showToast,
+      })
+    ) {
+      return;
+    }
     const revertPatch = buildRevertPatch(task, patch);
     const handle = updateTaskOptimistically(session, {
       id: task.id,
