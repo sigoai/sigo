@@ -20,7 +20,7 @@ import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 /** Only the single currently available target executes the action. */
 export function useShortcut(
   id: ShortcutId,
-  handler: () => void | false,
+  handler: (source?: "keyboard") => void | false,
   {
     available = true,
     availableNow,
@@ -53,7 +53,7 @@ export function useShortcut(
   useLayoutEffect(() => {
     if (!registered || role !== "active") return;
     const handler = {
-      run: () => run(),
+      run: (source?: "keyboard") => run(source),
       available,
       availableNow: checksAvailability ? () => checkAvailability() : undefined,
       sidebarCollapsed,

@@ -398,20 +398,30 @@ export function focusWhenReady(
   const attempt = () => {
     const panel = find();
     const active = document.activeElement;
-    // User moved focus elsewhere (not on body, opener, or inside target): do not steal it.
-    if (active && active !== opener && active !== document.body && !panel?.contains(active)) return;
-    const viewport = panel?.querySelector<HTMLElement>(".terminal-viewport");
-    if (panel && viewport && viewport.clientWidth > 0) {
+    const pane = panel && sceneFocusedPane(panel);
+    const viewport = (pane ?? panel)?.querySelector<HTMLElement>(".terminal-viewport");
+    const target = viewport ?? pane;
+    // A follow-up may finish the handoff from the output region while it still holds focus.
+    if (active && active !== opener && active !== document.body && active !== target) return;
+    if (panel && target && target.clientWidth > 0) {
       focusScene(panel, focus, options);
       // Input box stays disabled until the terminal connects: land on output first, then move into input once ready.
       const landed = document.activeElement;
-      if (landed && panel.contains(landed) && (focus === "output" || landed.matches("textarea")))
+      if (
+        landed &&
+        target.contains(landed) &&
+        (!viewport || focus === "output" || landed.matches("textarea"))
+      )
         return;
     }
     frames += 1;
     if (frames < TERMINAL_FOCUS_FRAMES) requestAnimationFrame(attempt);
   };
   attempt();
+}
+
+function sceneFocusedPane(panel: Element) {
+  return panel.querySelector('[data-focused="true"]')?.closest<HTMLElement>("[data-layout-pane]");
 }
 
 /** Move focus to the scene's focused pane (input box by default, or output region when `focus: "output"`). Do not steal focus from overlays or form fields. */
@@ -433,12 +443,13 @@ export function focusScene(
     )
   )
     return;
-  const viewport =
-    panel.querySelector<HTMLElement>('[data-focused="true"] .terminal-viewport') ??
-    panel.querySelector<HTMLElement>(".terminal-viewport");
+  const pane = sceneFocusedPane(panel);
+  const viewport = (pane ?? panel).querySelector<HTMLElement>(".terminal-viewport");
   const input =
-    focus !== "output" && viewport?.querySelector<HTMLElement>("textarea:not(:disabled, [inert])");
-  const target = input || viewport;
+    focus === "output"
+      ? undefined
+      : viewport?.querySelector<HTMLElement>("textarea:not(:disabled, [inert])");
+  const target = input ?? viewport ?? pane;
   if (!target) return;
   if (options?.passive) withPassiveFocus(() => target.focus({ preventScroll: true }));
   else target.focus({ preventScroll: true });

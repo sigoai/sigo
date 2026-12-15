@@ -22,7 +22,7 @@ import type { WorkbenchStores } from "./workbench-stores.tsx";
 // the effective keymap configuration, and execution through the Workbench Command registry.
 
 export interface RegisteredShortcut {
-  run(): void | false;
+  run(source?: "keyboard"): void | false;
   available: boolean;
   availableNow: (() => boolean) | undefined;
   sidebarCollapsed: boolean;
@@ -253,6 +253,7 @@ export function commandContext(stores?: WorkbenchStores): WorkbenchCommandContex
 export function executeShortcut(
   id: ShortcutId,
   stores?: WorkbenchStores,
+  source?: "keyboard",
 ): "executed" | "unavailable" | "failed" {
   const target = shortcutTarget(id, stores);
   if (!target) return "unavailable";
@@ -264,7 +265,7 @@ export function executeShortcut(
       return {
         ...target,
         available: target.availableNow?.() ?? target.available,
-        run: () => target.run(),
+        run: () => target.run(source),
       };
     },
     localComputer: false,

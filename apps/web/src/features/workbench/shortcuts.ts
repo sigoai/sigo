@@ -231,7 +231,7 @@ function onKeyDown(
 }
 
 function runShortcutTarget(id: ShortcutId): boolean {
-  return executeShortcut(id) !== "unavailable";
+  return executeShortcut(id, undefined, "keyboard") !== "unavailable";
 }
 
 /** Start listening for shortcuts; returns a stop function (for tests). Call only once per page. */

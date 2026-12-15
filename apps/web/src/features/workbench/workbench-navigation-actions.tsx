@@ -86,7 +86,7 @@ export function WorkbenchNavigation({
   focused: string;
   target: string;
   blocked: string | undefined;
-  selectTab: (tabId: string) => void | false;
+  selectTab: (tabId: string, keyboard: boolean) => void | false;
   focusPane: (request: {
     paneId: string;
     element: HTMLElement;
@@ -176,13 +176,17 @@ function NavigationAction({
   candidate: string | undefined;
   targetLabel?: string | undefined;
   unavailable: string | undefined;
-  run: (id: string) => void | false;
+  run: (id: string, keyboard: boolean) => void | false;
 }) {
-  useShortcut(id, () => (candidate && !unavailable ? run(candidate) : false), {
-    available: !unavailable && !!candidate,
-    target: JSON.stringify([scope, candidate]),
-    ...(targetLabel && { targetLabel }),
-    ...(unavailable && { unavailableReason: unavailable }),
-  });
+  useShortcut(
+    id,
+    (source) => (candidate && !unavailable ? run(candidate, source === "keyboard") : false),
+    {
+      available: !unavailable && !!candidate,
+      target: JSON.stringify([scope, candidate]),
+      ...(targetLabel && { targetLabel }),
+      ...(unavailable && { unavailableReason: unavailable }),
+    },
+  );
   return null;
 }

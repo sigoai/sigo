@@ -12,7 +12,7 @@ import { cancelPaneNavigation } from "./pane-requests.ts";
 import { sceneTiming } from "./scene-timing.ts";
 import { awaitRemoteTab } from "./use-remote-mounts.ts";
 import { focusWhenReady, type WindowWorkbenchTarget } from "./window-scene.ts";
-import { firstPane, spaceEntryTab } from "./workbench-area-frame.tsx";
+import { spaceEntryTab } from "./workbench-area-frame.tsx";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
 import { visiblePanel } from "./workbench-navigation-actions.tsx";
 import type { PresentResult } from "./workbench-selection.ts";
@@ -35,7 +35,7 @@ export function useWorkbenchPresentation(scene: WorkbenchScene) {
     selection,
     select,
     setZoom,
-    focusedPane,
+    resolveFocusedPane,
     focusPane,
     spaces,
     space,
@@ -93,12 +93,7 @@ export function useWorkbenchPresentation(scene: WorkbenchScene) {
       const waitStage = stage;
       // Focused Pane of the new scene (matching render-time selection): Inbox rows highlight against it on this frame, and it is the
       // one Pane whose keyboard focus claims the grid (the switch is user attention only for it).
-      const nextPane =
-        nextTab &&
-        (target.paneId ??
-          (focusedPane && containsPane(nextTab.root, focusedPane)
-            ? focusedPane
-            : firstPane(nextTab.root)));
+      const nextPane = nextTab && (target.paneId ?? resolveFocusedPane(nextSpace.id, nextTab));
       // Remote Computer (SIGO-293): if any terminal in the target Tab lacks its first screen, mount ahead while keeping the old screen in main, then switch on the frame the first screen arrives.
       if (
         remoteMounts &&
@@ -138,7 +133,7 @@ export function useWorkbenchPresentation(scene: WorkbenchScene) {
         if (nextTab) select({ spaceId: nextSpace.id, tabId: nextTab.id });
         if (!!target.paneId || nextSpace.id !== space?.id || nextTab?.id !== tab?.id)
           setZoom(undefined);
-        if (target.paneId) focusPane(target.paneId);
+        if (nextTab && target.paneId) focusPane(target.paneId, tabKey(nextSpace.id, nextTab.id));
       };
       // Queue the focus handoff before committingRef: the synchronous commit runs the layout effect that consumes it.
       presentFocusRef.current = { spaceId: nextSpace.id, tabId: nextTab?.id, focus };
