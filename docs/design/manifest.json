@@ -1962,11 +1962,6 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "The board navigation has a 'Notifications' placeholder; the code has no such page",
-          "reason": "This page has no design or implementation yet; the placeholder exists only in the board",
-          "ticket": "SIGO-143"
-        },
-        {
           "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states",
           "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
@@ -1975,16 +1970,6 @@
           "what": "The shortcut page has a 'copy on select' toggle above the action list and a local save-failure notice.",
           "reason": "Follows the DeskAppearance settings group style. Existing navigation boards do not include a clipboard settings state.",
           "ticket": "SIGO-233"
-        },
-        {
-          "what": "The board navigation adds a 'Plan and usage' section (page=plan); the code has no such page yet",
-          "reason": "Decision 0054: the usage entry is in the account row and the settings popup; the page is pending implementation",
-          "ticket": "SIGO-309"
-        },
-        {
-          "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
-          "reason": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
-          "ticket": "SIGO-309"
         }
       ]
     },
@@ -2003,11 +1988,6 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "The board navigation has a 'Notifications' placeholder; the code has no such page",
-          "reason": "This page has no design or implementation yet; the placeholder exists only in the board",
-          "ticket": "SIGO-143"
-        },
-        {
           "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states",
           "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
@@ -2016,16 +1996,6 @@
           "what": "The shortcut page has a 'copy on select' toggle above the action list and a local save-failure notice.",
           "reason": "Follows the DeskAppearance settings group style. Existing navigation boards do not include a clipboard settings state.",
           "ticket": "SIGO-233"
-        },
-        {
-          "what": "The board navigation adds a 'Plan and usage' section (page=plan); the code has no such page yet",
-          "reason": "Decision 0054: the usage entry is in the account row and the settings popup; the page is pending implementation",
-          "ticket": "SIGO-309"
-        },
-        {
-          "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
-          "reason": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
-          "ticket": "SIGO-309"
         }
       ]
     },
@@ -2375,6 +2345,16 @@
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "requireApproval": "true"
+          },
+          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
+        }
       ]
     },
     {
@@ -2400,6 +2380,16 @@
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "requireApproval": "false"
+          },
+          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
+        }
       ]
     },
     {
@@ -2420,6 +2410,16 @@
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "true"
+          },
+          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
+        }
       ]
     },
     {
@@ -2439,6 +2439,16 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
+        }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "false"
+          },
+          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
         }
       ]
     },
@@ -2626,13 +2636,8 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "Font size range 10–20px (board max 18), default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
+          "what": "Font size default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
           "reason": "Only when the local side holds input is the row/column recomputed with the new char width and the size sent, to avoid a watching device changing someone else's layout",
-          "ticket": "SIGO-94"
-        },
-        {
-          "what": "Whether a font is installed is determined by measuring character width (measure the font with three generic fallbacks and compare with pure fallback); uninstalled options are greyed out and marked 'Not installed'",
-          "reason": "document.fonts.check always returns true for local font names without an @font-face",
           "ticket": "SIGO-94"
         },
         {
@@ -2665,6 +2670,15 @@
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "The font size slider uses the house Slider colors, not accent",
+          "reason": "The house Slider is shared by every slider in the app"
+        }
       ]
     },
     {
@@ -2680,13 +2694,8 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "Font size range 10–20px (board max 18), default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
+          "what": "Font size default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
           "reason": "Only when the local side holds input is the row/column recomputed with the new char width and the size sent, to avoid a watching device changing someone else's layout",
-          "ticket": "SIGO-94"
-        },
-        {
-          "what": "Whether a font is installed is determined by measuring character width (measure the font with three generic fallbacks and compare with pure fallback); uninstalled options are greyed out and marked 'Not installed'",
-          "reason": "document.fonts.check always returns true for local font names without an @font-face",
           "ticket": "SIGO-94"
         },
         {
@@ -2718,6 +2727,15 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
+        }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The font size slider uses the house Slider colors, not accent",
+          "reason": "The house Slider is shared by every slider in the app"
         }
       ]
     },
@@ -4184,19 +4202,24 @@
           "ticket": "SIGO-241"
         },
         {
-          "what": "Shortcut settings adds a backup-and-restore card, import preview, conflicts and disabled items, restore confirmation and corruption feedback; the editor adds single-action restore",
+          "what": "Shortcut settings adds an import preview, per-item conflict exclusion and corruption feedback",
           "reason": "Reuses the same settings route and editor. The board lacks states for file read/write, per-item conflict exclusion and device-scope confirmation; presented with existing cards and dialogs.",
           "ticket": "SIGO-243"
         },
         {
-          "what": "Shortcut settings adds an active test-press area showing the current combination, context and ownership; cleared on blur or exit.",
+          "what": "The open test area of Test a shortcut (Preview context, Test area, Close test, result) is not on the board; the Test a shortcut row is",
           "reason": "The board has no diagnostic state; reuses settings cards and existing components; states see docs/design/SIGO-244-shortcut-diagnostic.md.",
           "ticket": "SIGO-244"
-        },
+        }
+      ],
+      "exceptions": [
         {
-          "what": "The 'Back to output' action provides a recalibration entry, reusing the test-press, not-received and received states of the terminal keyboard board, and shows the current combination and conflicts.",
-          "reason": "The desktop board does not include exit-key calibration; a new combination must be received in the test area and save confirmed before an existing exit key is replaced.",
-          "ticket": "SIGO-228"
+          "state": {
+            "platform": "desktop",
+            "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
+          },
+          "what": "Rows show 'Physical key' as their only recording-mode label",
+          "reason": "Physical-position bindings behave differently from character bindings, so the row keeps saying so"
         }
       ]
     },
@@ -4214,14 +4237,24 @@
       "fixture": "manual:verify-web",
       "legacyDeviations": [
         {
-          "what": "Shortcut settings adds a backup-and-restore card, import preview, conflicts and disabled items, restore confirmation and corruption feedback; the editor adds single-action restore",
+          "what": "Shortcut settings adds an import preview, per-item conflict exclusion and corruption feedback",
           "reason": "Reuses the same settings route and editor, and explicitly keeps the exit key that was test-pressed locally. The board lacks states for file read/write, per-item conflict exclusion and device-scope confirmation.",
           "ticket": "SIGO-243"
         },
         {
-          "what": "Shortcut settings adds an active test-press area showing the current combination, context and ownership; cleared on blur or exit.",
+          "what": "The open test area of Test a shortcut (Preview context, Test area, Close test, result) is not on the board; the Test a shortcut row is",
           "reason": "The board has no diagnostic state; reuses settings cards and existing components; states see docs/design/SIGO-244-shortcut-diagnostic.md.",
           "ticket": "SIGO-244"
+        }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "state": "list|recording|position|conflict|protected|unavailable|disabled|terminal|layoutConflict"
+          },
+          "what": "Rows show 'Physical key' as their only recording-mode label",
+          "reason": "Physical-position bindings behave differently from character bindings, so the row keeps saying so"
         }
       ]
     },
@@ -4234,7 +4267,7 @@
       "target": {
         "component": "apps/web/src/features/settings/option-settings.tsx#OptionSettings"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-desktop"
     },
     {
@@ -4246,7 +4279,7 @@
       "target": {
         "component": "apps/web/src/features/settings/option-settings.tsx#OptionSettings"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-web"
     },
     {
@@ -5222,7 +5255,7 @@
       "board": "DeskBotChat",
       "state": {
         "platform": "desktop",
-        "panel": "closed|tasks|materials",
+        "panel": "closed|tasks",
         "env": "online",
         "model": "ready",
         "turn": "normal",
@@ -5238,6 +5271,41 @@
         {
           "state": {
             "panel": "closed"
+          },
+          "what": "Bot reply prose uses the Web body-lg typography token (14/20). The board specifies 15/23",
+          "reason": "Decision 0125 adds formatted reply content. Keep the existing Bot chat body token so Live replies, history, and user messages use the same typography.",
+          "ticket": "SIGO-670"
+        },
+        {
+          "state": {
+            "env": "online"
+          },
+          "what": "The active turn has a live activity row above its reply. The settled disclosure reads 'Worked for 6m' for a six-minute turn",
+          "reason": "Decision 0125 specifies the live disclosure and duration copy. The board shows only the settled disclosure and uses 'Worked 6m'.",
+          "ticket": "SIGO-674"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "materials",
+        "env": "online",
+        "model": "ready",
+        "turn": "normal",
+        "failure": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-chat-view.tsx#BotChatView"
+      },
+      "fixture": "e2e:tooling/tests/bot-delivery-proof.spec.ts#Delivery DecisionCard, read-only diff viewer, authenticated Live Preview wake/open, Request changes, Approve merge guardrail, and Bot Home Tasks/Materials",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "panel": "materials"
           },
           "what": "Bot reply prose uses the Web body-lg typography token (14/20). The board specifies 15/23",
           "reason": "Decision 0125 adds formatted reply content. Keep the existing Bot chat body token so Live replies, history, and user messages use the same typography.",
@@ -5410,6 +5478,130 @@
       ]
     },
     {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "list",
+        "focus": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-home-materials.tsx#BotHomeMaterialsTab"
+      },
+      "fixture": "gallery:bot-materials",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "view": "list",
+            "focus": "true|false"
+          },
+          "what": "Delivery evidence meta keeps the task number and short time (#41 · 18m) instead of ZIO-41 · 18 min ago",
+          "reason": "0139 keeps the Delivery evidence rows as they are; the task key is not on BotDeliveryProof"
+        },
+        {
+          "state": {
+            "view": "list",
+            "focus": "true|false"
+          },
+          "what": "Relative times use the app's short form (2h ago, 1d ago) instead of 2 h ago / yesterday",
+          "reason": "The shared formatBotRelativeTime formatter is used everywhere in Bot home"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "rules|memory",
+        "focus": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-document-view.tsx#BotDocumentView"
+      },
+      "fixture": "gallery:bot-materials",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "view": "rules|memory",
+            "focus": "true|false"
+          },
+          "what": "Back and the more-actions button reuse the rail's icon button, whose hover is radius-inner rather than a capsule",
+          "reason": "The rail's icon button is shared with the Bot home bar; one hover shape for all rail icon buttons"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "skill|skillOfficial|skillUntrusted",
+        "focus": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/skills/skill-detail-surface.tsx#SkillDetailSurface"
+      },
+      "status": "implemented",
+      "fixture": "gallery:bot-materials",
+      "exceptions": [
+        {
+          "state": {
+            "view": "skill|skillOfficial|skillUntrusted",
+            "focus": "true|false"
+          },
+          "what": "Back and the more-actions button reuse the rail's icon button, whose hover is radius-inner rather than a capsule",
+          "reason": "The rail's icon button is shared with the Bot home bar; one hover shape for all rail icon buttons"
+        },
+        {
+          "state": {
+            "view": "skill|skillOfficial|skillUntrusted",
+            "focus": "true|false"
+          },
+          "what": "Version rows read 'You · 1d ago' instead of 'You · yesterday' / 'Created · Dec 2'",
+          "reason": "The shared formatBotRelativeTime formatter is used everywhere in Bot home"
+        },
+        {
+          "state": {
+            "view": "skill|skillOfficial|skillUntrusted",
+            "focus": "true|false"
+          },
+          "what": "Restore saves the older version as a new version instead of making that version current",
+          "reason": "The skills API has no endpoint that activates an older version; saveSkill always writes a new version, which 0139 allows (no confirmation)"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "import|importError",
+        "focus": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/skills/skill-import-form.tsx#SkillImportForm"
+      },
+      "status": "implemented",
+      "fixture": "gallery:bot-materials",
+      "exceptions": [
+        {
+          "state": {
+            "view": "import|importError",
+            "focus": "true|false"
+          },
+          "what": "Back and the more-actions button reuse the rail's icon button, whose hover is radius-inner rather than a capsule",
+          "reason": "The rail's icon button is shared with the Bot home bar; one hover shape for all rail icon buttons"
+        },
+        {
+          "state": {
+            "view": "import|importError",
+            "focus": "true|false"
+          },
+          "what": "Placeholder text is fg-muted and the field border brightens on focus besides the 2px ring",
+          "reason": "These come from the house Input and Textarea, shared by every form"
+        }
+      ]
+    },
+    {
       "board": "DeskBotNew",
       "state": {
         "platform": "desktop",
@@ -5503,14 +5695,7 @@
         "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
       },
       "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#local-only users never see unsolicited cloud upgrade prompts",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
-          "reason": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
-          "ticket": "SIGO-309"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IOSBotsList",
@@ -8061,7 +8246,7 @@
       "board": "DeskPlanUsage",
       "state": {
         "platform": "desktop",
-        "plan": "free|pro|proYearly|max|canceling|pastDue|appStore"
+        "plan": "proYearly|canceling|pastDue|appStore"
       },
       "platform": "desktop",
       "target": {
@@ -8072,8 +8257,47 @@
     {
       "board": "DeskPlanUsage",
       "state": {
+        "platform": "desktop",
+        "plan": "free|pro|max"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "plan": "free|pro|max"
+          },
+          "what": "The ADR-0044 limit rows (Workspaces owned and joined, Active Tasks, Bots, Routines, MCP, Storage) and the billing line are not shown",
+          "reason": "The client has no data for these limits or for billing yet; today it reports cloud computer time only"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "plan": "free|pro|max"
+          },
+          "what": "Usage's description is the 'Local environments are free forever...' sentence and cloud environment rows sit inside the Usage group",
+          "reason": "The workspace rows the board's sentence introduces are not built"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "plan": "free|pro|max"
+          },
+          "what": "Compare plans and Upgrade show an info toast",
+          "reason": "There is no plan comparison or checkout flow in the client yet"
+        }
+      ]
+    },
+    {
+      "board": "DeskPlanUsage",
+      "state": {
         "platform": "web",
-        "plan": "free|pro|proYearly|max|canceling|pastDue|appStore"
+        "plan": "proYearly|canceling|pastDue|appStore"
       },
       "platform": "web",
       "target": {
@@ -8082,6 +8306,45 @@
       "status": "not-started"
     },
     {
+      "board": "DeskPlanUsage",
+      "state": {
+        "platform": "web",
+        "plan": "free|pro|max"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
+      },
+      "fixture": "manual:verify-web",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "plan": "free|pro|max"
+          },
+          "what": "The ADR-0044 limit rows (Workspaces owned and joined, Active Tasks, Bots, Routines, MCP, Storage) and the billing line are not shown",
+          "reason": "The client has no data for these limits or for billing yet; today it reports cloud computer time only"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "plan": "free|pro|max"
+          },
+          "what": "Usage's description is the 'Local environments are free forever...' sentence and cloud environment rows sit inside the Usage group",
+          "reason": "The workspace rows the board's sentence introduces are not built"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "plan": "free|pro|max"
+          },
+          "what": "Compare plans and Upgrade show an info toast",
+          "reason": "There is no plan comparison or checkout flow in the client yet"
+        }
+      ]
+    },
+    {
       "board": "DeskPlans",
       "state": {
         "platform": "desktop",
@@ -8160,7 +8423,17 @@
         "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
       },
       "fixture": "gallery:models-page",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "connected|attention"
+          },
+          "what": "Row text actions are 28px high instead of 26px",
+          "reason": "They reuse the Bot settings text action class so both pages share one fix action"
+        }
+      ]
     },
     {
       "board": "DeskModels",
@@ -8173,7 +8446,17 @@
         "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
       },
       "fixture": "gallery:models-page",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "connected|attention"
+          },
+          "what": "Row text actions are 28px high instead of 26px",
+          "reason": "They reuse the Bot settings text action class so both pages share one fix action"
+        }
+      ]
     },
     {
       "board": "DeskAddProvider",
@@ -8589,11 +8872,16 @@
           "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
           "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
           "ticket": "SIGO-536"
-        },
+        }
+      ],
+      "exceptions": [
         {
-          "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
-          "reason": "Decision 0100 orders it after Models; it stays last among the sections the code has",
-          "ticket": "SIGO-536"
+          "state": {
+            "platform": "desktop",
+            "view": "create|noExpiry"
+          },
+          "what": "A focused field shows a brighter border, not the board's 2px ring",
+          "reason": "This comes from the house Input, shared by every form"
         }
       ]
     },
@@ -8614,11 +8902,16 @@
           "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
           "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
           "ticket": "SIGO-536"
-        },
+        }
+      ],
+      "exceptions": [
         {
-          "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
-          "reason": "Decision 0100 orders it after Models; it stays last among the sections the code has",
-          "ticket": "SIGO-536"
+          "state": {
+            "platform": "web",
+            "view": "create|noExpiry"
+          },
+          "what": "A focused field shows a brighter border, not the board's 2px ring",
+          "reason": "This comes from the house Input, shared by every form"
         }
       ]
     },
@@ -8879,6 +9172,153 @@
           "ticket": "SIGO-608"
         }
       ]
+    },
+    {
+      "board": "DeskSettingsGeneral",
+      "state": {
+        "platform": "desktop",
+        "view": "default|updateReady|attention|removeConfirm"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/desktop-general.tsx#DesktopGeneral"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskSettingsGeneral",
+      "state": {
+        "platform": "web",
+        "view": "default"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/desktop-general.tsx#DesktopGeneral"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "default"
+          },
+          "what": "This computer has no Go offline in the local browser",
+          "reason": "The local browser has no computer service API; it can only show the status"
+        }
+      ]
+    },
+    {
+      "board": "DeskAccessTokens",
+      "state": {
+        "platform": "desktop",
+        "view": "loading|error"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
+      },
+      "status": "implemented",
+      "fixture": "gallery:access-tokens"
+    },
+    {
+      "board": "DeskModels",
+      "state": {
+        "platform": "desktop",
+        "view": "loading|error"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
+      },
+      "status": "implemented",
+      "fixture": "gallery:models-page",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "loading"
+          },
+          "what": "The loading row's spinner animates",
+          "reason": "A still spinner reads as stuck; the board can only draw one frame"
+        }
+      ]
+    },
+    {
+      "board": "DeskAccessTokens",
+      "state": {
+        "platform": "web",
+        "view": "loading|error"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
+      },
+      "status": "implemented",
+      "fixture": "gallery:access-tokens"
+    },
+    {
+      "board": "DeskModels",
+      "state": {
+        "platform": "web",
+        "view": "loading|error"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
+      },
+      "status": "implemented",
+      "fixture": "gallery:models-page",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "loading"
+          },
+          "what": "The loading row's spinner animates",
+          "reason": "A still spinner reads as stuck; the board can only draw one frame"
+        }
+      ]
+    },
+    {
+      "board": "DeskKeyboardSettings",
+      "state": {
+        "platform": "desktop",
+        "state": "restore"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/keyboard-settings.tsx#KeyboardSettings"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskKeyboardSettings",
+      "state": {
+        "platform": "web",
+        "state": "browserConflicts|restore"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/keyboard-settings.tsx#KeyboardSettings"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-web"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "desktop",
+        "removal": "revokeDevice"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/devices/revoke-device-dialog.tsx#RevokeDeviceDialog"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
     }
   ]
 }

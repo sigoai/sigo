@@ -38,11 +38,12 @@ body{margin:0}
           </button>
         </header>
         <main style="flex: 1; min-height: 0; overflow: hidden">
-          <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 22px">
+          <!-- Form pattern (decision 0140): section label, surface-group group, 44px rows with 12px inset dividers. Visual choices keep preview cards; a choice of a value is a quiet value menu; one-of-few is a segmented control. Changes apply at once, no Save -->
+          <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 24px">
 
-      <section style="display: flex; flex-direction: column; gap: 6px">
-        <h2 style="margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Theme</h2>
-        <div style="{{groupPad}}">
+      <section style="{{section}}">
+        <div style="{{head}}"><h2 style="{{label}}">Theme</h2></div>
+        <div style="{{group}} padding: 12px">
           <div role="radiogroup" aria-label="Theme" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
             <sc-for list="{{themes}}" as="t" hint-placeholder-count="3">
               <button type="button" role="radio" aria-checked="{{t.on}}" style="{{t.cardStyle}}">
@@ -53,34 +54,33 @@ body{margin:0}
                     <span style="{{t.lineStyle2}}"></span>
                   </span>
                 </span>
-                <span style="font-weight: 500">{{t.name}}</span>
+                <span>{{t.name}}</span>
               </button>
             </sc-for>
           </div>
         </div>
       </section>
 
-      <section style="display: flex; flex-direction: column; gap: 6px">
-        <h2 style="margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Terminal</h2>
+      <section style="{{section}}">
+        <div style="{{head}}"><h2 style="{{label}}">Terminal</h2></div>
         <div style="{{group}}">
-          <div style="{{row}}">
-            <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Font</span><span style="font-size: 12px; color: var(--fg-subtle)">Monospace font; CJK characters align in two columns</span></span>
-            <label for="font" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Terminal font</label>
-            <select id="font" style="height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit"><option>JetBrains Mono</option><option>SF Mono</option><option disabled="">Berkeley Mono · not installed</option></select>
+          <div style="{{rowFirst}}">
+            <span style="{{text}}"><span id="font-label" style="{{title}}">Font</span><span style="{{sub}}">CJK characters take two columns</span></span>
+            <!-- A choice in a grouped list: quiet value menu (decision 0137). Fonts that are not installed show in the menu, disabled, with "not installed" -->
+            <button type="button" aria-haspopup="menu" aria-labelledby="font-label" style="{{valueBtn}}">JetBrains Mono<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg></button>
           </div>
-          <div style="{{rowSep}}">
-            <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Font size</span><span style="font-size: 12px; color: var(--fg-subtle)">When input is not from this device, only the local view scales; the PTY size on the computer stays the same</span></span>
-            <label for="size" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Terminal font size</label>
-            <input id="size" type="range" min="10" max="18" value="14" style="width: 160px; accent-color: var(--accent)">
-            <span style="width: 36px; text-align: right; font-family: var(--font-mono); color: var(--fg-muted)">14px</span>
+          <div style="{{row}}">
+            <span style="{{text}}"><label for="size" style="{{title}}">Font size</label><span style="{{sub}}">While observing, only your view scales, not the terminal on the computer</span></span>
+            <input id="size" type="range" min="10" max="20" value="14" style="width: 140px; flex: none; accent-color: var(--accent)">
+            <span style="width: 36px; flex: none; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-muted)">14 px</span>
           </div>
           <div style="{{rowStack}}">
-            <span style="font-weight: 500">Color scheme</span>
-            <div role="radiogroup" aria-label="Terminal color scheme" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+            <span id="scheme-label" style="{{title}}">Color scheme</span>
+            <div role="radiogroup" aria-labelledby="scheme-label" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
               <sc-for list="{{schemes}}" as="c" hint-placeholder-count="4">
                 <button type="button" role="radio" aria-checked="{{c.on}}" style="{{c.cardStyle}}">
-                  <span aria-hidden="true" style="{{c.preStyle}}"><span style="display: block"><span style="{{c.green}}">●</span> pnpm check</span><span style="display: block"><span style="{{c.amber}}">?</span> move to done?</span><span style="{{c.dimLine}}">  2 Wait until I finish testing</span></span>
-                  <span style="font-size: 12px; font-weight: 500; color: var(--fg)">{{c.name}}</span>
+                  <span aria-hidden="true" style="{{c.preStyle}}"><span style="display: block"><span style="{{c.green}}">●</span> pnpm check</span><span style="display: block"><span style="{{c.amber}}">?</span> move to done?</span><span style="{{c.dimLine}}">  2 Wait for CI</span></span>
+                  <span style="font-size: 12px; line-height: 16px">{{c.name}}</span>
                 </button>
               </sc-for>
             </div>
@@ -88,12 +88,12 @@ body{margin:0}
         </div>
       </section>
 
-      <section style="display: flex; flex-direction: column; gap: 6px">
-        <h2 style="margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Layout</h2>
+      <section style="{{section}}">
+        <div style="{{head}}"><h2 style="{{label}}">Layout</h2></div>
         <div style="{{group}}">
-          <div style="{{row}}">
-            <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Density</span><span style="font-size: 12px; color: var(--fg-subtle)">Compact reduces row height in the sidebar and tabs</span></span>
-            <div role="radiogroup" aria-label="Density" style="{{segTrack}}">
+          <div style="{{rowFirst}}">
+            <span style="{{text}}"><span id="density-label" style="{{title}}">Density</span><span style="{{sub}}">Compact makes sidebar rows and tabs shorter</span></span>
+            <div role="radiogroup" aria-labelledby="density-label" style="{{segTrack}} flex: none; width: 220px">
               <button type="button" role="radio" aria-checked="true" style="{{segOn}}">Comfortable</button>
               <button type="button" role="radio" aria-checked="false" style="{{segOff}}">Compact</button>
             </div>
@@ -111,14 +111,38 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // Settings groups = inset grouped (decision 0055, following macOS System Settings): dialog content area surface-card, group background fill-regular, radius card 12, no shadow;
-    // Row min height 44, 0.5px line-hair between rows, left inset 16 (dividers do not reach the left edge); controls are capsules
-    const group = 'background: var(--fill-regular); border-radius: var(--radius-card); overflow: hidden;';
-    const row = 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 12px 16px;';
-    const sep = 'margin-left: 16px; padding-left: 0; border-top: .5px solid var(--line-hair);';
-    const seg = 'height: 24px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px;';
+    // Settings form kit (decision 0140), the same in every Settings board: section label 13/18 600 fg, optional 12/16 fg-subtle description,
+    // surface-group group (radius-card, elevation-rest) with 44px rows whose content and hairline dividers sit 12px in from both edges;
+    // a row's second line is 12/16 fg-muted, since fg-subtle measures 4.17:1 on dark surface-group
+    const section = 'display: flex; flex-direction: column; gap: 8px;';
+    const head = 'display: flex; align-items: center; gap: 12px; min-height: 18px; padding: 0 12px;';
+    const label = 'flex: 1; margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg);';
+    const desc = 'margin: -4px 0 0; padding: 0 12px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    const group = 'border-radius: var(--radius-card); background: var(--surface-group); box-shadow: var(--elevation-rest); overflow: hidden;';
+    const rowAt = (first) => 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; margin: 0 12px; padding: 8px 0;' + (first ? '' : ' border-top: .5px solid var(--line-hair);');
+    const text = 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;';
+    const title = 'font-size: 13px; line-height: 18px; color: var(--fg);';
+    const sub = 'font-size: 12px; line-height: 16px; color: var(--fg-muted);';
+    const note = 'margin: 0; padding: 0 12px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    // Fields: visible label above (12/16 500 fg-muted), 30px capsule on fill-regular like the house Input / NativeSelect, helper below (12/16 fg-subtle)
+    const field = 'display: flex; flex-direction: column; gap: 6px;';
+    const fieldLabel = 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);';
+    const helper = 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    const input = 'height: 30px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; border-radius: var(--radius-capsule); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px; color: var(--fg);';
+    // Focus: a 2px line-focus ring that follows the control's shape
+    const inputFocus = input.replace('inset 0 0 0 1px var(--line-well)', 'inset 0 0 0 1px var(--line-well), 0 0 0 2px var(--line-focus)');
+    // Buttons: house Button small (26px capsule, 12px 500); one accent primary per form
+    const capsule = 'height: 26px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; text-decoration: none;';
+    const btn = capsule + ' background: var(--fill-regular); color: var(--fg);';
+    const ghostBtn = btn;
+    const quietBtn = capsule + ' background: transparent; color: var(--fg-muted);';
+    const primaryBtn = capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);';
+    const dangerBtn = capsule + ' font-weight: 600; background: var(--danger); color: var(--fg-on-danger);';
+    // One-of-few choice: segmented control, white thumb on a fill-segment capsule (decision 0055)
+    const segTrack = 'height: 30px; box-sizing: border-box; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment);';
+    const seg = (on) => 'flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'font-weight: 600; background: var(--fill-segment-on); color: var(--fg); box-shadow: var(--elevation-rest);' : 'font-weight: 500; background: transparent; color: var(--fg-muted);');
     // Option cards: selected = 2px indigo ring (interactive control), unselected = thin hair line
-    const option = (on) => 'display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 0; border-radius: var(--radius-card); font: inherit; color: var(--fg); text-align: left; background: var(--surface-card); box-shadow: 0 0 0 ' + (on ? '2px var(--accent)' : '.5px var(--line-hair)') + ';';
+    const option = (on) => 'display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 0; border-radius: var(--radius-card); font: inherit; font-size: 13px; line-height: 18px; color: var(--fg); text-align: left; background: var(--surface-card); box-shadow: 0 0 0 ' + (on ? '2px var(--accent)' : '.5px var(--line-hair)') + ';';
     // Theme thumbnails depict that theme itself, so they use the Foundations values for that theme and do not change with the current theme
     const th = (name, on, bg, side, line) => ({
       name, on: on ? 'true' : 'false', cardStyle: option(on),
@@ -148,12 +172,12 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform: this.props.platform ?? 'desktop',
       themes, schemes,
-      group, groupPad: group + ' padding: 16px;',
-      row, rowSep: row + ' ' + sep,
-      rowStack: 'display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px 0; margin-left: 16px; border-top: .5px solid var(--line-hair);',
-      segTrack: 'height: 28px; box-sizing: border-box; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment); flex: none;',
-      segOn: seg + ' font-weight: 600; background: var(--fill-segment-on); color: var(--fg);',
-      segOff: seg + ' background: transparent; color: var(--fg-muted);'
+      section, head, label, group, text, title, sub, segTrack,
+      rowFirst: rowAt(true), row: rowAt(false),
+      rowStack: rowAt(false) + ' flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 0 12px;',
+      // Quiet value menu (decision 0137): value text with an up-down chevron, no fill until hover
+      valueBtn: 'height: 28px; flex: none; margin-right: -6px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg); font: inherit; font-size: 13px; line-height: 18px; white-space: nowrap;',
+      segOn: seg(true), segOff: seg(false)
     };
   }
 }

@@ -3,7 +3,7 @@
 # Desktop · This computer (DeskComputerService)
 
 - Source: [DeskComputerService.dc.html](../DeskComputerService.dc.html)
-- Source hash: `sha256:7b130bc1a4926d72`
+- Source hash: `sha256:bb4f65349de194e4`
 - Page title: Desktop · This computer
 - Group: Desktop / Web
 - Preview size: 615 × 141
@@ -45,7 +45,7 @@ Does not reference shared components.
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fg-subtle`, `--fill-regular`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--surface-card`
+`--accent`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fill-regular`, `--font-sans`, `--radius-capsule`, `--radius-card`, `--status-attention`, `--surface-card`, `--surface-group`
 
 ## Structure
 
@@ -57,19 +57,12 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “{{description}}”
   - if `{{hasAction}}`
     - button type=“button” “{{action}}”
-  - if `{{canRemove}}`
-    - “Remove Sigo from this computer”
-    - “Stops the computer service and removes its system registration.”
-    - button type=“button” “Remove Sigo...”
 
 ## Copy
 
 ### Template
 
 - “This computer”
-- “Remove Sigo from this computer”
-- “Stops the computer service and removes its system registration.”
-- “Remove Sigo...”
 
 ### Script (default data and state-switched copy)
 

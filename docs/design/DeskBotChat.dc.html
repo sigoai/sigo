@@ -358,43 +358,15 @@ body{margin:0}
               </a>
             </div>
           </sc-if>
-          <sc-if value="{{isMaterials}}" hint-placeholder-val="{{ false }}">
-            <section aria-label="Delivery evidence" style="display: flex; flex-direction: column; gap: 6px">
-              <h3 style="{{groupHead}}">Delivery evidence</h3>
-              <div style="{{groupBox}}">
-                <sc-for list="{{deliverables}}" as="d" hint-placeholder-count="4">
-                  <a href="#" style="{{d.rowStyle}}">
-                    <span style="width: 16px; flex: none; display: grid; place-items: center; color: {{d.tone}}">
-                      <sc-if value="{{d.isPr}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="12.5" r="1.5"></circle><path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7"></path></svg></sc-if>
-                      <sc-if value="{{d.isShot}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"></rect><path d="M2 11l3.5-3 3 2.5 2-1.5L14 11.5"></path></svg></sc-if>
-                      <sc-if value="{{d.isPreview}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg></sc-if>
-                    </span>
-                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                      <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 17px">{{d.title}}</span>
-                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{d.meta}}</span>
-                    </span>
-                  </a>
-                </sc-for>
-              </div>
-            </section>
-            <section aria-label="Rules and memory" style="display: flex; flex-direction: column; gap: 6px">
-              <h3 style="{{groupHead}}">Rules and memory</h3>
-              <div style="{{groupBox}}">
-                <sc-for list="{{docs}}" as="f" hint-placeholder-count="2">
-                  <a href="#" style="{{f.rowStyle}}">
-                    <span style="width: 16px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg></span>
-                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                      <span style="font-family: var(--font-mono); font-size: 12px; line-height: 17px">{{f.name}}</span>
-                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{f.meta}}</span>
-                    </span>
-                  </a>
-                </sc-for>
-              </div>
-            </section>
-          </sc-if>
       </div>
       </div>
     </aside>
+  </sc-if>
+  <sc-if value="{{isMaterials}}" hint-placeholder-val="{{ false }}">
+    <!-- Bot home on the Materials tab is drawn by DeskBotMaterials (decision 0139): the same rail, card and identity, at window height. Its card body scrolls; this state shows the top -->
+    <div style="position: absolute; top: 0; right: 0; bottom: 0; width: 340px; display: flex; flex-direction: column">
+      <dc-import name="DeskBotMaterials" theme="{{theme}}" view="list" status="{{homeStatus}}" usage="{{usageHint}}" height="100%" hint-size="340px,100%"></dc-import>
+    </div>
   </sc-if>
   </sc-if>
   <sc-if value="{{hasFailure}}" hint-placeholder-val="{{ false }}">
@@ -512,7 +484,7 @@ class Component extends DCLogic {
       platform: this.props.platform ?? 'desktop',
       shellBots: env === 'online' ? 'populated' : env,
       avatarSmall: botDots(1), avatarLarge: botDots(1, 11),
-      panelOpen: open ? 'true' : 'false', hasPanel: open,
+      panelOpen: open ? 'true' : 'false', hasPanel: open && panel !== 'materials',
       mainStyle: 'position: absolute; top: 0; bottom: 0; left: 264px; right: ' + (open ? '340px' : '0px') + '; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 6px 6px 6px;',
       rightRailToggleLabel: open ? 'Hide Bot home' : 'Show Bot home',
       rightRailToggleBtn: open ? railIconBtnOn : railIconBtn,
@@ -524,7 +496,7 @@ class Component extends DCLogic {
       groupHead: 'margin: 0; padding: 0 4px; font-size: 13px; line-height: 18px; font-weight: 700;',
       groupBox: 'border-radius: var(--radius-card); background: var(--surface-group); box-shadow: var(--elevation-rest); overflow: hidden;',
       isOffline: env === 'localOffline', isLocked: env === 'quotaExhausted', hasInput: env !== 'quotaExhausted',
-      homeStatus, hasUsageHint: env === 'online',
+      homeStatus, hasUsageHint: env === 'online', usageHint: env === 'online' ? '12 min of cloud computer left today' : '',
       tabs: [tab('tasks', 'Tasks'), tab('materials', 'Materials')],
       isTasks: panel === 'tasks', isMaterials: panel === 'materials', isSettings: settings, isHome: !settings,
       notReady: !ready, readinessLabel: readinessLabels[model], readyDot: dotStyle(model),
@@ -543,7 +515,7 @@ class Component extends DCLogic {
       rowFirst: settingsRow(true), rowNext: settingsRow(false), linkRow: settingsRow(false),
       rowText: 'flex: 1; min-width: 0; display: flex; flex-direction: column;',
       rowTitle: 'font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-      rowSub: 'display: flex; align-items: center; gap: 5px; font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+      rowSub: 'display: flex; align-items: center; gap: 5px; font-size: 12px; line-height: 16px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
       markBox: 'width: 16px; height: 18px; flex: none; display: grid; place-items: center; color: var(--fg);',
       textBtn: textAction('var(--fg-muted)'), fixBtn: textAction('var(--accent)'),
       menuBtn: 'height: 26px; flex: none; margin-right: -6px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; white-space: nowrap;',
@@ -558,17 +530,7 @@ class Component extends DCLogic {
         { label: 'Needs you', count: 2, items: rows([task('needs', 'ZIO-41', 'Fix Safari pay click', 'To review'), task('needs', 'ZIO-43', 'Add index to orders table', 'Guardrail')], 40) },
         { label: 'In progress', count: 2, items: rows([task('work', 'ZIO-45', 'Checkout page first paint slow, 1.2s'), task('wait', 'ZIO-40', 'Coupon stacking rules', 'Waiting CI')], 40) },
         { label: 'Planned', count: 1, items: rows([task('plan', 'ZIO-46', 'Retire legacy payment SDK')], 40) }
-      ],
-      deliverables: rows([
-        { title: 'PR #10812 fixes Safari pay click', meta: 'ZIO-41 · 18 min ago', isPr: true, isShot: false, isPreview: false, tone: 'var(--status-done)' },
-        { title: 'Live preview zio-41', meta: 'ZIO-41 · cloud computer', isPr: false, isShot: false, isPreview: true, tone: 'var(--accent)' },
-        { title: 'QA screenshots (3), recording (1)', meta: 'ZIO-41 · 18 min ago', isPr: false, isShot: true, isPreview: false, tone: 'var(--fg-muted)' },
-        { title: 'PR #10806 coupon stacking', meta: 'ZIO-40 · yesterday', isPr: true, isShot: false, isPreview: false, tone: 'var(--status-done)' }
-      ], 48),
-      docs: rows([
-        { name: 'SOUL.md', meta: 'Role and rules · you edited 3 days ago' },
-        { name: 'MEMORY.md', meta: 'Memory · Iris saved 2 notes today' }
-      ], 48)
+      ]
     };
   }
 }

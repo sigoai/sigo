@@ -38,28 +38,54 @@ body{margin:0}
           </button>
         </header>
         <main style="flex: 1; min-height: 0; overflow: hidden">
-          <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 22px">
-            <!-- Purpose: what a token is for and what it cannot do (ADR-0050). Same intro paragraph style as DeskModels -->
-            <p style="margin: 0; color: var(--fg-muted); line-height: 19px">Personal access tokens let scripts, CI, and the <code style="{{code}}">sigo</code> CLI sign in to your account without a browser. A token can’t manage tokens, sign-in methods, or your account, and it never makes a device trusted.</p>
+          <!-- Settings form pattern (decision 0140): one-line intro, then sections of label, optional one-line description, surface-group group with 12px inset dividers, 44px rows -->
+          <div style="max-width: 720px; margin: 0 auto; padding: 16px 32px 32px; display: flex; flex-direction: column; gap: 24px">
+            <!-- Purpose in one line (decision 0140). What a token cannot do moves to the Create dialog, where it matters -->
+            <p style="{{intro}}">Let scripts, CI, and the <code style="{{code}}">sigo</code> CLI sign in to your account without a browser.</p>
 
-            <!-- Empty: one centered card with the create action, then how to use a token -->
+            <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
+              <!-- Loading: the group's shape with three quiet bars, so the page does not jump when rows arrive -->
+              <section aria-label="Loading tokens" aria-busy="true" style="{{section}}">
+                <div style="{{head}}"><h2 style="{{label}}">Tokens</h2></div>
+                <div style="{{group}}">
+                  <sc-for list="{{skeletons}}" as="k" hint-placeholder-count="3">
+                    <div style="{{k.row}}"><span style="{{k.bar}}"></span><span style="{{k.bar2}}"></span></div>
+                  </sc-for>
+                </div>
+              </section>
+            </sc-if>
+
+            <sc-if value="{{isError}}" hint-placeholder-val="{{ false }}">
+              <!-- Load error: says what failed and offers the one fix in the same place the list would be -->
+              <section style="{{section}}">
+                <div style="{{head}}"><h2 style="{{label}}">Tokens</h2></div>
+                <div style="{{group}}">
+                  <div role="alert" style="{{rowFirst}}">
+                    <span style="{{text}}">
+                      <span style="{{title}} color: var(--danger);">Could not load Personal access tokens</span>
+                      <span style="{{sub}}">Check your network and try again.</span>
+                    </span>
+                    <button type="button" style="{{btn}}">Retry</button>
+                  </div>
+                </div>
+              </section>
+            </sc-if>
+
+            <!-- Empty: one card with the page's single primary action, then how to use a token. No generic icon (decision 0134) -->
             <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
-              <section aria-label="No tokens" style="{{group}} display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 24px; text-align: center">
-                <span aria-hidden="true" style="width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg-muted)">
-                  <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="10.5" r="3"></circle><path d="M7.6 8.4L13.5 2.5M11.5 4.5l1.5 1.5M10 6l1.2 1.2"></path></svg>
-                </span>
+              <section aria-label="No tokens" style="{{group}} display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 24px; text-align: center">
                 <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">No Personal access tokens yet</h2>
-                <p style="margin: 0; max-width: 420px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Create one for each script, CI pipeline, or server, so you can revoke it on its own later.</p>
-                <button type="button" style="{{primaryBtn}} margin-top: 4px">Create token</button>
+                <p style="margin: 0; max-width: 420px; font-size: 12px; line-height: 16px; color: var(--fg-muted)">Create one for each script, CI pipeline, or server, so you can revoke it on its own later.</p>
+                <button type="button" style="{{primaryBtn}} margin-top: 8px">Create token</button>
               </section>
 
-              <section style="display: flex; flex-direction: column; gap: 8px">
-                <h2 style="{{sectionTitle}}">How to use a token</h2>
-                <!-- Reference content, not settings: no group fill, so snippets are the only filled surface -->
-                <div style="display: flex; flex-direction: column; gap: 14px; padding: 4px 0 0 12px">
+              <section style="{{section}}">
+                <div style="{{head}}"><h2 style="{{label}}">How to use a token</h2></div>
+                <!-- Reference content, not settings: one group, each use a label above its snippet -->
+                <div style="{{group}}">
                   <sc-for list="{{usage}}" as="u" hint-placeholder-count="3">
-                    <div style="display: flex; flex-direction: column; gap: 6px">
-                      <span style="font-weight: 500">{{u.title}}</span>
+                    <div style="{{u.row}}">
+                      <span style="{{fieldLabel}}">{{u.title}}</span>
                       <code style="{{snippet}}">{{u.code}}</code>
                     </div>
                   </sc-for>
@@ -67,12 +93,14 @@ body{margin:0}
               </section>
             </sc-if>
 
-            <!-- List: header with count and Create token, then one row per token -->
+            <!-- List: section label with the count as its description and the page's one primary action, then one row per token -->
             <sc-if value="{{hasList}}" hint-placeholder-val="{{ true }}">
-              <section style="display: flex; flex-direction: column; gap: 8px">
-                <div style="display: flex; align-items: center; gap: 12px; padding: 0 0 0 12px">
-                  <h2 style="flex: 1; margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Tokens</h2>
-                  <span style="font-size: 12px; color: var(--fg-subtle)">{{countLabel}}</span>
+              <section style="{{section}}">
+                <div style="{{head}}">
+                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <h2 style="{{label}}">Tokens</h2>
+                    <span style="{{sub}}">{{countLabel}}</span>
+                  </span>
                   <button type="button" style="{{primaryBtn}}">
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
                     Create token
@@ -81,11 +109,11 @@ body{margin:0}
                 <ul aria-label="Personal access tokens" style="{{group}} margin: 0; padding: 0; list-style: none">
                   <sc-for list="{{tokens}}" as="t" hint-placeholder-count="5">
                     <li style="{{t.rowStyle}}">
-                      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                      <span style="{{text}}">
                         <span style="{{t.nameStyle}}">{{t.name}}</span>
-                        <span style="font-size: 12px; line-height: 17px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><code style="{{codeSubtle}}">{{t.prefix}}</code> · Created {{t.created}} · {{t.used}}</span>
+                        <span style="{{sub}} white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><code style="{{codeSubtle}}">{{t.prefix}}</code> · Created {{t.created}} · {{t.used}}</span>
                       </span>
-                      <span style="width: 150px; flex: none; display: flex; align-items: center; gap: 6px; font-size: 12px; {{t.expiryStyle}}">
+                      <span style="width: 150px; flex: none; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; {{t.expiryStyle}}">
                         <sc-if value="{{t.soon}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg></sc-if>
                         <sc-if value="{{t.expired}}" hint-placeholder-val="{{ false }}"><span style="height: 18px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg-muted); font-size: 11px; font-weight: 500">Expired</span></sc-if>
                         {{t.expiry}}
@@ -94,52 +122,53 @@ body{margin:0}
                     </li>
                   </sc-for>
                 </ul>
-                <p style="margin: 0; padding: 0 12px; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Send a token as <code style="{{codeSubtle}}">Authorization: Bearer</code>, or link a computer with <code style="{{codeSubtle}}">sigo computer link --token</code>. Expired tokens stop working but stay here until you delete them.</p>
+                <p style="{{note}}">Send a token as <code style="{{codeSubtle}}">Authorization: Bearer</code>, or link a computer with <code style="{{codeSubtle}}">sigo computer link --token</code>. Expired tokens stay listed until you delete them.</p>
               </section>
             </sc-if>
           </div>
         </main>
       </div>
 
-      <!-- Create: stacked inside Settings like Workspace settings dialogs (decision 0100). Name, Expiration (default 90 days), full-access warning -->
+      <!-- Create: stacked inside Settings like Workspace settings dialogs (decision 0100). Fields follow decision 0140: label above, 30px capsule control, helper below; Create token is the one primary action -->
       <sc-if value="{{creating}}" hint-placeholder-val="{{ false }}">
         <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
         <form role="dialog" aria-modal="true" aria-labelledby="create-title" style="{{dialog}}">
           <h2 id="create-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Create Personal access token</h2>
-          <label style="display: flex; flex-direction: column; gap: 6px">
+          <label style="{{field}}">
             <span style="{{fieldLabel}}">Name</span>
-            <span style="{{input}}">GitHub Actions deploy<span aria-hidden="true" style="display: inline-block; width: 1px; height: 14px; margin-left: 1px; background: var(--fg)"></span></span>
-            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">What will use this token? Up to 64 characters.</span>
+            <span style="{{inputFocus}}">GitHub Actions deploy<span aria-hidden="true" style="display: inline-block; width: 1px; height: 14px; margin-left: 1px; background: var(--fg)"></span></span>
+            <span style="{{helper}}">What will use this token? Up to 64 characters.</span>
           </label>
-          <div style="display: flex; flex-direction: column; gap: 6px">
+          <div style="{{field}}">
             <span id="expiry-label" style="{{fieldLabel}}">Expiration</span>
-            <!-- Segmented control (decision 0055): surface-float thumb on a fill-regular track -->
-            <div role="radiogroup" aria-labelledby="expiry-label" style="display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-regular)">
+            <!-- One-of-few choice: segmented control (decision 0055) -->
+            <div role="radiogroup" aria-labelledby="expiry-label" style="{{segTrack}}">
               <sc-for list="{{expiries}}" as="e" hint-placeholder-count="5">
                 <button type="button" role="radio" aria-checked="{{e.checked}}" style="{{e.style}}">{{e.label}}</button>
               </sc-for>
             </div>
-            <sc-if value="{{hasExpiry}}" hint-placeholder-val="{{ true }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Expires on Mar 9, 2027.</span></sc-if>
+            <sc-if value="{{hasExpiry}}" hint-placeholder-val="{{ true }}"><span style="{{helper}}">Expires on Mar 9, 2027.</span></sc-if>
+            <!-- No expiry: the warning takes the helper's place, in status-attention -->
+            <sc-if value="{{noExpiry}}" hint-placeholder-val="{{ false }}">
+              <span role="note" style="{{helper}} display: flex; gap: 6px; color: var(--status-attention)">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px"><path d="M8 1.8l6.4 11.4H1.6z"></path><path d="M8 6.4v3.2M8 11.6v.1"></path></svg>
+                <span>This token never expires. If it leaks, it keeps working until you revoke it. Choose an expiry unless a long-running server needs this token.</span>
+              </span>
+            </sc-if>
           </div>
-          <!-- No expiry: the warning replaces the expiry date line -->
-          <sc-if value="{{noExpiry}}" hint-placeholder-val="{{ false }}">
-            <div role="note" style="display: flex; gap: 10px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--status-attention-dim)">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px; color: var(--status-attention)"><path d="M8 1.8l6.4 11.4H1.6z"></path><path d="M8 6.4v3.2M8 11.6v.1"></path></svg>
-              <span style="font-size: 12px; line-height: 18px; color: var(--fg)">This token never expires. If it leaks, it keeps working until you revoke it. Choose an expiry unless a long-running server needs this token.</span>
-            </div>
-          </sc-if>
-          <div role="note" style="display: flex; gap: 10px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--fill-regular)">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px; color: var(--fg-muted)"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 015 0v2"></path></svg>
-            <span style="font-size: 12px; line-height: 18px; color: var(--fg)">Tokens grant full access to your account. Treat them like passwords.</span>
-          </div>
+          <!-- What a token can and cannot do, said once, next to the action that makes one (moved from the page intro) -->
+          <p role="note" style="margin: 0; display: flex; gap: 8px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--fill-faint); font-size: 12px; line-height: 16px; color: var(--fg-muted)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 015 0v2"></path></svg>
+            <span>Treat it like a password: it signs in as you. It can't manage tokens, sign-in methods, or your account, and never makes a device trusted.</span>
+          </p>
           <!-- Limit: the create request is rejected at 50 active tokens; the dialog keeps the input and says what to do -->
           <sc-if value="{{atLimit}}" hint-placeholder-val="{{ false }}">
-            <p role="alert" style="margin: 0; display: flex; gap: 8px; font-size: 12px; line-height: 18px; color: var(--danger)">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-top: 2px"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 4.8v3.6M8 11v.1"></path></svg>
+            <p role="alert" style="margin: 0; display: flex; gap: 8px; font-size: 12px; line-height: 16px; color: var(--danger)">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-top: 1px"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 4.8v3.6M8 11v.1"></path></svg>
               <span>You already have 50 active tokens, the most an account can have. Revoke one you no longer use, then try again.</span>
             </p>
           </sc-if>
-          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px">
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
             <button type="button" style="{{ghostBtn}}">Cancel</button>
             <button type="submit" style="{{primaryBtn}}">Create token</button>
           </div>
@@ -192,20 +221,45 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["empty","list","create","noExpiry","created","revoke","limit"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["empty","list","create","noExpiry","created","revoke","limit","loading","error"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const view = this.props.view ?? 'list';
-    // Inset grouped settings rows (decision 0055), same spec as DeskDevices
-    const group = 'background: var(--fill-regular); border-radius: var(--radius-card); overflow: hidden;';
-    const row = 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px;';
-    const rowAt = (first) => row + (first ? '' : ' margin-left: 16px; padding-left: 0; border-top: .5px solid var(--line-hair);');
-    const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
+    // Settings form kit (decision 0140), the same in every Settings board: section label 13/18 600 fg, optional 12/16 fg-subtle description,
+    // surface-group group (radius-card, elevation-rest) with 44px rows whose content and hairline dividers sit 12px in from both edges;
+    // a row's second line is 12/16 fg-muted, since fg-subtle measures 4.17:1 on dark surface-group
+    const section = 'display: flex; flex-direction: column; gap: 8px;';
+    const head = 'display: flex; align-items: center; gap: 12px; min-height: 18px; padding: 0 12px;';
+    const label = 'flex: 1; margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg);';
+    const desc = 'margin: -4px 0 0; padding: 0 12px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    const group = 'border-radius: var(--radius-card); background: var(--surface-group); box-shadow: var(--elevation-rest); overflow: hidden;';
+    const rowAt = (first) => 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; margin: 0 12px; padding: 8px 0;' + (first ? '' : ' border-top: .5px solid var(--line-hair);');
+    const text = 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;';
+    const title = 'font-size: 13px; line-height: 18px; color: var(--fg);';
+    const sub = 'font-size: 12px; line-height: 16px; color: var(--fg-muted);';
+    const note = 'margin: 0; padding: 0 12px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    // Fields: visible label above (12/16 500 fg-muted), 30px capsule on fill-regular like the house Input / NativeSelect, helper below (12/16 fg-subtle)
+    const field = 'display: flex; flex-direction: column; gap: 6px;';
+    const fieldLabel = 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);';
+    const helper = 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    const input = 'height: 30px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; border-radius: var(--radius-capsule); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px; color: var(--fg);';
+    // Focus: a 2px line-focus ring that follows the control's shape
+    const inputFocus = input.replace('inset 0 0 0 1px var(--line-well)', 'inset 0 0 0 1px var(--line-well), 0 0 0 2px var(--line-focus)');
+    // Buttons: house Button small (26px capsule, 12px 500); one accent primary per form
+    const capsule = 'height: 26px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; text-decoration: none;';
+    const btn = capsule + ' background: var(--fill-regular); color: var(--fg);';
+    const ghostBtn = btn;
+    const quietBtn = capsule + ' background: transparent; color: var(--fg-muted);';
+    const primaryBtn = capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);';
+    const dangerBtn = capsule + ' font-weight: 600; background: var(--danger); color: var(--fg-on-danger);';
+    // One-of-few choice: segmented control, white thumb on a fill-segment capsule (decision 0055)
+    const segTrack = 'height: 30px; box-sizing: border-box; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment);';
+    const seg = (on) => 'flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'font-weight: 600; background: var(--fill-segment-on); color: var(--fg); box-shadow: var(--elevation-rest);' : 'font-weight: 500; background: transparent; color: var(--fg-muted);');
     // Sample token assembled from parts so the board source never holds a string the secret scanner would match
     const fullToken = ['sigo', 'pat', 'Ab3xK9mQ2vLr7TzW4nYp8sHc1dFg6j' + '0eXq2B'].join('_');
     // Today on the board is Dec 9, 2026. Expires soon = within 7 days (status-attention, like expiring invitations in DeskWorkspaceMembers)
-    const tok = (name, prefix, created, used, kind, expiry) => ({ name, prefix: 'sigo_pat_' + prefix + '…', created, used, expiry, kind });
+    const tok = (name, prefix, created, used, kind, expiry) => ({ name, prefix: 'sigo_pat_' + prefix + '...', created, used, expiry, kind });
     const list = [
       tok('GitHub Actions deploy', 'Ab3x', 'Nov 12', 'Last used 2 hours ago', 'date', 'Expires Feb 10, 2027'),
       tok('staging agent', 'Q7mK', 'Oct 3', 'Last used 5 minutes ago', 'none', 'No expiry'),
@@ -217,9 +271,9 @@ class Component extends DCLogic {
       ...t,
       soon: t.kind === 'soon', expired: t.kind === 'expired',
       rowStyle: rowAt(i === 0),
-      nameStyle: 'font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (t.kind === 'expired' ? ' color: var(--fg-muted);' : ''),
+      nameStyle: title + ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (t.kind === 'expired' ? ' color: var(--fg-muted);' : ''),
       expiryStyle: t.kind === 'soon' ? 'color: var(--status-attention); font-weight: 500;' : 'color: var(--fg-muted);',
-      // An expired token no longer works, so its row offers Delete instead of Revoke
+      // An expired token no longer works, so its row offers Delete instead of Revoke, and Delete needs no confirmation (decision 0100)
       action: t.kind === 'expired' ? 'Delete' : 'Revoke',
       actionLabel: (t.kind === 'expired' ? 'Delete ' : 'Revoke ') + t.name
     }));
@@ -227,38 +281,36 @@ class Component extends DCLogic {
       { title: 'Link a computer without a browser', code: 'sigo computer link --token <token>' },
       { title: 'Or set it in the environment for scripts and CI', code: 'SIGO_TOKEN=<token> sigo computer link' },
       { title: 'Call the Sigo API', code: 'Authorization: Bearer <token>' }
-    ];
+    ].map((u, i) => ({ ...u, row: 'display: flex; flex-direction: column; gap: 6px; margin: 0 12px; padding: 12px 0;' + (i ? ' border-top: .5px solid var(--line-hair);' : '') }));
     const noExpiry = view === 'noExpiry';
-    const expiries = ['7 days', '30 days', '90 days', '1 year', 'No expiry'].map((label) => {
-      const on = noExpiry ? label === 'No expiry' : label === '90 days';
-      return { label, checked: String(on),
-        style: 'flex: 1; height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'background: var(--surface-float); color: var(--fg); font-weight: 600; box-shadow: var(--elevation-rest);' : 'background: transparent; color: var(--fg-muted); font-weight: 500;') };
+    const expiries = ['7 days', '30 days', '90 days', '1 year', 'No expiry'].map((l) => {
+      const on = noExpiry ? l === 'No expiry' : l === '90 days';
+      return { label: l, checked: String(on), style: seg(on) };
     });
     const snippets = [
       { title: 'Link a computer', code: 'sigo computer link --token ' + fullToken, copyLabel: 'Copy sigo computer link command' },
       { title: 'Scripts and CI', code: 'SIGO_TOKEN=' + fullToken, copyLabel: 'Copy SIGO_TOKEN line' }
     ];
-    const dialog = 'position: absolute; left: 50%; top: 50%; width: 500px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);';
+    const skeletonBar = (w) => 'display: block; height: 8px; width: ' + w + '; border-radius: var(--radius-capsule); background: var(--fill-regular);';
+    const skeletons = [0, 1, 2].map((i) => ({ row: rowAt(i === 0) + ' flex-direction: column; align-items: flex-start; justify-content: center; gap: 6px;', bar: skeletonBar(['38%', '30%', '44%'][i]), bar2: skeletonBar(['62%', '54%', '58%'][i]) }));
+    const dialog = 'position: absolute; left: 50%; top: 50%; width: 500px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 16px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform: this.props.platform ?? 'desktop',
-      isEmpty: view === 'empty', hasList: view !== 'empty',
+      isLoading: view === 'loading', isError: view === 'error',
+      isEmpty: view === 'empty', hasList: !['empty', 'loading', 'error'].includes(view),
       creating: view === 'create' || noExpiry || view === 'limit',
       noExpiry, hasExpiry: !noExpiry, atLimit: view === 'limit',
       created: view === 'created', revoking: view === 'revoke',
       countLabel: view === 'limit' ? '50 of 50 active' : '4 of 50 active',
-      tokens, usage, expiries, snippets, fullToken,
-      group,
-      sectionTitle: 'margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle);',
-      fieldLabel: 'font-size: 12px; font-weight: 500; color: var(--fg-muted);',
-      input: 'height: 30px; box-sizing: border-box; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-well-focus), 0 0 0 3px var(--line-focus); font-size: 13px;',
+      tokens, usage, expiries, snippets, fullToken, skeletons,
+      section, head, label, group, rowFirst: rowAt(true), text, title, sub, note,
+      field, fieldLabel, helper, inputFocus, segTrack,
+      intro: 'margin: 0; padding: 0 12px; font-size: 13px; line-height: 18px; color: var(--fg-muted);',
       code: 'font-family: var(--font-mono); font-size: 12px; color: var(--fg);',
       codeSubtle: 'font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted);',
-      snippet: 'display: block; padding: 6px 10px; border-radius: var(--radius-row); background: var(--fill-strong); font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg);',
-      btn: capsule + ' height: 26px; font-weight: 500; background: var(--fill-strong); color: var(--fg);',
-      ghostBtn: capsule + ' background: var(--fill-strong); color: var(--fg); font-weight: 500;',
-      primaryBtn: capsule + ' background: var(--accent); color: var(--fg-on-accent); font-weight: 600;',
-      dangerBtn: capsule + ' background: var(--danger); color: var(--fg-on-danger); font-weight: 600;',
+      snippet: 'display: block; padding: 6px 10px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg);',
+      btn, ghostBtn, primaryBtn, dangerBtn,
       dialog,
       dialogNarrow: dialog.replace('width: 500px', 'width: 400px')
     };

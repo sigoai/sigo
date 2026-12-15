@@ -3,7 +3,7 @@
 # Desktop · Plan (DeskPlanUsage)
 
 - Source: [DeskPlanUsage.dc.html](../DeskPlanUsage.dc.html)
-- Source hash: `sha256:5fd2bd996af9f88d`
+- Source hash: `sha256:ac41fb9515bc0acf`
 - Page title: Desktop · Plan
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -23,41 +23,43 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, plan=free / pro / proYearly / max / canceling / pastDue / appStore | desktop | not-started | 0 |
-| platform=web, plan=free / pro / proYearly / max / canceling / pastDue / appStore | web | not-started | 0 |
+| platform=desktop, plan=proYearly / canceling / pastDue / appStore | desktop | not-started | 0 |
+| platform=desktop, plan=free / pro / max | desktop | implemented | 3 |
+| platform=web, plan=proYearly / canceling / pastDue / appStore | web | not-started | 0 |
+| platform=web, plan=free / pro / max | web | implemented | 3 |
 
 State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/export/DeskPlanUsage/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, plan=free | dark | `DeskPlanUsage/platform-desktop__plan-free.dark.png` |
-| platform=desktop, plan=free | light | `DeskPlanUsage/platform-desktop__plan-free.light.png` |
-| platform=desktop, plan=pro | dark | `DeskPlanUsage/platform-desktop__plan-pro.dark.png` |
-| platform=desktop, plan=pro | light | `DeskPlanUsage/platform-desktop__plan-pro.light.png` |
 | platform=desktop, plan=proYearly | dark | `DeskPlanUsage/platform-desktop__plan-proYearly.dark.png` |
 | platform=desktop, plan=proYearly | light | `DeskPlanUsage/platform-desktop__plan-proYearly.light.png` |
-| platform=desktop, plan=max | dark | `DeskPlanUsage/platform-desktop__plan-max.dark.png` |
-| platform=desktop, plan=max | light | `DeskPlanUsage/platform-desktop__plan-max.light.png` |
 | platform=desktop, plan=canceling | dark | `DeskPlanUsage/platform-desktop__plan-canceling.dark.png` |
 | platform=desktop, plan=canceling | light | `DeskPlanUsage/platform-desktop__plan-canceling.light.png` |
 | platform=desktop, plan=pastDue | dark | `DeskPlanUsage/platform-desktop__plan-pastDue.dark.png` |
 | platform=desktop, plan=pastDue | light | `DeskPlanUsage/platform-desktop__plan-pastDue.light.png` |
 | platform=desktop, plan=appStore | dark | `DeskPlanUsage/platform-desktop__plan-appStore.dark.png` |
 | platform=desktop, plan=appStore | light | `DeskPlanUsage/platform-desktop__plan-appStore.light.png` |
-| platform=web, plan=free | dark | `DeskPlanUsage/platform-web__plan-free.dark.png` |
-| platform=web, plan=free | light | `DeskPlanUsage/platform-web__plan-free.light.png` |
-| platform=web, plan=pro | dark | `DeskPlanUsage/platform-web__plan-pro.dark.png` |
-| platform=web, plan=pro | light | `DeskPlanUsage/platform-web__plan-pro.light.png` |
+| platform=desktop, plan=free | dark | `DeskPlanUsage/platform-desktop__plan-free.dark.png` |
+| platform=desktop, plan=free | light | `DeskPlanUsage/platform-desktop__plan-free.light.png` |
+| platform=desktop, plan=pro | dark | `DeskPlanUsage/platform-desktop__plan-pro.dark.png` |
+| platform=desktop, plan=pro | light | `DeskPlanUsage/platform-desktop__plan-pro.light.png` |
+| platform=desktop, plan=max | dark | `DeskPlanUsage/platform-desktop__plan-max.dark.png` |
+| platform=desktop, plan=max | light | `DeskPlanUsage/platform-desktop__plan-max.light.png` |
 | platform=web, plan=proYearly | dark | `DeskPlanUsage/platform-web__plan-proYearly.dark.png` |
 | platform=web, plan=proYearly | light | `DeskPlanUsage/platform-web__plan-proYearly.light.png` |
-| platform=web, plan=max | dark | `DeskPlanUsage/platform-web__plan-max.dark.png` |
-| platform=web, plan=max | light | `DeskPlanUsage/platform-web__plan-max.light.png` |
 | platform=web, plan=canceling | dark | `DeskPlanUsage/platform-web__plan-canceling.dark.png` |
 | platform=web, plan=canceling | light | `DeskPlanUsage/platform-web__plan-canceling.light.png` |
 | platform=web, plan=pastDue | dark | `DeskPlanUsage/platform-web__plan-pastDue.dark.png` |
 | platform=web, plan=pastDue | light | `DeskPlanUsage/platform-web__plan-pastDue.light.png` |
 | platform=web, plan=appStore | dark | `DeskPlanUsage/platform-web__plan-appStore.dark.png` |
 | platform=web, plan=appStore | light | `DeskPlanUsage/platform-web__plan-appStore.light.png` |
+| platform=web, plan=free | dark | `DeskPlanUsage/platform-web__plan-free.dark.png` |
+| platform=web, plan=free | light | `DeskPlanUsage/platform-web__plan-free.light.png` |
+| platform=web, plan=pro | dark | `DeskPlanUsage/platform-web__plan-pro.dark.png` |
+| platform=web, plan=pro | light | `DeskPlanUsage/platform-web__plan-pro.light.png` |
+| platform=web, plan=max | dark | `DeskPlanUsage/platform-web__plan-max.dark.png` |
+| platform=web, plan=max | light | `DeskPlanUsage/platform-web__plan-max.light.png` |
 
 ## Shared components
 
@@ -66,7 +68,7 @@ State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/expo
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-card-dim`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-group`
 
 ## Structure
 
@@ -78,7 +80,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - h2 “Settings”
     - component **DeskSettingsNav**
   - header
-    - h3 “Plan”
+    - h3 “Plan and usage”
     - button aria-label=“Close settings” type=“button”
       - svg
   - main
@@ -93,34 +95,34 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
         - “{{noteText}}”
     - section
-      - h2 “What you’re using”
+      - h2 “Usage”
+      - p “Workspaces you own and join count here. Inviting people is free; guests never count.”
       - each `{{limits}}` as `l`
         - “{{l.name}}”
         - “{{l.sub}}”
-        - “{{l.value}}”
         - span role=“meter” aria-label=“{{l.name}}”
+        - “{{l.value}}”
     - section
-      - h2 “Good to know”
-      - svg
-      - “Workspaces you own and join count against your own plan. Inviting people is free; guests never count.”
-      - svg
-      - “AI models aren’t part of a plan. You’re on {{modelSource}}.”
-      - button type=“button” “Models”
+      - h2 “AI models”
+      - a → DeskModels
+        - “Not included in a plan”
+        - “You're on {{modelSource}}. Change it in Models.”
+        - svg
 
 ## Copy
 
 ### Template
 
 - “Settings”
-- “Plan”
+- “Plan and usage”
 - “Close settings”
 - “Current plan”
 - “Compare plans”
-- “What you’re using”
-- “Good to know”
-- “Workspaces you own and join count against your own plan. Inviting people is free; guests never count.”
-- “AI models aren’t part of a plan. You’re on {{modelSource}}.”
-- “Models”
+- “Usage”
+- “Workspaces you own and join count here. Inviting people is free; guests never count.”
+- “AI models”
+- “Not included in a plan”
+- “You're on {{modelSource}}. Change it in Models.”
 
 ### Script (default data and state-switched copy)
 
@@ -177,5 +179,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Billed through the App Store · renews Jan 9, 2027”
 - “Manage in App Store”
 - “You subscribed on iPhone, so change or cancel it in your Apple Account. Web billing stays off, so you’re never charged twice.”
-- “Sigo’s free model”
+- “Sigo's free model”
 - “your own Anthropic key”

@@ -3,7 +3,7 @@
 # Desktop · Account and devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:cbffa2aeaad47a25`
+- Source hash: `sha256:412be528c2b88744`
 - Page title: Sigo · Account and devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -20,21 +20,22 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `account` | enum | signedIn / signedOut / signingIn / failed / cliLinked | "signedIn" |
 | `selfHost` | boolean | true / false | false |
 | `requireApproval` | boolean | true / false | false |
-| `removal` | enum | none / confirm / removing / failed / linkChanged / pending | "none" |
+| `removal` | enum | none / confirm / removing / failed / linkChanged / pending / revokeDevice | "none" |
 | `link` | enum | linked / environmentTaken / keyChanged | "linked" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, requireApproval=true | desktop | implemented | 0 |
-| platform=desktop, requireApproval=false | desktop | implemented | 0 |
-| platform=web, requireApproval=true | web | implemented | 0 |
-| platform=web, requireApproval=false | web | implemented | 0 |
+| platform=desktop, requireApproval=true | desktop | implemented | 1 |
+| platform=desktop, requireApproval=false | desktop | implemented | 1 |
+| platform=web, requireApproval=true | web | implemented | 1 |
+| platform=web, requireApproval=false | web | implemented | 1 |
 | platform=desktop, account=signedOut / signingIn / failed / cliLinked | desktop | implemented | 0 |
 | platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | implemented | 0 |
 | platform=desktop, link=linked / environmentTaken / keyChanged | desktop | implemented | 0 |
 | platform=desktop, account=signedOut / signedIn, selfHost=true / false | desktop | implemented | 0 |
+| platform=desktop, removal=revokeDevice | desktop | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):
 
@@ -82,6 +83,8 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=desktop, account=signedIn, selfHost=true | light | `DeskDevices/platform-desktop__account-signedIn__selfHost-true.light.png` |
 | platform=desktop, account=signedIn, selfHost=false | dark | `DeskDevices/platform-desktop__account-signedIn__selfHost-false.dark.png` |
 | platform=desktop, account=signedIn, selfHost=false | light | `DeskDevices/platform-desktop__account-signedIn__selfHost-false.light.png` |
+| platform=desktop, removal=revokeDevice | dark | `DeskDevices/platform-desktop__removal-revokeDevice.dark.png` |
+| platform=desktop, removal=revokeDevice | light | `DeskDevices/platform-desktop__removal-revokeDevice.light.png` |
 
 ## Shared components
 
@@ -90,7 +93,7 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-group`
 
 ## Structure
 
@@ -113,7 +116,9 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “GitHub sign-in · official server · end-to-end encrypted”
         - button type=“button” “Sign out”
       - if `{{showLinkAlert}}`
-        - div role=“alert” “{{linkAlert}}”
+        - div role=“alert”
+          - svg
+          - “{{linkAlert}}”
     - if `{{signedOut}}`
       - section aria-label=“Not signed in”
         - svg
@@ -123,7 +128,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{stateTitle}}”
         - “{{stateBody}}”
         - if `{{cliLinked}}`
-          - “This computer is already linked to zio-314 through”
+          - “Already linked to zio-314 with”
           - code “sigo computer link”
           - “. Sign in to manage it here.”
         - if `{{showSignIn}}`
@@ -132,28 +137,31 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button type=“button” “Cancel”
           - button type=“button” “Open browser again”
         - “Server”
-        - “Official · accounts and relay run on Sigo’s service”
+        - “Official · accounts and relay run on Sigo's service”
         - if `{{showSelfHostLink}}`
           - button type=“button” “Use self-hosted server”
         - if `{{selfHost}}`
           - label
             - “Server address”
-            - input aria-label=“Server address” type=“url” placeholder=“https://sigo.example.com”
+            - “https://sigo.example.com”
+            - “Starts with https:// and has no path.”
           - button type=“button” “Use the official server”
           - button type=“button” “Continue”
     - if `{{signedIn}}`
       - section
         - h2 “My computers”
-        - “{{machineCount}} / 3 computers · phones and browsers don’t use up a slot”
+        - “{{machineCount}} of 3 · phones and browsers don't use a slot”
         - each `{{machines}}` as `m`
+          - svg
           - “{{m.name}}”
           - if `{{m.isSelf}}` “This computer”
           - “{{m.meta}}”
           - “{{m.status}}”
           - if `{{m.canRemove}}`
             - button aria-label=“Remove {{m.name}}” type=“button” “Remove”
+          - if `{{m.keep}}`
         - p
-          - “Install Sigo on another computer and sign in to the same account, and it appears here automatically. Servers without a GUI run”
+          - “To add a computer, sign in on it with this account. Without a screen, run”
           - code “sigo computer link --device-code”
           - “.”
       - section
@@ -164,14 +172,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{showNewBanner}}`
           - div role=“status”
             - svg
-            - “Pixel 8 just connected to this computer through your account.”
-            - button type=“button” “That’s me”
+            - “Pixel 8 just connected through your account.”
+            - button type=“button” “That's me”
             - button type=“button” “Not me, revoke”
         - if `{{showRequest}}`
           - div role=“status”
             - svg
             - “Pixel 8 requests access”
-            - “Check the verification code on the phone”
+            - “Check the code on the phone:”
             - “K7QM-2XFD”
             - “· expires in 9 min”
             - button type=“button” “Deny”
@@ -184,10 +192,16 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{d.name}}”
           - “{{d.meta}}”
           - “{{d.activity}}”
-          - button type=“button” “Revoke”
-        - “New-device approval”
-        - “When off, devices signed in to your account can connect directly. When on, even if your account is compromised, new devices must check a short code here before they can get in.”
-        - button role=“switch” aria-label=“New-device approval” aria-checked=“{{approvalOn}}” type=“button”
+          - button aria-label=“Revoke {{d.name}}” type=“button” “Revoke”
+        - label “New-device approval”
+        - “{{approvalSub}}”
+        - button role=“switch” aria-checked=“{{approvalOn}}” type=“button”
+- if `{{revokingDevice}}`
+  - div role=“alertdialog” aria-modal=“true”
+    - h2 “Revoke iPhone 17 Pro?”
+    - p “It disconnects now and can't open this computer again unless you restore it under Revoked.”
+    - button type=“button” “Cancel”
+    - button type=“button” “Revoke device”
 - if `{{removing}}`
   - div role=“alertdialog” aria-modal=“true”
     - h2 “Remove home-mini?”
@@ -213,40 +227,44 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sign out”
 - “Not signed in”
 - “Not Signed In”
-- “This computer is already linked to zio-314 through”
+- “Already linked to zio-314 with”
 - “sigo computer link”
 - “. Sign in to manage it here.”
 - “Cancel”
 - “Open browser again”
 - “Server”
-- “Official · accounts and relay run on Sigo’s service”
+- “Official · accounts and relay run on Sigo's service”
 - “Use self-hosted server”
 - “Server address”
 - “https://sigo.example.com”
+- “Starts with https:// and has no path.”
 - “Use the official server”
 - “Continue”
 - “My computers”
-- “{{machineCount}} / 3 computers · phones and browsers don’t use up a slot”
+- “{{machineCount}} of 3 · phones and browsers don't use a slot”
 - “This computer”
 - “Remove {{m.name}}”
 - “Remove”
-- “Install Sigo on another computer and sign in to the same account, and it appears here automatically. Servers without a GUI run”
+- “To add a computer, sign in on it with this account. Without a screen, run”
 - “sigo computer link --device-code”
 - “.”
 - “Devices that can access this computer”
 - “Add phone”
-- “Pixel 8 just connected to this computer through your account.”
-- “That’s me”
+- “Pixel 8 just connected through your account.”
+- “That's me”
 - “Not me, revoke”
 - “Pixel 8 requests access”
-- “Check the verification code on the phone”
+- “Check the code on the phone:”
 - “K7QM-2XFD”
 - “· expires in 9 min”
 - “Deny”
 - “Approve”
+- “Revoke {{d.name}}”
 - “Revoke”
 - “New-device approval”
-- “When off, devices signed in to your account can connect directly. When on, even if your account is compromised, new devices must check a short code here before they can get in.”
+- “Revoke iPhone 17 Pro?”
+- “It disconnects now and can't open this computer again unless you restore it under Revoked.”
+- “Revoke device”
 - “Remove home-mini?”
 - “It leaves My computers and frees a slot. To add it back, sign in on that computer again.”
 
@@ -274,10 +292,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Get started”
 - “Finish signing in in your browser”
 - “Sign-in did not finish”
-- “Sign in to see your computers on every device, use Bots, and add your phone. Terminals on this computer keep working without an account.”
-- “Sigo opened your browser. Come back here when you are done, or cancel to stop waiting.”
+- “Use Bots and reach your computers from any device. Terminals here work without an account.”
+- “Sigo opened your browser. Come back here when you are done.”
 - “The browser did not return to Sigo. Check your connection, then try again.”
 - “Try again”
 - “Sign in”
 - “Removing…”
 - “Remove computer”
+- “New devices must match a short code here before they connect.”
+- “Devices signed in to your account connect directly.”

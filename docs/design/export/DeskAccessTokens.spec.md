@@ -3,7 +3,7 @@
 # Desktop · Personal access tokens (DeskAccessTokens)
 
 - Source: [DeskAccessTokens.dc.html](../DeskAccessTokens.dc.html)
-- Source hash: `sha256:602e6ef10aeadc32`
+- Source hash: `sha256:5ac0fbcdcba8e6a3`
 - Page title: Desktop · Personal access tokens
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `view` | enum | empty / list / create / noExpiry / created / revoke / limit | "list" |
+| `view` | enum | empty / list / create / noExpiry / created / revoke / limit / loading / error | "list" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=empty / list / create / noExpiry / created / revoke / limit | desktop | implemented | 0 |
-| platform=web, view=empty / list / create / noExpiry / created / revoke / limit | web | implemented | 0 |
+| platform=desktop, view=empty / list / create / noExpiry / created / revoke / limit | desktop | implemented | 1 |
+| platform=web, view=empty / list / create / noExpiry / created / revoke / limit | web | implemented | 1 |
+| platform=desktop, view=loading / error | desktop | implemented | 0 |
+| platform=web, view=loading / error | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskAccessTokens` into `docs/design/export/DeskAccessTokens/`, 2×, not committed):
 
@@ -58,6 +60,14 @@ State screenshots (run `pnpm design:render DeskAccessTokens` into `docs/design/e
 | platform=web, view=revoke | light | `DeskAccessTokens/platform-web__view-revoke.light.png` |
 | platform=web, view=limit | dark | `DeskAccessTokens/platform-web__view-limit.dark.png` |
 | platform=web, view=limit | light | `DeskAccessTokens/platform-web__view-limit.light.png` |
+| platform=desktop, view=loading | dark | `DeskAccessTokens/platform-desktop__view-loading.dark.png` |
+| platform=desktop, view=loading | light | `DeskAccessTokens/platform-desktop__view-loading.light.png` |
+| platform=desktop, view=error | dark | `DeskAccessTokens/platform-desktop__view-error.dark.png` |
+| platform=desktop, view=error | light | `DeskAccessTokens/platform-desktop__view-error.light.png` |
+| platform=web, view=loading | dark | `DeskAccessTokens/platform-web__view-loading.dark.png` |
+| platform=web, view=loading | light | `DeskAccessTokens/platform-web__view-loading.light.png` |
+| platform=web, view=error | dark | `DeskAccessTokens/platform-web__view-error.dark.png` |
+| platform=web, view=error | light | `DeskAccessTokens/platform-web__view-error.light.png` |
 
 ## Shared components
 
@@ -66,7 +76,7 @@ State screenshots (run `pnpm design:render DeskAccessTokens` into `docs/design/e
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--status-attention`, `--status-attention-dim`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-group`
 
 ## Structure
 
@@ -83,12 +93,22 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
   - main
     - p
-      - “Personal access tokens let scripts, CI, and the”
+      - “Let scripts, CI, and the”
       - code “sigo”
-      - “CLI sign in to your account without a browser. A token can’t manage tokens, sign-in methods, or your account, and it never makes a device trusted.”
+      - “CLI sign in to your account without a browser.”
+    - if `{{isLoading}}`
+      - section aria-label=“Loading tokens”
+        - h2 “Tokens”
+        - each `{{skeletons}}` as `k`
+    - if `{{isError}}`
+      - section
+        - h2 “Tokens”
+        - div role=“alert”
+          - “Could not load Personal access tokens”
+          - “Check your network and try again.”
+          - button type=“button” “Retry”
     - if `{{isEmpty}}`
       - section aria-label=“No tokens”
-        - svg
         - h2 “No Personal access tokens yet”
         - p “Create one for each script, CI pipeline, or server, so you can revoke it on its own later.”
         - button type=“button” “Create token”
@@ -120,7 +140,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - code “Authorization: Bearer”
           - “, or link a computer with”
           - code “sigo computer link --token”
-          - “. Expired tokens stop working but stay here until you delete them.”
+          - “. Expired tokens stay listed until you delete them.”
   - if `{{creating}}`
     - form role=“dialog” aria-modal=“true”
       - h2 “Create Personal access token”
@@ -134,12 +154,12 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button role=“radio” aria-checked=“{{e.checked}}” type=“button” “{{e.label}}”
       - if `{{hasExpiry}}` “Expires on Mar 9, 2027.”
       - if `{{noExpiry}}`
-        - div role=“note”
+        - span role=“note”
           - svg
           - “This token never expires. If it leaks, it keeps working until you revoke it. Choose an expiry unless a long-running server needs this token.”
-      - div role=“note”
+      - p role=“note”
         - svg
-        - “Tokens grant full access to your account. Treat them like passwords.”
+        - “Treat it like a password: it signs in as you. It can't manage tokens, sign-in methods, or your account, and never makes a device trusted.”
       - if `{{atLimit}}`
         - p role=“alert”
           - svg
@@ -176,22 +196,26 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Settings”
 - “Personal access tokens”
 - “Close settings”
-- “Personal access tokens let scripts, CI, and the”
+- “Let scripts, CI, and the”
 - “sigo”
-- “CLI sign in to your account without a browser. A token can’t manage tokens, sign-in methods, or your account, and it never makes a device trusted.”
+- “CLI sign in to your account without a browser.”
+- “Loading tokens”
+- “Tokens”
+- “Could not load Personal access tokens”
+- “Check your network and try again.”
+- “Retry”
 - “No tokens”
 - “No Personal access tokens yet”
 - “Create one for each script, CI pipeline, or server, so you can revoke it on its own later.”
 - “Create token”
 - “How to use a token”
-- “Tokens”
 - “· Created {{t.created}} · {{t.used}}”
 - “Expired”
 - “Send a token as”
 - “Authorization: Bearer”
 - “, or link a computer with”
 - “sigo computer link --token”
-- “. Expired tokens stop working but stay here until you delete them.”
+- “. Expired tokens stay listed until you delete them.”
 - “Create Personal access token”
 - “Name”
 - “GitHub Actions deploy”
@@ -199,7 +223,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Expiration”
 - “Expires on Mar 9, 2027.”
 - “This token never expires. If it leaks, it keeps working until you revoke it. Choose an expiry unless a long-running server needs this token.”
-- “Tokens grant full access to your account. Treat them like passwords.”
+- “Treat it like a password: it signs in as you. It can't manage tokens, sign-in methods, or your account, and never makes a device trusted.”
 - “You already have 50 active tokens, the most an account can have. Revoke one you no longer use, then try again.”
 - “Cancel”
 - “Copy your new token”
