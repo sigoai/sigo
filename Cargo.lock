@@ -2375,9 +2375,12 @@ dependencies = [
 name = "sigo-protocol"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "prost",
  "prost-build",
+ "prost-types",
  "protox",
+ "serde_json",
  "sigo-channel",
 ]
 

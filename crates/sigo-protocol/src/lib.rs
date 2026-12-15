@@ -6,6 +6,8 @@ pub mod bots {
     }
 }
 
+pub mod descriptor;
+
 pub mod environment {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.environment.v1.rs"));
@@ -98,6 +100,10 @@ pub const METHOD_AGENT_LIST: &str = "/sigo.terminals.v1.AgentService/ListAgents"
 pub const METHOD_AGENT_WAIT: &str = "/sigo.terminals.v1.AgentService/WaitAgent";
 pub const METHOD_AGENT_REPLY: &str = "/sigo.terminals.v1.AgentService/ReplyAgent";
 pub const METHOD_AGENT_STOP: &str = "/sigo.terminals.v1.AgentService/StopAgent";
+
+/// Fully qualified RPC method paths for `sigo.terminals.v1.WorkbenchService`.
+pub const METHOD_WORKBENCH_GET_CATALOG: &str = "/sigo.terminals.v1.WorkbenchService/GetCatalog";
+pub const METHOD_WORKBENCH_READ_SCREEN: &str = "/sigo.terminals.v1.WorkbenchService/ReadScreen";
 
 /// Fully qualified RPC method paths for `sigo.workspaces.v1.WorkspaceReplicaService`.
 pub const METHOD_WORKSPACES_CATALOG: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Catalog";

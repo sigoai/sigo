@@ -1,0 +1,457 @@
+//! Owner-scope local WorkbenchService RPC handlers (`GetCatalog`, `ReadScreen`)
+//! supporting local `herdr-core` targets and `hc machine` Remote machines (ADR-0063, ADR-0072).
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use herdr_client::error::CoreError;
+use herdr_client::session::{CoreRpcCallOptions, CoreSession};
+use herdr_client::types::{
+    CoreErrorKind, DocGetParams, DocGetResult, METHOD_DOC_GET, MachineState, Terminal,
+    TerminalListParams, TerminalReadParams, TerminalState,
+};
+use sigo_channel::rpc::{StatusCode, Trailer};
+use sigo_protocol::terminals::v1::{
+    GetCatalogResponse, ReadScreenRequest, ReadScreenResponse, WorkbenchPane, WorkbenchSpace,
+    WorkbenchTab, WorkbenchTarget, WorkbenchTerminal,
+};
+
+use crate::streams::TerminalStreamManager;
+
+pub const DOMAIN_CODE_CORE_UNAVAILABLE: &str = "core_unavailable";
+pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
+
+/// Handles `WorkbenchService/GetCatalog` across local cores and connected/offline Remote machines.
+pub async fn handle_get_catalog(streams: &TerminalStreamManager) -> GetCatalogResponse {
+    let environment_id = streams.local_environment_id();
+    let cores = streams.list_core_sessions().await;
+    let mut targets = Vec::new();
+
+    for (core_id, socket_path, session) in cores {
+        let socket_str = socket_path.to_string_lossy().into_owned();
+        let list_res = session
+            .terminal_list(TerminalListParams {
+                all: Some(true),
+                labels: None,
+            })
+            .await;
+
+        let Ok(list) = list_res else {
+            targets.push(WorkbenchTarget {
+                id: core_id,
+                name: String::new(),
+                socket_path: socket_str,
+                status: "offline".to_owned(),
+                spaces: Vec::new(),
+                terminals: Vec::new(),
+            });
+            continue;
+        };
+
+        let mut local_raw: Vec<Terminal> = Vec::new();
+        let mut machine_raw: HashMap<String, Vec<Terminal>> = HashMap::new();
+        for term in list.terminals {
+            if let Some((machine_name, stripped_addr)) = term.address.split_once('/') {
+                if !machine_name.is_empty() && !stripped_addr.is_empty() {
+                    let mut cloned = term.clone();
+                    cloned.address = stripped_addr.to_owned();
+                    machine_raw
+                        .entry(machine_name.to_owned())
+                        .or_default()
+                        .push(cloned);
+                }
+            } else {
+                local_raw.push(term);
+            }
+        }
+
+        let (local_terminals, local_names, local_cwds, local_titles) =
+            summarize_terminals(&local_raw);
+        let (local_spaces, local_status) = read_spaces_for_target(
+            &session,
+            None,
+            &local_names,
+            &local_cwds,
+            &local_titles,
+            true,
+        )
+        .await;
+
+        targets.push(WorkbenchTarget {
+            id: core_id,
+            name: String::new(),
+            socket_path: socket_str,
+            status: local_status.to_owned(),
+            spaces: local_spaces,
+            terminals: local_terminals,
+        });
+
+        // Include Remote machines (`hc machine`) hosted through this local core.
+        if let Ok(machines) = session.machine_list().await {
+            for machine in machines.machines {
+                if machine.id.is_empty() || machine.name.is_empty() {
+                    continue;
+                }
+                let raw_terms = machine_raw.remove(&machine.name).unwrap_or_default();
+                let (m_terminals, m_names, m_cwds, m_titles) = summarize_terminals(&raw_terms);
+                let connected = machine.state == MachineState::Connected;
+                if !connected {
+                    targets.push(WorkbenchTarget {
+                        id: machine.id,
+                        name: machine.name,
+                        socket_path: String::new(),
+                        status: "offline".to_owned(),
+                        spaces: Vec::new(),
+                        terminals: m_terminals,
+                    });
+                    continue;
+                }
+
+                let (m_spaces, m_status) = read_spaces_for_target(
+                    &session,
+                    Some(&machine.name),
+                    &m_names,
+                    &m_cwds,
+                    &m_titles,
+                    false,
+                )
+                .await;
+
+                targets.push(WorkbenchTarget {
+                    id: machine.id,
+                    name: machine.name,
+                    socket_path: String::new(),
+                    status: m_status.to_owned(),
+                    spaces: m_spaces,
+                    terminals: m_terminals,
+                });
+            }
+        }
+    }
+
+    GetCatalogResponse {
+        environment_id,
+        name: "This computer".to_owned(),
+        targets,
+    }
+}
+
+/// Handles `WorkbenchService/ReadScreen` for a local core terminal or Remote machine terminal.
+pub async fn handle_read_screen(
+    streams: &TerminalStreamManager,
+    req: ReadScreenRequest,
+) -> Result<ReadScreenResponse, Trailer> {
+    let Some(reference) = req.reference else {
+        return Err(Trailer::error(
+            StatusCode::InvalidArgument,
+            "invalid_argument",
+            "Missing Terminal reference.",
+        ));
+    };
+    if reference.environment_id != streams.local_environment_id()
+        || reference.core_id.is_empty()
+        || reference.address.is_empty()
+        || reference.address.contains('/')
+    {
+        return Err(terminal_unavailable_trailer());
+    }
+
+    let cores = streams.list_core_sessions().await;
+
+    // 1. Direct local core match.
+    if let Some((_, _, session)) = cores.iter().find(|(id, _, _)| id == &reference.core_id) {
+        return read_screen_from_session(session, reference.address, req.lines).await;
+    }
+
+    // 2. Remote machine (`hc machine`) match hosted by a local core.
+    for (_, _, session) in &cores {
+        let Ok(machines) = session.machine_list().await else {
+            continue;
+        };
+        if let Some(machine) = machines
+            .machines
+            .into_iter()
+            .find(|m| m.id == reference.core_id)
+        {
+            if machine.state != MachineState::Connected || machine.name.is_empty() {
+                return Err(core_unavailable_trailer());
+            }
+            let routed = format!("{}/{}", machine.name, reference.address);
+            return read_screen_from_session(session, routed, req.lines).await;
+        }
+    }
+
+    Err(core_unavailable_trailer())
+}
+
+async fn read_screen_from_session(
+    session: &CoreSession,
+    terminal: String,
+    lines: u32,
+) -> Result<ReadScreenResponse, Trailer> {
+    let params = TerminalReadParams {
+        caller: None,
+        lines: Some(u64::from(lines)),
+        terminal,
+    };
+    match session.terminal_read(params).await {
+        Ok(res) => Ok(ReadScreenResponse { text: res.text }),
+        Err(CoreError::Rpc(rpc)) if rpc.kind == CoreErrorKind::NotFound => {
+            Err(terminal_unavailable_trailer())
+        }
+        Err(_) => Err(core_unavailable_trailer()),
+    }
+}
+
+fn terminal_unavailable_trailer() -> Trailer {
+    Trailer::error(
+        StatusCode::NotFound,
+        DOMAIN_CODE_TERMINAL_UNAVAILABLE,
+        "The selected Terminal is unavailable.",
+    )
+}
+
+fn core_unavailable_trailer() -> Trailer {
+    Trailer::error(
+        StatusCode::Unavailable,
+        DOMAIN_CODE_CORE_UNAVAILABLE,
+        "The selected core is unavailable.",
+    )
+}
+
+type SummarizedTerminals = (
+    Vec<WorkbenchTerminal>,
+    HashMap<String, String>,
+    HashMap<String, String>,
+    HashMap<String, String>,
+);
+
+fn summarize_terminals(terminals: &[Terminal]) -> SummarizedTerminals {
+    let mut rows = Vec::with_capacity(terminals.len());
+    let mut names = HashMap::with_capacity(terminals.len());
+    let mut cwds = HashMap::with_capacity(terminals.len());
+    let mut titles = HashMap::with_capacity(terminals.len());
+
+    for term in terminals {
+        let display_name = term
+            .name
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .or_else(|| (!term.title.is_empty()).then_some(term.title.as_str()))
+            .unwrap_or(term.address.as_str())
+            .to_owned();
+        let display_title = if !term.title.is_empty() {
+            term.title.clone()
+        } else {
+            display_name.clone()
+        };
+        let state = match term.state {
+            TerminalState::Live => "live",
+            _ => "finished",
+        };
+        if !term.cwd.is_empty() {
+            cwds.insert(term.address.clone(), term.cwd.clone());
+        }
+        names.insert(term.address.clone(), display_name.clone());
+        titles.insert(term.address.clone(), term.title.clone());
+        rows.push(WorkbenchTerminal {
+            address: term.address.clone(),
+            name: display_name,
+            title: display_title,
+            state: state.to_owned(),
+        });
+    }
+
+    (rows, names, cwds, titles)
+}
+
+async fn read_spaces_for_target(
+    session: &CoreSession,
+    machine_name: Option<&str>,
+    names: &HashMap<String, String>,
+    cwds: &HashMap<String, String>,
+    titles: &HashMap<String, String>,
+    resolve_local_git: bool,
+) -> (Vec<WorkbenchSpace>, &'static str) {
+    let params = DocGetParams {
+        name: "herdr.layout".to_owned(),
+        on: machine_name.map(ToOwned::to_owned),
+    };
+    let doc_res: Result<DocGetResult, CoreError> = session
+        .call_typed(METHOD_DOC_GET, &params, CoreRpcCallOptions::default())
+        .await;
+
+    let doc = match doc_res {
+        Ok(doc) => doc,
+        Err(CoreError::Rpc(rpc)) if rpc.kind == CoreErrorKind::NotFound => {
+            return (Vec::new(), "ready");
+        }
+        Err(_) => {
+            return (Vec::new(), "layout_unavailable");
+        }
+    };
+
+    let Some(spaces_val) = doc
+        .value
+        .get("spaces")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return (Vec::new(), "ready");
+    };
+
+    let mut checkout_cache: HashMap<String, Option<String>> = HashMap::new();
+    let mut spaces = Vec::with_capacity(spaces_val.len());
+
+    for (idx, sp) in spaces_val.iter().enumerate() {
+        let Some(id) = sp.get("id").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let mut first_cwd: Option<String> = None;
+        let mut tabs = Vec::new();
+        if let Some(tabs_val) = sp.get("tabs").and_then(serde_json::Value::as_array) {
+            for tab in tabs_val {
+                let Some(tab_id) = tab.get("id").and_then(serde_json::Value::as_str) else {
+                    continue;
+                };
+                let mut panes = Vec::new();
+                if let Some(root) = tab.get("root") {
+                    collect_panes(root, names, cwds, &mut panes, &mut first_cwd);
+                }
+                let explicit_tab_name = tab
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let tab_name = explicit_tab_name
+                    .map(ToOwned::to_owned)
+                    .or_else(|| {
+                        panes
+                            .first()
+                            .and_then(|p| titles.get(&p.terminal_address))
+                            .map(|t| t.trim())
+                            .filter(|t| !t.is_empty())
+                            .map(ToOwned::to_owned)
+                    })
+                    .unwrap_or_else(|| "Terminal".to_owned());
+                tabs.push(WorkbenchTab {
+                    id: tab_id.to_owned(),
+                    name: tab_name,
+                    panes,
+                });
+            }
+        }
+
+        if first_cwd.is_none() {
+            first_cwd = sp
+                .get("cwd")
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+        }
+
+        let checkout_directory = if resolve_local_git {
+            if let Some(ref dir) = first_cwd
+                && Path::new(dir).is_absolute()
+            {
+                if let Some(cached) = checkout_cache.get(dir) {
+                    cached.clone()
+                } else {
+                    let resolved = git_checkout_root(dir).await;
+                    checkout_cache.insert(dir.clone(), resolved.clone());
+                    resolved
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let space_name = sp
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                checkout_directory
+                    .as_deref()
+                    .or(first_cwd.as_deref())
+                    .and_then(|p| Path::new(p).file_name())
+                    .and_then(|n| n.to_str())
+                    .filter(|n| !n.is_empty())
+                    .map(ToOwned::to_owned)
+            })
+            .unwrap_or_else(|| format!("Space {}", idx + 1));
+
+        spaces.push(WorkbenchSpace {
+            id: id.to_owned(),
+            name: space_name,
+            checkout_directory: checkout_directory.unwrap_or_default(),
+            tabs,
+        });
+    }
+
+    (spaces, "ready")
+}
+
+fn collect_panes(
+    node: &serde_json::Value,
+    names: &HashMap<String, String>,
+    cwds: &HashMap<String, String>,
+    panes: &mut Vec<WorkbenchPane>,
+    first_cwd: &mut Option<String>,
+) {
+    if node.get("type").and_then(serde_json::Value::as_str) == Some("block") {
+        let addr = node
+            .get("content")
+            .and_then(|c| c.get("terminal"))
+            .and_then(serde_json::Value::as_str);
+        if let Some(addr) = addr
+            && let Some(fallback_name) = names.get(addr)
+        {
+            if first_cwd.is_none()
+                && let Some(dir) = cwds.get(addr)
+            {
+                *first_cwd = Some(dir.clone());
+            }
+            let pane_id = node
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(addr);
+            let title = node
+                .get("title")
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(fallback_name.as_str());
+            panes.push(WorkbenchPane {
+                id: pane_id.to_owned(),
+                name: title.to_owned(),
+                terminal_address: addr.to_owned(),
+            });
+        }
+        return;
+    }
+    if let Some(children) = node.get("children").and_then(serde_json::Value::as_array) {
+        for child in children {
+            collect_panes(child, names, cwds, panes, first_cwd);
+        }
+    }
+}
+
+async fn git_checkout_root(cwd: &str) -> Option<String> {
+    let fut = tokio::process::Command::new("git")
+        .args(["rev-parse", "--show-toplevel"])
+        .current_dir(cwd)
+        .output();
+    let out = tokio::time::timeout(std::time::Duration::from_secs(3), fut)
+        .await
+        .ok()?
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    let trimmed = text.trim_end_matches(&['\n', '\r'][..]);
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
