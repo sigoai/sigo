@@ -33,7 +33,7 @@ Agents make self-contained HTML pages that explain an architecture or a plan. Pe
 ### Page format _(delegated)_
 
 - A version is one HTML page. Long content uses sections and in-page links. Several pages that link to each other are out of scope.
-- The page runs scripts but has no network access and no Sigo sign-in state. Publishing copies every external script, style, font, and image into the version, so the page looks the same years later and opens where a CDN is blocked. A resource that cannot be copied fails the publish and names the resource, so the agent can fix it.
+- The page has no network access or Sigo sign-in state. Authored scripts require a runtime with verified network isolation. The private reader shows a static preview of the page when that runtime is unavailable. Publishing copies every external script, style, font, and image into the version, so the page looks the same years later and opens where a CDN is blocked. A resource that cannot be copied fails the publish and names the resource, so the agent can fix it.
 - For fonts, publishing copies only the `unicode-range` files that cover characters the page uses. A page with Inter, Noto Sans SC, and JetBrains Mono takes about 6.4 MB with every file and about 1.4 MB with the used ones.
 - A version is at most 16 MB after copying. Links to other sites open in a new browser tab.
 - Publishing renders the page once at desktop and phone width. The render supplies the thumbnail and the searchable text. A page that scrolls sideways at phone width is published with a warning returned to the agent.

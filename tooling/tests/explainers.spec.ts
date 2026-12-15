@@ -146,7 +146,7 @@ test("reopens cached metadata and bodies while the Service is offline", async ({
   }
 });
 
-test("withholds pages with stored scripts and never navigates a static reader", async ({
+test("previews pages with stored scripts without executing them or navigating the reader", async ({
   page,
 }) => {
   const site = await startAccountSite({ bindings: enabled });
@@ -155,7 +155,11 @@ test("withholds pages with stored scripts and never navigates a static reader", 
     const owner = await createTestAccount(await service.d1());
     await publish(service, owner.sessionToken, {
       title: "Interactive page",
-      html: "<h1>Interactive</h1><script>document.body.dataset.ran = 'yes'</script>",
+      html: `<h1>Interactive</h1>
+        <p id="trigger" onclick="document.body.dataset.handlerRan = 'yes'">Static text</p>
+        <a id="script-link" href="javascript:document.body.dataset.linkRan = 'yes'">Script link</a>
+        <script>document.body.dataset.scriptRan = 'yes'</script>
+        <noscript><p>Static fallback text</p></noscript>`,
     });
     const version = await publish(service, owner.sessionToken, {
       title: "Static page",
@@ -170,10 +174,13 @@ test("withholds pages with stored scripts and never navigates a static reader", 
     await page.goto(site.entry);
     await page.getByRole("link", { name: "Explainers", exact: true }).click();
     await page.getByRole("link", { name: /Interactive page/ }).click();
-    await expect(
-      page.getByText("This version needs an isolated script runtime to open."),
-    ).toBeVisible();
-    await expect(page.locator("iframe")).toHaveCount(0);
+    const preview = content(page);
+    await expect(preview.getByRole("heading", { name: "Interactive" })).toBeVisible();
+    await expect(preview.getByText("Static fallback text")).toBeVisible();
+    await expect(preview.locator("script")).toHaveCount(1);
+    await expect(preview.locator("body")).not.toHaveAttribute("data-script-ran");
+    await expect(preview.locator("#trigger")).not.toHaveAttribute("onclick");
+    await expect(preview.locator("#script-link")).not.toHaveAttribute("href");
     await page.getByRole("link", { name: "Back to Explainers" }).click();
     await page.getByRole("link", { name: /Static page/ }).click();
     await expect(content(page).getByRole("heading", { name: "Static" })).toBeAttached();
@@ -207,7 +214,7 @@ test("opens the Account's private Explainers through the Desktop proxy @desktop"
     const token = await signInOnWeb(service, github);
     await publish(service, token, {
       title: "How retry works",
-      html: "<style>h1 { color: seagreen }</style><h1>How retry works</h1><p>Use the same request ID.</p>",
+      html: "<style>h1 { color: seagreen }</style><h1>How retry works</h1><p>Use the same request ID.</p><script>document.body.dataset.scriptRan = 'yes'</script>",
     });
     // The Account reader is available even when the configured isolated core is offline.
     app = await launchDesktop(root, service.origin, {

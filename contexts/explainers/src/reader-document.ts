@@ -105,7 +105,7 @@ interface StaticDocument {
   bodyAttributes: string;
 }
 
-function renderStaticNodes(nodes: readonly Node[]): StaticDocument | undefined {
+function renderStaticNodes(nodes: readonly Node[]): StaticDocument {
   const pieces: string[] = [];
   const stack: (Node | string)[] = nodes.toReversed();
   let htmlAttributes = "";
@@ -124,15 +124,6 @@ function renderStaticNodes(nodes: readonly Node[]): StaticDocument | undefined {
     if (!tree.isElementNode(node)) continue;
     const { tagName, attrs, childNodes, namespaceURI } = node;
     const svg = namespaceURI === parserHtml.NS.SVG;
-    if (
-      tagName === "script" ||
-      attrs.some(
-        ({ name, value }) =>
-          name.toLowerCase().startsWith("on") ||
-          ((name === "href" || name === "src") && /^\s*javascript:/i.test(value)),
-      )
-    )
-      return undefined;
     if (tagName === "style" && namespaceURI === parserHtml.NS.HTML) {
       const css = childNodes.map((child) => (tree.isTextNode(child) ? child.value : "")).join("");
       pieces.push(`<template data-sigo-sheet>${escape(css)}</template>`);
@@ -153,7 +144,11 @@ function renderStaticNodes(nodes: readonly Node[]): StaticDocument | undefined {
       if (VOID_TAGS.has(tagName)) continue;
       stack.push(`</${tagName}>`);
     }
-    if (allowed || tagName === "html" || tagName === "head" || tagName === "body") {
+    if (
+      allowed ||
+      (namespaceURI === parserHtml.NS.HTML &&
+        (tagName === "html" || tagName === "head" || tagName === "body" || tagName === "noscript"))
+    ) {
       for (let index = childNodes.length - 1; index >= 0; index -= 1) {
         const child = childNodes[index];
         if (child) stack.push(child);
@@ -163,11 +158,11 @@ function renderStaticNodes(nodes: readonly Node[]): StaticDocument | undefined {
   return { markup: pieces.join(""), htmlAttributes, bodyAttributes };
 }
 
-/** Builds the static reader from an allowlist. Script-bearing documents require a separate runtime. */
-export function staticExplainerDocument(html: string, y: number): string | undefined {
-  const document = renderStaticNodes(parse(html, { scriptingEnabled: false }).childNodes);
-  if (!document) return undefined;
-  const { markup, htmlAttributes, bodyAttributes } = document;
+/** Builds a static preview using allowlisted markup and the trusted reader bridge. */
+export function staticExplainerDocument(html: string, y: number): string {
+  const { markup, htmlAttributes, bodyAttributes } = renderStaticNodes(
+    parse(html, { scriptingEnabled: false }).childNodes,
+  );
   const policy = [
     "default-src 'none'",
     `script-src '${EXPLAINER_READER_HASH}'`,

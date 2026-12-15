@@ -10,7 +10,7 @@ const frameMessageSchema = z.discriminatedUnion("kind", [
 export function ExplainerContentFrame({ html, version }: { html: string; version: number }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const lastPosition = useRef(0);
-  const [document, setDocument] = useState<{ version: number; source: string | undefined }>();
+  const [document, setDocument] = useState<{ version: number; source: string }>();
 
   useEffect(() => {
     function receive(event: MessageEvent) {
@@ -33,16 +33,6 @@ export function ExplainerContentFrame({ html, version }: { html: string; version
   }, [html, version]);
 
   if (!document) return null;
-  if (!document.source) {
-    return (
-      <div
-        role="status"
-        className="grid flex-1 place-items-center bg-surface-ground p-8 text-fg-muted"
-      >
-        This version needs an isolated script runtime to open.
-      </div>
-    );
-  }
   return (
     <iframe
       key={document.version}
