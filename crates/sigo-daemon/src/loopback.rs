@@ -40,6 +40,7 @@ use crate::core_manage::{
 use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session};
+use crate::terminal_directory::directory_response_to_json;
 
 /// Persisted owner-only local signing key (`0600`), reused across ordinary daemon restarts so
 /// open Local workbenches stay signed in (ADR-0068, ADR-0072).
@@ -1369,38 +1370,12 @@ async fn handle_terminals_directory_http(
     stream: &mut TcpStream,
     ctx: &GatewayContext,
 ) -> std::io::Result<()> {
-    let catalog = ctx.rpc_state.streams.list_catalog().await;
-    if catalog.targets.is_empty() {
+    let Ok(resp) = ctx.rpc_state.terminal_directory.list_directory(false).await else {
         return write_api_error(stream, "503 Service Unavailable", "core_unavailable", None).await;
-    }
-    let cores: Vec<serde_json::Value> = catalog
-        .targets
-        .into_iter()
-        .map(|target| {
-            let terminals: Vec<serde_json::Value> = target
-                .terminals
-                .into_iter()
-                .map(|t| {
-                    serde_json::json!({
-                        "address": t.address,
-                        "name": if t.name.is_empty() { serde_json::Value::Null } else { serde_json::Value::String(t.name) },
-                        "title": t.title,
-                        "state": if t.state == "finished" || t.state == "exited" { "finished" } else { "live" },
-                    })
-                })
-                .collect();
-            serde_json::json!({
-                "coreId": target.id,
-                "name": target.name,
-                "terminals": terminals,
-            })
-        })
-        .collect();
-    let payload = serde_json::json!({
-        "environmentId": catalog.environment_id,
-        "name": catalog.name,
-        "cores": cores,
-    });
+    };
+    let Some(payload) = directory_response_to_json(&resp) else {
+        return write_api_error(stream, "503 Service Unavailable", "core_unavailable", None).await;
+    };
     let encoded = serde_json::to_vec(&payload).unwrap_or_default();
     write_http_response(
         stream,

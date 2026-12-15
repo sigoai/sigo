@@ -36,6 +36,7 @@ use crate::rpc_server::{
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
+use crate::terminal_directory::TerminalDirectoryManager;
 use crate::workspace_replica::{ReplicaCredentialReader, WorkspaceReplicaManager};
 
 /// Wrapper around [`ReplicaCredentialReader`] so [`DaemonOptions`] can derive `Debug`.
@@ -344,6 +345,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         streams.clone(),
     );
     let layout = LayoutManager::new(streams.clone(), agents.clone());
+    let terminal_directory = TerminalDirectoryManager::new(streams.clone(), layout.clone());
     let runtime = RuntimeSupervisor::new(
         RuntimeSupervisorConfig::from_env(
             options.state_dir.clone(),
@@ -418,6 +420,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             "layout".to_owned(),
             "runtime-ondemand".to_owned(),
             "status".to_owned(),
+            "terminal-directory".to_owned(),
             "terminal-records-v7".to_owned(),
             "workspace-replica".to_owned(),
         ],
@@ -429,6 +432,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         streams: streams.clone(),
         agents: agents.clone(),
         layout,
+        terminal_directory,
         workspace_replica: workspace_replica.clone(),
         runtime: runtime.clone(),
         restart_tx: Some(restart_tx),

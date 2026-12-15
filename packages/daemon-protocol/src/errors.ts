@@ -13,6 +13,8 @@ export const CONTROL_DENIED_DOMAIN_CODE = "control_denied";
 export const OUTCOME_UNKNOWN_DOMAIN_CODE = "outcome_unknown";
 export const UNSUPPORTED_INTENT_DOMAIN_CODE = "unsupported_intent";
 export const OWNER_ONLY_DOMAIN_CODE = "owner_only";
+export const TERMINAL_UNAVAILABLE_DOMAIN_CODE = "terminal_unavailable";
+export const PREVIEW_UNAVAILABLE_DOMAIN_CODE = "preview_unavailable";
 
 export class DaemonRpcError extends Error {
   readonly status: StatusCode;

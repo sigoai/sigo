@@ -33,6 +33,7 @@ import {
 } from "@sigo/environment/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 
+import { dispatchProtoTerminalDirectoryRoute } from "./proto-terminal-directory.ts";
 import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
 
 /** Maximum JSON body bytes accepted by local owner control-plane routes (matches Host daemon). */
@@ -175,6 +176,9 @@ export async function dispatchProtoOwnerRoute(
   request: ProtoRouteRequest,
   hasLoopbackFallback: () => boolean,
 ): Promise<Response | undefined> {
+  const screenshotReply = await dispatchProtoTerminalDirectoryRoute(unix, request);
+  if (screenshotReply) return screenshotReply;
+
   const pathname = request.path.split("?", 1)[0] ?? request.path;
   if (request.body && request.body.byteLength > MAX_LOCAL_API_BODY_BYTES) {
     return Response.json({ error: "payload_too_large" }, { status: 413 });

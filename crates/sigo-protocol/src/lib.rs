@@ -173,6 +173,20 @@ pub const METHOD_AGENT_WAIT: &str = "/sigo.terminals.v1.AgentService/WaitAgent";
 pub const METHOD_AGENT_REPLY: &str = "/sigo.terminals.v1.AgentService/ReplyAgent";
 pub const METHOD_AGENT_STOP: &str = "/sigo.terminals.v1.AgentService/StopAgent";
 
+/// Fully qualified RPC method paths for `sigo.terminals.v1.TerminalDirectoryService`.
+pub const METHOD_TERMINAL_DIRECTORY_LIST: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/ListDirectory";
+pub const METHOD_TERMINAL_DIRECTORY_RERUN: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/RerunTerminal";
+pub const METHOD_TERMINAL_DIRECTORY_READ_FINISHED_SCREEN: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/ReadFinishedScreen";
+pub const METHOD_TERMINAL_DIRECTORY_READ_PREVIEWS: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/ReadTerminalPreviews";
+pub const METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/StreamTerminalPreviews";
+pub const METHOD_TERMINAL_DIRECTORY_STAGE_SCREENSHOT: &str =
+    "/sigo.terminals.v1.TerminalDirectoryService/StageScreenshot";
+
 /// Fully qualified RPC method paths for `sigo.terminals.v1.WorkbenchService`.
 pub const METHOD_WORKBENCH_GET_CATALOG: &str = "/sigo.terminals.v1.WorkbenchService/GetCatalog";
 pub const METHOD_WORKBENCH_READ_SCREEN: &str = "/sigo.terminals.v1.WorkbenchService/ReadScreen";
@@ -224,6 +238,8 @@ pub const DOMAIN_CODE_LAYOUT_UNAVAILABLE: &str = "layout_unavailable";
 pub const DOMAIN_CODE_CONTROL_DENIED: &str = "control_denied";
 pub const DOMAIN_CODE_OUTCOME_UNKNOWN: &str = "outcome_unknown";
 pub const DOMAIN_CODE_UNSUPPORTED_INTENT: &str = "unsupported_intent";
+pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
+pub const DOMAIN_CODE_PREVIEW_UNAVAILABLE: &str = "preview_unavailable";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

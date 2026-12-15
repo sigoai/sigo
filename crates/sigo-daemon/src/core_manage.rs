@@ -1501,6 +1501,10 @@ mod tests {
             streams.clone(),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
+            streams.clone(),
+            layout.clone(),
+        );
         let workspace_replica =
             crate::workspace_replica::WorkspaceReplicaManager::new(dir.clone(), None);
         let runtime = crate::runtime_supervisor::RuntimeSupervisor::new(
@@ -1525,6 +1529,7 @@ mod tests {
             streams,
             agents,
             layout,
+            terminal_directory,
             workspace_replica,
             runtime,
             restart_tx: None,

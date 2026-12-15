@@ -115,6 +115,7 @@ export async function requestProtoEnvironmentHello(
 
 export {
   CORE_UNAVAILABLE_DOMAIN_CODE,
+  decodeProtoEnvironmentDirectory,
   decodeProtoEnvironmentStreamEvent,
   openProtoEnvironmentStream,
   ProtoCoreUnavailableError,

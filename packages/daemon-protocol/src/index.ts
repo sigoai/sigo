@@ -11,7 +11,9 @@ export {
   LAYOUT_UNAVAILABLE_DOMAIN_CODE,
   OUTCOME_UNKNOWN_DOMAIN_CODE,
   OWNER_ONLY_DOMAIN_CODE,
+  PREVIEW_UNAVAILABLE_DOMAIN_CODE,
   RUNTIME_UNAVAILABLE_DOMAIN_CODE,
+  TERMINAL_UNAVAILABLE_DOMAIN_CODE,
   UNSUPPORTED_INTENT_DOMAIN_CODE,
   UPDATE_CLIENT_DOMAIN_CODE,
   UPDATE_DAEMON_DOMAIN_CODE,
@@ -365,6 +367,7 @@ export {
   type ServerPushOptions,
   type ServerPushStream,
 } from "./rpc-server.ts";
+export * from "./terminal-directory.ts";
 export type { Message as ProtoMessage } from "@bufbuild/protobuf";
 export type {
   MessageInit,

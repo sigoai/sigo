@@ -23,6 +23,7 @@ pub mod runtime_supervisor;
 pub mod service;
 pub mod streams;
 pub mod supervisor;
+pub mod terminal_directory;
 pub mod updater;
 pub mod workbench;
 pub mod workspace_replica;
@@ -220,6 +221,10 @@ mod tests {
             streams.clone(),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
+            streams.clone(),
+            layout.clone(),
+        );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
@@ -238,6 +243,7 @@ mod tests {
             streams,
             agents,
             layout,
+            terminal_directory,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state.clone(),
                 None,

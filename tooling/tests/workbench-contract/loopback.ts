@@ -9,11 +9,14 @@ import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contr
 import { runHostDaemon } from "../host-daemon-fixture.ts";
 import {
   callProtoLayoutHttpRoute,
+  callProtoTerminalDirectoryHttpRoute,
   connectProtoLoopbackDaemon,
+  isProtoTerminalDirectoryPath,
   isProtoTestBackend,
   redeemProtoLocalOwnerCookie,
   streamProtoEnvironmentAsNdjsonResponse,
   streamProtoLayoutWatchAsNdjsonResponse,
+  streamProtoTerminalPreviewsAsNdjsonResponse,
 } from "../proto-backend/index.ts";
 import {
   workbenchClient,
@@ -30,30 +33,6 @@ import {
 function loopbackWire(origin: string, cookie: string): WorkbenchWire {
   return {
     async post(path, body, signal) {
-      if (isProtoAccessOrCatalogPath(path)) {
-        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
-        try {
-          let parsedBody: unknown = {};
-          if (body.length > 0) {
-            try {
-              parsedBody = JSON.parse(body);
-            } catch {
-              return { response: Response.json({ error: "invalid_request" }, { status: 400 }) };
-            }
-          }
-          const reply = await callProtoAccessOrCatalogRoute(
-            client.session,
-            path,
-            parsedBody,
-            signal,
-          );
-          if (reply) {
-            return { response: Response.json(reply.body ?? {}, { status: reply.status }) };
-          }
-        } finally {
-          client.close();
-        }
-      }
       const response = await fetch(new URL(path, origin), {
         method: "POST",
         headers: { Origin: origin, "Content-Type": "application/json", Cookie: cookie },
@@ -77,6 +56,44 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
           signal,
         );
         return { response };
+      }
+      if (isProtoTerminalDirectoryPath(path)) {
+        let parsed: unknown = {};
+        if (body.length > 0) {
+          try {
+            parsed = JSON.parse(body);
+          } catch {
+            return {
+              response: Response.json({ error: "invalid_request" }, { status: 400 }),
+            };
+          }
+        }
+        const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
+        if (
+          path === "/api/terminal/previews" &&
+          typeof parsed === "object" &&
+          parsed !== null &&
+          "subscription" in parsed
+        ) {
+          const response = await streamProtoTerminalPreviewsAsNdjsonResponse(
+            client.session,
+            parsed,
+            () => client.close(),
+            signal,
+          );
+          return { response };
+        }
+        try {
+          const response = await callProtoTerminalDirectoryHttpRoute(
+            client.rpc,
+            path,
+            parsed,
+            signal,
+          );
+          return { response };
+        } finally {
+          client.close();
+        }
       }
       if (isProtoAccessOrCatalogPath(path)) {
         const client = await connectProtoLoopbackDaemon(origin, cookie, signal);
@@ -146,7 +163,6 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
 const PROTO_LOOPBACK_DEVIATIONS: Partial<Record<ContractCaseId, string>> = {
   "inbox-stream-mark": "Inbox stream and mark endpoints are owned by the Stage 6/7 Inbox slice",
   "inbox-snapshot": "Inbox snapshot endpoint is owned by the Stage 6/7 Inbox slice",
-  rerun: "Terminal rerun endpoint is owned by the Stage 6/7 Terminals slice",
   "handoff-report": "Handoff report endpoints are owned by the Stage 6/7 Notifications slice",
 };
 

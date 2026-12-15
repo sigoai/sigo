@@ -13,9 +13,15 @@ import {
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
+import { callProtoLayoutHttpRoute, streamProtoLayoutWatchAsNdjsonResponse } from "./layout.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import { streamProtoEnvironmentAsNdjsonResponse } from "./local-owner.ts";
 import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
+import {
+  callProtoTerminalDirectoryHttpRoute,
+  isProtoTerminalDirectoryPath,
+  streamProtoTerminalPreviewsAsNdjsonResponse,
+} from "./terminal-directory.ts";
 
 const DEVICE_PATHS: readonly string[] = [
   ...Object.values(DEVICE_ACCESS_PATHS),
@@ -119,6 +125,47 @@ export async function protoEnvironmentFetch(
         response: Response.json({ error: "invalid_request" }, { status: 400 }),
         session,
       };
+    }
+  }
+  if (isProtoTerminalDirectoryPath(path)) {
+    if (
+      path === "/api/terminal/previews" &&
+      typeof parsedBody === "object" &&
+      parsedBody !== null &&
+      "subscription" in parsedBody
+    ) {
+      const response = await streamProtoTerminalPreviewsAsNdjsonResponse(
+        session,
+        parsedBody,
+        () => {},
+        signal,
+      );
+      return { response, session };
+    }
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const response = await callProtoTerminalDirectoryHttpRoute(rpc, path, parsedBody, signal);
+      return { response, session };
+    } finally {
+      rpc.dispose();
+    }
+  }
+  if (path === "/api/layout" || path === "/api/layout/edit" || path === "/api/layout/watch") {
+    if (path === "/api/layout/watch") {
+      const response = await streamProtoLayoutWatchAsNdjsonResponse(
+        session,
+        parsedBody,
+        () => {},
+        signal,
+      );
+      return { response, session };
+    }
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const response = await callProtoLayoutHttpRoute(rpc, path, parsedBody, signal);
+      return { response, session };
+    } finally {
+      rpc.dispose();
     }
   }
   const reply = await dispatchProtoRouteOnSession(session, path, parsedBody, signal);
