@@ -40,8 +40,79 @@ function findPackage(root, name) {
 const stateTestEntry =
   /(?:\.test\.[^/]+$|\.spec\.[^/]+$|(?:^|\/)(?:test|testing)(?:\/|$)|(?:^|\/)vitest\.config\.|^tooling\/state-test-setup\.ts$)/;
 
+const e2eSpecFile = /^tooling\/tests\/[^/]+\.spec\.ts$/;
+
+/**
+ * Shrink-only temporary allowlist of existing E2E specs (`Internal` / `CLI*` / pre-cutover
+ * specs tracked in `docs/rust-rewrite-parity.md`) that still import Host daemon or context
+ * server modules directly. Never add new entries; remove each entry as its slice migrates.
+ */
+export const SPEC_SERVER_IMPORT_ALLOWLIST = new Set([
+  "tooling/tests/bootstrap-grant.spec.ts",
+  "tooling/tests/cli-api.spec.ts",
+  "tooling/tests/cli-doctor.spec.ts",
+  "tooling/tests/cli-project.spec.ts",
+  "tooling/tests/cli-terminal-attach.spec.ts",
+  "tooling/tests/cloud-environment-integration.spec.ts",
+  "tooling/tests/conversations-relay.spec.ts",
+  "tooling/tests/create-terminal.spec.ts",
+  "tooling/tests/desktop-single-service.spec.ts",
+  "tooling/tests/files-agent-write.spec.ts",
+  "tooling/tests/files-changes.spec.ts",
+  "tooling/tests/files-channel.spec.ts",
+  "tooling/tests/files-diff.spec.ts",
+  "tooling/tests/files-offline.spec.ts",
+  "tooling/tests/files-remote-machine.spec.ts",
+  "tooling/tests/files-search.spec.ts",
+  "tooling/tests/files-watch.spec.ts",
+  "tooling/tests/host-daemon-workers.spec.ts",
+  "tooling/tests/layout-intents.spec.ts",
+  "tooling/tests/terminal-data-channel.spec.ts",
+  "tooling/tests/terminal-viewer-split.spec.ts",
+  "tooling/tests/write-outcome-unknown.spec.ts",
+]);
+
+function isForbiddenSpecServerImport(root, file, specifier) {
+  if (
+    specifier === "#test-fixtures/access-server" ||
+    /^@sigo\/host-daemon(?:\/|$)/.test(specifier) ||
+    /^@sigo\/[^/]+\/server(?:\/|$)/.test(specifier)
+  ) {
+    return true;
+  }
+  if (specifier.startsWith(".") || isAbsolute(specifier)) {
+    const target = resolve(dirname(file), specifier);
+    const relTarget = relative(root, target).split(sep).join("/");
+    if (relTarget === "apps/host-daemon" || relTarget.startsWith("apps/host-daemon/")) {
+      return true;
+    }
+    if (/^contexts\/[^/]+\/src\/server(?:\.ts|\/|$)/.test(relTarget)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Block Playwright E2E specs (`tooling/tests/*.spec.ts`) from directly importing Host daemon
+ * or context server modules so specs remain black-box runnable against the Rust executable
+ * (ADR-0072 / SIGO-829).
+ */
+export function checkSpecServerImportBoundary(root, file, specifier) {
+  const relFile = relative(root, file).split(sep).join("/");
+  if (!e2eSpecFile.test(relFile)) return null;
+  if (SPEC_SERVER_IMPORT_ALLOWLIST.has(relFile)) return null;
+  const [dependency] = specifier.split("?");
+  if (isForbiddenSpecServerImport(root, file, dependency)) {
+    return "E2E specs must not import Host daemon or context server modules directly; drive the daemon through public CLI or protocol test helpers (ADR-0072 / SIGO-829).";
+  }
+  return null;
+}
+
 export function checkBoundary(root, file, specifier) {
   const [dependency] = specifier.split("?");
+  const specViolation = checkSpecServerImportBoundary(root, file, dependency);
+  if (specViolation) return specViolation;
   if (dependency === "@sigo/state/testing") {
     const path = relative(root, file).split(sep).join("/");
     return stateTestEntry.test(path)

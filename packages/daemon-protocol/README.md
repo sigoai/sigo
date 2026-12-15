@@ -32,3 +32,4 @@ All three clients default to `"orpc"` so production builds and existing E2E beha
 - **Web**: `VITE_SIGO_DAEMON_PROTOCOL=proto` (default `"orpc"`)
 - **Desktop**: `VITE_SIGO_DAEMON_PROTOCOL=proto` (baked at `tsdown` build time via `__SIGO_DAEMON_PROTOCOL__`, default `"orpc"`)
 - **Mobile**: `EXPO_PUBLIC_SIGO_DAEMON_PROTOCOL=proto` (default `"orpc"`)
+- **Test helpers**: `SIGO_TEST_DAEMON_PROTOCOL=proto` (or inherited from `VITE_SIGO_DAEMON_PROTOCOL=proto`, default `"orpc"`; see [docs/agents/proto-test-helpers.md](../../docs/agents/proto-test-helpers.md))
