@@ -931,6 +931,22 @@
       "x": 65040,
       "y": 0
     },
+    "DeskExplainerDiscussion.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Explainer discussion",
+      "w": 1440,
+      "x": 4560,
+      "y": 13280
+    },
+    "DeskExplainerWorkspace.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Explainer Workspace",
+      "w": 1440,
+      "x": 6080,
+      "y": 13280
+    },
     "DeskExplainerList.dc.html": {
       "expand": "fill",
       "h": 900,
@@ -1209,6 +1225,8 @@
     "IOSWorkspaceJoin.dc.html",
     "ScratchTerminal.dc.html",
     "DeskPaneName.dc.html",
+    "DeskExplainerDiscussion.dc.html",
+    "DeskExplainerWorkspace.dc.html",
     "DeskExplainerList.dc.html",
     "DeskExplainerReader.dc.html",
     "DeskExplainerEntry.dc.html",

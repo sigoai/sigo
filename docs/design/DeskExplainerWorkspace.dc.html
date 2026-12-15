@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop / Web - Explainer Workspace sharing and mentions</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+.explainer-workspace { position: relative; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font: 13px/20px var(--font-sans) }
+.explainer-workspace .shell { position: absolute; z-index: 0; inset: 0 }
+.explainer-workspace .ground { position: absolute; z-index: 1; inset: 0 0 0 264px; background: var(--surface-ground) }
+.explainer-workspace .workspace-bar { position: absolute; z-index: 3; inset: 0; pointer-events: none }
+.explainer-workspace .surface { position: absolute; z-index: 2; inset: 52px 8px 8px 276px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-card) }
+.explainer-workspace.narrow .surface { left: 50%; right: auto; width: min(560px, 100%); transform: translateX(-50%); box-shadow: 0 0 0 1px var(--line-well) }
+.explainer-workspace.narrow.list .surface { top: 85px }
+.explainer-workspace .narrow-nav { position: absolute; left: 50%; top: 0; width: min(560px, 100%); padding: 8px 0 0; transform: translateX(-50%); box-sizing: border-box }
+.explainer-workspace .narrow-nav > button { margin: 0 0 5px }
+.explainer-workspace .narrow-tabs { display: flex; gap: 2px; padding: 3px; width: fit-content; border-radius: var(--radius-capsule); background: var(--fill-regular) }
+.explainer-workspace .narrow-tabs button { background: transparent }
+.explainer-workspace .narrow-tabs [aria-selected="true"] { background: var(--fill-primary); color: var(--fg-on-primary) }
+.explainer-workspace button { min-height: 27px; border: 0; border-radius: var(--radius-capsule); padding: 3px 10px; color: var(--fg); background: var(--fill-regular); font: 500 12px/18px var(--font-sans) }
+.explainer-workspace button.primary { background: var(--accent); color: var(--fg-on-accent) }
+.explainer-workspace button.ghost { padding-inline: 4px; background: transparent; color: var(--accent) }
+.explainer-workspace button.danger { background: var(--danger); color: var(--fg-on-danger) }
+.explainer-workspace .reader-bar, .explainer-workspace .reader-actions, .explainer-workspace .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.explainer-workspace .reader-bar { justify-content: space-between; min-height: 44px; padding: 4px 12px; box-sizing: border-box; border-bottom: 1px solid var(--line-hair) }
+.explainer-workspace .reader-bar h1 { margin: 0; font-size: 14px; font-weight: 600 }
+.explainer-workspace .source { display: flex; justify-content: space-between; gap: 8px; padding: 5px 12px; border-bottom: 1px solid var(--line-hair); color: var(--fg-muted); font-size: 12px }
+.explainer-workspace .reading { flex: 1; min-height: 0; overflow: auto; background: var(--surface-canvas) }
+.explainer-workspace .page { box-sizing: border-box; max-width: 760px; margin-inline: auto; padding: 52px clamp(24px, 6%, 72px) }
+.explainer-workspace .page time, .explainer-workspace .muted { color: var(--fg-muted); font-size: 12px }
+.explainer-workspace .page h2 { margin: 9px 0 14px; font-size: 36px; line-height: 1.12; font-weight: 600; letter-spacing: -.02em }
+.explainer-workspace .page p { max-width: 58ch; margin: 0; color: var(--fg-muted); font-size: 15px; line-height: 24px }
+.explainer-workspace figure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 26px 0 0; padding: 16px; border: 1px solid var(--line-well); border-radius: var(--radius-card); background: var(--surface-card) }
+.explainer-workspace figure .step { padding: 6px 9px; border-radius: var(--radius-inner); background: var(--fill-regular); font-weight: 500 }
+.explainer-workspace figure .step:last-child { background: var(--accent-dim); color: var(--accent) }
+.explainer-workspace .center { display: grid; min-height: 100%; place-content: center; justify-items: center; padding: 24px; box-sizing: border-box; text-align: center }
+.explainer-workspace .center h2, .explainer-workspace .share h2, .explainer-workspace .dialog h2 { margin: 0; font-size: 16px; font-weight: 600 }
+.explainer-workspace .center p, .explainer-workspace .dialog p { margin: 8px 0 14px; color: var(--fg-muted) }
+.explainer-workspace .share { position: absolute; z-index: 3; top: 45px; right: 12px; width: min(380px, calc(100% - 24px)); box-sizing: border-box; padding: 14px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay) }
+.explainer-workspace .share > section { margin-top: 10px; border-top: 1px solid var(--line-hair); padding-top: 10px }
+.explainer-workspace .share h3 { margin: 0; font-size: 13px; font-weight: 600 }
+.explainer-workspace .share p { margin: 4px 0 9px; color: var(--fg-muted); font-size: 12px }
+.explainer-workspace .share .choice-title { margin-bottom: 1px; color: var(--fg); font-size: 13px; font-weight: 600 }
+.explainer-workspace .share .actions { justify-content: space-between }
+.explainer-workspace .share .choose { text-align: left }
+.explainer-workspace .share .choices, .explainer-workspace .mention-menu { display: grid; gap: 2px; margin: 6px 0 0; padding: 5px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay) }
+.explainer-workspace .share .choices button, .explainer-workspace .mention-menu button { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-radius: var(--radius-row); background: transparent }
+.explainer-workspace .share .choices button:first-child, .explainer-workspace .mention-menu button { background: var(--fill-selected) }
+.explainer-workspace .scrim { position: absolute; z-index: 4; inset: 0; display: grid; place-items: center; background: var(--fill-scrim) }
+.explainer-workspace .dialog { width: min(380px, calc(100% - 24px)); padding: 16px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay) }
+.explainer-workspace .dialog .actions { justify-content: flex-end }
+.explainer-workspace .workspace-list, .explainer-workspace .editor { width: min(100%, 800px); margin: 0 auto; padding: 38px min(5%, 32px); box-sizing: border-box }
+.explainer-workspace .workspace-list h1, .explainer-workspace .editor h1 { margin: 0 0 16px; font-size: 24px; line-height: 30px; font-weight: 600 }
+.explainer-workspace .workspace-list ul { list-style: none; margin: 0; padding: 0 }
+.explainer-workspace .workspace-list li { border-bottom: 1px solid var(--line-hair) }
+.explainer-workspace .workspace-list a { display: flex; align-items: center; gap: 12px; min-height: 70px; padding: 6px 8px; box-sizing: border-box; border-radius: var(--radius-row); text-decoration: none; color: inherit }
+.explainer-workspace .workspace-list a:hover { background: var(--fill-hover) }
+.explainer-workspace .workspace-list time { margin-left: auto; text-align: right }
+.explainer-workspace .thumb { display: grid; place-items: center; flex: none; width: 68px; height: 44px; border: 1px solid var(--line-hair); border-radius: var(--radius-inner); background: var(--surface-canvas); color: var(--accent) }
+.explainer-workspace .author { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
+.explainer-workspace .badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font-size: 11px }
+.explainer-workspace .editor .context { margin: 0 0 8px }
+.explainer-workspace .editor p { margin: 0; line-height: 26px; overflow-wrap: anywhere }
+.explainer-workspace .chip { display: inline-flex; align-items: center; vertical-align: baseline; gap: 5px; min-height: 23px; padding: 0 7px; border: 1px solid var(--line-well); border-radius: var(--radius-inner); color: var(--accent); background: var(--accent-dim); font: 500 12px/18px var(--font-sans); text-decoration: none }
+.explainer-workspace .chip.private { color: var(--fg-muted); background: var(--fill-regular) }
+.explainer-workspace a:focus-visible, .explainer-workspace button:focus-visible { outline: 2px solid var(--line-focus); outline-offset: 2px }
+.explainer-workspace .typed { padding: 3px; border-radius: var(--radius-inner); background: var(--accent-dim); color: var(--accent) }
+.explainer-workspace .mention-layer { width: min(322px, 100%); margin: 6px 0 0 96px }
+.explainer-workspace.narrow .mention-layer { margin-left: 0 }
+.explainer-workspace .mention-menu p { padding-inline: 8px }
+.explainer-workspace .mention-prompt { padding: 0 12px 12px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay) }
+.explainer-workspace .mention-prompt h2 { margin: 10px 0 0; font-size: 13px; font-weight: 600 }
+.explainer-workspace .mention-prompt p { line-height: 20px }
+.explainer-workspace .mention-prompt .actions { margin-top: 10px; justify-content: flex-end }
+</style>
+</helmet>
+<div class="{{themeClass}} explainer-workspace {{width}} {{viewClass}}">
+  <sc-if value="{{wide}}" hint-placeholder-val="{{ true }}">
+    <div class="shell" aria-hidden="true"><dc-import name="DeskShell" theme="{{theme}}" explainer-entry="{{entry}}" workspaces-active="{{insideWorkspace}}" hint-size="100%,900px"></dc-import></div>
+    <div class="ground" aria-hidden="true"></div>
+    <sc-if value="{{workspaceList}}" hint-placeholder-val="{{ false }}">
+      <div class="workspace-bar"><dc-import name="DeskWorkspaceBar" theme="{{theme}}" explainer-tab="true" hint-size="100%,900px"></dc-import></div>
+    </sc-if>
+  </sc-if>
+  <sc-if value="{{narrowTabs}}" hint-placeholder-val="{{ false }}">
+    <nav class="narrow-nav" aria-label="Payments Workspace">
+      <button type="button" aria-label="Switch Workspace">Payments</button>
+      <div class="narrow-tabs" role="tablist" aria-label="Payments tabs">
+        <button type="button" role="tab" aria-selected="false">Tasks</button><button type="button" role="tab" aria-selected="false">Projects</button><button type="button" role="tab" aria-selected="false">Documents</button><button type="button" role="tab" aria-selected="false">Designs</button><button type="button" role="tab" aria-selected="true">Explainers</button>
+      </div>
+    </nav>
+  </sc-if>
+  <main class="surface" aria-label="{{surfaceLabel}}">
+    <sc-if value="{{reader}}" hint-placeholder-val="{{ true }}">
+      <header class="reader-bar">
+        <sc-if value="{{available}}" hint-placeholder-val="{{ true }}">
+          <h1>How retry works</h1><div class="reader-actions">
+            <sc-if value="{{versionHistory}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Version history, v5">v5</button></sc-if>
+            <sc-if value="{{copy}}" hint-placeholder-val="{{ false }}"><span>v5</span></sc-if>
+            <span>{{audience}}</span><sc-if value="{{publicOn}}" hint-placeholder-val="{{ false }}"><span>Public: v3</span></sc-if>
+            <sc-if value="{{shareOpen}}" hint-placeholder-val="{{ true }}"><button type="button" aria-haspopup="dialog" aria-expanded="true">Share</button></sc-if>
+            <sc-if value="{{copy}}" hint-placeholder-val="{{ false }}"><button type="button">Copy link</button><sc-if value="{{removeCopy}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="More actions, Remove from Workspace">...</button></sc-if></sc-if>
+          </div>
+        </sc-if>
+        <sc-if value="{{unavailable}}" hint-placeholder-val="{{ false }}"><h1>Explainer</h1><span>Payments</span></sc-if>
+      </header>
+      <sc-if value="{{copy}}" hint-placeholder-val="{{ false }}">
+        <div class="source"><div class="author">Made by Asha Mehta <span class="badge">Former member</span></div><a class="chip" href="DeskExplainerDiscussion.dc.html">Comments</a></div>
+      </sc-if>
+      <div class="reading">
+        <sc-if value="{{available}}" hint-placeholder-val="{{ true }}">
+          <article class="page" aria-label="Explainer content">
+            <time>Dec 15, 2026</time>
+            <h2>How retry works</h2>
+            <p>A request can time out after the server has already accepted it. A retry uses the same request ID so the server can return the original result without applying the work twice.</p>
+            <figure aria-label="A timed-out request retries with the same ID"><span class="step">Send request</span><b aria-hidden="true">&gt;</b><span class="step">Wait for response</span><b aria-hidden="true">&gt;</b><span class="step">Retry with the same ID</span></figure>
+          </article>
+        </sc-if>
+        <sc-if value="{{unavailable}}" hint-placeholder-val="{{ false }}">
+          <div class="center"><h2>No longer shared</h2><p>This Explainer is no longer available in Payments.</p><button type="button">Back to Explainers</button></div>
+        </sc-if>
+      </div>
+      <sc-if value="{{shareOpen}}" hint-placeholder-val="{{ true }}">
+        <section class="share" role="dialog" aria-labelledby="share-title">
+          <h2 id="share-title">Share</h2>
+          <section aria-labelledby="workspace-share-section">
+            <h3 id="workspace-share-section">Workspace</h3>
+            <sc-if value="{{canShare}}" hint-placeholder-val="{{ true }}">
+              <p>Share the latest version with members and Guests.</p>
+              <div class="actions"><button type="button" class="choose" aria-haspopup="listbox" aria-expanded="{{pickerOpen}}">{{choice}}</button><sc-if value="{{hasChoice}}" hint-placeholder-val="{{ false }}"><button type="button" class="primary">Share with Payments</button></sc-if></div>
+              <sc-if value="{{picker}}" hint-placeholder-val="{{ false }}">
+                <div class="choices" role="listbox" aria-label="Choose a Workspace">
+                  <button type="button" role="option" aria-selected="true">Payments <span class="muted">Member</span></button>
+                  <button type="button" role="option" aria-selected="false">Infrastructure <span class="muted">Owner</span></button>
+                </div>
+              </sc-if>
+            </sc-if>
+            <sc-if value="{{noEligible}}" hint-placeholder-val="{{ false }}">
+              <p>An Owner or Member role is required to share with a Workspace.</p>
+            </sc-if>
+            <sc-if value="{{shared}}" hint-placeholder-val="{{ false }}">
+              <p class="choice-title">Payments</p><p>Members and Guests can read and comment.</p>
+              <button type="button">Stop sharing</button>
+            </sc-if>
+          </section>
+          <section aria-labelledby="public-link-section">
+            <h3 id="public-link-section">Public link</h3>
+            <div class="actions"><p>{{publicStatus}}</p><button type="button">{{publicAction}}</button></div>
+          </section>
+        </section>
+      </sc-if>
+      <sc-if value="{{confirm}}" hint-placeholder-val="{{ false }}">
+        <div class="scrim"><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+          <h2 id="confirm-title">{{confirmTitle}}</h2><p>{{confirmDetails}}</p>
+          <div class="actions"><button type="button">Cancel</button><button type="button" class="danger">{{confirmAction}}</button></div>
+        </section></div>
+      </sc-if>
+    </sc-if>
+    <sc-if value="{{workspaceList}}" hint-placeholder-val="{{ false }}">
+      <div class="workspace-list">
+        <h1>Explainers</h1>
+        <ul aria-label="Explainers shared with Payments">
+          <sc-for list="{{rows}}" as="row" hint-placeholder-count="2">
+            <li><a href="DeskExplainerWorkspace.dc.html">
+              <span class="thumb" aria-hidden="true"><svg width="46" height="30" viewBox="0 0 46 30" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M2 10h10v10H2zm16 0h10v10H18zm16 0h10v10H34zM12 15h6m10 0h6"></path></svg></span>
+              <span><strong>{{row.title}}</strong><span class="author muted">{{row.detail}}<sc-if value="{{row.former}}" hint-placeholder-val="{{ false }}"><span class="badge">Former member</span></sc-if></span></span><time class="muted">{{row.time}}</time>
+            </a></li>
+          </sc-for>
+        </ul>
+      </div>
+    </sc-if>
+    <sc-if value="{{mention}}" hint-placeholder-val="{{ false }}">
+      <section class="editor" aria-labelledby="editor-heading">
+        <p class="context muted">{{context}}</p><h1 id="editor-heading">{{editorHeading}}</h1>
+        <p>
+          For background, see
+          <sc-if value="{{typing}}" hint-placeholder-val="{{ false }}"><span class="typed">@retry</span></sc-if>
+          <sc-if value="{{visibleChip}}" hint-placeholder-val="{{ true }}">
+            <a class="chip" href="DeskExplainerReader.dc.html"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 2.5h6l2 2v9H4zM6 7h4M6 10h4"></path></svg>How retry works</a>.
+          </sc-if>
+          <sc-if value="{{privateChip}}" hint-placeholder-val="{{ false }}">
+            <span class="chip private"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="4" y="7" width="8" height="6" rx="1.4"></rect><path d="M5.5 7V5.5a2.5 2.5 0 0 1 5 0V7"></path></svg>Private Explainer</span>.
+          </sc-if>
+        </p>
+        <sc-if value="{{typing}}" hint-placeholder-val="{{ false }}">
+          <div class="mention-layer mention-menu" role="listbox" aria-label="Mention results">
+            <p class="muted">Explainers</p>
+            <button type="button" role="option" aria-selected="true">How retry works <span class="muted">Only you</span></button>
+          </div>
+        </sc-if>
+        <sc-if value="{{prompt}}" hint-placeholder-val="{{ false }}">
+          <section class="mention-layer mention-prompt" aria-labelledby="mention-share-heading">
+            <h2 id="mention-share-heading">Share with Payments?</h2>
+            <p class="muted">Members and Guests currently see a private placeholder. Sharing gives them access to the latest version.</p>
+            <div class="actions"><button type="button">Keep private</button><button type="button" class="primary">Share with Payments</button></div>
+          </section>
+        </sc-if>
+      </section>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"view":{"editor":"enum","options":["share-private","share-picker","share-selected","share-active","share-no-eligible","stop-sharing","workspace-list","no-longer-shared","workspace-copy","remove-copy","mention-picker","mention-prompt","mention-private","mention-document","mention-task"],"default":"share-private"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const width = this.props.width ?? 'wide';
+    const view = this.props.view ?? 'share-private';
+    const workspaceList = view === 'workspace-list';
+    const mention = view.startsWith('mention-');
+    const unavailable = view === 'no-longer-shared';
+    const removeCopy = view === 'remove-copy';
+    const copy = view === 'workspace-copy' || removeCopy;
+    const shared = view === 'share-active' || view === 'stop-sharing';
+    const canShare = ['share-private', 'share-picker', 'share-selected'].includes(view);
+    const noEligible = view === 'share-no-eligible';
+    const picker = view === 'share-picker';
+    const hasChoice = view === 'share-selected';
+    const publicOn = shared;
+    const confirm = view === 'stop-sharing' || removeCopy;
+    const typing = view === 'mention-picker';
+    const prompt = view === 'mention-prompt';
+    const privateChip = view === 'mention-private';
+    const task = view === 'mention-task' || privateChip;
+    const insideWorkspace = copy || unavailable || workspaceList || mention;
+
+    return {
+      theme, width, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', wide: width === 'wide',
+      entry: insideWorkspace ? 'available' : 'active',
+      viewClass: workspaceList ? 'list' : '', surfaceLabel: mention ? 'Explainer mention' : workspaceList ? 'Workspace Explainers' : 'Explainer reader',
+      workspaceList, narrowTabs: workspaceList && width === 'narrow', insideWorkspace,
+      rows: [
+        { title: 'How retry works', detail: 'Made by Asha Mehta', former: true, time: 'Today, 10:42 AM' },
+        { title: 'Handling slow requests', detail: 'sigo', time: 'Dec 12' }
+      ],
+      reader: !workspaceList && !mention, available: !unavailable, unavailable, copy, removeCopy,
+      versionHistory: !copy, audience: shared || copy ? 'Payments' : 'Only you',
+      shareOpen: canShare || shared || noEligible, canShare, noEligible, shared, picker, pickerOpen: String(picker), hasChoice,
+      choice: hasChoice ? 'Payments' : 'Choose a Workspace',
+      publicOn, publicStatus: publicOn ? 'Public: v3' : 'Off', publicAction: publicOn ? 'Update to v5' : 'Turn on public link',
+      confirm, confirmTitle: removeCopy ? 'Remove from Payments?' : 'Stop sharing with Payments?',
+      confirmDetails: removeCopy ? 'The copy and its comments will be removed from Payments. The original stays with Asha Mehta.' : 'Members and Guests lose access through Payments. The public link stays on v3.',
+      confirmAction: removeCopy ? 'Remove' : 'Stop sharing',
+      mention, typing, prompt, privateChip, visibleChip: !typing && !privateChip,
+      context: task ? 'Payments / Tasks / PAY-41' : 'Payments / Documents',
+      editorHeading: task ? 'Define retry behavior' : 'Request lifecycle'
+    };
+  }
+}
+</script>
+</body>
+</html>
