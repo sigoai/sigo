@@ -27,6 +27,7 @@ interface UseTaskDetailActionsOptions {
   readonly activePicker: string | null;
   readonly setActivePicker: (picker: "status" | "priority" | "owner" | "dueDate") => void;
   readonly openNewTask: () => void;
+  readonly onOpenSubTasks: () => void;
   readonly onDeleteTask: () => void;
 }
 
@@ -46,6 +47,7 @@ export function useTaskDetailActions({
   activePicker,
   setActivePicker,
   openNewTask,
+  onOpenSubTasks,
   onDeleteTask,
 }: UseTaskDetailActionsOptions) {
   const copyAbortRef = useRef<AbortController | null>(null);
@@ -88,12 +90,17 @@ export function useTaskDetailActions({
   const handleWindowKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (isTaskComposingKey(event) || event.defaultPrevented) return;
     if (newTaskOpen || menuOpen || activePicker !== null) return;
-    if (isEditableShortcutTarget(event.target)) return;
     if (event.target instanceof Element && event.target.closest('[role="dialog"]')) {
       return;
     }
 
     const mod = event.metaKey || event.ctrlKey;
+    if (canMutate && mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === "o") {
+      event.preventDefault();
+      onOpenSubTasks();
+      return;
+    }
+    if (isEditableShortcutTarget(event.target)) return;
     if (mod && event.shiftKey && !event.altKey && (event.key === "," || event.key === "<")) {
       event.preventDefault();
       copyWithConfirmedNumber("link");

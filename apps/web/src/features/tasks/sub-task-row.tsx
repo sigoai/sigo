@@ -1,0 +1,203 @@
+import {
+  TASK_PRIORITY_LABELS,
+  classifyTaskDueDate,
+  shouldShowDueDateInRow,
+  type SubTaskProgress,
+  type TaskRow,
+  type TaskStatusRow,
+} from "@sigo/tasks/contract";
+import type { WorkspaceMember } from "@sigo/workspaces/contract";
+import { Calendar, ChevronDown, ChevronRight } from "lucide-react";
+
+import { cn } from "../../ui/index.ts";
+import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
+import {
+  TaskOwnerAvatar,
+  TaskPriorityIcon,
+  TaskStatusGlyph,
+  formatShortDueDate,
+} from "./task-glyphs.tsx";
+import { TaskOwnerPicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
+
+const propertyButton =
+  "grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent text-fg-muted outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus";
+
+export function SubTaskRow({
+  task,
+  statuses,
+  members,
+  progress,
+  depth,
+  canMutate,
+  now,
+  expanded,
+  onToggle,
+  onOpenTask,
+  onUpdate,
+}: {
+  readonly task: TaskRow;
+  readonly statuses: readonly TaskStatusRow[];
+  readonly members: readonly WorkspaceMember[];
+  readonly progress: SubTaskProgress | undefined;
+  readonly depth: number;
+  readonly canMutate: boolean;
+  readonly now: number;
+  readonly expanded: boolean;
+  readonly onToggle: (() => void) | undefined;
+  readonly onOpenTask: (task: TaskRow) => void;
+  readonly onUpdate: (
+    task: TaskRow,
+    patch: Partial<Pick<TaskRow, "statusId" | "priority" | "ownerId">>,
+    message: string,
+  ) => void;
+}) {
+  const status = statuses.find(({ id }) => id === task.statusId);
+  const name = members.find(({ accountId }) => accountId === task.ownerId)?.name;
+  const identifier = task.identifier ?? "New";
+  const taskRef = task.identifier ?? task.title;
+  const statusLabel = status?.name ?? "Planned";
+  const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
+  const ownerLabel = name ?? "Unassigned";
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  const hasDueDate = task.dueDate !== null && shouldShowDueDateInRow(task.dueDate, now);
+
+  return (
+    <div
+      data-slot="sub-task-row"
+      className={cn(
+        "flex min-h-8.5 min-w-0 items-center gap-1 rounded-inner text-body hover:bg-fill-faint sm:gap-2",
+        depth === 1 && "pl-4",
+        depth === 2 && "pl-8",
+        depth >= 3 && "pl-12",
+      )}
+    >
+      {onToggle ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${task.title}`}
+          onClick={onToggle}
+          className={cn(propertyButton, "size-4")}
+        >
+          <Chevron aria-hidden="true" className="size-3" />
+        </button>
+      ) : (
+        <span className="w-4 flex-none" aria-hidden="true" />
+      )}
+      {canMutate ? (
+        <TaskStatusPicker
+          value={task.statusId}
+          statuses={statuses}
+          onChange={(statusId) => {
+            if (statusId === task.statusId) return;
+            const label = statuses.find(({ id }) => id === statusId)?.name ?? statusId;
+            onUpdate(task, { statusId }, `${taskRef} moved to ${label}`);
+          }}
+          trigger={
+            <button
+              type="button"
+              aria-label={`Status: ${statusLabel}`}
+              title={statusLabel}
+              className={propertyButton}
+            >
+              <TaskStatusGlyph status={status} />
+            </button>
+          }
+        />
+      ) : (
+        <span
+          className="grid size-6 flex-none place-items-center"
+          role="img"
+          aria-label={statusLabel}
+          title={statusLabel}
+        >
+          <TaskStatusGlyph status={status} />
+        </span>
+      )}
+      <span className="flex-none text-fg-subtle tabular-nums">{identifier}</span>
+      <button
+        type="button"
+        onClick={() => onOpenTask(task)}
+        className={cn(
+          "min-w-0 flex-1 cursor-pointer truncate rounded-inner border-0 bg-transparent p-0 text-left text-body outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+          status?.category === "completed" || status?.category === "canceled"
+            ? "text-fg-muted"
+            : "text-fg",
+        )}
+        title={task.title}
+      >
+        {task.title}
+      </button>
+      <SubTaskProgressChip progress={progress} />
+      {hasDueDate && task.dueDate !== null && (
+        <span
+          title="Due date"
+          className={cn(
+            "inline-flex h-5 flex-none items-center gap-1 rounded-capsule px-1.5 text-label ring-1 ring-line-hair",
+            classifyTaskDueDate(task.dueDate, now) === "overdue"
+              ? "text-status-attention"
+              : "text-fg-muted",
+          )}
+        >
+          <Calendar aria-hidden="true" className="size-3" />
+          {formatShortDueDate(task.dueDate)}
+        </span>
+      )}
+      {canMutate ? (
+        <>
+          <TaskPriorityPicker
+            value={task.priority}
+            align="end"
+            onChange={(priority) => {
+              if (priority === task.priority) return;
+              onUpdate(
+                task,
+                { priority },
+                `${taskRef} priority set to ${TASK_PRIORITY_LABELS[priority]}`,
+              );
+            }}
+            trigger={
+              <button
+                type="button"
+                aria-label={`Priority: ${priorityLabel}`}
+                title={priorityLabel}
+                className={propertyButton}
+              >
+                <TaskPriorityIcon priority={task.priority} withRole={false} />
+              </button>
+            }
+          />
+          <TaskOwnerPicker
+            value={task.ownerId}
+            align="end"
+            members={members}
+            onChange={(ownerId) => {
+              if (ownerId === task.ownerId) return;
+              const label = members.find(({ accountId }) => accountId === ownerId)?.name;
+              onUpdate(
+                task,
+                { ownerId },
+                label ? `${taskRef} assigned to ${label}` : `${taskRef} unassigned`,
+              );
+            }}
+            trigger={
+              <button
+                type="button"
+                aria-label={`Owner: ${ownerLabel}`}
+                title={ownerLabel}
+                className={propertyButton}
+              >
+                <TaskOwnerAvatar name={name} size="sm" withRole={false} />
+              </button>
+            }
+          />
+        </>
+      ) : (
+        <>
+          <TaskPriorityIcon priority={task.priority} />
+          <TaskOwnerAvatar name={name} size="sm" />
+        </>
+      )}
+    </div>
+  );
+}

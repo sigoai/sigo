@@ -6140,7 +6140,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+        "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
         "platform": "desktop",
         "width": "wide"
       },
@@ -6153,7 +6153,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+            "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
             "platform": "desktop",
             "width": "wide"
           },
@@ -6166,7 +6166,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+        "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
         "platform": "web",
         "width": "wide"
       },
@@ -6179,7 +6179,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+            "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
             "platform": "web",
             "width": "wide"
           },
@@ -6322,7 +6322,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "sub-tasks|hide-completed|progress-tip|all-canceled|direct-done|all-done|composer|composer-first|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|undo-conflict|convert|converted|convert-conflict|guest-sub-tasks|siblings|deep|parent-picker|moved-project",
+        "state": "direct-done|all-done|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|undo-conflict|convert|converted|convert-conflict|parent-picker|moved-project",
         "width": "wide|narrow",
         "platform": "desktop"
       },
@@ -6375,7 +6375,45 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "sub-tasks|hide-completed|progress-tip|all-canceled|direct-done|all-done|composer|composer-first|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|undo-conflict|convert|converted|convert-conflict|guest-sub-tasks|siblings|deep|parent-picker|moved-project",
+        "state": "parent|sub-tasks|hide-completed|all-canceled|composer|composer-first|guest-sub-tasks|deep",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "gallery:task-sub-tasks",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "composer|composer-first"
+          },
+          "what": "The composer prompt is Sub-task title.",
+          "reason": "The paste prompt ships together with the multiline paste preview.",
+          "ticket": "SIGO-890"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "progress-tip|siblings",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "direct-done|all-done|paste-preview|paste-limit|paste-created|drag-order|drag-nest|closed|canceled|closed-limit|completed-all|undo-conflict|convert|converted|convert-conflict|parent-picker|moved-project",
         "width": "wide|narrow",
         "platform": "web"
       },
@@ -6423,6 +6461,44 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#recovers a sub-task after its parent was deleted while offline",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent|sub-tasks|hide-completed|all-canceled|composer|composer-first|guest-sub-tasks|deep",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "gallery:task-sub-tasks",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "composer|composer-first"
+          },
+          "what": "The composer prompt is Sub-task title.",
+          "reason": "The paste prompt ships together with the multiline paste preview.",
+          "ticket": "SIGO-890"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "progress-tip|siblings",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#creates sub-tasks continuously and navigates between siblings",
       "status": "partial"
     },
     {
@@ -6813,8 +6889,21 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sub-task"
+          },
+          "what": "The New sub-task dialog shows inherited Project, status, priority, owner, and due date controls.",
+          "reason": "The expanded capture uses the existing New Task surface; labels, relation pickers, and GitHub Issue import are outside this capture scope.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskNewTask",
@@ -6824,8 +6913,21 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#creates sub-tasks continuously and navigates between siblings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sub-task"
+          },
+          "what": "The New sub-task dialog shows inherited Project, status, priority, owner, and due date controls.",
+          "reason": "The expanded capture uses the existing New Task surface; labels, relation pickers, and GitHub Issue import are outside this capture scope.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskSearch",

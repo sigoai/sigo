@@ -1,0 +1,288 @@
+import {
+  isStatusCategoryClosed,
+  resolveSubTaskDefaults,
+  type SubTaskProgress,
+  type TaskRow,
+  type TaskStatusRow,
+} from "@sigo/tasks/contract";
+import type { Workspace, WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { useRef, useState, type ComponentProps } from "react";
+
+import { Button } from "../../ui/index.ts";
+import { NewTaskDialog, type NewTaskSubmitPayload } from "./new-task-dialog.tsx";
+import { SubTaskComposer } from "./sub-task-composer.tsx";
+import { readHideCompletedSubTasks, writeHideCompletedSubTasks } from "./sub-task-preferences.ts";
+import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
+import { SubTaskRow } from "./sub-task-row.tsx";
+import {
+  clearNewTaskDraft,
+  createBlankNewTaskDraft,
+  readNewTaskDraft,
+  writeNewTaskDraft,
+  type NewTaskDraft,
+} from "./task-draft-storage.ts";
+
+interface TaskRowWithDepth {
+  readonly row: TaskRow;
+  readonly depth: number;
+}
+
+function visibleSubTasks(
+  parentId: string,
+  childrenByParent: ReadonlyMap<string, readonly TaskRow[]>,
+  expanded: ReadonlySet<string>,
+  closedStatuses: ReadonlySet<string>,
+  hideCompleted: boolean,
+) {
+  const rows: TaskRowWithDepth[] = [];
+  let hidden = 0;
+
+  function visit(id: string, depth: number) {
+    for (const child of childrenByParent.get(id) ?? []) {
+      if (hideCompleted && closedStatuses.has(child.statusId)) {
+        hidden += 1;
+        continue;
+      }
+      rows.push({ row: child, depth });
+      if (expanded.has(child.id)) visit(child.id, depth + 1);
+    }
+  }
+
+  visit(parentId, 0);
+  return { rows, hidden };
+}
+
+export function SubTasksSection({
+  parent,
+  childrenByParent,
+  progressByParent,
+  statuses,
+  projects,
+  members,
+  workspace,
+  serviceOrigin,
+  currentAccountId,
+  canMutate,
+  now,
+  composerOpen,
+  onComposerOpenChange,
+  onOpenTask,
+  onCreate,
+  onUpdate,
+  getToken,
+  initialExpandedRows,
+  initialHideCompleted,
+  initialComposerDraft,
+}: {
+  readonly parent: TaskRow;
+  readonly childrenByParent: ReadonlyMap<string, readonly TaskRow[]>;
+  readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
+  readonly statuses: readonly TaskStatusRow[];
+  readonly projects: readonly WorkspaceProject[];
+  readonly members: readonly WorkspaceMember[];
+  readonly workspace: Workspace;
+  readonly serviceOrigin: string;
+  readonly currentAccountId: string | null;
+  readonly canMutate: boolean;
+  readonly now: number;
+  readonly composerOpen: boolean;
+  readonly onComposerOpenChange: (open: boolean) => void;
+  readonly onOpenTask: (task: TaskRow) => void;
+  readonly onCreate: (draft: NewTaskSubmitPayload) => void;
+  readonly onUpdate: ComponentProps<typeof SubTaskRow>["onUpdate"];
+  readonly getToken?: (() => Promise<string>) | undefined;
+  readonly initialExpandedRows?: readonly string[] | undefined;
+  readonly initialHideCompleted?: boolean | undefined;
+  readonly initialComposerDraft?: NewTaskDraft | undefined;
+}) {
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState(true);
+  const [expandedRows, setExpandedRows] = useState(() => new Set(initialExpandedRows));
+  const [hideCompleted, setHideCompleted] = useState(
+    () => initialHideCompleted ?? readHideCompletedSubTasks(),
+  );
+  const [dialogDraft, setDialogDraft] = useState<NewTaskDraft | null>(null);
+  const children = childrenByParent.get(parent.id) ?? [];
+  const hasChildren = children.length > 0;
+  const showingChildren = expanded || composerOpen;
+  if (!canMutate && !hasChildren) return null;
+  const { rows, hidden } = visibleSubTasks(
+    parent.id,
+    childrenByParent,
+    expandedRows,
+    new Set(
+      statuses.filter((status) => isStatusCategoryClosed(status.category)).map(({ id }) => id),
+    ),
+    hideCompleted,
+  );
+  const defaultStatusId = statuses.find((status) => status.isDefault)?.id;
+
+  function saveDraft(draft: NewTaskDraft) {
+    writeNewTaskDraft(serviceOrigin, workspace.id, draft, parent.id);
+  }
+
+  function closedFocus() {
+    requestAnimationFrame(() => addButtonRef.current?.focus());
+  }
+
+  function closeComposer() {
+    onComposerOpenChange(false);
+    closedFocus();
+  }
+
+  function openComposer() {
+    setExpanded(true);
+    onComposerOpenChange(true);
+  }
+
+  function create(draft: NewTaskSubmitPayload) {
+    onCreate(draft);
+    clearNewTaskDraft(serviceOrigin, workspace.id, parent.id);
+  }
+
+  function toggleChild(id: string) {
+    const next = new Set(expandedRows);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setExpandedRows(next);
+  }
+
+  const Chevron = showingChildren ? ChevronDown : ChevronRight;
+  const showComposer = canMutate && composerOpen;
+  function readInitialDraft() {
+    return (
+      initialComposerDraft ??
+      readNewTaskDraft(serviceOrigin, workspace.id, parent.id) ?? {
+        ...createBlankNewTaskDraft(defaultStatusId),
+        ...resolveSubTaskDefaults(
+          parent,
+          children.map((child) => child.ownerId),
+          currentAccountId,
+        ),
+      }
+    );
+  }
+
+  return (
+    <section aria-label="Sub-tasks" data-slot="sub-tasks-section" className="min-w-0">
+      {hasChildren ? (
+        <div className="flex min-h-7 items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="small"
+            aria-expanded={showingChildren}
+            onClick={() => {
+              setExpanded(!showingChildren);
+              if (composerOpen) closeComposer();
+            }}
+            className="gap-2 px-1 text-fg-muted"
+          >
+            <Chevron aria-hidden="true" className="size-3" />
+            Sub-tasks
+          </Button>
+          <SubTaskProgressChip progress={progressByParent.get(parent.id)} />
+          <span className="flex-1" />
+          <Button
+            variant="ghost"
+            size="small"
+            aria-pressed={hideCompleted}
+            onClick={() => {
+              writeHideCompletedSubTasks(!hideCompleted);
+              setHideCompleted(!hideCompleted);
+            }}
+            className="text-fg-muted aria-pressed:bg-fill-selected"
+          >
+            Hide completed
+          </Button>
+          {canMutate && (
+            <Button
+              ref={addButtonRef}
+              variant="ghost"
+              size="small"
+              iconOnly
+              onClick={openComposer}
+              aria-label="Add sub-tasks"
+              className="text-fg-muted"
+            >
+              <Plus aria-hidden="true" className="size-3.5" />
+            </Button>
+          )}
+        </div>
+      ) : canMutate && !showComposer ? (
+        <Button
+          ref={addButtonRef}
+          variant="ghost"
+          size="small"
+          onClick={openComposer}
+          className="text-fg-muted"
+        >
+          <Plus aria-hidden="true" className="size-3.5" />
+          Add sub-tasks
+        </Button>
+      ) : null}
+      {showingChildren && hasChildren && (
+        <>
+          {rows.map(({ row, depth }) => (
+            <SubTaskRow
+              key={row.id}
+              task={row}
+              statuses={statuses}
+              members={members}
+              progress={progressByParent.get(row.id)}
+              depth={depth}
+              canMutate={canMutate}
+              now={now}
+              expanded={expandedRows.has(row.id)}
+              onToggle={childrenByParent.has(row.id) ? () => toggleChild(row.id) : undefined}
+              onOpenTask={onOpenTask}
+              onUpdate={onUpdate}
+            />
+          ))}
+          {hidden > 0 && (
+            <p className="my-1 px-1 text-label text-fg-subtle">
+              {hidden === 1
+                ? "1 completed or canceled sub-task hidden"
+                : `${String(hidden)} completed or canceled sub-tasks hidden`}
+            </p>
+          )}
+        </>
+      )}
+      {showComposer && (
+        <SubTaskComposer
+          readInitialDraft={readInitialDraft}
+          statuses={statuses}
+          members={members}
+          onDraftChange={saveDraft}
+          onCreate={(draft) => create({ ...draft, parentTaskId: parent.id })}
+          onClose={closeComposer}
+          onExpand={(draft) => {
+            saveDraft(draft);
+            onComposerOpenChange(false);
+            setDialogDraft(draft);
+          }}
+        />
+      )}
+      {canMutate && dialogDraft && (
+        <NewTaskDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setDialogDraft(null);
+              closedFocus();
+            }
+          }}
+          workspace={workspace}
+          serviceOrigin={serviceOrigin}
+          statuses={statuses}
+          members={members}
+          projects={projects}
+          initialParent={parent}
+          initialDraftOverride={dialogDraft}
+          onCreate={create}
+          getToken={getToken}
+        />
+      )}
+    </section>
+  );
+}

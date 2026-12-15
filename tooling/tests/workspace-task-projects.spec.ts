@@ -53,7 +53,8 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
     await expect(breadcrumb).toContainText(/Payments v2\s*\/\s*PAY-1/);
     await expect(page.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
-    await page.getByRole("button", { name: "Status: Planned" }).click();
+    const parentProperties = page.getByRole("complementary", { name: "Properties" });
+    await parentProperties.getByRole("button", { name: "Status: Planned" }).click();
     await page.getByRole("menuitem", { name: "In progress" }).click();
     await expect(page.getByRole("button", { name: "Status: In progress" })).toBeVisible();
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "project" }, [
@@ -83,6 +84,38 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
       "wide",
       "narrow",
     ]);
+
+    if (platform === "desktop") {
+      const widths = ["wide", "narrow"] as const;
+      await page.getByRole("button", { name: /Sub-task of PAY-1 Fix Safari pay click/ }).click();
+      const section = page.getByRole("region", { name: "Sub-tasks" });
+      await section.getByRole("button", { name: "0/1 sub-tasks completed" }).hover();
+      await expect(page.getByRole("tooltip")).toContainText("Planned");
+      await captureProjectDesign(
+        page,
+        platform,
+        "DeskTaskDetail",
+        { state: "progress-tip" },
+        widths,
+      );
+
+      await section.getByRole("button", { name: "Add sub-tasks" }).click();
+      const composer = section.getByRole("group", { name: "Sub-task composer" });
+      await composer.getByRole("textbox", { name: "Sub-task title" }).fill("Verify card state");
+      await composer.getByRole("button", { name: "Expand to New Task" }).click();
+      const subTaskDialog = page.getByRole("dialog", { name: "New sub-task" });
+      await expect(subTaskDialog.getByText("Payments v2", { exact: true })).toBeVisible();
+      await captureProjectDesign(page, platform, "DeskNewTask", { state: "sub-task" }, widths);
+      await subTaskDialog.getByRole("button", { name: /^Create sub-task/ }).click();
+
+      await section.getByRole("button", { name: "Check fees" }).click();
+      await page.getByRole("button", { name: "0/2 sub-tasks completed. Show siblings" }).click();
+      await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "siblings" }, widths);
+      await page.getByRole("menuitem", { name: /Verify card state/ }).click();
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Verify card state" }),
+      ).toBeVisible();
+    }
 
     await breadcrumb.getByRole("button", { name: "Payments v2", exact: true }).click();
     await expect(page.getByRole("button", { name: "Status: In progress" })).toBeVisible();
@@ -151,6 +184,6 @@ test("Task membership, filters, and creation in a Project", async ({ browser }) 
 
 test("Project Tasks and scoped capture in Electron @desktop", async ({ browser }) => {
   test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await verifyTaskProjects(browser, "desktop");
 });

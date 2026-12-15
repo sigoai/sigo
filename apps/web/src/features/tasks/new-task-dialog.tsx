@@ -1,6 +1,7 @@
 import {
   DEFAULT_NEW_TASK_STATUS_ID,
   type TaskPriority,
+  type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
@@ -29,7 +30,7 @@ import {
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
-import { TaskProjectPicker } from "./task-project-picker.tsx";
+import { TaskProjectLabel, TaskProjectPicker } from "./task-project-picker.tsx";
 import { TaskRichDescriptionInput } from "./task-rich-description-input.tsx";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "./task-undo-stack.ts";
 
@@ -52,6 +53,7 @@ export interface NewTaskSubmitPayload {
   readonly ownerId: string | null;
   readonly dueDate: string | null;
   readonly projectId?: string | null | undefined;
+  readonly parentTaskId?: string | undefined;
 }
 
 export interface NewTaskDialogProps {
@@ -63,6 +65,7 @@ export interface NewTaskDialogProps {
   readonly members: readonly WorkspaceMember[];
   readonly projects?: readonly WorkspaceProject[] | undefined;
   readonly initialProjectId?: string | undefined;
+  readonly initialParent?: TaskRow | undefined;
   readonly onCreate: (payload: NewTaskSubmitPayload) => void;
   /** Optional auth token provider enabling image paste/upload inside the New Task description editor. */
   readonly getToken?: (() => Promise<string>) | undefined;
@@ -83,6 +86,7 @@ function resolveInitialDraft(options: {
   readonly initialTitle: string | undefined;
   readonly initialDraftOverride: NewTaskDraft | undefined;
   readonly initialDraftRestored: boolean | undefined;
+  readonly parentId: string | undefined;
 }): { readonly draft: NewTaskDraft; readonly restored: boolean } {
   const project = options.initialProjectId ? { projectId: options.initialProjectId } : {};
   if (options.initialDraftOverride) {
@@ -101,7 +105,7 @@ function resolveInitialDraft(options: {
       restored: false,
     };
   }
-  const saved = readNewTaskDraft(options.serviceOrigin, options.workspaceId);
+  const saved = readNewTaskDraft(options.serviceOrigin, options.workspaceId, options.parentId);
   if (saved && hasNewTaskDraftContent(saved, options.defaultStatusId)) {
     return { draft: { ...saved, ...project }, restored: true };
   }
@@ -127,6 +131,7 @@ function NewTaskDialogBody({
   members,
   projects,
   initialProjectId,
+  initialParent,
   onCreate,
   getToken,
   initialTitle,
@@ -148,8 +153,12 @@ function NewTaskDialogBody({
       initialTitle,
       initialDraftOverride,
       initialDraftRestored,
+      parentId: initialParent?.id,
     }),
   );
+  const [parent, setParent] = useState(initialParent);
+  const parentProject = projects?.find(({ id }) => id === parent?.projectId);
+  const dialogTitle = parent ? "New sub-task" : "New Task";
   const [draft, setDraft] = useState<NewTaskDraft>(initial.draft);
   const [draftRestored, setDraftRestored] = useState(initial.restored);
   const [createMore, setCreateMore] = useState(initialCreateMore);
@@ -163,9 +172,9 @@ function NewTaskDialogBody({
     setDraft((previous) => {
       const next: NewTaskDraft = { ...previous, ...patch };
       if (hasNewTaskDraftContent(next, defaultStatusId, initialProjectId ?? null)) {
-        writeNewTaskDraft(serviceOrigin, workspace.id, next);
+        writeNewTaskDraft(serviceOrigin, workspace.id, next, initialParent?.id);
       } else {
-        clearNewTaskDraft(serviceOrigin, workspace.id);
+        clearNewTaskDraft(serviceOrigin, workspace.id, initialParent?.id);
       }
       return next;
     });
@@ -175,11 +184,12 @@ function NewTaskDialogBody({
     return {
       ...createBlankNewTaskDraft(defaultStatusId),
       ...(initialProjectId && { projectId: initialProjectId }),
+      ...(parent && { priority: initial.draft.priority, ownerId: initial.draft.ownerId }),
     };
   }
 
   function handleDiscard() {
-    clearNewTaskDraft(serviceOrigin, workspace.id);
+    clearNewTaskDraft(serviceOrigin, workspace.id, initialParent?.id);
     setDraft(blankDraft());
     setEditorResetCounter((n) => n + 1);
     setDraftRestored(false);
@@ -199,11 +209,13 @@ function NewTaskDialogBody({
       priority: draft.priority,
       ownerId: draft.ownerId,
       dueDate: draft.dueDate,
-      ...(draft.projectId !== undefined && {
-        projectId: projects?.some(({ id }) => id === draft.projectId) ? draft.projectId : null,
-      }),
+      ...(parent && { parentTaskId: parent.id }),
+      ...(!parent &&
+        draft.projectId !== undefined && {
+          projectId: projects?.some(({ id }) => id === draft.projectId) ? draft.projectId : null,
+        }),
     });
-    clearNewTaskDraft(serviceOrigin, workspace.id);
+    clearNewTaskDraft(serviceOrigin, workspace.id, initialParent?.id);
     setDraftRestored(false);
     setEditorResetCounter((n) => n + 1);
     if (createMore) {
@@ -228,7 +240,7 @@ function NewTaskDialogBody({
 
   return (
     <DialogContent
-      aria-label="New Task"
+      aria-label={dialogTitle}
       showCloseButton={false}
       anchor="top"
       size="wide"
@@ -245,7 +257,7 @@ function NewTaskDialogBody({
         }
       }}
     >
-      <DialogTitle className="sr-only">New Task</DialogTitle>
+      <DialogTitle className="sr-only">{dialogTitle}</DialogTitle>
       <DialogDescription className="sr-only">Create a Task in {workspace.name}.</DialogDescription>
 
       {/* Top breadcrumb row */}
@@ -262,7 +274,30 @@ function NewTaskDialogBody({
           <span className="font-medium text-fg">{workspace.name}</span>
         </span>
         <ChevronRight aria-hidden="true" className="size-3 text-fg-subtle" />
-        <span className="text-body text-fg-muted">New Task</span>
+        {parent && (
+          <>
+            <span
+              className="min-w-0 truncate rounded-capsule bg-fill-regular px-2 py-1 text-label text-fg-muted"
+              title={`Parent: ${parent.title}`}
+            >
+              {parent.identifier && `${parent.identifier} `}
+              {parent.title}
+            </span>
+            <button
+              type="button"
+              aria-label="Remove parent"
+              onClick={() => {
+                setParent(undefined);
+                updateDraft({ projectId: parent.projectId });
+              }}
+              className="grid size-6 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+            >
+              <X aria-hidden="true" className="size-3" />
+            </button>
+            <ChevronRight aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
+          </>
+        )}
+        <span className="flex-none text-body text-fg-muted">{dialogTitle}</span>
         <span className="flex-1" />
         <button
           type="button"
@@ -282,6 +317,7 @@ function NewTaskDialogBody({
           aria-label="Title"
           placeholder="Task title"
           value={draft.title}
+          maxLength={500}
           onChange={(event) => updateDraft({ title: event.target.value })}
           className="h-7 w-full border-0 bg-transparent p-0 text-title-lg font-medium text-fg outline-none placeholder:text-fg-subtle"
         />
@@ -299,7 +335,15 @@ function NewTaskDialogBody({
             statuses={statuses}
             onChange={(statusId) => updateDraft({ statusId })}
           />
-          {projects && (
+          {parent && (
+            <span
+              title={`Follows ${parent.identifier ?? parent.title}`}
+              className="inline-flex h-6.5 min-w-0 items-center gap-1.5 rounded-capsule border border-line-control px-2 text-label text-fg-muted"
+            >
+              <TaskProjectLabel project={parentProject} />
+            </span>
+          )}
+          {!parent && projects && (
             <TaskProjectPicker
               projects={projects}
               projectId={draft.projectId ?? null}
@@ -370,7 +414,7 @@ function NewTaskDialogBody({
               : "cursor-default bg-fill-regular text-fg-disabled",
           )}
         >
-          <span>Create Task</span>
+          <span>{parent ? "Create sub-task" : "Create Task"}</span>
           <kbd className="font-sans text-caption opacity-70">{submitKeyHint}</kbd>
         </button>
       </div>

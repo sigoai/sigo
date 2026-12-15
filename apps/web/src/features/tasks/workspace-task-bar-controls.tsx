@@ -321,6 +321,7 @@ function WorkspaceTasksCardLoaded({
         selectedTask ? (
           <TaskDetailCollabShell
             task={selectedTask}
+            onOpenTask={onOpenTask}
             onCloseTask={onCloseTask}
             onOpenProject={onOpenProject}
           />

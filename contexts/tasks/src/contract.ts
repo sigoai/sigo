@@ -115,5 +115,6 @@ export {
 
 export { orderTaskInsertion, taskSiblings, type TaskSibling } from "./contract/task-sort.ts";
 export { previewTaskMove } from "./contract/task-move-preview.ts";
-
+export { resolveSubTaskDefaults } from "./domain/sub-task-defaults.ts";
+export { selectSubTaskProgress, type SubTaskProgress } from "./domain/sub-task-progress.ts";
 export { formatTaskParentRecovery, taskParentRecoveryNotice } from "./domain/task-recovery-copy.ts";

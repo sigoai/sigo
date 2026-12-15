@@ -20,6 +20,7 @@ export function TaskDetailHeader({
   project,
   displayIdentifier,
   pendingNumber,
+  ancestors,
   menuOpen,
   onMenuOpenChange,
   copyLinkHint,
@@ -44,6 +45,7 @@ export function TaskDetailHeader({
   readonly project: WorkspaceProject | undefined;
   readonly displayIdentifier: string;
   readonly pendingNumber: boolean;
+  readonly ancestors: ReactNode;
   readonly menuOpen: boolean;
   readonly onMenuOpenChange: (open: boolean) => void;
   readonly copyLinkHint: ReactNode;
@@ -77,6 +79,7 @@ export function TaskDetailHeader({
         >
           {project?.name ?? workspaceName}
         </button>
+        {ancestors}
         <span aria-hidden="true">/</span>
         <span
           aria-current="page"

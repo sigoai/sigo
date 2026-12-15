@@ -51,6 +51,7 @@ async function verifySubtreeDeletion(browser: Browser, platform: ProjectPlatform
     await expect(page.getByRole("heading", { name: "Fix Safari pay click" })).toBeVisible();
     await deleteSelectedTask();
     await expect(toast).toContainText("PAY-2 and 1 sub-task deleted");
+    await expect(page.getByRole("heading", { name: "Safari checkout fixes" })).toBeVisible();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await captureProjectDesign(
       page,

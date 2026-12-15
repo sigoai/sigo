@@ -98,6 +98,8 @@ export const GALLERY_ENTRIES = [
   { id: "status-badge", title: "StatusDot / StatusLabel" },
   { id: "switch", title: "Switch" },
   { id: "tabs", title: "Tabs" },
+  { id: "task-sub-tasks", title: "Task Sub-tasks" },
+  { id: "task-sub-task-dialog", title: "Task Sub-task Dialog" },
   { id: "textarea", title: "Textarea" },
   { id: "toaster", title: "Toaster" },
   { id: "toggle", title: "Toggle" },
