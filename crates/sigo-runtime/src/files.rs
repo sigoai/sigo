@@ -65,6 +65,38 @@ impl BotFileStore {
         write_atomic_private_file(&target, content)
     }
 
+    /// Appends a normalized bullet line to `MEMORY.md` atomically, returning `(content, added_line)`.
+    pub fn append_memory_entry(&self, bot_id: &str, entry: &str) -> io::Result<(String, String)> {
+        let cleaned = entry.replace("\r\n", " ").replace('\n', " ");
+        let trimmed = cleaned.trim();
+        let added_line = if trimmed.starts_with("- ") {
+            trimmed.to_owned()
+        } else {
+            format!("- {trimmed}")
+        };
+        let existing = self
+            .read_document(bot_id, "memory")?
+            .unwrap_or_else(|| "# Memory\n".to_owned());
+        let mut lines: Vec<String> = existing
+            .lines()
+            .filter(|line| line.trim() != "No saved notes yet.")
+            .map(ToOwned::to_owned)
+            .collect();
+        while lines.last().is_some_and(|line| line.trim().is_empty()) {
+            lines.pop();
+        }
+        if lines.is_empty() {
+            lines.push("# Memory".to_owned());
+        }
+        if lines.len() == 1 && lines[0].starts_with('#') {
+            lines.push(String::new());
+        }
+        lines.push(added_line.clone());
+        let next_content = format!("{}\n", lines.join("\n"));
+        self.write_document(bot_id, "memory", &next_content)?;
+        Ok((next_content, added_line))
+    }
+
     pub fn delete_bot_files(&self, bot_id: &str) -> io::Result<()> {
         let dir = self.bot_directory(bot_id)?;
         match fs::remove_dir_all(&dir) {

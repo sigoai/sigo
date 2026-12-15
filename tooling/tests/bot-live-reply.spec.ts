@@ -25,6 +25,7 @@ import {
 } from "./environment-client.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch, startLocalEnvironment } from "./local-environment.ts";
+import { isProtoTestBackend } from "./proto-backend/index.ts";
 
 const botName = "Iris";
 const live = (page: Page) => page.locator('[data-slot="bot-streaming-reply"]');
@@ -228,13 +229,17 @@ test.describe("Bot Live reply through Companion (SIGO-675)", () => {
     }
 
     // Stop from the joining client. The producer has not sent a result or closed its response.
-    const stopped = other.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/bots/stop" &&
-        response.request().method() === "POST",
-    );
-    await stop(other).click();
-    expect((await stopped).status()).toBe(200);
+    if (isProtoTestBackend()) {
+      await stop(other).click();
+    } else {
+      const stopped = other.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/bots/stop" &&
+          response.request().method() === "POST",
+      );
+      await stop(other).click();
+      expect((await stopped).status()).toBe(200);
+    }
     await expect.poll(bot.model.disconnected).toBe(true);
     for (const viewer of [page, other]) {
       await expect(live(viewer)).toHaveCount(0);

@@ -129,6 +129,13 @@ pub const METHOD_BOTS_UPDATE: &str = "/sigo.bots.v1.BotsService/UpdateBot";
 pub const METHOD_BOTS_DELETE: &str = "/sigo.bots.v1.BotsService/DeleteBot";
 pub const METHOD_BOTS_GET_DOCUMENT: &str = "/sigo.bots.v1.BotsService/GetBotDocument";
 pub const METHOD_BOTS_SAVE_DOCUMENT: &str = "/sigo.bots.v1.BotsService/SaveBotDocument";
+pub const METHOD_BOTS_SEND_MESSAGE: &str = "/sigo.bots.v1.BotsService/SendBotMessage";
+pub const METHOD_BOTS_STOP_TURN: &str = "/sigo.bots.v1.BotsService/StopBotTurn";
+pub const METHOD_BOTS_MARK_READ: &str = "/sigo.bots.v1.BotsService/MarkBotRead";
+pub const METHOD_BOTS_ANSWER_DECISION: &str = "/sigo.bots.v1.BotsService/AnswerDecisionCard";
+pub const METHOD_BOTS_REPLY_DECISION: &str = "/sigo.bots.v1.BotsService/ReplyDecisionCard";
+pub const METHOD_BOTS_STREAM: &str = "/sigo.bots.v1.BotsService/StreamBots";
+pub const METHOD_BOTS_COMPACT: &str = "/sigo.bots.v1.BotsService/CompactBotContext";
 
 /// Fully qualified RPC method paths for `sigo.connectors.v1.ConnectorsService` (served by `sigo-runtime`).
 pub const METHOD_CONNECTORS_LIST: &str = "/sigo.connectors.v1.ConnectorsService/ListConnectors";
@@ -383,6 +390,10 @@ pub const DOMAIN_CODE_USAGE: &str = "usage";
 pub const DOMAIN_CODE_FAILED: &str = "failed";
 pub const DOMAIN_CODE_RUNTIME_UNAVAILABLE: &str = "runtime_unavailable";
 pub const DOMAIN_CODE_BOT_NOT_FOUND: &str = "bot_not_found";
+pub const DOMAIN_CODE_BOT_PAUSED: &str = "bot_paused";
+pub const DOMAIN_CODE_BOT_STOP_PENDING: &str = "bot_stop_pending";
+pub const DOMAIN_CODE_MODEL_NOT_READY: &str = "model_not_ready";
+pub const DOMAIN_CODE_DECISION_NOT_FOUND: &str = "decision_not_found";
 pub const DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
 pub const DOMAIN_CODE_INVALID_REQUEST: &str = "invalid_request";
 pub const DOMAIN_CODE_ROUTINE_NOT_FOUND: &str = "routine_not_found";

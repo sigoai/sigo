@@ -312,6 +312,48 @@ impl AccessStore {
         &self.state_dir
     }
 
+    /// Cleans up legacy local-pairing (`invites` table, `added_via = 'invite'` devices and their
+    /// sessions) on daemon startup when `access.sqlite` already exists, without creating the file
+    /// on fresh cold starts.
+    pub fn migrate_legacy_if_existing(&self) {
+        let Some(conn) = open_ro_existing(&self.state_dir) else {
+            return;
+        };
+        let has_invites: bool = conn
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'invites'",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        let has_added_via = conn
+            .prepare("PRAGMA table_info(devices)")
+            .ok()
+            .and_then(|mut stmt| {
+                let cols: Vec<String> = stmt
+                    .query_map([], |row| row.get::<_, String>(1))
+                    .ok()?
+                    .flatten()
+                    .collect();
+                Some(cols.iter().any(|c| c == "added_via"))
+            })
+            .unwrap_or(true);
+        let has_legacy_devices: bool = if has_added_via {
+            conn.query_row(
+                "SELECT 1 FROM devices WHERE added_via = ?1 LIMIT 1",
+                params![LEGACY_ADDITION],
+                |_| Ok(true),
+            )
+            .unwrap_or(false)
+        } else {
+            true
+        };
+        drop(conn);
+        if has_invites || !has_added_via || has_legacy_devices {
+            let _ = open_rw(&self.state_dir);
+        }
+    }
+
     pub fn check_device_trust(&self, device_id: &str) -> StoredDeviceTrust {
         let Some(conn) = open_ro_existing(&self.state_dir) else {
             return StoredDeviceTrust::Untrusted;
@@ -723,14 +765,27 @@ impl AccessStore {
                 params![device_id],
             );
             if attached_notifications {
-                let table_exists: bool = conn
+                let reg_table_exists: bool = conn
+                    .query_row(
+                        "SELECT 1 FROM notifications.sqlite_master WHERE type = 'table' AND name = 'registrations'",
+                        [],
+                        |_| Ok(true),
+                    )
+                    .unwrap_or(false);
+                if reg_table_exists {
+                    let _ = conn.execute(
+                        "DELETE FROM notifications.registrations WHERE device = ?1",
+                        params![device_id],
+                    );
+                }
+                let legacy_push_table_exists: bool = conn
                     .query_row(
                         "SELECT 1 FROM notifications.sqlite_master WHERE type = 'table' AND name = 'push_registrations'",
                         [],
                         |_| Ok(true),
                     )
                     .unwrap_or(false);
-                if table_exists {
+                if legacy_push_table_exists {
                     let _ = conn.execute(
                         "DELETE FROM notifications.push_registrations WHERE device_id = ?1",
                         params![device_id],
@@ -1129,6 +1184,95 @@ mod tests {
             TicketRedemptionOutcome::Invalid
         );
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrate_legacy_if_existing_cleans_legacy_invites_without_creating_fresh_db() {
+        let fresh_dir = temp_dir();
+        let fresh_store = AccessStore::new(fresh_dir.clone());
+        fresh_store.migrate_legacy_if_existing();
+        assert!(!fresh_dir.join(ACCESS_DB_FILE).exists());
+        let _ = fs::remove_dir_all(&fresh_dir);
+
+        let legacy_dir = temp_dir();
+        let db_path = legacy_dir.join(ACCESS_DB_FILE);
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE invites (digest TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+             CREATE TABLE devices (id TEXT PRIMARY KEY);
+             CREATE TABLE sessions (
+                 digest TEXT PRIMARY KEY,
+                 device_id TEXT NOT NULL REFERENCES devices(id),
+                 expires_at INTEGER NOT NULL
+             );
+             INSERT INTO invites VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 0);
+             INSERT INTO devices VALUES ('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
+             INSERT INTO sessions VALUES ('cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 9999999999999);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let store = AccessStore::new(legacy_dir.clone());
+        store.migrate_legacy_if_existing();
+
+        let check = Connection::open(&db_path).unwrap();
+        let invites_exists: bool = check
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'invites'",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        assert!(!invites_exists);
+        let device_count: i64 = check
+            .query_row("SELECT count(*) FROM devices", [], |r| r.get(0))
+            .unwrap();
+        let session_count: i64 = check
+            .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(device_count, 0);
+        assert_eq!(session_count, 0);
+        let _ = fs::remove_dir_all(&legacy_dir);
+    }
+
+    #[test]
+    fn revoke_device_cascades_notifications_registrations_table() {
+        let dir = temp_dir();
+        let store = AccessStore::new(dir.clone());
+        let dev = "d".repeat(64);
+        let (ticket, _) = store.issue_ticket().unwrap();
+        assert_eq!(
+            store.redeem_ticket(&ticket, &dev, None).unwrap(),
+            TicketRedemptionOutcome::Trusted
+        );
+
+        let notif_path = dir.join(NOTIFICATIONS_DB_FILE);
+        let notif = Connection::open(&notif_path).unwrap();
+        notif
+            .execute_batch(
+                "CREATE TABLE registrations (
+                     device TEXT PRIMARY KEY,
+                     registration TEXT NOT NULL,
+                     key TEXT NOT NULL,
+                     token TEXT NOT NULL
+                 );",
+            )
+            .unwrap();
+        notif
+            .execute(
+                "INSERT INTO registrations (device, registration, key, token) VALUES (?1, 'r1', 'k1', 't1')",
+                params![dev],
+            )
+            .unwrap();
+        drop(notif);
+
+        assert!(store.revoke_known_device(&dev).unwrap());
+        let notif_check = Connection::open(&notif_path).unwrap();
+        let remaining: i64 = notif_check
+            .query_row("SELECT count(*) FROM registrations", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(remaining, 0);
         let _ = fs::remove_dir_all(&dir);
     }
 }
