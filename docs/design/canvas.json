@@ -954,6 +954,54 @@
       "w": 1440,
       "x": 3040,
       "y": 13280
+    },
+    "DeskExplainerPublicLink.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Explainer public link",
+      "w": 1440,
+      "x": 7600,
+      "y": 13280
+    },
+    "DeskExplainerPublicReview.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Explainer public review",
+      "w": 1440,
+      "x": 9120,
+      "y": 13280
+    },
+    "WebExplainerPublic.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Web · Public Explainer",
+      "w": 1440,
+      "x": 10640,
+      "y": 13280
+    },
+    "WebExplainerPublicPhone.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "title": "Web · Public Explainer on a phone",
+      "w": 390,
+      "x": 12160,
+      "y": 13280
+    },
+    "IOSExplainers.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "title": "iOS · Explainers",
+      "w": 390,
+      "x": 12630,
+      "y": 13280
+    },
+    "AndroidExplainers.dc.html": {
+      "expand": "fill",
+      "h": 915,
+      "title": "Android · Explainers",
+      "w": 412,
+      "x": 13100,
+      "y": 13280
     }
   },
   "createdOnFiles": {
@@ -1163,7 +1211,13 @@
     "DeskPaneName.dc.html",
     "DeskExplainerList.dc.html",
     "DeskExplainerReader.dc.html",
-    "DeskExplainerEntry.dc.html"
+    "DeskExplainerEntry.dc.html",
+    "DeskExplainerPublicLink.dc.html",
+    "DeskExplainerPublicReview.dc.html",
+    "WebExplainerPublic.dc.html",
+    "WebExplainerPublicPhone.dc.html",
+    "IOSExplainers.dc.html",
+    "AndroidExplainers.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

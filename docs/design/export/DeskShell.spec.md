@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:f9417c19084d21d8`
+- Source hash: `sha256:03b7f182506c8a56`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -514,6 +514,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “ZIO-45 Investigate Sentry #88213”
 - “Idle”
 - “Check GitHub Runner”
+- “Now”
 - “Pinned”
 - “Unpin”
 - “Pin”
