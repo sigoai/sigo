@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop / Web - Explainer follow-ups and comments</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+.explainer-discussion { position: relative; height: 900px; overflow: hidden; color: var(--fg); background: var(--surface-ground); font: 13px/20px var(--font-sans) }
+.explainer-discussion .shell { position: absolute; z-index: 0; inset: 0 }
+.explainer-discussion .ground { position: absolute; z-index: 1; inset: 0 0 0 264px; background: var(--surface-ground) }
+.explainer-discussion .reader { position: absolute; z-index: 2; inset: 52px 8px 8px 276px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-card) }
+.explainer-discussion.narrow .reader { left: 50%; right: auto; top: 52px; bottom: 8px; width: min(560px, 100%); transform: translateX(-50%); box-shadow: 0 0 0 1px var(--line-well) }
+.explainer-discussion header, .explainer-discussion .bar-actions, .explainer-discussion .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.explainer-discussion header { justify-content: space-between; min-height: 44px; box-sizing: border-box; padding: 5px 12px; border-bottom: 1px solid var(--line-hair) }
+.explainer-discussion h1 { margin: 0; font-size: 14px; font-weight: 600 }
+.explainer-discussion button { min-height: 27px; padding: 3px 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 500 12px/18px var(--font-sans) }
+.explainer-discussion button.primary { background: var(--accent); color: var(--fg-on-accent) }
+.explainer-discussion button.ghost { padding-inline: 4px; background: transparent; color: var(--accent) }
+.explainer-discussion button.primary:disabled { background: var(--fill-faint); color: var(--fg-disabled) }
+.explainer-discussion .source { padding: 5px 12px; border-bottom: 1px solid var(--line-hair); color: var(--fg-muted); font-size: 12px }
+.explainer-discussion .former { margin-left: 4px; padding: 1px 7px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-size: 11px }
+.explainer-discussion .reading { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; position: relative; background: var(--surface-canvas) }
+.explainer-discussion.wide .reading.side { grid-template-columns: minmax(0, 1fr) 346px }
+.explainer-discussion .page { min-width: 0; overflow: auto }
+.explainer-discussion article { box-sizing: border-box; max-width: 760px; margin-inline: auto; padding: 52px clamp(24px, 5%, 54px) }
+.explainer-discussion article time { color: var(--fg-muted); font-size: 12px }
+.explainer-discussion article h2 { margin: 9px 0 14px; font-size: 36px; line-height: 1.12; font-weight: 600; letter-spacing: -.02em }
+.explainer-discussion article h3 { margin: 28px 0 6px; font-size: 19px; line-height: 26px; font-weight: 600 }
+.explainer-discussion article p { margin: 0; max-width: 57ch; color: var(--fg-muted); font-size: 15px; line-height: 24px }
+.explainer-discussion figure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 26px 0 0; padding: 16px; border: 1px solid var(--line-well); border-radius: var(--radius-card); background: var(--surface-card) }
+.explainer-discussion figure .step { padding: 6px 9px; border-radius: var(--radius-inner); background: var(--fill-regular); font-weight: 500 }
+.explainer-discussion figure .picked, .explainer-discussion mark.selected { background: var(--accent-dim); color: var(--fg); box-shadow: 0 1px 0 var(--accent) }
+.explainer-discussion mark { background: transparent; color: inherit }
+.explainer-discussion .anchor-actions { display: flex; align-items: center; gap: 8px; height: 36px; margin-top: 4px }
+.explainer-discussion .selection-tools { position: relative; z-index: 1; display: inline-flex; padding: 3px; gap: 3px; border-radius: var(--radius-card); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); background: var(--surface-popover) }
+.explainer-discussion .selection-tools button { background: transparent }
+.explainer-discussion .selection-tools button:first-child { background: var(--fill-selected) }
+.explainer-discussion .marker { display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 0 0 1px var(--line-well) }
+.explainer-discussion .marker.follow-up { background: var(--accent-dim); color: var(--accent) }
+.explainer-discussion aside { min-width: 0; overflow: auto; border-left: 1px solid var(--line-hair); background: var(--surface-card) }
+.explainer-discussion .rail-heading { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line-hair) }
+.explainer-discussion .rail-heading h2 { margin: 0; font-size: 14px; font-weight: 600 }
+.explainer-discussion .rail-heading button { padding-inline: 7px; background: transparent }
+.explainer-discussion .thread { margin: 96px 12px 12px; padding: 13px; border: 1px solid var(--line-well); border-radius: var(--radius-card); background: var(--surface-pane) }
+.explainer-discussion .private-thread { border-color: var(--accent); background: var(--surface-pane) }
+.explainer-discussion .thread h3 { margin: 0; font-size: 13px; font-weight: 600 }
+.explainer-discussion .thread p { margin: 0; overflow-wrap: anywhere }
+.explainer-discussion .thread .muted, .explainer-discussion label, .explainer-discussion .message-meta { color: var(--fg-muted); font-size: 12px }
+.explainer-discussion .thread > * + * { margin-top: 10px }
+.explainer-discussion .thread blockquote { margin-inline: 0; padding: 7px 9px; border-left: 2px solid var(--line-well); border-radius: var(--radius-inner); background: var(--fill-faint); color: var(--fg-muted) }
+.explainer-discussion .thread blockquote p + p { margin-top: 4px }
+.explainer-discussion .thread .status { display: inline-block; margin: 0; padding: 1px 7px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-weight: 500; font-size: 11px }
+.explainer-discussion .private-thread .status { background: var(--accent-dim); color: var(--accent) }
+.explainer-discussion .private-thread .problem { background: var(--fill-diff-removed); color: var(--fg-diff-removed) }
+.explainer-discussion .thread .comment-version { display: flex; flex-wrap: wrap; gap: 6px }
+.explainer-discussion .thread .addressed { background: var(--fill-diff-added); color: var(--fg-diff-added) }
+.explainer-discussion .person { display: flex; align-items: center; gap: 8px }
+.explainer-discussion .person strong { font-weight: 600 }
+.explainer-discussion .avatar { display: grid; place-items: center; flex: none; width: 27px; height: 27px; border-radius: var(--radius-capsule); background: var(--tile-2); color: var(--fg-on-tile-2); font-size: 11px; font-weight: 600 }
+.explainer-discussion .reply, .explainer-discussion .answer { display: grid; gap: 5px; padding-top: 10px; border-top: 1px solid var(--line-hair) }
+.explainer-discussion .thread textarea { display: block; box-sizing: border-box; width: 100%; min-height: 70px; margin: 4px 0 0; padding: 8px; resize: none; border: 1px solid var(--line-well); border-radius: var(--radius-inner); background: var(--surface-canvas); color: var(--fg); font: inherit }
+.explainer-discussion .recipient strong { color: var(--fg); font-weight: 600 }
+.explainer-discussion .actions { justify-content: flex-end }
+.explainer-discussion .actions.start { justify-content: flex-start }
+.explainer-discussion.narrow article { padding: 36px 24px }
+.explainer-discussion.narrow article h2 { font-size: 31px }
+.explainer-discussion.narrow aside { position: absolute; z-index: 2; top: 222px; right: 8px; bottom: auto; left: 8px; max-height: calc(100% - 230px); border: 1px solid var(--line-overlay); border-radius: var(--radius-card); box-shadow: var(--elevation-overlay) }
+.explainer-discussion.narrow .thread { margin-top: 12px }
+</style>
+</helmet>
+<div class="{{themeClass}} explainer-discussion {{width}}">
+  <sc-if value="{{wide}}" hint-placeholder-val="{{ true }}">
+    <div class="shell" aria-hidden="true"><dc-import name="DeskShell" theme="{{theme}}" explainer-entry="active" hint-size="100%,900px"></dc-import></div>
+    <div class="ground" aria-hidden="true"></div>
+  </sc-if>
+  <main class="reader" aria-label="Explainer reader">
+    <header>
+      <h1>How retry works</h1>
+      <div class="bar-actions"><sc-if value="{{copy}}" hint-placeholder-val="{{ false }}"><span>v5</span></sc-if><sc-if value="{{hasHistory}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Version history, {{version}}">{{version}}</button></sc-if><span>{{audience}}</span><sc-if value="{{owner}}" hint-placeholder-val="{{ true }}"><button type="button">Share</button></sc-if></div>
+    </header>
+    <sc-if value="{{copy}}" hint-placeholder-val="{{ false }}"><div class="source">Made by Asha Mehta <span class="former">Former member</span></div></sc-if>
+    <sc-if value="{{hasHistory}}" hint-placeholder-val="{{ true }}"><div class="source">3 of 12 source files changed</div></sc-if>
+    <div class="reading {{railClass}}">
+      <div class="page">
+        <!-- The article represents the isolated page. Sigo owns the selection actions and every discussion control. -->
+        <article aria-label="Explainer content">
+          <time>Dec 15, 2026</time>
+          <h2>How retry works</h2>
+          <p>A request can time out after the server has already accepted it. <mark class="{{textMark}}">A retry uses the same request ID</mark> so the server can return the original result without applying the work twice.</p>
+          <sc-if value="{{showTextActions}}" hint-placeholder-val="{{ true }}">
+            <div class="anchor-actions">
+              <sc-if value="{{selectText}}" hint-placeholder-val="{{ true }}">
+                <div class="selection-tools" role="group" aria-label="Text selection actions">
+                  <sc-if value="{{owner}}" hint-placeholder-val="{{ true }}"><button type="button">Ask</button></sc-if>
+                  <sc-if value="{{shared}}" hint-placeholder-val="{{ true }}"><button type="button">Comment</button></sc-if>
+                </div>
+              </sc-if>
+              <sc-for list="{{markers}}" as="marker" hint-placeholder-count="0">
+                <button class="marker {{marker.kind}}" type="button" aria-expanded="{{marker.open}}">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="{{marker.icon}}"></path></svg>
+                  {{marker.label}}
+                </button>
+              </sc-for>
+            </div>
+          </sc-if>
+          <figure aria-label="A timed-out request retries with the same ID">
+            <span class="step">Send request</span><b aria-hidden="true">&gt;</b><span class="step">Wait for response</span><b aria-hidden="true">&gt;</b><span class="step {{diagramMark}}">Retry with the same ID</span>
+          </figure>
+          <sc-if value="{{selectDiagram}}" hint-placeholder-val="{{ false }}">
+            <div class="anchor-actions"><div class="selection-tools" role="group" aria-label="Diagram selection actions"><button type="button">Ask</button><button type="button">Comment</button></div></div>
+          </sc-if>
+          <h3>Keep the result</h3>
+          <p>The server keeps the result so it can return it if the same request comes back.</p>
+        </article>
+      </div>
+      <sc-if value="{{showRail}}" hint-placeholder-val="{{ true }}">
+        <aside aria-label="{{railLabel}}">
+          <div class="rail-heading"><h2>{{railLabel}}</h2><button type="button" aria-label="Close {{railLabel}}">Close</button></div>
+          <sc-if value="{{showFollowUp}}" hint-placeholder-val="{{ true }}">
+            <section class="thread private-thread" aria-label="Private follow-up">
+              <div class="person"><h3>{{followHeading}}</h3><span class="status">Only you</span></div>
+              <blockquote><p>&quot;{{quote}}&quot;</p><sc-if value="{{anchorLost}}" hint-placeholder-val="{{ false }}"><p class="muted">From v3. Original location unavailable in v5.</p></sc-if></blockquote>
+              <sc-if value="{{fromComment}}" hint-placeholder-val="{{ false }}"><blockquote aria-label="Quoted Workspace comment"><p class="muted">Mina Chen commented in Payments</p><p>&quot;What happens if someone reuses an ID for a different request?&quot;</p></blockquote></sc-if>
+              <sc-if value="{{composer}}" hint-placeholder-val="{{ false }}">
+                <div>
+                  <label for="question">Your question</label>
+                  <textarea id="question">{{question}}</textarea>
+                </div>
+              </sc-if>
+              <sc-if value="{{submitted}}" hint-placeholder-val="{{ true }}"><p>{{question}}</p></sc-if>
+              <sc-if value="{{recipient}}" hint-placeholder-val="{{ true }}"><p class="recipient muted">{{recipientLabel}} <strong>{{recipient}}</strong></p></sc-if>
+              <sc-if value="{{status}}" hint-placeholder-val="{{ true }}"><div role="status"><p class="status {{statusClass}}">{{status}}</p><sc-if value="{{details}}" hint-placeholder-val="{{ false }}"><p class="muted">{{details}}</p></sc-if></div></sc-if>
+              <sc-if value="{{answer}}" hint-placeholder-val="{{ false }}">
+                <div class="answer"><h3>Answer</h3><p>{{answer}}</p></div>
+              </sc-if>
+              <sc-if value="{{followActions}}" hint-placeholder-val="{{ true }}">
+                <div class="actions">
+                  <sc-for list="{{followActions}}" as="action" hint-placeholder-count="2">
+                    <button type="button" class="{{action.style}}" disabled="{{action.disabled}}">{{action.label}}</button>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </section>
+          </sc-if>
+          <sc-if value="{{showComment}}" hint-placeholder-val="{{ false }}">
+            <section class="thread comment-thread" aria-label="Workspace comment">
+              <div class="person"><span class="avatar" aria-hidden="true">MC</span><div><h3>{{commentHeading}}</h3><p class="message-meta">{{commentMeta}}</p></div></div>
+              <blockquote><p>&quot;{{quote}}&quot;</p><sc-if value="{{anchorLost}}" hint-placeholder-val="{{ false }}"><p class="muted">Original location unavailable in v5.</p></sc-if></blockquote>
+              <sc-if value="{{commentVersion}}" hint-placeholder-val="{{ true }}">
+                <div class="comment-version"><span class="status">From v3</span><sc-if value="{{addressed}}" hint-placeholder-val="{{ false }}"><span class="status addressed">Addressed in v5</span></sc-if><sc-if value="{{resolved}}" hint-placeholder-val="{{ false }}"><span class="status">Resolved</span></sc-if></div>
+              </sc-if>
+              <sc-if value="{{commentText}}" hint-placeholder-val="{{ true }}"><p>{{commentText}}</p></sc-if>
+              <sc-if value="{{replyVisible}}" hint-placeholder-val="{{ false }}">
+                <div class="reply"><div class="person"><span class="avatar" aria-hidden="true">AM</span><div><strong>Asha Mehta</strong><p class="message-meta">Today, 11:15 AM</p></div></div><p>{{replyText}}</p></div>
+              </sc-if>
+              <sc-if value="{{commentEditor}}" hint-placeholder-val="{{ false }}">
+                <div><label for="comment">{{editorLabel}}</label><textarea id="comment">{{editorDraft}}</textarea></div>
+              </sc-if>
+              <div class="actions start">
+                <sc-for list="{{commentActions}}" as="action" hint-placeholder-count="2">
+                  <button type="button" class="{{action.style}}">{{action.label}}</button>
+                </sc-for>
+              </div>
+            </section>
+          </sc-if>
+        </aside>
+      </sc-if>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"view":{"editor":"enum","options":["select-text","select-diagram","select-private","select-guest","ask-original","ask-new","ask-waiting","ask-untrusted","queued","waiting","delivered","answered","needs-you","withdrawn","failed","unanchored","markers","comment-compose","comment-stale","comment-addressed","comment-reply","comment-resolved","ask-agent","post-to-comment","comment-posted","comment-copy"],"default":"select-text"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const width = this.props.width ?? 'wide';
+    const view = this.props.view ?? 'select-text';
+    const composer = ['ask-original', 'ask-new', 'ask-waiting', 'ask-agent', 'ask-untrusted'].includes(view);
+    const fromComment = view === 'ask-agent' || view === 'post-to-comment';
+    const planNewAgent = view === 'ask-new';
+    const planWaiting = view === 'ask-waiting';
+    const blocked = view === 'ask-untrusted';
+    const shared = !['select-private', 'ask-untrusted'].includes(view);
+    const copy = view === 'comment-copy';
+    const owner = !['select-guest', 'comment-compose', 'comment-reply', 'comment-copy'].includes(view);
+    const followUp = {
+      queued: { status: 'Queued', details: 'The original conversation is finishing its current turn.', actions: ['Withdraw'] },
+      waiting: { status: "Waiting for Asha's Mac", details: 'Your question will be sent when this computer comes online.', actions: ['Choose another computer', 'Withdraw'] },
+      delivered: { status: 'Delivered', details: 'Sent to the original conversation.' },
+      answered: { status: 'Answered', answer: 'The server returns the saved result for that ID. The work is applied once.', recipient: 'Original conversation' },
+      'needs-you': { status: 'Needs you', answer: 'Which caller should I use to trace a concrete example?', actions: ['Reply to agent'], recipient: 'Original conversation' },
+      withdrawn: { status: 'Withdrawn', details: 'This question was withdrawn before delivery.' },
+      failed: { status: 'Failed', statusClass: 'problem', details: "Asha's Mac could not start the agent.", actions: ['Try again'] },
+      unanchored: { status: 'Answered', answer: 'Reusing the same request ID returns the first result.', recipient: 'New agent on Build Mac' },
+      'post-to-comment': { status: 'Answered', answer: 'The server rejects the second request if its payload differs.', actions: ['Post to comment'], recipient: 'Original conversation' }
+    }[view];
+    const action = (label, style = '', disabled = false) => ({ label, style, disabled });
+
+    const showFollowUp = composer || Boolean(followUp);
+    const showComment = view.startsWith('comment-');
+    const showRail = showFollowUp || showComment;
+    const selectText = ['select-text', 'select-private', 'select-guest'].includes(view);
+    const selectDiagram = view === 'select-diagram';
+    const standaloneMarkers = view === 'markers';
+    const anchorLost = view === 'unanchored' || view === 'comment-stale';
+    const commentCompose = view === 'comment-compose';
+    const commentingReply = view === 'comment-reply';
+    const resolved = view === 'comment-resolved';
+    const addressed = ['comment-addressed', 'comment-resolved', 'comment-posted'].includes(view);
+    const replyVisible = resolved || copy || view === 'comment-posted';
+    const earlierVersion = ['queued', 'waiting', 'delivered', 'withdrawn', 'failed', 'needs-you'].includes(view);
+    const privateMarker = { label: 'Follow-up', kind: 'follow-up', open: String(showFollowUp), icon: 'M8 2.5l1.3 3.8L13 8l-3.7 1.3L8 13l-1.3-3.7L3 8l3.7-1.7z' };
+    const commentMarker = { label: 'Comment', kind: 'comment', open: String(showComment), icon: 'M2.5 3.5h11v7.5H7l-3 2v-2H2.5z' };
+    const compactThread = width === 'narrow' && showRail && !anchorLost;
+    const markers = standaloneMarkers ? [privateMarker, commentMarker] : compactThread ? [showFollowUp ? privateMarker : commentMarker] : [];
+    const followActions = composer
+      ? [action('Cancel'), action('Send question', 'primary', blocked)]
+      : (followUp?.actions ?? []).map((label) => action(label, label === 'Withdraw' ? '' : 'primary'));
+    const commentActions = commentCompose || commentingReply
+      ? [action('Cancel'), action(commentCompose ? 'Post comment' : 'Post reply', 'primary')]
+      : resolved ? [action('Reopen', 'ghost')]
+      : [action('Reply', 'ghost'), ...(owner ? [action('Ask agent', 'ghost'), action('Resolve', 'ghost')] : [])];
+
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', width, wide: width === 'wide',
+      audience: shared ? 'Payments' : 'Only you', copy, hasHistory: !copy, version: earlierVersion ? 'v3' : 'v5', owner, shared,
+      showRail, railClass: showRail ? 'side' : '', railLabel: showFollowUp ? 'Follow-ups' : 'Comments',
+      showTextActions: selectText || markers.length > 0, selectText, selectDiagram, markers,
+      textMark: !anchorLost && (selectText || showRail || standaloneMarkers) ? 'selected' : '',
+      diagramMark: selectDiagram ? 'picked' : '',
+      showFollowUp, showComment, followHeading: composer ? 'Ask about this' : 'Your question',
+      quote: 'A retry uses the same request ID', anchorLost, fromComment, composer, submitted: !composer,
+      question: fromComment ? 'Why is it safe to use an existing ID?' : 'What happens if the first request already succeeded?',
+      recipientLabel: composer ? (planWaiting ? '' : 'Answer from') : followUp?.answer ? 'Answered by' : 'Destination',
+      recipient: followUp?.recipient ?? (planNewAgent ? 'New agent on Build Mac' : planWaiting ? "Waiting for Asha's Mac" : 'Original conversation'),
+      status: blocked ? 'Trust this device to send a follow-up' : followUp?.status,
+      statusClass: blocked ? 'problem' : followUp?.statusClass,
+      details: blocked ? "Open this Explainer on a device trusted by Asha's Mac." : followUp?.details,
+      answer: followUp?.answer, followActions: followActions.length > 0 ? followActions : null,
+      commentHeading: commentCompose ? 'New comment' : 'Mina Chen',
+      commentMeta: commentCompose ? 'Visible to Payments' : 'Today, 10:48 AM',
+      commentVersion: !commentCompose, addressed, resolved,
+      commentText: commentCompose ? '' : 'What happens if someone reuses an ID for a different request?',
+      replyVisible, replyText: view === 'comment-posted' ? 'The server rejects the second request if its payload differs.' : 'The error case is covered in v5 now.',
+      commentEditor: commentCompose || commentingReply,
+      editorLabel: commentCompose ? 'Your comment' : 'Your reply',
+      editorDraft: commentCompose ? 'Can we show how the server handles a reused ID?' : 'Could we also show the error code?',
+      commentActions
+    };
+  }
+}
+</script>
+</body>
+</html>
