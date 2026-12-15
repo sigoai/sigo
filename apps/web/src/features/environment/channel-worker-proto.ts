@@ -23,6 +23,9 @@ export function createWebProtoChannelHandlers(): Pick<
       return import("@sigo/environment/proto-relay").then(async (mod) => {
         const pending = mod.createProtoChannelRequestHandler()(session, path, body, options);
         if (pending) return pending;
+        const { openProtoWorktreeChannelRequest } = await import("../workbench/worktree-proto.ts");
+        const worktree = openProtoWorktreeChannelRequest(session, path, body, options.signal);
+        if (worktree) return worktree;
         const encoder = new TextEncoder();
         return {
           head: { status: 404, headers: { "content-type": "application/json" } },

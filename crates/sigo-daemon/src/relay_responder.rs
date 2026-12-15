@@ -53,6 +53,7 @@ use crate::rpc_server::{
     register_environment_handlers_for_caller, register_terminal_handlers,
     register_terminal_handlers_for_caller, register_workspace_replica_handlers_for_caller,
 };
+use crate::worktree::register_worktree_handlers_for_caller;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
@@ -597,6 +598,7 @@ async fn serve_relay_mux_session(
     register_access_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
+    register_worktree_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
     // ComputerService is Local-owner-only; pass non-owner credentials so Relay callers are refused.
@@ -1323,6 +1325,12 @@ mod tests {
             streams.clone(),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let worktree = crate::worktree::WorktreeManager::new(
+            state_dir.clone(),
+            streams.clone(),
+            agents.clone(),
+            layout.clone(),
+        );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1338,6 +1346,7 @@ mod tests {
             streams,
             agents,
             layout,
+            worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state_dir.clone(),
                 None,
@@ -1466,6 +1475,12 @@ mod tests {
             streams.clone(),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let worktree = crate::worktree::WorktreeManager::new(
+            state_dir.clone(),
+            streams.clone(),
+            agents.clone(),
+            layout.clone(),
+        );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1481,6 +1496,7 @@ mod tests {
             streams,
             agents,
             layout,
+            worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state_dir.clone(),
                 None,

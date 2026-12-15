@@ -26,6 +26,7 @@ pub mod supervisor;
 pub mod updater;
 pub mod workbench;
 pub mod workspace_replica;
+pub mod worktree;
 
 #[cfg(test)]
 mod tests {
@@ -220,6 +221,12 @@ mod tests {
             streams.clone(),
         );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let worktree = crate::worktree::WorktreeManager::new(
+            state.clone(),
+            streams.clone(),
+            agents.clone(),
+            layout.clone(),
+        );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
@@ -238,6 +245,7 @@ mod tests {
             streams,
             agents,
             layout,
+            worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
                 state.clone(),
                 None,
