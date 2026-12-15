@@ -38,7 +38,7 @@ export function SubTaskPastePreview({
           rows={6}
           value={text}
           onChange={(event) => onEdit(event.target.value)}
-          className="rounded-control w-full resize-y border border-danger bg-transparent px-2.5 py-1.5 text-body text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="w-full resize-y rounded-inner border border-danger bg-transparent px-2.5 py-1.5 text-body text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
         />
         <span id={errorId} role="alert" className="text-label text-danger">
           {rows.length} lines pasted. You can create up to {MAX_CREATE_TASK_BATCH_SIZE} sub-tasks at
