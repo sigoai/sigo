@@ -112,3 +112,11 @@ export async function requestProtoEnvironmentHello(
     session.close();
   }
 }
+
+export {
+  CORE_UNAVAILABLE_DOMAIN_CODE,
+  decodeProtoEnvironmentStreamEvent,
+  openProtoEnvironmentStream,
+  ProtoCoreUnavailableError,
+  streamProtoEnvironment,
+} from "./proto-stream.ts";

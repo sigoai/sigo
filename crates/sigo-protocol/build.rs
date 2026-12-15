@@ -5,6 +5,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let proto_root = manifest_dir.join("../../proto");
     let proto_files = [
         proto_root.join("sigo/environment/v1/hello.proto"),
+        proto_root.join("sigo/environment/v1/stream.proto"),
         proto_root.join("sigo/rpc/v1/rpc.proto"),
         proto_root.join("sigo/terminal/v1/terminal.proto"),
     ];

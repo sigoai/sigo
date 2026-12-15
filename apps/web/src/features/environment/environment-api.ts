@@ -83,6 +83,17 @@ const localProtocol = environmentProtocolSession(
     : createOrpcLocalProtocolExchange(pageOrigin),
 );
 
+/** Negotiate the Local workbench daemon protocol once per session, mapping 403 to LocalOwnerRequired. */
+export async function ensureLocalProtocolReady(signal?: AbortSignal): Promise<void> {
+  try {
+    await localProtocol.ready(signal);
+  } catch (error) {
+    if (error instanceof EnvironmentHelloRefused && error.status === 403)
+      throw new LocalOwnerRequired();
+    throw error;
+  }
+}
+
 function createClient(target: EnvironmentTarget, verification?: AbortSignal): EnvironmentClient {
   const access =
     target.via === "relay" && !verification

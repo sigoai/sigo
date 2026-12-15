@@ -2348,6 +2348,7 @@ name = "sigo-daemon"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "futures-util",
  "herdr-client",
  "libc",
  "prost",
@@ -2362,6 +2363,7 @@ dependencies = [
  "sigo-store",
  "thiserror",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
  "url",

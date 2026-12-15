@@ -1,3 +1,8 @@
+import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
+import { defaultProtoBackendRegistry } from "./registry.ts";
+
+registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
+
 export {
   connectProtoLocalDaemon,
   DEFAULT_PROTO_PROTOCOL_VERSIONS,
@@ -8,6 +13,14 @@ export {
   type ProtoLocalDaemonClient,
   type ProtoRecordsChannel,
 } from "./local-client.ts";
+export {
+  connectProtoLoopbackDaemon,
+  createNodeLoopbackChannelCarrier,
+  redeemProtoLocalOwnerCookie,
+  registerProtoLocalOwnerRoutes,
+  streamProtoEnvironmentAsNdjsonResponse,
+  type ProtoLoopbackDaemonClient,
+} from "./local-owner.ts";
 export {
   createProtoBackendRegistry,
   decodeProtoOwnerCookie,

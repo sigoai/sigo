@@ -1,13 +1,46 @@
-import { requestEnvironmentHello } from "@sigo/environment/client";
-import { ENVIRONMENT_HELLO_PATH, type EnvironmentHello } from "@sigo/environment/contract";
-import { createLoopbackChannelCarrier } from "@sigo/relay/channel-client";
+import {
+  EnvironmentHelloRefused,
+  EnvironmentUpdateRequired,
+  requestEnvironmentHello,
+} from "@sigo/environment/client";
+import {
+  ENVIRONMENT_HELLO_PATH,
+  type EnvironmentHello,
+  type EnvironmentStreamEvent,
+} from "@sigo/environment/contract";
+import { createLoopbackChannelCarrier, TopicUnavailable } from "@sigo/relay/channel-client";
+import { LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
 import type { Carrier } from "@sigo/secure-channel";
+
+import { LocalOwnerRequired } from "./channel-port.ts";
 
 export type DaemonProtocol = "orpc" | "proto";
 
 /** Build-time daemon protocol switch (ADR-0072, SIGO-823): defaults to `"orpc"`. */
 export const DAEMON_PROTOCOL: DaemonProtocol =
   import.meta.env.VITE_SIGO_DAEMON_PROTOCOL === "proto" ? "proto" : "orpc";
+
+async function probeLocalChannelFailure(
+  origin: URL,
+  signal: AbortSignal,
+  fetchFn?: typeof fetch,
+): Promise<EnvironmentHelloRefused | EnvironmentUpdateRequired | undefined> {
+  const probeFetch = fetchFn ?? globalThis.fetch;
+  if (typeof probeFetch !== "function") return undefined;
+  try {
+    const response = await probeFetch(new URL(LOCAL_CHANNEL_PATH, origin), {
+      method: "POST",
+      credentials: "same-origin",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2_000)]),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    if (response.status === 403) return new EnvironmentHelloRefused(403);
+    if (response.status === 404) return new EnvironmentUpdateRequired("update_daemon");
+  } catch {
+    // Network error or abort while probing: preserve the original WebSocket error.
+  }
+  return undefined;
+}
 
 export function createOrpcLocalProtocolExchange(
   origin: () => string,
@@ -26,13 +59,65 @@ export function createOrpcLocalProtocolExchange(
 export function createProtoLocalProtocolExchange(
   origin: () => string,
   createCarrier: (origin: URL, signal: AbortSignal) => Carrier = createLoopbackChannelCarrier,
+  fetchFn?: typeof fetch,
 ): (hello: EnvironmentHello, signal: AbortSignal) => Promise<unknown> {
   return async (hello, signal) => {
     const { requestProtoEnvironmentHello } = await import("@sigo/environment/proto-hello");
-    return requestProtoEnvironmentHello(
-      (active) => createCarrier(new URL(origin()), active),
-      hello,
-      signal,
-    );
+    const target = new URL(origin());
+    try {
+      return await requestProtoEnvironmentHello(
+        (active) => createCarrier(target, active),
+        hello,
+        signal,
+      );
+    } catch (error) {
+      if (
+        error instanceof EnvironmentUpdateRequired ||
+        error instanceof EnvironmentHelloRefused ||
+        signal.aborted
+      ) {
+        throw error;
+      }
+      if (createCarrier === createLoopbackChannelCarrier || fetchFn !== undefined) {
+        const mapped = await probeLocalChannelFailure(target, signal, fetchFn);
+        if (mapped) throw mapped;
+      }
+      throw error;
+    }
   };
+}
+
+/**
+ * Subscribe to the Local workbench `EnvironmentStreamService/StreamEnvironment` Protobuf stream
+ * over the authenticated loopback WebSocket mux (`/api/channel/local`).
+ */
+export async function* openProtoLocalEnvironmentStream(
+  origin: URL,
+  signal: AbortSignal,
+  createCarrier: (origin: URL, signal: AbortSignal) => Carrier = createLoopbackChannelCarrier,
+  fetchFn?: typeof fetch,
+): AsyncGenerator<EnvironmentStreamEvent, void, undefined> {
+  const { openProtoEnvironmentStream, ProtoCoreUnavailableError } =
+    await import("@sigo/environment/proto-hello");
+  try {
+    yield* openProtoEnvironmentStream((active) => createCarrier(origin, active), signal);
+  } catch (error) {
+    if (error instanceof ProtoCoreUnavailableError) {
+      throw new TopicUnavailable();
+    }
+    if (error instanceof EnvironmentHelloRefused && error.status === 403) {
+      throw new LocalOwnerRequired();
+    }
+    if (error instanceof EnvironmentUpdateRequired || signal.aborted) {
+      throw error;
+    }
+    if (createCarrier === createLoopbackChannelCarrier || fetchFn !== undefined) {
+      const mapped = await probeLocalChannelFailure(origin, signal, fetchFn);
+      if (mapped instanceof EnvironmentHelloRefused && mapped.status === 403) {
+        throw new LocalOwnerRequired();
+      }
+      if (mapped) throw mapped;
+    }
+    throw error;
+  }
 }

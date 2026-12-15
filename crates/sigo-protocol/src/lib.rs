@@ -18,11 +18,14 @@ pub mod terminal {
     }
 }
 
-/// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`.
+/// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`
+/// and `sigo.environment.v1.EnvironmentStreamService`.
 pub const METHOD_ENVIRONMENT_HELLO: &str = "/sigo.environment.v1.EnvironmentService/Hello";
 pub const METHOD_ENVIRONMENT_STATUS: &str = "/sigo.environment.v1.EnvironmentService/Status";
 pub const METHOD_ENVIRONMENT_DIAGNOSTICS: &str =
     "/sigo.environment.v1.EnvironmentService/Diagnostics";
+pub const METHOD_ENVIRONMENT_STREAM: &str =
+    "/sigo.environment.v1.EnvironmentStreamService/StreamEnvironment";
 
 /// Fully qualified RPC method paths for `sigo.terminal.v1.TerminalService`.
 pub const METHOD_TERMINAL_LIST_CATALOG: &str = "/sigo.terminal.v1.TerminalService/ListCatalog";
@@ -38,6 +41,7 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminal.v1.TerminalService/Rec
 pub const DOMAIN_CODE_UPDATE_CLIENT: &str = "update_client";
 pub const DOMAIN_CODE_UPDATE_DAEMON: &str = "update_daemon";
 pub const DOMAIN_CODE_PERMISSION_DENIED: &str = "permission_denied";
+pub const DOMAIN_CODE_CORE_UNAVAILABLE: &str = "core_unavailable";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];

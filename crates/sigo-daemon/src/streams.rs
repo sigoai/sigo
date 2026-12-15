@@ -183,11 +183,11 @@ pub fn resolve_local_environment_id(state_dir: &Path) -> String {
     let path = state_dir.join(LOCAL_ENV_ID_FILE);
     if let Ok(existing) = std::fs::read_to_string(&path) {
         let trimmed = existing.trim();
-        if !trimmed.is_empty() {
-            return trimmed.to_owned();
+        if uuid::Uuid::parse_str(trimmed).is_ok() {
+            return trimmed.to_ascii_lowercase();
         }
     }
-    let id = format!("local-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let id = uuid::Uuid::new_v4().to_string();
     let _ = std::fs::create_dir_all(state_dir);
     let _ = std::fs::write(&path, &id);
     #[cfg(unix)]
@@ -734,6 +734,11 @@ impl TerminalStreamManager {
         for entry in cores {
             entry.session.close("daemon shutting down");
         }
+    }
+
+    /// Returns live `CoreSession` connections for configured or discovered `herdr-core` sockets.
+    pub async fn live_core_sessions(&self) -> Vec<(String, PathBuf, CoreSession)> {
+        self.refresh_cores().await
     }
 
     /// Ensures live `CoreSession` connections for configured or discovered `herdr-core` sockets.
