@@ -200,4 +200,32 @@ describe("subscribeEnvironment", () => {
     };
     await expect(read()).rejects.toBeInstanceOf(AccessRefused);
   });
+
+  it("forwards pin, unpin, unread, and read actions through /api/inbox/mark", async () => {
+    const sent: unknown[] = [];
+    const environment: EnvironmentConnection = {
+      id: "env",
+      post: async (path, body) => {
+        sent.push({ path, body });
+        return response(200, { marked: true });
+      },
+      join: vi.fn(),
+    };
+    for (const action of ["pin", "unpin", "read", "unread"] as const) {
+      await markInboxEntry(environment, entry, action, new AbortController().signal);
+    }
+    const identity = {
+      reference: entry.reference,
+      createdAt: entry.createdAt,
+      turn: entry.turn,
+      state: entry.state,
+      since: entry.since,
+    };
+    expect(sent).toEqual([
+      { path: "/api/inbox/mark", body: { mark: { action: "pin", entry: identity } } },
+      { path: "/api/inbox/mark", body: { mark: { action: "unpin", entry: identity } } },
+      { path: "/api/inbox/mark", body: { mark: { action: "read", entry: identity } } },
+      { path: "/api/inbox/mark", body: { mark: { action: "unread", entry: identity } } },
+    ]);
+  });
 });

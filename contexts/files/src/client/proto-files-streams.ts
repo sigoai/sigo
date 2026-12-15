@@ -26,11 +26,12 @@ import {
 } from "./proto-files-mappers.ts";
 
 // Streaming RPC helpers (`ReadFile`, `ReadDiff`, `Watch`, `WatchChanges`) for `createProtoFilesChannelClient`
-// (ADR-0038, ADR-0039, ADR-0072, SIGO-844, SIGO-858).
+// (ADR-0038, ADR-0039, ADR-0072, SIGO-844, SIGO-858, SIGO-859).
 
 export interface ProtoFilesStreamHost {
   ensureRpc(): Promise<{ rpc: DaemonRpcClient }>;
   nextOperationId(): string;
+  readonly sessionId: string;
   readonly lifetimeSignal: AbortSignal;
   bindExplicitCancel(
     rpc: DaemonRpcClient,
@@ -209,7 +210,7 @@ export async function runProtoWatchRoot(
 
   const stream = rpc.serverStream(
     FilesService.method.watch,
-    { root, operationId },
+    { root, operationId, sessionId: host.sessionId },
     { priority: "bulk", signal: watchAbort.signal },
   );
   const iterator = stream[Symbol.asyncIterator]();
@@ -286,7 +287,7 @@ export async function runProtoWatchChanges(
 
   const stream = rpc.serverStream(
     FilesService.method.watchChanges,
-    { root, operationId },
+    { root, operationId, sessionId: host.sessionId },
     { priority: "bulk", signal: watchAbort.signal },
   );
   const iterator = stream[Symbol.asyncIterator]();

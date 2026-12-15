@@ -12,6 +12,7 @@ import { openLocalSession, type Carrier, type Session } from "@sigo/secure-chann
 
 import {
   applyInboxEvent,
+  extendedInboxMarkRequestSchema,
   type InboxCursor,
   type InboxEntryIdentity,
   type InboxEvent,
@@ -24,6 +25,8 @@ import {
   encodeProtoInboxMarkAction,
   mapInboxRpcError,
   ProtoInboxCoreUnavailableError,
+  ProtoInboxInvalidRequestError,
+  ProtoInboxUnauthorizedError,
   type ExtendedInboxMarkAction,
 } from "./proto-inbox-codec.ts";
 
@@ -221,6 +224,49 @@ export async function requestProtoInboxMark(
     return await markProtoInbox(session, entry, action, signal);
   } finally {
     session.close();
+  }
+}
+
+export interface ProtoInboxHttpReply {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+/**
+ * Dispatch unary Inbox channel routes (`/api/inbox` and `/api/inbox/mark`) onto `InboxService`
+ * over a live mux `Session` (used by Mobile and Web `proto` builds; ADR-0072).
+ */
+export async function callProtoInboxChannelRoute(
+  session: Session,
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<ProtoInboxHttpReply | undefined> {
+  if (path !== "/api/inbox" && path !== "/api/inbox/mark") return undefined;
+  try {
+    if (path === "/api/inbox") {
+      return { status: 200, body: await getProtoInbox(session, signal) };
+    }
+    const parsed =
+      typeof body === "object" && body !== null && "mark" in body
+        ? extendedInboxMarkRequestSchema.safeParse(body.mark)
+        : undefined;
+    if (!parsed?.success) {
+      return { status: 400, body: { error: "invalid_request" } };
+    }
+    const result = await markProtoInbox(session, parsed.data.entry, parsed.data.action, signal);
+    return { status: 200, body: result };
+  } catch (error) {
+    if (error instanceof ProtoInboxCoreUnavailableError) {
+      return { status: 503, body: { error: "core_unavailable" } };
+    }
+    if (error instanceof ProtoInboxInvalidRequestError) {
+      return { status: 400, body: { error: "invalid_request" } };
+    }
+    if (error instanceof ProtoInboxUnauthorizedError) {
+      return { status: 401, body: { error: "session_required" } };
+    }
+    throw error;
   }
 }
 

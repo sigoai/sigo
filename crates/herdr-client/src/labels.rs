@@ -54,7 +54,11 @@ pub fn pin_label_patch(pinned: bool) -> BTreeMap<String, String> {
 
 /// Parse `herdr.seen=<turn>`. Missing or unparseable returns `None` (a missing label is NOT `0`).
 pub fn parse_seen_turn(labels: &BTreeMap<String, String>) -> Option<u64> {
-    labels.get(HERDR_SEEN_LABEL)?.trim().parse::<u64>().ok()
+    let raw = labels.get(HERDR_SEEN_LABEL)?;
+    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u64>().ok()
 }
 
 /// Build the `terminal.label` patch marking `turn` as seen (`herdr.seen=<turn>`).
@@ -131,6 +135,18 @@ mod tests {
     fn seen_turn_rules_follow_herdr_labels_doc() {
         let empty = BTreeMap::new();
         assert_eq!(parse_seen_turn(&empty), None);
+        for invalid in ["", "+1", "-1", " 2", "2 ", "abc"] {
+            let mut bad = BTreeMap::new();
+            bad.insert(HERDR_SEEN_LABEL.into(), invalid.into());
+            assert_eq!(
+                parse_seen_turn(&bad),
+                None,
+                "invalid herdr.seen={invalid:?} must return None"
+            );
+        }
+        let mut valid = BTreeMap::new();
+        valid.insert(HERDR_SEEN_LABEL.into(), "0".into());
+        assert_eq!(parse_seen_turn(&valid), Some(0));
         assert!(should_write_seen(None, 0));
         assert!(!should_write_seen(Some(2), 2));
         assert!(!should_write_seen(Some(3), 2));

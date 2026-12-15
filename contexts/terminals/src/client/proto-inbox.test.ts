@@ -12,6 +12,7 @@ import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/s
 import { describe, expect, it } from "vitest";
 
 import {
+  callProtoInboxChannelRoute,
   getProtoInbox,
   markProtoInbox,
   openProtoInboxStream,
@@ -107,7 +108,7 @@ describe("proto-inbox client", () => {
         agent: "claude",
         message: "Ship now?",
         turn: 3,
-        mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
+        mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false, pinned: true },
       });
 
       const [entry] = inbox.entries;
@@ -210,6 +211,75 @@ describe("proto-inbox client", () => {
       await expect(getProtoInbox(session, AbortSignal.timeout(5_000))).rejects.toBeInstanceOf(
         ProtoInboxUnauthorizedError,
       );
+    } finally {
+      session.close();
+      await endpoint.close();
+    }
+  });
+
+  it("omits mark.pinned when false and dispatches pin/unpin/unread/read over channel route", async () => {
+    const actions: InboxMarkAction[] = [];
+    const endpoint = createTestProtoEndpoint((server) => {
+      server.handleUnary(InboxService.method.getInbox, () => ({
+        inbox: {
+          entries: [
+            sampleProtoEntry,
+            {
+              ...sampleProtoEntry,
+              reference: { environmentId: "env-1", coreId: "core-1", address: "t2" },
+              mark: { ...sampleProtoEntry.mark, pinned: false },
+            },
+          ],
+          hasFallback: false,
+          fallback: [],
+        },
+      }));
+      server.handleUnary(InboxService.method.markInbox, (req) => {
+        actions.push(req.action);
+        return { marked: true };
+      });
+    });
+
+    const session = await openLocalSession(endpoint.carrier, "initiator");
+    try {
+      const snapshotReply = await callProtoInboxChannelRoute(
+        session,
+        "/api/inbox",
+        {},
+        AbortSignal.timeout(5_000),
+      );
+      expect(snapshotReply?.status).toBe(200);
+      const inbox = await getProtoInbox(session, AbortSignal.timeout(5_000));
+      expect(inbox.entries[0]?.mark.pinned).toBe(true);
+      expect(inbox.entries[1]?.mark.pinned).toBeUndefined();
+      expect("pinned" in (inbox.entries[1]?.mark ?? {})).toBe(false);
+
+      const [entry] = inbox.entries;
+      if (!entry) throw new Error("Expected an Inbox entry.");
+      for (const action of ["pin", "unpin", "read", "unread"] as const) {
+        const reply = await callProtoInboxChannelRoute(
+          session,
+          "/api/inbox/mark",
+          { mark: { action, entry } },
+          AbortSignal.timeout(5_000),
+        );
+        expect(reply).toEqual({ status: 200, body: { marked: true } });
+      }
+      expect(actions).toEqual([
+        InboxMarkAction.PIN,
+        InboxMarkAction.UNPIN,
+        InboxMarkAction.READ,
+        InboxMarkAction.UNREAD,
+      ]);
+
+      const invalid = await callProtoInboxChannelRoute(
+        session,
+        "/api/inbox/mark",
+        { mark: { action: "invalid", entry } },
+        AbortSignal.timeout(5_000),
+      );
+      expect(invalid).toEqual({ status: 400, body: { error: "invalid_request" } });
+      expect(await callProtoInboxChannelRoute(session, "/api/unknown", {})).toBeUndefined();
     } finally {
       session.close();
       await endpoint.close();
