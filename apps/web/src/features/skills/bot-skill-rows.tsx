@@ -213,7 +213,7 @@ export function SkillInspector({
               {detail.references.map((ref) => (
                 <div
                   key={ref.path}
-                  className="rounded-tile bg-fill-regular px-2.5 py-1.5 font-mono text-caption text-fg-subtle"
+                  className="rounded-inner bg-fill-regular px-2.5 py-1.5 font-mono text-caption text-fg-subtle"
                 >
                   {ref.path}
                 </div>
@@ -230,7 +230,7 @@ export function SkillInspector({
               data-slot="skill-name-input"
               value={nameDraft}
               onChange={(event) => setNameDraft(event.target.value)}
-              className="h-8 rounded-tile border-0 bg-fill-regular px-2.5 text-body-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+              className="h-8 rounded-inner border-0 bg-fill-regular px-2.5 text-body-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
             />
           </label>
           <label className="flex flex-col gap-1">
@@ -243,7 +243,7 @@ export function SkillInspector({
               data-slot="skill-description-input"
               value={descDraft}
               onChange={(event) => setDescDraft(event.target.value)}
-              className="h-8 rounded-tile border-0 bg-fill-regular px-2.5 text-body-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+              className="h-8 rounded-inner border-0 bg-fill-regular px-2.5 text-body-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
             />
           </label>
           <label className="flex flex-col gap-1">

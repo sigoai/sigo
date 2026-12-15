@@ -30,7 +30,7 @@ export function SkillImportForm({
         placeholder="slug (e.g. team-lint)"
         value={importSlug}
         onChange={(event) => onSlugChange(event.target.value)}
-        className="h-8 rounded-tile border-0 bg-surface-card px-2.5 font-mono text-caption text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="h-8 rounded-inner border-0 bg-surface-card px-2.5 font-mono text-caption text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
       />
       <input
         type="text"
@@ -38,14 +38,14 @@ export function SkillImportForm({
         placeholder="Source label (e.g. github-gist)"
         value={importSource}
         onChange={(event) => onSourceChange(event.target.value)}
-        className="h-8 rounded-tile border-0 bg-surface-card px-2.5 text-caption text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="h-8 rounded-inner border-0 bg-surface-card px-2.5 text-caption text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
       />
       <textarea
         aria-label="SKILL.md contents"
         placeholder="Paste SKILL.md contents..."
         value={importMarkdown}
         onChange={(event) => onMarkdownChange(event.target.value)}
-        className="min-h-24 resize-y rounded-tile border-0 bg-surface-card p-2 font-mono text-caption text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="min-h-24 resize-y rounded-inner border-0 bg-surface-card p-2 font-mono text-caption text-fg outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
       />
       <div className="flex justify-end gap-1.5">
         <Button type="button" size="small" variant="secondary" onClick={onCancel}>

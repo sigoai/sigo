@@ -28,7 +28,7 @@ export function ComputerFilter({
       <DropdownMenuTrigger
         aria-label="Filter by computer"
         data-slot="computer-filter"
-        className="flex h-5.5 max-w-32 flex-none cursor-pointer items-center gap-1 rounded-tile border-0 bg-transparent px-1.5 text-caption text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        className="flex h-5.5 max-w-32 flex-none cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-1.5 text-caption text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
         <span className="min-w-0 truncate">{chosen?.name ?? "All computers"}</span>
         <ChevronDown aria-hidden="true" className="size-2.5 flex-none" />
