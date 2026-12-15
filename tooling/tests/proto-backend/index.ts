@@ -6,6 +6,7 @@ import { registerProtoLayoutRoutes } from "./layout.ts";
 import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
 import { registerProtoModelAccessRoutes } from "./model-access.ts";
 import { defaultProtoBackendRegistry } from "./registry.ts";
+import { registerProtoWorktreeRoutes } from "./worktree.ts";
 
 registerProtoAccessRoutes(defaultProtoBackendRegistry);
 registerProtoBotRoutes(defaultProtoBackendRegistry);
@@ -14,12 +15,14 @@ registerProtoCoreOwnerRoutes(defaultProtoBackendRegistry);
 registerProtoLayoutRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
 registerProtoModelAccessRoutes(defaultProtoBackendRegistry);
+registerProtoWorktreeRoutes(defaultProtoBackendRegistry);
 
 export { protoEnvironmentFetch, registerProtoAccessRoutes } from "./access.ts";
 export { registerProtoBotRoutes } from "./bots.ts";
 export { registerProtoConnectorRoutes } from "./connectors.ts";
 export { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
 export { registerProtoModelAccessRoutes } from "./model-access.ts";
+export { registerProtoWorktreeRoutes } from "./worktree.ts";
 export {
   callProtoLayoutHttpRoute,
   registerProtoLayoutRoutes,

@@ -1510,6 +1510,12 @@ mod tests {
             ),
             supervision.clone(),
         );
+        let worktree = crate::worktree::WorktreeManager::new(
+            dir.clone(),
+            streams.clone(),
+            agents.clone(),
+            layout.clone(),
+        );
         let state = Arc::new(DaemonRpcState {
             state_dir: dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1525,6 +1531,7 @@ mod tests {
             streams,
             agents,
             layout,
+            worktree,
             workspace_replica,
             runtime,
             restart_tx: None,

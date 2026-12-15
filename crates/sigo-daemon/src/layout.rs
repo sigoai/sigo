@@ -283,13 +283,15 @@ impl LayoutManager {
             .map_err(map_layout_core_error)?;
         let cwds = self.agents.terminal_cwds(&req.core_id);
         let places = space_places(snapshot.value.as_ref(), &cwds);
+        let (repositories_json, pending_repositories) =
+            crate::worktree::project_space_repositories(snapshot.value.as_ref(), &cwds).await;
 
         Ok(ReadLayoutResponse {
             snapshot: Some(snapshot.to_proto()?),
             places,
             home: home_dir(),
-            pending_repositories: Vec::new(),
-            repositories_json: HashMap::new(),
+            pending_repositories,
+            repositories_json,
         })
     }
 
@@ -534,7 +536,7 @@ impl LayoutManager {
             if req.worktree.is_none() {
                 return Ok(rejected_response("invalid_worktree"));
             }
-            match create_git_worktree(&cwd, &new_wt.name, &new_wt.branch).await {
+            match crate::worktree::add_new_worktree(&cwd, &new_wt.name, &new_wt.branch).await {
                 Ok(new_cwd) => cwd = new_cwd,
                 Err(code) => return Ok(rejected_response(code)),
             }
@@ -1074,83 +1076,6 @@ async fn release_closed_terminals(
         }
     }
     failures
-}
-
-async fn create_git_worktree(
-    base_dir: &str,
-    name: &str,
-    branch: &str,
-) -> Result<String, &'static str> {
-    let check_branch = tokio::process::Command::new("git")
-        .args(["-C", base_dir, "check-ref-format", "--branch", branch])
-        .output()
-        .await
-        .map_err(|_| "worktree_failed")?;
-    if !check_branch.status.success() {
-        return Err("invalid_branch");
-    }
-
-    let top = tokio::process::Command::new("git")
-        .args(["-C", base_dir, "rev-parse", "--show-toplevel"])
-        .output()
-        .await
-        .map_err(|_| "worktree_failed")?;
-    if !top.status.success() {
-        return Err("worktree_failed");
-    }
-    let repo_root = String::from_utf8_lossy(&top.stdout).trim().to_owned();
-    let repo_path = Path::new(&repo_root);
-    let repo_name = repo_path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or("worktree_failed")?;
-    let parent = repo_path.parent().ok_or("worktree_failed")?;
-    let worktrees_dir = parent.join(format!("{repo_name}.worktrees"));
-    let target = worktrees_dir.join(name);
-    if target.exists() {
-        return Err("worktree_exists");
-    }
-    let _ = std::fs::create_dir_all(&worktrees_dir);
-
-    let branch_exists = tokio::process::Command::new("git")
-        .args([
-            "-C",
-            base_dir,
-            "show-ref",
-            "--verify",
-            "--quiet",
-            &format!("refs/heads/{branch}"),
-        ])
-        .status()
-        .await
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if branch_exists {
-        return Err("worktree_exists");
-    }
-
-    let added = tokio::process::Command::new("git")
-        .args([
-            "-C",
-            base_dir,
-            "worktree",
-            "add",
-            "-b",
-            branch,
-            target.to_str().ok_or("worktree_failed")?,
-            "HEAD",
-        ])
-        .output()
-        .await
-        .map_err(|_| "worktree_failed")?;
-    if !added.status.success() {
-        let stderr = String::from_utf8_lossy(&added.stderr);
-        if stderr.contains("already exists") || stderr.contains("already checked out") {
-            return Err("worktree_exists");
-        }
-        return Err("worktree_failed");
-    }
-    Ok(target.to_string_lossy().into_owned())
 }
 
 fn is_existing_dir(path: &str) -> bool {

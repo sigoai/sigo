@@ -34,6 +34,7 @@ export {
 } from "./framing.ts";
 export * from "./layout.ts";
 export * from "./model-access.ts";
+export * from "./worktree.ts";
 export {
   AccountLinkLoginSchema,
   ApprovalState,
