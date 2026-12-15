@@ -1,8 +1,8 @@
 // Mobile terminal detail screen: access refusal recovery, Chat/terminal view switch, and the observer handoff.
 import { useStore } from "@sigo/state/react";
-import { shownTitle } from "@sigo/terminals/contract";
+import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 
 import { ComputerUpdateCallout, refusalMessages } from "./account/computer-screen.tsx";
 import type { EnvironmentConnection } from "./environment/connection.ts";
@@ -22,15 +22,18 @@ import {
   terminalViewKey,
   terminalViewsStore,
 } from "./storage/preferences-storage.ts";
+import { useTerminalChanges } from "./terminal-changes.tsx";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
 import { forgetClosedPanes, livePaneSignature } from "./terminal-pane-input.ts";
+import { useTerminalPanes } from "./terminal-panes.tsx";
 import {
   TerminalToolsMenu,
   useTerminalTools,
+  type TerminalDestinations,
   type TerminalViewSwitch,
 } from "./terminal-tools-menu.tsx";
 import type { TerminalView } from "./terminal-tools.ts";
@@ -51,6 +54,9 @@ export function TerminalScreen({
   onSpaces,
   onViewing,
   keyboardInput,
+  onOpenChanges,
+  onSelectPane,
+  now,
 }: {
   link: TerminalLink;
   title: string;
@@ -71,6 +77,9 @@ export function TerminalScreen({
   onViewing: (viewing: boolean) => void;
   /** iPad split layout: terminal view receives hardware keyboard directly; first keypress triggers implicit take control. */
   keyboardInput: boolean;
+  onOpenChanges: (title: string) => void;
+  onSelectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
+  now: number;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [refusal, setRefusal] = useState<AccessRefusal>();
@@ -106,6 +115,25 @@ export function TerminalScreen({
   const directory =
     projection.state.phase === "ready" ? projection.state.projection?.directory : undefined;
   const livePanes = livePaneSignature(directory);
+  const menuEnabled =
+    Platform.OS === "ios" &&
+    active &&
+    projection.state.phase === "ready" &&
+    projection.state.disconnectedAt === undefined;
+  const changes = useTerminalChanges(
+    environment,
+    link.reference,
+    projection.terminal?.cwd ?? undefined,
+    menuEnabled,
+  );
+  const panes = useTerminalPanes({
+    environment,
+    reference: link.reference,
+    directory,
+    enabled: menuEnabled,
+    onSelect: onSelectPane,
+    now,
+  });
   const forgetClosed = useEffectEvent(() => {
     if (!directory) return;
     forgetClosedPanes(
@@ -174,14 +202,25 @@ export function TerminalScreen({
   const viewTitle =
     projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
   const shownPlace = folder ? { ...place, folder } : place;
+  const destinations: TerminalDestinations = {
+    changes: {
+      count:
+        changes.snapshot?.isGitRepo && !changes.snapshot.unavailable && !changes.snapshot.truncated
+          ? changes.snapshot.summary.fileCount
+          : undefined,
+      open: () => onOpenChanges(viewTitle),
+    },
+    panes: panes.menu,
+  };
   const subtitle = terminalPlaceSubtitle(shownPlace, link.reference.address, link.reference.coreId);
   const pageHeader = terminalPageHeader({
     title: viewTitle,
     subtitle,
     hidden: headerHidden,
+    panes: panes.dots,
   });
-  if (view === "chat")
-    return (
+  const content =
+    view === "chat" ? (
       <TerminalChatPage
         href={link.href}
         place={shownPlace}
@@ -194,48 +233,54 @@ export function TerminalScreen({
         onInbox={onInbox}
         onViewing={onViewing}
         pageHeader={pageHeader}
+        destinations={destinations}
+      />
+    ) : (
+      <TerminalObserver
+        // Keep key and mount across backgrounding and reconnects: preserve the last native terminal frame until the new generation's first frame is ready.
+        active={active}
+        link={link}
+        environment={environment}
+        environmentState={projection.state}
+        place={shownPlace}
+        hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
+        replyUnconfirmed={replyUnconfirmed}
+        setReplyUnconfirmed={setReplyUnconfirmed}
+        clipboardFeedback={{
+          pasteNotice,
+          setPasteNotice,
+          isCurrentPaste: (paste) => latestPaste.current === paste,
+          rememberPaste: (paste) => {
+            latestPaste.current = paste;
+          },
+        }}
+        pageHeader={pageHeader}
+        viewSwitch={chatAvailable ? { current: "terminal", onSelect: selectView } : undefined}
+        destinations={destinations}
+        onSpaces={onSpaces}
+        onViewing={onViewing}
+        tablet={tablet}
+        headerHidden={headerHidden}
+        visible={visible}
+        // Computers sign in via account delegation; show the reason when refused.
+        onAccessRequired={(reason = "grant_rejected") => {
+          if (environment.access)
+            void clearMobileEnvironment(environment.access, new AccessRefused(reason));
+          setRefusal(reason);
+        }}
+        onRetry={() => {
+          projection.reconnectNow();
+          setAttempt((current) => current + 1);
+        }}
+        reconnectToken={attempt + resume + networkEpoch}
+        keyboardInput={keyboardInput}
       />
     );
-
   return (
-    <TerminalObserver
-      // Keep key and mount across backgrounding and reconnects: preserve the last native terminal frame until the new generation's first frame is ready.
-      active={active}
-      link={link}
-      environment={environment}
-      environmentState={projection.state}
-      place={shownPlace}
-      hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
-      replyUnconfirmed={replyUnconfirmed}
-      setReplyUnconfirmed={setReplyUnconfirmed}
-      clipboardFeedback={{
-        pasteNotice,
-        setPasteNotice,
-        isCurrentPaste: (paste) => latestPaste.current === paste,
-        rememberPaste: (paste) => {
-          latestPaste.current = paste;
-        },
-      }}
-      pageHeader={pageHeader}
-      viewSwitch={chatAvailable ? { current: "terminal", onSelect: selectView } : undefined}
-      onSpaces={onSpaces}
-      onViewing={onViewing}
-      tablet={tablet}
-      headerHidden={headerHidden}
-      visible={visible}
-      // Computers sign in via account delegation; show the reason when refused.
-      onAccessRequired={(reason = "grant_rejected") => {
-        if (environment.access)
-          void clearMobileEnvironment(environment.access, new AccessRefused(reason));
-        setRefusal(reason);
-      }}
-      onRetry={() => {
-        projection.reconnectNow();
-        setAttempt((current) => current + 1);
-      }}
-      reconnectToken={attempt + resume + networkEpoch}
-      keyboardInput={keyboardInput}
-    />
+    <>
+      {content}
+      {panes.content}
+    </>
   );
 }
 
@@ -244,12 +289,14 @@ function TerminalChatPage({
   place,
   pageHeader,
   selectView,
+  destinations,
   ...chat
 }: Omit<ComponentProps<typeof TerminalChat>, "pageHeader" | "onTerminal"> & {
   readonly href: string;
   readonly place: TerminalPlace | undefined;
   readonly pageHeader: PageHeader;
   readonly selectView: TerminalViewSwitch["onSelect"];
+  readonly destinations: TerminalDestinations;
 }) {
   const tools = useTerminalTools({
     address: chat.reference.address,
@@ -258,6 +305,7 @@ function TerminalChatPage({
     folder: place?.folder,
     computer: place?.computer,
     viewSwitch: { current: "chat", onSelect: selectView },
+    destinations,
   });
 
   return (

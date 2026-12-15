@@ -10,6 +10,7 @@ import {
   openBotFromPush,
   openSpaceFromHome,
   openTerminalDeepLink,
+  openTerminalChanges,
   openTerminalFromBot,
   openTerminalFromHome,
   openTerminalFromSpace,
@@ -31,6 +32,18 @@ function makeLink(environmentId: string, address: string) {
 }
 
 describe("mobile-navigation", () => {
+  it("pushes Changes above the same terminal and restores it on Back", () => {
+    const link = makeLink("env-1", "t1");
+    const terminal = initialMobileNavigation({ kind: "terminal", link });
+    const changes = openTerminalChanges(terminal, "Terminal title");
+    expect(topMobileDetail(changes)).toMatchObject({
+      kind: "changes",
+      link,
+      title: "Terminal title",
+    });
+    expect(popMobileNavigation(changes).stack[0]).toBe(terminal.stack[0]);
+    expect(clearMobileNavigationEnvironment(changes, "env-1").stack).toEqual(terminal.stack);
+  });
   it("starts cleanly at Inbox with an empty detail stack on normal launch", () => {
     const state = initialMobileNavigation(undefined);
     expect(state).toEqual({ tab: "inbox", stack: [] });

@@ -119,6 +119,7 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     folder: place?.folder,
     computer: place?.computer,
     viewSwitch: unavailable || identityMismatch ? undefined : props.viewSwitch,
+    destinations: props.destinations,
     onReadScreen: canRead ? () => void readScreen() : undefined,
     history:
       status === "observing" && (!displayedFlow || observerFrame?.historyTruncated === true)

@@ -7,7 +7,7 @@ import type { AccessRefusal } from "./environment/join.ts";
 import type { PageHeader } from "./page-header/page-header.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
-import type { TerminalViewSwitch } from "./terminal-tools-menu.tsx";
+import type { TerminalDestinations, TerminalViewSwitch } from "./terminal-tools-menu.tsx";
 import type { TerminalModes } from "./ui/index.ts";
 
 export interface TerminalObserverProps {
@@ -45,6 +45,7 @@ export interface TerminalObserverProps {
    */
   pageHeader?: PageHeader | undefined;
   viewSwitch?: TerminalViewSwitch | undefined;
+  destinations?: TerminalDestinations | undefined;
   /** Phone recovery action "Back to Spaces" on the unavailable / identity-mismatch banner; omitted on iPad where the sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
   /** iPad right pane: no phone key bar or Spaces recovery jump (the sidebar stays visible). */

@@ -25,6 +25,11 @@ export const EMPTY_DETAIL_HEADER: PageHeader = { title: "", hideBackButton: true
  */
 export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
   if (entry.kind === "bot") return { title: "Bot" };
+  if (entry.kind === "changes")
+    return terminalPageHeader({
+      title: entry.path?.split("/").at(-1) ?? "Changes",
+      subtitle: entry.path ?? entry.title,
+    });
   if (entry.kind === "space") {
     const subtitle = [entry.target.branch, entry.target.computerName].filter(Boolean).join(" · ");
     return spaceDetailPageHeader({ title: entry.target.spaceName, subtitle });

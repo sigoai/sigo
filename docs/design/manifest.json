@@ -3386,17 +3386,9 @@
           "state": {
             "moreMenu": "true"
           },
-          "what": "More uses the native navigation menu with an inline selection group. iOS draws the icons above the labels and supplies the selection appearance. The compact landscape entry opens a bottom sheet.",
+          "what": "UIKit draws the view buttons with symbols above the labels, supplies selection appearance, and places counts in action subtitles. The compact landscape entry opens a bottom sheet.",
           "reason": "The navigation item uses UIKit menu layout and selection semantics. The compact entry is outside the native navigation bar.",
-          "ticket": "SIGO-876"
-        },
-        {
-          "state": {
-            "moreMenu": "true"
-          },
-          "what": "The menu has no Changes or Panes rows. The title has no pane map interaction, pane dots, or attention indicator.",
-          "reason": "The mobile Changes page and pane map are outside the scope of the view switch.",
-          "ticket": "SIGO-876"
+          "ticket": "SIGO-877"
         }
       ]
     },
@@ -3440,8 +3432,11 @@
         "changes": "ready"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSPaneMap",
@@ -3449,8 +3444,11 @@
         "names": "auto|named"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-panes.tsx#useTerminalPanes"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSCompose",
@@ -4901,17 +4899,9 @@
           "state": {
             "overlay": "more"
           },
-          "what": "More uses the native navigation menu with an inline selection group. iOS draws the icons above the labels and supplies the selection appearance. The compact landscape entry opens a bottom sheet.",
+          "what": "UIKit draws the view buttons with symbols above the labels, supplies selection appearance, and places counts in action subtitles. The compact landscape entry opens a bottom sheet.",
           "reason": "The navigation item uses UIKit menu layout and selection semantics. The compact entry is outside the native navigation bar.",
-          "ticket": "SIGO-876"
-        },
-        {
-          "state": {
-            "overlay": "more"
-          },
-          "what": "The menu has no Changes or Panes rows. The title has no pane map interaction, pane dots, or attention indicator.",
-          "reason": "The mobile Changes page and pane map are outside the scope of the view switch.",
-          "ticket": "SIGO-876"
+          "ticket": "SIGO-877"
         }
       ]
     },
@@ -5021,8 +5011,11 @@
         "changes": "empty|noRepo|failed"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChanges",
@@ -5031,8 +5024,22 @@
         "changes": "unpreviewable"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "screen": "files",
+            "changes": "unpreviewable"
+          },
+          "what": "The list marks binary changes. Oversized files are identified after opening their diff.",
+          "reason": "File size limits are returned by the Files diff operation. The list uses the shared working-tree snapshot without reading every diff.",
+          "ticket": "SIGO-877"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",

@@ -23,9 +23,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| screen=files / file, changes=ready | ios | not-started | 0 |
-| changes=empty / noRepo / failed | ios | not-started | 0 |
-| screen=files / file, changes=unpreviewable | ios | not-started | 0 |
+| screen=files / file, changes=ready | ios | partial | 0 |
+| changes=empty / noRepo / failed | ios | partial | 0 |
+| screen=files / file, changes=unpreviewable | ios | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSChanges` into `docs/design/export/IOSChanges/`, 2×, not committed):
 

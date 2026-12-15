@@ -35,7 +35,7 @@ Manifest records (`docs/design/manifest.json`):
 | composer=typing / mention / image | ios | partial | 0 |
 | activity=agents / collapsed | ios | not-started | 0 |
 | loadingOlder=true / false, jumpToLatest=true / false | ios | implemented | 0 |
-| moreMenu=true / false | ios | implemented | 2 |
+| moreMenu=true / false | ios | implemented | 1 |
 
 State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOSChat/`, 2×, not committed):
 

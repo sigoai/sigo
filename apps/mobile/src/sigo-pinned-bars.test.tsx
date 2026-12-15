@@ -4,7 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
-import { barItem, headerSubviews, menuRows, stackItemHeader } from "./page-header/testing.ts";
+import {
+  barItem,
+  headerSubviews,
+  menuRows,
+  pressMenuRow,
+  stackItemHeader,
+} from "./page-header/testing.ts";
 import { botDrafts, terminalDrafts } from "./terminal-drafts.ts";
 import {
   accountHome,
@@ -27,6 +33,7 @@ interface MockState {
   keyboardVisible: boolean;
   /** Terminal addresses a fresh directory lists for `core-1`; `undefined` while no directory is ready. */
   projectionAddresses: string[] | undefined;
+  layoutTabs: { id: string; name: string; root: unknown }[];
   observerMounts: number;
   observerUnmounts: number;
   botMounts: number;
@@ -42,6 +49,7 @@ const mocks = vi.hoisted((): MockState => ({
   dimensions: { width: 390, height: 844 },
   keyboardVisible: false,
   projectionAddresses: undefined,
+  layoutTabs: [],
   observerMounts: 0,
   observerUnmounts: 0,
   botMounts: 0,
@@ -49,6 +57,8 @@ const mocks = vi.hoisted((): MockState => ({
 }));
 
 vi.mock("react-native", () => ({
+  Pressable: "Pressable",
+  FlatList: "FlatList",
   BackHandler: {
     addEventListener: vi.fn((_event: string, handler: () => boolean) => {
       const entry = { handler, active: true };
@@ -178,6 +188,9 @@ vi.mock("./ui/index.ts", () => ({
     createElement("ChoiceSheet", props, beforeOptions),
   Segmented: "Segmented",
   Sheet: "Sheet",
+  SheetHeader: "SheetHeader",
+  SheetScrollView: "SheetScrollView",
+  Spinner: "Spinner",
   TerminalKeyBar: "TerminalKeyBar",
   useCopy: () => ({ copy: vi.fn(), isCopied: () => false }),
   useSheet: () => {
@@ -217,9 +230,25 @@ vi.mock("./workspaces/workspace-join-sheet.tsx", () => ({
   WorkspaceJoinSheet: "WorkspaceJoinSheet",
 }));
 
-vi.mock("./environment/relay.ts", () => ({
-  relayConnectionFor: () => ({ post: vi.fn(), stream: vi.fn(), access: undefined }),
-  reconnectMobileEnvironment: vi.fn(),
+vi.mock("./environment/relay.ts", () => {
+  const connection = { post: vi.fn(), stream: vi.fn(), access: undefined };
+  return { relayConnectionFor: () => connection, reconnectMobileEnvironment: vi.fn() };
+});
+
+vi.mock("./account/use-computer-layouts.ts", () => ({
+  useComputerLayouts: () => ({
+    views: [{ value: { spaces: [{ id: "space-1", tabs: mocks.layoutTabs }] } }],
+  }),
+}));
+
+vi.mock("./files-channel.ts", () => ({
+  filesClientFor: () => ({
+    openRoot: async () => ({ handle: "root-1", kind: "git" }),
+    watchChanges: async (_root: string, publish: (snapshot: unknown) => void) => {
+      publish({ isGitRepo: true, entries: [], summary: { fileCount: 0 } });
+      return () => {};
+    },
+  }),
 }));
 
 vi.mock("./environment/environment-projection.ts", () => ({
@@ -326,6 +355,8 @@ beforeEach(() => {
   mocks.projectionChatAvailable = false;
   mocks.dimensions = { width: 390, height: 844 };
   mocks.keyboardVisible = false;
+  mocks.projectionAddresses = undefined;
+  mocks.layoutTabs = [];
   mocks.observerMounts = 0;
   mocks.observerUnmounts = 0;
   mocks.botMounts = 0;
@@ -387,14 +418,10 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     expect(terminalObserver(renderer)?.props.viewSwitch).toBeUndefined();
     expect(renderer.container.queryAll((node) => node.type === "Segmented")).toHaveLength(0);
     const more = barItem(header, "More");
-    expect(menuRows(more)).toEqual([
-      { title: "Read screen text", checked: undefined },
-      { title: "Scroll terminal history", checked: undefined },
-      { title: "Copy terminal link", checked: undefined },
-    ]);
+    expect(menuRows(more)).toEqual([{ title: "Changes", checked: undefined }]);
     expect(more).toMatchObject({
       menu: {
-        items: [{ type: "action" }, { type: "action" }, { type: "action" }, { type: "submenu" }],
+        items: [{ type: "action", title: "Changes" }],
       },
     });
     expect(terminalObserver(renderer)?.props.pageHeader).toMatchObject({
@@ -413,7 +440,7 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     expect(centerText(renderer)).toBe("clauderepo · MacBook");
     const more = barItem(header, "More");
     if (more?.type !== "menu") throw new Error("Missing native Chat More menu");
-    expect(menuRows(more)).toEqual([{ title: "Copy terminal link", checked: undefined }]);
+    expect(menuRows(more)).toEqual([{ title: "Changes", checked: undefined }]);
     const group = more.menu.items[0];
     expect(group).toMatchObject({
       type: "submenu",
@@ -451,6 +478,36 @@ describe("Terminal native pinned bar (SIGO-661)", () => {
     openFromInbox(another, "t-other");
     expect(terminalChat(another)).toBeDefined();
     act(() => another.unmount());
+  });
+
+  it("shows live counts and pushes Changes above Chat when a single-pane tab has another tab", async () => {
+    mocks.projectionChatAvailable = true;
+    mocks.projectionAddresses = ["t-first", "t-second"];
+    mocks.layoutTabs = mocks.projectionAddresses.map((address) => ({
+      id: address,
+      name: address,
+      root: { id: address, type: "block", content: { terminal: address } },
+    }));
+    const { renderer } = renderShell();
+    await act(async () => void openFromInbox(renderer, "t-first"));
+    const more = barItem(terminalItemHeader(renderer), "More");
+    expect(more).toMatchObject({
+      menu: {
+        items: [
+          { type: "submenu" },
+          { title: "Changes", subtitle: "0 files" },
+          { title: "Panes", subtitle: "1" },
+        ],
+      },
+    });
+    act(() => pressMenuRow(more, "Changes"));
+    expect(screenStackItems(renderer)).toHaveLength(3);
+    expect(screenStackItems(renderer)[2]?.props.headerConfig).toMatchObject({ title: "Changes" });
+    expect(terminalChat(renderer)).toBeDefined();
+    act(() => screenStackItems(renderer)[2]?.props.onDismissed());
+    expect(screenStackItems(renderer)).toHaveLength(2);
+    expect(terminalChat(renderer)).toBeDefined();
+    act(() => renderer.unmount());
   });
 
   it("offers the compact More trigger in Chat when the landscape keyboard hides the bar", async () => {

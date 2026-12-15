@@ -279,6 +279,14 @@ vi.mock("./terminal-tools-menu.tsx", () => ({
   }),
 }));
 
+vi.mock("./terminal-panes.tsx", () => ({
+  useTerminalPanes: () => ({}),
+}));
+
+vi.mock("./terminal-changes.tsx", () => ({
+  useTerminalChanges: () => ({}),
+}));
+
 vi.mock("./terminal-chat.tsx", () => ({
   hasChatSource: () => mocks.projectionChatAvailable,
   TerminalChat: (props: Record<string, unknown>) => {
