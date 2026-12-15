@@ -1580,20 +1580,30 @@ pub fn register_computer_handlers(
     }
 }
 
-/// Registers `WorkbenchService` handlers (`GetCatalog`, `ReadScreen`).
+/// Registers `WorkbenchService` handlers (`GetCatalog`, `ReadScreen`) for a local peer.
 pub fn register_workbench_handlers(
     server: &RpcServer,
     state: Arc<DaemonRpcState>,
     peer: PeerCredentials,
 ) {
+    register_workbench_handlers_for_caller(server, state, SessionCaller::Local(peer));
+}
+
+/// Registers `WorkbenchService` handlers (`GetCatalog`, `ReadScreen`) for either a Local owner
+/// or a Trusted Relay device (`require_workbench_access`).
+pub fn register_workbench_handlers_for_caller(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+) {
     {
         let state = Arc::clone(&state);
-        let peer = peer.clone();
+        let caller = caller.clone();
         server.handle_unary_bytes(METHOD_WORKBENCH_GET_CATALOG, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_local_owner(&peer)?;
+                caller.require_workbench_access(&state.access)?;
                 let _req = GetCatalogRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -1611,9 +1621,9 @@ pub fn register_workbench_handlers(
         let state = Arc::clone(&state);
         server.handle_unary_bytes(METHOD_WORKBENCH_READ_SCREEN, move |body, _ctx| {
             let state = Arc::clone(&state);
-            let peer = peer.clone();
+            let caller = caller.clone();
             async move {
-                require_local_owner(&peer)?;
+                caller.require_workbench_access(&state.access)?;
                 let req = ReadScreenRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,

@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, watch};
 use crate::access::AccessManager;
 use crate::account_link::AccountLinker;
 use crate::agents::projection::AgentProjectionManager;
+use crate::cloud_host::CloudHostReporter;
 use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
 use crate::handoff::{
@@ -86,6 +87,7 @@ pub struct RunningDaemon {
     pub agents: AgentProjectionManager,
     pub workspace_replica: WorkspaceReplicaManager,
     pub runtime: RuntimeSupervisor,
+    pub cloud_host: CloudHostReporter,
     state_dir: PathBuf,
     shutdown_tx: watch::Sender<bool>,
     loopback: Option<RunningLoopback>,
@@ -103,6 +105,12 @@ impl RunningDaemon {
     /// Waits for an incoming planned restart RPC request (`TerminalService/PrepareRestart`).
     pub async fn recv_restart_request(&mut self) -> Option<RestartRequest> {
         self.restart_rx.recv().await
+    }
+
+    /// Waits until Cloud host mode requests a clean daemon stop (quota exhaustion or idle hibernate).
+    /// Pends forever when Cloud host mode is dormant.
+    pub async fn wait_cloud_stop(&self) {
+        self.cloud_host.wait_stop().await;
     }
 
     /// Executes a planned seamless restart handoff (ADR-0072 / SIGO-819):
@@ -261,6 +269,13 @@ impl RunningDaemon {
         self.streams.close_all().await;
         self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
+        if self.cloud_host.is_enabled() {
+            let _ = tokio::time::timeout(
+                Duration::from_secs(5),
+                self.cloud_host.report_hibernate_now(),
+            )
+            .await;
+        }
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
         }
@@ -351,6 +366,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         ),
         supervision.clone(),
     );
+    let cloud_host = CloudHostReporter::from_env(options.state_dir.clone(), runtime.clone());
 
     // 2. Adopt live `herdr-core` connections + 256 KiB resume rings BEFORE starting listener accept
     //    so immediately reconnecting CLIs resume cleanly with 0 gaps and 0 duplicates.
@@ -466,6 +482,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     agents.spawn(shutdown_rx.clone());
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand();
+    cloud_host.spawn(shutdown_rx.clone());
     spawn_relay_supervisor(rpc_state, shutdown_rx);
 
     // Log only the loopback origin and socket path, never the local owner secret or workbench URL.
@@ -490,6 +507,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         agents,
         workspace_replica,
         runtime,
+        cloud_host,
         state_dir: options.state_dir,
         shutdown_tx,
         loopback: Some(loopback),

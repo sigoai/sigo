@@ -1,4 +1,5 @@
 pub mod account;
+pub mod cloud;
 pub mod documents;
 pub mod environments;
 pub mod error;

@@ -115,6 +115,7 @@ impl<'a> OutputWriter<'a> {
     pub fn progress(&mut self, message: &str) {
         if !message.is_empty() {
             let _ = writeln!(self.stderr, "{}", message.trim_end_matches('\n'));
+            let _ = self.stderr.flush();
         }
     }
 

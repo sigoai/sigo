@@ -342,8 +342,12 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
                 {
                     use tokio::signal::unix::{SignalKind, signal};
                     let mut sigusr2 = signal(SignalKind::user_defined2()).ok();
+                    let cloud_host = daemon.cloud_host.clone();
                     tokio::select! {
                         _ = stop_rx.wait_for(|&stopped| stopped) => {
+                            daemon.stop().await;
+                        }
+                        _ = cloud_host.wait_stop() => {
                             daemon.stop().await;
                         }
                         maybe_req = daemon.recv_restart_request() => {
@@ -368,7 +372,10 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
                 }
                 #[cfg(not(unix))]
                 {
-                    let _ = stop_rx.wait_for(|&stopped| stopped).await;
+                    tokio::select! {
+                        _ = stop_rx.wait_for(|&stopped| stopped) => {}
+                        _ = daemon.wait_cloud_stop() => {}
+                    }
                     daemon.stop().await;
                 }
                 ExitCode::Success

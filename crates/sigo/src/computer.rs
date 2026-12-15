@@ -19,7 +19,7 @@ use sigo_service_client::environments::{
 use sigo_service_client::pat::{
     PersonalAccessTokenError, parse_personal_access_token, personal_access_token_expiry_warning,
 };
-use sigo_service_client::signing::environment_link_message;
+use sigo_service_client::signing::{ChannelKeyCertificate, environment_link_message};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::{AcquireOutcome, InstanceLock};
 
@@ -47,28 +47,32 @@ const MAX_COMPUTER_NAME_CHARS: usize = 64;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ComputerView {
-    id: String,
-    name: String,
-    local: bool,
-    online: bool,
-    latency_ms: Option<u64>,
-    linked_at: String,
-    last_seen_at: Option<String>,
+pub(crate) struct ComputerView {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) local: bool,
+    pub(crate) online: bool,
+    pub(crate) latency_ms: Option<u64>,
+    pub(crate) linked_at: String,
+    pub(crate) last_seen_at: Option<String>,
 }
 
-struct CatalogEntry {
-    generation: Option<String>,
-    computer: ComputerView,
+#[derive(Clone)]
+pub(crate) struct CatalogEntry {
+    pub(crate) generation: Option<String>,
+    pub(crate) public_key: String,
+    pub(crate) channel_key_certificate: Option<ChannelKeyCertificate>,
+    pub(crate) computer: ComputerView,
 }
 
-struct ComputerCatalog {
-    service: ServiceOrigin,
-    bearer: String,
-    completion_scope: Option<CompletionScope>,
-    link: Option<LocalAccountLink>,
-    quota: u64,
-    entries: Vec<CatalogEntry>,
+#[derive(Clone)]
+pub(crate) struct ComputerCatalog {
+    pub(crate) service: ServiceOrigin,
+    pub(crate) bearer: String,
+    pub(crate) completion_scope: Option<CompletionScope>,
+    pub(crate) link: Option<LocalAccountLink>,
+    pub(crate) quota: u64,
+    pub(crate) entries: Vec<CatalogEntry>,
 }
 
 #[derive(Serialize)]
@@ -92,6 +96,16 @@ struct ComputerRenameRecord<'a> {
     record_type: &'static str,
     id: &'a str,
     name: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ComputerConnectRecord<'a> {
+    #[serde(rename = "type")]
+    record_type: &'static str,
+    id: &'a str,
+    version: &'a str,
+    update_available: bool,
 }
 
 #[derive(Serialize)]
@@ -178,6 +192,17 @@ pub fn run_view(computer: Option<String>, web: bool, output: &mut OutputWriter<'
         Err(err) => return output.failure(&err),
     };
     match rt.block_on(view_async(computer.as_deref(), web, output)) {
+        Ok(()) => ExitCode::Success,
+        Err(err) => output.failure(&err),
+    }
+}
+
+pub fn run_connect(computer: String, output: &mut OutputWriter<'_>) -> ExitCode {
+    let rt = match build_runtime() {
+        Ok(rt) => rt,
+        Err(err) => return output.failure(&err),
+    };
+    match rt.block_on(connect_async(&computer, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -347,6 +372,8 @@ fn convert_environment(env: AccountEnvironment, local_id: Option<&str>) -> Catal
     let local = local_id.is_some_and(|id| id == env.id);
     CatalogEntry {
         generation: env.generation,
+        public_key: env.public_key,
+        channel_key_certificate: env.channel_key_certificate,
         computer: ComputerView {
             id: env.id,
             name: env.name,
@@ -379,7 +406,7 @@ fn write_catalog_completion_cache(
     save_completion_computers(state_dir, scope, &cached, now_unix_ms().max(0) as u64);
 }
 
-async fn load_computer_catalog(state_dir: &Path) -> Result<ComputerCatalog, CliError> {
+pub(crate) async fn load_computer_catalog(state_dir: &Path) -> Result<ComputerCatalog, CliError> {
     let resolved = resolve_account(state_dir, false).await?;
     let link = check_local_account(state_dir, &resolved.service, &resolved.account.id)?;
     let local_id = if link.is_some() {
@@ -475,7 +502,7 @@ fn hex_nibble(b: u8) -> Option<u8> {
 
 /// Resolves a Computer reference against `catalog` matching ADR-0063 (`apps/cli/src/reference.ts`):
 /// exact id (rank 3) > exact case-insensitive name (rank 2) > case-insensitive prefix (rank 1).
-fn select_computer<'a>(
+pub(crate) fn select_computer<'a>(
     catalog: &'a ComputerCatalog,
     selector: Option<&str>,
     command: &str,
@@ -590,7 +617,7 @@ fn confirm_change(yes: bool, prompt: &str, command: &str) -> Result<(), CliError
     }
 }
 
-fn require_generation(generation: Option<&str>) -> Result<&str, CliError> {
+pub(crate) fn require_generation(generation: Option<&str>) -> Result<&str, CliError> {
     generation.filter(|g| !g.is_empty()).ok_or_else(|| {
         CliError::new(
             ErrorCode::Failed,
@@ -700,6 +727,62 @@ async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
             record_type: "computer_list",
             computers: &computers,
             quota: catalog.quota,
+        },
+        &text,
+    );
+    Ok(())
+}
+
+async fn connect_async(selector: &str, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+    let state_dir = cli_state_dir();
+    let catalog = load_computer_catalog(&state_dir).await?;
+    let selected = select_computer(&catalog, Some(selector), "sigo computer connect")?;
+    if selected.computer.local {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "Select another Computer to connect over Relay.",
+            "sigo computer list",
+        ));
+    }
+    let _ = require_generation(selected.generation.as_deref())?;
+    let peer = crate::remote_computer::connect_remote_peer(
+        &state_dir,
+        &catalog,
+        selected,
+        Duration::from_secs(16),
+    )
+    .await
+    .map_err(|err| err.into_cli_error())?;
+
+    let app_version = crate::update::current_app_version();
+    let hello = peer
+        .hello(
+            &app_version,
+            vec!["computer".to_owned()],
+            Duration::from_secs(8),
+        )
+        .await
+        .map_err(|_| {
+            peer.close();
+            CliError::new(
+                ErrorCode::Failed,
+                "Could not confirm access to the selected Computer.",
+                "sigo computer list",
+            )
+        })?;
+    peer.close();
+
+    let id = &selected.computer.id;
+    let name = sanitize_computer_name(&selected.computer.name);
+    let version = &hello.app_version;
+    let update_available = false;
+    let text = format!("Connected to {name} (Sigo {version}).");
+    output.result(
+        &ComputerConnectRecord {
+            record_type: "computer_connect",
+            id,
+            version,
+            update_available,
         },
         &text,
     );
@@ -1868,6 +1951,8 @@ mod tests {
             entries: vec![
                 CatalogEntry {
                     generation: Some("gen-1".to_owned()),
+                    public_key: String::new(),
+                    channel_key_certificate: None,
                     computer: ComputerView {
                         id: "11111111-1111-1111-1111-111111111111".to_owned(),
                         name: "Studio".to_owned(),
@@ -1880,6 +1965,8 @@ mod tests {
                 },
                 CatalogEntry {
                     generation: Some("gen-2".to_owned()),
+                    public_key: String::new(),
+                    channel_key_certificate: None,
                     computer: ComputerView {
                         id: "22222222-2222-2222-2222-222222222222".to_owned(),
                         name: "Studio Mini".to_owned(),
