@@ -45,6 +45,7 @@ use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
 use crate::access::rpc::register_access_handlers;
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
+use crate::files::rpc::register_files_handlers;
 use crate::health::now_unix_ms;
 use crate::peer::PeerCredentials;
 use crate::rpc_server::{
@@ -595,6 +596,7 @@ async fn serve_relay_mux_session(
     let server = Arc::new(RpcServer::new(session.clone()));
     register_access_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
+    register_files_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
     // ComputerService is Local-owner-only; pass non-owner credentials so Relay callers are refused.
@@ -721,6 +723,11 @@ pub async fn serve_mux_session(
 ) {
     let server = Arc::new(RpcServer::new(session.clone()));
     register_environment_handlers(&server, Arc::clone(&rpc_state), peer.clone());
+    register_files_handlers(
+        &server,
+        Arc::clone(&rpc_state),
+        SessionCaller::Local(peer.clone()),
+    );
     register_terminal_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&rpc_state), peer.clone());
 
@@ -1331,6 +1338,7 @@ mod tests {
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access: crate::access::AccessManager::new(state_dir.clone()),
+            files: crate::files::FilesManager::new(),
             streams,
             agents,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
@@ -1472,6 +1480,7 @@ mod tests {
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access: access.clone(),
+            files: crate::files::FilesManager::new(),
             streams,
             agents,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(

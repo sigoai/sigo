@@ -1521,6 +1521,7 @@ mod tests {
             relay_state,
             supervision,
             access: crate::access::AccessManager::new(dir.clone()),
+            files: crate::files::FilesManager::new(),
             streams,
             agents,
             workspace_replica,

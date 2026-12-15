@@ -8,6 +8,7 @@ pub mod computer;
 pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;
+pub mod files;
 pub mod handoff;
 pub mod health;
 pub mod logging;
@@ -233,6 +234,7 @@ mod tests {
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access: crate::access::AccessManager::new(state.clone()),
+            files: crate::files::FilesManager::new(),
             streams,
             agents,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
