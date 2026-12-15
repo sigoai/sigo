@@ -47,6 +47,7 @@ use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
 use crate::access::rpc::register_access_handlers;
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
+use crate::agents::inbox_service::{register_inbox_handlers, register_inbox_handlers_for_caller};
 use crate::conversations::register_conversations_handlers_for_caller;
 use crate::health::now_unix_ms;
 use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
@@ -602,6 +603,7 @@ async fn serve_relay_mux_session(
     register_access_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_conversations_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
+    register_inbox_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_worktree_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
@@ -751,6 +753,7 @@ pub async fn serve_mux_session(
     register_environment_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_layout_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&rpc_state), peer.clone());
+    register_inbox_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&rpc_state), peer.clone());
 
     let dispatch_session = session.clone();
@@ -1359,6 +1362,14 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
+        let inbox = crate::agents::inbox_service::InboxService::new(
+            agents.clone(),
+            crate::agents::inbox_store::InboxMarksStore::new(
+                &state_dir,
+                env_id.clone(),
+                SupervisionRegistry::new(),
+            ),
+        );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let worktree = crate::worktree::WorktreeManager::new(
             state_dir.clone(),
@@ -1380,6 +1391,7 @@ mod tests {
             access: crate::access::AccessManager::new(state_dir.clone()),
             streams,
             agents,
+            inbox,
             layout,
             worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
@@ -1509,6 +1521,14 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
+        let inbox = crate::agents::inbox_service::InboxService::new(
+            agents.clone(),
+            crate::agents::inbox_store::InboxMarksStore::new(
+                &state_dir,
+                env_id.clone(),
+                SupervisionRegistry::new(),
+            ),
+        );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let worktree = crate::worktree::WorktreeManager::new(
             state_dir.clone(),
@@ -1530,6 +1550,7 @@ mod tests {
             access: access.clone(),
             streams,
             agents,
+            inbox,
             layout,
             worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(

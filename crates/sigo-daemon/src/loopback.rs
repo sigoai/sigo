@@ -39,7 +39,7 @@ use crate::core_manage::{
 };
 use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
-use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session};
+use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session_with_options};
 
 /// Persisted owner-only local signing key (`0600`), reused across ordinary daemon restarts so
 /// open Local workbenches stay signed in (ADR-0068, ADR-0072).
@@ -1616,7 +1616,18 @@ async fn handle_local_channel_upgrade(
         start_time_us: 0,
         is_local_owner: true,
     };
-    serve_authenticated_mux_session(session, Arc::clone(&ctx.rpc_state), peer, close_rx).await;
+    let early_inbox = req
+        .target
+        .split_once('?')
+        .is_some_and(|(_, query)| query.split('&').any(|pair| pair == "early=inbox"));
+    serve_authenticated_mux_session_with_options(
+        session,
+        Arc::clone(&ctx.rpc_state),
+        peer,
+        close_rx,
+        early_inbox,
+    )
+    .await;
     Ok(())
 }
 

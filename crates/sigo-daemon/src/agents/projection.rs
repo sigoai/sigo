@@ -137,6 +137,7 @@ struct HostCoreState {
     terminals: HashMap<String, TrackedTerminal>,
     deleted_seq: HashMap<String, u64>,
     machines: Vec<MachineView>,
+    placed: Option<HashSet<String>>,
 }
 
 /// Live agent projection and `AgentService` RPC implementation owned by `sigo-daemon`.
@@ -187,6 +188,21 @@ impl AgentProjectionManager {
     /// Returns the latest projected Inbox snapshot, if any core has connected.
     pub fn current(&self) -> Option<ProjectedInbox> {
         self.inner.projected.read().expect("projected lock").clone()
+    }
+
+    /// Subscribes to monotonic projection version ticks (zero polling).
+    pub fn subscribe_version(&self) -> watch::Receiver<u64> {
+        self.inner.version_tx.subscribe()
+    }
+
+    /// Returns the underlying terminal stream manager (for core session lookups).
+    pub fn streams(&self) -> &TerminalStreamManager {
+        &self.inner.streams
+    }
+
+    /// Returns the local Environment ID for this daemon.
+    pub fn local_environment_id(&self) -> String {
+        self.inner.streams.local_environment_id()
     }
 
     /// Subscribes to shared document invalidation events from the per-core `events.subscribe` stream.
@@ -426,6 +442,7 @@ impl AgentProjectionManager {
                 .await
                 .map(|res| res.machines)
                 .unwrap_or_default();
+            let placed = read_placed_terminals(&session).await;
 
             let initial = event_stream.initial().clone();
             self.replace_host_snapshot(
@@ -434,6 +451,7 @@ impl AgentProjectionManager {
                 initial.seq,
                 initial.terminals,
                 machines,
+                placed,
             );
             let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
                 core_id: core_id.clone(),
@@ -469,12 +487,14 @@ impl AgentProjectionManager {
                             .await
                             .map(|res| res.machines)
                             .unwrap_or_default();
+                        let placed = read_placed_terminals(&session).await;
                         self.replace_host_snapshot(
                             &core_id,
                             core_name.clone(),
                             seq,
                             terminals,
                             machines,
+                            placed,
                         );
                         let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
                             core_id: core_id.clone(),
@@ -523,6 +543,7 @@ impl AgentProjectionManager {
         seq: u64,
         terminals: Vec<CoreTerminal>,
         machines: Vec<MachineView>,
+        placed: Option<HashSet<String>>,
     ) {
         let mut map = HashMap::with_capacity(terminals.len());
         for terminal in terminals {
@@ -539,6 +560,7 @@ impl AgentProjectionManager {
                     terminals: map,
                     deleted_seq: HashMap::new(),
                     machines,
+                    placed,
                 },
             );
         }
@@ -564,7 +586,7 @@ impl AgentProjectionManager {
         address: String,
         data: serde_json::Value,
     ) {
-        if event_type == CoreEventType::Doc {
+        if matches!(event_type, CoreEventType::Doc) {
             let doc_name = data
                 .get("name")
                 .and_then(serde_json::Value::as_str)
@@ -573,31 +595,18 @@ impl AgentProjectionManager {
             let version = data.get("version").and_then(serde_json::Value::as_u64);
             let _ = self.inner.doc_tx.send(DocInvalidatedEvent {
                 core_id: core_id.to_owned(),
-                doc_name,
+                doc_name: doc_name.clone(),
                 version,
                 reason: DocInvalidationReason::Event,
             });
-            return;
-        }
-        if address.is_empty() {
-            return;
-        }
-        match event_type {
-            CoreEventType::Size | CoreEventType::Doc => return,
-            CoreEventType::Unknown(ref kind) if kind == "foreground" => {
-                // `foreground` event carries the foreground process object directly (or null when exited).
-                let parsed_fg: Option<Foreground> = if data.is_null() {
-                    None
-                } else {
-                    serde_json::from_value::<Foreground>(data.clone()).ok()
-                };
-                let updated = {
+            if doc_name == herdr_client::layout::HERDR_APP_DOC_NAME {
+                let placed = read_placed_terminals(session).await;
+                let changed = {
                     let mut hosts = self.inner.hosts.lock().expect("hosts lock");
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.seq = host.seq.max(seq);
-                        if let Some(tracked) = host.terminals.get_mut(&address) {
-                            tracked.terminal.foreground = parsed_fg;
-                            tracked.seq = tracked.seq.max(seq);
+                        if host.placed != placed {
+                            host.placed = placed;
                             true
                         } else {
                             false
@@ -606,9 +615,56 @@ impl AgentProjectionManager {
                         false
                     }
                 };
-                if updated {
+                if changed {
                     self.reproject_and_publish();
-                    return;
+                }
+            }
+            return;
+        }
+        if address.is_empty() {
+            return;
+        }
+        match event_type {
+            CoreEventType::Size | CoreEventType::Doc => return,
+            CoreEventType::Unknown(ref kind) if kind == "foreground" => {
+                // `foreground` event may carry the Foreground object directly, nested under
+                // `data.foreground`, or null when exited. If parsing a non-null payload fails,
+                // fall through to `terminal.get` backfill instead of clearing `foreground`.
+                let parsed_fg: Option<Option<Foreground>> = if data.is_null() {
+                    Some(None)
+                } else if let Ok(fg) = serde_json::from_value::<Foreground>(data.clone()) {
+                    Some(Some(fg))
+                } else if let Some(inner) = data.get("foreground") {
+                    if inner.is_null() {
+                        Some(None)
+                    } else {
+                        serde_json::from_value::<Foreground>(inner.clone())
+                            .ok()
+                            .map(Some)
+                    }
+                } else {
+                    None
+                };
+                if let Some(fg_val) = parsed_fg {
+                    let updated = {
+                        let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                        if let Some(host) = hosts.get_mut(core_id) {
+                            host.seq = host.seq.max(seq);
+                            if let Some(tracked) = host.terminals.get_mut(&address) {
+                                tracked.terminal.foreground = fg_val;
+                                tracked.seq = tracked.seq.max(seq);
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        }
+                    };
+                    if updated {
+                        self.reproject_and_publish();
+                        return;
+                    }
                 }
             }
             CoreEventType::Unknown(ref kind) if kind == "exited" || kind == "supplement" => {
@@ -770,7 +826,7 @@ impl AgentProjectionManager {
                 core_id: host.core_id.clone(),
                 core_name: host.core_name.clone(),
                 terminals: local_terminals,
-                placed: None,
+                placed: host.placed.clone(),
                 machine: None,
             });
         }
@@ -892,11 +948,12 @@ impl AgentProjectionManager {
                 .into_iter()
                 .filter(|t| !t.address.contains('/'))
                 .collect();
+            let placed = read_placed_terminals(&session).await;
             targets.push(CoreTerminals {
                 core_id: core_id.clone(),
                 core_name: session.core_name().map(ToOwned::to_owned),
                 terminals: local_terminals,
-                placed: None,
+                placed,
                 machine: None,
             });
             sessions.insert(core_id, session);
@@ -910,7 +967,7 @@ impl AgentProjectionManager {
 
     /// Waits briefly for the background event watcher to publish its first snapshot, or falls back
     /// to an on-demand fresh read if no snapshot has arrived yet.
-    async fn ensure_projected(&self) -> Option<ProjectedInbox> {
+    pub async fn ensure_projected(&self) -> Option<ProjectedInbox> {
         if let Some(current) = self.current() {
             return Some(current);
         }
@@ -1524,6 +1581,65 @@ fn find_entry(projected: &ProjectedInbox, reference: &TerminalReference) -> Opti
         .iter()
         .find(|entry| entry.reference == *reference)
         .cloned()
+}
+
+/// Reads the shared `herdr-app` layout document from a core session and extracts all terminal
+/// addresses placed in any pane, matching `apps/host-daemon/src/layout-watch.ts:placed`.
+///
+/// Returns `Some(empty set)` when `herdr-app` is absent/null (so unplaced background terminals
+/// are marked `detached: true`), and `None` only when `doc.get` is unsupported or fails.
+async fn read_placed_terminals(session: &CoreSession) -> Option<HashSet<String>> {
+    let result = session
+        .doc_get(herdr_client::layout::HERDR_APP_DOC_NAME)
+        .await
+        .ok()?;
+    let mut placed = HashSet::new();
+    if !result.value.is_null() {
+        extract_placed_from_layout(&result.value, &mut placed);
+    }
+    Some(placed)
+}
+
+fn extract_placed_from_layout(doc: &serde_json::Value, into: &mut HashSet<String>) {
+    let Some(spaces) = doc.get("spaces").and_then(serde_json::Value::as_array) else {
+        return;
+    };
+    for space in spaces {
+        let Some(tabs) = space.get("tabs").and_then(serde_json::Value::as_array) else {
+            continue;
+        };
+        for tab in tabs {
+            if let Some(root) = tab.get("root") {
+                collect_node_terminals(root, into);
+            }
+        }
+    }
+}
+
+fn collect_node_terminals(node: &serde_json::Value, into: &mut HashSet<String>) {
+    let Some(obj) = node.as_object() else {
+        return;
+    };
+    match obj.get("type").and_then(serde_json::Value::as_str) {
+        Some("row" | "column") => {
+            if let Some(children) = obj.get("children").and_then(serde_json::Value::as_array) {
+                for child in children {
+                    collect_node_terminals(child, into);
+                }
+            }
+        }
+        Some("block") => {
+            if let Some(terminal) = obj
+                .get("content")
+                .and_then(|c| c.get("terminal"))
+                .and_then(serde_json::Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                into.insert(terminal.to_owned());
+            }
+        }
+        _ => {}
+    }
 }
 
 fn stale_reply_response(

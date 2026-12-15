@@ -1516,6 +1516,14 @@ mod tests {
             agents.clone(),
             layout.clone(),
         );
+        let inbox = crate::agents::inbox_service::InboxService::new(
+            agents.clone(),
+            crate::agents::inbox_store::InboxMarksStore::new(
+                &dir,
+                streams.local_environment_id(),
+                supervision.clone(),
+            ),
+        );
         let state = Arc::new(DaemonRpcState {
             state_dir: dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1530,6 +1538,7 @@ mod tests {
             access: crate::access::AccessManager::new(dir.clone()),
             streams,
             agents,
+            inbox,
             layout,
             worktree,
             workspace_replica,

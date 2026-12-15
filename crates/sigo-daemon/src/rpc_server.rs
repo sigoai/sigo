@@ -66,6 +66,7 @@ use uuid::Uuid;
 
 use crate::access::rpc::register_access_handlers;
 use crate::access::{AccessManager, SessionCaller};
+use crate::agents::inbox_service::{InboxService, register_inbox_handlers};
 use crate::agents::projection::AgentProjectionManager;
 use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
 use crate::conversations::register_conversations_handlers;
@@ -106,6 +107,7 @@ pub struct DaemonRpcState {
     pub access: AccessManager,
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
+    pub inbox: InboxService,
     pub layout: LayoutManager,
     pub worktree: WorktreeManager,
     pub workspace_replica: WorkspaceReplicaManager,
@@ -313,14 +315,28 @@ async fn handle_unix_connection(
     serve_authenticated_mux_session(session, state, peer, close_clients_rx).await;
 }
 
-/// Runs the shared `EnvironmentService`, `EnvironmentStreamService`, `TerminalService`, and raw
-/// revision 7 terminal records dispatcher over an already-authenticated `MuxSession` (used by
+/// Runs the shared `EnvironmentService`, `EnvironmentStreamService`, `TerminalService`, `InboxService`,
+/// and raw revision 7 terminal records dispatcher over an already-authenticated `MuxSession` (used by
 /// both the local Unix socket listener and the loopback WebSocket mux gateway).
 pub async fn serve_authenticated_mux_session(
     session: MuxSession,
     state: Arc<DaemonRpcState>,
     peer: PeerCredentials,
     close_clients_rx: &mut watch::Receiver<bool>,
+) {
+    serve_authenticated_mux_session_with_options(session, state, peer, close_clients_rx, false)
+        .await;
+}
+
+/// Variant of [`serve_authenticated_mux_session`] that optionally opens a server-initiated
+/// early-subscribe `InboxService/StreamInbox` push stream (even stream ID) immediately upon
+/// session establishment (ADR-0066, ADR-0072).
+pub async fn serve_authenticated_mux_session_with_options(
+    session: MuxSession,
+    state: Arc<DaemonRpcState>,
+    peer: PeerCredentials,
+    close_clients_rx: &mut watch::Receiver<bool>,
+    early_inbox: bool,
 ) {
     let server = Arc::new(RpcServer::new(session.clone()));
     register_access_handlers(
@@ -332,11 +348,20 @@ pub async fn serve_authenticated_mux_session(
     register_layout_handlers(&server, Arc::clone(&state), peer.clone());
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
     register_agent_handlers(&server, Arc::clone(&state), peer.clone());
+    register_inbox_handlers(&server, Arc::clone(&state), peer.clone());
     register_workbench_handlers(&server, Arc::clone(&state), peer.clone());
     register_worktree_handlers(&server, Arc::clone(&state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&state), peer.clone());
     register_conversations_handlers(&server, Arc::clone(&state), peer.clone());
     register_workspace_replica_handlers(&server, Arc::clone(&state), peer.clone());
+
+    let early_inbox_task = if early_inbox && peer.is_local_owner {
+        state
+            .inbox
+            .spawn_early_subscribe(&server, close_clients_rx.clone())
+    } else {
+        None
+    };
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
@@ -396,6 +421,9 @@ pub async fn serve_authenticated_mux_session(
         _ = close_clients_rx.wait_for(|&v| v) => {
             session.close("daemon restarting");
         }
+    }
+    if let Some(task) = early_inbox_task {
+        task.abort();
     }
     dispatch.abort();
 }

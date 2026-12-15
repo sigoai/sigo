@@ -63,6 +63,7 @@ pub mod terminal {
 }
 
 pub mod terminals {
+    #[allow(clippy::large_enum_variant)]
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.terminals.v1.rs"));
     }
@@ -271,6 +272,11 @@ pub const METHOD_AGENT_LIST: &str = "/sigo.terminals.v1.AgentService/ListAgents"
 pub const METHOD_AGENT_WAIT: &str = "/sigo.terminals.v1.AgentService/WaitAgent";
 pub const METHOD_AGENT_REPLY: &str = "/sigo.terminals.v1.AgentService/ReplyAgent";
 pub const METHOD_AGENT_STOP: &str = "/sigo.terminals.v1.AgentService/StopAgent";
+
+/// Fully qualified RPC method paths for `sigo.terminals.v1.InboxService`.
+pub const METHOD_INBOX_GET: &str = "/sigo.terminals.v1.InboxService/GetInbox";
+pub const METHOD_INBOX_STREAM: &str = "/sigo.terminals.v1.InboxService/StreamInbox";
+pub const METHOD_INBOX_MARK: &str = "/sigo.terminals.v1.InboxService/MarkInbox";
 
 /// Fully qualified RPC method paths for `sigo.terminals.v1.WorkbenchService`.
 pub const METHOD_WORKBENCH_GET_CATALOG: &str = "/sigo.terminals.v1.WorkbenchService/GetCatalog";

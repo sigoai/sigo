@@ -193,6 +193,8 @@ pub struct InboxMark {
     pub snoozed_until: Option<u64>,
     pub reminded_at: Option<u64>,
     pub muted: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -693,6 +695,7 @@ fn entry_of(
             snoozed_until: None,
             reminded_at: None,
             muted: false,
+            pinned: herdr_client::labels::is_pinned(&terminal.labels),
         },
     }
 }
@@ -902,6 +905,7 @@ pub fn entry_from_proto(proto: sigo_protocol::terminals::v1::AgentEntry) -> Opti
             snoozed_until: None,
             reminded_at: None,
             muted: false,
+            pinned: false,
         },
     })
 }

@@ -3,7 +3,6 @@ import {
   decodeConversationsResponse,
   type ConversationsResponse,
 } from "../../../contexts/conversations/src/contract.ts";
-import { AgentService } from "../../../packages/daemon-protocol/src/gen/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import {
   createDevice,
@@ -11,7 +10,6 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "../environment-client.ts";
-import { connectProtoLocalDaemon } from "./local-client.ts";
 import { connectProtoLoopbackDaemon, redeemProtoLocalOwnerCookie } from "./local-owner.ts";
 import { decodeProtoOwnerCookie, type ProtoBackendRegistry } from "./registry.ts";
 
@@ -137,33 +135,5 @@ export function registerProtoConversationsChannel(registry: ProtoBackendRegistry
   registry.setConversationsChannelOpeners({
     loopback: (origin, cookie) => openProtoLoopbackConversations(origin, cookie),
     relay: (target, device, session) => openProtoRelayConversations(target, device, session),
-  });
-
-  // Bridge `/api/inbox` reads to `AgentService/ListAgents` so helper specs can resolve live
-  // terminal references until SIGO-846 registers the full Inbox proto adapter.
-  registry.registerLocalOwnerRoute("/api/inbox", async (context) => {
-    const client = await connectProtoLocalDaemon(context.stateDirectory);
-    try {
-      const response = await client.rpc.unary(
-        AgentService.method.listAgents,
-        {},
-        context.signal ? { signal: context.signal } : undefined,
-      );
-      const entries = response.entries
-        .filter((entry) => entry.reference !== undefined)
-        .map((entry) => ({
-          reference: {
-            environmentId: entry.reference!.environmentId,
-            coreId: entry.reference!.coreId,
-            address: entry.reference!.address,
-          },
-          title: entry.title,
-          agent: entry.agent || null,
-          cwd: entry.cwd || null,
-        }));
-      return Response.json({ entries, fallback: null }, { status: 200 });
-    } finally {
-      client.close();
-    }
   });
 }

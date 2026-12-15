@@ -3,6 +3,7 @@ import { registerProtoBotRoutes } from "./bots.ts";
 import { registerProtoConnectorRoutes } from "./connectors.ts";
 import { registerProtoConversationsChannel } from "./conversations.ts";
 import { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
+import { registerProtoInboxRoutes } from "./inbox.ts";
 import { registerProtoLayoutRoutes } from "./layout.ts";
 import { registerProtoLocalOwnerRoutes } from "./local-owner.ts";
 import { registerProtoModelAccessRoutes } from "./model-access.ts";
@@ -15,6 +16,7 @@ registerProtoBotRoutes(defaultProtoBackendRegistry);
 registerProtoConnectorRoutes(defaultProtoBackendRegistry);
 registerProtoConversationsChannel(defaultProtoBackendRegistry);
 registerProtoCoreOwnerRoutes(defaultProtoBackendRegistry);
+registerProtoInboxRoutes(defaultProtoBackendRegistry);
 registerProtoLayoutRoutes(defaultProtoBackendRegistry);
 registerProtoLocalOwnerRoutes(defaultProtoBackendRegistry);
 registerProtoModelAccessRoutes(defaultProtoBackendRegistry);
@@ -29,6 +31,12 @@ export { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
 export { registerProtoModelAccessRoutes } from "./model-access.ts";
 export { registerProtoRoutineRoutes } from "./routines.ts";
 export { registerProtoWorktreeRoutes } from "./worktree.ts";
+export {
+  getProtoInboxAsResponse,
+  markProtoInboxAsResponse,
+  registerProtoInboxRoutes,
+  streamProtoInboxAsNdjsonResponse,
+} from "./inbox.ts";
 export {
   callProtoLayoutHttpRoute,
   registerProtoLayoutRoutes,

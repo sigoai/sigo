@@ -223,6 +223,14 @@ mod tests {
             },
             streams.clone(),
         );
+        let inbox = crate::agents::inbox_service::InboxService::new(
+            agents.clone(),
+            crate::agents::inbox_store::InboxMarksStore::new(
+                &state,
+                "env-test".to_owned(),
+                SupervisionRegistry::new(),
+            ),
+        );
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let worktree = crate::worktree::WorktreeManager::new(
             state.clone(),
@@ -247,6 +255,7 @@ mod tests {
             access: crate::access::AccessManager::new(state.clone()),
             streams,
             agents,
+            inbox,
             layout,
             worktree,
             workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(

@@ -245,6 +245,14 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
     let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
     let agents =
         AgentProjectionManager::new(state_dir.clone(), core_config.clone(), streams.clone());
+    let inbox = sigo_daemon::agents::inbox_service::InboxService::new(
+        agents.clone(),
+        sigo_daemon::agents::inbox_store::InboxMarksStore::new(
+            &state_dir,
+            "env-test".to_owned(),
+            SupervisionRegistry::new(),
+        ),
+    );
     let layout = LayoutManager::new(streams.clone(), agents.clone());
     let worktree = WorktreeManager::new(
         state_dir.clone(),
@@ -266,6 +274,7 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
         access: AccessManager::new(state_dir.clone()),
         streams,
         agents,
+        inbox,
         layout,
         worktree,
         workspace_replica: WorkspaceReplicaManager::new(state_dir.clone(), None),
