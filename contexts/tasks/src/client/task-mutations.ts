@@ -9,17 +9,25 @@ import {
   CREATE_TASK_MUTATION,
   DEFAULT_NEW_TASK_STATUS_ID,
   DELETE_TASK_MUTATION,
+  MOVE_TASK_MUTATION,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
   UPDATE_TASK_MUTATION,
   createTaskResultSchema,
   deleteTaskResultSchema,
+  moveTaskResultSchema,
+  orderTaskInsertion,
+  previewTaskMove,
+  taskSiblings,
   restoreTaskResultSchema,
   updateTaskResultSchema,
   type DeleteTaskResult,
+  type MoveTaskInput,
+  type MoveTaskResult,
   type TaskPriority,
   type TaskRow,
 } from "../contract.ts";
+import { taskDeletionRows } from "../domain/task-subtree.ts";
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
 
 export interface CreateTaskOptimisticallyInput {
@@ -30,6 +38,7 @@ export interface CreateTaskOptimisticallyInput {
   readonly dueDate?: string | null | undefined;
   readonly projectId?: string | null | undefined;
   readonly parentTaskId?: string | null | undefined;
+  readonly beforeTaskId?: string | undefined;
   readonly id?: string | undefined;
   readonly mutationId?: string | undefined;
   readonly actorAccountId?: string | undefined;
@@ -65,10 +74,19 @@ export function createTaskOptimistically(
   const dueDate = input.dueDate ?? null;
   const collection = session.getCollection(tasksCollectionDescriptor);
   const parentTaskId = input.parentTaskId ?? null;
-  const projectId =
+  const parent = parentTaskId === null ? undefined : collection.get(parentTaskId);
+  const projectId = parentTaskId === null ? (input.projectId ?? null) : (parent?.projectId ?? null);
+
+  const sortKey =
     parentTaskId === null
-      ? (input.projectId ?? null)
-      : (collection.get(parentTaskId)?.projectId ?? null);
+      ? null
+      : (orderTaskInsertion(
+          taskSiblings(collection.list(), parentTaskId),
+          1,
+          input.beforeTaskId,
+        )?.[0] ??
+        orderTaskInsertion(taskSiblings(collection.list(), parentTaskId), 1)?.[0] ??
+        null);
 
   const optimisticTask: TaskRow = {
     id,
@@ -83,6 +101,7 @@ export function createTaskOptimistically(
     descriptionSource: "client",
     projectId,
     parentTaskId,
+    sortKey,
     createdBy: input.actorAccountId ?? "",
     createdAt: now,
     updatedAt: now,
@@ -99,6 +118,8 @@ export function createTaskOptimistically(
     ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
     ...(input.projectId !== undefined && { projectId: input.projectId }),
     ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
+    ...(parent && parent.deletedAt === null && { parentRecovery: { projectId: parent.projectId } }),
+    ...(input.beforeTaskId !== undefined && { beforeTaskId: input.beforeTaskId }),
   };
 
   const confirmed = session
@@ -130,7 +151,6 @@ export interface UpdateTaskOptimisticallyInput {
   readonly ownerId?: string | null | undefined;
   readonly dueDate?: string | null | undefined;
   readonly projectId?: string | null | undefined;
-  readonly parentTaskId?: string | null | undefined;
   readonly mutationId?: string | undefined;
   readonly now?: number | undefined;
 }
@@ -197,14 +217,10 @@ export function updateTaskOptimistically(
     ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
     ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
     ...(input.projectId !== undefined && { projectId: input.projectId }),
-    ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
   };
 
-  const parentTaskId =
-    input.parentTaskId === undefined ? current?.parentTaskId : input.parentTaskId;
   let projectId = current?.projectId ?? null;
-  if (parentTaskId === null && input.projectId !== undefined) projectId = input.projectId;
-  if (input.parentTaskId) projectId = collection.get(input.parentTaskId)?.projectId ?? null;
+  if (current?.parentTaskId === null && input.projectId !== undefined) projectId = input.projectId;
   const statuses = session.getCollection(taskStatusesCollectionDescriptor);
   const startsTask =
     input.statusId !== undefined &&
@@ -222,7 +238,6 @@ export function updateTaskOptimistically(
             ...(input.priority !== undefined && { priority: input.priority }),
             ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
             ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
-            ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
             projectId,
             updatedAt: now,
           } satisfies TaskRow,
@@ -248,25 +263,53 @@ export function updateTaskOptimistically(
   return { mutationId, confirmed };
 }
 
+export function moveTasksOptimistically(
+  session: WorkspaceSyncSession,
+  input: MoveTaskInput,
+  options?: { readonly mutationId?: string; readonly now?: number },
+): { readonly mutationId: string; readonly confirmed: Promise<MoveTaskResult> } {
+  const now = options?.now ?? Date.now();
+  const mutationId = options?.mutationId ?? uuidv7(now);
+  const collection = session.getCollection(tasksCollectionDescriptor);
+  const optimistic: WorkspaceOptimisticOp[] =
+    "ids" in input
+      ? [...previewTaskMove(collection.list(), input, now)].map(([id, patch]) => ({
+          collection: TASKS_COLLECTION,
+          op: "patch",
+          id,
+          patch,
+        }))
+      : [];
+  const confirmed = session
+    .mutate({
+      mutationId,
+      type: MOVE_TASK_MUTATION,
+      payload: input,
+      optimistic,
+    })
+    .then((ack) => moveTaskResultSchema.parse(ack.result));
+  return { mutationId, confirmed };
+}
+
 /** Soft-deletes a Task optimistically over the sync session. */
 export function deleteTaskOptimistically(
   session: WorkspaceSyncSession,
-  input: { readonly id: string; readonly mutationId?: string | undefined },
+  input: {
+    readonly id: string;
+    readonly mutationId?: string | undefined;
+    readonly subtree?: true | undefined;
+  },
 ): Promise<DeleteTaskResult> {
   const mutationId = input.mutationId ?? uuidv7();
-  session.getCollection(tasksCollectionDescriptor);
+  const collection = session.getCollection(tasksCollectionDescriptor);
+  const root = input.subtree ? collection.get(input.id) : undefined;
+  const ids = root ? taskDeletionRows(collection.list(), root).map(({ id }) => id) : [input.id];
   return session
     .mutate({
       mutationId,
       type: DELETE_TASK_MUTATION,
-      payload: { id: input.id },
-      optimistic: [
-        {
-          collection: TASKS_COLLECTION,
-          op: "delete",
-          id: input.id,
-        },
-      ],
+      payload: { id: input.id, ...(input.subtree && { subtree: true }) },
+      optimistic: ids.map((id) => ({ collection: TASKS_COLLECTION, op: "delete", id })),
     })
     .then((ack) => deleteTaskResultSchema.parse(ack.result));
 }
@@ -274,6 +317,8 @@ export function deleteTaskOptimistically(
 export interface RestoreTaskOptimisticallyInput {
   readonly id: string;
   readonly optimisticTask?: TaskRow | undefined;
+  readonly optimisticTasks?: readonly TaskRow[] | undefined;
+  readonly expectedDeleteMutationId?: string | undefined;
   readonly mutationId?: string | undefined;
 }
 
@@ -284,27 +329,24 @@ export function restoreTaskOptimistically(
 ): Promise<TaskRow> {
   const mutationId = input.mutationId ?? uuidv7();
   session.getCollection(tasksCollectionDescriptor);
-  const optimistic =
-    input.optimisticTask !== undefined
-      ? [
-          {
-            collection: TASKS_COLLECTION,
-            op: "upsert" as const,
-            item: {
-              ...input.optimisticTask,
-              deletedAt: null,
-              deletedBy: null,
-            } satisfies TaskRow,
-          },
-        ]
-      : undefined;
+  const rows = input.optimisticTasks ?? (input.optimisticTask ? [input.optimisticTask] : []);
+  const optimistic = rows.map((task) => ({
+    collection: TASKS_COLLECTION,
+    op: "upsert" as const,
+    item: { ...task, deletedAt: null, deletedBy: null } satisfies TaskRow,
+  }));
 
   return session
     .mutate({
       mutationId,
       type: RESTORE_TASK_MUTATION,
-      payload: { id: input.id },
-      ...(optimistic !== undefined && { optimistic }),
+      payload: {
+        id: input.id,
+        ...(input.expectedDeleteMutationId !== undefined && {
+          expectedDeleteMutationId: input.expectedDeleteMutationId,
+        }),
+      },
+      optimistic,
     })
     .then((ack) => restoreTaskResultSchema.parse(ack.result).task);
 }

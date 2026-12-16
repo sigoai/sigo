@@ -278,3 +278,73 @@ describe("RequestCard", () => {
     expect(screen.getByRole("region", { name: "Answered" })).toHaveTextContent("2Wait for me");
   });
 });
+
+describe("RequestCard several questions (decision 0141)", () => {
+  const option = (key: string, text: string) => ({ key, text });
+  const questions = [
+    {
+      header: "Place",
+      question: "Where should it go?",
+      options: [
+        option("1", "Materials"),
+        option("2", "Settings"),
+        { key: "3", text: "Other reply…", opensTerminal: true },
+      ],
+    },
+    {
+      header: "Parts",
+      question: "Which parts?",
+      options: [option("1", "Rules"), option("2", "Memory"), option("3", "Skills")],
+      multiple: true,
+    },
+  ];
+  const card = (onAnswer = vi.fn(), onTerminal = vi.fn()) =>
+    render(
+      <RequestCard
+        waitedSince={0}
+        now={minute}
+        question="Where should it go?"
+        questions={questions}
+        onKey={vi.fn()}
+        onAnswer={onAnswer}
+        onTerminal={onTerminal}
+      />,
+    );
+
+  test("asks each question in turn and answers them all at once after the last", () => {
+    const onAnswer = vi.fn();
+    card(onAnswer);
+    const region = screen.getByRole("region", { name: "Waiting for reply" });
+    expect(region).toHaveAttribute("data-request-mode", "questions");
+    expect(region).toHaveTextContent("Place · 1 of 2 · Waiting for reply · 1 min");
+    fireEvent.click(screen.getByRole("button", { name: /Settings/ }));
+    // A single choice moves on at once and sends nothing yet.
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(region).toHaveTextContent("Parts · 2 of 2");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    // A multiple choice's rows are checkboxes that toggle.
+    fireEvent.click(screen.getByRole("checkbox", { name: /Skills/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Rules/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Skills/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Memory/ }));
+    expect(screen.getByRole("checkbox", { name: /Rules/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("checkbox", { name: /Skills/ })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith([["2"], ["1", "2"]]);
+  });
+
+  test("goes back to the question before with its pick kept, and Other reply opens the terminal", () => {
+    const onAnswer = vi.fn();
+    const onTerminal = vi.fn();
+    card(onAnswer, onTerminal);
+    fireEvent.click(screen.getByRole("button", { name: /Materials/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByText("Where should it go?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Other reply/ }));
+    expect(onTerminal).toHaveBeenCalledOnce();
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+});

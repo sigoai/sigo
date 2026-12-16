@@ -1,10 +1,13 @@
 import type {
+  CodingPlanChoices,
   CodingPlanReadiness,
   ModelAccessOverviewResponse,
   ModelCredentialSummary,
   ModelReadiness,
+  ModelSlotConfig,
+  ModelSlotTarget,
 } from "@sigo/model-access/contract";
-import { fireEvent, render as renderView, screen, within } from "@testing-library/react";
+import { fireEvent, render as renderView, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -93,12 +96,75 @@ function sampleCredential(overrides: Partial<ModelCredentialSummary> = {}): Mode
   };
 }
 
+const ready = (codingPlan: CodingPlanReadiness["codingPlan"], name: string) =>
+  plan(codingPlan, name, { state: "ready", codingPlan, fix: null });
+
+const CHOICES: CodingPlanChoices[] = [
+  {
+    codingPlan: "claude-code",
+    models: [
+      { value: "opus", name: "Opus", description: "Most capable for ambitious work" },
+      { value: "sonnet", name: "Sonnet", description: "Most efficient for everyday tasks" },
+    ],
+    efforts: [
+      { value: "medium", name: "Medium", description: "Balanced approach" },
+      { value: "high", name: "High", description: "Comprehensive implementation" },
+    ],
+  },
+  {
+    codingPlan: "codex",
+    models: [
+      {
+        value: "gpt-6-sol",
+        name: "GPT-6 Sol",
+        efforts: [
+          { value: "low", name: "low" },
+          { value: "ultra", name: "ultra" },
+        ],
+      },
+    ],
+    efforts: [
+      { value: "low", name: "low", description: "Fast answers" },
+      { value: "medium", name: "medium", description: "Balanced speed and care" },
+    ],
+  },
+];
+
+/** The Bot's saved model: `brain`, which Routines follow. */
+function botModel(brain: ModelSlotTarget): ModelSlotConfig {
+  return { botId: "bot_1", brain, routineCheap: brain, updatedAt: 1 };
+}
+
+const ANTHROPIC_KEY: ModelSlotTarget = {
+  mode: "byok_api",
+  provider: "anthropic",
+  modelId: "claude-sonnet-4-6",
+  credentialId: "cred-1",
+};
+
+/** Open a value menu (Radix opens on keyboard in jsdom). */
+function openMenu(name: RegExp) {
+  fireEvent.keyDown(screen.getByRole("button", { name }), { key: "Enter" });
+}
+
+function renderSection(botName?: string) {
+  return render(
+    <BotModelSettingsSection
+      environmentId="env_local"
+      botId="bot_1"
+      {...(botName && { botName })}
+      computerLabel="this computer"
+    />,
+  );
+}
+
 function overviewWith(partial: Partial<ModelAccessOverviewResponse>): ModelAccessOverviewResponse {
   return {
     environmentId: "env_local",
     credentials: [],
     detectedClis: [],
     codingPlans: [signIn, notFound("codex", "Codex"), notFound("antigravity", "Antigravity")],
+    codingPlanChoices: CHOICES,
     quotaWindows: [],
     ...partial,
   };
@@ -113,82 +179,60 @@ beforeEach(() => {
   overviewError = false;
 });
 
-describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
-  test("renders a single radio list with readiness, an Add provider action, and guidance", () => {
+const READY: ModelReadiness = { state: "ready", fix: null, checkedAt: 1 };
+
+describe("Bot settings, Model section (ADR-0070, decision 0137)", () => {
+  test("shows Provider, Model and Thinking rows; with no model the value menus wait for a ready provider", () => {
     overview = overviewWith({
       readiness: { state: "no_model", fix: { kind: "open_model_settings" }, checkedAt: Date.now() },
     });
-    const { container } = render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        botName="Iris"
-        computerLabel="this computer"
-      />,
-    );
+    const { container } = renderSection("Iris");
 
-    expect(screen.getByRole("heading", { name: "Bot model" })).toBeTruthy();
-    // No 3-way segmented control (`Coding plan | API key | Custom endpoint`)
-    expect(screen.queryByRole("radiogroup", { name: "Bot model type" })).toBeNull();
-    expect(screen.queryByRole("radio", { name: "Coding plan" })).toBeNull();
-    expect(screen.queryByRole("radio", { name: "API key" })).toBeNull();
-    expect(screen.queryByRole("radio", { name: "Custom endpoint" })).toBeNull();
-
-    // noModel guidance matches DeskBotChat.dc.html
+    expect(screen.getByRole("heading", { name: "Model" })).toBeTruthy();
     expect(
       screen.getByText(
-        "Nothing on this computer can answer yet. Sign in to a coding plan or add a provider.",
+        "Nothing on this computer can answer yet. Choose a provider: sign in to a coding plan or add an API key.",
       ),
     ).toBeTruthy();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
 
-    const group = screen.getByRole("radiogroup", { name: "Bot model" });
-    expect(
-      within(group).getByRole("radio", { name: "Claude Code" }).getAttribute("aria-checked"),
-    ).toBe("false");
-    expect(within(group).getByText("Sign in required")).toBeTruthy();
-    expect(within(group).getAllByText("Not found")).toHaveLength(2);
-    expect(within(group).getByRole("button", { name: "Sign in" })).toBeTruthy();
-    expect(
-      within(group).getAllByRole("link", { name: "Install guide" })[0]?.getAttribute("href"),
-    ).toBe("https://example.com/codex");
-    expect(within(group).getByRole("button", { name: "Add provider…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Provider: Choose…" })).toBeTruthy();
+    expect(screen.getByText("No model")).toBeTruthy();
+    const model = screen.getByRole("button", { name: "Model: —" });
+    expect(model.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText("Choose a ready provider first")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Thinking: —" }).hasAttribute("disabled")).toBe(true);
 
     expect(screen.getByText("Routines use the same model.")).toBeTruthy();
     expect(detect).toHaveBeenCalled();
-
     const text = container.textContent ?? "";
-    for (const retired of [
-      "Brain model slot",
-      "BYOK",
-      "Subscription CLI",
-      "Hosted",
-      "Scan CLIs",
-      "Verify & save",
-      "Add custom endpoint",
-    ]) {
+    for (const retired of ["Brain model slot", "BYOK", "Subscription CLI", "Scan CLIs"]) {
       expect(text).not.toContain(retired);
     }
   });
 
-  test("a coding plan that is not ready can still be chosen as the Bot model", () => {
-    overview = overviewWith({});
-    render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        computerLabel="this computer"
-      />,
-    );
+  test("the Provider menu lists coding plans then API keys with their readiness, and a plan that is not ready can be chosen at Default", () => {
+    overview = overviewWith({ credentials: [sampleCredential()] });
+    renderSection();
 
-    fireEvent.click(screen.getByRole("radio", { name: "Codex" }));
+    openMenu(/^Provider/);
+    const options = screen.getAllByRole("menuitemradio").map((item) => item.textContent);
+    expect(options).toEqual([
+      "Claude CodeSign in required",
+      "CodexNot found on this computer",
+      "AntigravityNot found on this computer",
+      "AnthropicAPI key ••••4f2a · Ready",
+    ]);
+    expect(screen.getByRole("menuitem", { name: "Add provider…" })).toBeTruthy();
 
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Codex/ }));
     expect(updateSlots).toHaveBeenCalledWith(
       {
         botId: "bot_1",
         brain: {
           mode: "subscription_cli",
           provider: "codex-app-server",
-          modelId: "gpt-5-codex",
+          modelId: "default",
           cliKind: "codex",
         },
       },
@@ -196,62 +240,32 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
     );
   });
 
-  test("the selected coding plan is checked and a reached limit names its reset", () => {
-    const resetsAt = new Date(2026, 11, 11, 14, 30).getTime();
-    overview = overviewWith({
-      codingPlans: [
-        signIn,
-        plan("codex", "Codex", {
-          state: "limit_reached",
-          codingPlan: "codex",
-          fix: { kind: "wait_for_reset", resetsAt },
-        }),
-        notFound("antigravity", "Antigravity"),
-      ],
-      botModel: {
-        botId: "bot_1",
-        brain: {
-          mode: "subscription_cli",
-          provider: "codex-app-server",
-          modelId: "m",
-          cliKind: "codex",
-        },
-        routineCheap: {
-          mode: "subscription_cli",
-          provider: "codex-app-server",
-          modelId: "m",
-          cliKind: "codex",
-        },
-        updatedAt: 1,
-      },
-    });
-    render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        computerLabel="this computer"
-      />,
-    );
+  test("Add provider… at the end of the Provider menu opens the Add provider dialog", () => {
+    overview = overviewWith({});
+    renderSection("Iris");
 
-    expect(screen.getByRole("radio", { name: "Codex" }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText(/^Limit reached · resets /)).toBeTruthy();
-    expect(screen.queryByText(/Nothing on this computer can answer yet/)).toBeNull();
+    openMenu(/^Provider/);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add provider…" }));
+    expect(screen.getByRole("heading", { name: "Add provider" })).toBeTruthy();
   });
 
-  test("Sign in opens the terminal on the Bot's computer that runs the agent's login command", () => {
-    overview = overviewWith({});
-    render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        computerLabel="this computer"
-      />,
-    );
+  test("the chosen plan's fix sits on the Provider row: Sign in opens the agent's login on the Bot's computer", () => {
+    overview = overviewWith({
+      botModel: botModel({
+        mode: "subscription_cli",
+        provider: "claude-agent-sdk",
+        modelId: "default",
+        cliKind: "claude-code",
+      }),
+      readiness: signIn.readiness,
+    });
+    renderSection();
 
-    const group = screen.getByRole("radiogroup", { name: "Bot model" });
-    fireEvent.click(within(group).getByRole("button", { name: "Sign in" }));
+    expect(screen.getByRole("button", { name: "Provider: Claude Code" })).toBeTruthy();
+    expect(screen.getByText("Sign in required")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Model: —" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(signInMutate).toHaveBeenCalledTimes(1);
     const [codingPlan, handlers] = signInMutate.mock.calls[0] as [
       string,
       { onSuccess: (response: unknown) => void },
@@ -268,25 +282,76 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
     });
   });
 
-  test("clicking Add provider at the end of the radio list opens the Add provider dialog", () => {
-    overview = overviewWith({});
-    render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        botName="Iris"
-        computerLabel="this computer"
-      />,
-    );
+  test("a chosen plan that is not found offers its install guide", () => {
+    overview = overviewWith({
+      botModel: botModel({
+        mode: "subscription_cli",
+        provider: "codex-app-server",
+        modelId: "default",
+        cliKind: "codex",
+      }),
+    });
+    renderSection();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add provider…" }));
-    expect(screen.getByRole("heading", { name: "Add provider" })).toBeTruthy();
+    expect(screen.getByText("Not found on this computer")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Install guide" }).getAttribute("href")).toBe(
+      "https://example.com/codex",
+    );
   });
 
-  test("shows connected API key rows with last4 and verified date, and hides Model picker until selected", () => {
+  test("a reached limit names its reset and still lets the owner tune Model and Thinking", () => {
+    const resetsAt = new Date(2026, 11, 11, 14, 30).getTime();
+    const limit = plan("codex", "Codex", {
+      state: "limit_reached",
+      codingPlan: "codex",
+      fix: { kind: "wait_for_reset", resetsAt },
+    });
     overview = overviewWith({
-      credentials: [sampleCredential()],
-      botModel: {
+      codingPlans: [signIn, limit],
+      botModel: botModel({
+        mode: "subscription_cli",
+        provider: "codex-app-server",
+        modelId: "default",
+        cliKind: "codex",
+      }),
+      readiness: limit.readiness,
+    });
+    renderSection();
+
+    expect(screen.getByText(/^Limit reached · resets /)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Model: Default" }).hasAttribute("disabled")).toBe(
+      false,
+    );
+    expect(screen.queryByText(/Nothing on this computer can answer yet/)).toBeNull();
+  });
+
+  test("a ready Codex runs Default (also for its old placeholder ID) and its thinking levels follow the chosen model", () => {
+    overview = overviewWith({
+      codingPlans: [signIn, ready("codex", "Codex")],
+      botModel: botModel({
+        mode: "subscription_cli",
+        provider: "codex-app-server",
+        modelId: "gpt-5-codex",
+        cliKind: "codex",
+        effort: "medium",
+      }),
+      readiness: READY,
+    });
+    renderSection();
+
+    expect(screen.getByText("Coding plan · Ready")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Model: Default" })).toBeTruthy();
+    expect(screen.getAllByText("Whatever Codex is set to")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Thinking: medium" })).toBeTruthy();
+    expect(screen.getByText("Balanced speed and care")).toBeTruthy();
+
+    openMenu(/^Thinking/);
+    expect(
+      screen.getAllByRole("menuitemradio").map((item) => item.getAttribute("data-value")),
+    ).toEqual(["default", "low", "medium"]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Default/ }));
+    expect(updateSlots).toHaveBeenLastCalledWith(
+      {
         botId: "bot_1",
         brain: {
           mode: "subscription_cli",
@@ -294,185 +359,149 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
           modelId: "gpt-5-codex",
           cliKind: "codex",
         },
-        routineCheap: {
+      },
+      expect.anything(),
+    );
+
+    // GPT-6 Sol has no `medium`, so choosing it leaves thinking to Codex.
+    openMenu(/^Model/);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^GPT-6 Sol/ }));
+    expect(updateSlots).toHaveBeenLastCalledWith(
+      {
+        botId: "bot_1",
+        brain: {
           mode: "subscription_cli",
           provider: "codex-app-server",
-          modelId: "gpt-5-codex",
+          modelId: "gpt-6-sol",
           cliKind: "codex",
         },
-        updatedAt: 1,
       },
-    });
-    render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        computerLabel="this computer"
-      />,
+      expect.anything(),
     );
+  });
 
-    const group = screen.getByRole("radiogroup", { name: "Bot model" });
-    const anthropicRadio = within(group).getByRole("radio", { name: "Anthropic" });
-    expect(anthropicRadio.getAttribute("aria-checked")).toBe("false");
-    expect(within(group).getByText(/API key ••••4f2a · verified Dec 12/)).toBeTruthy();
-    expect(within(group).queryByRole("button", { name: /^Model/ })).toBeNull();
+  test("Claude Code offers its own models and efforts; a new model keeps the thinking level", () => {
+    overview = overviewWith({
+      codingPlans: [ready("claude-code", "Claude Code")],
+      botModel: botModel({
+        mode: "subscription_cli",
+        provider: "claude-agent-sdk",
+        modelId: "claude-sonnet-4-5",
+        cliKind: "claude-code",
+        effort: "high",
+      }),
+      readiness: READY,
+    });
+    renderSection();
 
-    // Selecting the API key row updates the Bot slot to the provider's recommended model
-    fireEvent.click(anthropicRadio);
-    expect(updateSlots).toHaveBeenCalledWith(
+    expect(screen.getByRole("button", { name: "Model: Default" })).toBeTruthy();
+    openMenu(/^Model/);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Opus/ }));
+    expect(updateSlots).toHaveBeenLastCalledWith(
       {
         botId: "bot_1",
         brain: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-6",
-          credentialId: "cred-1",
+          mode: "subscription_cli",
+          provider: "claude-agent-sdk",
+          modelId: "opus",
+          cliKind: "claude-code",
+          effort: "high",
         },
       },
       expect.anything(),
     );
   });
 
-  test("shows inline curated Model picker under the selected API key row with recommended marker and switches model immediately", () => {
+  test("Antigravity without listed choices keeps Default for both and disables the menus", () => {
+    overview = overviewWith({
+      codingPlans: [ready("antigravity", "Antigravity")],
+      codingPlanChoices: [],
+      botModel: botModel({
+        mode: "subscription_cli",
+        provider: "antigravity-acp",
+        modelId: "antigravity-pro",
+        cliKind: "antigravity",
+      }),
+      readiness: READY,
+    });
+    renderSection();
+
+    expect(screen.getByRole("button", { name: "Model: Default" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    expect(screen.getByRole("button", { name: "Thinking: Default" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+  });
+
+  test("choosing an API key saves its recommended model", () => {
+    overview = overviewWith({ credentials: [sampleCredential()] });
+    renderSection();
+
+    openMenu(/^Provider/);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Anthropic/ }));
+    expect(updateSlots).toHaveBeenCalledWith(
+      { botId: "bot_1", brain: ANTHROPIC_KEY },
+      expect.anything(),
+    );
+  });
+
+  test("a ready API key picks from the curated models and has no thinking level", () => {
     overview = overviewWith({
       credentials: [sampleCredential()],
-      botModel: {
-        botId: "bot_1",
-        brain: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-6",
-          credentialId: "cred-1",
-        },
-        routineCheap: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-6",
-          credentialId: "cred-1",
-        },
-        updatedAt: 1,
-      },
+      botModel: botModel(ANTHROPIC_KEY),
+      readiness: READY,
     });
-    render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        computerLabel="this computer"
-      />,
-    );
+    renderSection();
 
-    const group = screen.getByRole("radiogroup", { name: "Bot model" });
-    expect(
-      within(group).getByRole("radio", { name: "Anthropic" }).getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(screen.getByRole("button", { name: "Provider: Anthropic" })).toBeTruthy();
+    expect(screen.getByText("API key ••••4f2a · Ready")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Model: Claude Sonnet 4.6" })).toBeTruthy();
+    expect(screen.getByText("Recommended")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Thinking: —" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText("Not available for API keys")).toBeTruthy();
 
-    const pickerTrigger = within(group).getByRole("button", { name: /^Model/ });
-    expect(pickerTrigger.textContent).toContain("Claude Sonnet 4.6");
-
-    // Open the curated model picker menu (Radix DropdownMenu opens on pointerDown or keyboard)
-    fireEvent.keyDown(pickerTrigger, { key: "Enter" });
-    const sonnetItem = screen.getByRole("menuitemradio", { name: /Claude Sonnet 4\.6/ });
-    expect(sonnetItem.textContent).toContain("Recommended");
-    const opusItem = screen.getByRole("menuitemradio", { name: /Claude Opus 4\.6/ });
-    fireEvent.click(opusItem);
-
+    openMenu(/^Model/);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Claude Opus 4\.6/ }));
     expect(updateSlots).toHaveBeenCalledWith(
-      {
-        botId: "bot_1",
-        brain: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-opus-4-6",
-          credentialId: "cred-1",
-        },
-      },
+      { botId: "bot_1", brain: { ...ANTHROPIC_KEY, modelId: "claude-opus-4-6" } },
       expect.anything(),
     );
   });
 
-  test("a rejected API key shows Key rejected with last4, hides the Model picker, and Replace key opens AddProviderDialog directly on the replace step", () => {
+  test("a rejected API key shows Key rejected, and Replace key opens the replace step", () => {
     overview = overviewWith({
-      credentials: [
-        sampleCredential({
-          status: "invalid_key",
-          checkedAt: null,
-        }),
-      ],
-      botModel: {
-        botId: "bot_1",
-        brain: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-6",
-          credentialId: "cred-1",
-        },
-        routineCheap: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-6",
-          credentialId: "cred-1",
-        },
-        updatedAt: 1,
+      credentials: [sampleCredential({ status: "invalid_key", checkedAt: null })],
+      botModel: botModel(ANTHROPIC_KEY),
+      readiness: {
+        state: "credential_rejected",
+        credentialId: "cred-1",
+        fix: { kind: "replace_key", credentialId: "cred-1" },
+        checkedAt: 1,
       },
     });
-    render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        botName="Iris"
-        computerLabel="this computer"
-      />,
-    );
+    renderSection("Iris");
 
-    const group = screen.getByRole("radiogroup", { name: "Bot model" });
-    expect(
-      within(group).getByRole("radio", { name: "Anthropic" }).getAttribute("aria-checked"),
-    ).toBe("true");
-    expect(within(group).getByText("Key rejected · ••••4f2a")).toBeTruthy();
-    expect(within(group).queryByRole("button", { name: /^Model/ })).toBeNull();
-
-    fireEvent.click(within(group).getByRole("button", { name: "Replace key" }));
+    expect(screen.getByText("Key rejected · ••••4f2a")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Model: —" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
     expect(screen.getByRole("heading", { name: "Replace Anthropic key" })).toBeTruthy();
   });
 
-  test("an out-of-credit API key shows Out of credit with Add credit link", () => {
+  test("an out-of-credit API key offers Add credit", () => {
     overview = overviewWith({
-      credentials: [
-        sampleCredential({
-          status: "out_of_credit",
-        }),
-      ],
-      botModel: {
-        botId: "bot_1",
-        brain: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-6",
-          credentialId: "cred-1",
-        },
-        routineCheap: {
-          mode: "byok_api",
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-6",
-          credentialId: "cred-1",
-        },
-        updatedAt: 1,
-      },
+      credentials: [sampleCredential({ status: "out_of_credit" })],
+      botModel: botModel(ANTHROPIC_KEY),
     });
-    render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        computerLabel="this computer"
-      />,
-    );
+    renderSection();
 
     expect(screen.getByText("Out of credit · ••••4f2a")).toBeTruthy();
-    const creditLink = screen.getByRole("link", { name: "Add credit" });
-    expect(creditLink.getAttribute("href")).toBe("https://console.anthropic.com/settings/billing");
+    expect(screen.getByRole("link", { name: "Add credit" }).getAttribute("href")).toBe(
+      "https://console.anthropic.com/settings/billing",
+    );
   });
 
-  test("lists multiple connected providers including a custom endpoint named by host without a curated picker", () => {
+  test("a custom endpoint is named by its host and shows its own model without a curated menu", () => {
     overview = overviewWith({
       credentials: [
         sampleCredential(),
@@ -484,54 +513,26 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
           keyLast4: "99aa",
         }),
       ],
-      botModel: {
-        botId: "bot_1",
-        brain: {
-          mode: "custom_https",
-          provider: "custom",
-          modelId: "qwen2.5-coder",
-          credentialId: "cred-custom",
-        },
-        routineCheap: {
-          mode: "custom_https",
-          provider: "custom",
-          modelId: "qwen2.5-coder",
-          credentialId: "cred-custom",
-        },
-        updatedAt: 1,
-      },
+      botModel: botModel({
+        mode: "custom_https",
+        provider: "custom",
+        modelId: "qwen2.5-coder",
+        credentialId: "cred-custom",
+      }),
+      readiness: READY,
     });
-    render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        computerLabel="this computer"
-      />,
-    );
+    renderSection();
 
-    const group = screen.getByRole("radiogroup", { name: "Bot model" });
+    expect(screen.getByRole("button", { name: "Provider: llm.example.com:8443" })).toBeTruthy();
     expect(
-      within(group).getByRole("radio", { name: "Anthropic" }).getAttribute("aria-checked"),
-    ).toBe("false");
-    expect(
-      within(group)
-        .getByRole("radio", { name: "llm.example.com:8443" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    expect(within(group).getByText("API key ••••99aa · verified Dec 12")).toBeTruthy();
-    expect(within(group).queryByRole("button", { name: /^Model/ })).toBeNull();
+      screen.getByRole("button", { name: "Model: qwen2.5-coder" }).hasAttribute("disabled"),
+    ).toBe(true);
   });
 
-  test("offers a Try again retry control when the overview query fails and supports replacing rejected custom endpoints", () => {
+  test("offers Try again when the overview fails, then replaces a rejected custom endpoint", () => {
     overview = undefined;
     overviewError = true;
-    const { rerender } = render(
-      <BotModelSettingsSection
-        environmentId="env_local"
-        botId="bot_1"
-        computerLabel="this computer"
-      />,
-    );
+    const { rerender } = renderSection();
 
     expect(screen.getByText("Could not load the Bot model.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -549,6 +550,12 @@ describe("Bot settings, Bot model section (ADR-0070, decision 0132)", () => {
           status: "invalid_key",
         }),
       ],
+      botModel: botModel({
+        mode: "custom_https",
+        provider: "custom",
+        modelId: "qwen2.5-coder",
+        credentialId: "cred-custom-bad",
+      }),
     });
     rerender(
       <BotModelSettingsSection

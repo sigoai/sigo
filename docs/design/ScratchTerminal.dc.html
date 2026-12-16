@@ -17,19 +17,7 @@ body{margin:0}
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; font-family: var(--font-sans); font-size: 13px; line-height: 18px; color: var(--fg); -webkit-font-smoothing: antialiased">
   <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" focus="claude" bots="{{bots}}" viewer="{{ '' }}" dim-main="{{dimMain}}" work-notice="{{workNotice}}" hint-size="100%,900px"></dc-import>
-  </div>
-
-  <!-- Scratch entry (decision 0113): right end of the tab strip, a terminal icon and the label Scratch (decision 0134); the shortcut is in the tooltip. Pressed while the Scratch is open; a dot while hidden with a foreground process. Offline: the same icon and label, dimmed and disabled, with Computer offline as the tooltip and accessible name; no text label is added, so the tab strip never shifts. -->
-  <div style="{{entryWrap}}">
-    <button type="button" aria-label="{{entry.label}}" aria-pressed="{{entry.pressed}}" aria-disabled="{{entry.disabled}}" aria-description="{{entry.description}}" title="{{entry.title}}" style="{{entry.style}}">
-      <span aria-hidden="true" style="position: relative; width: 16px; height: 16px; flex: none; display: grid; place-items: center">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></svg>
-        <span style="{{entry.dotStyle}}"></span>
-      </span>
-      <!-- A visible label says what this opens; the shortcut lives in the tooltip (Scratch ⌃`). -->
-      <span style="font-size: 12px; font-weight: 500">Scratch</span>
-    </button>
+    <dc-import name="DeskShell" theme="{{theme}}" focus="claude" bots="{{bots}}" viewer="{{ '' }}" dim-main="{{dimMain}}" work-notice="{{workNotice}}" tab-create-open="{{running}}" scratch-running="{{running}}" hint-size="100%,900px"></dc-import>
   </div>
 
   <sc-if value="{{hasFilePeek}}" hint-placeholder-val="{{ false }}">
@@ -97,12 +85,12 @@ body{margin:0}
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"scratch":{"editor":"enum","options":["hidden","open","running-dot","zoomed","with-peek","offline","core-lost"],"default":"open"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Scratch terminal (decision 0113). scratch: hidden = only the entry at the right end of the tab strip /
+    // Scratch terminal (decision 0113). scratch: hidden = closed Scratch sheet and closed Create menu /
     // open = summoned with Ctrl+`, a 40% sheet over the bottom of the pane grid, in control at once /
-    // running-dot = hidden while a foreground process runs, the entry carries a dot /
+    // running-dot = the open Create menu shows foreground activity on the Scratch item /
     // zoomed = toggle-pane-zoom with focus in the Scratch, the sheet covers the whole grid /
     // with-peek = a File peek stays open beneath the Scratch /
-    // offline = the computer is offline, the entry icon is dimmed and disabled, Computer offline is its tooltip (the Scratch label stays, so the tab strip does not shift) /
+    // offline = the computer is offline and Scratch cannot be opened /
     // core-lost = the open sheet uses the existing core-lost state (DeskStateCoreLost).
     const state = this.props.scratch ?? 'open';
     const theme = this.props.theme ?? 'dark';
@@ -119,19 +107,6 @@ class Component extends DCLogic {
     const dim = coreLost ? ' opacity: .45; filter: saturate(0); pointer-events: none;' : '';
     const sheetStyle = 'position: absolute; z-index: 4; left: ' + gridLeft + 'px; right: ' + gridRight + 'px; bottom: ' + gridBottom + 'px; ' + (zoomed ? 'top: ' + gridTop + 'px;' : 'height: ' + sheetH + 'px;') + ' box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden;';
     const contentStyle = 'position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;' + dim;
-
-    const entryBase = 'height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px;';
-    const entry = {
-      label: offline ? 'Scratch, Computer offline' : 'Scratch',
-      title: offline ? 'Computer offline' : (open ? 'Hide Scratch ⌃`' : 'Scratch ⌃`'),
-      pressed: open, disabled: offline,
-      // Offline: tooltip Computer offline, icon and label dimmed; the label stays so the tab strip does not shift.
-      description: offline ? 'Disabled while the computer is offline. The tooltip reads Computer offline; the Scratch label stays.' : 'Toggle the Scratch terminal of this Files root',
-      style: entryBase + (open ? ' background: var(--fill-selected); color: var(--fg);' : ' background: transparent; color: var(--fg-muted);') + (offline ? ' opacity: .5;' : ''),
-      // Same cut-out badge as tab status marks: the ring takes the tab bar ground.
-      dotStyle: running ? 'position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-active); box-shadow: 0 0 0 2px var(--surface-ground);' : 'display: none;'
-    };
-    const entryWrap = 'position: absolute; z-index: 2; top: 8px; right: 8px; display: flex;' + dim;
 
     const c = (text, tone) => ({ text, style: 'color: ' + ({ dim: 'var(--fg-subtle)', done: 'var(--status-done)', active: 'var(--status-active)', accent: 'var(--accent)', attention: 'var(--status-attention)', cursor: 'var(--fg); background: var(--fg);' }[tone] || 'var(--fg)') + ';' });
     const prompt = (dir) => [c('~/repos/' + dir, 'accent'), c(' main', 'dim'), c(' ❯ ', 'done')];
@@ -198,7 +173,7 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       bots: offline ? 'localOffline' : 'signedOut',
       dimMain: coreLost, workNotice: coreLost ? notice : null,
-      entry, entryWrap,
+      running,
       isOpen: open, hasHandle: open && !zoomed, zoomed, notZoomed: !zoomed,
       zoomLabel: zoomed ? 'Restore Scratch' : 'Zoom Scratch',
       hasFilePeek: state === 'with-peek', filePeekStyle: 'position: absolute; z-index: 3; top: ' + gridTop + 'px; bottom: ' + gridBottom + 'px; left: ' + gridLeft + 'px; right: ' + gridRight + 'px', fileLines,

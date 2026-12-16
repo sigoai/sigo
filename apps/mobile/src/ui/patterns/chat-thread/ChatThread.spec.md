@@ -5,7 +5,7 @@ component: apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread
 
 # ChatThread (iOS)
 
-Mobile Chat view body for an agent terminal: bottom-anchored messages that follow the latest entry, older pages on scroll to the top, the request card, and the system composer. View switching lives in the screen header's title menu (decision [0095](../../../../../../docs/design/decisions/0095-ios-view-switch-in-title-menu.md), `terminalPageHeader` title view). Board [IOSChat](../../../../../../docs/design/IOSChat.dc.html), design decisions [0028](../../../../../../docs/design/decisions/0028-chat-shell-unchanged.md)–[0034](../../../../../../docs/design/decisions/0034-chat-ios.md). Reuses [ChatSurface](../chat/ChatSurface.tsx); its composer is [ChatThreadComposer](./ChatThreadComposer.tsx), aligned with T3Code's thread composer. Purely presentational: callers map the conversation to `entries` with `toChatEntries` from `@sigo/conversations/headless` (the same mapping as Web) and handle sending, keys, and switching views via callbacks.
+Mobile Chat view body for an agent terminal: bottom-anchored messages that follow the latest entry, older pages on scroll to the top, the request card, and the system composer. View switching lives in the screen header's More menu (decision [0139](../../../../../../docs/design/decisions/0139-ios-view-switch-in-more-menu.md)). Board [IOSChat](../../../../../../docs/design/IOSChat.dc.html), design decisions [0028](../../../../../../docs/design/decisions/0028-chat-shell-unchanged.md)–[0034](../../../../../../docs/design/decisions/0034-chat-ios.md). Reuses [ChatSurface](../chat/ChatSurface.tsx); its composer is [ChatThreadComposer](./ChatThreadComposer.tsx), aligned with T3Code's thread composer. Purely presentational: callers map the conversation to `entries` with `toChatEntries` from `@sigo/conversations/headless` (the same mapping as Web) and handle sending, keys, and switching views via callbacks.
 
 ## Structure
 
@@ -18,9 +18,9 @@ Mobile Chat view body for an agent terminal: bottom-anchored messages that follo
   - `subagent`: a `fill-faint` group (`ChatSubagentGroup`).
   - `tools`: height 40 rows (`ChatToolRow`, decision 0098: a spinner on the icon while running, the icon in `danger` when failed); thinking and code bodies expand inline.
   - `checklist`: title plus list of done dots, monospace IDs, and labels.
-- Footer, over an upward fade from the screen background: [RequestCard](../request-card/RequestCard.spec.md) (`platform=ios`, horizontal margin 12), pickers and settings, then `ChatThreadComposer`. No terminal key bar in Chat view.
+- Footer, over an upward fade from the screen background: [RequestCard](../request-card/RequestCard.spec.md) (`platform=ios`, horizontal margin 12), file and command pickers, then `ChatThreadComposer`. No terminal key bar in Chat view.
 - Composer: a glass pill (radius 27, `elevation-floating`) with 12pt side margins, 6pt above it, and the bottom safe area (at least 12pt) plus 6pt below it. With the keyboard up, the safe area goes behind the keyboard, leaving 6pt between the pill and the keyboard. The pill rides the keyboard frame by frame, including interactive dismissal. One line sits in a 44pt row between the 44pt attach control (or the system paste button) and Send, a 30pt circle in a 44pt target. Once the draft needs a second line, or its unwrapped width outgrows the slot, the text lifts to the pill's full width (14pt insets) and the controls stay on a 52pt toolbar row below it. Over `composerResize` the pill's top edge eases to each new height, up to four lines, after which the text scrolls. Stop (a `fill-regular` circle with a `danger` square) takes Send's place while the agent works with an empty draft. While an image uploads, a spinner takes Send's place.
-- Keyboard: taps reach entries with the keyboard up (`keyboardShouldPersistTaps="always"`). On iOS, dragging across the keyboard dismisses it interactively. On iOS and Android, a drag of 16pt or more toward earlier messages dismisses the keyboard. After a send, the keyboard is dismissed and the input loses focus. On iOS the list stays lifted while the keyboard closes. On both platforms it then scrolls to the end.
+- Keyboard: a tap anywhere in the message area, including a link or button, dismisses the keyboard and keeps the draft. Controls act on the same tap, and long presses still reach selectable text. On iOS, dragging across the keyboard dismisses it interactively. On iOS and Android, a drag of 16pt or more toward earlier messages dismisses the keyboard. After a send, the keyboard is dismissed and the input loses focus. On iOS the list stays lifted while the keyboard closes. On both platforms it then scrolls to the end.
 
 ## Variants
 
@@ -31,11 +31,11 @@ None. Desktop chat is Web [ChatThread](../../../../../web/src/ui/chat-thread.spe
 - `requestMode`: options / terminal
 - `status`: open / loading / notStarted / unavailable / error
 - `scene`: turn / tools / subagents / blocks
-- `composer`: idle / typing / mention / image
+- `composer`: idle / short / typing / mention / image / attachmentMenu
 - `activity`: none / agents / collapsed
 - `loadingOlder`: true / false
 - `jumpToLatest`: true / false
-- `viewMenu`: true / false
+- `moreMenu`: true / false
 
 `requestMode` forwards to `RequestCard`: `options` when `request.options` is provided, otherwise `terminal`; omitting `request` hides the request card.
 
@@ -47,26 +47,28 @@ The other axes are the desktop Chat states at phone size (decision [0094](../../
   - Subagents: groups on `fill-faint` at 15px with 13px meta lines. The background finish notice previews the result in two lines.
   - Blocks: chat-size headings at 17px, code blocks and tables that scroll sideways, file chips and pasted images in the user message, and the `Context compacted` divider.
 - Composer:
+  - Short: the focused single-line draft stays between the attach control and Send.
   - Typing: the text lifts above a toolbar row (attach left, Send right) inside the same 27px-radius pill, the system keyboard up, and a waiting request folded to one `Waiting for reply` line.
-  - Mention: an `@` suggestion list above the composer, with 44px rows and the first row on `fill-selected`. Tapping a row inserts it.
-  - Image: 64px thumbnails inside the composer, each with a remove button. One shows an upload ring, and a caption says Send waits for the upload.
-- Running strip (decision [0093](../../../../../../docs/design/decisions/0093-chat-running-strip.md)): a glass card above the composer. Agent rows wrap to two lines: type and task, then `elapsed · tokens · tools`.
+  - Mention: an `@` suggestion list above the composer, with 44px rows and matching text highlighted. Tapping a row inserts it using the native text field.
+  - Image: 64px thumbnails inside the composer, each with a remove button. Pending thumbnails show a progress indicator. Send becomes available after the uploads finish.
+  - Attachment menu: the native iOS action sheet offers `Photo Library` and `Paste Image`.
+- Background work (decision [0136](../../../../../../docs/design/decisions/0136-chat-background-strip.md)): a flat strip above the composer with one row per item. Three or more running items collapse, and the keyboard hides the strip while keeping work tracked.
 - Loading older messages shows a glass pill under the header. `Jump to latest`, a 44pt glass circle with a chevron, floats 52pt above the footer's top edge, centered.
 
 ## Props mapping
 
-| Board          | Code                    | Notes                                                                                                                                     |
-| -------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `requestMode`  | `request.options`       | Present selects `options`; omitted selects `terminal`; omitting `request` hides card                                                      |
-| `status`       | `status`                | `statusDetail` replaces the notice text; `onRetry` shows `Try again` on `error`                                                           |
-| `scene`        | `entries`               | Board content sets; gallery fixtures `CHAT_THREAD_TOOLS`, `CHAT_THREAD_SUBAGENTS`, `CHAT_THREAD_BLOCKS`                                   |
-| `composer`     | `searchFiles`, `attach` | `@` suggestions above the composer from `searchFiles`; images through the native control `attach` renders, Send waiting while they upload |
-| `activity`     | —                       | Not implemented yet: running strip above the composer                                                                                     |
-| `loadingOlder` | `loadingOlder`          | `onLoadOlder` is called when the reader scrolls near the top                                                                              |
-| `jumpToLatest` | —                       | Shown once the reader leaves the end (after the first landing); tap plays a selection haptic and scrolls to the end                       |
-| `viewMenu`     | —                       | Screen shell, not this component: the title opens a menu of `Terminal` / `Chat` / `Changes` (decision 0095)                               |
+| Board          | Code                    | Notes                                                                                                                                             |
+| -------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requestMode`  | `request.options`       | Present selects `options`; omitted selects `terminal`; omitting `request` hides card                                                              |
+| `status`       | `status`                | `statusDetail` replaces the notice text; `onRetry` shows `Try again` on `error`                                                                   |
+| `scene`        | `entries`               | Board content sets; gallery fixtures `CHAT_THREAD_TOOLS`, `CHAT_THREAD_SUBAGENTS`, `CHAT_THREAD_BLOCKS`                                           |
+| `composer`     | `searchFiles`, `attach` | `@` suggestions above the composer from `searchFiles`; `onAttach` opens the iOS photo and paste menu; `images` supplies previews and upload state |
+| `activity`     | `entries`               | Background work, including items nested in finished turns                                                                                         |
+| `loadingOlder` | `loadingOlder`          | `onLoadOlder` is called when the reader scrolls near the top                                                                                      |
+| `jumpToLatest` | —                       | Shown once the reader leaves the end (after the first landing); tap plays a selection haptic and scrolls to the end                               |
+| `moreMenu`     | —                       | Screen shell, not this component: `More` opens with the `Terminal` / `Chat` choice, then `Changes` and `Panes` (decision 0139)                    |
 
-Code also accepts `entries`, `request`, `onSend` (resolves false when the message did not go out; the text comes back), optional `draft` with `onDraftChange` (when omitted, the composer manages draft text locally; the screen keeps it per pane on the device as `sigo.chat-draft.v1.*`), `onKey`, `onTerminal` (`Open in terminal` and `Handle in terminal`), `onInbox` (`N more`), optional `onAttach` (a plain `+` button), `attach` (a native control in that slot, such as the system paste button, given `track` for its upload), `onAttachRefused` (the agent takes no images: the `+` is greyed out and tapping it explains why, decision 0107), `onStop` (the agent works: with a blank draft the composer's Stop circle takes Send's place, labelled `Stopping` until it resolves, decision 0108), `searchFiles` (files for `@`; a picked file goes in as `@path`, a folder lists what is inside), `listCommands` (the agent's commands for `/` at the start of the draft, in the `@` picker's shell, at most 6: a tap puts `/name ` in the draft, one that opens a dialog sends and switches to the terminal), `settings` with `onSetting` (a Chat bridge's agent settings as a sideways row of pull-down menus above the composer, decision 0109), and `agentName` for the placeholder.
+Code also accepts `entries`, `request`, `onSend` (resolves false when the message did not go out; the text comes back), optional `draft` with `onDraftChange` (when omitted, the composer manages draft text locally; the screen keeps it per pane on the device as `sigo.chat-draft.v1.*`), `onKey`, `onTerminal` (`Open in terminal` and `Handle in terminal`), `onInbox` (`N more`), optional `onAttach` (a plain `+` button), `attach` (a native control in that slot, such as the system paste button, given `track` for its upload), `onAttachRefused` (the agent takes no images: the `+` is greyed out and tapping it explains why, decision 0107), `onStop` (the agent works: with a blank draft the composer's Stop circle takes Send's place, labelled `Stopping` until it resolves, decision 0108), `searchFiles` (files for `@`; a picked file goes in as `@path`, a folder lists what is inside), `listCommands` (the agent's commands for `/` at the start of the draft, in the `@` picker's shell, at most 6: a tap puts `/name ` in the draft, one that opens a dialog sends and switches to the terminal), and `agentName` for the placeholder.
 
 ## Tokens
 
@@ -96,7 +98,7 @@ Code also accepts `entries`, `request`, `onSend` (resolves false when the messag
 
 ## Accessibility
 
-- Segmented control has `tablist` role (`View`), two `tab` items with `Chat` marked `selected`.
+- The native More menu announces the selected view in its single-selection group.
 - Session separator announces `New conversation`.
 - Tool rows are `button` elements exposing `accessibilityState.expanded`, combining summary and `Done` in their accessible label.
 - Input uses its placeholder as accessibility label; Send button announces `Send`.
@@ -113,6 +115,6 @@ Code also accepts `entries`, `request`, `onSend` (resolves false when the messag
 - Do not read transcript records or call `terminal.send` inside this component.
 - Do not write literal color values.
 
-## Deviations
+## Native presentation
 
-Recorded under `IOSChat` in the manifest: the screen header (Back, title, pane dots, pane map, More) belongs to the screen shell so this component starts at the segmented control. The board has since removed that control and switches views from the title menu, but the component still renders it; the composer has no dictation button (the OS keyboard dictates) and disables Send on empty drafts (SIGO-142). Below iOS 26 and on Android, the pill's glass falls back to `surface-float`.
+The page header and More menu belong to the terminal screen shell. The system action sheet, photo picker and keyboard keep their native layout and accessibility. When a Chat bridge history contains an image reference without its bytes, the message shows an image placeholder.

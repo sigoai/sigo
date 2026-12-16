@@ -1,4 +1,3 @@
-import type { TaskRow } from "@sigo/tasks/contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,29 +5,6 @@ import {
   isEditableShortcutTarget,
   type TaskUndoEntry,
 } from "./task-undo-stack.ts";
-
-function makeTask(overrides: Partial<TaskRow> = {}): TaskRow {
-  return {
-    id: "task-1",
-    number: 41,
-    identifier: "PAY-41",
-    title: "Fix Safari pay click",
-    statusId: "status_planned",
-    priority: "medium",
-    ownerId: null,
-    dueDate: null,
-    descriptionMarkdown: "",
-    descriptionSource: "client",
-    projectId: null,
-    parentTaskId: null,
-    createdBy: "acc-1",
-    createdAt: 1000,
-    updatedAt: 1000,
-    deletedAt: null,
-    deletedBy: null,
-    ...overrides,
-  };
-}
 
 describe("task-undo-stack", () => {
   it("pushes and pops entries in LIFO order", () => {
@@ -40,10 +16,10 @@ describe("task-undo-stack", () => {
       revertPatch: { id: "task-1", statusId: "status_planned" },
     };
     const second: TaskUndoEntry = {
-      kind: "delete",
-      taskId: "task-1",
+      kind: "workspace",
+      mutationId: "delete-1",
       label: "PAY-41 deleted",
-      deletedTask: makeTask(),
+      undo: () => {},
     };
 
     stack.push(first);

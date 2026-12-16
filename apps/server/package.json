@@ -19,6 +19,8 @@
     "@sigo/accounts": "workspace:*",
     "@sigo/cloud-environments": "workspace:*",
     "@sigo/collab": "workspace:*",
+    "@sigo/documents": "workspace:*",
+    "@sigo/explainers": "workspace:*",
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",

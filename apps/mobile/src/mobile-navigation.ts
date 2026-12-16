@@ -5,7 +5,7 @@ import type { MobileDestination } from "./mobile-launch.ts";
 import { reuseTerminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 
 // UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Spaces) with
-// pushed detail screens up to depth 2: [], [bot], [space], [terminal], [bot, terminal], or [space, terminal].
+// pushed Bot, Space, terminal, and Changes detail screens.
 // Each detail entry carries a stable `key` so native ScreenStack Push/Pop transitions (SIGO-616)
 // can render `state.stack` directly without reshaping state.
 
@@ -32,7 +32,19 @@ export interface MobileTerminalDetail {
   readonly fromInbox: boolean;
 }
 
-export type MobileDetailEntry = MobileBotDetail | MobileSpaceDetail | MobileTerminalDetail;
+export interface MobileChangesDetail {
+  readonly kind: "changes";
+  readonly key: string;
+  readonly link: TerminalLink;
+  readonly title: string;
+  readonly path?: string;
+}
+
+export type MobileDetailEntry =
+  | MobileBotDetail
+  | MobileSpaceDetail
+  | MobileTerminalDetail
+  | MobileChangesDetail;
 
 export interface MobileNavigationState {
   readonly tab: HomeTab;
@@ -258,6 +270,49 @@ export function popMobileNavigation(state: MobileNavigationState): MobileNavigat
   };
 }
 
+export function openTerminalChanges(
+  state: MobileNavigationState,
+  title: string,
+): MobileNavigationState {
+  const terminal = topMobileDetail(state);
+  if (terminal?.kind !== "terminal") return state;
+  return {
+    ...state,
+    stack: [
+      ...state.stack,
+      { kind: "changes", key: `${terminal.key}:changes`, link: terminal.link, title },
+    ],
+  };
+}
+
+export function openTerminalDiff(
+  state: MobileNavigationState,
+  path: string,
+): MobileNavigationState {
+  const changes = topMobileDetail(state);
+  if (changes?.kind !== "changes") return state;
+  const stack = changes.path === undefined ? state.stack : state.stack.slice(0, -1);
+  const list = stack.at(-1);
+  if (list?.kind !== "changes") return state;
+  return { ...state, stack: [...stack, { ...list, key: `${list.key}:file`, path }] };
+}
+
+/** Select another pane without replacing the page that led to the current terminal. */
+export function switchTerminalPane(
+  state: MobileNavigationState,
+  input: OpenTerminalFromBotInput,
+): MobileNavigationState {
+  const terminal = topMobileDetail(state);
+  if (terminal?.kind !== "terminal") return state;
+  return {
+    ...state,
+    stack: [
+      ...state.stack.slice(0, -1),
+      terminalEntry(terminal, input.link, false, input.title, input.place),
+    ],
+  };
+}
+
 /** Reset detail stack to a terminal deep link with Inbox as the pop root. */
 export function openTerminalDeepLink(
   state: MobileNavigationState,
@@ -320,7 +375,8 @@ export function clearMobileNavigationEnvironment(
   const next = state.stack.filter(
     (entry) =>
       !(entry.kind === "bot" && entry.ref.environmentId === environmentId) &&
-      !(entry.kind === "space" && entry.target.environmentId === environmentId),
+      !(entry.kind === "space" && entry.target.environmentId === environmentId) &&
+      !(entry.kind === "changes" && entry.link.environmentId === environmentId),
   );
   if (next.length === state.stack.length) return state;
   return {

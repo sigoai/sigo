@@ -150,7 +150,7 @@ export function TerminalExitCalibration({
           <DialogDescription>
             {desktop
               ? "Press the exit combination in the area below. After saving, the new combination replaces the current exit shortcut."
-              : "Press the exit combination in the area below. Once confirmed, press it while typing to return to the output area."}
+              : "Press the exit combination in the area below. Once confirmed, press it while typing to return to the output area. Your current exit key stays until you save a new one."}
           </DialogDescription>
         </DialogHeader>
         <div

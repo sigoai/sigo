@@ -1,30 +1,35 @@
 import {
+  CHAT_ANSWER_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
   CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
-  CHAT_CONFIG_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   chatAgentName,
+  chatAnswerKeys,
+  chatAsked,
   chatPrompt,
+  chatPromptKeys,
   chatViewStatus,
   toChatEntries,
-  useAgentSettings,
   useConversation,
   useOfflineConversation,
+  type ChatPrompt,
 } from "@sigo/conversations/headless";
 import type { ProjectedTerminalProgram } from "@sigo/environment/contract";
-import { chatFileSearch } from "@sigo/files/client";
+import { chatFileSearch, chatImageReadBytes } from "@sigo/files/client";
 import { InboxResume } from "@sigo/terminals/client";
 import {
   quickReplyInputSchema,
+  quickReplySendSchema,
+  requestIdentity,
   sameTerminalReference,
   type InboxEntry,
   type TerminalInbox,
   type TerminalReference,
 } from "@sigo/terminals/contract";
 import { useEffect, useMemo, useEffectEvent, useState } from "react";
-import { View } from "react-native";
-import { toByteArray } from "react-native-quick-base64";
+import { Platform, View } from "react-native";
+import { fromByteArray, toByteArray } from "react-native-quick-base64";
 
 import { conversationsClientFor } from "./conversations-channel.ts";
 import { previewInboxRequest, replyInboxRequest, subscribeInbox } from "./environment-api.ts";
@@ -35,6 +40,7 @@ import { useNow } from "./inbox/inbox-screen.tsx";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { mobileOfflineSnapshot } from "./security/offline-snapshot.ts";
+import { useTerminalChatImages } from "./terminal-chat-images.ts";
 import {
   CLIPBOARD_FAILURES,
   type TerminalClipboardOperation,
@@ -68,6 +74,17 @@ export function hasChatSource(
     program.key === "claude" ||
     ((program.key === "codex" || program.key === "antigravity") && chatHook)
   );
+}
+
+/** The card's content: `asked` and the keys around several questions' picks are how Chat answers, not what it draws. */
+function shownPrompt({
+  asked: _asked,
+  start: _start,
+  next: _next,
+  submit: _submit,
+  ...prompt
+}: ChatPrompt): Omit<ChatPrompt, "asked" | "start" | "next" | "submit"> {
+  return prompt;
 }
 
 /** This terminal's Inbox entry and how many others wait, followed while `enabled`. */
@@ -112,6 +129,7 @@ export function TerminalChat({
   pageHeader,
   onTerminal,
   onInbox,
+  onOpenDiff,
   onViewing,
 }: {
   readonly environment: EnvironmentConnection;
@@ -122,10 +140,11 @@ export function TerminalChat({
   readonly cwd?: string | null | undefined;
   /** In the foreground: the conversation and Inbox are followed only then. */
   readonly active: boolean;
-  /** Native bar description (title, place subtitle, view switch), declared to the stack host while mounted. */
+  /** Native bar description (title, place subtitle, and More), declared to the stack host while mounted. */
   readonly pageHeader?: PageHeader | undefined;
   readonly onTerminal: () => void;
   readonly onInbox: () => void;
+  readonly onOpenDiff?: ((file: string) => void) | undefined;
   /** Reading this terminal's conversation counts as viewing it, like the terminal view's live frame. */
   readonly onViewing?: ((viewing: boolean) => void) | undefined;
 }) {
@@ -152,16 +171,61 @@ export function TerminalChat({
   const [notice, setNoticeState] = useState({ text: "", terminal: false });
   // `terminal`: the notice offers Open in terminal, where the agent can be handled by hand.
   const setNotice = (text: string, terminal = false) => setNoticeState({ text, terminal });
+  const imagesRefused = state.status === "open" && state.images === false;
+  const canAttach =
+    Boolean(client) && !imagesRefused && (state.status === "open" || state.status === "notStarted");
+  const attachments = useTerminalChatImages({
+    client,
+    reference,
+    enabled: Platform.OS === "ios" && canAttach,
+    conversationId: state.status === "open" ? state.conversationId : undefined,
+    accessSignal: environment.access?.signal,
+    onNotice: setNotice,
+  });
   const now = useNow();
   const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
-  // The question and its options as the agent's adapter reports them (decision 0131).
+  // The question that was answered from here, which the conversation can still show open (decision 0131).
+  const [answered, setAnswered] = useState<string>();
+  // The question and its options as the agent's adapter reports them (decision 0131): an Inbox request's, else a
+  // question the agent asked without stopping for it, while it works.
+  const asked =
+    !request && state.status === "open"
+      ? chatAsked(state.entries, entry?.state === "working")
+      : undefined;
   const prompt =
-    request &&
-    entry &&
-    chatPrompt(state.status === "open" ? state.entries : undefined, {
-      ...entry,
-      blockedAt: request.blockedAt,
-    });
+    request && entry
+      ? chatPrompt(state.status === "open" ? state.entries : undefined, {
+          ...entry,
+          blockedAt: request.blockedAt,
+        })
+      : asked?.asked === answered
+        ? undefined
+        : asked;
+  // Without options the card offers bare keys; the terminal's last lines say what they answer (as on Web). Read once
+  // per request, so a prompt redrawn while it waits is not followed.
+  const bare =
+    request !== undefined &&
+    prompt !== undefined &&
+    !prompt.options &&
+    !prompt.inTerminal &&
+    !prompt.questions;
+  const tailFor = bare && request ? JSON.stringify(requestIdentity(request)) : undefined;
+  const [tail, setTail] = useState<{ readonly key: string; readonly lines: readonly string[] }>();
+  const readTail = useEffectEvent((key: string, signal: AbortSignal) => {
+    if (!request) return;
+    previewInboxRequest(environment, request, signal).then(
+      (preview) => {
+        if (!signal.aborted && preview.status === "current") setTail({ key, lines: preview.tail });
+      },
+      () => undefined,
+    );
+  });
+  useEffect(() => {
+    if (!tailFor) return;
+    const controller = new AbortController();
+    readTail(tailFor, controller.signal);
+    return () => controller.abort();
+  }, [tailFor]);
   const { status, detail, retry } = chatViewStatus(state);
   const viewing = state.status === "open";
   const reportViewing = useEffectEvent((value: boolean) => onViewing?.(value));
@@ -172,27 +236,16 @@ export function TerminalChat({
 
   async function send(text: string): Promise<boolean> {
     setNotice("");
-    const outcome = client ? await client.send(reference, text) : "not_open";
-    if (outcome === "sent") return true;
+    const ready = attachments.images.filter((image) => image.status === "ready");
+    const message = [...ready.map((image) => image.reference), text].filter(Boolean).join(" ");
+    const outcome = client ? await client.send(reference, message) : "not_open";
+    if (outcome === "sent") {
+      if (ready.length) attachments.remove(ready.map(({ id }) => id));
+      return true;
+    }
     setNotice(CHAT_SEND_FAILURE_COPY[outcome]);
     return false;
   }
-
-  /** Switches an agent setting (decisions 0109, 0114); true once the agent took it, else says why. */
-  async function changeSetting(configId: string, value: string): Promise<boolean> {
-    if (!client) return false;
-    setNotice("");
-    const outcome = await client.setConfig(reference, configId, value);
-    if (outcome !== "set") setNotice(CHAT_CONFIG_FAILURE_COPY[outcome]);
-    return outcome === "set";
-  }
-  // A choice shows at once; one made while the agent works waits until it is free (decision 0120).
-  const config = "config" in state ? state.config : undefined;
-  const { settings, onSetting } = useAgentSettings(config, {
-    working: entry?.state === "working",
-    free: config !== undefined && entry?.state !== "working" && entry?.state !== "blocked",
-    setConfig: changeSetting,
-  });
 
   /** Stops the agent's turn; when core saw no stop, says why and offers the terminal (SIGO-511). */
   async function stop(): Promise<void> {
@@ -242,15 +295,49 @@ export function TerminalChat({
     };
   }
 
+  /** Answers a question the agent did not stop for through the conversation, which checks it is still open. */
+  function answer(entry: string, keys: readonly string[]) {
+    if (!client) return;
+    setSending(true);
+    setNotice("");
+    void client.answer(reference, entry, keys).then((outcome) => {
+      setSending(false);
+      if (outcome === "sent" || outcome === "stale") setAnswered(entry);
+      if (outcome !== "sent") setNotice(CHAT_ANSWER_FAILURE_COPY[outcome], true);
+    });
+  }
+
   function onKey(key: string) {
-    const input = quickReplyInputSchema.safeParse({ kind: "key", key });
-    if (!request || sending || !input.success || input.data.kind !== "key") return;
+    if (prompt) sendKeys(chatPromptKeys(prompt, key));
+  }
+
+  /** Several questions answered on the card (decision 0141): every pick goes in one reply, in order. */
+  function onAnswer(picks: readonly (readonly string[])[]) {
+    if (prompt) sendKeys(chatAnswerKeys(prompt, picks));
+  }
+
+  function sendKeys(keys: readonly string[]) {
+    if (sending || !prompt) return;
+    if (prompt.asked !== undefined) return answer(prompt.asked, keys);
+    // One key goes as a key, which every computer takes; several as a sequence.
+    const input =
+      keys.length === 1
+        ? quickReplyInputSchema.safeParse({ kind: "key", key: keys[0] })
+        : quickReplySendSchema.safeParse({ kind: "keys", keys });
+    if (!request || !input.success) return;
+    const key =
+      input.data.kind === "key"
+        ? input.data.key
+        : input.data.kind === "keys"
+          ? input.data.keys
+          : undefined;
+    if (key === undefined) return;
     setSending(true);
     setNotice("");
     void sendCardReply({
       environment,
       request,
-      key: input.data.key,
+      key,
       signal: AbortSignal.timeout(KEY_TIMEOUT_MS),
       preview: previewInboxRequest,
       send: replyInboxRequest,
@@ -290,12 +377,21 @@ export function TerminalChat({
         // While the agent waits on the user, the current turn keeps its steps in view (decision 0102).
         entries={toChatEntries(
           state.status === "open" ? state.entries : (savedEntries ?? []),
-          request !== undefined,
+          prompt !== undefined,
         )}
         status={saved ? "open" : status}
         statusDetail={detail}
         onRetry={retry ? () => client?.retry(reference) : undefined}
-        request={prompt && { ...prompt, waitedSince: entry?.since ?? null, now, others }}
+        request={
+          prompt && {
+            ...shownPrompt(prompt),
+            ...(tail && tail.key === tailFor && { tail: tail.lines }),
+            // A question asked mid-turn: the agent is working, not waiting.
+            waitedSince: prompt.asked === undefined ? (entry?.since ?? null) : null,
+            now,
+            others,
+          }
+        }
         loadingOlder={state.status === "open" && state.older === "loading"}
         onLoadOlder={
           state.status === "open" && state.older === "available"
@@ -310,10 +406,22 @@ export function TerminalChat({
         // Stop shows while core reports the agent working (SIGO-511).
         onStop={client && state.status === "open" && entry?.state === "working" ? stop : undefined}
         onKey={onKey}
+        onAnswer={onAnswer}
         onTerminal={onTerminal}
         onInbox={onInbox}
-        settings={settings}
-        onSetting={onSetting}
+        onOpenDiff={onOpenDiff}
+        readImage={
+          client && !saved
+            ? async (path, signal) => {
+                if (path.startsWith("[Image ")) return attachments.preview(path);
+                const result = await chatImageReadBytes(filesClientFor(environment), reference)(
+                  path,
+                  signal,
+                );
+                return result ? `data:${result.mime};base64,${fromByteArray(result.bytes)}` : null;
+              }
+            : undefined
+        }
         listCommands={
           client && state.status === "open" ? () => client.commands(reference) : undefined
         }
@@ -322,16 +430,23 @@ export function TerminalChat({
             ? chatFileSearch(filesClientFor(environment), reference, cwd ?? undefined)
             : undefined
         }
+        onAttach={Platform.OS === "ios" && canAttach ? attachments.open : undefined}
+        images={
+          Platform.OS === "ios"
+            ? {
+                items: attachments.images,
+                pending: attachments.pending,
+                failed: attachments.failed,
+                onRemove: (id) => attachments.remove([id]),
+              }
+            : undefined
+        }
         attach={
-          client && state.status === "open" && state.images !== false
+          Platform.OS !== "ios" && canAttach
             ? (track) => <TerminalSystemPaste plain onStart={() => startPaste(track)} />
             : undefined
         }
-        onAttachRefused={
-          state.status === "open" && state.images === false
-            ? () => setNotice(CHAT_IMAGES_REFUSED)
-            : undefined
-        }
+        onAttachRefused={imagesRefused ? () => setNotice(CHAT_IMAGES_REFUSED) : undefined}
       />
     </View>
   );

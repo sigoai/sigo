@@ -7,6 +7,7 @@ import type { AccessRefusal } from "./environment/join.ts";
 import type { PageHeader } from "./page-header/page-header.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
+import type { TerminalDestinations, TerminalViewSwitch } from "./terminal-tools-menu.tsx";
 import type { TerminalModes } from "./ui/index.ts";
 
 export interface TerminalObserverProps {
@@ -39,10 +40,12 @@ export interface TerminalObserverProps {
   /** Incremented on each user reconnect to trigger stream reattachment without changing key, keeping the previous frame in the native view. */
   reconnectToken?: number | undefined;
   /**
-   * Native bar (title, place subtitle, view switch) from the shell; the observer adds `More` and declares it to the
+   * Native bar (title and place subtitle) from the shell; the observer adds `More` and declares it to the
    * stack host (phone stack, or the iPad detail column).
    */
   pageHeader?: PageHeader | undefined;
+  viewSwitch?: TerminalViewSwitch | undefined;
+  destinations?: TerminalDestinations | undefined;
   /** Phone recovery action "Back to Spaces" on the unavailable / identity-mismatch banner; omitted on iPad where the sidebar stays visible. */
   onSpaces?: (() => void) | undefined;
   /** iPad right pane: no phone key bar or Spaces recovery jump (the sidebar stays visible). */

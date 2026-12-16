@@ -32,6 +32,7 @@ const SAMPLE_TASK: TaskRow = {
   descriptionSource: "markdown",
   projectId: null,
   parentTaskId: null,
+  sortKey: null,
   createdBy: "acc-mei",
   createdAt: 1_700_000_000_000,
   updatedAt: 1_700_000_100_000,
@@ -63,19 +64,29 @@ describe("TaskCollabDescriptionEditor & TaskDescriptionHistoryPanel", () => {
     cleanup();
   });
 
-  it("filters slash block menu items by name, hint, and keywords", () => {
+  it("exposes all 14 M1 block items in slash menu and filters by name, description, shortcut, and keywords", () => {
     expect(filterSlashBlockItems("").map((i) => i.id)).toEqual([
-      "heading",
-      "todo",
+      "paragraph",
+      "heading-1",
+      "heading-2",
+      "heading-3",
       "bullet-list",
       "ordered-list",
-      "code",
+      "todo",
+      "toggle",
       "quote",
+      "callout",
+      "code",
+      "divider",
       "image",
+      "table",
     ]);
     expect(filterSlashBlockItems("check").map((i) => i.id)).toEqual(["todo"]);
     expect(filterSlashBlockItems("bullet").map((i) => i.id)).toEqual(["bullet-list"]);
     expect(filterSlashBlockItems("num").map((i) => i.id)).toEqual(["ordered-list"]);
+    expect(filterSlashBlockItems("toggle").map((i) => i.id)).toEqual(["toggle"]);
+    expect(filterSlashBlockItems("callout").map((i) => i.id)).toEqual(["callout"]);
+    expect(filterSlashBlockItems("table").map((i) => i.id)).toEqual(["table"]);
     expect(filterSlashBlockItems("img", { includeImage: false })).toEqual([]);
   });
 

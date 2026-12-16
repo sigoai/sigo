@@ -11,37 +11,47 @@
 <helmet>
 <style>
 body{margin:0}
-/* Decision 0055: settings group uses inset grouped style (fill-regular background, card corner radius 12, no stroke or shadow), placed on the surface-card content area of the settings sheet */
-.option-preview{box-sizing:border-box;min-height:100vh;padding:16px;background:var(--surface-card);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
-.option-card{display:grid;gap:8px;padding:16px;border-radius:var(--radius-card);background:var(--fill-regular)}
-.option-card h2,.option-card p{margin:0}
-.option-card h2{font:600 14px/20px var(--font-sans)}
-.option-card p{color:var(--fg-muted)}
-.option-choices{display:grid;gap:2px;margin:0 -8px}
-.option-choice{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:4px 8px;border:0;border-radius:var(--radius-row);background:transparent;color:inherit;font:inherit;text-align:left}
-.option-choice:hover{background:var(--fill-hover)}
-.option-choice[aria-disabled=true]{color:var(--fg-disabled)}
-.option-choice:focus-visible,.option-focused{outline:2px solid color-mix(in oklch,var(--line-focus) 50%,transparent);outline-offset:2px}
-.option-choice svg{width:14px;height:14px;color:var(--fill-primary)}
+/* Decision 0143: the Option key is one row in the Shortcuts page's "Terminal input" group (DeskKeyboardSettings): label, one line that says what the current choice does, and a quiet value menu (decision 0137).
+   The paragraphs that used to sit above a radio list become that line; the capability limit shows as the row's line and as disabled menu items */
+.option-preview{box-sizing:border-box;min-height:100vh;padding:16px 32px;background:var(--surface-card);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.option-preview h2,.option-preview p{margin:0}
+.head{padding:0 12px 8px;font-size:13px;line-height:18px;font-weight:600}
+.group{position:relative;border-radius:var(--radius-card);background:var(--surface-group);box-shadow:var(--elevation-rest)}
+.row{min-height:44px;box-sizing:border-box;display:flex;align-items:center;gap:12px;margin:0 12px;padding:8px 0}
+.text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.sub{font-size:12px;line-height:16px;color:var(--fg-muted)}
+.sub.muted{color:var(--fg-muted)}
+.value{height:28px;flex:none;margin-right:-6px;display:flex;align-items:center;gap:6px;padding:0 6px 0 8px;border:0;border-radius:var(--radius-inner);background:transparent;color:var(--fg);font:inherit;white-space:nowrap}
+.value[aria-expanded=true]{background:var(--fill-hover)}
+.value svg{color:var(--fg-subtle)}
+.menu{position:absolute;right:6px;top:calc(100% - 6px);z-index:1;width:248px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 .5px var(--line-hair)}
+.choice{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border:0;border-radius:var(--radius-inner);background:transparent;color:var(--fg);font:inherit;text-align:left}
+.choice .check{width:14px;flex:none;color:var(--fg)}
+.choice[aria-disabled=true]{color:var(--fg-disabled)}
+.choice.focused{background:var(--fill-selected);box-shadow:inset 0 0 0 2px var(--line-focus)}
+.menu-note{margin:4px 2px 2px;padding:6px 6px 0;border-top:.5px solid var(--line-hair);font-size:12px;line-height:16px;color:var(--fg-subtle)}
 </style>
 </helmet>
 <div class="option-preview {{themeClass}}">
-  <section class="option-card" aria-labelledby="option-title">
-    <h2 id="option-title">Option key</h2>
-    <p id="option-help">Native mode types characters and accents using the keyboard layout. When set to Alt, that side's Option key sends terminal Alt combinations. If the layout character cannot be confirmed, native input is kept.</p>
-    <div class="option-choices" role="radiogroup" aria-labelledby="option-title" aria-describedby="{{description}}">
-      <sc-for list="{{choices}}" as="choice" hint-placeholder-count="4">
-        <button type="button" role="radio" class="option-choice {{choice.focusClass}}" tabindex="{{choice.tabIndex}}" aria-checked="{{choice.checked}}" aria-disabled="{{choice.disabled}}">
-          <span>{{choice.label}}</span>
-          <sc-if value="{{choice.selected}}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg></sc-if>
-        </button>
-      </sc-for>
+  <h2 class="head" id="terminal-title">Terminal input</h2>
+  <section class="group" aria-labelledby="terminal-title">
+    <div class="row">
+      <div class="text">
+        <span id="option-title">Option key</span>
+        <span id="option-help" class="sub {{subClass}}">{{rowLine}}</span>
+      </div>
+      <button type="button" class="value" aria-haspopup="menu" aria-expanded="{{menuOpen}}" aria-labelledby="option-title" aria-describedby="option-help">{{selectedLabel}}<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg></button>
     </div>
-    <sc-if value="{{limited}}">
-      <p id="option-capability">The current host cannot yet tell left and right Option apart. Press and release left and right Option separately in the terminal input area. Until confirmed, you can only choose both sides native or both sides as Alt.</p>
-    </sc-if>
-    <sc-if value="{{storedSide}}">
-      <p id="option-stored">Saved "Right side only as Alt". Both sides are currently treated as native; the choice is restored once side-specific support returns.</p>
+    <sc-if value="{{showMenu}}">
+      <div class="menu" role="menu" aria-labelledby="option-title">
+        <sc-for list="{{choices}}" as="choice" hint-placeholder-count="4">
+          <button type="button" role="menuitemradio" class="choice {{choice.focusClass}}" aria-checked="{{choice.checked}}" aria-disabled="{{choice.disabled}}">
+            <span class="check" aria-hidden="true"><sc-if value="{{choice.selected}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg></sc-if></span>
+            <span>{{choice.label}}</span>
+          </button>
+        </sc-for>
+        <sc-if value="{{limited}}"><p class="menu-note">One side only needs left and right Option told apart. Press each Option key once in a terminal.</p></sc-if>
+      </div>
     </sc-if>
   </section>
 </div>
@@ -54,25 +64,32 @@ class Component extends DCLogic {
     const storedSide = state === 'limitedWithSavedSide';
     const limited = state === 'limited' || storedSide;
     const selected = limited ? 'native' : state;
-    const choices = [
-      ['native', 'Both sides native'],
-      ['leftAlt', 'Left side only as Alt'],
-      ['rightAlt', 'Right side only as Alt'],
-      ['bothAlt', 'Both sides as Alt'],
-    ].map(([id, label]) => ({
+    const labels = { native: 'Both sides native', leftAlt: 'Left side only as Alt', rightAlt: 'Right side only as Alt', bothAlt: 'Both sides as Alt' };
+    const choices = Object.entries(labels).map(([id, label]) => ({
       label,
       selected: id === selected,
       checked: String(id === selected),
       disabled: String(limited && (id === 'leftAlt' || id === 'rightAlt')),
-      tabIndex: id === selected ? 0 : -1,
-      focusClass: state === 'leftAlt' && id === selected ? 'option-focused' : '',
+      // leftAlt shows the open menu with keyboard focus on the checked item: the 2px line-focus ring sits inside the item
+      focusClass: state === 'leftAlt' && id === selected ? 'focused' : '',
     }));
+    // The row's second line says what the current choice does, or why a saved choice is not in effect
+    const lines = {
+      native: 'Option types characters and accents from your keyboard layout',
+      leftAlt: 'Left Option sends terminal Alt combinations; right types accents',
+      rightAlt: 'Right Option sends terminal Alt combinations; left types accents',
+      bothAlt: 'Both Option keys send terminal Alt combinations',
+      limited: 'Left and right Option are not told apart yet',
+      limitedWithSavedSide: 'Saved "Right side only as Alt"; native until left and right are told apart'
+    };
     return {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      choices,
-      limited,
-      storedSide,
-      description: ['option-help', limited && 'option-capability', storedSide && 'option-stored'].filter(Boolean).join(' '),
+      choices, limited,
+      selectedLabel: labels[selected],
+      rowLine: lines[state],
+      subClass: storedSide ? 'muted' : '',
+      showMenu: state === 'leftAlt' || limited,
+      menuOpen: state === 'leftAlt' || limited ? 'true' : 'false',
     };
   }
 }

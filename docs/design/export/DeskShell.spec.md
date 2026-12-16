@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:bacb84b50d332a04`
+- Source hash: `sha256:ef3bd06be67c583d`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -20,8 +20,10 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `claudeView` | enum | terminal / chat / changes | "terminal" |
 | `requestMode` | enum | options / terminal | "options" |
 | `platform` | enum | desktop / web | "desktop" |
+| `fullScreen` | boolean | true / false | false |
 | `sidebarCollapsed` | boolean | true / false | false |
 | `tabCreateOpen` | boolean | true / false | false |
+| `scratchRunning` | data | — | — |
 | `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted | "populated" |
 | `workspaces` | enum | off / solo / shared | "solo" |
 | `workspacesActive` | data | — | — |
@@ -38,6 +40,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `grid` | data | — | — |
 | `diffStats` | data | — | — |
 | `inbox` | data | — | — |
+| `explainerEntry` | data | — | — |
 | `paneProps` | data | — | — |
 | `toast` | data | — | — |
 
@@ -45,7 +48,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, sidebarCollapsed=false / true | desktop | partial | 0 |
+| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, fullScreen=false, sidebarCollapsed=false / true | desktop | partial | 1 |
+| platform=desktop, fullScreen=true, sidebarCollapsed=false / true | desktop | implemented | 0 |
 | platform=desktop | desktop | partial | 2 |
 | claudeView=chat, platform=desktop | desktop | not-started | 0 |
 | focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=web, sidebarCollapsed=false / true | web | partial | 0 |
@@ -67,30 +71,34 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 | State | Theme | File |
 | --- | --- | --- |
-| focus=claude, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=claude, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=zsh, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=options, platform=desktop, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-desktop__sidebarCollapsed-true__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-false__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-false__bots-signedOut.light.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-true__bots-signedOut.dark.png` |
-| focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__sidebarCollapsed-true__bots-signedOut.light.png` |
+| focus=claude, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.dark.png` |
+| focus=claude, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.light.png` |
+| focus=claude, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.dark.png` |
+| focus=claude, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.light.png` |
+| focus=claude, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.dark.png` |
+| focus=claude, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.light.png` |
+| focus=claude, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.dark.png` |
+| focus=claude, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-claude__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.light.png` |
+| focus=zsh, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.dark.png` |
+| focus=zsh, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.light.png` |
+| focus=zsh, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.dark.png` |
+| focus=zsh, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.light.png` |
+| focus=zsh, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.dark.png` |
+| focus=zsh, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.light.png` |
+| focus=zsh, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.dark.png` |
+| focus=zsh, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-zsh__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.light.png` |
+| focus=dev, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.dark.png` |
+| focus=dev, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.light.png` |
+| focus=dev, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.dark.png` |
+| focus=dev, claudeView=terminal, requestMode=options, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-options__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.light.png` |
+| focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.dark.png` |
+| focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=false, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-false__bots-signedOut.light.png` |
+| focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | dark | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.dark.png` |
+| focus=dev, claudeView=terminal, requestMode=terminal, platform=desktop, fullScreen=false, sidebarCollapsed=true, bots=signedOut | light | `DeskShell/focus-dev__claudeView-terminal__requestMode-terminal__platform-desktop__fullScreen-false__sidebarCollapsed-true__bots-signedOut.light.png` |
+| platform=desktop, fullScreen=true, sidebarCollapsed=false | dark | `DeskShell/platform-desktop__fullScreen-true__sidebarCollapsed-false.dark.png` |
+| platform=desktop, fullScreen=true, sidebarCollapsed=false | light | `DeskShell/platform-desktop__fullScreen-true__sidebarCollapsed-false.light.png` |
+| platform=desktop, fullScreen=true, sidebarCollapsed=true | dark | `DeskShell/platform-desktop__fullScreen-true__sidebarCollapsed-true.dark.png` |
+| platform=desktop, fullScreen=true, sidebarCollapsed=true | light | `DeskShell/platform-desktop__fullScreen-true__sidebarCollapsed-true.light.png` |
 | platform=desktop | dark | `DeskShell/platform-desktop.dark.png` |
 | platform=desktop | light | `DeskShell/platform-desktop.light.png` |
 | claudeView=chat, platform=desktop | dark | `DeskShell/claudeView-chat__platform-desktop.dark.png` |
@@ -164,21 +172,21 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 ## Shared components
 
-- **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, status={{p.status}}, focused={{p.focused}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, footer={{p.footer}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, menu={{p.menu}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}})
+- **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, footer={{p.footer}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, menu={{p.menu}}, terminal-id={{p.terminalId}}, renaming={{p.renaming}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-lift`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-`, `--tile-1`
+`--accent`, `--danger`, `--elevation-lift`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-`, `--tile-1`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
+- if `{{showTrafficLights}}`
+- button aria-label=“{{sidebarToggleLabel}}” aria-pressed=“{{sidebarOpen}}” type=“button” title=“{{sidebarToggleTooltip}}”
+  - svg
 - if `{{sidebarOpen}}`
   - aside
-    - if `{{isDesktop}}`
-    - button aria-label=“Collapse sidebar” type=“button”
-      - svg
     - button aria-label=“New terminal” type=“button” title=“New terminal”
       - svg
     - button aria-label=“Jump to terminal or Space” type=“button”
@@ -288,6 +296,12 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - if `{{h.isWork}}`
                         - svg
                       - if `{{h.isDone}}`
+      - if `{{explainerEntry}}`
+        - a aria-current=“{{explainerCurrent}}” → DeskExplainerList
+          - svg
+          - “Explainers”
+          - if `{{explainerUnread}}`
+            - span role=“img” aria-label=“Unread Explainers”
     - if `{{hasAccount}}`
       - div role=“group” aria-label=“Labs”
         - if `{{hasWorkspacesEntry}}`
@@ -308,9 +322,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - main
   - header
     - if `{{sidebarCollapsed}}`
-      - if `{{isDesktop}}`
-      - button aria-label=“Expand sidebar” type=“button”
-        - svg
       - “H”
       - “sigo”
     - div role=“tablist” aria-label=“sigo tabs”
@@ -332,6 +343,12 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
           - “Terminal”
           - if `{{isDesktop}}` “⌘T”
+        - button role=“menuitem” type=“button”
+          - svg
+          - if `{{scratchRunning}}`
+            - span aria-label=“Foreground process active”
+          - “New Scratch Terminal”
+          - “{{scratchShortcut}}”
         - div role=“separator”
         - div role=“group” aria-label=“Start an agent”
           - “Start an agent”
@@ -398,7 +415,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Collapse sidebar”
 - “New terminal”
 - “Jump to terminal or Space”
 - “Search”
@@ -419,12 +435,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pinned”
 - “Unread”
 - “{{a.title}} actions”
+- “Explainers”
+- “Unread Explainers”
 - “Labs”
 - “Workspaces”
 - “Add phone”
 - “Settings”
 - “Account and devices”
-- “Expand sidebar”
 - “H”
 - “sigo”
 - “sigo tabs”
@@ -432,6 +449,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Create”
 - “Terminal”
 - “⌘T”
+- “Foreground process active”
+- “New Scratch Terminal”
 - “Start an agent”
 - “Not installed”
 - “New space”
@@ -495,6 +514,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “ZIO-45 Investigate Sentry #88213”
 - “Idle”
 - “Check GitHub Runner”
+- “Now”
 - “Pinned”
 - “Unpin”
 - “Pin”
@@ -546,6 +566,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “iPhone just typed”
 - “minmax(0, 1.4fr) minmax(0, 1fr)”
 - “minmax(0, 1fr) minmax(0, 1fr)”
+- “Expand sidebar”
+- “Collapse sidebar”
+- “Show sidebar”
+- “Hide sidebar”
+- “Ctrl+`”
 - “OpenCode”
 - “iPhone is observing”
 - “Bots, Spaces and Inbox”

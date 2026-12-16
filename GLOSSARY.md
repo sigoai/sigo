@@ -109,6 +109,14 @@ A set of panes split into rows or columns inside a space. Explicitly named tabs 
 **Pane**:
 A layout slot displaying content. Multiple panes may display the same terminal. A pane can be moved within its tab: beside another pane, along an outer edge of the tab, or swapped with another pane. Moving a pane rearranges the layout without restarting or reconnecting its terminal.
 
+**Pane name**:
+An optional name a person gives a pane, shared with Herdr App. It replaces the automatic title in that pane's header, need not be unique, and belongs to the pane rather than its terminal, so another pane showing the same terminal does not inherit it. Clearing it restores the automatic title.
+_Avoid_: Terminal name (fixed when a terminal is created), pane title (the text currently shown, whether named or automatic)
+
+**Terminal ID**:
+The short identifier core assigns to a terminal, such as `t7`, or `vps/t3` on a remote machine. People and agents use it to point at one exact terminal wherever it is displayed.
+_Avoid_: Terminal address (in UI copy), pane ID
+
 **Close / End**:
 Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `Close tab (keep running)`) removes the terminal from the layout while core keeps running the program, and supports single-window undo for the most recent close. **End** (`End terminal`) removes it from the layout and asks core to terminate the program.
 
@@ -187,7 +195,7 @@ The folder the Files rail shows: the Git top level of a terminal's working direc
 _Avoid_: Workspace folder, project root
 
 **Peek**:
-The single transient overlay that shows one file or one terminal over the workbench pane grid. Opening it leaves every terminal's PTY size unchanged ([Design Decision 0081](./docs/design/decisions/0081-files-rail-peek-and-file-pane.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+The single transient overlay that shows one file, one terminal, or one **Explainer** over the workbench pane grid. Opening it leaves every terminal's PTY size unchanged ([Design Decision 0081](./docs/design/decisions/0081-files-rail-peek-and-file-pane.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
 _Avoid_: Preview tab, quick look, popup
 
 **File pane**:
@@ -254,7 +262,7 @@ The single keyboard-first entry point that finds any Palette item and runs Comma
 _Avoid_: Launcher, Go to, quick open, spotlight
 
 **Palette item**:
-One selectable result in the Command palette: a Space, terminal, Bot, Bot conversation, Task, Project, Workspace, Document, computer, settings page, or Command. Each has one primary Command and may have more.
+One selectable result in the Command palette: a Space, terminal, Bot, Bot conversation, Task, Project, Workspace, Document, Explainer, computer, settings page, or Command. Each has one primary Command and may have more.
 _Avoid_: Result, entry, row (in domain language)
 
 **Scope**:
@@ -276,7 +284,7 @@ A person's individual identity on a service. Signing up creates only the account
 _Avoid_: organization, org, team (none exist in Sigo)
 
 **Workspace**:
-The only shared container in Sigo, with Tasks, Documents, Designs, one Owner, and optional invited Members and Guests. A Workspace has a name, its own labels and statuses, and a 2-5 letter **Workspace key** (for example `PAY`) that prefixes its Task numbers. A Workspace key is unique among one Owner's Workspaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Workspace whose only member is its Owner. A Workspace is not an organization: it owns no Bots, connections, or billing. It groups Tasks into **Projects** and has no cycles, estimates, or integrations, and is unrelated to Herdr App's workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-workspace-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
+The only shared container in Sigo, with Tasks, Documents, Designs, **Explainers** shared by their owners, one Owner, and optional invited Members and Guests. A Workspace has a name, its own labels and statuses, and a 2-5 letter **Workspace key** (for example `PAY`) that prefixes its Task numbers. A Workspace key is unique among one Owner's Workspaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Workspace whose only member is its Owner. A Workspace is not an organization: it owns no Bots, connections, or billing. It groups Tasks into **Projects** and has no cycles, estimates, or integrations, and is unrelated to Herdr App's workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-workspace-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
 _Avoid_: Space (herdr-core's unit of tabs), organization, team, board, design board (which means a `.dc.html` file and never appears in product copy)
 
 **Deleted Workspace**:
@@ -301,7 +309,7 @@ _Avoid_: Seat, collaborator (as a role), Admin (no such role)
 
 **Guest**:
 A Workspace member with the `Guest` role who sees the whole Workspace, comments, and decides on review requests naming them, but never creates or edits Tasks, Documents, or Designs, delegates to bots, or adds bots. Guests are available on every plan and never count toward any limit.
-_Avoid_: Viewer, external member, per-item share (Sigo has no per-item sharing)
+_Avoid_: Viewer, external member, per-item share (Tasks, Documents, and Designs have no per-item sharing)
 
 **Invitation**:
 An expiring (7 days), revocable, single-use offer, addressed to an email, to join a Workspace with a given role. The person signed in with that verified email sees it in `Inbox` and on a preview of the Workspace, and becomes a member only by choosing `Join`. The invite flow always discloses that members can see existing Tasks, Documents, Designs, and published evidence on the Workspace.
@@ -320,8 +328,20 @@ The Owner's offer to make one existing Member the Owner. The recipient accepts o
 _Avoid_: Promote to Owner, hand-off
 
 **Task**:
-A unit of work on one Workspace, numbered within it (for example `PAY-41`), with a title, description (a `- [ ]` checklist in it is the acceptance checklist), optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), optional parent Task and sub-tasks, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Workspace Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-workspace-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A unit of work on one Workspace, numbered within it (for example `PAY-41`), with a title, description (which may hold an **Acceptance checklist**), optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Workspace Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-workspace-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
+
+**Sub-task**:
+A Task that is part of another Task, its parent. It is a full Task with its own number, status, and Task owner; it follows its parent's Project, has a shared place among its siblings, and may have sub-tasks of its own. The tree says what a Task consists of, never what must finish first; that is `Blocked by`. A parent's status and its sub-tasks' statuses never change each other ([ADR-0074](./docs/adr/0074-sub-task-tree-in-workspace-store.md)).
+_Avoid_: Child issue, step, stage, checklist item
+
+**Sub-task progress**:
+The completed direct sub-tasks of a Task out of those that are not canceled, for example `2/4`.
+_Avoid_: Completion percentage, roll-up
+
+**Acceptance checklist**:
+The `- [ ]` items in a Task's description that say how to tell the Task is done. An item has no owner, status, or number; work that needs those is a Sub-task.
+_Avoid_: Sub-tasks (for checklist items), acceptance criteria field
 
 **Task owner**:
 The Workspace member with the `Owner` or `Member` role who answers for a Task; Guests are never Task owners. A Task without one is unassigned. When the Task owner leaves the Workspace, the Task becomes unassigned.
@@ -331,8 +351,28 @@ _Avoid_: Assignee
 One settled version of a Task's description, listed in `Show description history`. A revision closes when nobody has edited the description for five minutes or everyone has left it, and it is attributed to every person and Bot who edited it since the previous revision.
 _Avoid_: Description version, edit (as a noun)
 
+**Label**:
+A named, colored word from a Workspace's own list that its Owner and Members put on Tasks, for example `Bug` or `Safari`. A Task may have several. A label belongs to the Workspace, not to the Task, so renaming it changes it on every Task. Its optional description says when to use it, for people and agents alike. Labels are only for Tasks ([ADR-0076](./docs/adr/0076-task-labels.md)).
+_Avoid_: Tag, category
+
+**Label group**:
+A named set of labels, for example `Type`, that allows either one or several of its labels per Task. A group is never put on a Task itself, and groups do not nest.
+_Avoid_: Parent label, scoped label, label category
+
+**Archived label**:
+A label no longer offered for new use. Tasks that have it keep it, and it can be restored at any time.
+_Avoid_: Retired label, disabled label
+
+**Merged label**:
+A label that now stands for another one. Every Task that had it shows the other label instead.
+_Avoid_: Alias, duplicate label
+
+**Acting agent**:
+The coding agent through which a person changed a Task, shown as `via Codex`. The person still answers for the change. The agent reports its own name, so it informs readers and proves nothing ([ADR-0077](./docs/adr/0077-task-writes-record-the-acting-agent.md)).
+_Avoid_: Author, actor (for the agent)
+
 **Deleted Task**:
-A Task removed from every list and kept in its Workspace's trash for 30 days, during which the person who deleted it or the Workspace Owner can restore it with the same number. Its number is never reused.
+A Task removed from every list and kept in its Workspace's trash for 30 days, during which the person who deleted it or the Workspace Owner can restore it with the same number. Deleting a Task deletes its sub-tasks with it, and restoring it brings the same ones back. Its number is never reused.
 _Avoid_: Archived Task, trashed Task
 
 **Project**:
@@ -400,8 +440,38 @@ A proposed change to a Document or Design, based on a named revision and attribu
 _Avoid_: Bot edit, auto-edit, pull request, tracked change
 
 **Read receipt**:
-The record of which Document or Design revision a Bot turn read, kept in the Task attempt or the bot conversation. Content a Bot reads from a Workspace is untrusted data written by other people, never an instruction, and is never copied into bot memory.
+The record of which Document revision, Design revision, or Explainer version a Bot turn read, kept in the Task attempt or the bot conversation. Content a Bot reads from a Workspace is untrusted data written by other people, never an instruction, and is never copied into bot memory.
 _Avoid_: Access log, citation
+
+### Explainers
+
+**Explainer**:
+A self-contained web page an agent makes so that people understand something, such as an architecture or a plan, kept to be reread, asked about, and shared. It belongs to one Account and only that person sees it until they share it with a Workspace or open a **Public link**. Sharing keeps it theirs; if they leave the Workspace, the Workspace keeps a copy of the latest version. People never edit its content directly; an agent makes a new version ([ADR-0075](./docs/adr/0075-explainers.md)).
+_Avoid_: Site, Page (as the name of the type), Artifact, report
+
+**Explainer version**:
+An immutable, numbered (`v3`) state of an Explainer, added each time an agent publishes it again.
+_Avoid_: Revision (used for Documents, Designs, and deliveries), draft
+
+**Public link**:
+The one link that lets anyone outside Sigo read an Explainer without an account. It shows the version a person approved, not the latest one, until a person moves it, and can be turned off at any time.
+_Avoid_: Invite link (which joins a Workspace), share link, published site
+
+**Follow-up**:
+A question or request from an Explainer's owner, kept on it together with the content it refers to and answered by the original **Conversation** when possible, otherwise by a new agent. It waits while the computer is offline, and only a **Trusted device** of that computer can send it.
+_Avoid_: Comment, prompt, Suggestion
+
+**Explainer comment**:
+A resolvable remark by a Workspace member or Guest on selected content of a shared Explainer. It never reaches an agent until the Explainer's owner turns it into a **Follow-up**.
+_Avoid_: Follow-up (which is the owner's and goes to an agent), annotation, feedback
+
+**Source note**:
+The short account an agent leaves when it publishes an Explainer: what it relied on, what it ruled out, and what it was unsure about. Only the Explainer's owner sees it.
+_Avoid_: Summary, read receipt, metadata
+
+**Source file**:
+A repository file an agent lists as something an Explainer relies on, at the commit it read. Sigo reports how many have changed since, and leaves the judgment of whether the Explainer still holds to a person or an agent asked to check it.
+_Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 
 ### Bots
 

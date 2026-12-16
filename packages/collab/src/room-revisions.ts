@@ -14,6 +14,7 @@ export interface RevisionRestoreHost {
     revisionId: string,
   ): Promise<CollabRevisionDetail | null>;
   maxStateBytes(): number;
+  reserveWrite?: ((accountId: string) => Promise<boolean>) | undefined;
   now(): number;
   flushMarkdownSnapshotIfDirty(now: number): Promise<void>;
   recordRevision(
@@ -57,6 +58,9 @@ export async function restoreCollabRevision(
     };
   }
 
+  if (host.reserveWrite && !(await host.reserveWrite(input.actorAccountId))) {
+    return { ok: false, code: "write_unavailable", message: "Description edits cannot sync yet." };
+  }
   const now = host.now();
   // Write to SQLite log BEFORE applying/broadcasting to connected clients.
   host.collabStorage.appendUpdate({

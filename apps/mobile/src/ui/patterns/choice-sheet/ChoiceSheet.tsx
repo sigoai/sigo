@@ -1,12 +1,14 @@
 // Single-select bottom sheet: option list with a checkmark on the current choice; omitting `value` renders an action list (no selection state).
 // Only fires callbacks without closing itself -- dismissal belongs to the container (selection may be rejected by domain invariants).
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
+import type { IconName } from "../../foundation/iconName.ts";
 import { toneClass, type TextTone } from "../../foundation/toneClass.ts";
 import { sheetBodyListMaxHeight } from "../../infra/sheet/nativeSheetMetrics.ts";
 import { SheetScrollView } from "../../infra/sheet/SheetScrollView.tsx";
+import { Divider } from "../../primitives/divider/Divider.tsx";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { SheetHeader } from "../sheet-header/SheetHeader.tsx";
 
@@ -14,6 +16,10 @@ export interface ChoiceOption<T extends string> {
   readonly value: T;
   readonly label: string;
   readonly description?: string;
+  /** Short metadata shown to the right of the label. */
+  readonly detail?: string;
+  readonly icon?: IconName;
+  readonly separatorBefore?: boolean;
   /** Overrides the derived `${testID}-${value}`. */
   readonly testID?: string;
   /** Semantic tone; `destructive` indicates a destructive action. */
@@ -29,6 +35,8 @@ interface ChoiceSheetProps<T extends string> {
   readonly testID: string;
   readonly headerRight?: ReactNode;
   readonly footer?: ReactNode;
+  /** Optional content before the action rows, within the same scroll area. */
+  readonly beforeOptions?: ReactNode;
 }
 
 export function ChoiceSheet<T extends string>({
@@ -39,6 +47,7 @@ export function ChoiceSheet<T extends string>({
   testID,
   headerRight,
   footer,
+  beforeOptions,
 }: ChoiceSheetProps<T>) {
   const colors = useThemeColors();
   const { height } = useWindowDimensions();
@@ -53,37 +62,52 @@ export function ChoiceSheet<T extends string>({
         style={{ maxHeight: listMaxHeight }}
         contentContainerClassName="px-5"
       >
+        {beforeOptions}
         {options.map((item) => {
           const selected = item.value === value;
           return (
-            <Pressable
-              key={item.value}
-              testID={item.testID ?? `${testID}-${item.value}`}
-              accessibilityRole={isActionList ? "menuitem" : "radio"}
-              accessibilityState={isActionList ? undefined : { selected }}
-              accessibilityLabel={item.label}
-              accessibilityHint={item.description}
-              onPress={() => onSelect(item.value)}
-              className={
-                item.description === undefined
-                  ? "flex-row items-center justify-between gap-3 py-3.5"
-                  : "flex-row items-start justify-between gap-3 py-3.5"
-              }
-            >
-              <View className="flex-1">
-                <Text
-                  className={`text-title font-bold ${selected ? "text-fill-primary" : toneClass(item.tone)}`}
-                >
-                  {item.label}
-                </Text>
-                {item.description !== undefined && (
-                  <Text className="mt-0.5 text-label font-normal leading-relaxed text-fg-subtle">
-                    {item.description}
+            <Fragment key={item.value}>
+              {item.separatorBefore && <Divider />}
+              <Pressable
+                testID={item.testID ?? `${testID}-${item.value}`}
+                accessibilityRole={isActionList ? "menuitem" : "radio"}
+                accessibilityState={isActionList ? undefined : { selected }}
+                accessibilityLabel={item.detail ? `${item.label}, ${item.detail}` : item.label}
+                accessibilityHint={item.description}
+                onPress={() => onSelect(item.value)}
+                className={
+                  item.description === undefined
+                    ? "flex-row items-center justify-between gap-3 py-3.5"
+                    : "flex-row items-start justify-between gap-3 py-3.5"
+                }
+              >
+                {item.icon && (
+                  <Icon accessible={false} name={item.icon} size={18} color={colors.fg} />
+                )}
+                <View className="min-w-0 flex-1">
+                  <Text
+                    className={`text-title font-bold ${selected ? "text-fill-primary" : toneClass(item.tone)}`}
+                  >
+                    {item.label}
+                  </Text>
+                  {item.description !== undefined && (
+                    <Text className="mt-0.5 text-label font-normal leading-relaxed text-fg-subtle">
+                      {item.description}
+                    </Text>
+                  )}
+                </View>
+                {item.detail !== undefined && (
+                  <Text
+                    className="max-w-[45%] font-mono text-label text-fg-muted"
+                    numberOfLines={1}
+                    ellipsizeMode="head"
+                  >
+                    {item.detail}
                   </Text>
                 )}
-              </View>
-              {selected && <Icon name="checkmark" size={18} color={colors.fillPrimary} />}
-            </Pressable>
+                {selected && <Icon name="checkmark" size={18} color={colors.fillPrimary} />}
+              </Pressable>
+            </Fragment>
           );
         })}
       </SheetScrollView>

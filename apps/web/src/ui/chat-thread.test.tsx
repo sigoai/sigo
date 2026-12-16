@@ -584,7 +584,7 @@ describe("ChatThread", () => {
     expect(screen.getByText("09:46")).toBeTruthy();
   });
 
-  test("draws a notice as a quiet note with its time", () => {
+  test("draws a notice as a quiet note with its time, but not a completed one (decision 0136)", () => {
     render(
       <ChatThread
         entries={[
@@ -595,6 +595,7 @@ describe("ChatThread", () => {
             tone: "failed",
             time: "09:09",
           },
+          { kind: "notice", id: "d", text: "Background command completed", tone: "done" },
         ]}
         onKey={vi.fn()}
         onTerminal={vi.fn()}

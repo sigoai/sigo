@@ -74,24 +74,6 @@ export {
 } from "./sync-contract.ts";
 
 export {
-  CREATE_DOCUMENT_MUTATION,
-  DOCUMENTS_COLLECTION,
-  GET_DOCUMENT_QUERY,
-  LIST_DOCUMENTS_QUERY,
-  SET_DOCUMENT_PROJECT_MUTATION,
-  createDocumentInputSchema,
-  createDocumentResultSchema,
-  createWorkspaceDocument,
-  setDocumentProjectInputSchema,
-  workspaceDocumentSchema,
-  workspaceDocumentListItemSchema,
-  type CreateDocumentInput,
-  type SetDocumentProjectInput,
-  type WorkspaceDocument,
-  type WorkspaceDocumentListItem,
-} from "./document-contract.ts";
-
-export {
   CREATE_PROJECT_MUTATION,
   DELETE_PROJECT_MUTATION,
   RESTORE_PROJECT_MUTATION,
@@ -144,11 +126,17 @@ export {
 } from "./project-progress.ts";
 
 export {
-  documentPaletteItems,
-  OPEN_DOCUMENT_COMMAND,
   OPEN_PROJECT_COMMAND,
   OPEN_WORKSPACE_COMMAND,
   projectPaletteItems,
   workspacePaletteItems,
   type WorkspacePaletteEntry,
 } from "./palette-items.ts";
+
+export { generateSortKeyBetween, generateTrailingSortKey } from "./contract/sort-key.ts";
+
+export {
+  LEGACY_TASK_MOVE_MESSAGE,
+  WORKSPACE_REPLICA_SCHEMA_VERSION,
+  upgradeWorkspaceOutboxMutation,
+} from "./contract/replica-upgrade.ts";

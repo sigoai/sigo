@@ -89,6 +89,9 @@ export interface ChatThreadComposerProps {
   readonly sendingLabel: string;
   /** The control left of the text: attach, the system paste button, or a refusal. Omitted = none. */
   readonly leading?: ReactNode;
+  readonly previews?: ReactNode;
+  readonly hasAttachments?: boolean;
+  readonly autoFocus?: boolean | undefined;
   readonly inputRef?: Ref<TextInputInstance>;
   /** Input `${testID}-input`, pill `${testID}-pill`, Send `${testID}-send`, Stop `${testID}-stop`. */
   readonly testID: string;
@@ -107,6 +110,9 @@ export function ChatThreadComposer({
   sending,
   sendingLabel,
   leading,
+  previews,
+  hasAttachments = false,
+  autoFocus,
   inputRef,
   testID,
 }: ChatThreadComposerProps) {
@@ -114,7 +120,7 @@ export function ChatThreadComposer({
   const elevation = useElevations().floating;
   const bottom = useChatThreadComposerBottomInset();
   const editor = useEditorGeometry(value);
-  const canSend = ready && !sending && value.trim() !== "";
+  const canSend = ready && !sending && (hasAttachments || value.trim() !== "");
   return (
     <View
       testID={testID}
@@ -122,90 +128,94 @@ export function ChatThreadComposer({
       style={{ paddingTop: GUTTER, paddingBottom: bottom + GUTTER }}
     >
       <View style={{ borderRadius: RADIUS, ...(elevation && { boxShadow: elevation }) }}>
-        <Animated.View
+        <View
           testID={`${testID}-pill`}
           className={`overflow-hidden ${Platform.OS === "android" ? "border-[0.5px] border-line-glass" : ""}`}
-          style={[{ borderRadius: RADIUS }, editor.pillStyle]}
+          style={{ borderRadius: RADIUS }}
         >
           <GlassBackdrop shape={{ cornerRadius: RADIUS }} />
-          {/* The row fills the pill, so its controls ride the bottom edge as the text lifts above them. */}
-          <View
-            className="flex-1 flex-row items-end"
-            style={{ marginVertical: PILL_PADDING }}
-            onLayout={editor.onRowLayout}
-          >
-            {leading ?? <View style={{ width: EXPANDED_INSET - SLOT_INSET }} />}
+          {previews}
+          <Animated.View testID={`${testID}-draft-layout`} style={editor.pillStyle}>
+            {/* The row fills the pill, so its controls ride the bottom edge as the text lifts above them. */}
             <View
-              className="min-w-0"
-              onLayout={editor.onSlotLayout}
-              style={
-                editor.expanded ? { flex: 0, width: 0, height: ROW } : { flex: 1, height: ROW }
-              }
-            />
-            <View
-              className="flex-row items-end justify-end"
-              style={editor.expanded ? { flex: 1 } : undefined}
+              className="flex-1 flex-row items-end"
+              style={{ marginVertical: PILL_PADDING }}
+              onLayout={editor.onRowLayout}
             >
-              {onStop ? (
-                <ActionButton
-                  testID={`${testID}-stop`}
-                  label={stopLabel}
-                  onPress={onStop}
-                  tone="stop"
-                />
-              ) : (
-                <ActionButton
-                  testID={`${testID}-send`}
-                  label={sending ? sendingLabel : "Send"}
-                  onPress={onSend}
-                  tone={sending ? "sending" : canSend ? "ready" : "disabled"}
-                />
-              )}
+              {leading ?? <View style={{ width: EXPANDED_INSET - SLOT_INSET }} />}
+              <View
+                className="min-w-0"
+                onLayout={editor.onSlotLayout}
+                style={
+                  editor.expanded ? { flex: 0, width: 0, height: ROW } : { flex: 1, height: ROW }
+                }
+              />
+              <View
+                className="flex-row items-end justify-end"
+                style={editor.expanded ? { flex: 1 } : undefined}
+              >
+                {onStop ? (
+                  <ActionButton
+                    testID={`${testID}-stop`}
+                    label={stopLabel}
+                    onPress={onStop}
+                    tone="stop"
+                  />
+                ) : (
+                  <ActionButton
+                    testID={`${testID}-send`}
+                    label={sending ? sendingLabel : "Send"}
+                    onPress={onSend}
+                    tone={sending ? "sending" : canSend ? "ready" : "disabled"}
+                  />
+                )}
+              </View>
             </View>
-          </View>
-          <Animated.View style={editor.editorStyle}>
-            <TextInput
-              ref={inputRef}
-              testID={`${testID}-input`}
-              accessibilityLabel={placeholder}
-              placeholder={placeholder}
-              placeholderTextColor={colors.fgSubtle}
-              selectionColor={colors.fillPrimary}
-              value={value}
-              onChangeText={onChangeText}
-              selection={selection}
-              onSelectionChange={onSelectionChange}
-              multiline
-              scrollEnabled={editor.scrolls}
-              disableFullscreenUI
-              className="flex-1 text-title font-normal text-fg"
-              style={{ paddingTop: TEXT_INSET, paddingBottom: TEXT_INSET, paddingHorizontal: 0 }}
-            />
-          </Animated.View>
-          {/* Unseen measures in the input's type: one line's height, the draft's widest line unwrapped, and the
+            <Animated.View style={editor.editorStyle}>
+              <TextInput
+                ref={inputRef}
+                testID={`${testID}-input`}
+                accessibilityLabel={placeholder}
+                placeholder={placeholder}
+                placeholderTextColor={colors.fgSubtle}
+                selectionColor={colors.fillPrimary}
+                value={value}
+                onChangeText={onChangeText}
+                selection={selection}
+                onSelectionChange={onSelectionChange}
+                {...(autoFocus && { autoFocus })}
+                multiline
+                scrollEnabled={editor.scrolls}
+                disableFullscreenUI
+                className="flex-1 text-title font-normal text-fg"
+                style={{ paddingTop: TEXT_INSET, paddingBottom: TEXT_INSET, paddingHorizontal: 0 }}
+              />
+            </Animated.View>
+            {/* Unseen measures in the input's type: one line's height, the draft's widest line unwrapped, and the
               draft's height wrapped at the full width. (A text view that does not scroll reports its own frame as
               its content size, so the input cannot say how tall its text is.) */}
-          <View
-            pointerEvents="none"
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            className="absolute left-0 top-0 items-start"
-            style={{ width: 100_000, opacity: 0 }}
-          >
-            <Text className="text-title font-normal" onLayout={editor.onLineLayout}>
-              A
-            </Text>
-            <Text className="text-title font-normal" onLayout={editor.onDraftLayout}>
-              {value}
-            </Text>
-            <View style={{ width: editor.textWidth }}>
-              <Text className="text-title font-normal" onLayout={editor.onWrappedLayout}>
-                {/* A trailing newline starts a line of its own in the input. */}
-                {value.endsWith("\n") ? `${value}\u200b` : value}
+            <View
+              pointerEvents="none"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              className="absolute left-0 top-0 items-start"
+              style={{ width: 100_000, opacity: 0 }}
+            >
+              <Text className="text-title font-normal" onLayout={editor.onLineLayout}>
+                A
               </Text>
+              <Text className="text-title font-normal" onLayout={editor.onDraftLayout}>
+                {value}
+              </Text>
+              <View style={{ width: editor.textWidth }}>
+                <Text className="text-title font-normal" onLayout={editor.onWrappedLayout}>
+                  {/* A trailing newline starts a line of its own in the input. */}
+                  {value.endsWith("\n") ? `${value}\u200b` : value}
+                </Text>
+              </View>
             </View>
-          </View>
-        </Animated.View>
+          </Animated.View>
+        </View>
       </View>
     </View>
   );

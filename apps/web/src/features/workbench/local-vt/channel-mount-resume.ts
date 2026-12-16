@@ -12,7 +12,6 @@ import type { Sending, Tracked } from "./channel-mount-types.ts";
 import { sendings } from "./channel-mount-types.ts";
 import type { FromChannel } from "./channel-protocol.ts";
 
-const RESUME_TAKE_ID = 0xffffffff;
 /** Timeout waiting for take receipt after sending take: Host daemon normally replies after openActive (a few hundred ms). */
 const TAKE_RECEIPT_TIMEOUT_MS = 5000;
 
@@ -25,10 +24,9 @@ export interface ResumePorts {
   readonly drawn: () => TerminalGrid | undefined;
   /** Refuse input during a stream restart. */
   readonly restarting: () => boolean;
-  readonly pendingTake: () => number | undefined;
   takeInflight(from?: number): Tracked[];
   abandonTake(): void;
-  sendResumeTake(grid: TerminalGrid): void;
+  sendResumeTake(grid: TerminalGrid, takeId: number): void;
   send(record: UpstreamRecord): void;
   post(message: FromChannel): void;
   /** Clear local-first size and drop ownership (stream detached). */
@@ -54,13 +52,15 @@ export class MountResume {
   #disconnected = false;
   #resumed = false;
   #resumeSafe = false;
+  #resumeTake: { id: number; sentAt: number } | undefined;
   #resumeGrid: TerminalGrid | undefined;
 
   constructor(ports: ResumePorts) {
     this.#ports = ports;
-    this.#reconnectInput = new ReconnectInput((reason) =>
-      this.#ports.post({ t: "reconnectInput", mountId: this.#ports.mountId, reason }),
-    );
+    this.#reconnectInput = new ReconnectInput((reason) => {
+      console.debug("Terminal reconnect input discarded", { mountId: ports.mountId, reason });
+      ports.post({ t: "reconnectInput", mountId: ports.mountId, reason });
+    });
   }
 
   get disconnected(): boolean {
@@ -79,8 +79,11 @@ export class MountResume {
     return this.#resumeGrid;
   }
 
-  setResumeGrid(grid: TerminalGrid) {
+  allowTake(takeId: number, grid: TerminalGrid): boolean {
     this.#resumeGrid = grid;
+    if (!this.#disconnected) return true;
+    this.#ports.post({ t: "takeAborted", mountId: this.#ports.mountId, takeId });
+    return false;
   }
 
   clearCursor() {
@@ -122,7 +125,8 @@ export class MountResume {
       this.#ports.cancelUploads();
       this.#ports.discardQueue();
       this.#ports.clearHeld();
-    } else if (this.#ports.pendingTake() === RESUME_TAKE_ID) {
+    } else if (this.#resumeTake) {
+      this.#resumeTake = undefined;
       this.#ports.abandonTake();
       this.#ports.stopTakeTimeout();
     }
@@ -132,6 +136,11 @@ export class MountResume {
 
   /** Return true when a replacement snapshot requires a fresh parser. */
   resumeStarted(record: TerminalResumeCursor & { snapshot: boolean }): boolean {
+    if (this.#disconnected)
+      console.debug("Terminal reconnect stream resumed", {
+        mountId: this.#ports.mountId,
+        snapshot: record.snapshot,
+      });
     this.#cursor = { id: record.id, offset: record.offset };
     this.#resumed = !record.snapshot;
     return record.snapshot && this.#replaceScreen(false);
@@ -170,16 +179,43 @@ export class MountResume {
     this.#reconnectInput.reject();
   }
 
+  takeTimedOut(takeId: number): void {
+    this.#ports.post({ t: "takeAborted", mountId: this.#ports.mountId, takeId });
+    if (this.#resumeTake?.id !== takeId) return;
+    const { sentAt } = this.#resumeTake;
+    this.#resumeTake = undefined;
+    // The terminal stream is ready. New attention can claim it without replaying old input.
+    this.#disconnected = false;
+    const bytes = this.#reconnectInput.discard();
+    console.warn("Terminal reconnect take timed out", {
+      mountId: this.#ports.mountId,
+      takeId,
+      bytes,
+      elapsedMs: Math.round(performance.now() - sentAt),
+    });
+    if (bytes) this.#ports.post({ t: "unsent", mountId: this.#ports.mountId, bytes });
+  }
+
   /** Apply a control record after reconnect; may send a guarded resume take. */
-  handleControl(record: ControlRecord, answer: { takeId?: number; take?: string } | undefined) {
-    if (answer?.takeId === RESUME_TAKE_ID) {
+  handleControl(
+    record: ControlRecord,
+    answer: { takeId: number; take: ControlRecord["take"] } | undefined,
+  ) {
+    if (this.#resumeTake && answer?.takeId === this.#resumeTake.id) {
+      console.debug("Terminal reconnect take received", {
+        mountId: this.#ports.mountId,
+        takeId: this.#resumeTake.id,
+        result: answer.take,
+        elapsedMs: Math.round(performance.now() - this.#resumeTake.sentAt),
+      });
+      this.#resumeTake = undefined;
       this.#ports.stopTakeTimeout();
       this.#disconnected = false;
       if (answer.take === "taken" && record.owner === "self") {
         const data = this.#reconnectInput.drain();
         if (data.length) this.#ports.writeReplayedInput(data);
       } else this.#reconnectInput.reject();
-    } else if (this.#ports.pendingTake() === RESUME_TAKE_ID) return;
+    } else if (this.#resumeTake) return;
     else {
       // The normal control snapshot follows resume_started. Only typing on this existing mount can request a guarded take.
       const grid = this.#resumeGrid ?? this.#ports.drawn();
@@ -190,7 +226,12 @@ export class MountResume {
         record.owner === "none" &&
         grid
       ) {
-        this.#ports.sendResumeTake(grid);
+        // Reserve the high half of the wire ID range for resume takes.
+        const [nonce = 0] = crypto.getRandomValues(new Uint32Array(1));
+        const takeId = 0x80000000 + (nonce & 0x7fffffff);
+        this.#resumeTake = { id: takeId, sentAt: performance.now() };
+        console.debug("Terminal reconnect take sent", { mountId: this.#ports.mountId, takeId });
+        this.#ports.sendResumeTake(grid, takeId);
         this.#ports.armTakeTimeout();
         return;
       }
@@ -201,4 +242,4 @@ export class MountResume {
   }
 }
 
-export { RESUME_TAKE_ID, TAKE_RECEIPT_TIMEOUT_MS };
+export { TAKE_RECEIPT_TIMEOUT_MS };

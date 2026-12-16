@@ -52,11 +52,18 @@ export class ReconnectInput {
   }
 
   reset(): void {
+    this.discard();
+  }
+
+  /** Clear the batch without sending it and return the number of discarded bytes. */
+  discard(): number {
+    const bytes = this.#bytes;
     clearTimeout(this.#timer);
     this.#timer = undefined;
     this.#items.length = 0;
     this.#bytes = 0;
     this.#blocked = false;
+    return bytes;
   }
 
   #fail(reason: ReconnectInputFailure) {

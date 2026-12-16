@@ -1,7 +1,19 @@
 import { clearWorkspaceCollabStorage } from "@sigo/collab/client";
+import { DOCUMENT_SYNC_COLLECTIONS, documentsCollectionDescriptor } from "@sigo/documents/client";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
+import {
+  CREATE_TASK_MUTATION,
+  CREATE_MANY_TASKS_MUTATION,
+  createManyTasksResultSchema,
+  type CreateTaskResult,
+  RESTORE_TASK_MUTATION,
+  UNDO_TASK_DISPOSITION_MUTATION,
+  createTaskResultSchema,
+  taskParentRecoveryNotice,
+  restoreTaskResultSchema,
+} from "@sigo/tasks/contract";
 import { WORKSPACE_CONTENT_SYNC_COLLECTIONS } from "@sigo/workspaces/client";
 import type { Workspace, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
@@ -14,7 +26,18 @@ import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "rea
 
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import {
-  clearNewTaskDraft,
+  ensureDocumentOfflineReasonsHydrated,
+  eraseWorkspaceDocumentOfflineReasons,
+} from "../documents/document-offline-manager.ts";
+import {
+  ensureDocumentSearchIndexHydrated,
+  eraseWorkspaceDocumentSearchIndex,
+  syncWorkspaceDocumentSearchMetadata,
+} from "../documents/document-search-registry.ts";
+import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
+import { canUseWebLease, getWebAccessLease, webAccess } from "../security/access-scopes.ts";
+import {
+  clearWorkspaceTaskDrafts,
   clearPendingNewTaskCollabIds,
   rememberSyncedWorkspaceId,
 } from "./task-draft-storage.ts";
@@ -22,17 +45,23 @@ import {
   TOAST_AUTO_DISMISS_MS,
   createSyncTokenProvider,
   formatMutationRejectionMessage,
+  formatTaskMoveRejection,
   readSessionSyncFields,
   type ActiveSessionSnapshot,
   type TaskToastNotice,
 } from "./workspace-tasks-sync-helpers.ts";
 
-const workspaceSyncCollections = [...TASK_SYNC_COLLECTIONS, ...WORKSPACE_CONTENT_SYNC_COLLECTIONS];
+const workspaceSyncCollections = [
+  ...TASK_SYNC_COLLECTIONS,
+  ...DOCUMENT_SYNC_COLLECTIONS,
+  ...WORKSPACE_CONTENT_SYNC_COLLECTIONS,
+];
 
 interface UseWorkspaceSyncStateOptions {
   readonly workspace: Workspace | undefined;
   readonly sessionOverride: WorkspaceSyncSession | undefined;
   readonly serviceOrigin: string;
+  readonly accountId: string | undefined;
   readonly bridge: DesktopWorkbench | undefined;
   readonly initialFirstLoad: boolean | undefined;
   readonly initialProgress: WorkspaceSyncProgress | null | undefined;
@@ -46,6 +75,7 @@ export function useWorkspaceSyncState({
   workspace,
   sessionOverride,
   serviceOrigin,
+  accountId,
   bridge,
   initialFirstLoad,
   initialProgress,
@@ -94,9 +124,12 @@ export function useWorkspaceSyncState({
   }
 
   const handleRevoked = useEffectEvent((revokedWorkspaceId: string, reason: string) => {
-    clearNewTaskDraft(serviceOrigin, revokedWorkspaceId);
+    clearWorkspaceTaskDrafts(serviceOrigin, revokedWorkspaceId);
     clearPendingNewTaskCollabIds(serviceOrigin, revokedWorkspaceId);
+    clearExpandedDocumentIds(serviceOrigin, revokedWorkspaceId);
     void clearWorkspaceCollabStorage(revokedWorkspaceId);
+    void eraseWorkspaceDocumentSearchIndex(revokedWorkspaceId);
+    void eraseWorkspaceDocumentOfflineReasons(revokedWorkspaceId);
     onAccessRevoked?.(reason);
   });
 
@@ -108,9 +141,57 @@ export function useWorkspaceSyncState({
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
     undoStackRef.current.remove(rejection.mutationId);
+    const copy =
+      rejection.type === UNDO_TASK_DISPOSITION_MUTATION && rejection.code === "CONFLICT"
+        ? { message: "Could not undo", detail: rejection.reason }
+        : (formatTaskMoveRejection(rejection) ?? {
+            message: formatMutationRejectionMessage(rejection),
+          });
+    showToast({ kind: "rejected", ...copy, undoable: false });
+  });
+
+  const handleAcknowledged = useEffectEvent((type: string, result: unknown) => {
+    const recoveringBatch = type === CREATE_MANY_TASKS_MUTATION;
+    const isRestore = type === RESTORE_TASK_MUTATION;
+    let recovered: CreateTaskResult[];
+    if (recoveringBatch) {
+      const parsed = createManyTasksResultSchema.safeParse(result);
+      if (!parsed.success) return;
+      recovered = parsed.data.tasks.filter(({ recovery }) => recovery);
+    } else {
+      if (type !== CREATE_TASK_MUTATION && !isRestore) return;
+      const parsed = (isRestore ? restoreTaskResultSchema : createTaskResultSchema).safeParse(
+        result,
+      );
+      if (!parsed.success) return;
+      recovered = [parsed.data];
+    }
+    const first = recovered[0];
+    if (!first?.recovery || !first.task.identifier) return;
+    const notice = taskParentRecoveryNotice(
+      first.task.identifier,
+      first.recovery,
+      isRestore ? "restored" : "created",
+    );
+    const additional = recovered
+      .slice(1)
+      .flatMap(({ task, recovery }) =>
+        recovery && task.identifier
+          ? [taskParentRecoveryNotice(task.identifier, recovery, "created").message]
+          : [],
+      );
     showToast({
-      kind: "rejected",
-      message: formatMutationRejectionMessage(rejection),
+      kind: "info",
+      ...notice,
+      ...(additional.length > 0 && {
+        detail: [notice.detail, ...additional].filter(Boolean).join(" "),
+      }),
+      ...(!isRestore && {
+        recoveredTask: {
+          identifier: first.task.identifier,
+          parentIdentifier: first.recovery.parentIdentifier,
+        },
+      }),
       undoable: false,
     });
   });
@@ -151,13 +232,19 @@ export function useWorkspaceSyncState({
       const unsubRejected = sessionOverride.onMutationRejected((rejection) => {
         handleRejected(rejection);
       });
+      const docsCollection = sessionOverride.getCollection(documentsCollectionDescriptor);
+      syncWorkspaceDocumentSearchMetadata(workspaceId, docsCollection.list());
+      const unsubDocs = docsCollection.subscribe(() => {
+        syncWorkspaceDocumentSearchMetadata(workspaceId, docsCollection.list());
+      });
       return () => {
         unsubSync();
         unsubRejected();
+        unsubDocs();
       };
     }
 
-    if (!serviceOrigin) {
+    if (!serviceOrigin || !accountId) {
       store.setState({
         workspaceId: null,
         session: null,
@@ -169,19 +256,37 @@ export function useWorkspaceSyncState({
       return;
     }
 
+    // The lease is tied to the Service access epoch, including logout in another tab.
+    const lease = getWebAccessLease({ origin: serviceOrigin, environmentId: "" });
+    if (!canUseWebLease(lease)) return;
     let cancelled = false;
     rememberSyncedWorkspaceId(serviceOrigin, workspaceId);
     const nextSession = openWorkspaceSyncSession({
       workspaceId,
       serviceOrigin,
+      accountId,
       getToken: createSyncTokenProvider(new URL(serviceOrigin), bridge),
       collections: workspaceSyncCollections,
       onProgress: (progress) => {
         if (!cancelled) store.setState({ loadProgress: progress });
       },
+      onMutationAcknowledged: (type, ack) => {
+        if (!cancelled) handleAcknowledged(type, ack.result);
+      },
       onAccessRevoked: (reason) => {
         if (!cancelled) handleRevoked(workspaceId, reason);
       },
+    });
+
+    const untrack = webAccess.track(lease, () => {
+      cancelled = true;
+      nextSession.close();
+      store.setState({
+        workspaceId: null,
+        session: null,
+        ...readSessionSyncFields(null),
+        replicaPhase: "hydrating",
+      });
     });
 
     store.setState({
@@ -206,9 +311,17 @@ export function useWorkspaceSyncState({
     const unsubRejected = nextSession.onMutationRejected((rejection) => {
       if (!cancelled) handleRejected(rejection);
     });
+    const docsCollection = nextSession.getCollection(documentsCollectionDescriptor);
+    const syncDocIndex = () => {
+      if (!cancelled) syncWorkspaceDocumentSearchMetadata(workspaceId, docsCollection.list());
+    };
+    void ensureDocumentSearchIndexHydrated(workspaceId).then(syncDocIndex);
+    void ensureDocumentOfflineReasonsHydrated(workspaceId);
+    const unsubDocs = docsCollection.subscribe(syncDocIndex);
 
     void nextSession.localReady.then(() => {
       if (cancelled) return;
+      syncDocIndex();
       // Cached open (seq > 0) or already synced paints immediately with zero skeleton (Decision 0124).
       if (nextSession.getSeq() > 0 || nextSession.getStatus() === "synced") {
         store.setState({ replicaPhase: "ready" });
@@ -228,8 +341,10 @@ export function useWorkspaceSyncState({
 
     return () => {
       cancelled = true;
+      untrack();
       unsubSync();
       unsubRejected();
+      unsubDocs();
       if (toastTimerRef.current !== null) {
         clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
@@ -237,6 +352,7 @@ export function useWorkspaceSyncState({
       nextSession.close();
     };
   }, [
+    accountId,
     bridge,
     initialFirstLoad,
     initialProgress,

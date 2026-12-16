@@ -19,7 +19,13 @@ import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.t
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
-import { createDevice, environmentRequest, proveDevice, proveGrant } from "./environment-client.ts";
+import {
+  createDevice,
+  environmentRequest,
+  openTestChannel,
+  proveGrant,
+  type TestEnvironmentChannel,
+} from "./environment-client.ts";
 import { runDevices, runHostDaemon } from "./host-daemon-fixture.ts";
 import { openDeviceRecords, type RecordsChannel } from "./records-channel.ts";
 
@@ -89,6 +95,7 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
   let site: AccountSite | undefined;
   let app: ElectronApplication | undefined;
   let daemon: ReturnType<typeof runHostDaemon> | undefined;
+  let phoneSession: TestEnvironmentChannel | undefined;
   let records: RecordsChannel | undefined;
   try {
     core = await startCore(join(root, "core"), "managed-probe");
@@ -133,6 +140,7 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
       accountToken,
       relay: service.relayOrigin,
       webOrigin: site.webOrigin,
+      account: { service: service.origin, session: account.sessionToken },
     };
     const device = await createDevice();
     const granted = await service.fetch(`/v1/account/environments/${environmentId}/grant`, {
@@ -148,8 +156,8 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
       device: { name: "Paired phone", kind: "phone" },
     });
     expect(paired.status).toBe(200);
-    const session = paired.session;
-    if (!session) throw new Error("Missing paired phone session.");
+    if (!paired.session) throw new Error("Missing paired phone session.");
+    paired.session.close();
     await app.close();
     app = undefined;
 
@@ -171,18 +179,32 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
 
     let coreId: string | undefined;
     await expect(async () => {
-      const proof = await proveDevice(target, device, "directory", session);
-      const directory = await environmentRequest(target, "/api/terminals", proof, session);
-      expect(directory.status).toBe(200);
-      coreId = terminalDirectorySchema
-        .parse(directory.body)
-        .cores.find(({ terminals }) => terminals.some(({ address }) => address === "t7"))?.coreId;
-      expect(coreId).toBeDefined();
+      const connection = await openTestChannel(target, device);
+      try {
+        expect(connection.status.status).toBe("trusted");
+        const directory = await environmentRequest(
+          target,
+          "/api/terminals",
+          {},
+          connection.session,
+        );
+        expect(directory.status).toBe(200);
+        coreId = terminalDirectorySchema
+          .parse(directory.body)
+          .cores.find(({ terminals }) => terminals.some(({ address }) => address === "t7"))?.coreId;
+        expect(coreId).toBeDefined();
+        phoneSession = connection.session;
+      } finally {
+        if (phoneSession !== connection.session) connection.session.close();
+      }
     }).toPass({ timeout: 20_000 });
+    if (!phoneSession || !coreId) throw new Error("Missing trusted phone channel or terminal.");
     const readProbe = core.probe;
     const original = await readProbe();
     // Finish the Desktop's initial terminal focus before handing input to the phone.
-    await desktop.getByRole("region", { name: "Terminal screen" }).press("Enter");
+    const terminal = desktop.getByRole("region", { name: "Terminal screen" });
+    await terminal.click();
+    await expect(terminal.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
     const desktopInput = "desktop-before-phone";
     await desktop.keyboard.type(desktopInput);
     const desktopKeys = original.keys + Buffer.from(desktopInput).toString("hex");
@@ -203,10 +225,10 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
     });
     await expect.poll(() => existsSync(model.started)).toBe(true);
 
-    const channel = await openDeviceRecords(target, device, session);
+    const channel = await openDeviceRecords(target, device, phoneSession);
     const phone = channel.channel;
     records = phone;
-    if (!phone || !coreId)
+    if (!phone)
       throw new Error(`Cannot open the paired phone's terminal stream (${channel.status}).`);
     const reference = { environmentId: target.environmentId, coreId, address: "t7" };
     phone.send({ kind: "mount", mountId: 1, visible: true, reference });
@@ -294,6 +316,7 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
     await cleanUp(
       model.complete,
       () => records?.close(),
+      () => phoneSession?.close(),
       () => app?.close(),
       () => daemon?.stop(),
       () => core?.stop(),

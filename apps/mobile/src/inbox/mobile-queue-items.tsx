@@ -152,6 +152,7 @@ export function QueueTerminalItem({
         </View>
       </View>
       <RequestCard
+        quickKeys
         waitedSince={entry.since}
         now={now}
         question={entry.message ?? "Waiting for your reply"}

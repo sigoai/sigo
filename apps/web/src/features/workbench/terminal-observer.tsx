@@ -47,11 +47,12 @@ export function TerminalObserver({
   peek,
   onConnectionEnd,
   viewportKey,
-  paneFontSize,
+  paneFont,
   frame,
   onPasteFiles,
   localFilePaths,
   cardFocused,
+  cardSolo,
   exited = false,
   pane,
   onViewers,
@@ -64,7 +65,7 @@ export function TerminalObserver({
   const { environmentId, address } = reference;
   const client = useComputerClient(environmentId);
   const appearance = useAppearance();
-  const fontSize = paneFontSize ?? appearance.terminalFontSize;
+  const fontSize = paneFont?.size ?? appearance.terminalFontSize;
   const fontFamily = terminalFontFamily(appearance.terminalFont);
   // Local core disconnected: keep last frame visible (dimmed by the workbench) and suppress this Pane's disconnect notice. Parent swaps key on recovery to remount and reconnect.
   const coreLink = useCoreLink();
@@ -74,9 +75,13 @@ export function TerminalObserver({
   const owned = runtime?.session;
   const { attempt, setAttempt, retry } = useTerminalRetry(owned, setStatus);
   const [imageError, setImageError] = useState("");
+  const [canRedraw, setCanRedraw] = useState(false);
   const onThisComputer = useWorkbench().localEnvironmentId !== undefined;
 
-  const reportViewers = useEffectEvent((viewers: readonly ControlHolder[]) => onViewers?.(viewers));
+  const reportViewers = useEffectEvent((viewers: readonly ControlHolder[]) => {
+    setCanRedraw(connection.current?.localVt?.canRedraw() ?? false);
+    onViewers?.(viewers);
+  });
 
   // Viewport is hidden before the screen appears (cannot receive focus), so defer focus fulfillment until viewing starts.
   const windowRole = use(WindowSceneRole);
@@ -89,10 +94,10 @@ export function TerminalObserver({
   const viewing = status === "viewing";
   useSeenAgent(inboxEntry, viewing && visible && !pausedByLoss && (!peek || peek.ready));
   const actionTarget = JSON.stringify([environmentId, reference.coreId, address, viewportKey]);
-  const activeTerminal = viewing && visible && !exited && !targetLoss && (cardFocused ?? true);
+  const canUseTerminal = viewing && visible && !exited && !pausedByLoss;
   const passivePeek = Boolean(peek && !peek.takeControlOnOpen);
   const { host, viewport, attach, controls, atHistoryTop, historyTrimmed } = useTerminalViewport(
-    activeTerminal,
+    canUseTerminal,
     actionTarget,
     passivePeek,
   );
@@ -105,14 +110,29 @@ export function TerminalObserver({
   );
   const search = useTerminalSearch({
     target: actionTarget,
-    active: activeTerminal,
+    active: canUseTerminal,
+    viewport,
     focusOutput: keyboard.focusOutput,
   });
   const searchHint = useShortcutHint("terminal-search", keyboard.desktop);
+  const fontCommand = { viewport, target: actionTarget, registered: canUseTerminal && !!paneFont };
+  useShortcut("font-increase", () => paneFont?.increase(), {
+    ...fontCommand,
+    available: paneFont?.canIncrease ?? false,
+  });
+  useShortcut("font-decrease", () => paneFont?.decrease(), {
+    ...fontCommand,
+    available: paneFont?.canDecrease ?? false,
+  });
+  useShortcut("font-reset", () => paneFont?.reset(), {
+    ...fontCommand,
+    available: paneFont?.size !== undefined,
+  });
   const attachClipboard = useTerminalClipboard(connection, viewport, {
     target: actionTarget,
-    active: activeTerminal,
+    active: canUseTerminal,
     inputEnabled: keyboard.enabled,
+    pasteFromOutput: passivePeek,
     localFiles: localFilePaths,
     onPasteFiles,
     report: setOperationError,
@@ -208,9 +228,11 @@ export function TerminalObserver({
   });
 
   useShortcut("redraw-terminal", () => (session.current?.redraw() ? undefined : false), {
-    registered: activeTerminal,
+    registered: canUseTerminal,
+    available: canRedraw,
     availableNow: () => session.current?.canRedraw() ?? false,
     target: actionTarget,
+    viewport,
     unavailableReason: "Type in this terminal first to take control before redrawing.",
   });
 
@@ -224,6 +246,7 @@ export function TerminalObserver({
     fontSize,
     fontFamily,
     cardFocused,
+    cardSolo,
     look,
     theme,
     retry,
@@ -334,7 +357,7 @@ export function TerminalObserver({
         )}
         <TerminalSearchControls
           search={search}
-          showToggle={!peek && activeTerminal}
+          showToggle={!peek && canUseTerminal && (cardFocused ?? true)}
           hint={searchHint}
         />
         {controls}

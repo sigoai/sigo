@@ -33,3 +33,11 @@ export function isAccountProxyPath(path: string): boolean {
     PERSONAL_ACCESS_TOKEN_ROUTES.has(path)
   );
 }
+
+/** Explainer reads may carry the Account bearer. Publishing is available through the external API. */
+export function isExplainerProxyPath(path: string): boolean {
+  return (
+    path === "/v1/explainers/availability" ||
+    /^\/v1\/explainers\/[0-9a-f-]{36}\/versions\/[1-9][0-9]*$/i.test(path)
+  );
+}

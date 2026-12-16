@@ -15,6 +15,7 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { AgentCreateMenu, type AgentCreateMenuTarget } from "./agent-create-menu.tsx";
 import { CompactWorktreeDialog, type WorktreeDialogMode } from "./compact-worktree-dialog.tsx";
 import { worktreeCatalogQuery, type CompactWorktreeSpace } from "./compact-worktree.ts";
+import { ScratchEntry, useScratchEntrySlot } from "./scratch/scratch-entry.tsx";
 import { runShortcut, useShortcutHint } from "./shortcuts.ts";
 import { useWindowScene } from "./window-scene.ts";
 import { subscribeWorkbenchPosition, workbenchPosition } from "./workbench-position.ts";
@@ -38,6 +39,7 @@ export function TabCreateMenu({
   const trigger = useRef<HTMLButtonElement>(null);
   const afterClose = useRef<(() => void) | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
+  const scratch = useScratchEntrySlot(menuOpen);
   const [dialog, setDialog] = useState<{
     mode: WorktreeDialogMode;
     space: CompactWorktreeSpace;
@@ -123,6 +125,7 @@ export function TabCreateMenu({
       <DropdownMenu onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
           ref={trigger}
+          data-tab-create-trigger=""
           aria-label="Create"
           title="Create"
           disabled={disabled}
@@ -149,6 +152,13 @@ export function TabCreateMenu({
               <DropdownMenuShortcut aria-hidden="true">{terminalHint}</DropdownMenuShortcut>
             )}
           </DropdownMenuItem>
+          {scratch && (
+            <ScratchEntry
+              availability={scratch.availability}
+              runningDot={scratch.runningDot}
+              onToggle={() => select(scratch.onToggle)}
+            />
+          )}
           <DropdownMenuSeparator />
           <AgentCreateMenu target={agents} select={select} />
           <DropdownMenuSeparator />

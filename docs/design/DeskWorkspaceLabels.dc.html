@@ -16,20 +16,19 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Workspace settings overlays the Workspaces view (decision 0074): DeskShell with the footer Workspaces entry active, window ground over its main area, plus fill-scrim -->
+  <!-- Workspace settings overlays the Task list it was opened from (decision 0074), plus fill-scrim -->
   <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="{{taskState}}" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
   <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
 
   <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Workspace settings: Payments" style="position: relative; width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
+    <section role="dialog" aria-modal="true" aria-label="Workspace settings: {{workspace}}" style="position: relative; width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
       <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
         <div style="display: flex; align-items: center; gap: 10px; padding: 0 18px">
-          <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-tile); background: var(--fg-on-tile-1)"></span>
+          <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-tile); background: var(--fg-on-tile-{{tone}})"></span>
           <span style="display: flex; flex-direction: column">
-            <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">Payments</h2>
+            <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">{{workspace}}</h2>
             <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Workspace settings</span>
           </span>
         </div>
@@ -41,208 +40,347 @@ body{margin:0}
       </aside>
 
       <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
+        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 8px 32px">
           <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">Labels</h3>
-          <button type="button" aria-label="Close Workspace settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-          </button>
+          <button type="button" aria-label="Close Workspace settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
         </header>
-        <main style="flex: 1; min-height: 0; overflow: hidden">
-          <div style="max-width: 720px; margin: 0 auto; padding: 4px 32px 24px; display: flex; flex-direction: column; gap: 14px">
-            <p style="margin: 0 0 0 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Labels belong to this Workspace. Members create them from the label picker; Owners rename, recolor, merge, and delete them here.</p>
 
-            <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
-              <p style="margin: -6px 0 0 0; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>
-                Only Workspace Owners can change labels here. You can still create labels from a Task.
-              </p>
-            </sc-if>
+        <sc-if value="{{hasLabels}}" hint-placeholder-val="{{ true }}">
+        <!-- Toolbar: which labels, then finding one, then making one. The Owner and Members see the same page; Guests do not have it (decision 0147) -->
+        <div role="toolbar" aria-label="Labels" style="flex: none; display: flex; align-items: center; gap: 8px; padding: 0 32px 8px">
+          <div role="radiogroup" aria-label="Show" style="height: 28px; flex: none; display: flex; gap: 2px; padding: 2px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--fill-regular)">
+            <sc-for list="{{views}}" as="v" hint-placeholder-count="3"><button type="button" role="radio" aria-checked="{{v.checked}}" style="{{v.style}}">{{v.name}}<span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{v.count}}</span></button></sc-for>
+          </div>
+          <span style="flex: 1"></span>
+          <div role="searchbox" aria-label="Filter labels" style="{{searchStyle}}">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
+            <sc-if value="{{noQuery}}" hint-placeholder-val="{{ true }}"><span style="flex: 1; color: var(--fg-subtle)">Filter labels</span></sc-if>
+            <sc-if value="{{hasQuery}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; display: flex; align-items: center">{{query}}<span aria-hidden="true" style="width: 1.5px; height: 15px; background: var(--accent)"></span></span><button type="button" aria-label="Clear filter" style="width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
+          </div>
+          <sc-if value="{{isActive}}" hint-placeholder-val="{{ true }}">
+            <button type="button" style="{{ghostBtn}}">New group</button>
+            <button type="button" style="{{primaryBtn}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M8 3v10M3 8h10"></path></svg>New label</button>
+          </sc-if>
+        </div>
+        </sc-if>
 
-            <!-- Toolbar: filter by name, then New label (Owners); no label groups (decision 0072) -->
-            <sc-if value="{{hasLabels}}" hint-placeholder-val="{{ true }}">
-              <div style="display: flex; align-items: center; gap: 8px">
-                <span role="searchbox" aria-label="Filter labels" style="flex: 1; height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-subtle)">
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
-                  Filter labels
-                </span>
-                <span style="font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{countText}}</span>
-                <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
-                  <button type="button" style="{{primaryBtn}}">
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-                    New label
-                  </button>
-                </sc-if>
-              </div>
-
-              <div style="display: flex; flex-direction: column; gap: 0">
-                <div style="height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0; border-bottom: .5px solid var(--line-hair); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">
-                  <span style="flex: 1">Name</span>
-                  <span style="width: 64px; text-align: right">Tasks</span>
-                  <span style="width: 96px">Created</span>
-                  <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}"><span style="width: 26px"></span></sc-if>
+        <main style="position: relative; flex: 1; min-height: 0; padding: 0 32px 24px">
+          <!-- Active labels: the rows of the Task list, so a label reads the same where it is used and where it is kept. Name, description, color, and group open for editing where they are clicked -->
+          <sc-if value="{{showGroups}}" hint-placeholder-val="{{ true }}">
+            <div aria-hidden="true" style="height: 24px; display: flex; align-items: center; gap: 12px; padding: 0 6px 0 8px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)"><span style="flex: 1"></span><span style="width: 44px; text-align: right">Tasks</span><span style="width: 78px">Last changed</span><span style="width: 26px"></span></div>
+            <sc-if value="{{creating}}" hint-placeholder-val="{{ false }}">
+              <form aria-label="{{editor.title}}" style="display: flex; flex-direction: column; gap: 10px; margin: 2px 0 6px; padding: 12px; border-radius: var(--radius-card); background: var(--surface-group); box-shadow: 0 0 0 .5px var(--line), var(--elevation-rest)">
+                <div style="display: flex; align-items: flex-start; gap: 8px">
+                  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+                    <span role="textbox" aria-label="Name" aria-invalid="{{editor.invalid}}" style="{{editor.nameStyle}} flex: none; width: 100%;"><span aria-hidden="true" style="{{editor.dot}}"></span><span>{{editor.name}}</span><span aria-hidden="true" style="width: 1.5px; height: 16px; margin-left: -8px; background: var(--accent)"></span></span>
+                    <!-- A taken name offers what the person most likely wants: one label instead of two -->
+                    <sc-if value="{{editor.isTaken}}" hint-placeholder-val="{{ false }}">
+                      <span role="alert" style="display: flex; align-items: center; gap: 8px; min-height: 24px; padding-left: 2px; font-size: 12px; line-height: 16px"><span style="color: var(--danger)">Bug already exists.</span><button type="button" style="height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 600">Merge into Bug</button></span>
+                    </sc-if>
+                  </div>
+                  <button type="button" aria-haspopup="menu" aria-label="Group: {{editor.group}}" style="width: 160px; height: 32px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; border: 0; border-radius: var(--radius-row); background: var(--fill-regular); color: var(--fg); font: inherit; text-align: left"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{editor.group}}</span><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg></button>
                 </div>
-                <ul style="{{group}} margin: 0; padding: 0; list-style: none">
-                  <!-- New label: inline row on top, name focused, color preset to the next unused palette color -->
-                  <sc-if value="{{creating}}" hint-placeholder-val="{{ false }}">
-                    <li style="{{row}} gap: 10px;">
-                      <button type="button" aria-haspopup="dialog" aria-expanded="true" aria-label="Color: Blue" style="width: 22px; height: 22px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-selected)">
-                        <span aria-hidden="true" style="width: 10px; height: 10px; border-radius: var(--radius-capsule); background: var(--label-blue)"></span>
-                      </button>
-                      <span role="textbox" aria-label="Label name" style="{{input}} flex: 1; box-shadow: inset 0 0 0 1px var(--line-well-focus), 0 0 0 3px var(--line-focus);">Refunds<span aria-hidden="true" style="width: 1px; height: 14px; margin-left: 1px; background: var(--fg)"></span></span>
-                      <button type="button" style="{{ghostBtn}}">Cancel</button>
-                      <button type="button" style="{{primaryBtn}}">Create</button>
-                    </li>
+                <div style="display: flex; flex-direction: column; gap: 6px">
+                  <span id="label-use" style="padding-left: 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">When to use it</span>
+                  <span role="textbox" aria-multiline="true" aria-labelledby="label-use" style="min-height: 52px; box-sizing: border-box; padding: 8px 12px; border-radius: var(--radius-row); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px; line-height: 18px; color: {{editor.aboutColor}}">{{editor.about}}</span>
+                  <span style="padding-left: 2px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Shown in the picker and read by agents.</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; padding-top: 2px">
+                  <div role="radiogroup" aria-label="Color" style="flex: 1; display: flex; gap: 2px; margin-left: -4px"><sc-for list="{{palette}}" as="p" hint-placeholder-count="8"><button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" title="{{p.name}}" style="{{p.style}}"><span aria-hidden="true" style="{{p.dot}}"></span></button></sc-for></div>
+                  <button type="button" style="{{ghostBtn}}">Cancel</button>
+                  <button type="submit" aria-disabled="{{editor.invalid}}" style="{{editor.saveStyle}}">{{editor.save}}</button>
+                </div>
+              </form>
+            </sc-if>
+            <sc-if value="{{creatingGroup}}" hint-placeholder-val="{{ false }}">
+              <form aria-label="New group" style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px; border-radius: var(--radius-card); background: var(--surface-group); box-shadow: 0 0 0 .5px var(--line), var(--elevation-rest)">
+                <span role="textbox" aria-label="Group name" style="{{groupNameStyle}}">Customer<span aria-hidden="true" style="width: 1.5px; height: 16px; background: var(--accent)"></span></span>
+                <div role="radiogroup" aria-label="Labels per Task" style="height: 28px; flex: none; display: flex; gap: 2px; padding: 2px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--fill-regular)">
+                  <sc-for list="{{selectionModes}}" as="v" hint-placeholder-count="2"><button type="button" role="radio" aria-checked="{{v.checked}}" style="{{v.style}}">{{v.name}}</button></sc-for>
+                </div>
+                <button type="button" style="{{ghostBtn}}">Cancel</button>
+                <button type="submit" style="{{primaryBtn}}">Create group</button>
+              </form>
+            </sc-if>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+            <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+              <section aria-label="{{g.name}}" style="position: relative; display: flex; flex-direction: column">
+                <h4 style="margin: 0; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-size: 13px; line-height: 20px; font-weight: 600">
+                  <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.name}}</span>
+                  <span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{g.count}}</span>
+                  <span style="flex: 1"></span>
+                  <span style="font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{g.mode}}</span>
+                  <sc-if value="{{g.isGroup}}" hint-placeholder-val="{{ true }}"><button type="button" aria-haspopup="menu" aria-expanded="{{g.menuOpen}}" aria-label="Actions for the group {{g.name}}" style="{{g.moreStyle}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button></sc-if>
+                </h4>
+                  <sc-if value="{{g.menuOpen}}" hint-placeholder-val="{{ false }}">
+                  <div role="menu" aria-label="Actions for the group Area" style="position: absolute; z-index: 5; top: 32px; right: 6px; width: 232px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
+                <sc-for list="{{groupMenu}}" as="m" hint-placeholder-count="5">
+                  <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div></sc-if>
+                  <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-haspopup="{{m.popup}}" style="{{m.style}}">
+                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>{{m.label}}</span><sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if></span>
+                    <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
+                    <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if>
+                  </button>
                   </sc-if>
-                  <sc-for list="{{labels}}" as="l" hint-placeholder-count="8">
-                    <li aria-label="{{l.aria}}" style="{{l.style}}">
-                      <span aria-hidden="true" style="width: 22px; height: 22px; flex: none; display: grid; place-items: center">
-                        <span style="{{l.dot}}"></span>
-                      </span>
-                      <span style="flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.name}}</span>
-                      <!-- The count opens the Task list filtered by this label -->
-                      <a href="#" aria-label="{{l.countLabel}}" style="width: 64px; flex: none; text-align: right; font-size: 12px; color: var(--fg-muted); text-decoration: none; font-variant-numeric: tabular-nums">{{l.count}}</a>
-                      <span style="width: 96px; flex: none; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.created}}</span>
-                      <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
-                        <button type="button" aria-haspopup="menu" aria-expanded="{{l.menuOpen}}" aria-label="Actions for {{l.name}}" style="{{l.moreStyle}}">
-                          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg>
-                        </button>
+                </sc-for>
+              </div>
+                  </sc-if>
+                <ul style="margin: 0; padding: 0; list-style: none">
+                  <sc-for list="{{g.rows}}" as="l" hint-placeholder-count="3">
+                    <li aria-label="{{l.aria}}" style="position: relative">
+                      <sc-if value="{{l.isEditing}}" hint-placeholder-val="{{ false }}">
+                      <form aria-label="{{editor.title}}" style="display: flex; flex-direction: column; gap: 10px; margin: 2px 0 6px; padding: 12px; border-radius: var(--radius-card); background: var(--surface-group); box-shadow: 0 0 0 .5px var(--line), var(--elevation-rest)">
+                <div style="display: flex; align-items: flex-start; gap: 8px">
+                  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+                    <span role="textbox" aria-label="Name" aria-invalid="{{editor.invalid}}" style="{{editor.nameStyle}} flex: none; width: 100%;"><span aria-hidden="true" style="{{editor.dot}}"></span><span>{{editor.name}}</span><span aria-hidden="true" style="width: 1.5px; height: 16px; margin-left: -8px; background: var(--accent)"></span></span>
+                    <!-- A taken name offers what the person most likely wants: one label instead of two -->
+                    <sc-if value="{{editor.isTaken}}" hint-placeholder-val="{{ false }}">
+                      <span role="alert" style="display: flex; align-items: center; gap: 8px; min-height: 24px; padding-left: 2px; font-size: 12px; line-height: 16px"><span style="color: var(--danger)">Bug already exists.</span><button type="button" style="height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 600">Merge into Bug</button></span>
+                    </sc-if>
+                  </div>
+                  <button type="button" aria-haspopup="menu" aria-label="Group: {{editor.group}}" style="width: 160px; height: 32px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; border: 0; border-radius: var(--radius-row); background: var(--fill-regular); color: var(--fg); font: inherit; text-align: left"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{editor.group}}</span><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg></button>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 6px">
+                  <span id="label-use" style="padding-left: 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">When to use it</span>
+                  <span role="textbox" aria-multiline="true" aria-labelledby="label-use" style="min-height: 52px; box-sizing: border-box; padding: 8px 12px; border-radius: var(--radius-row); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px; line-height: 18px; color: {{editor.aboutColor}}">{{editor.about}}</span>
+                  <span style="padding-left: 2px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Shown in the picker and read by agents.</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; padding-top: 2px">
+                  <div role="radiogroup" aria-label="Color" style="flex: 1; display: flex; gap: 2px; margin-left: -4px"><sc-for list="{{palette}}" as="p" hint-placeholder-count="8"><button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" title="{{p.name}}" style="{{p.style}}"><span aria-hidden="true" style="{{p.dot}}"></span></button></sc-for></div>
+                  <button type="button" style="{{ghostBtn}}">Cancel</button>
+                  <button type="submit" aria-disabled="{{editor.invalid}}" style="{{editor.saveStyle}}">{{editor.save}}</button>
+                </div>
+              </form>
+                      </sc-if>
+                      <sc-if value="{{l.isRow}}" hint-placeholder-val="{{ true }}">
+                      <div style="{{l.style}}">
+                        <button type="button" aria-haspopup="dialog" aria-expanded="{{l.colorOpen}}" aria-label="Color of {{l.name}}: {{l.color}}" style="{{l.dotStyle}}"><span aria-hidden="true" style="{{l.dot}}"></span></button>
+                        <button type="button" title="{{l.name}}" style="{{cellBtn}} width: 148px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500">{{l.pre}}<span style="color: var(--accent)">{{l.hit}}</span>{{l.post}}</button>
+                        <button type="button" title="{{l.about}}" style="{{cellBtn}} {{l.aboutStyle}}">{{l.aboutPre}}<span style="color: var(--accent)">{{l.aboutHit}}</span>{{l.aboutPost}}</button>
+                        <!-- The count opens the Task list filtered by this label -->
+                        <a href="#" aria-label="{{l.countLabel}}" style="width: 44px; flex: none; text-align: right; font-size: 12px; color: var(--fg-muted); text-decoration: none; font-variant-numeric: tabular-nums">{{l.count}}</a>
+                        <span style="width: 78px; flex: none; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.changed}}</span>
+                        <button type="button" aria-haspopup="menu" aria-expanded="{{l.menuOpen}}" aria-label="Actions for {{l.name}}" style="{{l.moreStyle}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button>
+                      </div>
+                      </sc-if>
+                      <sc-if value="{{l.colorOpen}}" hint-placeholder-val="{{ false }}">
+                        <div role="dialog" aria-label="Color of {{l.name}}" style="position: absolute; z-index: 5; top: 33px; left: 2px; padding: 8px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay);"><div role="radiogroup" aria-label="Color" style="display: grid; grid-template-columns: repeat(4, 28px); gap: 4px;"><sc-for list="{{palette}}" as="p" hint-placeholder-count="8"><button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" title="{{p.name}}" style="{{p.style}}"><span aria-hidden="true" style="{{p.dot}}"></span></button></sc-for></div></div>
+                      </sc-if>
+                      <sc-if value="{{l.menuOpen}}" hint-placeholder-val="{{ false }}">
+                      <div role="menu" aria-label="Actions for Bugs" style="position: absolute; z-index: 5; top: 34px; right: 6px; width: 200px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
+                <sc-for list="{{rowMenu}}" as="m" hint-placeholder-count="5">
+                  <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div></sc-if>
+                  <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-haspopup="{{m.popup}}" style="{{m.style}}">
+                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>{{m.label}}</span><sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if></span>
+                    <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
+                    <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if>
+                  </button>
+                  </sc-if>
+                </sc-for>
+              </div>
+                      </sc-if>
+                      <sc-if value="{{l.moveOpen}}" hint-placeholder-val="{{ false }}">
+                      <div role="menu" aria-label="Move to group" style="position: absolute; z-index: 5; top: 94px; right: 202px; width: 184px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
+                <sc-for list="{{moveMenu}}" as="m" hint-placeholder-count="5">
+                  <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div></sc-if>
+                  <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-haspopup="{{m.popup}}" style="{{m.style}}">
+                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>{{m.label}}</span><sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if></span>
+                    <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
+                    <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if>
+                  </button>
+                  </sc-if>
+                </sc-for>
+              </div>
+                      </sc-if>
+                      <!-- Merge into… is the shared picker, above the row so the label being merged stays in view -->
+                      <sc-if value="{{l.mergeOpen}}" hint-placeholder-val="{{ false }}">
+                        <div style="position: absolute; z-index: 5; right: 6px; bottom: 38px; width: 320px"><dc-import name="LabelPicker" theme="{{theme}}" state="merge" placed="true" hint-size="320px,426px"></dc-import></div>
                       </sc-if>
                     </li>
                   </sc-for>
                 </ul>
-              </div>
-            </sc-if>
-
-            <!-- Empty: a new Workspace has no labels -->
-            <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
-              <section aria-label="No labels" style="margin-top: 120px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center">
-                <svg width="28" height="28" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M2.5 3.5v4l6 6 5-5-6-6h-4z"></path><circle cx="5.5" cy="5.5" r="1"></circle></svg>
-                <div style="display: flex; flex-direction: column; gap: 4px; max-width: 360px">
-                  <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">No labels yet</h2>
-                  <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Labels sort Tasks across statuses, like Bug or Checkout. Create one here, or type a new name in any Task’s label picker.</p>
-                </div>
-                <button type="button" style="{{primaryBtn}}">
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-                  New label
-                </button>
               </section>
-            </sc-if>
-          </div>
+            </sc-for>
+            </div>
+          </sc-if>
+
+          <!-- Archived and Deleted: flat lists with one action, Restore -->
+          <sc-if value="{{showPast}}" hint-placeholder-val="{{ false }}">
+            <p style="margin: 0; padding: 4px 8px 12px 12px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{pastHint}}</p>
+            <ul style="margin: 0; padding: 0; list-style: none">
+              <sc-for list="{{past}}" as="l" hint-placeholder-count="2">
+                <li style="position: relative">
+                  <div style="{{l.style}}">
+                    <span style="width: 22px; height: 22px; flex: none; display: grid; place-items: center"><span aria-hidden="true" style="{{l.dot}}"></span></span>
+                    <span style="width: 148px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--fg-muted)">{{l.name}}</span>
+                    <span style="flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{l.about}}</span>
+                    <span style="flex: none; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{l.when}}</span>
+                    <button type="button" style="{{ghostBtn}}">Restore</button>
+                  </div>
+                  <!-- The name was taken in the meantime, so restoring asks for another one before anything happens -->
+                  <sc-if value="{{l.isRenaming}}" hint-placeholder-val="{{ false }}">
+                    <form aria-label="Restore Safari under another name" style="display: flex; flex-direction: column; gap: 8px; margin: 2px 0 6px; padding: 12px; border-radius: var(--radius-card); background: var(--surface-group); box-shadow: 0 0 0 .5px var(--line), var(--elevation-rest)">
+                      <span id="restore-name" style="padding-left: 2px; line-height: 18px; color: var(--fg-muted)">Another label is named Safari now. Restore this one under a new name.</span>
+                      <span style="display: flex; align-items: center; gap: 8px">
+                        <span role="textbox" aria-labelledby="restore-name" style="{{restoreNameStyle}}"><span aria-hidden="true" style="{{l.dot}}"></span><span>Safari 16</span><span aria-hidden="true" style="width: 1.5px; height: 16px; margin-left: -8px; background: var(--accent)"></span></span>
+                        <button type="button" style="{{ghostBtn}}">Cancel</button>
+                        <button type="submit" style="{{primaryBtn}}">Restore</button>
+                      </span>
+                    </form>
+                  </sc-if>
+                </li>
+              </sc-for>
+            </ul>
+          </sc-if>
+
+          <sc-if value="{{isNoMatch}}" hint-placeholder-val="{{ false }}">
+            <section aria-label="No matching labels" style="display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 200px; text-align: center">
+              <p style="margin: 0; line-height: 20px; color: var(--fg-muted)">No active label matches "{{query}}".</p>
+              <button type="button" style="{{ghostBtn}}">Create "{{query}}"</button>
+            </section>
+          </sc-if>
+
+          <!-- No labels: the starter group is drawn as it will look, and nothing is created until it is asked for -->
+          <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+            <section aria-label="No labels" style="width: 420px; margin: 132px auto 0; display: flex; flex-direction: column; align-items: center; gap: 20px; text-align: center">
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <h4 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">No labels yet</h4>
+                <p style="margin: 0; line-height: 20px; color: var(--fg-muted)">Labels sort Tasks across statuses and Projects. Start with a Type group, or make your own.</p>
+              </div>
+              <div style="width: 100%; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-group); box-shadow: 0 0 0 .5px var(--line), var(--elevation-rest); text-align: left">
+                <div style="height: 30px; display: flex; align-items: center; padding: 0 10px"><span style="flex: 1; font-weight: 600">Type</span><span style="font-size: 12px; color: var(--fg-subtle)">One per Task</span></div>
+                <sc-for list="{{starters}}" as="l" hint-placeholder-count="3"><div style="height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 10px"><span aria-hidden="true" style="{{l.dot}}"></span><span style="width: 92px; flex: none; font-weight: 500">{{l.name}}</span><span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.about}}</span></div></sc-for>
+              </div>
+              <div style="display: flex; gap: 8px"><button type="button" style="{{ghostBtn}} height: 34px; padding: 0 16px; font-size: 13px;">New label</button><button type="button" style="{{primaryBtn}} height: 34px; padding: 0 16px; font-size: 13px;">Add starter labels</button></div>
+            </section>
+          </sc-if>
         </main>
       </div>
 
-      <!-- Color picker for the new label: the fixed eight-color label-* palette (decision 0072), names as accessible labels -->
-      <sc-if value="{{creating}}" hint-placeholder-val="{{ false }}">
-        <div role="dialog" aria-label="Label color" style="position: absolute; top: 202px; left: 252px; display: grid; grid-template-columns: repeat(4, 28px); gap: 4px; padding: 8px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
-          <sc-for list="{{palette}}" as="p" hint-placeholder-count="8">
-            <button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" style="{{p.style}}">
-              <span aria-hidden="true" style="{{p.dot}}"></span>
-            </button>
-          </sc-for>
-        </div>
-      </sc-if>
-
-      <!-- Row menu: Rename, Change color, Merge into, Delete -->
-      <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
-        <div role="menu" aria-label="Actions for UI copy" style="position: absolute; top: {{menuTop}}; right: 40px; width: 208px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay)">
-          <button type="button" role="menuitem" style="{{menuItem}}">Rename</button>
-          <button type="button" role="menuitem" aria-haspopup="dialog" style="{{menuItem}}">Change color<span style="flex: 1"></span><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></button>
-          <button type="button" role="menuitem" style="{{menuItem}}">Merge into…</button>
-          <div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div>
-          <button type="button" role="menuitem" style="{{menuItem}} color: var(--danger);">Delete label…</button>
-        </div>
-      </sc-if>
-
-      <!-- Merge: the source label's Tasks get the target label, then the source is deleted -->
-      <sc-if value="{{merging}}" hint-placeholder-val="{{ false }}">
-        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-        <div role="dialog" aria-modal="true" aria-labelledby="merge-title" style="{{dialog}}">
-          <h2 id="merge-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Merge UI copy into another label</h2>
-          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">The 1 Task labeled UI copy gets the label you choose, then UI copy is deleted. Their timelines record the change.</p>
-          <div style="display: flex; align-items: center; gap: 12px">
-            <span style="flex: 1; font-size: 12px; font-weight: 500; color: var(--fg-muted)">Merge into</span>
-            <button type="button" aria-haspopup="listbox" aria-label="Merge into: Copy" style="{{selectBtn}}">
-              <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: var(--radius-capsule); background: var(--label-orange)"></span>
-              Copy
-              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
-            </button>
-          </div>
-          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
-            <button type="button" style="{{ghostBtn}}">Cancel</button>
-            <button type="button" style="{{primaryBtn}}">Merge labels</button>
-          </div>
-        </div>
-      </sc-if>
-
-      <!-- Delete: removes the label from every Task on the Workspace -->
-      <sc-if value="{{deleting}}" hint-placeholder-val="{{ false }}">
-        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-        <div role="alertdialog" aria-modal="true" aria-labelledby="delete-title" style="{{dialog}}">
-          <h2 id="delete-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Delete Tech debt?</h2>
-          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">It is removed from 6 Tasks. Saved filters that use it stop matching. This can’t be undone.</p>
-          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
-            <button type="button" style="{{ghostBtn}}">Cancel</button>
-            <button type="button" style="{{dangerBtn}}">Delete label</button>
-          </div>
+      <!-- Merging, archiving, and deleting act at once; the notice says what happened to the Tasks and offers Undo instead of a question beforehand -->
+      <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
+        <div role="status" aria-live="polite" style="position: absolute; z-index: 6; bottom: 20px; left: 208px; right: 0; width: fit-content; max-width: 520px; margin: 0 auto; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay);">
+          <span style="min-width: 0; display: flex; flex-direction: column; padding: 4px 0"><span style="font-weight: 500">{{toastText}}</span><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{toastDetail}}</span></span>
+          <sc-if value="{{toastUndo}}" hint-placeholder-val="{{ true }}"><button type="button" aria-keyshortcuts="Meta+Z" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 12px; font-weight: 600">Undo<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘Z</kbd></button></sc-if>
+          <button type="button" aria-label="Dismiss notice" style="flex: none; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
         </div>
       </sc-if>
     </section>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","create","menu","merge","delete","empty","member"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["active","filter","no-match","create","edit","name-taken","color","menu","move-to-group","merge","group-menu","new-group","archived","deleted","restore-name","empty","merged","label-archived","label-deleted","group-one","group-deleted","undo-refused"],"default":"active"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
-    const state = this.props.state ?? 'owner';
-    const canEdit = state !== 'member';
-    const isEmpty = state === 'empty';
+    const state = this.props.state ?? 'active';
+    const is = (...names) => names.includes(state);
 
-    // Flat list: no fill, no radius; hairlines between rows (hover shows the row fill in the product)
-    const group = 'background: transparent;';
-    const sep = ' border-top: .5px solid var(--line-hair);';
-    const row = 'min-height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0;';
-    const dot = (c, size) => 'display: block; width: ' + size + 'px; height: ' + size + 'px; border-radius: var(--radius-capsule); background: var(--' + c + ');';
-
-    // Payments Workspace labels, sorted by name; colors match DeskTaskList / DeskTaskDetail. UI copy duplicates Copy (merge example); Tech debt is the delete example
-    const data = [
-      ['Bug', 'label-red', 7, 'Mei · Oct 2'], ['Checkout', 'label-blue', 9, 'Mei · Oct 2'], ['Copy', 'label-orange', 2, 'You · Oct 9'],
-      ['Infra', 'label-violet', 5, 'Leen · Oct 3'], ['Payouts', 'label-green', 3, 'You · Oct 12'], ['Safari', 'label-teal', 4, 'Mei · Nov 18'],
-      ['Tech debt', 'label-gray', 6, 'Leen · Nov 2'], ['UI copy', 'label-yellow', 1, 'Ada · Nov 30']
+    // Labels of the Payments Workspace: [name, color, group, when to use it, Tasks, last changed]. Names, colors, groups, and descriptions are those of LabelPicker.
+    // Counts cover the 28 Tasks of DeskTaskList (12 open, 12 accepted, 4 canceled or duplicate). One Task has both Bug and Bugs, so merging them leaves 12
+    let data = [
+      ['Checkout', 'var(--label-blue)', 'Area', 'The cart, the payment form, and the pay button.', 8, 'Mei, Oct 2'],
+      ['Infra', 'var(--label-violet)', 'Area', 'Webhooks, queues, renderers, and deploys.', 6, 'Leen, Oct 3'],
+      ['Payouts', 'var(--label-green)', 'Area', 'Money sent to merchants, and the reports they download.', 5, 'You, Oct 12'],
+      ['Bug', 'var(--label-red)', 'Type', 'Something that should work does not.', 9, 'Mei, Nov 20'],
+      ['Feature', 'var(--label-violet)', 'Type', 'Something people could not do before.', 6, 'Mei, Nov 20'],
+      ['Improvement', 'var(--label-blue)', 'Type', 'Makes something that already works better.', 5, 'Mei, Nov 20'],
+      ['Accessibility', 'var(--label-orange)', '', 'Keyboard, screen reader, or contrast problems.', 2, 'You, Nov 6'],
+      ['Bugs', 'var(--label-yellow)', '', '', 4, 'Leen, Nov 30'],
+      ['Copy', 'var(--label-orange)', '', 'Words people read in the product or in email.', 4, 'You, Oct 9'],
+      ['Needs reproduction on a physical iPhone or iPad', 'var(--label-red)', '', 'Someone has to see it happen on real hardware before work starts. Say which device and system version in a comment.', 1, 'Mei, Nov 24'],
+      ['Refund', 'var(--label-green)', '', 'Money going back to a customer, in part or in full.', 2, 'Leen, Nov 12'],
+      ['Safari', 'var(--label-teal)', '', 'Only happens in Safari, including the Apple Pay sheet.', 5, 'Mei, Nov 18'],
+      ['Tech debt', 'var(--label-gray)', '', 'Nothing visible changes, but later work gets easier.', 4, 'Leen, Nov 2'],
+      ['Triage', 'var(--label-gray)', '', 'Nobody has looked at this yet. Remove it once someone has.', 12, 'You, Oct 28']
     ];
-    const menuOpen = state === 'menu';
-    const labels = isEmpty ? [] : data.map(([name, color, n, created], i) => { const open = menuOpen && name === 'UI copy';
-      return { name, created, count: String(n), countLabel: n + (n === 1 ? ' Task' : ' Tasks') + ' labeled ' + name + ', open in Task list',
-        aria: name + ', ' + color.slice(6) + ', ' + n + (n === 1 ? ' Task' : ' Tasks'), dot: dot(color, 10),
-        style: (i || state === 'create' ? row + sep : row),
-        menuOpen: String(open),
-        moreStyle: 'width: 26px; height: 26px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (open ? 'var(--fill-selected)' : 'transparent') + ';' }; });
+    if (is('merged')) data = data.filter((l) => l[0] !== 'Bugs').map((l) => l[0] === 'Bug' ? [...l.slice(0, 4), 12, l[5]] : l);
+    // Leen made a new Bugs after the merge, so undoing it has no name to give back
+    if (is('undo-refused')) data = data.map((l) => l[0] === 'Bug' ? [...l.slice(0, 4), 12, l[5]] : l[0] === 'Bugs' ? [...l.slice(0, 4), 1, 'Leen, Dec 7'] : l);
+    if (is('label-archived', 'label-deleted')) data = data.filter((l) => l[0] !== 'Triage');
+    if (is('group-deleted')) data = data.map((l) => l[2] === 'Area' ? [l[0], l[1], '', ...l.slice(3)] : l).sort((a, b) => a[0].localeCompare(b[0]));
+    const archived = [['Refunds', 'var(--label-yellow)', 'Money returned after a captured payment.', 'Leen, Nov 12', '3 Tasks'], ['Stripe v2', 'var(--label-gray)', 'Only on the old Stripe integration.', 'Leen, Nov 3', '4 Tasks']];
+    if (is('label-archived')) archived.push(['Triage']);
+    const deleted = [['Performance', 'var(--label-violet)', 'Slow pages and slow jobs.', '25 days left', '5 Tasks'], ['Safari', 'var(--label-blue)', 'Safari on the Mac.', '10 days left', '3 Tasks']];
+    if (is('label-deleted')) deleted.push(['Triage']);
 
-    // Palette order of the label-* tokens; with all eight in use, the new label cycles through the palette and lands on Blue
-    const palette = ['label-gray', 'label-red', 'label-orange', 'label-yellow', 'label-green', 'label-teal', 'label-blue', 'label-violet'].map((c) => { const on = c === 'label-blue'; const n = c.slice(6);
-      return { name: n[0].toUpperCase() + n.slice(1), checked: String(on), dot: dot(c, 12),
-        style: 'width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (on ? 'var(--fill-selected)' : 'transparent') + ';' + (on ? ' box-shadow: inset 0 0 0 1.5px var(--line-control);' : '') }; });
+    const query = is('filter') ? 'pay' : is('no-match') ? 'Onboarding' : '';
+    const split = (text) => { const i = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1; return i < 0 ? [text, '', ''] : [text.slice(0, i), text.slice(i, i + query.length), text.slice(i + query.length)]; };
+    const colorName = (token) => token.slice(12, 13).toUpperCase() + token.slice(13, -1);
+    const dot = (color, size, hollow) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); ' + (hollow ? 'border: 1.5px solid' : 'background:') + ' ' + color + ';';
+    const iconButton = (size, open) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (open ? 'var(--fill-selected)' : 'transparent') + ';';
+    const cellBtn = 'padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;';
+    const rowBase = 'height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 6px 0 8px; border-radius: var(--radius-row);';
+
+    // The row each state acts on
+    const target = is('menu', 'move-to-group', 'merge', 'name-taken') ? 'Bugs' : is('color') ? 'Infra' : is('edit') ? 'Checkout' : '';
+    const row = ([name, color, , about, n, changed]) => {
+      const on = name === target, isEditing = on && is('edit', 'name-taken');
+      const [pre, hit, post] = split(name), [aboutPre, aboutHit, aboutPost] = split(about || 'Add when to use it');
+      const tasks = n + (n === 1 ? ' Task' : ' Tasks'), menuOpen = on && is('menu', 'move-to-group'), colorOpen = on && is('color');
+      return { name, color: colorName(color), about, pre, hit, post, aboutPre, aboutHit, aboutPost, count: String(n), changed, countLabel: tasks + ' with ' + name + ', open in the Task list', aria: name + ', ' + colorName(color) + ', ' + tasks,
+        isEditing, isRow: !isEditing, menuOpen, colorOpen, moveOpen: on && is('move-to-group'), mergeOpen: on && is('merge'),
+        dot: dot(color, 10), dotStyle: iconButton(22, colorOpen), moreStyle: iconButton(26, menuOpen || (on && is('merge'))), style: rowBase + (on ? ' background: var(--fill-hover);' : ''),
+        aboutStyle: 'flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(' + (about ? '--fg-muted' : '--fg-subtle') + ');' };
+    };
+    const matches = (l) => !query || (l[0] + ' ' + l[3]).toLowerCase().includes(query.toLowerCase());
+    const groups = [['Area', 'Several per Task'], ['Type', 'One per Task'], ['', '']].map(([group, mode]) => {
+      const rows = data.filter((l) => l[2] === group && matches(l)).map(row), menuOpen = group === 'Area' && is('group-menu');
+      return { name: group || 'Other labels', isGroup: !!group, mode, rows, count: String(rows.length), menuOpen, moreStyle: iconButton(26, menuOpen) };
+    }).filter((g) => g.rows.length);
+
+    const item = (label, o) => ({ isItem: true, isSep: false, label, role: 'menuitem', checked: undefined, popup: undefined, isOn: false, isSub: false, hint: '', hasHint: false, ...o,
+      style: 'width: 100%; min-height: 32px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--radius-row); font: inherit; text-align: left; color: ' + (o?.danger ? 'var(--danger)' : 'inherit') + '; background: ' + (o?.lit ? 'var(--fill-hover)' : 'transparent') + ';' });
+    const choice = (label, isOn, o) => item(label, { role: 'menuitemradio', checked: String(isOn), isOn, ...o });
+    const sep = { ...item(''), isItem: false, isSep: true };
+    const moving = is('move-to-group');
+    const rowMenu = [item('Rename', { lit: !moving }), item('Change color', { isSub: true, popup: 'dialog' }), item('Move to group', { isSub: true, popup: 'menu', lit: moving }), item('Merge into…', { popup: 'dialog' }), sep, item('Archive'), item('Delete', { danger: true })];
+    const moveMenu = [choice('Area', false, { lit: true }), choice('Type', false), choice('No group', true), sep, item('New group…')];
+    const groupMenu = [item('Rename', { lit: true }), sep, choice('One per Task', false), choice('Several per Task', true), sep, item('Delete group', { hint: 'Its 3 labels stay, without a group', hasHint: true })];
+
+    // Editor for a new or an existing label. The new one starts with the least used color
+    const taken = is('name-taken'), fresh = is('create');
+    const edited = fresh ? ['Subscriptions', 'var(--label-yellow)', 'No group', ''] : taken ? ['Bug', 'var(--label-yellow)', 'No group', ''] : ['Checkout', 'var(--label-blue)', 'Area', 'The cart, the payment form, and the pay button.'];
+    const field = (bad) => 'flex: 1; min-width: 0; height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: var(--radius-row); box-shadow: inset 0 0 0 1px var(' + (bad ? '--danger' : '--line-focus') + '); font-size: 13px; font-weight: 500;';
+    const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; flex: none;';
+    const primaryBtn = capsule + ' background: var(--accent); color: var(--fg-on-accent); font-weight: 600;';
+    const ghostBtn = capsule + ' background: var(--fill-regular); color: var(--fg); font-weight: 500;';
+    const editor = { title: fresh ? 'New label' : 'Edit ' + (taken ? 'Bugs' : 'Checkout'), name: edited[0], group: edited[2], about: edited[3] || (fresh ? 'For example: plans, renewals, and failed renewals.' : 'Say when a Task should have this label.'), aboutColor: edited[3] ? 'var(--fg)' : 'var(--fg-subtle)',
+      dot: dot(edited[1], 10), nameStyle: field(taken), isTaken: taken, invalid: String(taken), save: fresh ? 'Create label' : 'Save', saveStyle: taken ? ghostBtn + ' color: var(--fg-disabled); opacity: .5;' : primaryBtn };
+    const chosen = is('color') ? 'var(--label-violet)' : edited[1];
+    const palette = ['var(--label-gray)', 'var(--label-red)', 'var(--label-orange)', 'var(--label-yellow)', 'var(--label-green)', 'var(--label-teal)', 'var(--label-blue)', 'var(--label-violet)'].map((c) => ({ name: colorName(c), checked: String(c === chosen), dot: dot(c, 14),
+      style: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent;' + (c === chosen ? ' box-shadow: inset 0 0 0 1.5px var(--fill-primary);' : '') }));
+
+    const view = is('archived') ? 'Archived' : is('deleted', 'restore-name') ? 'Deleted' : 'Active';
+    const seg = (name, on, count) => ({ name, count, checked: String(on), style: 'height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);') });
+    const past = (view === 'Archived' ? archived : deleted).map(([name, color, about, when, tasks]) => ({ name, about, when: tasks + ' · ' + when, dot: dot(color, 10, true), style: rowBase + (is('restore-name') && name === 'Safari' ? ' background: var(--fill-hover);' : ''), isRenaming: is('restore-name') && name === 'Safari' }));
+
+    // Notices of decision 0147
+    const NOTICE = {
+      merged: ['Bugs merged into Bug', '12 Tasks now show Bug.'], 'label-archived': ['Triage archived', 'Tasks that have it keep it.'], 'label-deleted': ['Triage deleted', 'Removed from 12 Tasks. Restore it within 30 days.'],
+      'group-one': ['Type now allows one label per Task', '3 Tasks keep several until you change them.'], 'group-deleted': ['Area deleted', 'Its 3 labels are now without a group.'],
+      'undo-refused': ['Could not undo', 'Another label is named Bugs now. Nothing was changed.']
+    }[state];
 
     const nav = ['General', 'Members', 'Statuses', 'Labels'].map((name) => { const on = name === 'Labels';
       return { name, current: on ? 'page' : 'false',
         style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; font-size: 13px; color: var(--fg); ' + (on ? 'background: var(--fill-selected); font-weight: 600;' : 'background: transparent;') }; });
-
-    const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
+    const isEmpty = is('empty'), isActive = view === 'Active';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      nav, labels, palette, canEdit, isMember: !canEdit, isEmpty, hasLabels: !isEmpty,
-      creating: state === 'create', menuOpen, merging: state === 'merge', deleting: state === 'delete',
-      // UI copy is the eighth row: list top + header (32px) + seven rows
-      menuTop: '492px',
-      countText: labels.length + ' labels',
-      group, row,
-      input: 'height: 28px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px;',
-      selectBtn: capsule + ' padding: 0 10px; background: var(--fill-regular); color: var(--fg); font-weight: 500;',
-      ghostBtn: capsule + ' background: var(--fill-regular); color: var(--fg); font-weight: 500;',
-      primaryBtn: capsule + ' background: var(--accent); color: var(--fg-on-accent); font-weight: 600;',
-      dangerBtn: capsule + ' background: var(--danger); color: var(--fg-on-danger); font-weight: 600;',
-      dialog: 'position: absolute; left: 50%; top: 220px; width: 400px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);',
-      menuItem: 'width: 100%; height: 30px; display: flex; align-items: center; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; text-align: left;'
+      // A new private Workspace has no labels yet
+      workspace: is('empty') ? 'Personal' : 'Payments', tone: is('empty') ? '2' : '1', taskState: is('empty') ? 'empty' : 'all', theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', nav,
+      views: [seg('Active', isActive, String(data.length)), seg('Archived', view === 'Archived', String(archived.length)), seg('Deleted', view === 'Deleted', String(deleted.length))],
+      hasLabels: !isEmpty, isEmpty, isActive, showGroups: isActive && !isEmpty && !is('no-match'), showPast: !isActive, isNoMatch: is('no-match'),
+      query, hasQuery: !!query, noQuery: !query, groups, rowMenu, moveMenu, groupMenu, editor, palette, cellBtn, creating: fresh, creatingGroup: is('new-group'),
+      selectionModes: [seg('One per Task', true), seg('Several per Task', false)], groupNameStyle: field(false).replace('gap: 8px', 'gap: 0'), restoreNameStyle: field(false),
+      past, pastHint: view === 'Archived' ? 'Tasks keep archived labels and filters still find them. The picker no longer offers them.' : 'Deleted labels can be restored for 30 days, with the Tasks they were on.',
+      starters: data.filter((l) => l[2] === 'Type').map(([name, color, , about]) => ({ name, about, dot: dot(color, 8) })),
+      hasToast: !!NOTICE, toastText: NOTICE?.[0] ?? '', toastDetail: NOTICE?.[1] ?? '', toastUndo: state !== 'undo-refused',
+      searchStyle: 'width: 168px; height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 11px; border-radius: var(--radius-capsule); font-size: 12px; ' + (query ? 'box-shadow: inset 0 0 0 1px var(--line-focus);' : 'background: var(--fill-regular);'),
+      primaryBtn, ghostBtn
     };
   }
 }

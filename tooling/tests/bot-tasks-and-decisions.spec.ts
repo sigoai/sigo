@@ -12,7 +12,7 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 //   or exposing child Runs in Inbox, while "Open terminal" opens the live terminal
 // - Three default non-delegable Guardrails visible in Bot settings
 // - Routine OSC 7501 Needs you -> DelegatedAnswer folded under "Worked for ..." + working "Correct" override
-// - Out-of-policy Question DecisionCard (quick options + quoted Reply routed to live PTY)
+// - Out-of-policy Question DecisionCard (no invented options; quoted Reply routed to live PTY)
 // - Guardrail DecisionCard (amber outline, trigger rule, Cmd+Enter approves, bare Enter NEVER approves)
 // - Multi-device CAS settlement collapsing across two independent BrowserContexts ("Approved on iPhone")
 // - Run failure auto-retry -> Error DecisionCard ("Cancel task", "Try another approach...", "Open terminal")
@@ -195,10 +195,13 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
         delegatedRow.locator('[data-slot="delegated-correction-receipt"]'),
       ).toContainText("Use existing workspace vitest", { timeout: 10_000 });
 
-      // Answer the Question DecisionCard via quick option 1 on Device A -> settles on both Device A & Device B!
-      await questionCardA
-        .locator('[data-slot="decision-question-option"][data-option-key="1"]')
-        .click();
+      // The agent offered no options, so the card offers only a reply (decision 0141): a quoted reply on Device A
+      // goes to the terminal as typed and settles on both Device A & Device B!
+      await expect(questionCardA.locator('[data-slot="decision-question-option"]')).toHaveCount(0);
+      await questionCardA.locator('[data-slot="decision-reply-button"]').click();
+      await expect(pageA.locator('[data-slot="bot-reply-quote-bar"]')).toBeVisible();
+      await pageA.getByRole("textbox", { name: "Message Iris" }).fill("Fix only Safari");
+      await pageA.getByRole("button", { name: "Send", exact: true }).click();
       await expect(
         pageA.locator(
           '[data-slot="bot-decision-card"][data-kind="question"][data-state="resolved"]',
@@ -307,7 +310,7 @@ test.describe("Bot tasks, Runs, Guardrails, Decision cards, Inbox & Queue (SIGO-
       const transcript = readFileSync(transcriptFile, "utf8");
       expect(transcript).toContain("STEP1=yes");
       expect(transcript).toContain("STEP2=Use existing workspace vitest");
-      expect(transcript).toContain("STEP3=1");
+      expect(transcript).toContain("STEP3=Fix only Safari");
       expect(transcript).toContain("STEP4=y");
 
       // 5. Failing task auto-retries and escalates to Error DecisionCard, then test Queue mode ("Handle one by one")!

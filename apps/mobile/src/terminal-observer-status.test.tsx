@@ -157,6 +157,12 @@ vi.mock("./terminal-tools-menu.tsx", async () => {
   return {
     useTerminalTools: (props: Record<string, unknown>) => ({
       open: tools.open,
+      barItem: {
+        kind: "button",
+        icon: "ellipsis-horizontal",
+        accessibilityLabel: "More",
+        onPress: tools.open,
+      },
       sheet: createElement("ToolsMenu", props),
       feedback: null,
     }),
@@ -604,7 +610,7 @@ describe("TerminalObserver 断线保帧", () => {
     });
     await flush();
 
-    expect(toolsMenu(renderer).props.canRead).toBe(true);
+    expect(toolsMenu(renderer).props.onReadScreen).toEqual(expect.any(Function));
     act(() => (toolsMenu(renderer).props.onReadScreen as () => void)());
     await flush();
     expect(
@@ -614,7 +620,7 @@ describe("TerminalObserver 断线保帧", () => {
     act(() => stream.end());
     await flush();
     // After disconnecting, the menu can still read screen and the panel stays open so screen-reader users can inspect the last frame.
-    expect(toolsMenu(renderer).props.canRead).toBe(true);
+    expect(toolsMenu(renderer).props.onReadScreen).toEqual(expect.any(Function));
     expect(
       renderer.container.queryAll((element) => element.props.accessibilityViewIsModal === true),
     ).toHaveLength(1);

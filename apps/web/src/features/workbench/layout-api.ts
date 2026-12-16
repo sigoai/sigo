@@ -2,6 +2,7 @@ import { parseLayoutView, type LayoutView } from "@sigo/layout/client";
 import {
   layoutReceiptSchema,
   versionedLayoutSchema,
+  unsupportedLayoutIntentErrorSchema,
   type LayoutIntent,
   type VersionedLayout,
   type MovePaneIntent,
@@ -13,6 +14,7 @@ import { HTTPError } from "ky";
 import { EnvironmentRequestUnsent } from "../environment/channel-worker-bridge.ts";
 import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { layoutKey } from "./layout-keys.ts";
+import { usePaneRenameEdit } from "./layout-pane-rename.ts";
 import {
   beginMovePanePrediction,
   classifyMovePaneError,
@@ -66,6 +68,13 @@ export class LayoutWriteOutcomeUnknown extends Error {
   ) {
     super(message);
     this.name = "LayoutWriteOutcomeUnknown";
+  }
+}
+
+export class LayoutIntentUnsupported extends Error {
+  constructor() {
+    super("Layout intent unsupported.");
+    this.name = "LayoutIntentUnsupported";
   }
 }
 
@@ -191,6 +200,14 @@ async function sendLayoutEdit(
           expected = snapshot.version;
           continue;
         }
+        if (intent.kind === "rename-pane" && error.response.status === 400) {
+          const body: unknown = await error.response
+            .clone()
+            .json()
+            .catch(() => undefined);
+          if (unsupportedLayoutIntentErrorSchema.safeParse(body).success)
+            throw new LayoutIntentUnsupported();
+        }
         if (await isServerOutcomeUnknown(error)) throw new LayoutWriteOutcomeUnknown();
         throw error;
       }
@@ -238,6 +255,16 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
     // Write receipt carries layout only; keep repository projections from the previous read until the next refresh.
     client.setQueryData<LayoutView>(queryKey, (current) => mergeLayoutView(current, snapshot));
   }
+
+  const paneRename = usePaneRenameEdit({
+    queryKey,
+    publish,
+    unavailable: () => new LayoutWriteUnsent(),
+    send: (intent, version, onConflict) => {
+      if (computer?.access?.signal.aborted) throw new LayoutWriteUnsent();
+      return sendLayoutEdit(computer, coreId, version, intent, onConflict);
+    },
+  });
 
   const edit = useMutation({
     mutationKey: queryKey,
@@ -335,6 +362,10 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
     void client.invalidateQueries({ queryKey });
   }
 
-  const layout = prediction ? { ...authoritative, data: prediction } : authoritative;
-  return { layout, edit, movePane, refresh };
+  // Any newer authoritative snapshot replaces the predicted document without rebasing it.
+  const renameView = paneRename.prediction;
+  const view =
+    renameView && renameView.version === authoritative.data?.version ? renameView : prediction;
+  const layout = view ? { ...authoritative, data: view } : authoritative;
+  return { layout, edit, movePane, renamePane: paneRename.rename, refresh };
 }

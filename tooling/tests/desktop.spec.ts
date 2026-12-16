@@ -207,9 +207,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect(terminal()).toBeVisible();
     await page.getByLabel("Footer").getByRole("link", { name: "Settings" }).click();
-    await expect(page.getByRole("region", { name: "Local core" })).toContainText(
-      "Connected to local herdr-core",
-    );
+    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected to ");
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect(terminal()).toBeVisible();
 
@@ -242,9 +240,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
     // Cmd+, also opens Settings while a terminal has focus.
     await page.getByRole("region", { name: "Terminal screen" }).first().focus();
     await nativeKey(app, ",", ["meta"]);
-    await expect(page.getByRole("region", { name: "Local core" })).toContainText(
-      "Connected to local herdr-core",
-    );
+    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected to ");
     // Closing Settings restores the same observing Peek.
     await page.getByRole("button", { name: "Close settings" }).click();
     const desktopPeek = page.getByRole("dialog", { name: "desktop-probe peek" });
@@ -350,8 +346,8 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
     expect(facts.argv.slice(1)).toEqual(["-l"]);
     expect(facts.pid).toBeGreaterThan(0);
     await expect(paneFrames.first()).toHaveAttribute("data-focused", "false");
-    // Two cards sit on ground with 6px outer and inner gaps (ADR-0022); focused card uses brighter surface-card,
-    // unfocused card uses surface-card-dim without dimming content opacity (ADR-0023).
+    // Two cards sit on ground with 6px outer and inner gaps (ADR-0022); focused card uses brighter surface-pane,
+    // unfocused card uses surface-pane-dim without dimming content opacity (decisions 0023 / 0138).
     const [left, right] = [await box(paneFrames.first()), await box(paneFrames.last())];
     // Pane area dimensions may be fractional; after device-pixel rounding, difference is under 1px.
     expect(Math.abs(left.height - (panesBox.height - 12))).toBeLessThan(1);
@@ -371,10 +367,10 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         probe.remove();
         return color;
       }, token);
-    const [card, cardDim] = [await resolve("surface-card"), await resolve("surface-card-dim")];
-    expect(card).not.toBe(cardDim);
-    await expect.poll(() => look(paneFrames.first())).toEqual({ surface: cardDim, content: "1" });
-    await expect.poll(() => look(paneFrames.last())).toEqual({ surface: card, content: "1" });
+    const [pane, paneDim] = [await resolve("surface-pane"), await resolve("surface-pane-dim")];
+    expect(pane).not.toBe(paneDim);
+    await expect.poll(() => look(paneFrames.first())).toEqual({ surface: paneDim, content: "1" });
+    await expect.poll(() => look(paneFrames.last())).toEqual({ surface: pane, content: "1" });
 
     // Pane menu: expand / restore, font size, close.
     const menu = async (pane: ReturnType<typeof page.locator>, item: string) => {
@@ -634,9 +630,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
     await expect(page.getByRole("tab", { name: "Second tab" })).toBeVisible();
     // Local core can be changed in Settings -> General (the workbench no longer shows a core card).
     await page.goto(new URL("/?settings=general", page.url()).href);
-    await expect(page.getByRole("region", { name: "Local core" })).toContainText(
-      "Connected to local herdr-core",
-    );
+    await expect(page.getByRole("region", { name: "Local core" })).toContainText("Connected to ");
     await page.getByRole("button", { name: "Close settings" }).click();
     await page
       .getByRole("complementary", { name: "Sidebar" })

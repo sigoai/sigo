@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
+import { COLLAB_BLOCK_ID_ATTRIBUTE, collectYDocBlockIds } from "./block-ids.ts";
 import { buildDocumentBlockUpdate, documentEditorMarkdown } from "./document-edit.ts";
 import { COLLAB_XML_FRAGMENT_NAME, markdownToYjsState, yjsStateToMarkdown } from "./schema.ts";
 
@@ -75,5 +76,77 @@ describe("detached Document edits", () => {
     if (result.kind !== "updated") return;
     Y.applyUpdate(doc, result.update);
     expect(documentEditorMarkdown(doc)).toBe("Another Live Alpha\n\nDraft Beta");
+  });
+
+  it("addresses blocks by blockId even when Yjs item clocks differ, preserves blockIds on in-place edits, and assigns fresh unique blockIds on inserts", () => {
+    const baseDoc = new Y.Doc();
+    baseDoc.clientID = 101;
+    const liveDoc = new Y.Doc();
+    liveDoc.clientID = 909;
+    try {
+      const makeParagraph = (blockId: string, text: string) => {
+        const p = new Y.XmlElement("paragraph");
+        p.setAttribute(COLLAB_BLOCK_ID_ATTRIBUTE, blockId);
+        p.insert(0, [new Y.XmlText(text)]);
+        return p;
+      };
+
+      // Base snapshot has blocks "blk-a" and "blk-b" created under clientID 101.
+      baseDoc
+        .getXmlFragment(COLLAB_XML_FRAGMENT_NAME)
+        .insert(0, [makeParagraph("blk-a", "Alpha"), makeParagraph("blk-b", "Beta")]);
+      const base = Y.encodeStateAsUpdate(baseDoc);
+
+      // Live doc has completely different Yjs clientID/clocks AND reordered/edited "blk-a",
+      // while keeping the exact same blockIds ("blk-b" moved before "blk-a" and "blk-a" edited).
+      liveDoc
+        .getXmlFragment(COLLAB_XML_FRAGMENT_NAME)
+        .insert(0, [makeParagraph("blk-b", "Beta"), makeParagraph("blk-a", "Live Alpha")]);
+
+      // 1. Editing "blk-b" (untouched) and inserting a new block succeeds without conflict,
+      //    preserving "blk-b" and "blk-a" blockIds and giving the new block a fresh unique blockId.
+      const cleanEdit = buildDocumentBlockUpdate(
+        liveDoc,
+        base,
+        "Alpha\n\nUpdated Beta\n\nGamma",
+        [],
+      );
+      expect(cleanEdit.kind).toBe("updated");
+      if (cleanEdit.kind !== "updated") return;
+      Y.applyUpdate(liveDoc, cleanEdit.update);
+
+      const liveIds = collectYDocBlockIds(liveDoc);
+      expect(liveIds).toHaveLength(3);
+      expect(new Set(liveIds).size).toBe(3);
+      expect(liveIds).toContain("blk-a");
+      expect(liveIds).toContain("blk-b");
+      expect(documentEditorMarkdown(liveDoc)).toContain("Updated Beta");
+      expect(documentEditorMarkdown(liveDoc)).toContain("Live Alpha");
+      expect(documentEditorMarkdown(liveDoc)).toContain("Gamma");
+
+      // 2. Editing "blk-a" (which changed on liveDoc under a different clientID/clock) MUST conflict!
+      const conflictEdit = buildDocumentBlockUpdate(liveDoc, base, "Draft Alpha\n\nBeta", []);
+      expect(conflictEdit.kind).toBe("conflict");
+      if (conflictEdit.kind !== "conflict") return;
+      expect(conflictEdit.conflicts[0]).toMatchObject({
+        mine: "Draft Alpha",
+        theirs: "Live Alpha",
+      });
+
+      // 3. Choosing "mine" updates "blk-a" in-place and preserves "blk-a".
+      const [firstConflict] = conflictEdit.conflicts;
+      if (!firstConflict) throw new Error("Expected a conflict.");
+      const resolved = buildDocumentBlockUpdate(liveDoc, base, "Draft Alpha\n\nBeta", [
+        { ...firstConflict, choice: "mine" },
+      ]);
+      expect(resolved.kind).toBe("updated");
+      if (resolved.kind !== "updated") return;
+      Y.applyUpdate(liveDoc, resolved.update);
+      expect(collectYDocBlockIds(liveDoc)).toContain("blk-a");
+      expect(documentEditorMarkdown(liveDoc)).toContain("Draft Alpha");
+    } finally {
+      baseDoc.destroy();
+      liveDoc.destroy();
+    }
   });
 });

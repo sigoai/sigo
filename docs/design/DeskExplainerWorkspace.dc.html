@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop / Web - Explainers in Documents and Workspaces</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+/* Shared Explainers kit: the same rules appear in every Explainers board. */
+.xs { position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased }
+.xs-shell { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); isolation: isolate }
+.xs-ground { position: absolute; inset: 0 0 0 264px; background: var(--surface-ground) }
+.xs-btn { height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 500 13px/20px var(--font-sans); white-space: nowrap; text-decoration: none }
+.xs-btn.sm { height: 26px; padding: 0 10px; font-size: 12px }
+.xs-btn.ghost { background: transparent; color: var(--fg-muted) }
+.xs-btn.on { background: var(--fill-selected); color: var(--fg) }
+.xs-btn.primary { background: var(--accent); color: var(--fg-on-accent); font-weight: 600 }
+.xs-btn.danger { background: var(--danger); color: var(--fg-on-danger); font-weight: 600 }
+.xs-btn.link { height: auto; padding: 0; background: transparent; color: var(--accent) }
+.xs-btn[disabled] { background: var(--fill-regular); color: var(--fg-disabled); font-weight: 500 }
+.xs-btn kbd { font: 400 11px/16px var(--font-sans); color: var(--fg-subtle) }
+.xs-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted) }
+.xs-icon.sm { width: 24px; height: 24px }
+.xs-icon.on { background: var(--fill-selected); color: var(--fg) }
+.xs-av { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font: 600 10px/1 var(--font-sans) }
+.xs-av.lg { width: 24px; height: 24px; font-size: 11px }
+.xs-av.agent { background: var(--accent-dim); color: var(--accent) }
+.xs-tile { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); background: var(--tile-1); color: var(--fg-on-tile-1); font: 700 12px/1 var(--font-sans) }
+.xs-tile.plain { background: var(--fill-regular); color: var(--fg-muted) }
+.xs-muted { color: var(--fg-muted) } .xs-subtle { color: var(--fg-subtle) } .xs-small { font-size: 12px; line-height: 17px }
+.xs-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.xs-grow { flex: 1; min-width: 0 }
+.xs-dot { width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--accent) }
+.xs-dot.attention { background: var(--status-attention) } .xs-dot.active { background: var(--status-active) } .xs-dot.done { background: var(--status-done) }
+.xs-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500 }
+.xs-state.attention { color: var(--status-attention) } .xs-state.active { color: var(--status-active) } .xs-state.quiet { color: var(--fg-subtle); font-weight: 400 }
+.xs-spin { flex: none; display: block }
+.xs-pop { position: absolute; z-index: 30; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
+.xs-menu { padding: 6px }
+.xs-item { width: 100%; min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: 13px/20px var(--font-sans); text-align: left }
+.xs-item.on { background: var(--fill-selected) } .xs-item.danger { color: var(--danger) }
+.xs-item svg { flex: none; color: var(--fg-subtle) } .xs-item.danger svg { color: inherit }
+.xs-rule { height: 1px; margin: 6px 4px; background: var(--line-overlay) }
+.xs-switch { width: 32px; height: 20px; flex: none; box-sizing: border-box; display: flex; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off) }
+.xs-switch i { width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb) }
+.xs-switch[aria-checked="true"] { justify-content: flex-end; background: var(--fill-switch-on) }
+.xs-seg { height: 30px; flex: none; box-sizing: border-box; padding: 2px; display: inline-flex; gap: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment) }
+.xs-seg button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: 500 13px/20px var(--font-sans) }
+.xs-seg button[aria-selected="true"] { background: var(--fill-segment-on); color: var(--fg) }
+.xs-seg small { font-size: 12px; color: var(--fg-subtle) }
+.xs-thumb { position: relative; display: block; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-canvas); box-shadow: 0 0 0 1px var(--line) }
+.xs-thumb > div { position: absolute; top: 0; left: 0; width: 1040px; transform-origin: 0 0; pointer-events: none }
+.xs-scrim { position: absolute; z-index: 40; inset: 0; display: grid; place-items: center; background: var(--fill-scrim) }
+.xs-dialog { box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
+.xs-dialog h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600 }
+.xs-dialog p { margin: 6px 0 0; color: var(--fg-muted) }
+.xs-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
+.xs-toast { position: absolute; z-index: 30; left: calc(50% + 132px); bottom: 28px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-weight: 500; white-space: nowrap }
+/* Mentions: the chip follows the Document chip (neutral fill). Hovering shows the page itself. */
+.ek-card { position: absolute; inset: 52px 8px 8px 276px; overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest) }
+.ek-bar { height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 20px; color: var(--fg-muted) }
+.ek-doc { width: 680px; margin: 36px auto 0; font-size: 15px; line-height: 25px }
+.ek-doc h1 { margin: 0 0 18px; font-size: 30px; line-height: 38px; font-weight: 650; letter-spacing: -.02em } .ek-doc h2 { margin: 28px 0 8px; font-size: 19px; line-height: 26px; font-weight: 600 } .ek-doc p, .ek-doc ul { margin: 0 0 12px } .ek-doc ul { padding-left: 22px }
+.ek-chip { display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--fg); font-size: 14px; line-height: 22px; font-weight: 500; text-decoration: none; vertical-align: baseline; anchor-name: --ek-chip } .ek-chip svg { color: var(--fg-muted) } .ek-chip.locked { color: var(--fg-muted); font-weight: 400 }
+.ek-type { anchor-name: --ek-chip; color: var(--accent) }
+.ek-at { position-anchor: --ek-chip; left: anchor(left); top: calc(anchor(bottom) + 8px) }
+.ek-prop { display: grid; grid-template-columns: 120px 1fr; gap: 8px 12px; margin: 0 0 20px; font-size: 13px; line-height: 22px } .ek-prop dt { color: var(--fg-subtle) } .ek-prop dd { margin: 0 }
+</style>
+</helmet>
+<div class="{{themeClass}}">
+<div class="xs">
+  <sc-if value="{{reader}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskExplainerReader" theme="{{theme}}" view="member" copy="{{copy}}" gone="{{gone}}" count="{{count}}" hint-size="100%,900px"></dc-import></sc-if>
+  <sc-if value="{{copyMenu}}" hint-placeholder-val="{{ false }}"><div class="xs-pop xs-menu" role="menu" aria-label="Explainer actions" style="top: 96px; right: 18px; width: 248px"><button type="button" class="xs-item on" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.8.8M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.8-.8"></path></svg>Copy link</button><button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"></path><path d="M2.7 5.1 8 8.1l5.3-3M8 8.1v6"></path></svg>Add to Project…</button><div class="xs-rule" role="separator"></div><button type="button" class="xs-item danger" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.3 4.5l.6 8.5h6.2l.6-8.5"></path></svg>Remove from Payments…</button></div></sc-if>
+  <sc-if value="{{doc}}" hint-placeholder-val="{{ true }}">
+    <div class="xs-shell"><dc-import name="DeskShell" theme="{{theme}}" focus="none" explainer-entry="available" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import></div>
+    <div class="xs-ground" aria-hidden="true"></div>
+    <div style="position: absolute; z-index: 10; inset: 0 0 auto; height: 52px; pointer-events: none"><dc-import name="DeskWorkspaceBar" theme="{{theme}}" tab="{{tab}}" explainer-tab="available" primary="false" hint-size="100%,52px"></dc-import></div>
+    <main class="ek-card" aria-label="{{heading}}">
+      <div class="ek-bar"><span>{{crumb}}</span><span class="xs-subtle">/</span><span style="color: var(--fg); font-weight: 500">{{heading}}</span><span class="xs-grow"></span><span class="xs-small xs-subtle">Edited by Mei, 4m ago</span><button type="button" class="xs-icon" aria-label="More actions"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button></div>
+      <article class="ek-doc">
+        <h1>{{heading}}</h1>
+        <sc-if value="{{task}}" hint-placeholder-val="{{ false }}"><dl class="ek-prop"><dt>Status</dt><dd><span class="xs-state active"><svg class="xs-spin" viewBox="0 0 5 8" width="7" height="11" fill="currentColor" aria-hidden="true"><circle cx="1" cy="1" r="1"></circle><circle cx="4" cy="1" r="1"></circle><circle cx="4" cy="4" r="1"></circle><circle cx="4" cy="7" r="1"></circle></svg>In progress</span></dd><dt>Assignee</dt><dd>Ken</dd><dt>Project</dt><dd>Safari checkout</dd></dl></sc-if>
+        <p>On-call needs to answer from a phone. A laptop is not always within reach, and waiting until morning has cost us twice this quarter.</p>
+        <h2>How it works</h2>
+        <p>Before you change anything here, read <sc-if value="{{typing}}" hint-placeholder-val="{{ false }}"><span class="ek-type">@terminal</span><span aria-hidden="true" style="display: inline-block; width: 1.5px; height: 18px; vertical-align: -3px; background: var(--fg)"></span></sc-if><sc-if value="{{chip}}" hint-placeholder-val="{{ true }}"><a class="ek-chip" href="DeskExplainerReader.dc.html"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg>How a terminal reaches your phone</a></sc-if><sc-if value="{{locked}}" hint-placeholder-val="{{ false }}"><span class="ek-chip locked"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>Private Explainer</span></sc-if><sc-if value="{{ended}}" hint-placeholder-val="{{ true }}">. It covers who sets the size and what happens when a link drops.</sc-if></p>
+        <h2>What is left</h2>
+        <ul><li>Approve a request from the lock screen</li><li>Show which device is in control</li><li>Try it on hotel Wi-Fi with the on-call group</li></ul>
+      </article>
+    </main>
+    <sc-if value="{{typing}}" hint-placeholder-val="{{ false }}">
+      <div class="xs-pop xs-menu ek-at" role="listbox" aria-label="Mention" style="width: 400px">
+        <div class="xs-small xs-subtle" style="padding: 4px 10px">Explainers</div>
+        <button type="button" class="xs-item on" role="option" aria-selected="true" style="min-height: 54px"><span class="xs-thumb" style="width: 60px; height: 38px; flex: none; border-radius: var(--radius-inner)"><div style="transform: scale(.0577)"><dc-import name="ExplainerPage" theme="{{theme}}" hint-size="1040px,640px"></dc-import></div></span><span class="xs-grow"><span class="xs-cut" style="display: block; font-weight: 500">How a terminal reaches your phone</span><span class="xs-small xs-subtle">Only you</span></span></button>
+        <div class="xs-small xs-subtle" style="padding: 8px 10px 4px">Tasks</div>
+        <button type="button" class="xs-item" role="option" aria-selected="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"></circle></svg><span class="xs-cut">PAY-52 Terminal link in alerts</span></button>
+      </div>
+    </sc-if>
+    <sc-if value="{{offer}}" hint-placeholder-val="{{ false }}">
+      <section class="xs-pop ek-at" role="dialog" aria-labelledby="ek-offer" style="width: 340px; padding: 14px 16px"><h2 id="ek-offer" style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">Share it with Payments?</h2><p class="xs-muted" style="margin: 4px 0 12px">Only you can open this page. Others here see “Private Explainer”.</p><div style="display: flex; gap: 8px"><button type="button" class="xs-btn primary">Share with Payments</button><button type="button" class="xs-btn">Keep private</button></div></section>
+    </sc-if>
+    <sc-if value="{{preview}}" hint-placeholder-val="{{ false }}">
+      <a class="xs-pop ek-at" href="DeskExplainerReader.dc.html" style="width: 340px; padding: 8px; text-decoration: none"><span class="xs-thumb" style="height: 200px"><div style="transform: scale(.3115)"><dc-import name="ExplainerPage" theme="{{theme}}" hint-size="1040px,640px"></dc-import></div></span><span style="display: block; padding: 10px 8px 6px"><span style="display: block; font-size: 14px; font-weight: 600">How a terminal reaches your phone</span><span class="xs-small xs-subtle">Leen · v5, today · 3 source files changed</span></span></a>
+    </sc-if>
+  </sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"view":{"editor":"enum","options":["mention-picker","mention-share","mention-preview","mention-private","mention-task","workspace-copy","copy-menu","no-longer-shared"],"default":"mention-preview"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const view = this.props.view ?? 'mention-preview';
+    const is = (...names) => names.includes(view);
+    const reader = is('workspace-copy', 'copy-menu', 'no-longer-shared');
+    const task = is('mention-task');
+    const typing = is('mention-picker');
+    const locked = is('mention-private');
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', reader, copy: is('workspace-copy', 'copy-menu'), copyMenu: is('copy-menu'), gone: is('no-longer-shared'), count: 2,
+      doc: !reader, task, tab: task ? 'tasks' : 'documents', crumb: task ? 'PAY-47' : 'Runbooks', heading: task ? 'Answer an agent from the lock screen' : 'On-call from a phone',
+      typing, ended: !typing, locked, chip: !typing && !locked, offer: is('mention-share'), preview: is('mention-preview')
+    };
+  }
+}
+</script>
+</body>
+</html>

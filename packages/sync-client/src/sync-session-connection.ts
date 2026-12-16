@@ -1,0 +1,78 @@
+import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
+import { isBrowserOffline } from "./sync-transport.ts";
+
+export function scheduleReconnect(runtime: SyncSessionRuntime): void {
+  if (!runtime.autoReconnect || runtime.closed || runtime.revoked || !runtime.leader) return;
+  if (runtime.reconnectTimer !== null) return;
+  const delay = Math.min(
+    runtime.reconnectMaxDelayMs,
+    runtime.reconnectBaseDelayMs * 2 ** Math.min(runtime.reconnectAttempt, 6),
+  );
+  runtime.reconnectAttempt += 1;
+  runtime.reconnectTimer = setTimeout(() => {
+    runtime.reconnectTimer = null;
+    void runtime.connectLeaderSocket();
+  }, delay);
+}
+
+export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<void> {
+  if (runtime.closed || runtime.revoked || !runtime.leader || runtime.connecting) return;
+  if (isBrowserOffline()) {
+    runtime.setStatus("disconnected");
+    return;
+  }
+  runtime.connecting = true;
+  let connectedSocket: NonNullable<SyncSessionRuntime["activeSocket"]> | null = null;
+  let stream: AsyncIterable<unknown> | null = null;
+  try {
+    runtime.setStatus("connecting");
+    const { socket, client } = await runtime.options.transport.connect();
+    if (runtime.closed || runtime.revoked || !runtime.leader) {
+      socket.close(1000, "closed");
+      return;
+    }
+
+    connectedSocket = socket;
+    runtime.activeSocket = socket;
+    runtime.activeRpcClient = client;
+
+    socket.addEventListener("close", (rawEvent: Event) => {
+      if (runtime.activeSocket === socket) {
+        runtime.activeSocket = null;
+        runtime.activeRpcClient = null;
+      }
+      if (runtime.closed || runtime.revoked) return;
+      const reason = runtime.options.transport.readRevokedCloseReason?.(rawEvent);
+      if (reason !== undefined) {
+        void runtime.handleRevoked(reason);
+        return;
+      }
+      runtime.setStatus("disconnected");
+      runtime.scheduleReconnect();
+    });
+
+    stream = await client.sync({ sinceSeq: runtime.needsCollectionSnapshot ? 0 : runtime.seq });
+  } catch {
+    if (!runtime.closed && !runtime.revoked && runtime.leader) {
+      const wasRevoked = await runtime.probeAccessRevocation();
+      if (!wasRevoked && !runtime.closed && !runtime.revoked) {
+        runtime.setStatus("disconnected");
+        runtime.scheduleReconnect();
+      }
+    }
+    return;
+  } finally {
+    runtime.connecting = false;
+  }
+
+  if (!connectedSocket || !stream) return;
+  try {
+    for await (const rawEvent of stream) {
+      if (runtime.closed || runtime.revoked || runtime.activeSocket !== connectedSocket) break;
+      const event = runtime.options.transport.decodeEvent(rawEvent);
+      if (event) runtime.applyEvent(event);
+    }
+  } catch {
+    // Socket close listener handles disconnect, revocation, and reconnect.
+  }
+}

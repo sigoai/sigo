@@ -108,6 +108,9 @@ export function buildCliArgs(request: CliSubprocessRequest, mcpConfigPath?: stri
     if (includeModel) {
       args.push("--model", request.modelId);
     }
+    if (request.effort) {
+      args.push("--effort", request.effort);
+    }
     if (mcpConfigPath) {
       args.push("--strict-mcp-config", "--mcp-config", mcpConfigPath);
     }
@@ -118,18 +121,17 @@ export function buildCliArgs(request: CliSubprocessRequest, mcpConfigPath?: stri
   }
 
   if (request.adapter === "codex-app-server") {
-    if (request.mode === "delta" && request.cliSessionId) {
-      const args = ["exec", "resume", "--json", "--skip-git-repo-check"];
-      if (includeModel) {
-        args.push("--model", request.modelId);
-      }
-      args.push(request.cliSessionId, "-");
-      return args;
-    }
-    const args = ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only"];
+    const resume = request.mode === "delta" && request.cliSessionId;
+    const args = resume
+      ? ["exec", "resume", "--json", "--skip-git-repo-check"]
+      : ["exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only"];
     if (includeModel) {
       args.push("--model", request.modelId);
     }
+    if (request.effort) {
+      args.push("-c", `model_reasoning_effort="${request.effort}"`);
+    }
+    if (resume) args.push(resume);
     args.push("-");
     return args;
   }
@@ -141,6 +143,9 @@ export function buildCliArgs(request: CliSubprocessRequest, mcpConfigPath?: stri
   }
   if (includeModel) {
     args.push("--model", request.modelId);
+  }
+  if (request.effort) {
+    args.push("--effort", request.effort);
   }
   args.push(`--print=${prompt}`);
   return args;

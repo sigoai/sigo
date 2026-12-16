@@ -7,6 +7,8 @@ date: 2026-12
 
 # 0059 Selection and focus are flat: no shadow on focused panes or segment thumbs
 
+> Superseded in part by [0138](./0138-pane-focus-by-background-only.md) (2026-12-14): the "Pane focus" rule below no longer uses `elevation-rest` or `surface-card` / `surface-card-dim`; pane cards use borderless `surface-pane` / `surface-pane-dim` backgrounds with no hairline or shadow at all. The flat segment-thumb and `elevation-lift` rules remain in effect.
+
 > 2026-12-04, decided by the owner: a focused pane does not lift, and the selected thumb of a segmented control (tabs included) casts no shadow. Contrast with the ground or track does the work, as in herdr and iOS.
 
 ## Background

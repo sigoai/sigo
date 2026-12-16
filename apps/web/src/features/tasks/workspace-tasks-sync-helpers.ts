@@ -1,7 +1,21 @@
 import { openCollabDocument } from "@sigo/collab/client";
 import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
-import { parseDeletedTaskConflict, type UpdateTaskOptimisticallyInput } from "@sigo/tasks/client";
-import type { ResolvedTask, TaskRow } from "@sigo/tasks/contract";
+import { parseDocumentMoveCycleConflict } from "@sigo/documents/contract";
+import {
+  parseDeletedTaskConflict,
+  type CreateTaskOptimisticallyHandle,
+  type CreateTaskOptimisticallyInput,
+  type CreateTasksOptimisticallyInput,
+  type CreateTasksOptimisticallyHandle,
+  type UpdateTaskOptimisticallyInput,
+} from "@sigo/tasks/client";
+import {
+  MOVE_TASK_MUTATION,
+  moveTaskInputSchema,
+  type MoveTaskPositionInput,
+  type ResolvedTask,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import type {
   WorkspaceMutationRejection,
@@ -165,7 +179,6 @@ export function buildRevertPatch(
     ...(patch.ownerId !== undefined && { ownerId: task.ownerId }),
     ...(patch.dueDate !== undefined && { dueDate: task.dueDate }),
     ...(patch.projectId !== undefined && { projectId: task.projectId }),
-    ...(patch.parentTaskId !== undefined && { parentTaskId: task.parentTaskId }),
   };
 }
 
@@ -180,7 +193,102 @@ export interface TaskToastNotice {
   readonly id: number;
   readonly kind: "undo" | "rejected" | "info";
   readonly message: string;
+  readonly detail?: string | undefined;
+  readonly action?: { readonly label: string; readonly onSelect: () => void } | undefined;
+  readonly recoveredTask?:
+    | {
+        readonly identifier: string;
+        readonly parentIdentifier: string;
+      }
+    | undefined;
   readonly undoable: boolean;
+}
+
+export interface WorkspaceTasksContextValue {
+  readonly descriptionConversion?:
+    | import("./use-task-description-conversions.ts").TaskDescriptionConversions
+    | undefined;
+  readonly workspace: Workspace;
+  readonly serviceOrigin: string;
+  readonly session: WorkspaceSyncSession;
+  readonly members: readonly WorkspaceMember[];
+  readonly currentAccountId: string | null;
+  readonly role: WorkspaceRole;
+  readonly canMutate: boolean;
+  readonly syncStatus: WorkspaceSyncStatus;
+  readonly sessionSeq: number;
+  readonly workspaceKey: string;
+  readonly pendingCount: number;
+  readonly isOffline: boolean;
+  readonly isDesktop: boolean;
+  readonly isHydrating: boolean;
+  readonly isFirstLoad: boolean;
+  readonly loadProgress: WorkspaceSyncProgress | null;
+  readonly toastNotice: TaskToastNotice | null;
+  readonly newTaskOpen: boolean;
+  readonly newTaskInitialTitle: string | undefined;
+  readonly newTaskInitialProjectId: string | undefined;
+  readonly taskProjectFilterId: string | undefined;
+  readonly setTaskProjectFilterId: (id: string | undefined) => void;
+  readonly setNewTaskOpen: (open: boolean) => void;
+  readonly openNewTask: (initialTitle?: string, initialProjectId?: string) => void;
+  readonly createTask: (input: CreateTaskOptimisticallyInput) => CreateTaskOptimisticallyHandle;
+  readonly createTaskBatch: (
+    input: CreateTasksOptimisticallyInput,
+  ) => CreateTasksOptimisticallyHandle;
+  readonly updateTask: (
+    task: TaskRow,
+    patch: Omit<UpdateTaskOptimisticallyInput, "id">,
+    toastMessage: string,
+  ) => void;
+  readonly deleteTask: (task: TaskRow) => void;
+  readonly restoreTask: (taskId: string, optimisticTask?: TaskRow) => Promise<TaskRow | null>;
+  readonly resolveTaskIdentifier: (
+    identifier: string,
+    workspaceId?: string,
+  ) => Promise<ResolvedTask | null>;
+  readonly undoLast: () => void;
+  readonly moveTask: (move: MoveTaskPositionInput) => void;
+  readonly recordWorkspaceUndo: (
+    mutationId: string,
+    label: string,
+    undo: () => void,
+    detail?: string,
+  ) => void;
+  readonly showInfoToast: (message: string) => void;
+  readonly dismissToast: () => void;
+  readonly getAuthToken: () => Promise<string>;
+  readonly setCollabRoomActive: (roomId: string, active: boolean) => void;
+  readonly setCollabPendingCount: (roomId: string, count: number) => void;
+  readonly queueNewTaskCollabSync: (
+    taskId: string,
+    descriptionMarkdown: string,
+    confirmed: Promise<TaskRow>,
+  ) => Promise<void>;
+}
+
+export interface CollabPendingCountsState {
+  readonly workspaceId: string | null;
+  readonly counts: Readonly<Record<string, number>>;
+}
+
+export function updateCollabPendingCounts(
+  prev: CollabPendingCountsState,
+  workspaceId: string | null,
+  roomId: string,
+  count: number,
+): CollabPendingCountsState {
+  const normalized = Math.max(0, Math.floor(count));
+  const currentCounts = prev.workspaceId === workspaceId ? prev.counts : {};
+  const existing = currentCounts[roomId] ?? 0;
+  if (existing === normalized && prev.workspaceId === workspaceId) return prev;
+  const nextCounts = { ...currentCounts };
+  if (normalized === 0) {
+    delete nextCounts[roomId];
+  } else {
+    nextCounts[roomId] = normalized;
+  }
+  return { workspaceId, counts: nextCounts };
 }
 
 export interface WorkspaceTasksSyncProviderProps {
@@ -247,6 +355,18 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
   if (deletedConflict) {
     return `${deletedConflict.identifier} was deleted by ${deletedConflict.deletedByName}`;
   }
+  if (rejection.type.startsWith("documents.")) {
+    if (parseDocumentMoveCycleConflict(rejection.data)) {
+      return "Could not move Document inside itself or one of its nested Documents. Position restored.";
+    }
+    if (rejection.code === "GUEST_READ_ONLY") {
+      return "Guests can view Documents but cannot edit them.";
+    }
+    if (rejection.code === "FORBIDDEN") {
+      return "You no longer have permission to edit Documents in this Workspace.";
+    }
+    return rejection.reason || "Could not save that Document change.";
+  }
   if (rejection.type.startsWith("projects.")) {
     if (rejection.code === "GUEST_READ_ONLY")
       // oxlint-disable-next-line sigo/terminology -- existing Task Project rejection copy (Decision 0124)
@@ -263,4 +383,16 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
     return "You no longer have permission to edit Tasks in this Workspace.";
   }
   return rejection.reason || "Could not save that change.";
+}
+
+export function formatTaskMoveRejection(
+  rejection: WorkspaceMutationRejection,
+): Pick<TaskToastNotice, "message" | "detail"> | undefined {
+  if (rejection.type !== MOVE_TASK_MUTATION) return undefined;
+  const move = moveTaskInputSchema.safeParse(rejection.payload);
+  if (!move.success) return undefined;
+  return {
+    message: "undoOperationId" in move.data ? "Could not undo" : "Task moved back",
+    detail: formatMutationRejectionMessage(rejection),
+  };
 }

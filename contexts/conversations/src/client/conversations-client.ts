@@ -1,6 +1,8 @@
 import { MAX_TERMINAL_IMAGE_BYTES, TERMINAL_IMAGE_CHUNK_BYTES } from "@sigo/terminals/contract";
 
 import {
+  answerKeysSchema,
+  type ConversationAnswerFailure,
   type ConversationCommand,
   type ConversationConfigFailure,
   type ConversationImageFailure,
@@ -34,6 +36,7 @@ export function createConversationsClient(
 ): ConversationsClient {
   const reconnectBaseMs = options.reconnectBaseDelayMs ?? 300;
   const reconnectMaxMs = options.reconnectMaxDelayMs ?? 5_000;
+  const closeDelayMs = options.closeDelayMs ?? 60_000;
   const subscriptions = new Map<string, Subscription>();
   let nextId = 1;
   let transport: ConversationsTransport | undefined;
@@ -48,6 +51,7 @@ export function createConversationsClient(
   let nextSeq = 1;
   const sends = new Map<number, (outcome: "sent" | ConversationSendFailure) => void>();
   const stops = new Map<number, (outcome: "stopped" | ConversationStopFailure) => void>();
+  const answers = new Map<number, (outcome: "sent" | ConversationAnswerFailure) => void>();
   const configs = new Map<number, (outcome: "set" | ConversationConfigFailure) => void>();
   const images = new Map<number, (outcome: { path: string } | ConversationImageFailure) => void>();
   const commandLists = new Map<number, (commands: readonly ConversationCommand[]) => void>();
@@ -119,6 +123,8 @@ export function createConversationsClient(
     sends.clear();
     for (const settle of stops.values()) settle("unknown");
     stops.clear();
+    for (const settle of answers.values()) settle("unknown");
+    answers.clear();
     for (const settle of configs.values()) settle("unknown");
     configs.clear();
     for (const settle of images.values()) settle("failed");
@@ -200,6 +206,7 @@ export function createConversationsClient(
     onEnd: options.onEnd,
     sends,
     stops,
+    answers,
     configs,
     images,
     commandLists,
@@ -214,6 +221,8 @@ export function createConversationsClient(
       const key = conversationKey(reference);
       let subscription = subscriptions.get(key);
       if (subscription?.state.status === "closed") subscription = undefined;
+      clearTimeout(subscription?.closeTimer);
+      if (subscription) delete subscription.closeTimer;
       if (!subscription) {
         subscription = {
           id: nextId++,
@@ -235,10 +244,16 @@ export function createConversationsClient(
       return () => {
         joined.listeners.delete(listener);
         if (joined.listeners.size > 0 || subscriptions.get(key) !== joined) return;
-        subscriptions.delete(key);
-        if (joined.state.status !== "closed" && (transport || connecting)) {
-          sendFrame({ id: joined.id, op: "close" });
-        }
+        // Switching tabs or views unmounts the pane; coming back within the delay reuses the open conversation
+        // instead of loading the transcript again. Host daemon keeps tailing it until then.
+        joined.closeTimer = setTimeout(() => {
+          delete joined.closeTimer;
+          if (joined.listeners.size > 0 || subscriptions.get(key) !== joined) return;
+          subscriptions.delete(key);
+          if (joined.state.status !== "closed" && (transport || connecting)) {
+            sendFrame({ id: joined.id, op: "close" });
+          }
+        }, closeDelayMs);
       };
     },
     getState: (reference) => subscriptions.get(conversationKey(reference))?.state ?? LOADING,
@@ -271,6 +286,19 @@ export function createConversationsClient(
         stops.set(seq, resolve),
       );
       sendFrame({ id: subscription.id, op: "stop", seq });
+      return outcome;
+    },
+    answer(reference, entry, keys) {
+      const subscription = subscriptions.get(conversationKey(reference));
+      if (subscription?.state.status !== "open") return Promise.resolve("not_open");
+      // A key this client does not know would break the channel (a known op that fails its schema): nothing is sent.
+      const named = answerKeysSchema.safeParse(keys);
+      if (!named.success) return Promise.resolve("unavailable");
+      const seq = nextSeq++;
+      const outcome = new Promise<"sent" | ConversationAnswerFailure>((resolve) =>
+        answers.set(seq, resolve),
+      );
+      sendFrame({ id: subscription.id, op: "answer", seq, entry, keys: named.data });
       return outcome;
     },
     setConfig(reference, configId, value) {

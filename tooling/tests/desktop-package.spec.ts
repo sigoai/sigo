@@ -149,7 +149,10 @@ test("installed package discovers a local core and delivers terminal input @desk
         );
       throw error;
     }
-    await terminal.press("Enter");
+    const input = terminal.getByRole("textbox", { name: "Terminal input" });
+    await expect(input).toBeAttached({ timeout: intelUnderRosetta ? 90_000 : 20_000 });
+    await terminal.click();
+    await expect(input).toBeFocused();
     await page.keyboard.type("sigo release probe");
     await page.keyboard.press("Enter");
     await expect

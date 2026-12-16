@@ -1,7 +1,7 @@
 // Capture screen for design conformance: shows one Gallery state, alone, horizontally centred at a fixed inset the conformance tooling can crop
 // (protocol in gallery-capture.ts and tooling/design/src/simulator-source.ts). Dev builds only, like the Gallery.
 import { useEffect } from "react";
-import { Appearance, StatusBar, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Appearance, LogBox, StatusBar, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import type { CaptureRequest } from "./gallery-capture.ts";
 import { matchGalleryLabel } from "./gallery-capture.ts";
@@ -28,6 +28,11 @@ export function GalleryCaptureScreen({ request }: { readonly request: CaptureReq
     if (scheme !== undefined) Appearance.setColorScheme(scheme);
   }, [scheme]);
   useEffect(() => () => Appearance.setColorScheme("unspecified"), []);
+  // Developer warnings stay in Metro's log and out of the photographed state.
+  useEffect(() => {
+    LogBox.ignoreAllLogs(true);
+    return () => LogBox.ignoreAllLogs(false);
+  }, []);
 
   const screenWidth = useWindowDimensions().width;
   const state = request.kind === "state" ? findState(request.component, request.state) : undefined;

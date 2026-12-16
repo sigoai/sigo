@@ -25,18 +25,34 @@ afterEach(() => {
 
 const fake = vi.hoisted(() => ({
   state: { status: "loading" } as ConversationState,
+  os: "android",
+  attachmentChoice: 0,
+  pick: vi.fn(),
   listeners: new Set<() => void>(),
   send: vi.fn(async (): Promise<string> => "sent"),
   inbox: undefined as TerminalInbox | undefined,
-  preview: vi.fn(async () => ({ status: "current" })),
+  preview: vi.fn(async () => ({ status: "current", tail: ["Advance?", "  1. Yes"], agent: null })),
   reply: vi.fn(async () => ({ status: "sent" })),
   stop: vi.fn(async (): Promise<string> => "not_stopped"),
-  setConfig: vi.fn(async (): Promise<string> => "failed"),
+  answer: vi.fn(async (): Promise<string> => "sent"),
   commands: vi.fn(async () => [{ name: "compact", description: "Compact the conversation" }]),
   upload: vi.fn(async (): Promise<{ path: string } | string> => ({ path: "'/tmp/sigo-chat.png'" })),
 }));
 
-vi.mock("react-native", () => ({ View: "View" }));
+vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return fake.os;
+    },
+  },
+  ActionSheetIOS: {
+    showActionSheetWithOptions: (_: unknown, choose: (choice: number) => void) =>
+      choose(fake.attachmentChoice),
+  },
+  View: "View",
+}));
+vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: fake.pick }));
+vi.mock("expo-clipboard", () => ({ getImageAsync: vi.fn() }));
 vi.mock("./ui/index.ts", () => ({ Callout: "Callout", ChatThread: "ChatThread" }));
 vi.mock("./inbox/inbox-screen.tsx", () => ({ useNow: () => 1_000 }));
 vi.mock("./conversations-channel.ts", () => {
@@ -49,7 +65,7 @@ vi.mock("./conversations-channel.ts", () => {
     send: fake.send,
     uploadImage: fake.upload,
     stop: fake.stop,
-    setConfig: fake.setConfig,
+    answer: fake.answer,
     commands: fake.commands,
     loadOlder: vi.fn(),
     retry: vi.fn(),
@@ -60,6 +76,7 @@ vi.mock("./files-channel.ts", () => ({ filesClientFor: () => ({}) }));
 // The system paste button is native; Chat only needs the operation it starts.
 vi.mock("./terminal-system-paste.tsx", () => ({ TerminalSystemPaste: "TerminalSystemPaste" }));
 vi.mock("react-native-quick-base64", () => ({
+  fromByteArray: (data: Uint8Array) => Buffer.from(data).toString("base64"),
   toByteArray: (data: string) => Uint8Array.from(Buffer.from(data, "base64")),
 }));
 vi.mock("./environment-api.ts", () => ({
@@ -178,16 +195,21 @@ test("draws the conversation, its request card from the Inbox, and answers throu
   const props = thread(renderer).props;
   expect(props.status).toBe("open");
   expect(props.entries).toContainEqual(expect.objectContaining({ kind: "user", text: "ship it" }));
+  // Bare keys: the card shows the terminal's last lines, read once per request (as on Web).
   expect(props.request).toEqual({
     question: "Advance to done?",
+    tail: ["Advance?", "  1. Yes"],
     waitedSince: 400,
     now: 1_000,
     others: 1,
   });
   expect(props.onLoadOlder).toBeTypeOf("function");
 
-  await act(async () => props.onKey("1"));
   expect(fake.preview).toHaveBeenCalledOnce();
+
+  await act(async () => props.onKey("1"));
+  // Quick reply checks the request is still current before it sends.
+  expect(fake.preview).toHaveBeenCalledTimes(2);
   expect(fake.reply).toHaveBeenCalledWith(
     expect.anything(),
     entry(reference, {}).request,
@@ -319,6 +341,41 @@ test("offers @ files and the system paste button once Chat is open; a pasted ima
   expect(notice(renderer)).toBe("This device can view this terminal but not type into it.");
 });
 
+test("iOS keeps selected photos outside the text and restores them when sending fails", async () => {
+  fake.os = "ios";
+  fake.state = { status: "open", conversationId: "c1", entries: [] };
+  fake.pick.mockResolvedValueOnce({
+    canceled: false,
+    assets: [
+      { uri: "file:///first.jpg", base64: "/9j/" },
+      { uri: "file:///second.jpg", base64: "/9j/" },
+    ],
+  });
+  fake.upload.mockResolvedValueOnce({ path: "'/tmp/first.jpg'" });
+  fake.upload.mockResolvedValueOnce({ path: "'/tmp/second.jpg'" });
+  const renderer = await screen();
+  try {
+    await act(async () => thread(renderer).props.onAttach());
+    const photos = thread(renderer).props.images;
+    expect(photos.items.map((item: { status: string }) => item.status)).toEqual(["ready", "ready"]);
+    expect(thread(renderer).props.draft).toBe("");
+    fake.send.mockResolvedValueOnce("blocked");
+    await act(async () => thread(renderer).props.onSend("Compare"));
+    expect(fake.send).toHaveBeenLastCalledWith(
+      reference,
+      "'/tmp/first.jpg' '/tmp/second.jpg' Compare",
+    );
+    expect(thread(renderer).props.images.items).toHaveLength(2);
+    act(() => photos.onRemove(photos.items[0].id));
+    fake.send.mockResolvedValueOnce("sent");
+    await act(async () => thread(renderer).props.onSend(""));
+    expect(fake.send).toHaveBeenLastCalledWith(reference, "'/tmp/second.jpg'");
+    expect(thread(renderer).props.images.items).toHaveLength(0);
+  } finally {
+    fake.os = "android";
+  }
+});
+
 test("greys out attaching for an agent that takes no images, and says why when tapped (decision 0107)", async () => {
   fake.state = { status: "open", conversationId: "c1", entries: [], images: false };
   const renderer = await screen();
@@ -354,53 +411,66 @@ test("offers Stop only while the agent works; when core saw no stop it says so a
   fake.inbox = undefined;
 });
 
-test("offers settings before the first message and follows the opened conversation", async () => {
-  const config = [
-    { id: "effort", name: "Effort", value: "Effort", choices: [{ value: "high", name: "High" }] },
-  ];
-  fake.state = { status: "notStarted", config };
-  fake.setConfig.mockResolvedValueOnce("set");
+test("a question the agent did not stop for is answered through the conversation while it works (decision 0131)", async () => {
+  fake.state = {
+    status: "open",
+    conversationId: "c1",
+    entries: [
+      { kind: "user", id: "u1", text: "pick a color" },
+      {
+        kind: "assistant",
+        id: "call_q1",
+        text: "Which color?",
+        ask: {
+          question: "Which color?",
+          options: [
+            { label: "Red", keys: ["shift+left", "1"] },
+            { label: "Green", keys: ["shift+left", "2"] },
+          ],
+        },
+      },
+    ],
+  };
+  fake.inbox = {
+    entries: [entry(reference, { state: "working", kind: null, message: null, request: null })],
+    fallback: null,
+  };
   const renderer = await screen();
-  expect(thread(renderer).props.settings).toEqual(config);
-  await act(async () => thread(renderer).props.onSetting("effort", "high"));
-  expect(fake.setConfig).toHaveBeenCalledWith(reference, "effort", "high");
-  expect(thread(renderer).props.settings).toMatchObject([{ id: "effort", value: "high" }]);
-  await act(async () => setState({ status: "open", conversationId: "c1", entries: [] }));
-  expect(thread(renderer).props.settings).toBeUndefined();
-  await act(async () => renderer.unmount());
+  await vi.waitFor(() =>
+    expect(thread(renderer).props.request).toMatchObject({ question: "Which color?" }),
+  );
+  expect(thread(renderer).props.request.options).toMatchObject([
+    { key: "1", text: "Red" },
+    { key: "2", text: "Green" },
+    { key: "3", text: "Other reply…", opensTerminal: true },
+  ]);
+  await act(async () => thread(renderer).props.onKey("2"));
+  expect(fake.answer).toHaveBeenCalledWith(reference, "call_q1", ["shift+left", "2"]);
+  expect(fake.reply).not.toHaveBeenCalled();
+  expect(thread(renderer).props.request).toBeUndefined();
+  fake.inbox = undefined;
 });
 
-test("shows a bridge agent's settings and commands, and says why a setting did not change (SIGO-512)", async () => {
+test("offers slash commands without agent settings on mobile", async () => {
   const config = [
     {
-      id: "mode",
-      name: "Mode",
+      id: "model",
+      name: "Model",
       value: "default",
-      choices: [
-        { value: "default", name: "Default" },
-        { value: "plan", name: "Plan" },
-      ],
+      choices: [{ value: "default", name: "Default" }],
     },
   ];
-  fake.state = { status: "open", conversationId: "c1", entries: [], config };
-  const renderer = await render(
-    <TerminalChat
-      environment={{} as EnvironmentConnection}
-      reference={reference}
-      draftTarget={defaultDraftTarget}
-      active
-      onTerminal={vi.fn()}
-      onInbox={vi.fn()}
-    />,
-  );
-  await vi.waitFor(() => expect(thread(renderer).props.settings).toEqual(config));
+  fake.state = { status: "notStarted", config };
+  const renderer = await screen();
+  expect(thread(renderer).props.settings).toBeUndefined();
+  expect(thread(renderer).props.onSetting).toBeUndefined();
+
+  await act(async () => setState({ status: "open", conversationId: "c1", entries: [], config }));
+  expect(thread(renderer).props.settings).toBeUndefined();
+  expect(thread(renderer).props.onSetting).toBeUndefined();
   await expect(thread(renderer).props.listCommands()).resolves.toEqual([
     { name: "compact", description: "Compact the conversation" },
   ]);
-  await act(async () => thread(renderer).props.onSetting("mode", "plan"));
-  expect(fake.setConfig).toHaveBeenCalledWith(reference, "mode", "plan");
-  const callout = renderer.container.queryAll((node) => node.type === "Callout")[0];
-  expect(callout?.props.children).toBe("The agent didn't take that setting.");
 });
 
 test("preserves Chat draft per terminal across unmount/remount, keeps Terminal view draft separate, and clears on send or access abort (SIGO-613)", async () => {

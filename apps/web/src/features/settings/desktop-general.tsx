@@ -10,14 +10,19 @@ import {
   Skeleton,
   Switch,
 } from "../../ui/index.ts";
-import { DesktopCoreCard } from "../desktop/desktop-core.tsx";
+import { LocalCoreRow } from "../desktop/desktop-core.tsx";
 import { desktopLoginItemSchema, type DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { DesktopComputerStatus } from "./desktop-computer-status.tsx";
+import { useLocalCore } from "../environment/use-local-environment.ts";
+import {
+  DesktopComputerStatus,
+  RemoveSigoRow,
+  useSigoRemovable,
+} from "./desktop-computer-status.tsx";
 import { DesktopUpdatesSection } from "./desktop-updates.tsx";
 
-// "General" settings page (desktop and local browser). No dedicated board (DeskAppearance nav includes "General"):
-// reuses Settings section headings and the switch row styling from "Require approval for new devices".
+// "General" settings page (DeskSettingsGeneral, decision 0143): Startup, Updates, This computer, then Advanced
+// (Local core, Remove Sigo). The local browser has no Host, so it shows only This computer and Local core.
 
 const loginItemKey = ["desktop-login-item"] as const;
 
@@ -60,18 +65,23 @@ function useSetLoginItem() {
   });
 }
 
-/**
- * "General" page: launch Sigo in the background at login (desktop only), Host daemon status, and local core.
- * Local browser has no Host so the launch-at-login toggle is omitted.
- */
 export function DesktopGeneral() {
   const desktop = useDesktopBridge();
+  const core = useLocalCore().data;
+  const removable = useSigoRemovable();
   return (
     <>
       {desktop && <LoginItemSection />}
       {desktop?.updates && <DesktopUpdatesSection />}
       <DesktopComputerStatus />
-      <DesktopCoreCard />
+      {(core || removable) && (
+        <SettingsSection title="Advanced">
+          <SettingsGroup>
+            <LocalCoreRow />
+            <RemoveSigoRow />
+          </SettingsGroup>
+        </SettingsSection>
+      )}
     </>
   );
 }
@@ -90,12 +100,12 @@ function LoginItemSection() {
       {loginItem.data && (
         <SettingsGroup>
           <SettingsRow
-            label="Start Sigo in the background at login"
-            description="Starts without opening a window so this computer stays online for your phone. Enabled by default after signing in."
+            label="Start in the background at login"
+            description="Keeps this computer online for your phone, with no window open"
           >
             <Switch
               size="md"
-              aria-label="Start Sigo in the background at login"
+              aria-label="Start in the background at login"
               checked={loginItem.data.openAtLogin}
               disabled={setLoginItem.isPending}
               onCheckedChange={(checked) => setLoginItem.mutate(checked)}

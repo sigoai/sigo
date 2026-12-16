@@ -22,7 +22,7 @@ import type { WorkbenchStores } from "./workbench-stores.tsx";
 // the effective keymap configuration, and execution through the Workbench Command registry.
 
 export interface RegisteredShortcut {
-  run(): void | false;
+  run(source?: "keyboard"): void | false;
   available: boolean;
   availableNow: (() => boolean) | undefined;
   sidebarCollapsed: boolean;
@@ -35,6 +35,7 @@ export interface RegisteredShortcut {
 type ShortcutHandlers = Map<ShortcutId, Set<RegisteredShortcut>>;
 
 const standaloneHandlers: ShortcutHandlers = new Map();
+const standaloneTerminalCommands = new WeakMap<Element, Map<ShortcutId, RegisteredShortcut>>();
 // One host key listener routes events to the Workbench containing document focus.
 const mountedScopes = new Set<WorkbenchStores>();
 let layoutConfirmed: ReadonlySet<ShortcutId> = new Set();
@@ -79,9 +80,13 @@ export function attachWorkbenchShortcuts(stores: WorkbenchStores) {
   };
 }
 
-function activeScope(): WorkbenchStores | undefined {
+function focusedElement() {
+  return typeof document === "undefined" ? null : document.activeElement;
+}
+
+function activeScope(focus = focusedElement()): WorkbenchStores | undefined {
   for (const scope of mountedScopes) {
-    if (scope.attachments.root?.contains(document.activeElement)) return scope;
+    if (scope.attachments.root?.contains(focus)) return scope;
   }
   if (mountedScopes.size === 1) return mountedScopes.values().next().value;
 }
@@ -103,7 +108,65 @@ export function register(
   };
 }
 
-export function shortcutTarget(id: ShortcutId, stores = activeScope()) {
+export function registerTerminalCommand(
+  viewport: HTMLElement,
+  id: ShortcutId,
+  handler: RegisteredShortcut,
+  stores: WorkbenchStores | undefined,
+) {
+  const terminalCommands = stores?.attachments.terminalCommands ?? standaloneTerminalCommands;
+  const commands = terminalCommands.get(viewport) ?? new Map<ShortcutId, RegisteredShortcut>();
+  terminalCommands.set(viewport, commands);
+  commands.set(id, handler);
+  function notify() {
+    stores?.chromeStore.setState(({ terminalCommandRevision }) => ({
+      terminalCommandRevision: terminalCommandRevision + 1,
+    }));
+    hostTargets.setState(new Map(activeActionTargets()), true);
+  }
+  notify();
+  return () => {
+    if (commands.get(id) !== handler) return;
+    commands.delete(id);
+    if (commands.size === 0) terminalCommands.delete(viewport);
+    notify();
+  };
+}
+
+export function terminalCommandScope(
+  focus: Element | null,
+  stores = activeScope(focus),
+): ReadonlyMap<ShortcutId, RegisteredShortcut> | undefined {
+  if (!focus?.isConnected || focus.closest("[inert], [hidden]")) return;
+  const terminalCommands = stores?.attachments.terminalCommands ?? standaloneTerminalCommands;
+  for (let element: Element | null = focus; element; element = element.parentElement) {
+    const commands = terminalCommands.get(element);
+    if (commands) return commands;
+  }
+}
+
+export interface CapturedTerminalCommands {
+  readonly focus: HTMLElement;
+  readonly scope: ReadonlyMap<ShortcutId, RegisteredShortcut>;
+  readonly available: ReadonlySet<ShortcutId>;
+}
+
+export function captureTerminalCommands(
+  focus: HTMLElement | null,
+  stores: WorkbenchStores,
+): CapturedTerminalCommands | undefined {
+  const scope = terminalCommandScope(focus, stores);
+  if (!focus || !scope) return;
+  const available = new Set<ShortcutId>();
+  for (const [id, handler] of scope) {
+    if (handler.availableNow?.() ?? handler.available) available.add(id);
+  }
+  return { focus, scope, available };
+}
+
+export function shortcutTarget(id: ShortcutId, stores = activeScope(), focus = focusedElement()) {
+  const terminal = terminalCommandScope(focus, stores)?.get(id);
+  if (terminal) return terminal;
   const targets = stores?.attachments.shortcutHandlers.get(id) ?? standaloneHandlers.get(id);
   if (targets?.size === 1) return targets.values().next().value;
 }
@@ -190,6 +253,7 @@ export function commandContext(stores?: WorkbenchStores): WorkbenchCommandContex
 export function executeShortcut(
   id: ShortcutId,
   stores?: WorkbenchStores,
+  source?: "keyboard",
 ): "executed" | "unavailable" | "failed" {
   const target = shortcutTarget(id, stores);
   if (!target) return "unavailable";
@@ -201,7 +265,7 @@ export function executeShortcut(
       return {
         ...target,
         available: target.availableNow?.() ?? target.available,
-        run: () => target.run(),
+        run: () => target.run(source),
       };
     },
     localComputer: false,

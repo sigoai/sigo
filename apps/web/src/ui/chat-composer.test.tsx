@@ -218,6 +218,70 @@ describe("ChatComposer long pastes", () => {
   });
 });
 
+describe("ChatComposer draftKey", () => {
+  const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message claude" });
+
+  test("a draft and its long pastes come back when a composer for the same conversation mounts again", () => {
+    const onSend = vi.fn();
+    const first = render(<ChatComposer onSend={onSend} draftKey="pane-a" />);
+    const log = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`).join("\n");
+    fireEvent.change(field(), { target: { value: "See " } });
+    field().setSelectionRange(4, 4);
+    fireEvent.paste(field(), { clipboardData: { files: [], getData: () => log } });
+    first.unmount();
+
+    // Another conversation starts empty.
+    const other = render(<ChatComposer onSend={onSend} draftKey="pane-b" />);
+    expect(field().value).toBe("");
+    other.unmount();
+
+    render(<ChatComposer onSend={onSend} draftKey="pane-a" />);
+    expect(field().value).toBe("See [Pasted text #1 +12 lines]");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith(`See ${log}`);
+  });
+
+  test("an uploaded image stays with the draft; one still uploading is cancelled", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sigo-kept");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+    const uploads: ((text: string) => void)[] = [];
+    const signals: AbortSignal[] = [];
+    const attachImage = vi.fn(
+      (_image: Blob, signal: AbortSignal) =>
+        new Promise<string | undefined>((resolve) => {
+          signals.push(signal);
+          uploads.push(resolve);
+        }),
+    );
+    const png = () => new File([new Uint8Array([1])], "shot.png", { type: "image/png" });
+    const first = render(
+      <ChatComposer onSend={vi.fn()} attachImage={attachImage} draftKey="pane-images" />,
+    );
+    fireEvent.paste(field(), { clipboardData: { files: [png()] } });
+    await act(async () => uploads[0]?.("'/tmp/kept.png'"));
+    fireEvent.paste(field(), { clipboardData: { files: [png()] } });
+    first.unmount();
+    expect(signals[0]?.aborted).toBe(false);
+    expect(signals[1]?.aborted).toBe(true);
+    expect(revoke).toHaveBeenCalledOnce();
+
+    const onSend = vi.fn();
+    render(<ChatComposer onSend={onSend} attachImage={attachImage} draftKey="pane-images" />);
+    expect(screen.getByRole("group", { name: "1 image attached" })).toBeVisible();
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("'/tmp/kept.png'"));
+  });
+
+  test("a sent draft is not kept", () => {
+    const first = render(<ChatComposer onSend={vi.fn()} draftKey="pane-sent" />);
+    fireEvent.change(field(), { target: { value: "hello" } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    first.unmount();
+    render(<ChatComposer onSend={vi.fn()} draftKey="pane-sent" />);
+    expect(field().value).toBe("");
+  });
+});
+
 describe("ChatComposer / commands", () => {
   const COMMANDS: ChatCommand[] = [
     { name: "clear", description: "Start a new conversation" },

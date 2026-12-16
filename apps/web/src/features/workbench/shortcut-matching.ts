@@ -3,7 +3,9 @@ import {
   explicitlyPassesShortcut,
   isAppleKeyboard,
   isTerminalEditShortcut,
+  isTerminalViewShortcut,
   matchEffectiveShortcut,
+  type ShortcutId,
 } from "@sigo/keymap";
 import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 
@@ -39,13 +41,32 @@ export function nativePasteChord(event: KeyboardEvent, configuration: ShortcutCo
   );
 }
 
-export function matchWebAction(event: KeyboardEvent, configuration: ShortcutConfiguration) {
+export function isTerminalViewportCommand(id: ShortcutId) {
+  return (
+    isTerminalViewShortcut(id) ||
+    id === "terminal-search" ||
+    id === "redraw-terminal" ||
+    id === "copy-terminal-id" ||
+    id === "rename-pane" ||
+    id === "copy" ||
+    id === "paste"
+  );
+}
+
+export function matchWebAction(
+  event: KeyboardEvent,
+  configuration: ShortcutConfiguration,
+  viewportOnly = false,
+) {
   return matchEffectiveShortcut(
     configuration.effective,
     configuration.environment,
     "terminal",
     shortcutPress(event),
-    (id) => isTerminalEditShortcut(id) || shortcutAvailableNow(id),
+    (id) =>
+      viewportOnly
+        ? isTerminalViewportCommand(id) && shortcutAvailableNow(id)
+        : isTerminalEditShortcut(id) || shortcutAvailableNow(id),
   );
 }
 
@@ -84,12 +105,14 @@ export function matchWebWorkbenchAction(
     shortcutPress(event),
     (id) =>
       (id === "toggle-scratch" ||
+        id === "copy-terminal-id" ||
         // Root search (ADR-0065) works from anywhere outside editors and dialogs, Workspaces included.
         id === "command-palette" ||
         (inScratch && id === "toggle-pane-zoom") ||
         (peekRoot
           ? id === "next-attention"
-          : !inPeek && (id === "toggle-files" || id === "toggle-right-panel"))) &&
+          : !inPeek &&
+            (id === "toggle-files" || id === "toggle-right-panel" || id === "rename-pane"))) &&
       shortcutAvailableNow(id),
   );
 }

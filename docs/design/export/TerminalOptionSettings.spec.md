@@ -3,7 +3,7 @@
 # Desktop · Terminal Option settings (TerminalOptionSettings)
 
 - Source: [TerminalOptionSettings.dc.html](../TerminalOptionSettings.dc.html)
-- Source hash: `sha256:7fe0da37ea5c29e6`
+- Source hash: `sha256:2e14339bfb8c183e`
 - Page title: Terminal Option settings
 - Group: Desktop / Web
 - Preview size: 720 × 340
@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=native / leftAlt / rightAlt / bothAlt / limited / limitedWithSavedSide | desktop | partial | 0 |
-| state=native / leftAlt / rightAlt / bothAlt / limited / limitedWithSavedSide | web | partial | 0 |
+| state=native / leftAlt / rightAlt / bothAlt / limited / limitedWithSavedSide | desktop | implemented | 0 |
+| state=native / leftAlt / rightAlt / bothAlt / limited / limitedWithSavedSide | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render TerminalOptionSettings` into `docs/design/export/TerminalOptionSettings/`, 2×, not committed):
 
@@ -48,34 +48,36 @@ Does not reference shared components.
 
 ## Token
 
-`--fg`, `--fg-disabled`, `--fg-muted`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line-focus`, `--radius-card`, `--radius-row`, `--surface-card`
+`--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-subtle`, `--fill-hover`, `--fill-selected`, `--font-sans`, `--line-focus`, `--line-hair`, `--radius-card`, `--radius-inner`, `--surface-card`, `--surface-group`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
+- h2 “Terminal input”
 - section
-  - h2 “Option key”
-  - p “Native mode types characters and accents using the keyboard layout. When set to Alt, that side's Option key sends terminal Alt combinations. If the layout character cannot be confirmed, native input is kept.”
-  - div role=“radiogroup”
-    - each `{{choices}}` as `choice`
-      - button role=“radio” aria-checked=“{{choice.checked}}” type=“button”
-        - “{{choice.label}}”
-        - if `{{choice.selected}}`
-          - svg
-  - if `{{limited}}`
-    - p “The current host cannot yet tell left and right Option apart. Press and release left and right Option separately in the terminal input area. Until confirmed, you can only choose both sides native or both sides as Alt.”
-  - if `{{storedSide}}`
-    - p “Saved "Right side only as Alt". Both sides are currently treated as native; the choice is restored once side-specific support returns.”
+  - “Option key”
+  - “{{rowLine}}”
+  - button aria-expanded=“{{menuOpen}}” type=“button”
+    - “{{selectedLabel}}”
+    - svg
+  - if `{{showMenu}}`
+    - div role=“menu”
+      - each `{{choices}}` as `choice`
+        - button role=“menuitemradio” aria-checked=“{{choice.checked}}” type=“button”
+          - if `{{choice.selected}}`
+            - svg
+          - “{{choice.label}}”
+      - if `{{limited}}`
+        - p “One side only needs left and right Option told apart. Press each Option key once in a terminal.”
 
 ## Copy
 
 ### Template
 
+- “Terminal input”
 - “Option key”
-- “Native mode types characters and accents using the keyboard layout. When set to Alt, that side's Option key sends terminal Alt combinations. If the layout character cannot be confirmed, native input is kept.”
-- “The current host cannot yet tell left and right Option apart. Press and release left and right Option separately in the terminal input area. Until confirmed, you can only choose both sides native or both sides as Alt.”
-- “Saved "Right side only as Alt". Both sides are currently treated as native; the choice is restored once side-specific support returns.”
+- “One side only needs left and right Option told apart. Press each Option key once in a terminal.”
 
 ### Script (default data and state-switched copy)
 
@@ -83,3 +85,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Left side only as Alt”
 - “Right side only as Alt”
 - “Both sides as Alt”
+- “Option types characters and accents from your keyboard layout”
+- “Left Option sends terminal Alt combinations; right types accents”
+- “Right Option sends terminal Alt combinations; left types accents”
+- “Both Option keys send terminal Alt combinations”
+- “Left and right Option are not told apart yet”
+- “Saved "Right side only as Alt"; native until left and right are told apart”

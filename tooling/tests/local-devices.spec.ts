@@ -189,6 +189,10 @@ test("local browser manages devices: Add phone QR, approval toggle, code approva
     // 4. Revoke and restore.
     const ipadRow = devices.getByRole("listitem", { name: "iPad Air" });
     await ipadRow.getByRole("button", { name: "Revoke", exact: true }).click();
+    await page
+      .getByRole("alertdialog", { name: "Revoke iPad Air?" })
+      .getByRole("button", { name: "Revoke device" })
+      .click();
     await expect(ipadRow).toHaveCount(0);
     if (!asked.session) throw new Error("Missing approved device channel.");
     await asked.session.closed;

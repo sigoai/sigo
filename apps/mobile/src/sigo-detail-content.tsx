@@ -3,8 +3,10 @@ import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/c
 
 import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
 import type { MobileDetailEntry } from "./mobile-navigation.ts";
-import { SpaceDetailScreenHost } from "./sigo-detail-pages.tsx";
+import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
+import { detailPageHeader, SpaceDetailScreenHost } from "./sigo-detail-pages.tsx";
 import { TerminalScreen } from "./sigo-terminal-screen.tsx";
+import { TerminalChangesScreen } from "./terminal-changes.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
 
 export interface DetailContentProps {
@@ -22,6 +24,15 @@ export interface DetailContentProps {
   readonly onPopDetail: () => void;
   readonly onGoToInbox: () => void;
   readonly onGoToSpaces: () => void;
+  readonly terminalDetails: {
+    readonly openChanges: (title: string, path?: string) => void;
+    readonly openDiff: (path: string) => void;
+    readonly selectPane: (
+      reference: TerminalReference,
+      title: string,
+      place?: TerminalPlace,
+    ) => void;
+  };
   readonly onOpenBotTerminal: (reference: TerminalReference, title?: string) => void;
   readonly onOpenSpaceTerminal: (
     reference: TerminalReference,
@@ -49,6 +60,7 @@ export function DetailContent(props: DetailContentProps) {
     onPopDetail,
     onGoToInbox,
     onGoToSpaces,
+    terminalDetails,
     onOpenBotTerminal,
     onOpenSpaceTerminal,
     onViewing,
@@ -84,6 +96,33 @@ export function DetailContent(props: DetailContentProps) {
       />
     );
   }
+  if (entry.kind === "changes") {
+    const header = detailPageHeader(entry);
+    return (
+      <>
+        {split && (
+          <PageHeaderDeclaration
+            header={{
+              ...header,
+              left: [
+                {
+                  kind: "button",
+                  icon: "chevron-back",
+                  accessibilityLabel: "Back",
+                  onPress: onPopDetail,
+                },
+              ],
+            }}
+          />
+        )}
+        <TerminalChangesScreen
+          entry={entry}
+          active={foregroundActive && isTop}
+          onFile={terminalDetails.openDiff}
+        />
+      </>
+    );
+  }
   return (
     <TerminalScreen
       link={entry.link}
@@ -108,6 +147,9 @@ export function DetailContent(props: DetailContentProps) {
       onInbox={onGoToInbox}
       onSpaces={onGoToSpaces}
       keyboardInput={split && entryVisible}
+      onOpenChanges={terminalDetails.openChanges}
+      onSelectPane={terminalDetails.selectPane}
+      now={now}
     />
   );
 }

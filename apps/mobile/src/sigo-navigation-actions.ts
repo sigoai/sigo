@@ -1,4 +1,5 @@
 // Mobile navigation actions: open details from home, Spaces, Bots, and deep links.
+import type { TerminalReference } from "@sigo/terminals/contract";
 import type { Dispatch, SetStateAction } from "react";
 
 import type { OpenedSpaceTarget } from "./account/space-list.tsx";
@@ -7,14 +8,18 @@ import {
   dismissMobileDetail,
   openBotFromHome,
   openSpaceFromHome,
+  openTerminalChanges,
+  openTerminalDiff,
   openTerminalFromBot,
   openTerminalFromHome,
   openTerminalFromSpace,
   popMobileNavigation,
   resetMobileNavigationToTab,
+  switchTerminalPane,
+  topMobileDetail,
   type MobileNavigationState,
 } from "./mobile-navigation.ts";
-import type { TerminalLink, TerminalPlace } from "./terminal-link.ts";
+import { terminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 
 export function useMobileNavigationActions({
   setNav,
@@ -91,5 +96,23 @@ export function useMobileNavigationActions({
     dismissDetail,
     goToInbox,
     goToSpaces,
+    terminalDetails: {
+      openChanges: (title: string, path?: string) =>
+        setNav((current) => {
+          const changes = openTerminalChanges(current, title);
+          return changes !== current && path !== undefined
+            ? openTerminalDiff(changes, path)
+            : changes;
+        }),
+      openDiff: (path: string) => setNav((current) => openTerminalDiff(current, path)),
+      selectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => {
+        setNav((current) => {
+          const terminal = topMobileDetail(current);
+          if (terminal?.kind !== "terminal") return current;
+          const link = terminalLink(terminal.link.service, reference.environmentId, reference);
+          return switchTerminalPane(current, { link, title, place });
+        });
+      },
+    },
   };
 }

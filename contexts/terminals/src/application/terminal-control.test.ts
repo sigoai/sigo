@@ -112,6 +112,57 @@ describe("TerminalControl credits a Quick reply", () => {
     );
     expect(control.handlerSince(REFERENCE, 0)).toBeNull();
   });
+  test("presses a sequence one key at a time, a pause apart, recorded as handled with no input (decision 0141)", async () => {
+    const typed: { value: unknown; at: number }[] = [];
+    const core = {
+      coreId: "core-1",
+      directory: { terminals: [{ address: "t1", state: "live" }] },
+      async input(_address: string, value: unknown) {
+        typed.push({ value, at: Date.now() });
+      },
+    };
+    const control = new TerminalControl(
+      { find: async () => core } as unknown as CoreSessions,
+      "env-1",
+    );
+    const sequence = { kind: "keys", keys: ["2", "1", "enter"] } as const;
+    await expect(
+      control.reply(REFERENCE, PHONE, sequence, AbortSignal.timeout(5000)),
+    ).resolves.toBe("sent");
+    expect(typed.map((key) => key.value)).toEqual([
+      { keys: ["2"] },
+      { keys: ["1"] },
+      { keys: ["enter"] },
+    ]);
+    expect((typed[2]?.at ?? 0) - (typed[0]?.at ?? 0)).toBeGreaterThanOrEqual(400);
+    // Clients that know only one key or text read who answered, not what.
+    expect(control.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE, input: null });
+  });
+
+  test("keeps the credit when a sequence fails after a key went in, since the agent may have moved on", async () => {
+    let calls = 0;
+    const core = {
+      coreId: "core-1",
+      directory: { terminals: [{ address: "t1", state: "live" }] },
+      async input() {
+        calls += 1;
+        if (calls === 2) throw new TerminalUnavailable();
+      },
+    };
+    const control = new TerminalControl(
+      { find: async () => core } as unknown as CoreSessions,
+      "env-1",
+    );
+    await expect(
+      control.reply(
+        REFERENCE,
+        PHONE,
+        { kind: "keys", keys: ["1", "2"] },
+        AbortSignal.timeout(5000),
+      ),
+    ).resolves.toBe("unknown");
+    expect(control.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE });
+  });
 });
 
 describe("TerminalControl sends a Chat message", () => {
@@ -192,6 +243,82 @@ describe("TerminalControl stops the agent's turn from Chat (SIGO-511)", () => {
     await expect(gone.interrupt(REFERENCE, PHONE, AbortSignal.timeout(1000))).resolves.toBe(
       "unavailable",
     );
+    expect(gone.handlerSince(REFERENCE, 0)).toBeNull();
+  });
+});
+
+describe("TerminalControl answers a question the agent did not stop for (decision 0131)", () => {
+  const PHONE = { kind: "device", name: "Phone" } as const;
+  function control(input: (value: unknown) => Promise<void>) {
+    const core = {
+      coreId: "core-1",
+      directory: { terminals: [{ address: "t1", state: "live" }] },
+      input: (_address: string, value: unknown) => input(value),
+    };
+    return new TerminalControl({ find: async () => core } as unknown as CoreSessions, "env-1");
+  }
+  const KEYS = ["shift+left", "2"];
+  const signal = () => AbortSignal.timeout(5000);
+
+  test("one key at a time, a pause apart so the panel is drawn first, then credits the answerer", async () => {
+    const typed: { value: unknown; at: number }[] = [];
+    const answerer = control(async (value) => void typed.push({ value, at: Date.now() }));
+    let checks = 0;
+    const open = async () => (checks += 1) > 0;
+    await expect(answerer.answerQuestion(REFERENCE, PHONE, KEYS, 1, open, signal())).resolves.toBe(
+      "sent",
+    );
+    expect(typed.map((key) => key.value)).toEqual([{ keys: ["shift+left"] }, { keys: ["2"] }]);
+    // Codex ignored a digit sent in the same write as the Shift+Left that opened its panel.
+    expect((typed[1]?.at ?? 0) - (typed[0]?.at ?? 0)).toBeGreaterThanOrEqual(200);
+    expect(checks).toBe(2);
+    expect(answerer.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE, input: null });
+    // A second answer to the same question finds it typed over since it was asked.
+    await expect(answerer.answerQuestion(REFERENCE, PHONE, KEYS, 1, open, signal())).resolves.toBe(
+      "stale",
+    );
+    expect(typed).toHaveLength(2);
+  });
+
+  test("stops before a key once the question closed, and credits only what went in", async () => {
+    const typed: unknown[] = [];
+    const closed = control(async (value) => void typed.push(value));
+    await expect(
+      closed.answerQuestion(REFERENCE, PHONE, KEYS, 1, async () => false, signal()),
+    ).resolves.toBe("stale");
+    expect(typed).toEqual([]);
+    expect(closed.handlerSince(REFERENCE, 0)).toBeNull();
+    // The turn ended between the keys: the digit is not sent into the composer.
+    let open = true;
+    const closing = control(async (value) => {
+      typed.push(value);
+      open = false;
+    });
+    await expect(
+      closing.answerQuestion(REFERENCE, PHONE, KEYS, 1, async () => open, signal()),
+    ).resolves.toBe("stale");
+    expect(typed).toEqual([{ keys: ["shift+left"] }]);
+    expect(closing.handlerSince(REFERENCE, 0)).toMatchObject({ holder: PHONE });
+  });
+
+  test("claims the question before its first key, so a second device's answer racing it is stale", async () => {
+    const typed: unknown[] = [];
+    const answerer = control(async (value) => void typed.push(value));
+    const open = async () => true;
+    const LAPTOP = { kind: "device", name: "Laptop" } as const;
+    const [first, second] = await Promise.all([
+      answerer.answerQuestion(REFERENCE, PHONE, KEYS, 1, open, signal()),
+      answerer.answerQuestion(REFERENCE, LAPTOP, ["shift+left", "1"], 1, open, signal()),
+    ]);
+    expect([first, second]).toEqual(["sent", "stale"]);
+    expect(typed).toEqual([{ keys: ["shift+left"] }, { keys: ["2"] }]);
+  });
+
+  test("maps a missing terminal, and gives the claim back", async () => {
+    const gone = new TerminalControl(failingCore(new TerminalUnavailable()), "env-1");
+    await expect(
+      gone.answerQuestion(REFERENCE, PHONE, KEYS, 1, async () => true, signal()),
+    ).resolves.toBe("unavailable");
     expect(gone.handlerSince(REFERENCE, 0)).toBeNull();
   });
 });

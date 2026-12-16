@@ -6,3 +6,5 @@ export {
   type SearchAcrossWorkspacesOptions,
   type TaskSearchWorkspace,
 } from "./server/task-search-fanout.ts";
+
+export { readTaskDescriptionConversion } from "./server/task-description-conversion.ts";

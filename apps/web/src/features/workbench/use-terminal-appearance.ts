@@ -16,6 +16,7 @@ export interface TerminalAppearanceOptions {
   fontSize: number;
   fontFamily: string;
   cardFocused: boolean | undefined;
+  cardSolo?: boolean | undefined;
   look: TerminalLook;
   theme: ResolvedTheme;
   retry: () => void;
@@ -30,6 +31,7 @@ export function useTerminalAppearance(options: TerminalAppearanceOptions): void 
     fontSize,
     fontFamily,
     cardFocused,
+    cardSolo,
     look,
     theme,
     retry,
@@ -52,7 +54,7 @@ export function useTerminalAppearance(options: TerminalAppearanceOptions): void 
   });
   useEffect(() => {
     applyCardSurface();
-  }, [cardFocused, visible]);
+  }, [cardFocused, cardSolo, visible]);
 
   // Terminal palette follows appearance preferences and theme: reconnect for a fresh snapshot and repaint
   // (recoloring in place resets terminal state and clears the screen).

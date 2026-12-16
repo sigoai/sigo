@@ -19,6 +19,8 @@ test("桌面三平台逐项声明父规格的默认组合、别名与作用域",
     "close-pane": ["pane", "Meta+w", "Ctrl+Shift+w", "Ctrl+Shift+w"],
     "close-tab": ["tab", "", "", ""],
     "end-terminal": ["pane", "", "", ""],
+    "rename-pane": ["pane", "", "", ""],
+    "copy-terminal-id": ["pane", "Meta+.", "Ctrl+Shift+.", "Ctrl+Shift+."],
     "previous-tab": [
       "space",
       "Meta+Shift+[,Ctrl+Shift+Tab",

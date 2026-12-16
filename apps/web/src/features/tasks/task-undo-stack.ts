@@ -1,6 +1,5 @@
 import { isAppleKeyboard } from "@sigo/keymap";
 import type { UpdateTaskOptimisticallyInput } from "@sigo/tasks/client";
-import type { TaskRow } from "@sigo/tasks/contract";
 
 // Per-window Task Undo stack and keyboard target guard (Decision 0124, SIGO-653).
 // Reused by Task list (SIGO-653) and Task detail (SIGO-654); strictly yields to editable inputs
@@ -18,12 +17,6 @@ export type TaskUndoEntry =
       readonly mutationId: string;
       readonly label: string;
       readonly undo: () => void;
-    }
-  | {
-      readonly kind: "delete";
-      readonly taskId: string;
-      readonly label: string;
-      readonly deletedTask: TaskRow;
     };
 
 export interface TaskUndoStack {

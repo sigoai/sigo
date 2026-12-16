@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Bot home Materials</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<!-- Bot home on its Materials tab (decision 0142), drawn at rail size: 340 wide, an empty 44px title-bar row, then Bot home's card (decision 0137). The board is taller than a 900px window so every view shows whole; DeskBotChat imports the list view at window height, where the card body scrolls with thin-scroll. Rules, Memory, a skill and Import skill open as sub-views of the card with a 44px card bar: Back, the title, the primary action (disabled until there is something to save) and a More menu where there are more actions -->
+<aside aria-label="Iris home" class="{{themeClass}}" style="position: relative; width: 100%; height: {{height}}; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 6px 6px 2px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
+  <div aria-hidden="true" style="height: 44px; flex: none"></div>
+  <div style="position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+
+    <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+      <button type="button" aria-label="Bot settings" style="{{iconBtn}} position: absolute; top: 8px; right: 8px">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
+      </button>
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px 12px 16px 12px">
+        <svg width="64" height="64" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatar}}" style="fill: var(--fg-bot-1)"></path></svg>
+        <p style="margin: 2px 0 0; font-size: 20px; line-height: 25px; font-weight: 700">Iris</p>
+        <span style="font-size: 13px; color: var(--fg-muted)">{{status}}</span>
+        <sc-if value="{{hasUsage}}" hint-placeholder-val="{{ true }}">
+          <span style="font-size: 12px; color: var(--fg-subtle)">{{usage}}</span>
+        </sc-if>
+        <div role="tablist" aria-label="Home" style="margin-top: 8px; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
+          <button type="button" role="tab" aria-selected="false" style="{{tabOff}}">Tasks</button>
+          <button type="button" role="tab" aria-selected="true" style="{{tabOn}}">Materials</button>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{hasBar}}" hint-placeholder-val="{{ false }}">
+      <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 6px">
+        <button type="button" aria-label="Back to Materials" style="{{backBtn}}">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 3.5L3 8l4.5 4.5"></path><path d="M3 8h10"></path></svg>
+        </button>
+        <h2 style="{{bar.titleStyle}}">{{bar.title}}<sc-if value="{{bar.hasFile}}" hint-placeholder-val="{{ false }}"><span style="{{fileTag}}">{{bar.file}}</span></sc-if><sc-if value="{{bar.edited}}" hint-placeholder-val="{{ false }}"><span style="{{editedTag}}"><span aria-hidden="true" style="width: 5px; height: 5px; border-radius: var(--radius-capsule); background: currentColor"></span>Unsaved</span></sc-if></h2>
+        <button type="button" disabled="{{bar.disabled}}" style="{{bar.primaryStyle}}">{{bar.primary}}</button>
+        <sc-if value="{{bar.hasMore}}" hint-placeholder-val="{{ false }}">
+          <button type="button" aria-label="More actions for {{bar.title}}" aria-haspopup="menu" style="{{moreBtn}}">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"></circle><circle cx="8" cy="8" r="1.25"></circle><circle cx="12.5" cy="8" r="1.25"></circle></svg>
+          </button>
+        </sc-if>
+      </div>
+    </sc-if>
+
+    <!-- Card body: thin-scroll (decision 0137); renders hide scrollbars, so the board draws the 12px inset directly -->
+    <div style="{{bodyStyle}}">
+
+      <!-- LIST: Delivery evidence, Rules and memory, Skills. Every section follows the one section pattern (decision 0135). Rows in an inset group are full-bleed: hover fills fill-hover, keyboard focus draws an inset 2px line-focus ring, and a row at the group's corner takes the group's radius so the clip never cuts the ring -->
+      <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+        <section aria-label="Delivery evidence">
+          <div style="{{sHead}}"><h3 style="{{sLabel}}">Delivery evidence</h3></div>
+          <div style="{{sGroup}}">
+            <sc-for list="{{deliverables}}" as="d" hint-placeholder-count="4">
+              <a href="#" style="{{d.rowStyle}}">
+                <sc-if value="{{d.divider}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{divider}}"></span></sc-if>
+                <span style="width: 16px; flex: none; display: grid; place-items: center; color: {{d.tone}}">
+                  <sc-if value="{{d.isPr}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="12.5" r="1.5"></circle><path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7"></path></svg></sc-if>
+                  <sc-if value="{{d.isShot}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"></rect><path d="M2 11l3.5-3 3 2.5 2-1.5L14 11.5"></path></svg></sc-if>
+                  <sc-if value="{{d.isPreview}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"></path></svg></sc-if>
+                </span>
+                <span style="{{rowText}}">
+                  <span style="{{rowTitle}}">{{d.title}}</span>
+                  <span style="{{rowSub}}">{{d.meta}}</span>
+                </span>
+              </a>
+            </sc-for>
+          </div>
+        </section>
+
+        <!-- Rules (SOUL.md) and Memory (MEMORY.md): two chevron rows that open the document view. Import takes SOUL.md or MEMORY.md files and saves them over the matching document -->
+        <section aria-label="Rules and memory">
+          <div style="{{sHead}}"><h3 style="{{sLabel}}">Rules and memory</h3><button type="button" aria-label="Import SOUL.md or MEMORY.md" style="{{textBtn}}">Import</button></div>
+          <p style="{{sDesc}}">Iris reads both before every task.</p>
+          <div style="{{sGroup}}">
+            <sc-for list="{{docRows}}" as="r" hint-placeholder-count="2">
+              <a href="#" style="{{r.rowStyle}}">
+                <sc-if value="{{r.divider}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{divider}}"></span></sc-if>
+                <span style="width: 16px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)">
+                  <sc-if value="{{r.isRules}}" hint-placeholder-val="{{ true }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path><path d="M6.2 8.5h4.3M6.2 11h4.3"></path></svg></sc-if>
+                  <sc-if value="{{r.isMemory}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13V3a1.5 1.5 0 0 1 1.5-1.5h7.5v10H5A1.5 1.5 0 0 0 3.5 13a1.5 1.5 0 0 0 1.5 1.5h7.5"></path><path d="M6.5 5h3.5"></path></svg></sc-if>
+                </span>
+                <span style="{{rowText}}">
+                  <span style="{{rowTitle}}">{{r.title}}<span style="{{fileTag}} margin-left: 6px">{{r.file}}</span></span>
+                  <span style="{{rowSub}}">{{r.meta}}</span>
+                </span>
+                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
+              </a>
+            </sc-for>
+          </div>
+        </section>
+
+        <!-- Skills, grouped by source. A row opens the skill: its link covers the whole row (so the focus ring draws on the row) and the Switch sits above it. The Switch says whether the skill is available to Iris; a disabled skill's name is muted. An untrusted skill without your description shows Needs review instead of a Switch, because Iris cannot list it yet -->
+        <section aria-label="Skills">
+          <div style="{{sHead}}"><h3 style="{{sLabel}}">Skills <span style="font-weight: 400; color: var(--fg-subtle)">{{skillCount}}</span></h3><button type="button" aria-label="Import a skill" style="{{textBtn}}">Import</button></div>
+          <p style="{{sDesc}}">Commands Iris can run. Type / to use one.</p>
+          <sc-for list="{{skillGroups}}" as="g" hint-placeholder-count="3">
+            <h4 style="{{g.captionStyle}}">{{g.label}}</h4>
+            <div style="{{groupBox}}">
+              <sc-for list="{{g.items}}" as="s" hint-placeholder-count="2">
+                <div style="{{s.rowStyle}}">
+                  <sc-if value="{{s.divider}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{divider}}"></span></sc-if>
+                  <a href="#" aria-label="Open /{{s.slug}}" style="{{rowLink}}">
+                    <span aria-hidden="true" style="{{s.glyphStyle}}"><sc-if value="{{s.official}}" hint-placeholder-val="{{ true }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.5l1.6 1.2 2-.1.6 1.9 1.6 1.2-.7 1.9.7 1.9-1.6 1.2-.6 1.9-2-.1L8 14.5l-1.6-1.2-2 .1-.6-1.9-1.6-1.2.7-1.9-.7-1.9 1.6-1.2.6-1.9 2 .1z"></path><path d="M5.8 8.1l1.5 1.5 3-3"></path></svg></sc-if><sc-if value="{{s.custom}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 2.5l3 3L6 13H3v-3z"></path><path d="M9 4l3 3"></path></svg></sc-if><sc-if value="{{s.review}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8l5 1.9v4c0 3.1-2.1 5.4-5 6.5-2.9-1.1-5-3.4-5-6.5v-4z"></path><path d="M8 5.2v3.3M8 10.8v.01"></path></svg></sc-if></span>
+                    <span style="{{rowText}}">
+                      <span style="{{s.nameStyle}}">/{{s.slug}}</span>
+                      <span style="{{rowSub}}">{{s.desc}}</span>
+                    </span>
+                  </a>
+                  <sc-if value="{{s.on}}" hint-placeholder-val="{{ true }}">
+                    <button type="button" role="switch" aria-checked="true" aria-label="/{{s.slug}} available to Iris" style="{{switchTrackOn}}"><span style="{{switchThumbOn}}"></span></button>
+                  </sc-if>
+                  <sc-if value="{{s.off}}" hint-placeholder-val="{{ false }}">
+                    <button type="button" role="switch" aria-checked="false" aria-label="/{{s.slug}} available to Iris" style="{{switchTrack}}"><span style="{{switchThumb}}"></span></button>
+                  </sc-if>
+                  <sc-if value="{{s.review}}" hint-placeholder-val="{{ false }}">
+                    <span style="{{reviewTag}}">Needs review</span>
+                  </sc-if>
+                </div>
+              </sc-for>
+            </div>
+          </sc-for>
+        </section>
+      </sc-if>
+
+      <!-- DOCUMENT VIEW (Rules = SOUL.md, Memory = MEMORY.md): a full-height mono markdown editor (radius-card text area) and one note under it. With unsaved changes Save turns on and the card bar says Unsaved; Back then asks "Discard changes to Rules?" with a destructive Discard -->
+      <sc-if value="{{isDoc}}" hint-placeholder-val="{{ false }}">
+        <section aria-label="Edit {{doc.title}}" style="flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px">
+          <label style="flex: 1; min-height: 0; display: flex; flex-direction: column">
+            <span style="{{srOnly}}">{{doc.file}} contents</span>
+            <div role="textbox" aria-multiline="true" style="{{doc.editorStyle}}">{{doc.text}}<sc-if value="{{focus}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{caret}}"></span></sc-if></div>
+          </label>
+          <p style="{{docNote}}">{{doc.note}}</p>
+        </section>
+      </sc-if>
+
+      <!-- SKILL DETAIL: source and version line, the untrusted banner, then the form (Name, Description, Instructions = the SKILL.md body), Reference files and Versions. Official skills are read-only and lead with Fork to edit. More menu: Export SKILL.md; Fork to edit (official); Revoke… (untrusted, destructive, confirmed) -->
+      <sc-if value="{{isSkill}}" hint-placeholder-val="{{ false }}">
+        <div style="{{metaBlock}}">
+          <span>{{skill.meta}}</span>
+          <sc-if value="{{skill.official}}" hint-placeholder-val="{{ false }}"><span>Updates with Sigo. Fork to edit your own copy.</span></sc-if>
+        </div>
+
+        <sc-if value="{{skill.untrusted}}" hint-placeholder-val="{{ false }}">
+          <div role="note" style="{{banner}}">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px; color: var(--status-attention)"><path d="M8 1.8l5 1.9v4c0 3.1-2.1 5.4-5 6.5-2.9-1.1-5-3.4-5-6.5v-4z"></path><path d="M8 5.2v3.3M8 10.8v.01"></path></svg>
+            <span>Imported from <span style="font-weight: 500">github.com/zio-labs/skills</span>. Iris won't list it until you write its description.</span>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{skill.editable}}" hint-placeholder-val="{{ true }}">
+          <div style="{{field}}">
+            <label style="{{fLabel}}">Name</label>
+            <div role="textbox" style="{{input}}">{{skill.name}}</div>
+          </div>
+          <div style="{{field}}">
+            <label style="{{fLabel}}">Description</label>
+            <div role="textbox" aria-multiline="true" style="{{skill.descStyle}}"><sc-if value="{{skill.hasDesc}}" hint-placeholder-val="{{ true }}">{{skill.desc}}</sc-if><sc-if value="{{focus}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{caret}}"></span></sc-if><sc-if value="{{skill.descEmpty}}" hint-placeholder-val="{{ false }}"><span style="color: var(--fg-subtle)">What it does and when to use it</span></sc-if></div>
+            <p style="{{fHelp}}">{{skill.descHelp}}</p>
+          </div>
+          <div style="{{field}}">
+            <label style="{{fLabel}}">Instructions</label>
+            <div role="textbox" aria-multiline="true" style="{{monoArea}}">{{skill.body}}</div>
+            <p style="{{fHelp}}">SKILL.md body, loaded only when the skill runs.</p>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{skill.official}}" hint-placeholder-val="{{ false }}">
+          <div style="{{field}}">
+            <span style="{{fLabel}}">Name</span>
+            <span style="{{readValue}}">{{skill.name}}</span>
+          </div>
+          <div style="{{field}}">
+            <span style="{{fLabel}}">Description</span>
+            <span style="{{readValue}}">{{skill.desc}}</span>
+          </div>
+          <div style="{{field}}">
+            <span style="{{fLabel}}">Instructions</span>
+            <pre style="{{readMono}}">{{skill.body}}</pre>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{skill.hasRefs}}" hint-placeholder-val="{{ true }}">
+          <section aria-label="Reference files" style="padding-top: 4px">
+            <div style="{{sHead}}"><h3 style="{{sLabel}}">Reference files</h3></div>
+            <div style="{{sGroup}}">
+              <sc-for list="{{skill.refs}}" as="f" hint-placeholder-count="2">
+                <div style="{{f.rowStyle}}">
+                  <sc-if value="{{f.divider}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{divider}}"></span></sc-if>
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>
+                  <span style="flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.name}}</span>
+                  <span style="flex: none; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{f.size}}</span>
+                </div>
+              </sc-for>
+            </div>
+          </section>
+        </sc-if>
+
+        <sc-if value="{{skill.hasVersions}}" hint-placeholder-val="{{ true }}">
+          <section aria-label="Versions" style="padding-top: 4px">
+            <div style="{{sHead}}"><h3 style="{{sLabel}}">Versions</h3></div>
+            <div style="{{sGroup}}">
+              <sc-for list="{{skill.versions}}" as="v" hint-placeholder-count="3">
+                <div style="{{v.rowStyle}}">
+                  <sc-if value="{{v.divider}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{divider}}"></span></sc-if>
+                  <span style="{{rowText}}">
+                    <span style="{{rowTitle}}">{{v.title}}</span>
+                    <span style="{{rowSub}}">{{v.meta}}</span>
+                  </span>
+                  <sc-if value="{{v.current}}" hint-placeholder-val="{{ true }}"><span style="flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg>Current</span></sc-if>
+                  <sc-if value="{{v.older}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Restore {{v.title}}" style="{{textBtn}}">Restore</button></sc-if>
+                </div>
+              </sc-for>
+            </div>
+          </section>
+        </sc-if>
+      </sc-if>
+
+      <!-- IMPORT SKILL: paste SKILL.md or Choose file…; the front matter fills Name (the command after /); Source is optional. Imported skills start untrusted. Import stays off until SKILL.md parses and Name is valid; an error replaces the helper of the field it belongs to -->
+      <sc-if value="{{isImport}}" hint-placeholder-val="{{ false }}">
+        <p role="note" style="{{notice}}">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px; color: var(--status-attention)"><path d="M8 1.8l5 1.9v4c0 3.1-2.1 5.4-5 6.5-2.9-1.1-5-3.4-5-6.5v-4z"></path><path d="M8 5.2v3.3M8 10.8v.01"></path></svg>
+          <span>Imported skills start untrusted. Iris won't list one until you review it and write its description.</span>
+        </p>
+        <div style="{{field}}">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+            <label style="{{fLabel}}">SKILL.md</label>
+            <button type="button" style="{{labelAction}}">Choose file…</button>
+          </div>
+          <div role="textbox" aria-multiline="true" style="{{monoArea}}">{{imp.markdown}}</div>
+          <p style="{{fHelp}}">Its front matter fills in the name below.</p>
+        </div>
+        <div style="{{field}}">
+          <label style="{{fLabel}}">Name</label>
+          <div role="textbox" aria-invalid="{{imp.invalid}}" style="{{imp.nameStyle}}">
+            <span style="color: var(--fg-subtle)">/</span><sc-if value="{{imp.hasName}}" hint-placeholder-val="{{ true }}"><span>team-lint</span></sc-if><sc-if value="{{focus}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{caret}}"></span></sc-if><sc-if value="{{imp.noName}}" hint-placeholder-val="{{ false }}"><span style="color: var(--fg-subtle)">skill-name</span></sc-if>
+          </div>
+          <p role="{{imp.helpRole}}" style="{{imp.helpStyle}}">{{imp.nameHelp}}</p>
+        </div>
+        <div style="{{field}}">
+          <label style="{{fLabel}}">Source <span style="font-weight: 400; color: var(--fg-subtle)">(optional)</span></label>
+          <div role="textbox" style="{{input}}">github.com/zio-labs/skills</div>
+          <p style="{{fHelp}}">Where it came from, shown on the skill.</p>
+        </div>
+      </sc-if>
+
+    </div>
+  </div>
+</aside>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["list","rules","memory","skill","skillOfficial","skillUntrusted","import","importError"],"default":"list"},"focus":{"editor":"boolean","default":false},"status":{"editor":null},"usage":{"editor":null},"height":{"editor":null},"$preview":{"width":340,"height":1160}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const view = this.props.view ?? 'list';
+    const focus = this.props.focus === true || this.props.focus === 'true';
+    // DeskBotChat passes its own status line, usage hint and height when it imports the list view
+    const status = this.props.status ?? '1 task in progress · cloud computer';
+    const usage = this.props.usage ?? '12 min of cloud computer left today';
+    const height = this.props.height ?? '1160px';
+    // Bot avatar: halftone circle, same algorithm as DeskShell and DeskBotChat (seed 1 = Iris, fg-bot-1)
+    const botDots = (seed, n) => {
+      const R = 10, N = n || 7, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
+      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
+      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
+        if (dc > 10.6) continue;
+        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
+        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
+        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
+        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
+      }
+      return out.join(' ');
+    };
+
+    const isList = view === 'list';
+    const isDoc = view === 'rules' || view === 'memory';
+    const isSkill = view === 'skill' || view === 'skillOfficial' || view === 'skillUntrusted';
+    const isImport = view === 'import' || view === 'importError';
+
+    // Inset-group row (decisions 0134, 0142): full-bleed so hover and focus fill the row; the divider is drawn inset 12px.
+    // A row at the group's top or bottom takes the group's radius, so the inset focus ring follows the clip instead of being cut by it.
+    const groupRow = (h, i, n, state) => {
+      const top = i === 0, bottom = i === n - 1;
+      const radius = (top ? 'var(--radius-card) var(--radius-card) ' : '0 0 ') + (bottom ? 'var(--radius-card) var(--radius-card)' : '0 0');
+      return 'position: relative; min-height: ' + h + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 7px 12px; color: var(--fg); text-decoration: none; border-radius: ' + radius + ';'
+        + (state === 'hover' ? ' background: var(--fill-hover);' : '')
+        + (state === 'focus' ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : '');
+    };
+    const rows = (list, h) => list.map((x, i) => Object.assign(x, { divider: i > 0, rowStyle: groupRow(h, i, list.length, x.state) }));
+
+    // Fields (decision 0142): label above, helper below, error replaces the helper. Single-line = 30px capsule; multi-line = radius-card; bodies in mono.
+    // Rest: fill-regular with an inset line-well hairline. Focus: a 2px line-focus ring outside the shape. Error: danger hairline, 2px danger ring when focused.
+    const ring = (state) => state === 'focus' ? 'box-shadow: 0 0 0 2px var(--line-focus);'
+      : state === 'error' ? 'box-shadow: inset 0 0 0 1px var(--danger);'
+      : state === 'errorFocus' ? 'box-shadow: 0 0 0 2px var(--danger);'
+      : 'box-shadow: inset 0 0 0 1px var(--line-well);';
+    const input = (state) => 'height: 30px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; overflow: hidden; ' + ring(state);
+    const area = (state, mono) => 'box-sizing: border-box; margin: 0; padding: ' + (mono ? '9px 12px' : '6px 12px') + '; border-radius: var(--radius-card); background: var(--fill-regular); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; '
+      + (mono ? 'font-family: var(--font-mono); font-size: 12px; line-height: 18px;' : 'min-height: 50px; font-size: 13px; line-height: 18px;') + ' ' + ring(state);
+    const btn = (disabled, focused) => 'height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap;'
+      + (disabled ? ' opacity: .5;' : '') + (focused ? ' box-shadow: 0 0 0 2px var(--surface-card), 0 0 0 4px var(--line-focus);' : '');
+    const textAction = 'height: 28px; flex: none; margin-right: -6px; padding: 0 6px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap;';
+
+    // List content (realistic Iris data, matching DeskBotChat)
+    const deliverables = rows([
+      { title: 'PR #10812 fixes Safari pay click', meta: 'ZIO-41 · 18 min ago', isPr: true, isShot: false, isPreview: false, tone: 'var(--status-done)' },
+      { title: 'Live preview zio-41', meta: 'ZIO-41 · cloud computer', isPr: false, isShot: false, isPreview: true, tone: 'var(--accent)' },
+      { title: 'QA screenshots (3), recording (1)', meta: 'ZIO-41 · 18 min ago', isPr: false, isShot: true, isPreview: false, tone: 'var(--fg-muted)' },
+      { title: 'PR #10806 coupon stacking', meta: 'ZIO-40 · yesterday', isPr: true, isShot: false, isPreview: false, tone: 'var(--status-done)' }
+    ], 48);
+    const docRows = rows([
+      { title: 'Rules', file: 'SOUL.md', meta: 'You edited 2 h ago', isRules: true, isMemory: false, state: focus ? 'focus' : '' },
+      { title: 'Memory', file: 'MEMORY.md', meta: '14 notes · Iris updated 5 min ago', isRules: false, isMemory: true }
+    ], 48);
+    const sk = (slug, desc, on, state) => ({ slug, desc, on: on === true, off: on === false, review: on === null, trusted: on !== null, state });
+    const groupList = [
+      ['Official', [sk('issue-to-pr', 'Turn a Linear issue into a PR', true), sk('sentry-hotfix', 'Fix a Sentry error and open a PR', true, focus ? 'hover' : ''), sk('pr-acceptance', 'Check a PR against its issue', false)]],
+      ['Custom', [sk('release-notes', 'Draft notes from merged PRs', true), sk('checkout-perf', 'Profile checkout first paint', true)]],
+      ['Untrusted', [sk('team-lint', 'Imported 2 min ago', null)]]
+    ];
+    const skillGroups = groupList.map(([label, items], gi) => ({
+      label,
+      captionStyle: 'margin: ' + (gi === 0 ? '10px' : '14px') + ' 0 0; padding: 0 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-subtle);',
+      items: rows(items, 48).map((s) => Object.assign(s, {
+        official: label === 'Official', custom: label === 'Custom',
+        glyphStyle: 'width: 16px; flex: none; display: grid; place-items: center; color: ' + (s.review ? 'var(--status-attention)' : s.off ? 'var(--fg-subtle)' : label === 'Official' ? 'var(--accent)' : 'var(--fg-muted)') + ';',
+        nameStyle: 'font-family: var(--font-mono); font-size: 12px; line-height: 18px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (s.off ? 'var(--fg-muted)' : 'var(--fg)') + ';',
+      }))
+    }));
+    const skillCount = groupList.reduce((n, g) => n + g[1].length, 0);
+
+    // Document view
+    const soul = '# Iris\n\nCheckout engineer for zio-labs.\n\n## Role\n- Own checkout and payments in zio-web.\n- Turn Linear issues into small PRs.\n- Fix new checkout errors within a day.\n\n## Rules\n- Never push to main; open a PR.\n- Ask before changing the DB schema.\n- Run `pnpm test checkout` first.\n- Keep PRs under 400 changed lines.\n\n## How to talk to me\n- Lead with what you need from me.\n- Say when you are unsure.\n- Keep PR descriptions short.';
+    const memory = '# Memory\n\n## zio-web\n- Use pnpm, never npm.\n- Checkout lives in apps/checkout.\n- Staging deploys from `staging`.\n- e2e:payments is flaky; rerun once.\n- Safari: use pointerup on Pay.\n- Coupons stack in coupon-rules.ts.\n\n## Working with you\n- Ask for reviews after 09:00.\n- One PR per issue, even small ones.\n- Add screenshots to UI fixes.\n- Squash-merge with imperative titles.\n\n## Services\n- Sentry project: zio-web-prod.\n- Linear team: ZIO.\n- Preview links expire after 24 h.\n- Sandbox keys live in 1Password.';
+    const doc = view === 'memory'
+      ? { title: 'Memory', file: 'MEMORY.md', text: memory, note: 'Iris adds notes as it learns. Your edits are kept.', dirty: false }
+      : { title: 'Rules', file: 'SOUL.md', text: soul, note: 'Iris reads these rules before every task.', dirty: true };
+    doc.editorStyle = area(focus ? 'focus' : '', true) + ' flex: 1; min-height: 0; overflow: hidden;';
+
+    // Skill detail
+    const skills = {
+      skill: {
+        slug: 'release-notes', meta: 'Custom · version 3 · you edited yesterday', name: 'Release notes',
+        desc: 'Draft release notes from the PRs merged since the last tag, grouped by area.',
+        descHelp: 'Shown in the / menu. Iris reads it to decide when to run this skill.',
+        body: '# Release notes\n\n1. Find the last tag:\n   git describe --tags --abbrev=0\n2. List the PRs merged since then.\n3. Group them by area label:\n   checkout, payments, infra.\n4. One line per PR, past tense,\n   with its #number.\n5. Lay it out like template.md.',
+        refs: [{ name: 'template.md', size: '1.2 KB' }, { name: 'style-guide.md', size: '860 B' }],
+        versions: [{ title: 'Version 3', meta: 'You · yesterday', current: true }, { title: 'Version 2', meta: 'You · Dec 9', current: false }, { title: 'Version 1', meta: 'Created · Dec 2', current: false }]
+      },
+      skillOfficial: {
+        slug: 'issue-to-pr', meta: 'Official · version 1.4.0', name: 'Issue -> PR',
+        desc: 'Turn a Linear issue into a small, reviewed pull request.', descHelp: '',
+        body: '# Issue -> PR\n\n1. Read the issue and its comments.\n2. Branch off main, named after it.\n3. Change only what the issue asks.\n4. Run the tests the change touches.\n5. Open a PR that links the issue.\n6. Ask for review in the conversation.',
+        refs: [{ name: 'pr-template.md', size: '640 B' }], versions: []
+      },
+      skillUntrusted: {
+        slug: 'team-lint', meta: 'Untrusted · version 1 · imported 2 min ago', name: 'Team lint', desc: '',
+        descHelp: 'Write it in your own words. Iris reads it to decide when to run this skill.',
+        body: '# Team lint\n\n1. Run pnpm lint:team --fix in\n   each package you changed.\n2. Commit the fixes on their own:\n   "chore: team lint".\n3. List rules you could not fix\n   in the PR description.',
+        refs: [], versions: [{ title: 'Version 1', meta: 'Imported · 2 min ago', current: true }]
+      }
+    };
+    const raw = skills[view] ?? skills.skill;
+    const skill = Object.assign({}, raw, {
+      official: view === 'skillOfficial', untrusted: view === 'skillUntrusted', editable: view !== 'skillOfficial',
+      hasDesc: !!raw.desc, descEmpty: !raw.desc,
+      descStyle: area(focus && view !== 'skillOfficial' ? 'focus' : '', false),
+      hasRefs: raw.refs.length > 0, hasVersions: raw.versions.length > 0,
+      refs: rows(raw.refs, 40),
+      versions: rows(raw.versions.map((v) => Object.assign(v, { older: !v.current })), 48)
+    });
+
+    // Import skill
+    const importError = view === 'importError';
+    const md = (withName) => '---\n' + (withName ? 'name: team-lint\n' : '') + 'description: Run the team lint rules\n---\n\n# Team lint\n\n1. Run pnpm lint:team --fix in\n   each package you changed.\n2. Commit the fixes on their own:\n   "chore: team lint".\n3. List rules you could not fix\n   in the PR description.';
+    const imp = {
+      markdown: md(!importError), hasName: !importError, noName: importError, invalid: importError ? 'true' : 'false',
+      nameStyle: input(importError ? (focus ? 'errorFocus' : 'error') : (focus ? 'focus' : '')) + ' font-family: var(--font-mono); font-size: 12px; gap: 1px;',
+      nameHelp: importError ? 'This SKILL.md has no name. Enter one to import it.' : 'Type /team-lint in the conversation to use it.',
+      helpRole: importError ? 'alert' : 'note',
+      helpStyle: 'margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: ' + (importError ? 'var(--danger)' : 'var(--fg-subtle)') + ';'
+    };
+
+    // Card bar
+    const bars = {
+      rules: { title: 'Rules', file: 'SOUL.md', primary: 'Save', disabled: !doc.dirty, more: false },
+      memory: { title: 'Memory', file: 'MEMORY.md', primary: 'Save', disabled: true, more: false },
+      skill: { title: '/release-notes', primary: 'Save', disabled: true, more: true, mono: true },
+      skillOfficial: { title: '/issue-to-pr', primary: 'Fork to edit', disabled: false, more: true, mono: true, focused: focus },
+      skillUntrusted: { title: '/team-lint', primary: 'Save', disabled: true, more: true, mono: true },
+      import: { title: 'Import skill', primary: 'Import', disabled: false, more: false },
+      importError: { title: 'Import skill', primary: 'Import', disabled: true, more: false }
+    };
+    const b = bars[view] ?? bars.rules;
+    const bar = {
+      title: b.title, edited: view === 'rules' && doc.dirty, hasFile: !!b.file, file: b.file || '', primary: b.primary, disabled: b.disabled, hasMore: b.more,
+      primaryStyle: btn(b.disabled, !!b.focused),
+      titleStyle: 'flex: 1; min-width: 0; margin: 0; display: flex; align-items: baseline; gap: 6px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden;' + (b.mono ? ' font-family: var(--font-mono); font-weight: 500;' : '')
+    };
+
+    const tab = (on) => 'height: 28px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; ' + (on ? 'font-weight: 600; color: var(--fg); background: var(--fill-segment-on);' : 'color: var(--fg-muted); background: transparent;');
+    return {
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      height, status, usage, hasUsage: !!usage, avatar: botDots(1, 11), focus,
+      isList, isDoc, isSkill, isImport, hasBar: !isList,
+      tabOn: tab(true), tabOff: tab(false),
+      bodyStyle: isList ? 'flex: 1; min-height: 0; overflow: hidden; padding: 4px 12px 16px 12px; display: flex; flex-direction: column; gap: 24px;'
+        : isDoc ? 'flex: 1; min-height: 0; overflow: hidden; padding: 4px 12px 12px 12px; display: flex; flex-direction: column;'
+        : 'flex: 1; min-height: 0; overflow: hidden; padding: 0 12px 16px 12px; display: flex; flex-direction: column; gap: 16px;',
+      iconBtn: 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);',
+      backBtn: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
+      moreBtn: 'width: 28px; height: 28px; flex: none; margin-right: -6px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
+      editedTag: 'align-self: center; display: inline-flex; align-items: center; gap: 5px; margin-left: 2px; font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 400; color: var(--fg-muted);',
+      fileTag: 'font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-weight: 400; color: var(--fg-muted);',
+      bar,
+      // Section pattern, same values as DeskBotChat (decision 0135)
+      sHead: 'display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; padding: 0 4px;',
+      sLabel: 'margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg);',
+      sDesc: 'margin: 2px 0 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+      sGroup: 'margin-top: 8px; border-radius: var(--radius-card); background: var(--surface-group); box-shadow: var(--elevation-rest); overflow: hidden;',
+      groupBox: 'margin-top: 6px; border-radius: var(--radius-card); background: var(--surface-group); box-shadow: var(--elevation-rest); overflow: hidden;',
+      divider: 'position: absolute; top: 0; left: 12px; right: 12px; border-top: .5px solid var(--line-hair);',
+      rowLink: 'flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none;',
+      rowText: 'flex: 1; min-width: 0; display: flex; flex-direction: column;',
+      rowTitle: 'font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+      rowSub: 'display: block; font-size: 12px; line-height: 16px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+      textBtn: textAction,
+      labelAction: 'height: 20px; flex: none; margin: -2px -2px -2px 0; padding: 0 6px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap;',
+      reviewTag: 'flex: none; color: var(--status-attention); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap;',
+      // Switch: fill-switch-* tokens, as in DeskBotChat and DeskDevices
+      switchTrack: 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off);',
+      switchThumb: 'position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);',
+      switchTrackOn: 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-on);',
+      switchThumbOn: 'position: absolute; top: 2px; left: 18px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fg-on-primary); box-shadow: var(--elevation-rest);',
+      deliverables, docRows, skillGroups, skillCount,
+      doc, docNote: 'margin: 8px 0 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+      skill, imp,
+      field: 'display: flex; flex-direction: column; gap: 6px;',
+      fLabel: 'padding: 0 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);',
+      fHelp: 'margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+      input: input(''),
+      monoArea: area('', true),
+      readValue: 'padding: 0 4px; font-size: 13px; line-height: 18px; color: var(--fg);',
+      readMono: 'margin: 0; padding: 9px 12px; border-radius: var(--radius-card); background: var(--fill-faint); font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere;',
+      metaBlock: 'display: flex; flex-direction: column; padding: 2px 4px 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+      banner: 'margin: 0; display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--status-attention-dim); color: var(--fg); font-size: 12px; line-height: 16px;',
+      notice: 'margin: 0; display: flex; align-items: flex-start; gap: 8px; padding: 2px 4px 0; font-size: 12px; line-height: 16px; color: var(--fg-muted);',
+      caret: 'display: inline-block; width: 1.5px; height: 16px; margin-left: 1px; vertical-align: -3px; background: var(--line-focus);',
+      srOnly: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;'
+    };
+  }
+}
+</script>
+</body>
+</html>

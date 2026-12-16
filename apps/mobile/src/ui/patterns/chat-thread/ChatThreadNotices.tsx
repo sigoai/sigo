@@ -9,6 +9,7 @@ import { Button } from "../../primitives/button/Button.tsx";
 import { GlassBackdrop } from "../../primitives/glass-backdrop/GlassBackdrop.tsx";
 import { GlassIconButton } from "../../primitives/glass-icon-button/GlassIconButton.tsx";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { Skeleton, SkeletonBlocks } from "../../primitives/skeleton/Skeleton.tsx";
 import type { ChatSurfaceLayout } from "../chat/ChatSurface.tsx";
 
 export type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
@@ -40,10 +41,39 @@ const JUMP_IN = FadeIn.duration(motionDurations.jumpToLatest);
 const JUMP_OUT = FadeOut.duration(motionDurations.jumpToLatest);
 
 /** Room under the skeleton for the composer floating over it, following its height. */
-export function FooterSpace({ layout }: { readonly layout: ChatSurfaceLayout }) {
+function FooterSpace({ layout }: { readonly layout: ChatSurfaceLayout }) {
   const { footerOverlap } = layout;
   const style = useAnimatedStyle(() => ({ height: footerOverlap.value }));
   return <Animated.View style={style} />;
+}
+
+const SKELETON = [
+  "w-[92%]",
+  "w-[80%]",
+  "w-[46%]",
+  "w-[58%]",
+  "w-[64%]",
+  "w-[88%]",
+  "w-[70%]",
+] as const;
+
+export function ChatLoading({ layout }: { readonly layout: ChatSurfaceLayout }) {
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading conversation"
+      testID="chat-thread-loading"
+      className="flex-1"
+    >
+      <SkeletonBlocks className="flex-1 justify-end gap-[14px] px-[16px]">
+        <Skeleton className="h-[44px] w-[62%] self-end rounded-[18px]" />
+        {SKELETON.map((width) => (
+          <Skeleton key={width} className={`h-[12px] rounded-[6px] ${width}`} />
+        ))}
+        <FooterSpace layout={layout} />
+      </SkeletonBlocks>
+    </View>
+  );
 }
 
 export function JumpToLatest({ onPress }: { readonly onPress: () => void }) {

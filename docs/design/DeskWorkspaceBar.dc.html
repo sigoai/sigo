@@ -136,11 +136,12 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","projects","documents","designs"],"default":"tasks"},"menu":{"editor":"enum","options":["closed","workspaces","recentlyDeleted","members"],"default":"closed"},"workspace":{"editor":"enum","options":["payments","personal"],"default":"payments"},"primary":{"editor":"boolean","default":true},"offline":{"editor":"boolean","default":false},"pending":{"editor":"boolean","default":false},"guest":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":120}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","projects","documents","designs"],"default":"tasks"},"menu":{"editor":"enum","options":["closed","workspaces","recentlyDeleted","members"],"default":"closed"},"workspace":{"editor":"enum","options":["payments","personal"],"default":"payments"},"primary":{"editor":"boolean","default":true},"offline":{"editor":"boolean","default":false},"pending":{"editor":"boolean","default":false},"guest":{"editor":"boolean","default":false},"explainerTab":{"editor":null},"$preview":{"width":1440,"height":120}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
-    const tab = this.props.tab ?? 'tasks';
+    // explainerTab: 'available' lists the tab without selecting it; any other truthy value selects it
+    const tab = this.props.explainerTab && this.props.explainerTab !== 'available' ? 'explainers' : this.props.tab ?? 'tasks';
     const menu = this.props.menu ?? 'closed';
     const solo = (this.props.workspace ?? 'payments') === 'personal';
     const flag = (v) => v === true || v === 'true';
@@ -148,7 +149,7 @@ class Component extends DCLogic {
     const isOffline = flag(this.props.offline);
     // Online with changes not synced yet; offline wins because its label already counts pending changes
     const isPending = flag(this.props.pending) && !isOffline;
-    const showPrimary = this.props.primary !== false && this.props.primary !== 'false' && !guest;
+    const showPrimary = this.props.primary !== false && this.props.primary !== 'false' && !guest && tab !== 'explainers';
 
     // Payments is a shared Workspace (key PAY, tile 1); Personal is a private Workspace with one member (key ZIO, tile 2)
     const workspace = solo ? { name: 'Personal', key: 'ZIO', tone: 2, priv: true } : { name: 'Payments', key: 'PAY', tone: 1, priv: false };
@@ -179,6 +180,9 @@ class Component extends DCLogic {
         menuStyle: avatar(22) }));
     const capsule = 'height: 30px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px;';
 
+    const tabs = ['tasks', 'projects', 'documents', 'designs'];
+    if (this.props.explainerTab) tabs.push('explainers');
+
     return {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       workspaceName: workspace.name, isPrivate: workspace.priv,
@@ -187,7 +191,7 @@ class Component extends DCLogic {
       switcherBtn: 'height: 34px; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 4px; font-size: 14px; border: 0; border-radius: var(--radius-capsule); color: var(--fg); font: inherit; font-weight: 600; background: ' + (switcherOpen ? 'var(--fill-selected)' : 'transparent') + ';',
       workspaceInitial: workspace.name.charAt(0),
       workspaceTile: 'width: 20px; height: 20px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--tile-' + workspace.tone + '); color: var(--fg-on-tile-' + workspace.tone + ');',
-      tabs: ['tasks', 'projects', 'documents', 'designs'].map((k) => ({ name: k.charAt(0).toUpperCase() + k.slice(1), selected: String(k === tab),
+      tabs: tabs.map((k) => ({ name: k.charAt(0).toUpperCase() + k.slice(1), selected: String(k === tab),
         style: 'height: 28px; display: flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12.5px; white-space: nowrap; color: ' + (k === tab ? 'var(--fg); font-weight: 600; background: var(--fill-segment-on);' : 'var(--fg-muted); font-weight: 400; background: transparent; box-shadow: none;') })),
       showPrimary, showInvite: !guest, isOffline, isPending, primaryLabel: tab === 'tasks' ? 'New Task' : tab === 'projects' ? 'New Project' : tab === 'documents' ? 'New Document' : 'New Design',
       members, membersOpen, membersExpanded: String(membersOpen), membersLabel: 'Members: ' + members.length, membersHeading: members.length + (members.length === 1 ? ' member' : ' members'),

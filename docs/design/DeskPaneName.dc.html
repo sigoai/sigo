@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo · Pane name and terminal ID</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" focus="{{focus}}" pane-props="{{paneProps}}" toast="{{toast}}" hint-size="100%,900px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["menu","menuRemote","copied","renaming","typing","named"],"default":"menu"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Pane name and terminal ID (decision 0144). menu = pane menu with both items / menuRemote = a terminal on a Remote machine, its ID reads <machine>/<id> /
+    // copied = toast after copying / renaming = just opened, the whole automatic title is selected / typing = a new name with the caret / named = the title shows only the Pane name.
+    const state = this.props.state ?? 'menu';
+    const STATES = {
+      menu: { claude: { menu: 'copyId' } },
+      menuRemote: { zsh: { title: 'Database migration', meta: 'zsh · service-api · vps-tokyo', terminalId: 'vps-tokyo/t3', menu: 'copyId' } },
+      copied: {},
+      renaming: { claude: { renaming: { text: 'SIGO-13 wrap-up', selected: true } } },
+      typing: { claude: { renaming: { text: 'Release checklist', selected: false } } },
+      named: { claude: { title: 'Release checklist' } }
+    };
+    return {
+      theme: this.props.theme ?? 'dark',
+      focus: state === 'menuRemote' ? 'zsh' : 'claude',
+      paneProps: STATES[state] ?? {},
+      toast: state === 'copied' ? { text: 'Terminal ID copied', detail: 't7' } : null
+    };
+  }
+}
+</script>
+</body>
+</html>

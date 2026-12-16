@@ -26,6 +26,7 @@ const TOKENS: ChromeTokens = {
   colors: {
     cardFocused: color(1),
     card: color(2),
+    cardSolo: color(18),
     rule: color(3),
     title: color(4),
     titleMuted: color(5),
@@ -89,6 +90,23 @@ const texts = (primitives: readonly ChromePrimitive[]) =>
   primitives.filter((primitive) => primitive.kind === "text");
 
 describe("layoutPaneChrome", () => {
+  test("reserves the measured DOM editor slot without painting the pane title", () => {
+    const primitives = primitivesFor(chrome({ status: "done", titleEditorWidth: 155 }));
+    expect(texts(primitives)).not.toContainEqual(expect.objectContaining({ text: "build" }));
+    expect(texts(primitives)).toContainEqual(
+      expect.objectContaining({ text: "claude · main", x: 201 }),
+    );
+  });
+
+  test("holds the status and menu positions when a short title is edited", () => {
+    const pane = chrome({ title: "sh", subtitle: undefined, titleGroupWidth: 155 });
+    const regular = layoutPaneChrome(pane, TOKENS, 400, MEASURE);
+    const editing = layoutPaneChrome({ ...pane, titleEditorWidth: 155 }, TOKENS, 400, MEASURE);
+    expect(regular.activeStatusX).toBe(201);
+    expect(editing.activeStatusX).toBe(regular.activeStatusX);
+    expect(editing.primitives).toEqual(regular.primitives.filter(({ kind }) => kind !== "text"));
+  });
+
   test("draws the backdrop with curved top corners and the bottom rule from tokens", () => {
     const [backdrop, rule] = primitivesFor(chrome());
     expect(backdrop).toEqual({
@@ -110,6 +128,8 @@ describe("layoutPaneChrome", () => {
     });
     const [dim] = primitivesFor(chrome({ focused: false }));
     expect(dim).toMatchObject({ fill: color(2) });
+    const [solo] = primitivesFor(chrome({ focused: true, solo: true }));
+    expect(solo).toMatchObject({ fill: color(18) });
   });
 
   test("places mark, title, subtitle, status dot, and menu like the PaneCard header", () => {

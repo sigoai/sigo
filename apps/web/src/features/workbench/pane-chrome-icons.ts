@@ -187,7 +187,10 @@ export function paneChromeOf(card: PaneCardChrome): PaneChrome {
   const status = card.status === "exited" ? "exited" : card.offline ? "offline" : card.status;
   return {
     focused: card.focused,
+    ...(card.solo && { solo: true }),
     title: card.title,
+    titleEditorWidth: card.titleEditorWidth,
+    titleGroupWidth: card.titleGroupWidth,
     subtitle: card.subtitle,
     icon: agentChromeIcon(card.agent),
     status,

@@ -510,12 +510,15 @@ test("ADR-0038 enforces @sigo/files boundaries across clients, desktop, headless
   assert.ok(checkBoundary(root, filesHeadless, "@sigo/environment/server"));
 });
 
-test("ADR-0059 quarantines @tanstack/db and @tanstack/react-db inside @sigo/workspaces", () => {
+test("ADR-0059 confines TanStack DB to the sync client and Workspace bindings", () => {
+  const syncClient = resolve(root, "packages/sync-client/src/index.ts");
   const workspacesClient = resolve(root, "contexts/workspaces/src/client.ts");
   const workspacesHeadless = resolve(root, "contexts/workspaces/src/headless/index.ts");
   const workspacesServer = resolve(root, "contexts/workspaces/src/server.ts");
   const tasksClient = resolve(root, "contexts/tasks/src/client.ts");
 
+  assert.equal(checkBoundary(root, syncClient, "@tanstack/db"), null);
+  assert.ok(checkBoundary(root, syncClient, "@tanstack/react-db"));
   assert.equal(checkBoundary(root, workspacesClient, "@tanstack/db"), null);
   assert.ok(checkBoundary(root, workspacesClient, "@tanstack/react-db"));
   assert.equal(checkBoundary(root, workspacesHeadless, "@tanstack/db"), null);
@@ -617,4 +620,52 @@ test("ADR-0072 / SIGO-829 blocks all E2E specs from directly importing context s
       );
     }
   }
+});
+
+test("ADR-0069 enforces @sigo/documents boundaries and Workspace context DAG (workspaces <- tasks <- documents)", () => {
+  const documentsContract = resolve(root, "contexts/documents/src/contract.ts");
+  const documentsClient = resolve(root, "contexts/documents/src/client.ts");
+  const documentsHeadless = resolve(root, "contexts/documents/src/headless/index.ts");
+  const documentsServer = resolve(root, "contexts/documents/src/server.ts");
+  const workspacesServer = resolve(root, "contexts/workspaces/src/server.ts");
+  const workspacesClient = resolve(root, "contexts/workspaces/src/client.ts");
+  const tasksServer = resolve(root, "contexts/tasks/src/server.ts");
+  const tasksClient = resolve(root, "contexts/tasks/src/client.ts");
+  const mobile = resolve(root, "apps/mobile/src/home-tabs.tsx");
+  const server = resolve(root, "apps/server/src/workspace-store-wiring.ts");
+
+  // Acyclic Workspace context DAG: workspaces <- tasks <- documents.
+  assert.ok(checkBoundary(root, workspacesServer, "@sigo/documents/server"));
+  assert.ok(checkBoundary(root, workspacesClient, "@sigo/documents/client"));
+  assert.ok(checkBoundary(root, workspacesClient, "@sigo/documents/contract"));
+  assert.ok(checkBoundary(root, workspacesServer, "@sigo/tasks/server"));
+  assert.ok(checkBoundary(root, tasksServer, "@sigo/documents/server"));
+  assert.ok(checkBoundary(root, tasksClient, "@sigo/documents/contract"));
+  assert.equal(checkBoundary(root, documentsContract, "@sigo/workspaces/contract"), null);
+  assert.equal(checkBoundary(root, documentsClient, "@sigo/workspaces/client"), null);
+  assert.equal(checkBoundary(root, documentsHeadless, "@sigo/workspaces/headless"), null);
+  assert.equal(checkBoundary(root, documentsServer, "@sigo/workspaces/server"), null);
+  assert.equal(checkBoundary(root, documentsServer, "@sigo/tasks/contract"), null);
+
+  // React-free contract/client/server; headless allows react only.
+  assert.ok(checkBoundary(root, documentsContract, "react"));
+  assert.ok(checkBoundary(root, documentsClient, "react"));
+  assert.ok(checkBoundary(root, documentsServer, "react"));
+  assert.equal(checkBoundary(root, documentsHeadless, "react"), null);
+  assert.ok(checkBoundary(root, documentsHeadless, "react-dom"));
+  assert.ok(checkBoundary(root, documentsHeadless, "react-native"));
+
+  // Client shells cannot import server entrypoint; server apps can import contract/server.
+  assert.ok(checkBoundary(root, web, "@sigo/documents/server"));
+  assert.ok(checkBoundary(root, mobile, "@sigo/documents/server"));
+  assert.equal(checkBoundary(root, web, "@sigo/documents/contract"), null);
+  assert.equal(checkBoundary(root, web, "@sigo/documents/client"), null);
+  assert.equal(checkBoundary(root, web, "@sigo/documents/headless"), null);
+  assert.equal(checkBoundary(root, server, "@sigo/documents/server"), null);
+
+  // Quarantined libraries remain forbidden inside @sigo/documents.
+  assert.ok(checkBoundary(root, documentsClient, "@tanstack/db"));
+  assert.ok(checkBoundary(root, documentsHeadless, "@tanstack/react-db"));
+  assert.ok(checkBoundary(root, documentsServer, "yjs"));
+  assert.ok(checkBoundary(root, documentsClient, "yjs"));
 });

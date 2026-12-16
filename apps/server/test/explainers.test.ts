@@ -1,0 +1,233 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, expect, it } from "vitest";
+import { z } from "zod";
+
+import { createTestAccount } from "./accounts.ts";
+import { startService, type TestService } from "./service.ts";
+
+const base = "/v1/explainers";
+const publication = z.object({ id: z.uuid(), version: z.number() });
+const firstHtml = "<!doctype html><h1>Replica design</h1>";
+const secondHtml = "<!doctype html><h1>Revised replica design</h1>";
+const sourceNote = "Based on the sync contract. Offline conflicts are outside this explanation.";
+let service: TestService | undefined;
+
+afterEach(async () => {
+  await service?.dispose();
+  service = undefined;
+});
+
+it("publishes immutable versions and keeps another Account's reads indistinguishable from missing", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const d1 = await service.d1();
+  const owner = await createTestAccount(d1);
+  const other = await createTestAccount(d1);
+  const authorization = (sessionToken: string) => ({ Authorization: `Bearer ${sessionToken}` });
+  const publish = (html: string, id?: string) =>
+    service!.fetch(base, {
+      method: "POST",
+      headers: { ...authorization(owner.sessionToken), "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Replica design", html, sourceNote, ...(id ? { id } : {}) }),
+    });
+
+  const firstResponse = await publish(firstHtml);
+  expect(firstResponse.status).toBe(201);
+  const first = publication.parse(await firstResponse.json());
+  expect(first.version).toBe(1);
+
+  const secondResponse = await publish(secondHtml, first.id);
+  expect(secondResponse.status).toBe(201);
+  expect(publication.parse(await secondResponse.json())).toEqual({ id: first.id, version: 2 });
+
+  const ownerList = await service.fetch(base, { headers: authorization(owner.sessionToken) });
+  expect(ownerList.status).toBe(200);
+  expect(await ownerList.json()).toMatchObject({
+    items: [{ id: first.id, version: 2, title: "Replica design" }],
+    bytes: 84,
+  });
+  const otherList = await service.fetch(base, { headers: authorization(other.sessionToken) });
+  expect(await otherList.json()).toEqual({ items: [], bytes: 0 });
+
+  for (const [version, html] of [
+    [1, firstHtml],
+    [2, secondHtml],
+  ] as const) {
+    const path = `${base}/${first.id}/versions/${version}`;
+    const read = await service.fetch(path, { headers: authorization(owner.sessionToken) });
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({ id: first.id, version, html, sourceNote });
+    const foreign = await service.fetch(path, { headers: authorization(other.sessionToken) });
+    const missing = await service.fetch(
+      `${base}/00000000-0000-4000-8000-000000000000/versions/${version}`,
+      {
+        headers: authorization(other.sessionToken),
+      },
+    );
+    expect(foreign.status).toBe(404);
+    expect(await foreign.text()).toBe(await missing.text());
+  }
+});
+
+it("refuses a missing source note, oversized UTF-8 HTML and external resources by name", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const owner = await createTestAccount(await service.d1());
+  const headers = {
+    Authorization: `Bearer ${owner.sessionToken}`,
+    "Content-Type": "application/json",
+  };
+  const publish = (input: { html: string; sourceNote?: string }) =>
+    service!.fetch(base, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ title: "Example", ...input }),
+    });
+
+  const missing = await publish({ html: firstHtml, sourceNote: "   " });
+  expect(missing.status).toBe(400);
+  expect(await missing.json()).toMatchObject({ code: "SOURCE_NOTE_REQUIRED" });
+
+  for (const html of [
+    '<img src="https://assets.test/example.png">',
+    '<template><svg><use href="https://assets.test/example.png#figure"></use></svg></template>',
+    '<style>div { background: image-set("https://assets.test/example.png" 1x) }</style>',
+  ]) {
+    const external = await publish({ html, sourceNote });
+    expect(external.status).toBe(400);
+    expect(await external.json()).toMatchObject({
+      code: "EXTERNAL_RESOURCE",
+      message: expect.stringContaining("https://assets.test/example.png"),
+    });
+  }
+  const large = await publish({ html: "界".repeat(5_592_406), sourceNote });
+  expect(large.status).toBe(413);
+  expect(await large.json()).toMatchObject({ code: "HTML_TOO_LARGE" });
+
+  const embedded = await publish({
+    html: '<style>div { background: url(data:image/png;base64,AA==) }</style><a href="https://docs.test/">Read more</a>',
+    sourceNote,
+  });
+  expect(embedded.status).toBe(201);
+});
+
+it("admits only authenticated Accounts to the Explainer live stream", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const owner = await createTestAccount(await service.d1());
+  const path = `${base}/sync`;
+  const auth = { Authorization: `Bearer ${owner.sessionToken}` };
+  const denied = await service.dispatchApi(path, { headers: { Upgrade: "websocket" } });
+  expect(denied.status).toBe(401);
+  const wrongOrigin = await service.dispatchApi(path, {
+    headers: { ...auth, Upgrade: "websocket", Origin: "https://unrelated.test" },
+  });
+  expect(wrongOrigin.status).toBe(403);
+  const connected = await service.dispatchApi(path, {
+    headers: { ...auth, Upgrade: "websocket", Origin: service.webOrigin },
+  });
+  expect(connected.status).toBe(101);
+  connected.webSocket?.accept();
+  connected.webSocket?.close();
+});
+
+it("keeps failed writes out of usage and applies retries and parallel versions consistently", async () => {
+  const persistRoot = mkdtempSync(join(tmpdir(), "sigo-explainer-publish-"));
+  try {
+    service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" }, persistRoot });
+    const owner = await createTestAccount(await service.d1());
+    const headers = {
+      Authorization: `Bearer ${owner.sessionToken}`,
+      "Content-Type": "application/json",
+    };
+    const publish = (publishId: string, html: string, id?: string) =>
+      service!.fetch(base, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ id, publishId, html, title: "Retry", sourceNote }),
+      });
+
+    const initialId = randomUUID();
+    await service.reconfigure({ explainerContentUnavailable: true });
+    const failed = await publish(initialId, firstHtml);
+    expect(failed.status).toBe(503);
+    const empty = await service.fetch(base, { headers });
+    expect(await empty.json()).toEqual({ items: [], bytes: 0 });
+
+    await service.reconfigure({ explainerContentUnavailable: false });
+    const [first, duplicate] = await Promise.all([
+      publish(initialId, firstHtml),
+      publish(initialId, firstHtml),
+    ]);
+    expect(first.status).toBe(201);
+    expect(duplicate.status).toBe(201);
+    const original = publication.parse(await first.json());
+    expect(await duplicate.json()).toEqual(original);
+    const conflict = await publish(initialId, secondHtml);
+    expect(conflict.status).toBe(409);
+
+    const concurrent = await Promise.all([
+      publish(randomUUID(), secondHtml, original.id),
+      publish(randomUUID(), secondHtml, original.id),
+    ]);
+    const versions = await Promise.all(
+      concurrent.map(async (response) => publication.parse(await response.json()).version),
+    );
+    expect(versions.toSorted((a, b) => a - b)).toEqual([2, 3]);
+    await service.restart();
+    const list = await service.fetch(base, { headers });
+    expect(await list.json()).toMatchObject({
+      items: [{ id: original.id, version: 3 }],
+      bytes: 130,
+    });
+  } finally {
+    await service?.dispose();
+    service = undefined;
+    rmSync(persistRoot, { recursive: true, force: true });
+  }
+});
+
+it("hides every Explainer endpoint when the flag is disabled", async () => {
+  service = await startService();
+  const owner = await createTestAccount(await service.d1());
+  const headers = { Authorization: `Bearer ${owner.sessionToken}` };
+  for (const path of ["", "/availability", "/00000000-0000-4000-8000-000000000000/versions/1"]) {
+    expect((await service.fetch(base + path, { headers })).status).toBe(404);
+  }
+  expect((await service.fetch(base, { method: "POST", headers })).status).toBe(404);
+  expect(
+    (await service.dispatchApi(base + "/sync", { headers: { ...headers, Upgrade: "websocket" } }))
+      .status,
+  ).toBe(404);
+});
+
+it("deletes all stored versions through the Account deletion path", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const d1 = await service.d1();
+  const owner = await createTestAccount(d1);
+  const headers = {
+    Authorization: `Bearer ${owner.sessionToken}`,
+    "Content-Type": "application/json",
+    Origin: service.webOrigin,
+  };
+  const response = await service.fetch(base, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ title: "Example", html: firstHtml, sourceNote }),
+  });
+  expect(response.status).toBe(201);
+  const published = publication.parse(await response.json());
+  const content = await service.miniflare.getR2Bucket("EXPLAINER_CONTENT", "sigo-server");
+  expect((await content.list({ prefix: `${owner.accountId}/` })).objects).toHaveLength(1);
+
+  const deleted = await service.fetch("/api/auth/delete-user", {
+    method: "POST",
+    headers,
+    body: "{}",
+  });
+  expect(deleted.status).toBe(200);
+  expect((await content.list({ prefix: `${owner.accountId}/` })).objects).toEqual([]);
+  const version = await service.fetch(`${base}/${published.id}/versions/1`, { headers });
+  expect(version.status).toBe(401);
+});

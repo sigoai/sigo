@@ -7,7 +7,7 @@ import {
   type ControlReceipt,
   type ControlVersion,
   type InboxHandler,
-  type QuickReplyInput,
+  type QuickReplySend,
   type TerminalControlEvent,
   type TerminalGrid,
   type TerminalReference,
@@ -78,7 +78,7 @@ export class TerminalControl {
   reply(
     reference: TerminalReference,
     holder: ControlHolder,
-    input: QuickReplyInput,
+    input: QuickReplySend,
     signal: AbortSignal,
   ): Promise<"sent" | "unavailable" | "unknown"> {
     return this.#input.reply(reference, holder, input, signal);
@@ -92,6 +92,18 @@ export class TerminalControl {
     signal: AbortSignal,
   ): Promise<"sent" | "blocked" | "unavailable" | "unknown"> {
     return this.#input.send(reference, holder, text, signal);
+  }
+
+  /** An answer from the request card to a question the agent did not stop for (decision 0131); see `TerminalInputController`. */
+  answerQuestion(
+    reference: TerminalReference,
+    holder: ControlHolder,
+    keys: readonly string[],
+    since: number,
+    open: () => Promise<boolean>,
+    signal: AbortSignal,
+  ): Promise<"sent" | "stale" | "unavailable" | "unknown"> {
+    return this.#input.answerQuestion(reference, holder, keys, since, open, signal);
   }
 
   /** Stop from the Chat composer: core presses the program's own stop key and reports the outcome. */

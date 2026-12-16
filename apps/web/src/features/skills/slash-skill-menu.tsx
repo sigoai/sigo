@@ -30,7 +30,7 @@ export function SlashSkillMenu({
           data-slot="slash-skill-option"
           data-skill-slug={skill.slug}
           onClick={() => onSelect(skill)}
-          className="flex w-full cursor-pointer items-start gap-2.5 rounded-tile border-0 bg-transparent px-2.5 py-2 text-left transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="flex w-full cursor-pointer items-start gap-2.5 rounded-row border-0 bg-transparent px-2.5 py-2 text-left transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           <span className="mt-0.5 flex-none">
             {skill.tainted ? (

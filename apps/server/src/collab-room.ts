@@ -2,6 +2,7 @@ import { createAccountService, readAccountServiceConfig } from "@sigo/accounts/s
 import {
   BaseCollabRoom,
   type CollabAdmissionResult,
+  type CollabBodySettledPayload,
   type CollabRoomIdentity,
 } from "@sigo/collab/room";
 import {
@@ -10,12 +11,12 @@ import {
   type CollabRevisionSummary,
 } from "@sigo/collab/schema";
 
-import { openDatabase } from "./database.ts";
 import {
-  authenticateWorkspaceToken,
-  isAllowedWorkspaceOrigin,
+  authenticateAccountSyncToken,
+  isAllowedAccountSyncOrigin,
   readWebSocketCredential,
-} from "./workspace-auth.ts";
+} from "./account-sync-auth.ts";
+import { openDatabase } from "./database.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 // Per-rich-text-body SQLite-backed Durable Object (ADR-0060).
@@ -45,7 +46,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     const config = readAccountServiceConfig(this.roomEnv);
     if (!config) return null;
 
-    if (!isAllowedWorkspaceOrigin(config.webOrigin, request.headers.get("Origin"))) {
+    if (!isAllowedAccountSyncOrigin(config.webOrigin, request.headers.get("Origin"))) {
       return null;
     }
 
@@ -53,7 +54,7 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     if (!token) return null;
 
     const accounts = createAccountService(openDatabase(this.roomEnv.DB), config);
-    return (await authenticateWorkspaceToken(accounts, token)) ?? null;
+    return (await authenticateAccountSyncToken(accounts, token)) ?? null;
   }
 
   protected override async admitMember(
@@ -69,20 +70,75 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     );
   }
 
-  protected override async getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null> {
-    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabSeedMarkdown(
+  protected override readDescriptionConversionBatch(
+    identity: CollabRoomIdentity,
+    operationId: string,
+  ) {
+    return this.roomEnv.WORKSPACE_STORE.getByName(
       identity.workspaceId,
-      identity.entityType,
-      identity.entityId,
-      identity.bodyKind,
+    ).getTaskDescriptionConversion(identity.workspaceId, identity.entityId, operationId);
+  }
+
+  protected override reserveDescriptionConversionWrite(
+    identity: CollabRoomIdentity,
+    accountId: string,
+    operationId: string,
+  ) {
+    return this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).reserveTaskDescriptionWrite(
+      identity.workspaceId,
+      {
+        accountId,
+        taskId: identity.entityId,
+        operationId,
+      },
     );
   }
 
-  protected override async registerRoomWithWorkspace(identity: CollabRoomIdentity): Promise<void> {
+  protected override undoDescriptionConversionBatch(
+    identity: CollabRoomIdentity,
+    input: { readonly operationId: string; readonly actorId: string },
+  ) {
+    return this.roomEnv.WORKSPACE_STORE.getByName(
+      identity.workspaceId,
+    ).undoTaskDescriptionConversion(identity.workspaceId, identity.entityId, input);
+  }
+
+  protected override async reserveBodyWrite(
+    identity: CollabRoomIdentity,
+    accountId: string,
+  ): Promise<boolean> {
+    const admission = await this.roomEnv.WORKSPACE_STORE.getByName(
+      identity.workspaceId,
+    ).reserveTaskDescriptionWrite(identity.workspaceId, {
+      accountId,
+      taskId: identity.entityId,
+    });
+    return admission === "allowed";
+  }
+
+  protected override async getSeedMarkdown(identity: CollabRoomIdentity): Promise<string | null> {
+    const seed = await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabSeed(
+      identity,
+    );
+    return seed?.seedMarkdown ?? null;
+  }
+
+  protected override async getSeedTitle(identity: CollabRoomIdentity): Promise<string | null> {
+    const seed = await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).getCollabSeed(
+      identity,
+    );
+    return seed?.seedTitle ?? null;
+  }
+
+  protected override async registerRoomWithWorkspace(
+    identity: CollabRoomIdentity,
+    generation?: number,
+  ): Promise<void> {
     await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).registerRoom({
       roomId: identity.roomId,
       entityType: identity.entityType,
       entityId: identity.entityId,
+      ...(generation !== undefined && { generation }),
     });
   }
 
@@ -96,9 +152,20 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
     );
   }
 
+  protected override async setRoomGeneration(
+    identity: CollabRoomIdentity,
+    generation: number,
+  ): Promise<void> {
+    await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).setRoomGeneration(
+      identity.roomId,
+      generation,
+    );
+  }
+
   protected override async writeMarkdownSnapshot(
     identity: CollabRoomIdentity,
     markdown: string,
+    settled?: CollabBodySettledPayload,
   ): Promise<void> {
     await this.roomEnv.WORKSPACE_STORE.getByName(identity.workspaceId).applyBodyMarkdownSnapshot(
       identity.workspaceId,
@@ -107,6 +174,20 @@ export class CollabRoom extends BaseCollabRoom<CollabRoomBindings> {
         entityId: identity.entityId,
         bodyKind: identity.bodyKind,
         markdown,
+        ...(settled?.title !== undefined && { title: settled.title }),
+        ...(settled?.plainText !== undefined && { plainText: settled.plainText }),
+        ...(settled?.blockCount !== undefined && { blockCount: settled.blockCount }),
+        ...(settled?.wordCount !== undefined && { wordCount: settled.wordCount }),
+        ...(settled?.lastEditedBy !== undefined && { lastEditedBy: settled.lastEditedBy }),
+        ...(settled?.lastEditedAt !== undefined && { lastEditedAt: settled.lastEditedAt }),
+        ...(settled?.attachmentIds !== undefined && { attachmentIds: [...settled.attachmentIds] }),
+        ...(settled?.mentions !== undefined && {
+          mentions: settled.mentions.map((mention) => ({
+            targetKind: mention.targetKind,
+            targetId: mention.targetId,
+            excerpt: mention.excerpt,
+          })),
+        }),
       },
     );
   }

@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component - Explainer page content</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+.xp { container-type: inline-size; width: 100%; background: var(--surface-canvas); color: var(--fg); font: 16px/26px var(--font-sans); -webkit-font-smoothing: antialiased }
+.xp * { box-sizing: border-box }
+.xp h1, .xp h2, .xp h3, .xp p, .xp ol, .xp figure { margin: 0 }
+.xp .sheet { width: min(100%, 1040px); margin: 0 auto; padding: 64px 48px 96px; display: grid; grid-template-columns: 168px minmax(0, 1fr); column-gap: 56px }
+.xp .toc { padding-top: 6px; font-size: 13px; line-height: 20px }
+.xp .toc ol { list-style: none; padding: 0; display: grid; gap: 10px; color: var(--fg-subtle) }
+.xp .toc li:first-child { color: var(--fg); font-weight: 600 }
+.xp .eyebrow { display: flex; align-items: center; gap: 8px; color: var(--ink); font: 600 12px/16px var(--font-mono); letter-spacing: .02em }
+.xp .eyebrow i { width: 18px; height: 2px; background: var(--ink) }
+.xp h1 { margin: 16px 0 16px; max-width: 17ch; font-size: 46px; line-height: 50px; font-weight: 650; letter-spacing: -.032em; text-wrap: balance }
+.xp .lead { max-width: 58ch; color: var(--fg-muted); font-size: 18px; line-height: 29px }
+.xp .copy { max-width: 64ch; color: var(--fg-muted) }
+.xp h2 { margin: 52px 0 10px; font-size: 25px; line-height: 32px; font-weight: 620; letter-spacing: -.018em }
+.xp .diagram { margin: 26px 0 0; padding: 22px 22px 18px; border-radius: var(--radius-panel); background: var(--fill-faint) }
+.xp .diagram svg { display: block; width: 100%; height: auto; overflow: visible }
+.xp .diagram text { font-family: var(--font-sans); fill: var(--fg) }
+.xp .diagram .small { font-size: 12px; fill: var(--fg-muted) }
+.xp .diagram .code { font-family: var(--font-mono); font-size: 11.5px; fill: var(--fg-muted) }
+.xp .diagram .name { font-size: 14px; font-weight: 600 }
+.xp figcaption { margin-top: 14px; color: var(--fg-subtle); font-size: 13px; line-height: 19px }
+.xp .roles { margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px }
+.xp .role { padding: 18px 20px; border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--line) }
+.xp .role.on { background: var(--ink-dim); box-shadow: none }
+.xp .role h3 { font-size: 15px; line-height: 22px; font-weight: 620 }
+.xp .role.on h3 { color: var(--ink) }
+.xp .role p { margin-top: 4px; color: var(--fg-muted); font-size: 14px; line-height: 22px }
+.xp table { width: 100%; margin-top: 20px; border-collapse: collapse; font-size: 14px; line-height: 21px }
+.xp th { padding: 0 16px 8px 0; color: var(--fg-subtle); font-size: 12px; font-weight: 500; text-align: left }
+.xp td { padding: 12px 16px 12px 0; border-top: 1px solid var(--line-hair); color: var(--fg-muted); vertical-align: top }
+.xp td:first-child { width: 26%; color: var(--fg); font-weight: 550 }
+.xp pre { margin: 20px 0 0; padding: 16px 18px; overflow: hidden; border-radius: var(--radius-card); background: var(--fill-faint); font: 13px/21px var(--font-mono); color: var(--syntax-plain) }
+.xp .k { color: var(--syntax-keyword) } .xp .s { color: var(--syntax-string) } .xp .c { color: var(--syntax-comment) } .xp .f { color: var(--syntax-function) } .xp .n { color: var(--syntax-number) }
+.xp mark { color: inherit; background: transparent; padding: 1px 0; -webkit-box-decoration-break: clone; box-decoration-break: clone }
+.xp mark.on { anchor-name: --xp-passage; background: var(--accent-dim); box-shadow: 0 1.5px 0 var(--accent) }
+.xp mark.soft { box-shadow: 0 1.5px 0 var(--line-control) }
+.xp mark.find { background: var(--status-active-dim); box-shadow: 0 1.5px 0 var(--status-active) }
+.xp mark.risk { anchor-name: --xp-finding; background: var(--status-attention-dim); box-shadow: 0 1.5px 0 var(--status-attention) }
+.xp mark.look { anchor-name: --xp-finding; background: var(--fill-strong); box-shadow: 0 1.5px 0 var(--fg-muted) }
+.xp mark.add { background: var(--fill-diff-added) }
+.xp del { display: block; margin-top: 8px; color: var(--fg-muted); background: var(--fill-diff-removed) }
+/* One-screen samples: a hero and a single figure, enough for a thumbnail and a first screen. */
+.xp .poster { width: min(100%, 1040px); margin: 0 auto; padding: 64px 64px 72px }
+.xp .poster h1 { max-width: 20ch; font-size: 54px; line-height: 58px }
+.xp .poster .diagram { margin-top: 36px; padding: 32px }
+@container (max-width: 900px) {
+  .xp .sheet { grid-template-columns: minmax(0, 1fr); padding: 48px 40px 80px }
+  .xp .toc { display: none }
+}
+@container (max-width: 520px) {
+  .xp .sheet { padding: 26px 20px 60px }
+  .xp h1 { margin: 12px 0; font-size: 32px; line-height: 36px }
+  .xp .lead { font-size: 16px; line-height: 25px }
+  .xp h2 { margin-top: 36px; font-size: 21px; line-height: 27px }
+  .xp .diagram { margin-inline: -8px; padding: 16px 12px }
+  .xp .wide-figure { display: none }
+  .xp .roles { grid-template-columns: 1fr }
+}
+@container (min-width: 521px) { .xp .narrow-figure { display: none } }
+.xp .hop { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px; min-height: 46px; padding: 0 10px 0 6px; font-size: 14px }
+.xp .hop b { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--ink-dim); color: var(--ink); font: 600 12px/1 var(--font-mono) }
+.xp .hop span { display: grid; line-height: 18px; font-weight: 550 } .xp .hop small { color: var(--fg-muted); font-size: 12px; font-weight: 400 }
+.xp .hop em { color: var(--fg-muted); font: 12px/16px var(--font-mono) }
+.xp .hop + .hop { border-top: 1px solid var(--line-hair) }
+</style>
+</helmet>
+<!-- Content an agent wrote, shown inside the isolated frame. It has its own layout, ink color and light or dark paper, independent of the app around it. Sigo draws nothing in here except the highlight of a selected or discussed passage. Sample content only: every Explainer board and thumbnail imports this component. -->
+<div class="{{paperClass}}">
+<article class="xp" style="{{inkStyle}}" aria-label="{{title}}">
+  <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ true }}">
+  <div class="sheet">
+    <nav class="toc" aria-label="On this page"><ol><li>One keystroke</li><li>Who sets the size</li><li>When it drops</li><li>In the code</li></ol></nav>
+    <div>
+      <div class="eyebrow"><i></i>ARCHITECTURE</div>
+      <h1>How a terminal reaches your phone</h1>
+      <p class="lead">Your agent keeps running on your Mac. The phone is a second screen onto the same terminal, not a copy of it. Closing the app changes nothing for the agent.</p>
+      <h2>The path of one keystroke</h2>
+      <p class="copy">A key you press on the phone crosses three processes before the agent sees it. The reply takes the same path back.</p>
+      <figure class="diagram wide-figure" style="{{figureAnchor}}">
+        <svg viewBox="0 0 700 236" role="img" aria-label="A keystroke travels from iPhone to Relay to Host daemon to herdr-core and the screen update returns">
+          <g fill="none" stroke="var(--line-control)" stroke-dasharray="2 5"><path d="M75 58v170M258 58v170M441 58v170M624 58v170"></path></g>
+          <g fill="var(--surface-canvas)" stroke="var(--line)"><rect x="5" y="4" width="140" height="54" rx="12"></rect><rect x="188" y="4" width="140" height="54" rx="12"></rect><rect x="371" y="4" width="140" height="54" rx="12"></rect></g>
+          <rect x="554" y="4" width="140" height="54" rx="12" fill="var(--ink-dim)" style="{{diagramMark}}"></rect>
+          <g text-anchor="middle"><text x="75" y="28" class="name">iPhone</text><text x="75" y="46" class="small">Draws the screen</text><text x="258" y="28" class="name">Relay</text><text x="258" y="46" class="small">Cannot read it</text><text x="441" y="28" class="name">Host daemon</text><text x="441" y="46" class="small">Checks the device</text><text x="624" y="28" class="name" style="fill: var(--ink)">herdr-core</text><text x="624" y="46" class="small">Owns the terminal</text></g>
+          <g fill="none" stroke="var(--ink)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M77 98h177m-6-5 6 5-6 5M260 98h177m-6-5 6 5-6 5M443 98h177m-6-5 6 5-6 5"></path></g>
+          <g text-anchor="middle"><text x="166" y="88" class="code">sealed key</text><text x="349" y="88" class="code">sealed key</text><text x="532" y="88" class="code">write("y")</text></g>
+          <rect x="612" y="112" width="24" height="46" rx="7" fill="var(--ink)"></rect><text x="604" y="139" text-anchor="end" class="small">Agent handles it</text>
+          <g fill="none" stroke="var(--fg-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M620 188H445m6-5-6 5 6 5M437 188H262m6-5-6 5 6 5M254 188H79m6-5-6 5 6 5"></path></g>
+          <g text-anchor="middle"><text x="532" y="207" class="code">changed cells</text><text x="349" y="207" class="code">sealed frame</text><text x="166" y="207" class="code">sealed frame</text></g>
+        </svg>
+        <figcaption>About 40 ms round trip on the same Wi-Fi. The Relay forwards bytes it cannot open.</figcaption>
+      </figure>
+      <figure class="diagram narrow-figure" aria-label="The four stops of a keystroke">
+        <div class="hop"><b>1</b><span>iPhone<small>Draws the screen</small></span><em>sealed key</em></div>
+        <div class="hop"><b>2</b><span>Relay<small>Cannot read it</small></span><em>sealed key</em></div>
+        <div class="hop"><b>3</b><span>Host daemon<small>Checks the device</small></span><em>write("y")</em></div>
+        <div class="hop"><b>4</b><span>herdr-core<small>Owns the terminal</small></span><em>changed cells</em></div>
+      </figure>
+      <h2>Who sets the size</h2>
+      <p class="copy">A terminal has one size, shared by every screen that shows it. <mark class="{{sentenceMark}}">Only one device <mark class="{{queryMark}}">controls the terminal</mark> at a time</mark>, and that device decides how many columns it has. Everyone else sees the same cells, scaled to fit.</p>
+      <sc-if value="{{diff}}" hint-placeholder-val="{{ false }}"><del>Taking control always resizes the terminal.</del></sc-if>
+      <sc-if value="{{revised}}" hint-placeholder-val="{{ false }}"><p class="copy" style="margin-top: 12px"><mark class="{{revisedMark}}">Taking control from a phone resizes the terminal to about 48 columns. Your Mac gets its width back as soon as you type there.</mark></p></sc-if>
+      <div class="roles">
+        <section class="role on"><h3>In control</h3><p>Types, scrolls and sets the columns. Typing on any device takes control.</p></section>
+        <section class="role"><h3>Observing</h3><p>Sees every change live. Never resizes the terminal by looking at it.</p></section>
+      </div>
+      <h2>When the connection drops</h2>
+      <p class="copy">The agent does not notice. What you see depends on which link broke.</p>
+      <table><thead><tr><th>What broke</th><th>What you see</th><th>What happens next</th></tr></thead><tbody>
+        <tr><td>Phone loses signal</td><td>The last screen, marked as stale</td><td>Reconnects and redraws only what changed</td></tr>
+        <tr><td><mark class="{{rowMark}}">Mac goes to sleep</mark></td><td>Computer offline</td><td>Resumes where it stopped when the Mac wakes</td></tr>
+        <tr><td>App is closed</td><td>Nothing</td><td>The agent keeps working and can still notify you</td></tr>
+      </tbody></table>
+      <h2>In the code</h2>
+      <pre><span class="c">// A viewer can look without changing the size.</span>
+<span class="k">const</span> view = <span class="k">await</span> core.<span class="f">attach</span>(terminal, { mode: <span class="s">"observe"</span> });
+<sc-if value="{{hasSecret}}" hint-placeholder-val="{{ false }}"><span class="k">const</span> relay = <span class="f">connect</span>({ token: <mark class="risk">"rly_live_••••••••••••4f2a"</mark> });
+</sc-if><sc-if value="{{hasHost}}" hint-placeholder-val="{{ false }}"><span class="k">const</span> relay = <span class="f">connect</span>(<mark class="look">"wss://relay-02.corp.internal"</mark>);
+</sc-if>
+<span class="c">// The first key takes control and sends this screen's size.</span>
+view.<span class="f">onKey</span>(<span class="k">async</span> (key) =&gt; {
+  <span class="k">await</span> view.<span class="f">takeControl</span>({ cols: <span class="n">48</span>, rows: <span class="n">30</span> });
+  <span class="k">await</span> view.<span class="f">write</span>(key);
+});</pre>
+    </div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isSignIn}}" hint-placeholder-val="{{ false }}">
+  <div class="poster">
+    <div class="eyebrow"><i></i>SECURITY</div><h1>What happens when you sign in</h1><p class="lead">Signing in proves who you are. It does not let a new device type into your terminals. That takes a second, separate yes.</p>
+    <figure class="diagram"><svg viewBox="0 0 848 260" role="img" aria-label="Sign-in and device trust are two separate gates">
+      <g fill="none" stroke="var(--ink)" stroke-width="2"><path d="M96 130h150M402 130h150M708 130h100" stroke-linecap="round"></path></g>
+      <circle cx="60" cy="130" r="36" fill="var(--ink-dim)"></circle><text x="60" y="135" text-anchor="middle" class="name">You</text>
+      <rect x="246" y="50" width="156" height="160" rx="20" fill="var(--surface-canvas)" stroke="var(--line)"></rect><text x="324" y="122" text-anchor="middle" class="name">Account</text><text x="324" y="144" text-anchor="middle" class="small">Who is this?</text>
+      <rect x="552" y="50" width="156" height="160" rx="20" fill="var(--ink)"></rect><text x="630" y="122" text-anchor="middle" class="name" style="fill: var(--surface-canvas)">Trusted device</text><text x="630" y="144" text-anchor="middle" class="small" style="fill: var(--surface-canvas)">May it type?</text>
+      <path d="M800 112l18 18-18 18" fill="none" stroke="var(--ink)" stroke-width="2"></path>
+    </svg></figure>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isBuild}}" hint-placeholder-val="{{ false }}">
+  <div class="poster">
+    <div class="eyebrow"><i></i>INVESTIGATION</div><h1>Why the build takes 9 minutes</h1><p class="lead">Two thirds of the time goes to one step that runs twice. Nothing else is worth fixing first.</p>
+    <figure class="diagram"><svg viewBox="0 0 848 270" role="img" aria-label="Build steps by duration: type check 3.1 and 2.9 minutes, bundle 1.4, tests 1.1, install 0.5">
+      <g text-anchor="end"><text x="150" y="30" class="name">Type check</text><text x="150" y="84" class="name">Type check, again</text><text x="150" y="138" class="name">Bundle</text><text x="150" y="192" class="name">Tests</text><text x="150" y="246" class="name">Install</text></g>
+      <rect x="172" y="8" width="600" height="34" rx="8" fill="var(--ink)"></rect><rect x="172" y="62" width="562" height="34" rx="8" fill="var(--ink)"></rect>
+      <g fill="var(--fill-strong)"><rect x="172" y="116" width="271" height="34" rx="8"></rect><rect x="172" y="170" width="213" height="34" rx="8"></rect><rect x="172" y="224" width="97" height="34" rx="8"></rect></g>
+      <g class="small"><text x="784" y="30" class="small">3.1 m</text><text x="746" y="84" class="small">2.9 m</text><text x="455" y="138" class="small">1.4 m</text><text x="397" y="192" class="small">1.1 m</text><text x="281" y="246" class="small">0.5 m</text></g>
+    </svg></figure>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isPlan}}" hint-placeholder-val="{{ false }}">
+  <div class="poster">
+    <div class="eyebrow"><i></i>PLAN</div><h1>Moving the Host daemon to Rust</h1><p class="lead">Five steps, each one shippable. Old and new run side by side until the last, so any step can be undone.</p>
+    <figure class="diagram"><svg viewBox="0 0 848 270" role="img" aria-label="Migration timeline over six weeks">
+      <g stroke="var(--line)"><path d="M160 0v262M274 0v262M388 0v262M502 0v262M616 0v262M730 0v262M844 0v262"></path></g>
+      <g><text x="0" y="36" class="name">Protocol</text><text x="0" y="88" class="name">Terminals</text><text x="0" y="140" class="name">Files</text><text x="0" y="192" class="name">Notifications</text><text x="0" y="244" class="name">Remove old</text></g>
+      <rect x="160" y="14" width="170" height="34" rx="17" fill="var(--ink)"></rect><rect x="290" y="66" width="270" height="34" rx="17" fill="var(--ink)"></rect><rect x="450" y="118" width="170" height="34" rx="17" fill="var(--ink-dim)"></rect><rect x="560" y="170" width="150" height="34" rx="17" fill="var(--ink-dim)"></rect><rect x="720" y="222" width="124" height="34" rx="17" fill="var(--fill-strong)"></rect>
+    </svg></figure>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isRetry}}" hint-placeholder-val="{{ false }}">
+  <div class="poster">
+    <div class="eyebrow"><i></i>BEHAVIOR</div><h1>Why a card is never charged twice</h1><p class="lead">A timeout does not mean the charge failed. Every retry carries the same key, so the bank can tell it is the same request.</p>
+    <figure class="diagram"><svg viewBox="0 0 848 260" role="img" aria-label="A timed out charge is retried with the same key and returns the first result">
+      <g fill="var(--surface-canvas)" stroke="var(--line)"><rect x="4" y="90" width="170" height="80" rx="18"></rect><rect x="339" y="90" width="170" height="80" rx="18"></rect></g><rect x="674" y="90" width="170" height="80" rx="18" fill="var(--ink-dim)"></rect>
+      <g text-anchor="middle"><text x="89" y="136" class="name">Checkout</text><text x="424" y="136" class="name">Retry queue</text><text x="759" y="136" class="name" style="fill: var(--ink)">Bank</text></g>
+      <g fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round"><path d="M178 130h157M513 130h157"></path><path d="M750 174c-30 80-290 80-320 4M430 86c40-84 290-84 324 0" stroke-dasharray="5 7"></path></g>
+      <text x="592" y="22" text-anchor="middle" class="code">same key</text><text x="590" y="256" text-anchor="middle" class="code">timeout</text>
+    </svg></figure>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isRoute}}" hint-placeholder-val="{{ false }}">
+  <div class="poster">
+    <div class="eyebrow"><i></i>DECISION</div><h1>Which agent answers your question</h1><p class="lead">The agent that wrote the page is the best one to ask. When it is gone, a new one starts with its notes.</p>
+    <figure class="diagram"><svg viewBox="0 0 848 270" role="img" aria-label="Decision tree from question to original conversation, resumed conversation or new agent">
+      <g fill="none" stroke="var(--line-control)" stroke-width="2"><path d="M424 62v34M424 96H140v48M424 96v48M424 96h284v48"></path></g>
+      <rect x="324" y="6" width="200" height="56" rx="28" fill="var(--ink)"></rect><text x="424" y="39" text-anchor="middle" class="name" style="fill: var(--surface-canvas)">Your question</text>
+      <rect x="30" y="144" width="220" height="104" rx="18" fill="var(--ink-dim)"></rect><g fill="var(--surface-canvas)" stroke="var(--line)"><rect x="314" y="144" width="220" height="104" rx="18"></rect><rect x="598" y="144" width="220" height="104" rx="18"></rect></g>
+      <g text-anchor="middle"><text x="140" y="190" class="name">Same conversation</text><text x="140" y="212" class="small">Still open</text><text x="424" y="190" class="name">Resumed</text><text x="424" y="212" class="small">Record kept</text><text x="708" y="190" class="name">New agent</text><text x="708" y="212" class="small">Gets the notes</text></g>
+    </svg></figure>
+  </div>
+  </sc-if>
+  <sc-if value="{{isRefund}}" hint-placeholder-val="{{ false }}">
+  <div class="poster">
+    <div class="eyebrow"><i></i>FLOW</div><h1>How a refund reaches the card</h1><p class="lead">We send it in seconds. The bank shows it in three to five days. Most questions to support fall in between.</p>
+    <figure class="diagram"><svg viewBox="0 0 848 250" role="img" aria-label="Refund timeline: requested, sent, accepted, visible on the card">
+      <path d="M60 120h728" stroke="var(--line)" stroke-width="6" stroke-linecap="round"></path><path d="M60 120h270" stroke="var(--ink)" stroke-width="6" stroke-linecap="round"></path>
+      <g fill="var(--ink)"><circle cx="60" cy="120" r="14"></circle><circle cx="190" cy="120" r="14"></circle><circle cx="330" cy="120" r="14"></circle></g><circle cx="788" cy="120" r="14" fill="var(--surface-canvas)" stroke="var(--ink)" stroke-width="4"></circle>
+      <g text-anchor="middle"><text x="60" y="84" class="name">Asked</text><text x="190" y="84" class="name">Sent</text><text x="330" y="84" class="name">Accepted</text><text x="770" y="84" class="name">On the card</text><text x="60" y="166" class="code">0 s</text><text x="190" y="166" class="code">2 s</text><text x="330" y="166" class="code">40 s</text><text x="560" y="166" class="small">The bank waits here</text><text x="770" y="166" class="code">3 to 5 days</text></g>
+    </svg></figure>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isCheckout}}" hint-placeholder-val="{{ false }}">
+  <div class="poster">
+    <div class="eyebrow"><i></i>COMPARISON</div><h1>Checkout before and after</h1><p class="lead">Seven screens became three. The two that went away asked for things we already knew.</p>
+    <figure class="diagram"><svg viewBox="0 0 848 260" role="img" aria-label="Seven checkout screens before, three after">
+      <text x="0" y="60" class="name">Before</text><text x="0" y="200" class="name">After</text>
+      <g fill="var(--surface-canvas)" stroke="var(--line)"><rect x="110" y="8" width="64" height="96" rx="10"></rect><rect x="192" y="8" width="64" height="96" rx="10"></rect><rect x="274" y="8" width="64" height="96" rx="10"></rect><rect x="356" y="8" width="64" height="96" rx="10"></rect><rect x="438" y="8" width="64" height="96" rx="10"></rect><rect x="520" y="8" width="64" height="96" rx="10"></rect><rect x="602" y="8" width="64" height="96" rx="10"></rect></g>
+      <g fill="var(--fill-strong)"><path d="M122 24h40v6h-40zM204 24h40v6h-40zM286 24h40v6h-40zM368 24h40v6h-40zM450 24h40v6h-40zM532 24h40v6h-40zM614 24h40v6h-40z"></path></g>
+      <g fill="var(--ink-dim)"><rect x="110" y="148" width="64" height="96" rx="10"></rect><rect x="192" y="148" width="64" height="96" rx="10"></rect><rect x="274" y="148" width="64" height="96" rx="10"></rect></g><g fill="var(--ink)"><path d="M122 164h40v6h-40zM204 164h40v6h-40zM286 164h40v6h-40z"></path><rect x="122" y="218" width="40" height="12" rx="6"></rect><rect x="204" y="218" width="40" height="12" rx="6"></rect><rect x="286" y="218" width="40" height="12" rx="6"></rect></g>
+      <text x="360" y="201" class="small">41 s median, was 1 m 52 s</text>
+    </svg></figure>
+  </div>
+  </sc-if>
+</article>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"sample":{"editor":"enum","options":["terminal","sign-in","build","plan","retry","route","refund","checkout"],"default":"terminal"},"paper":{"editor":null},"mark":{"editor":null},"revised":{"editor":null},"diff":{"editor":null},"finding":{"editor":null},"$preview":{"width":1152,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const sample = this.props.sample ?? 'terminal';
+    const titles = {
+      terminal: 'How a terminal reaches your phone', 'sign-in': 'What happens when you sign in', build: 'Why the build takes 9 minutes',
+      plan: 'Moving the Host daemon to Rust', retry: 'Why a card is never charged twice', route: 'Which agent answers your question',
+      refund: 'How a refund reaches the card', checkout: 'Checkout before and after'
+    };
+    // Each page picks its own ink, like a page an agent wrote would
+    const ink = { terminal: 'var(--fg-bot-2)', 'sign-in': 'var(--fg-bot-1)', build: 'var(--status-active)', plan: 'var(--syntax-function)', retry: 'var(--fg-bot-3)', route: 'var(--fg-bot-4)', refund: 'var(--fg-bot-2)', checkout: 'var(--fg-bot-1)' }[sample];
+    // paper: a page that supports one scheme only keeps it, whatever the app theme is
+    const paper = this.props.paper ?? this.props.theme ?? 'light';
+    const mark = this.props.mark ?? '';
+    const marked = mark === 'all' || mark === 'comment';
+    const diff = !!this.props.diff;
+    const revised = !!this.props.revised || diff;
+    return {
+      paperClass: paper === 'light' ? 'sd-light' : 'sd-dark',
+      inkStyle: '--ink: ' + ink + '; --ink-dim: color-mix(in oklch, transparent, ' + ink + ' 13%);',
+      title: titles[sample],
+      isTerminal: sample === 'terminal', isSignIn: sample === 'sign-in', isBuild: sample === 'build', isPlan: sample === 'plan', isRetry: sample === 'retry', isRoute: sample === 'route', isRefund: sample === 'refund', isCheckout: sample === 'checkout',
+      hasSecret: this.props.finding === 'secret', hasHost: this.props.finding === 'host',
+      figureAnchor: mark === 'diagram' ? 'anchor-name: --xp-figure' : '',
+      rowMark: mark === 'row' ? 'on' : marked ? 'soft' : '',
+      sentenceMark: mark === 'sentence' ? 'on' : marked && mark !== 'find' ? 'soft' : '', queryMark: mark === 'find' ? 'find' : '',
+      diagramMark: mark === 'diagram' ? 'stroke: var(--accent); stroke-width: 2.5' : marked ? 'stroke: var(--line-control); stroke-width: 1.5' : '',
+      revised, diff, revisedMark: diff ? 'add' : mark === 'comment' ? 'on' : ''
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -38,6 +38,7 @@ async function setupBots(options?: { now?: () => number }) {
 
   const spawned: Array<{ runId: string; taskId: string; coreId: string; address: string }> = [];
   const sentInputs: Array<{ address: string; text: string }> = [];
+  const sentKeys: Array<{ address: string; keys: readonly string[]; text?: string }> = [];
   const stopped: string[] = [];
   let seq = 0;
 
@@ -54,6 +55,14 @@ async function setupBots(options?: { now?: () => number }) {
     },
     async sendRunInput(input) {
       sentInputs.push({ address: input.terminal.address, text: input.text });
+      return { sent: true };
+    },
+    async sendRunKeys(input) {
+      sentKeys.push({
+        address: input.terminal.address,
+        keys: input.keys,
+        ...(input.text !== undefined && { text: input.text }),
+      });
       return { sent: true };
     },
     async stopRun(terminal) {
@@ -113,13 +122,13 @@ async function setupBots(options?: { now?: () => number }) {
     avatar: { seed: 1, tone: 1 },
   });
 
-  return { service, bot: created.bot, spawned, sentInputs, stopped };
+  return { service, bot: created.bot, spawned, sentInputs, sentKeys, stopped };
 }
 
 describe("BotTask, Run delegation, DelegatedAnswer, Guardrail, and DecisionCard CAS", () => {
   test("creates numbered BotTasks, attaches multiple Runs, delegates routine prompts with Correct override, and escalates Guardrails & Questions", async () => {
     let clock = 100_000;
-    const { service, bot, spawned, sentInputs } = await setupBots({ now: () => clock });
+    const { service, bot, spawned, sentInputs, sentKeys } = await setupBots({ now: () => clock });
 
     expect(bot.autonomyLevel).toBe("routine_questions");
     expect(bot.guardrails.map((g) => g.id)).toEqual([
@@ -177,6 +186,14 @@ describe("BotTask, Run delegation, DelegatedAnswer, Guardrail, and DecisionCard 
       runId: secondRun.run.id,
       promptText: "Chrome also fails intermittently on repro. Fix only Safari this time, or both?",
       promptKey: "turn2:product",
+      // As the agent's adapter reports its question tool (decision 0141): its own options and their keys.
+      asked: {
+        options: [
+          { key: "1", label: "Only Safari", keys: ["1"] },
+          { key: "2", label: "Both", keys: ["2"] },
+          { key: "3", label: "Other reply…", keys: ["3"], typed: true },
+        ],
+      },
     });
     const qCards = service.listDecisionCards(bot.id).filter((c) => c.kind === "question");
     expect(qCards).toHaveLength(1);
@@ -185,7 +202,38 @@ describe("BotTask, Run delegation, DelegatedAnswer, Guardrail, and DecisionCard 
     expect(questionCard.status).toBe("pending");
     expect(service.getBot(bot.id)?.bot.needsYouCount).toBe(1);
 
-    // Quoted reply on card routes straight to the active Run.
+    // Answer Question card via optimistic CAS; second device loses CAS cleanly.
+    const win = await service.answerDecisionCard(
+      {
+        botId: bot.id,
+        cardId: questionCard.id,
+        expectedVersion: questionCard.version,
+        answer: { kind: "option", optionKey: "1", label: "Only Safari" },
+        deviceLabel: "iPhone",
+      },
+      "iPhone",
+    );
+    expect(win.ok).toBe(true);
+    // The agent's own key is pressed, not typed as text.
+    expect(sentKeys).toContainEqual({ address: "t2", keys: ["1"] });
+
+    const lose = await service.answerDecisionCard(
+      {
+        botId: bot.id,
+        cardId: questionCard.id,
+        expectedVersion: questionCard.version,
+        answer: { kind: "option", optionKey: "2", label: "Both" },
+        deviceLabel: "MacBook Pro",
+      },
+      "MacBook Pro",
+    );
+    expect(lose).toMatchObject({
+      ok: false,
+      reason: "already_settled",
+      card: expect.objectContaining({ answeredBy: "iPhone" }),
+    });
+
+    // A quoted reply on a settled card routes straight to the active Run.
     const replyRes = await service.replyToDecisionCard({
       botId: bot.id,
       cardId: questionCard.id,
@@ -198,36 +246,6 @@ describe("BotTask, Run delegation, DelegatedAnswer, Guardrail, and DecisionCard 
       text: "Check Safari 17 specifically first.",
     });
 
-    // Answer Question card via optimistic CAS; second device loses CAS cleanly.
-    const win = await service.answerDecisionCard(
-      {
-        botId: bot.id,
-        cardId: questionCard.id,
-        expectedVersion: questionCard.version,
-        answer: { kind: "option", optionKey: "1", label: "Proceed with recommended option" },
-        deviceLabel: "iPhone",
-      },
-      "iPhone",
-    );
-    expect(win.ok).toBe(true);
-    expect(sentInputs).toContainEqual({ address: "t2", text: "1" });
-
-    const lose = await service.answerDecisionCard(
-      {
-        botId: bot.id,
-        cardId: questionCard.id,
-        expectedVersion: questionCard.version,
-        answer: { kind: "option", optionKey: "2", label: "Pause" },
-        deviceLabel: "MacBook Pro",
-      },
-      "MacBook Pro",
-    );
-    expect(lose).toMatchObject({
-      ok: false,
-      reason: "already_settled",
-      card: expect.objectContaining({ answeredBy: "iPhone" }),
-    });
-
     // 3. Even under `all_except_guardrails`, default Guardrails still escalate to Guardrail DecisionCard!
     service.updatePolicy({ botId: bot.id, autonomyLevel: "all_except_guardrails" });
     clock += 5_000;
@@ -235,12 +253,20 @@ describe("BotTask, Run delegation, DelegatedAnswer, Guardrail, and DecisionCard 
       runId: secondRun.run.id,
       promptText: "Run `git merge origin/main && git push origin main`?",
       promptKey: "turn3:merge_main",
+      asked: {
+        options: [
+          { key: "1", label: "Yes", keys: ["1"] },
+          { key: "esc", label: "No", keys: ["esc"] },
+        ],
+      },
     });
     const gCards = service.listDecisionCards(bot.id).filter((c) => c.kind === "guardrail");
     expect(gCards).toHaveLength(1);
     const guardrailCard = gCards[0];
     if (!guardrailCard) throw new Error("Expected guardrail card");
     expect(guardrailCard.payload.ruleId).toBe("merge_main");
+    // Approving presses the agent's own `Yes`; declining presses Esc, then types the note.
+    expect(guardrailCard.payload).toMatchObject({ approveKeys: ["1"], declineKeys: ["esc"] });
     expect(service.listInboxEntries().map((e) => [e.taskNumber, e.inboxGroup])).toEqual([
       [1, "attention"],
     ]);
@@ -250,6 +276,37 @@ describe("BotTask, Run delegation, DelegatedAnswer, Guardrail, and DecisionCard 
     const afterCancel = service.listDecisionCards(bot.id).find((c) => c.id === guardrailCard.id);
     expect(afterCancel?.status).toBe("superseded");
     expect(service.listInboxEntries()).toHaveLength(0);
+  });
+
+  test("a quoted reply to an open question answers it through the agent's Other option", async () => {
+    const { service, bot, sentKeys } = await setupBots();
+    const { task } = await service.createTask({ botId: bot.id, title: "Fix Safari pay button" });
+    const started = await service.startRunForTask(task.id);
+    if (!started) throw new Error("Expected a Run");
+    await service.handleRunInterruption({
+      runId: started.run.id,
+      promptText: "Fix only Safari this time, or both?",
+      promptKey: "turn1:product",
+      asked: {
+        options: [
+          { key: "1", label: "Only Safari", keys: ["1"] },
+          { key: "2", label: "Other reply…", keys: ["2"], typed: true },
+        ],
+      },
+    });
+    const card = service.listDecisionCards(bot.id).find((c) => c.kind === "question");
+    if (!card) throw new Error("Expected question card");
+
+    const reply = await service.replyToDecisionCard(
+      { botId: bot.id, cardId: card.id, text: "Safari 17 first", operationId: "op_quote_open" },
+      "iPhone",
+    );
+    expect(reply.routedToTerminal).toBe(true);
+    expect(sentKeys).toContainEqual({ address: "t2", keys: ["2"], text: "Safari 17 first" });
+    expect(service.listDecisionCards(bot.id).find((c) => c.id === card.id)).toMatchObject({
+      status: "answered",
+      answeredBy: "iPhone",
+    });
   });
 
   test("retries transient Run failures automatically before escalating to Error DecisionCard, and enforces max single-run duration guardrail", async () => {

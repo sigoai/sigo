@@ -5,7 +5,7 @@ component: apps/mobile/src/ui/patterns/request-card/RequestCard.tsx#RequestCard
 
 # RequestCard (iOS)
 
-Amber card pinned above the mobile Chat composer whenever an agent is blocked waiting for human input. Board [RequestCard](../../../../../../docs/design/RequestCard.dc.html) (`platform=ios`), reused by mobile [ChatThread](../chat-thread/ChatThread.spec.md) (`IOSChat`); desktop uses Web [RequestCard](../../../../../web/src/ui/request-card.spec.md). Design decisions [0031](../../../../../../docs/design/decisions/0031-chat-request-card.md) and [0034](../../../../../../docs/design/decisions/0034-chat-ios.md).
+Amber card pinned above the mobile Chat composer whenever an agent is blocked waiting for human input, or asked a question without stopping and still works (Codex's async question, decision [0131](../../../../../../docs/design/decisions/0131-chat-request-card-one-shape-from-agent-adapters.md); no wait time then). Board [RequestCard](../../../../../../docs/design/RequestCard.dc.html) (`platform=ios`), reused by mobile [ChatThread](../chat-thread/ChatThread.spec.md) (`IOSChat`); desktop uses Web [RequestCard](../../../../../web/src/ui/request-card.spec.md). Design decisions [0031](../../../../../../docs/design/decisions/0031-chat-request-card.md) and [0034](../../../../../../docs/design/decisions/0034-chat-ios.md).
 
 ## Structure
 

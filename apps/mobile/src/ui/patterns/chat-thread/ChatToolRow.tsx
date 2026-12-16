@@ -26,34 +26,42 @@ const STATUS_SPOKEN = {
   interrupted: "interrupted",
 } as const;
 
-/** Lines a body shows before `Show all` (decision 0088). */
-const BODY_LINES = 12;
+/** A short preview keeps the surrounding conversation in view on a phone. */
+const BODY_LINES = 3;
 
-export function ChatToolRow({ tool }: { readonly tool: ChatTool }) {
+export function ChatToolRow({
+  tool,
+  onOpenDiff,
+}: {
+  readonly tool: ChatTool;
+  readonly onOpenDiff?: ((file: string) => void) | undefined;
+}) {
   const colors = useThemeColors();
   const expandable = Boolean(tool.thoughts?.length || tool.block);
   const [expanded, setExpanded] = useState(expandable && tool.defaultExpanded === true);
   const failed = tool.status === "failed";
+  const diff = tool.kind === "edit" && onOpenDiff ? tool.block?.open?.file : undefined;
   const counts = tool.counts && `+${tool.counts.added} −${tool.counts.removed}`;
   return (
     <View>
       <Pressable
         testID={`chat-thread-tool-${tool.id}`}
-        accessibilityRole={expandable ? "button" : "text"}
-        {...(expandable && { accessibilityState: { expanded } })}
+        accessibilityRole={diff ? "link" : expandable ? "button" : "text"}
+        {...(!diff && expandable && { accessibilityState: { expanded } })}
         accessibilityLabel={[
           tool.label,
           tool.summary,
           counts && `${tool.counts?.added} lines added, ${tool.counts?.removed} removed`,
           tool.status && STATUS_SPOKEN[tool.status],
+          diff && "Open in Changes",
         ]
           .filter(Boolean)
           .join(", ")}
-        disabled={!expandable}
-        onPress={() => setExpanded(!expanded)}
+        disabled={!diff && !expandable}
+        onPress={() => (diff ? onOpenDiff?.(diff) : setExpanded(!expanded))}
         className="h-[40px] flex-row items-center gap-[9px] rounded-lg px-[8px] active:bg-fill-key"
       >
-        {expandable ? (
+        {!diff && expandable ? (
           <Icon
             name={expanded ? "chevron-down" : "chevron-forward"}
             size={11}
@@ -104,7 +112,7 @@ export function ChatToolRow({ tool }: { readonly tool: ChatTool }) {
           </Text>
         )}
       </Pressable>
-      {expanded && tool.thoughts && (
+      {!diff && expanded && tool.thoughts && (
         <View className="mb-[6px] ml-[36px] mr-[8px] gap-[6px]">
           {tool.thoughts.map((paragraph, index) => (
             // oxlint-disable-next-line react/no-array-index-key -- paragraphs of one finished thought never reorder
@@ -114,7 +122,7 @@ export function ChatToolRow({ tool }: { readonly tool: ChatTool }) {
           ))}
         </View>
       )}
-      {expanded && tool.block && <ToolBody block={tool.block} failed={failed} />}
+      {!diff && expanded && tool.block && <ToolBody block={tool.block} failed={failed} />}
     </View>
   );
 }

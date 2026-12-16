@@ -1,66 +1,161 @@
 import { useEffect } from "react";
-import { AccessibilityInfo, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 
-import { terminalToolInfo, terminalToolOptions, type TerminalToolKey } from "./terminal-tools.ts";
-import { ChoiceSheet, GlassIconButton, Sheet, Tag, useCopy, useSheet } from "./ui/index.ts";
+import type { PageHeaderItem, PageHeaderMenuAction } from "./page-header/page-header.ts";
+import {
+  terminalToolInfo,
+  terminalToolOptions,
+  type TerminalToolKey,
+  type TerminalView,
+} from "./terminal-tools.ts";
+import {
+  ChoiceSheet,
+  type ChoiceOption,
+  GlassIconButton,
+  Segmented,
+  Sheet,
+  Tag,
+  useCopy,
+  useSheet,
+} from "./ui/index.ts";
 
-// Terminal "More" menu: consolidates reading screen text, panning/scrolling history, and copying the
-// link into a discoverable entry point. Terminal address, core, and working directory remain as
-// info rows instead of cluttering the terminal body; accessibility actions move here rather than being removed.
+const VIEW_OPTIONS = [
+  { value: "terminal", label: "Terminal", icon: "terminal-outline" },
+  { value: "chat", label: "Chat", icon: "chatbubble-outline" },
+] as const;
 
-export interface TerminalToolsMenuProps {
+export interface TerminalViewSwitch {
+  readonly current: TerminalView;
+  readonly onSelect: (view: TerminalView) => void;
+}
+
+export interface TerminalDestinations {
+  readonly changes: { readonly count?: number | undefined; readonly open: () => void };
+  readonly panes?: { readonly count: number; readonly open: () => void } | undefined;
+}
+
+type MenuChoice = TerminalToolKey | TerminalView | "changes" | "panes";
+
+interface TerminalToolsMenuProps {
   readonly address: string;
   readonly coreId: string;
   readonly href: string;
+  readonly terminalId: string | undefined;
   readonly folder: string | undefined;
   readonly computer: string | undefined;
-  readonly canRead: boolean;
-  readonly canToggleHistory: boolean;
-  readonly historyOn: boolean;
-  readonly onReadScreen: () => void;
-  readonly onToggleHistory: () => void;
-  readonly testID?: string | undefined;
+  readonly viewSwitch?: TerminalViewSwitch | undefined;
+  readonly destinations?: TerminalDestinations | undefined;
+  readonly onReadScreen?: (() => void) | undefined;
+  readonly history?: { readonly on: boolean; readonly toggle: () => void } | undefined;
 }
 
-/**
- * More menu state: the Terminal tools sheet and the copy feedback. The phone opens it from the native bar's `More`
- * item (`open`); iPad and the compact landscape row use the in-content `TerminalToolsMenu` trigger. Render `sheet`
- * once in the screen content.
- */
+/** Native iOS header menu with a sheet fallback for Android and the compact landscape trigger. */
 export function useTerminalTools({
   address,
   coreId,
   href,
+  terminalId,
   folder,
   computer,
-  canRead,
-  canToggleHistory,
-  historyOn,
+  viewSwitch,
+  destinations,
   onReadScreen,
-  onToggleHistory,
-  testID = "terminal-more",
+  history,
 }: TerminalToolsMenuProps) {
-  const sheet = useSheet<TerminalToolKey>();
+  const testID = "terminal-more";
+  const sheet = useSheet<MenuChoice>();
   const { copy, isCopied, error } = useCopy();
-  const copied = isCopied(href);
-  const copyFailed = error === href;
-  const options = terminalToolOptions({
-    canRead,
-    canToggleHistory,
-    historyOn,
+  const copyTarget = (value: string | null) =>
+    value === href ? "link" : terminalId !== undefined && value === terminalId ? "ID" : undefined;
+  const failedTarget = copyTarget(error);
+  const copiedTarget = copyTarget(
+    isCopied(href) ? href : terminalId && isCopied(terminalId) ? terminalId : null,
+  );
+  const copyError = failedTarget && `Could not copy terminal ${failedTarget}`;
+  const announcement = copyError ?? (copiedTarget && `Terminal ${copiedTarget} copied`);
+  const iosDestinations = Platform.OS === "ios" ? destinations : undefined;
+  const tools = terminalToolOptions({
+    canRead: onReadScreen !== undefined,
+    canToggleHistory: history !== undefined,
+    historyOn: history?.on === true,
+    terminalId,
   });
   const info = terminalToolInfo({ address, coreId, folder, computer });
-  const footer = copyFailed ? `${info}\nCould not copy terminal link. Please try again.` : info;
+  const copyFailure = copyError && `${copyError}. Please try again.`;
+  const footer = iosDestinations ? copyFailure : copyFailure ? `${info}\n${copyFailure}` : info;
+  const fileCount = iosDestinations?.changes.count;
+  const changesCount =
+    fileCount === undefined ? undefined : `${fileCount} ${fileCount === 1 ? "file" : "files"}`;
+  const destinationsRows: ChoiceOption<MenuChoice>[] = iosDestinations
+    ? [
+        {
+          value: "changes",
+          label: "Changes",
+          icon: "git-compare-outline",
+          ...(changesCount !== undefined && { description: changesCount }),
+        },
+        ...(iosDestinations.panes
+          ? [
+              {
+                value: "panes" as const,
+                label: "Panes",
+                icon: "grid-outline" as const,
+                description: String(iosDestinations.panes.count),
+              },
+            ]
+          : []),
+      ]
+    : [];
+  const copyRows = tools.filter(({ value }) => value === "copy-id" || value === "copy");
+  const primaryRows = iosDestinations
+    ? destinationsRows
+    : tools.filter(({ value }) => value === "read" || value === "history");
+  const options = [
+    ...primaryRows,
+    ...copyRows.map((row, index) =>
+      index === 0 && primaryRows.length > 0 ? { ...row, separatorBefore: true } : row,
+    ),
+  ];
+
+  function menuAction(row: ChoiceOption<MenuChoice>): PageHeaderMenuAction {
+    const subtitle = row.detail ?? row.description;
+    return {
+      title: row.label,
+      onPress: () => run(row.value),
+      ...(row.icon !== undefined && { icon: row.icon }),
+      ...(subtitle !== undefined && { subtitle }),
+    };
+  }
 
   useEffect(() => {
-    if (copyFailed) AccessibilityInfo.announceForAccessibility("Could not copy terminal link");
-    else if (copied) AccessibilityInfo.announceForAccessibility("Terminal link copied");
-  }, [copied, copyFailed]);
+    if (announcement) AccessibilityInfo.announceForAccessibility(announcement);
+  }, [announcement]);
 
-  function run(key: TerminalToolKey) {
-    if (key === "read") onReadScreen();
-    else if (key === "history") onToggleHistory();
-    else copy(href);
+  function run(action: MenuChoice) {
+    switch (action) {
+      case "terminal":
+      case "chat":
+        viewSwitch?.onSelect(action);
+        break;
+      case "changes":
+        iosDestinations?.changes.open();
+        break;
+      case "panes":
+        iosDestinations?.panes?.open();
+        break;
+      case "read":
+        onReadScreen?.();
+        break;
+      case "history":
+        history?.toggle();
+        break;
+      case "copy-id":
+        if (terminalId !== undefined) copy(terminalId);
+        break;
+      case "copy":
+        copy(href);
+        break;
+    }
   }
 
   async function present() {
@@ -68,22 +163,71 @@ export function useTerminalTools({
     if (outcome.status === "confirmed") run(outcome.value);
   }
 
+  const open = () => void present();
+  const more = {
+    icon: "ellipsis-horizontal",
+    accessibilityLabel: "More",
+    testID: `${testID}-button`,
+  } as const;
+  const [footerTitle = "", ...footerLines] = footer?.split("\n") ?? [];
+  const barItem: PageHeaderItem =
+    Platform.OS === "ios"
+      ? {
+          ...more,
+          kind: "menu",
+          actions: primaryRows.map(menuAction),
+          trailingActions: copyRows.map(menuAction),
+          ...(viewSwitch && {
+            leadingSelection: VIEW_OPTIONS.map(({ value, label, icon }) => ({
+              title: label,
+              icon,
+              checked: value === viewSwitch.current,
+              onPress: () => {
+                if (value !== viewSwitch.current) viewSwitch.onSelect(value);
+              },
+            })),
+          }),
+          ...(footer !== undefined && {
+            footer: {
+              title: footerTitle,
+              ...(footerLines.length > 0 && { subtitle: footerLines.join("\n") }),
+            },
+          }),
+        }
+      : { ...more, kind: "button", onPress: open };
+
   return {
     testID,
-    open: () => void present(),
-    feedback: copyFailed ? (
-      <Tag tone="destructive">Copy failed</Tag>
-    ) : copied ? (
-      <Tag tone="success">Copied</Tag>
+    open,
+    barItem,
+    feedback: copyError ? (
+      <Tag tone="destructive">{copyError}</Tag>
+    ) : announcement ? (
+      <Tag tone="success">{announcement}</Tag>
     ) : null,
     sheet: (
       <Sheet controller={sheet} testID={`${testID}-sheet`}>
-        <ChoiceSheet<TerminalToolKey>
+        <ChoiceSheet<MenuChoice>
           title="Terminal"
           options={options}
           onSelect={sheet.confirm}
           testID={testID}
           footer={footer}
+          beforeOptions={
+            viewSwitch && (
+              <View className="border-b border-line-hair pb-2">
+                <Segmented
+                  accessibilityLabel="View"
+                  options={VIEW_OPTIONS}
+                  value={viewSwitch.current}
+                  onChange={(view) => {
+                    if (view !== viewSwitch.current) sheet.confirm(view);
+                  }}
+                  testID="terminal-view"
+                />
+              </View>
+            )
+          }
         />
       </Sheet>
     ),
@@ -92,7 +236,7 @@ export function useTerminalTools({
 
 export type TerminalTools = ReturnType<typeof useTerminalTools>;
 
-/** In-content More trigger (iPad header, compact landscape row): copy feedback + glass `More` button. */
+/** In-content More trigger (compact landscape row): copy feedback + glass `More` button. */
 export function TerminalToolsMenu({ tools }: { readonly tools: TerminalTools }) {
   return (
     <View style={styles.tools}>

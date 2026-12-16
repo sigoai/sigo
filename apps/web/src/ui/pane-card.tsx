@@ -1,5 +1,5 @@
 import { CircleX } from "lucide-react";
-import { createContext, use, useLayoutEffect } from "react";
+import { createContext, use, useLayoutEffect, useRef } from "react";
 import type * as React from "react";
 
 import { AgentMark } from "./agent-mark.tsx";
@@ -19,7 +19,11 @@ type PaneCardView = "terminal" | "chat";
  */
 interface PaneCardChrome {
   readonly focused: boolean;
+  /** True when this card is the sole visible pane on the tab stage (decision 0138). */
+  readonly solo?: boolean | undefined;
   readonly title: string;
+  readonly titleEditorWidth?: number;
+  readonly titleGroupWidth?: number;
   readonly subtitle: string | undefined;
   readonly agent: string | null | undefined;
   readonly status: PaneCardStatus;
@@ -36,14 +40,103 @@ const PaneCardChromeContext = createContext<
   ((chrome: PaneCardChrome | undefined) => void) | undefined
 >(undefined);
 
+interface PaneCardFrameProps extends React.ComponentProps<"section"> {
+  /** Overrides `data-slot` while keeping `data-pane-frame` intact even under Radix `asChild` triggers; defaults to `"pane-card"`. */
+  slot?: string | undefined;
+  /** Focused card: `surface-pane`; unfocused: `surface-pane-dim`; solo visible pane: `surface-pane-solo` (decision 0138). */
+  focused: boolean;
+  /** Single visible pane in the tab (single-pane tab or zoomed pane, decision 0138): uses `surface-pane-solo` while keeping semantic `focused` state. */
+  solo?: boolean | undefined;
+  /** Unfocused `Needs you` ring (`status="attention"` while unfocused; decisions 0024 / 0116 / 0138). */
+  attentionRing?: boolean | undefined;
+  /** True while this pane is the active drag source (dims on the canvas stage and suppresses the hover grip). */
+  dragging?: boolean | undefined;
+}
+
+/**
+ * Shared outer container for every workbench layout pane card (Terminal, File, or Unknown placeholder; decisions 0021-0027, 0056, 0138):
+ * `radius-panel` corners, no outer border or `elevation-rest` shadow, focus distinguished solely by background tokens
+ * (`surface-pane`, `surface-pane-dim`, `surface-pane-solo`), and `--pane-card-surface` exposed via `[data-pane-frame]`.
+ */
+function PaneCardFrame({
+  slot = "pane-card",
+  focused,
+  solo = false,
+  attentionRing = false,
+  dragging = false,
+  className,
+  children,
+  ...props
+}: PaneCardFrameProps) {
+  return (
+    // Spread incoming props first so `data-slot` is not overwritten when used as a Radix context-menu trigger (`asChild`).
+    <section
+      {...props}
+      data-slot={slot}
+      data-pane-frame=""
+      data-focused={focused}
+      data-solo={solo || undefined}
+      data-drag-source={dragging || undefined}
+      className={cn(
+        "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-panel text-body text-fg outline-none",
+        solo ? "bg-surface-pane-solo" : focused ? "z-1 bg-surface-pane" : "bg-surface-pane-dim",
+        attentionRing && "ring-[1.5px] ring-status-attention-ring",
+        className,
+      )}
+    >
+      {children}
+    </section>
+  );
+}
+
+interface PaneCardHeaderProps extends React.ComponentProps<"header"> {
+  /** Whether the title bar can be dragged to rearrange panes (hidden when single pane, zoomed, or unsupported computer; Decision 0082). */
+  draggable?: boolean | undefined;
+}
+
+/** Shared 32px single-line workbench pane title bar with bottom `line-hair` divider and optional hover drag grip (decisions 0055, 0082). */
+function PaneCardHeader({ draggable = false, className, children, ...props }: PaneCardHeaderProps) {
+  return (
+    <header
+      {...props}
+      data-slot="pane-card-head"
+      data-draggable={draggable || undefined}
+      className={cn(
+        "relative flex h-8 flex-none items-center gap-2 overflow-hidden border-b border-line-hair pr-2 pl-3.5",
+        className,
+      )}
+    >
+      {children}
+      {draggable && (
+        <span
+          data-slot="pane-drag-grip"
+          role="img"
+          aria-label="Drag to move pane"
+          className="pane-drag-grip"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <circle cx="3.5" cy="8" r="1.2" />
+            <circle cx="8" cy="8" r="1.2" />
+            <circle cx="12.5" cy="8" r="1.2" />
+          </svg>
+        </span>
+      )}
+    </header>
+  );
+}
+
 interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
-  /** Status icon; `attention` adds a `status-attention-ring`, `exited` swaps to a red cross and `fg-muted` title. */
+  /** Status icon; `attention` adds a `status-attention-ring` while unfocused (decisions 0024 / 0116), `exited` swaps to a red cross and `fg-muted` title. */
   status: PaneCardStatus;
   /** Identity of the terminal shown (see `StatusDot` `pingKey`); the header shows In progress as the shared braille spinner. */
   pingKey?: string | undefined;
-  /** Focused card: `surface-card`; unfocused: `surface-card-dim`. Both use `elevation-rest` (no lift on focus) and keep full content opacity. */
+  /** Focused card: `surface-pane`; unfocused: `surface-pane-dim`; solo visible pane: `surface-pane-solo` (decision 0138). No card border, hairline, or `elevation-rest`, and full content opacity. */
   focused: boolean;
+  /** Single visible pane in the tab (single-pane tab or zoomed pane, decision 0138): uses `surface-pane-solo` (`#15151A` dark, `#FFFFFF` light) while keeping semantic `focused` state. */
+  solo?: boolean | undefined;
   title: string;
+  /** Inline title editor. It keeps the title position while the subtitle yields. */
+  titleEditor?: React.ReactNode;
   /** Agent running in this pane, as its display label (`claude`, `codex`, ...). Omitted or null: plain terminal, shown with the shell mark. */
   agent?: string | null | undefined;
   /** Subtitle `agent · worktree · branch`, `<Device> just typed`, or computer name when offline. Omitted when empty. */
@@ -78,14 +171,17 @@ interface PaneCardProps extends Omit<React.ComponentProps<"section">, "title"> {
   dragging?: boolean | undefined;
   /** Pointer-down handler on the title bar header for drag-to-rearrange. */
   onHeaderPointerDown?: React.PointerEventHandler<HTMLElement> | undefined;
+  /** Double-click on the title text opens the terminal pane name editor. */
+  onTitleDoubleClick?: (() => void) | undefined;
 }
 
 /**
- * Workbench pane card (PaneCard board, decisions 0021-0027): 10px radius, 1px ring (from shadow token without affecting layout),
- * focus distinguished by surface only (same `elevation-rest` shadow) without reducing unfocused content opacity; amber outline when needs-you.
+ * Workbench pane card (PaneCard board, decisions 0021-0027, 0116, 0138): `radius-panel` corners, no outer border or `elevation-rest` shadow,
+ * focus distinguished by background contrast alone (`surface-pane` vs. `surface-pane-dim`) without reducing unfocused content opacity;
+ * 1.5px `status-attention-ring` only when `status="attention"` and unfocused.
  * Single-line 32px header (aligned with Herdr App): agent mark, title, subtitle, status icon, flex spacer, `actions`, menu.
  * Narrow cards truncate subtitle before title without wrapping, so the terminal body always receives full height.
- * Exposes `--pane-card-surface` to the body as the default terminal background so the entire card brightens together on focus (decision 0023).
+ * Exposes `--pane-card-surface` to the body as the default terminal background so the entire card brightens together on focus (decisions 0023 / 0138).
  * Static header ink carries `data-chrome-paint`: on the workbench single canvas the renderer draws the title bar natively from the structured content
  * published through `PaneCardChromeContext` (SIGO-529) and the marked DOM ink turns transparent, so pass header `actions` and `menu` with the same
  * marks on their static ink (text, icons) and leave interactive fills (hover, focus, open menu) unmarked.
@@ -94,7 +190,9 @@ function PaneCard({
   status,
   pingKey,
   focused,
+  solo = false,
   title,
+  titleEditor,
   agent,
   meta,
   metaText,
@@ -112,6 +210,7 @@ function PaneCard({
   draggable = false,
   dragging = false,
   onHeaderPointerDown,
+  onTitleDoubleClick,
   className,
   children,
   ...props
@@ -131,23 +230,48 @@ function PaneCard({
   const hasMenu = menu !== undefined && menu !== null && menu !== false;
   const cols = grid?.cols;
   const rows = grid?.rows;
+  const editorSlot = useRef<HTMLSpanElement>(null);
+  const titleGroup = useRef<HTMLSpanElement>(null);
+  const editing = titleEditor !== undefined;
+  const canEditTitle = onTitleDoubleClick !== undefined || editing;
   useLayoutEffect(() => {
-    publish?.({
-      focused,
-      title,
-      subtitle,
-      agent,
-      status,
-      offline,
-      caption,
-      menu: hasMenu,
-      grid: cols !== undefined && rows !== undefined ? { cols, rows } : undefined,
-      views,
-    });
+    if (!publish) return;
+    const slot = editorSlot.current?.firstElementChild;
+    const group = canEditTitle ? titleGroup.current : null;
+    function update() {
+      publish?.({
+        focused,
+        ...(solo && { solo: true }),
+        title,
+        ...(slot &&
+          group && {
+            titleEditorWidth:
+              slot.getBoundingClientRect().right - group.getBoundingClientRect().left,
+          }),
+        ...(group && { titleGroupWidth: group.getBoundingClientRect().width }),
+        subtitle,
+        agent,
+        status,
+        offline,
+        caption,
+        menu: hasMenu,
+        grid: cols !== undefined && rows !== undefined ? { cols, rows } : undefined,
+        views,
+      });
+    }
+    update();
+    if (!group) return;
+    const observer = new ResizeObserver(update);
+    observer.observe(group);
+    if (slot) observer.observe(slot);
+    return () => observer.disconnect();
   }, [
     publish,
     focused,
+    solo,
     title,
+    editing,
+    canEditTitle,
     subtitle,
     agent,
     status,
@@ -159,59 +283,77 @@ function PaneCard({
     views,
   ]);
   useLayoutEffect(() => (publish ? () => publish(undefined) : undefined), [publish]);
+  const subtitleInk = meta && (
+    <span
+      data-slot="pane-subtitle"
+      data-chrome-paint=""
+      className="min-w-0 truncate text-fg-subtle"
+    >
+      {meta}
+    </span>
+  );
   return (
-    // Spread incoming props first so our data-slot is not overwritten when used as a context-menu trigger (asChild).
-    <section
+    <PaneCardFrame
       {...props}
       aria-label={label}
-      data-slot="pane-card"
-      data-focused={focused}
+      focused={focused}
+      solo={solo}
+      attentionRing={status === "attention" && !focused}
+      dragging={dragging}
       data-status={status}
-      data-drag-source={dragging || undefined}
-      className={cn(
-        "relative flex min-h-0 min-w-0 flex-col overflow-hidden text-body text-fg",
-        "rounded-panel",
-        "shadow-rest",
-        focused ? "z-1 bg-surface-card" : "bg-surface-card-dim",
-        status === "attention" && "ring-[1.5px] ring-status-attention-ring",
-        className,
-      )}
+      className={className}
     >
-      <header
-        data-slot="pane-card-head"
-        data-draggable={draggable || undefined}
-        onPointerDown={onHeaderPointerDown}
-        className="relative flex h-8 flex-none items-center gap-2 overflow-hidden border-b border-line-hair pr-2 pl-3.5"
-      >
+      <PaneCardHeader draggable={draggable} onPointerDown={onHeaderPointerDown}>
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <AgentMark agent={agent} data-chrome-paint="" />
-          <button
-            type="button"
-            data-slot="pane-title-trigger"
-            aria-pressed={focused}
-            className="flex min-w-0 cursor-default items-baseline gap-2 border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+          <span
+            ref={titleGroup}
+            className={cn(
+              "relative min-w-0",
+              !canEditTitle && "flex",
+              canEditTitle && "pane-name-title-group grid grid-cols-[minmax(0,1fr)] items-center",
+            )}
           >
-            <span
-              data-slot="pane-title"
-              data-chrome-paint=""
+            <button
+              type="button"
+              data-slot="pane-title-trigger"
+              aria-pressed={focused}
+              inert={editing}
+              onDoubleClick={(event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.matches('[data-slot="pane-title"]')
+                ) {
+                  onTitleDoubleClick?.();
+                }
+              }}
               className={cn(
-                "max-w-full flex-none truncate font-semibold",
-                muted ? "text-fg-muted" : "text-fg",
+                "flex min-w-0 cursor-default items-baseline gap-2 border-0 bg-transparent p-0 text-left focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
+                canEditTitle && "col-start-1 row-start-1",
+                editing && "invisible",
               )}
             >
-              {title}
-            </span>
-            {meta && (
-              // Subtitle yields first: narrow cards truncate subtitle before title.
               <span
-                data-slot="pane-subtitle"
+                data-slot={editing ? undefined : "pane-title"}
                 data-chrome-paint=""
-                className="min-w-0 truncate text-fg-subtle"
+                className={cn(
+                  "max-w-full flex-none truncate font-semibold",
+                  muted ? "text-fg-muted" : "text-fg",
+                )}
               >
-                {meta}
+                {title}
+              </span>
+              {subtitleInk}
+            </button>
+            {editing && (
+              <span className="absolute inset-0 flex min-w-0 items-center gap-2">
+                <span ref={editorSlot} className="contents">
+                  {titleEditor}
+                </span>
+                {subtitleInk}
               </span>
             )}
-          </button>
+          </span>
           <PaneStatusIcon status={status} offline={offline} pingKey={pingKey} />
         </span>
         {(showViewSwitch || actions || menu) && (
@@ -255,21 +397,7 @@ function PaneCard({
             {menu}
           </div>
         )}
-        {draggable && (
-          <span
-            data-slot="pane-drag-grip"
-            role="img"
-            aria-label="Drag to move pane"
-            className="pane-drag-grip"
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <circle cx="3.5" cy="8" r="1.2" />
-              <circle cx="8" cy="8" r="1.2" />
-              <circle cx="12.5" cy="8" r="1.2" />
-            </svg>
-          </span>
-        )}
-      </header>
+      </PaneCardHeader>
       {notice}
       {/* The terminal body stays mounted and laid out under Chat: unmounting it drops the canvas bindings and re-claims the
           terminal on return (a takeover and a resize), and display:none measures 0x0 and shrinks the PTY. Chat covers it
@@ -288,7 +416,7 @@ function PaneCard({
             data-slot="pane-card-chat"
             className={cn(
               "absolute inset-0 z-2 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]",
-              focused ? "bg-surface-card" : "bg-surface-card-dim",
+              solo ? "bg-surface-pane-solo" : focused ? "bg-surface-pane" : "bg-surface-pane-dim",
             )}
           >
             {chat}
@@ -296,7 +424,7 @@ function PaneCard({
         )}
       </div>
       {footer}
-    </section>
+    </PaneCardFrame>
   );
 }
 
@@ -330,5 +458,12 @@ function PaneStatusIcon({
   return <StatusDot status={status} pingKey={pingKey} spin />;
 }
 
-export { AgentMark, PaneCard, PaneCardChromeContext };
-export type { PaneCardChrome, PaneCardProps, PaneCardStatus, PaneCardView };
+export { AgentMark, PaneCard, PaneCardChromeContext, PaneCardFrame, PaneCardHeader };
+export type {
+  PaneCardChrome,
+  PaneCardFrameProps,
+  PaneCardHeaderProps,
+  PaneCardProps,
+  PaneCardStatus,
+  PaneCardView,
+};

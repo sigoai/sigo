@@ -71,6 +71,7 @@ function connected(
         close: () => session.close(),
       };
     },
+    closeDelayMs: 20,
   });
   return { client, received, opens: () => opens };
 }
@@ -247,7 +248,8 @@ describe("conversations client", () => {
   });
 
   it("publishes known settings with the first open state each time Chat is shown", async () => {
-    const { client } = connected();
+    const { client, received } = connected();
+    let closes = 0;
     try {
       for (const effort of ["high", "low"]) {
         await appendFile(
@@ -273,6 +275,13 @@ describe("conversations client", () => {
           ],
         });
         stop();
+        // Wait out the close delay, so the next show opens the conversation again.
+        closes += 1;
+        await vi.waitFor(() =>
+          expect(received.filter((frame) => (frame as { op: string }).op === "close")).toHaveLength(
+            closes,
+          ),
+        );
       }
     } finally {
       client.dispose();
@@ -389,17 +398,24 @@ describe("conversations client", () => {
     client.dispose();
   });
 
-  it("shares one open per terminal and closes it when the last watcher leaves", async () => {
+  it("shares one open per terminal and closes it a while after the last watcher leaves", async () => {
     const { client, received, opens } = connected();
+    const ops = (op: string) => received.filter((frame) => (frame as { op: string }).op === op);
     const stopA = client.watch(REF, () => undefined);
     const stopB = client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
-    expect(received.filter((frame) => (frame as { op: string }).op === "open")).toHaveLength(1);
+    expect(ops("open")).toHaveLength(1);
     expect(opens()).toBe(1);
     stopA();
-    expect(received.some((frame) => (frame as { op: string }).op === "close")).toBe(false);
     stopB();
-    expect(received.filter((frame) => (frame as { op: string }).op === "close")).toHaveLength(1);
+    // A pane that comes back within the delay gets the open conversation at once, without a second open.
+    const seen: string[] = [];
+    const stopC = client.watch(REF, (state) => seen.push(state.status));
+    expect(seen).toEqual(["open"]);
+    stopC();
+    expect(ops("open")).toHaveLength(1);
+    expect(ops("close")).toHaveLength(0);
+    await vi.waitFor(() => expect(ops("close")).toHaveLength(1));
     client.dispose();
   });
 
@@ -512,6 +528,7 @@ describe("conversations client", () => {
       ],
     });
     const client = createConversationsClient({
+      closeDelayMs: 1,
       connect: (next) => {
         queueMicrotask(() => next.open());
         return {
@@ -551,6 +568,7 @@ describe("conversations client", () => {
     expect(client.getState(REF)).toMatchObject({ config: [option("plan")] });
     await expect(client.setConfig(REF, "mode", "auto")).resolves.toBe("failed");
     stop();
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("loading"));
     await expect(client.setConfig(REF, "mode", "plan")).resolves.toBe("not_open");
   });
 

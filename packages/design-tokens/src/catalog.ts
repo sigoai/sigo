@@ -23,10 +23,6 @@ export interface TokenEntry {
  * The dangling-token check allows tokens listed here; once referenced, the reason is stale and the check requires removing it.
  */
 export const RETAINED_TOKENS: Readonly<Record<string, string>> = {
-  "line-presence-3":
-    "Third presence color (decision 0077); boards draw at most two remote people today, and live editors assign colors in join order.",
-  "line-presence-4":
-    "Fourth presence color (decision 0077); boards draw at most two remote people today, and live editors assign colors in join order.",
   "line-card":
     "页面级卡片外沿 1px ring 规格（web 深色透明）；当前卡片外沿由 elevation-rest 承担，设置页分组卡片对齐画板时再定取舍。",
   "elevation-card-hover":
@@ -54,8 +50,8 @@ const ELEVATION_AVOID: Readonly<Record<keyof typeof ELEVATION, string>> = {
   overlay: "Not for dialogs or sheets; use elevation-modal.",
   modal: "Not for menus, popovers or toasts; use elevation-overlay.",
   "card-hover": "Not for focus or selection; it only answers pointer hover.",
-  lift: "Not for pane cards (use elevation-rest) or segment thumbs (no shadow, decision 0059).",
-  rest: "Not for floating notices or popovers (use elevation-lift); segment thumbs take no shadow.",
+  lift: "Not for pane cards or segment thumbs (no shadow, decisions 0059 / 0138).",
+  rest: "Not for pane cards (no outline, decision 0138), floating notices or popovers (use elevation-lift); segment thumbs take no shadow.",
   sidebar: "Not for pane cards or the main area; only for panels floating inside the window.",
   floating: "Not for in-flow cards or sheets; only for glass floating over content.",
 };

@@ -3,7 +3,7 @@
 # Desktop · Models (DeskModels)
 
 - Source: [DeskModels.dc.html](../DeskModels.dc.html)
-- Source hash: `sha256:41efa0da60db6a3b`
+- Source hash: `sha256:27c47adf909a9eda`
 - Page title: Desktop · Models
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `view` | enum | empty / connected / attention | "connected" |
+| `view` | enum | empty / connected / attention / loading / error | "connected" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=empty / connected / attention | desktop | implemented | 0 |
-| platform=web, view=empty / connected / attention | web | implemented | 0 |
+| platform=desktop, view=empty / connected / attention | desktop | implemented | 1 |
+| platform=web, view=empty / connected / attention | web | implemented | 1 |
+| platform=desktop, view=loading / error | desktop | implemented | 1 |
+| platform=web, view=loading / error | web | implemented | 1 |
 
 State screenshots (run `pnpm design:render DeskModels` into `docs/design/export/DeskModels/`, 2×, not committed):
 
@@ -42,6 +44,14 @@ State screenshots (run `pnpm design:render DeskModels` into `docs/design/export/
 | platform=web, view=connected | light | `DeskModels/platform-web__view-connected.light.png` |
 | platform=web, view=attention | dark | `DeskModels/platform-web__view-attention.dark.png` |
 | platform=web, view=attention | light | `DeskModels/platform-web__view-attention.light.png` |
+| platform=desktop, view=loading | dark | `DeskModels/platform-desktop__view-loading.dark.png` |
+| platform=desktop, view=loading | light | `DeskModels/platform-desktop__view-loading.light.png` |
+| platform=desktop, view=error | dark | `DeskModels/platform-desktop__view-error.dark.png` |
+| platform=desktop, view=error | light | `DeskModels/platform-desktop__view-error.light.png` |
+| platform=web, view=loading | dark | `DeskModels/platform-web__view-loading.dark.png` |
+| platform=web, view=loading | light | `DeskModels/platform-web__view-loading.light.png` |
+| platform=web, view=error | dark | `DeskModels/platform-web__view-error.dark.png` |
+| platform=web, view=error | light | `DeskModels/platform-web__view-error.light.png` |
 
 ## Shared components
 
@@ -50,7 +60,7 @@ State screenshots (run `pnpm design:render DeskModels` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-tile`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`, `--surface-group`
 
 ## Structure
 
@@ -66,7 +76,16 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“Close settings” type=“button”
       - svg
   - main
-    - p “Bots think with a coding plan you already pay for or with your own API key. Keys stay encrypted on the computer you add them to and go only to the provider. Sigo doesn’t sell model usage.”
+    - p “Bots use a coding plan you pay for or your own API key. Keys stay encrypted on their computer.”
+    - if `{{isLoading}}`
+      - div role=“status”
+        - svg
+        - “Checking connected models...”
+    - if `{{isError}}`
+      - div role=“alert”
+        - “Couldn't load models for this computer.”
+        - “Check that it is online, then try again.”
+        - button type=“button” “Try again”
     - if `{{isEmpty}}`
       - section aria-label=“Get started”
         - h2 “Connect a model so your Bots can answer”
@@ -78,25 +97,23 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button type=“button” “Add provider”
     - each `{{computers}}` as `c`
       - section aria-label=“{{c.name}}”
-        - header
-          - h2 “{{c.name}}”
-          - if `{{c.online}}`
-            - button type=“button”
-              - svg
-              - “Add provider”
-        - each `{{c.rows}}` as `r`
-          - span role=“img” aria-label=“{{r.name}}”
+        - h2 “{{c.name}}”
+        - if `{{c.online}}`
+          - button type=“button”
             - svg
+            - “Add provider”
+        - each `{{c.rows}}` as `r`
+          - svg role=“img” aria-label=“{{r.name}}”
           - “{{r.name}}”
-          - “{{r.kind}}”
+          - “{{r.kind}} ·”
           - “{{r.status}}”
           - “{{r.meta}}”
           - if `{{r.hasAction}}`
             - button type=“button” “{{r.action}}”
           - svg
-        - if `{{c.isBare}}`
-          - p “{{c.bare}}”
-    - p “Each Bot picks its model in its own settings. Routines use their Bot’s model.”
+        - if `{{c.isBare}}` “{{c.bare}}”
+    - if `{{hasComputers}}`
+      - p “Each Bot picks its model in its own settings. Routines use their Bot's model.”
 
 ## Copy
 
@@ -105,12 +122,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Settings”
 - “Models”
 - “Close settings”
-- “Bots think with a coding plan you already pay for or with your own API key. Keys stay encrypted on the computer you add them to and go only to the provider. Sigo doesn’t sell model usage.”
+- “Bots use a coding plan you pay for or your own API key. Keys stay encrypted on their computer.”
+- “Checking connected models...”
+- “Couldn't load models for this computer.”
+- “Check that it is online, then try again.”
+- “Try again”
 - “Get started”
 - “Connect a model so your Bots can answer”
 - “Sign in to Claude Code or Codex if you have a plan, or paste an API key. It takes under a minute.”
 - “Add provider”
-- “Each Bot picks its model in its own settings. Routines use their Bot’s model.”
+- “{{r.kind}} ·”
+- “Each Bot picks its model in its own settings. Routines use their Bot's model.”
 
 ### Script (default data and state-switched copy)
 

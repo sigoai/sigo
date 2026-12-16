@@ -205,7 +205,7 @@ test.describe("SIGO-607: Scratch sheet drag resize, zoom, layering, and motion",
   }) => {
     await withScratchWorkbench(
       page,
-      async ({ scratchSheet, mainPane, pressToggleScratch, probe, readTerminalScreen }) => {
+      async ({ scratchSheet, mainPane, probe, readTerminalScreen }) => {
         // 1. Open Files rail and open README.md in File Peek.
         await page.getByRole("button", { name: "Show files" }).click();
         const filesRail = page.getByRole("complementary", { name: "Files" });
@@ -214,8 +214,9 @@ test.describe("SIGO-607: Scratch sheet drag resize, zoom, layering, and motion",
         const filePeek = page.locator('[data-slot="file-peek"]');
         await expect(filePeek).toBeVisible();
 
-        // 2. Open Scratch while File Peek is open: both stay visible and Scratch layers above File Peek.
-        await pressToggleScratch();
+        // 2. Open Scratch from Create while File Peek is open and verify the two layers coexist.
+        await page.locator(".workbench-tabs").getByRole("button", { name: "Create" }).click();
+        await page.getByRole("menuitem", { name: "New Scratch Terminal" }).click();
         await expect(scratchSheet).toBeVisible();
         await expect(filePeek).toBeVisible();
 

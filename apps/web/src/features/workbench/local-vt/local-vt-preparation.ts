@@ -86,6 +86,20 @@ export class LocalVtPreparation {
     return true;
   }
 
+  takeAborted(takeId: number): void {
+    if (this.#presizeId !== takeId) return;
+    this.#presizeId = undefined;
+    this.#settlePresize?.();
+    if (!this.#ports.taking()) this.cancelRedraws();
+  }
+
+  stopPreparing(): void {
+    this.cancelRedraws();
+    if (!this.#ports.preparing()) return;
+    this.#ports.setPreparing(false);
+    this.#ports.reportReady();
+  }
+
   /** Clear pending preparation on stream detach. */
   reset(): void {
     this.#presizeId = undefined;

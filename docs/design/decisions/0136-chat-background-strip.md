@@ -22,6 +22,7 @@ Background work runs on its own clock. It outlives the turn that started it, so 
   - Rows are separated by dividers inset 12px on both sides, and a row opens the item's transcript.
 - **It follows the work, not the turn.** The strip stays across turns until each item ends. A finished item shows a check and `Finished · 8m 12s`, then leaves. A failed item shows `Failed` in danger and stays until dismissed.
 - **Three or more collapse.** With three or more running items, the strip folds into one summary row, `N running in the background`. When opened, about three rows show and the rest scroll. Finished and failed rows do not count toward the three.
+- **A finish draws no row (owner, 2026-12-14).** On web, a background task's "completed" notice is not drawn in the stream: the strip shows the finish, the agent's next answer reports it, and the row only added a tall gap before the next turn. It still starts the agent's next turn. Failed and stopped notices and monitor events keep their row. Mobile keeps the row until it has a strip, because its subagent group links to it ("Result below").
 - **Counts stay.** The live turn header keeps `· N agents`, and a finished turn's fold line keeps `· N running in the background` (0121).
 
 ## Rationale

@@ -1,8 +1,8 @@
 import { useLayoutEffect } from "react";
 
-import { captureFocus } from "./focus-return.ts";
 // Pane navigation and lifecycle shortcuts for one core workbench: zoom toggle, split/close/end
-// shortcuts, Tab selection, and the pending pane focus handoff after Tab switches.
+// shortcuts, Tab selection, and the pending focus handoff for new panes.
+import { captureFocus } from "./focus-return.ts";
 import { containsPane } from "./layout-tree.tsx";
 import { cancelPaneNavigation } from "./pane-requests.ts";
 import { pausePaneInput, requestPaneFocus } from "./pane-requests.ts";
@@ -13,7 +13,6 @@ import type { WorkbenchPanes } from "./workbench-layout-panes.ts";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
 import type { WorkbenchSpaces } from "./workbench-layout-spaces.ts";
 import { visiblePanel } from "./workbench-navigation-actions.tsx";
-import { paneIds } from "./workbench-tab-panel.tsx";
 
 export function useWorkbenchNavigation(
   scene: WorkbenchScene,
@@ -106,16 +105,11 @@ export function useWorkbenchNavigation(
     if (inSpace === space && tabId === tab?.id) setZoom(undefined);
   }
 
-  function navigateTab(tabId: string) {
+  function navigateTab(tabId: string, keyboard: boolean) {
     if (!space) return false;
     const target = space.tabs.find(({ id }) => id === tabId);
     if (!target || tabId === tab?.id) return false;
-    const [paneId] = paneIds(target.root);
-    if (paneId) {
-      pendingPaneFocusRef.current = { spaceId: space.id, tabId, paneId, opener: captureFocus() };
-      focusPane(paneId);
-    }
-    selectTab(tabId, "output");
+    selectTab(tabId, keyboard ? undefined : "output");
   }
 
   useLayoutEffect(() => {

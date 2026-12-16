@@ -16,6 +16,26 @@ startAppearance();
 // Desktop windows without a system title bar: styles use this flag to reserve the window-control corner and define the drag region.
 if (desktop && desktop.titleBar !== "native")
   document.documentElement.dataset.titlebar = desktop.titleBar;
+const fullScreen = desktop?.titleBar === "inset" ? desktop.windowControls?.fullScreen : undefined;
+if (fullScreen) {
+  const root = document.documentElement;
+  let receivedChange = false;
+  const apply = (value: unknown) => {
+    if (typeof value === "boolean") root.toggleAttribute("data-window-full-screen", value);
+  };
+  fullScreen.onChange((value) => {
+    if (typeof value !== "boolean") return;
+    receivedChange = true;
+    apply(value);
+  });
+  // Prefer the latest native event if the initial state reply arrives after it.
+  void fullScreen
+    .state()
+    .then((value) => {
+      if (!receivedChange) apply(value);
+    })
+    .catch(() => undefined);
+}
 // Unified shortcut layer: the whole page listens once for keys, and components attach handlers via useShortcut.
 startShortcuts(desktop);
 // Pause decorative CSS motion (In progress status ping) while the window is unfocused or hidden (ADR-0049).

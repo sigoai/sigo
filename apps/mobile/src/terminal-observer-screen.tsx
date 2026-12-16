@@ -75,7 +75,7 @@ export function TerminalObserverScreen({
 
   return (
     <View style={styles.observer}>
-      {__DEV__ && props.environment.access && (
+      {__DEV__ && !headerHidden && props.environment.access && (
         <DevRelayTiming environmentId={props.environment.access.scope.environmentId} />
       )}
       <View
@@ -84,7 +84,7 @@ export function TerminalObserverScreen({
         importantForAccessibility={readingText ? "no-hide-descendants" : "auto"}
       >
         {headerHidden ? (
-          // Landscape + keyboard hides the native bar while keeping "More" so screen text, history, and copy stay reachable.
+          // Keep More reachable above the landscape keyboard when the native bar is hidden.
           <View style={[styles.compactHeader, { backgroundColor: terminalColors.background }]}>
             <TerminalToolsMenu tools={tools} />
           </View>

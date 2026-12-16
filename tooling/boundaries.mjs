@@ -121,12 +121,17 @@ export function checkBoundary(root, file, specifier) {
   ) {
     return "Pi engine packages, Chord, and subscription CLI SDKs may only be imported inside @sigo/pi-brain-adapter (ADR-0031).";
   }
-  // ADR-0059: quarantine TanStack DB behind the @sigo/workspaces sync client interface.
+  // ADR-0059: keep TanStack DB inside the shared client and the Workspace React binding.
   if (
+    quarantinedSyncDb.test(specifier) &&
     !(source.tier === "contexts" && source.name === "workspaces") &&
-    quarantinedSyncDb.test(specifier)
+    !(
+      source.tier === "packages" &&
+      source.name === "sync-client" &&
+      specifier !== "@tanstack/react-db"
+    )
   ) {
-    return "TanStack DB may only be imported inside @sigo/workspaces and exposed through the sync client interface (ADR-0059).";
+    return "TanStack DB may only be imported inside the shared sync client and its Workspace bindings (ADR-0059).";
   }
   // ADR-0060: quarantine Yjs, y-partyserver, and collaboration wire primitives inside @sigo/collab.
   if (
@@ -215,6 +220,16 @@ export function checkBoundary(root, file, specifier) {
       return "Only @sigo/files/server may import @sigo/environment/server (ADR-0038).";
     }
   }
+  // ADR-0069: enforce the Workspace context DAG (workspaces <- tasks <- documents).
+  if (
+    source.tier === "contexts" &&
+    destination.tier === "contexts" &&
+    workspaceContextRank.has(source.name) &&
+    workspaceContextRank.has(name) &&
+    workspaceContextRank.get(name) > workspaceContextRank.get(source.name)
+  ) {
+    return "Workspace contexts must follow the DAG: workspaces <- tasks <- documents (ADR-0069).";
+  }
   // ADR-0031: enforce the Bot foundation package DAG (sqlite-store <- decision-protocol <- bot-tooling <- pi-brain-adapter).
   if (
     source.tier === "packages" &&
@@ -277,6 +292,13 @@ const botEnvironmentContexts = new Set([
 const cloudEnvironmentAllowedContexts = new Set([
   "@sigo/accounts/contract",
   "@sigo/relay/contract",
+]);
+
+/** Dependency rank for Workspace contexts (lower rank may not import higher rank; ADR-0069). */
+const workspaceContextRank = new Map([
+  ["workspaces", 0],
+  ["tasks", 1],
+  ["documents", 2],
 ]);
 
 /** Dependency rank for the four Bot foundation packages (lower rank may not import higher rank). */

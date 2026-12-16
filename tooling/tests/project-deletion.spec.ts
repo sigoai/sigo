@@ -4,10 +4,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import { CREATE_DOCUMENT_MUTATION } from "../../contexts/documents/src/contract.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
-  CREATE_DOCUMENT_MUTATION,
   CREATE_PROJECT_MUTATION,
   projectLinkReference,
   projectMutationResultSchema,

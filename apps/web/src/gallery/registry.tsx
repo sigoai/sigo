@@ -2,6 +2,7 @@ import type { GalleryId } from "./catalog.ts";
 import { accessTokenEntries } from "./entries/access-tokens.tsx";
 import { actionEntries } from "./entries/actions.tsx";
 import { addProviderEntries } from "./entries/add-provider.tsx";
+import { botMaterialsEntries } from "./entries/bot-materials.tsx";
 import { botModelSettingsEntries } from "./entries/bot-model-settings.tsx";
 import { chatEntries } from "./entries/chat.tsx";
 import { formEntries } from "./entries/forms.tsx";
@@ -11,6 +12,8 @@ import { modelNeededCardEntries } from "./entries/model-needed-card.tsx";
 import { modelsPageEntries } from "./entries/models-page.tsx";
 import { overlayEntries } from "./entries/overlays.tsx";
 import { patternEntries } from "./entries/patterns.tsx";
+import { subTaskEntries } from "./entries/sub-tasks.tsx";
+import { taskListViewEntries } from "./entries/task-list-views.tsx";
 import { workspaceShareEntries } from "./entries/workspace-share.tsx";
 import type { GalleryEntry } from "./entry.ts";
 
@@ -19,6 +22,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...accessTokenEntries,
   ...actionEntries,
   ...addProviderEntries,
+  ...botMaterialsEntries,
   ...botModelSettingsEntries,
   ...chatEntries,
   ...formEntries,
@@ -28,5 +32,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...modelsPageEntries,
   ...overlayEntries,
   ...patternEntries,
+  ...subTaskEntries,
+  ...taskListViewEntries,
   ...workspaceShareEntries,
 };

@@ -1,5 +1,6 @@
 import {
   codingPlanTarget,
+  type CodingPlanChoices,
   type CodingPlanReadiness,
   type ModelCredentialSummary,
   type ModelReadiness,
@@ -11,8 +12,8 @@ import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
-// DeskBotChat panel=settings (ADR-0070, Decision 0132, SIGO-804): covers all 7 model states
-// (ready, keyReady, noModel, notFound, signIn, limitReached, keyRejected).
+// DeskBotChat panel=settings (ADR-0070, decision 0137, SIGO-804): Provider, Model and Thinking rows
+// in all 7 model states (ready, keyReady, noModel, notFound, signIn, limitReached, keyRejected).
 
 const noop = () => undefined;
 const NOW = GALLERY_NOW.getTime();
@@ -82,6 +83,20 @@ const ANTHROPIC_REJECTED: ModelCredentialSummary = {
   checkedAt: null,
 };
 
+const CODEX_CHOICES: readonly CodingPlanChoices[] = [
+  {
+    codingPlan: "codex",
+    models: [{ value: "gpt-5.5-codex", name: "GPT-5.5 Codex", description: "Latest Codex model" }],
+    efforts: [
+      { value: "low", name: "Low", description: "Fast answers for simple work" },
+      { value: "medium", name: "Medium", description: "Balanced speed and care" },
+      { value: "high", name: "High", description: "Deeper reasoning for hard problems" },
+    ],
+  },
+];
+
+const CODEX_MEDIUM: ModelSlotTarget = { ...codingPlanTarget("codex"), effort: "medium" };
+
 const ANTHROPIC_TARGET: ModelSlotTarget = {
   mode: "byok_api",
   provider: "anthropic",
@@ -105,13 +120,14 @@ function PanelDemo({
       <BotModelSettingsSurface
         computerLabel="the cloud computer"
         codingPlans={codingPlans}
+        codingPlanChoices={CODEX_CHOICES}
         credentials={credentials}
         brain={brain}
         readiness={readiness}
         onSelectCodingPlan={noop}
         onSignInCodingPlan={noop}
         onSelectCredential={noop}
-        onSelectCredentialModel={noop}
+        onChangeBrain={noop}
         onReplaceCredential={noop}
         onOpenAddProvider={noop}
       />
@@ -126,12 +142,12 @@ function BotModelSettingsGallery() {
         <PanelDemo
           codingPlans={[CLAUDE_SIGN_IN, CODEX_READY, AGY_NOT_FOUND]}
           credentials={[ANTHROPIC_OK]}
-          brain={codingPlanTarget("codex")}
+          brain={CODEX_MEDIUM}
           readiness={CODEX_READY.readiness}
         />
       </GalleryState>
 
-      <GalleryState title="API key ready with model picker" code="panel=settings model=keyReady">
+      <GalleryState title="API key ready" code="panel=settings model=keyReady">
         <PanelDemo
           codingPlans={[CLAUDE_SIGN_IN, CODEX_READY, AGY_NOT_FOUND]}
           credentials={[ANTHROPIC_OK]}
@@ -156,7 +172,7 @@ function BotModelSettingsGallery() {
         <PanelDemo
           codingPlans={[CLAUDE_SIGN_IN, CODEX_NOT_FOUND, AGY_NOT_FOUND]}
           credentials={[ANTHROPIC_OK]}
-          brain={codingPlanTarget("codex")}
+          brain={CODEX_MEDIUM}
           readiness={CODEX_NOT_FOUND.readiness}
         />
       </GalleryState>
@@ -165,7 +181,7 @@ function BotModelSettingsGallery() {
         <PanelDemo
           codingPlans={[CLAUDE_SIGN_IN, CODEX_SIGN_IN, AGY_NOT_FOUND]}
           credentials={[ANTHROPIC_OK]}
-          brain={codingPlanTarget("codex")}
+          brain={CODEX_MEDIUM}
           readiness={CODEX_SIGN_IN.readiness}
         />
       </GalleryState>
@@ -177,7 +193,7 @@ function BotModelSettingsGallery() {
         <PanelDemo
           codingPlans={[CLAUDE_SIGN_IN, CODEX_LIMIT, AGY_NOT_FOUND]}
           credentials={[ANTHROPIC_OK]}
-          brain={codingPlanTarget("codex")}
+          brain={CODEX_MEDIUM}
           readiness={CODEX_LIMIT.readiness}
         />
       </GalleryState>

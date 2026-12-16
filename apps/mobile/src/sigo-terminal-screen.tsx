@@ -1,8 +1,9 @@
 // Mobile terminal detail screen: access refusal recovery, Chat/terminal view switch, and the observer handoff.
+import { relativePathSchema } from "@sigo/files/contract";
 import { useStore } from "@sigo/state/react";
-import { shownTitle } from "@sigo/terminals/contract";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { View } from "react-native";
+import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
+import { Platform, View } from "react-native";
 
 import { ComputerUpdateCallout, refusalMessages } from "./account/computer-screen.tsx";
 import type { EnvironmentConnection } from "./environment/connection.ts";
@@ -13,20 +14,30 @@ import { useNow, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { folderName } from "./inbox/inbox-view.ts";
 import { QuickReply } from "./inbox/quick-reply.tsx";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
+import type { PageHeader } from "./page-header/page-header.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
 import { sigoStyles as styles } from "./sigo-styles.ts";
-import { terminalPageHeader, type TerminalView } from "./split/terminal-page-header.tsx";
+import { terminalPageHeader } from "./split/terminal-page-header.tsx";
 import {
   chooseTerminalView,
   terminalViewKey,
   terminalViewsStore,
 } from "./storage/preferences-storage.ts";
+import { useTerminalChanges } from "./terminal-changes.tsx";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 import { TerminalObserver } from "./terminal-observer.tsx";
 import { forgetClosedPanes, livePaneSignature } from "./terminal-pane-input.ts";
+import { useTerminalPanes } from "./terminal-panes.tsx";
+import {
+  TerminalToolsMenu,
+  useTerminalTools,
+  type TerminalDestinations,
+  type TerminalViewSwitch,
+} from "./terminal-tools-menu.tsx";
+import { terminalToolId, type TerminalView } from "./terminal-tools.ts";
 import { Button, Callout, FormScrollView } from "./ui/index.ts";
 
 export function TerminalScreen({
@@ -44,6 +55,9 @@ export function TerminalScreen({
   onSpaces,
   onViewing,
   keyboardInput,
+  onOpenChanges,
+  onSelectPane,
+  now,
 }: {
   link: TerminalLink;
   title: string;
@@ -64,6 +78,9 @@ export function TerminalScreen({
   onViewing: (viewing: boolean) => void;
   /** iPad split layout: terminal view receives hardware keyboard directly; first keypress triggers implicit take control. */
   keyboardInput: boolean;
+  onOpenChanges: (title: string, path?: string) => void;
+  onSelectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
+  now: number;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [refusal, setRefusal] = useState<AccessRefusal>();
@@ -99,6 +116,25 @@ export function TerminalScreen({
   const directory =
     projection.state.phase === "ready" ? projection.state.projection?.directory : undefined;
   const livePanes = livePaneSignature(directory);
+  const menuEnabled =
+    Platform.OS === "ios" &&
+    active &&
+    projection.state.phase === "ready" &&
+    projection.state.disconnectedAt === undefined;
+  const changes = useTerminalChanges(
+    environment,
+    link.reference,
+    projection.terminal?.cwd ?? undefined,
+    menuEnabled,
+  );
+  const panes = useTerminalPanes({
+    environment,
+    reference: link.reference,
+    directory,
+    enabled: menuEnabled,
+    onSelect: onSelectPane,
+    now,
+  });
   const forgetClosed = useEffectEvent(() => {
     if (!directory) return;
     forgetClosedPanes(
@@ -143,8 +179,6 @@ export function TerminalScreen({
     );
   }
 
-  // An agent terminal with Chat opens in Chat (decision 0034); the title switches views (decision 0095). Without a Chat
-  // source (another program, or the agent exited) the terminal view shows.
   if (projection.state.updateAction) {
     const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
     return (
@@ -163,78 +197,158 @@ export function TerminalScreen({
   const chatAvailable =
     projection.terminal?.state === "live" &&
     hasChatSource(projection.terminal.program, projection.terminal.chatHook === true);
+  // A terminal with a Chat source defaults to Chat and remembers the chosen view (decision 0139).
   const view: TerminalView = chatAvailable ? chosenView : "terminal";
-  const viewSwitch = chatAvailable
-    ? {
-        current: view,
-        onSelect: (next: TerminalView) => chooseTerminalView(link.reference, next),
-      }
-    : undefined;
+  const selectView = (next: TerminalView) => chooseTerminalView(link.reference, next);
   const viewTitle =
     projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
   const shownPlace = folder ? { ...place, folder } : place;
+  const destinations: TerminalDestinations = {
+    changes: {
+      count:
+        changes.snapshot?.isGitRepo && !changes.snapshot.unavailable && !changes.snapshot.truncated
+          ? changes.snapshot.summary.fileCount
+          : undefined,
+      open: () => onOpenChanges(viewTitle),
+    },
+    panes: panes.menu,
+  };
   const subtitle = terminalPlaceSubtitle(shownPlace, link.reference.address, link.reference.coreId);
-  // Native bar described here and published by the view (the observer adds `More`), on the phone stack and in the
-  // iPad split detail column alike.
   const pageHeader = terminalPageHeader({
     title: viewTitle,
     subtitle,
-    view: viewSwitch,
     hidden: headerHidden,
+    panes: panes.dots,
   });
-  if (view === "chat")
-    return (
-      <TerminalChat
+  const content =
+    view === "chat" ? (
+      <TerminalChatPage
+        href={link.href}
+        terminalId={terminalToolId(link.reference, projection.state?.projection)}
+        place={shownPlace}
+        selectView={selectView}
         environment={environment}
         reference={link.reference}
         draftTarget={draftTarget}
         cwd={projection.terminal?.cwd}
         active={active}
-        onTerminal={() => chooseTerminalView(link.reference, "terminal")}
         onInbox={onInbox}
         onViewing={onViewing}
         pageHeader={pageHeader}
+        destinations={destinations}
+        onOpenDiff={
+          Platform.OS === "ios"
+            ? (file) => {
+                const rootPath = changes.root?.rootPath;
+                const cwd = projection.terminal?.cwd;
+                const absolute = file.startsWith("/") ? file : cwd ? `${cwd}/${file}` : undefined;
+                const prefix = rootPath?.endsWith("/")
+                  ? rootPath
+                  : rootPath
+                    ? `${rootPath}/`
+                    : undefined;
+                const relative =
+                  prefix && absolute?.startsWith(prefix)
+                    ? absolute.slice(prefix.length)
+                    : undefined;
+                const path = relativePathSchema.safeParse(relative);
+                onOpenChanges(viewTitle, path.success ? path.data : undefined);
+              }
+            : undefined
+        }
+      />
+    ) : (
+      <TerminalObserver
+        // Keep key and mount across backgrounding and reconnects: preserve the last native terminal frame until the new generation's first frame is ready.
+        active={active}
+        link={link}
+        environment={environment}
+        environmentState={projection.state}
+        place={shownPlace}
+        hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
+        replyUnconfirmed={replyUnconfirmed}
+        setReplyUnconfirmed={setReplyUnconfirmed}
+        clipboardFeedback={{
+          pasteNotice,
+          setPasteNotice,
+          isCurrentPaste: (paste) => latestPaste.current === paste,
+          rememberPaste: (paste) => {
+            latestPaste.current = paste;
+          },
+        }}
+        pageHeader={pageHeader}
+        viewSwitch={chatAvailable ? { current: "terminal", onSelect: selectView } : undefined}
+        destinations={destinations}
+        onSpaces={onSpaces}
+        onViewing={onViewing}
+        tablet={tablet}
+        headerHidden={headerHidden}
+        visible={visible}
+        // Computers sign in via account delegation; show the reason when refused.
+        onAccessRequired={(reason = "grant_rejected") => {
+          if (environment.access)
+            void clearMobileEnvironment(environment.access, new AccessRefused(reason));
+          setRefusal(reason);
+        }}
+        onRetry={() => {
+          projection.reconnectNow();
+          setAttempt((current) => current + 1);
+        }}
+        reconnectToken={attempt + resume + networkEpoch}
+        keyboardInput={keyboardInput}
       />
     );
+  return (
+    <>
+      {content}
+      {panes.content}
+    </>
+  );
+}
+
+function TerminalChatPage({
+  href,
+  terminalId,
+  place,
+  pageHeader,
+  selectView,
+  destinations,
+  ...chat
+}: Omit<ComponentProps<typeof TerminalChat>, "pageHeader" | "onTerminal"> & {
+  readonly href: string;
+  readonly terminalId: string | undefined;
+  readonly place: TerminalPlace | undefined;
+  readonly pageHeader: PageHeader;
+  readonly selectView: TerminalViewSwitch["onSelect"];
+  readonly destinations: TerminalDestinations;
+}) {
+  const tools = useTerminalTools({
+    address: chat.reference.address,
+    coreId: chat.reference.coreId,
+    href,
+    terminalId,
+    folder: place?.folder,
+    computer: place?.computer,
+    viewSwitch: { current: "chat", onSelect: selectView },
+    destinations,
+  });
 
   return (
-    <TerminalObserver
-      // Keep key and mount across backgrounding and reconnects: preserve the last native terminal frame until the new generation's first frame is ready.
-      active={active}
-      link={link}
-      environment={environment}
-      environmentState={projection.state}
-      place={shownPlace}
-      hint={fromInbox ? "Check the request in the terminal before sending a reply." : undefined}
-      replyUnconfirmed={replyUnconfirmed}
-      setReplyUnconfirmed={setReplyUnconfirmed}
-      clipboardFeedback={{
-        pasteNotice,
-        setPasteNotice,
-        isCurrentPaste: (paste) => latestPaste.current === paste,
-        rememberPaste: (paste) => {
-          latestPaste.current = paste;
-        },
-      }}
-      pageHeader={pageHeader}
-      onSpaces={onSpaces}
-      onViewing={onViewing}
-      tablet={tablet}
-      headerHidden={headerHidden}
-      visible={visible}
-      // Computers sign in via account delegation; show the reason when refused.
-      onAccessRequired={(reason = "grant_rejected") => {
-        if (environment.access)
-          void clearMobileEnvironment(environment.access, new AccessRefused(reason));
-        setRefusal(reason);
-      }}
-      onRetry={() => {
-        projection.reconnectNow();
-        setAttempt((current) => current + 1);
-      }}
-      reconnectToken={attempt + resume + networkEpoch}
-      keyboardInput={keyboardInput}
-    />
+    <View style={styles.screen}>
+      {pageHeader.hidden ? (
+        <View className="min-h-11 flex-row items-center justify-end px-4">
+          <TerminalToolsMenu tools={tools} />
+        </View>
+      ) : (
+        tools.feedback && <View className="flex-row justify-end px-4">{tools.feedback}</View>
+      )}
+      {tools.sheet}
+      <TerminalChat
+        {...chat}
+        pageHeader={{ ...pageHeader, right: [tools.barItem] }}
+        onTerminal={() => selectView("terminal")}
+      />
+    </View>
   );
 }
 

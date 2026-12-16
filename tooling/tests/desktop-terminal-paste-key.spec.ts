@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { cleanUp, evidenceDir, startCore } from "./core-fixture.ts";
+import { cleanUp, evidenceDir, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey } from "./desktop-keyboard.ts";
 
@@ -26,18 +26,19 @@ for (const enhanced of [false, true]) {
         join(root, "core", "herdr-core", "default.sock"),
         enhanced ? { mode: "keyboard-events" } : {},
       );
+      // A pane has no observing banner that changes the viewport height after taking control.
+      await seedSinglePaneSpace(core.socketPath);
       const { probe } = core;
       await expect.poll(() => probe().catch(() => undefined)).toBeDefined();
       const initial = await probe();
       app = await launchDesktop(root, undefined, { env: { HC_SOCKET: core.socketPath } });
       const page = await app.firstWindow();
-      await page.getByRole("link", { name: "paste-key-probe", exact: true }).click();
       const output = page.getByRole("region", { name: "Terminal screen" });
       const input = page.getByRole("textbox", { name: "Terminal input" });
       await output.focus();
       await nativeKey(app, "V", ["control"]);
       await expect(output).toBeFocused();
-      await nativeKey(app, "Enter");
+      await output.click();
       await expect(input).toBeFocused();
       // A normal key completes the initial takeover before we measure the Ctrl+V gesture.
       await nativeKey(app, "X");

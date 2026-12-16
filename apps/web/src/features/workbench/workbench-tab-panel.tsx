@@ -4,11 +4,14 @@ import {
   isTerminalPane,
   type LayoutNode,
   type MovePaneTarget,
+  type RenamePaneIntent,
 } from "@sigo/layout/contract";
 import type { ControlHolder, TerminalDirectory } from "@sigo/terminals/contract";
 import { memo, use, useLayoutEffect, useRef } from "react";
 
 import { FilePaneCard, UnknownPaneCard } from "../files/file-pane-card.tsx";
+import { FilePaneHeaderIcon } from "../files/file-pane-menu.tsx";
+import { filePathBasename } from "../files/file-pane-requests.ts";
 import { tabKey, type CanvasStage } from "./canvas-stage.ts";
 import {
   findPane,
@@ -38,6 +41,7 @@ export interface PaneActionHandlers {
   toggleZoom(paneId: string): void;
   split(direction: "right" | "down", paneId: string): void;
   close(paneId: string): void;
+  rename(intent: RenamePaneIntent): void;
   end(paneId: string): void;
   viewers(paneId: string, viewers: readonly ControlHolder[]): void;
   startResize(root: LayoutNode, paneId: string): void;
@@ -54,6 +58,7 @@ const IDLE: PaneActionHandlers = {
   toggleZoom: () => undefined,
   split: () => undefined,
   close: () => undefined,
+  rename: () => undefined,
   end: () => undefined,
   viewers: () => undefined,
   startResize: () => undefined,
@@ -76,6 +81,7 @@ export class PaneActions implements PaneActionHandlers {
   toggleZoom = (paneId: string) => this.#handlers.toggleZoom(paneId);
   split = (direction: "right" | "down", paneId: string) => this.#handlers.split(direction, paneId);
   close = (paneId: string) => this.#handlers.close(paneId);
+  rename = (intent: RenamePaneIntent) => this.#handlers.rename(intent);
   end = (paneId: string) => this.#handlers.end(paneId);
   viewers = (paneId: string, viewers: readonly ControlHolder[]) =>
     this.#handlers.viewers(paneId, viewers);
@@ -208,8 +214,11 @@ export const WorkbenchTabPanel = memo(function WorkbenchTabPanel({
                     onStart: () => actions.startResize(root, node.id),
                   }
                 : undefined;
+            const isSolo = paneCount === 1 || expanded === node.id;
+            const isDragging = drag.active?.paneId === node.id;
             if (isFilePane(node)) {
               const filePath = node.content?.file?.path ?? "";
+              const fileTitle = filePathBasename(filePath) || "File";
               return (
                 <FilePaneCard
                   key={`file:${environmentId}:${coreId}:${tab.id}:${node.id}:${filePath}:${recoveries}:${machineRecoveries}`}
@@ -217,10 +226,24 @@ export const WorkbenchTabPanel = memo(function WorkbenchTabPanel({
                   coreId={coreId}
                   absolutePath={filePath}
                   focused={focused === node.id}
+                  solo={isSolo}
                   visible={live}
                   expanded={expanded === node.id}
                   zoomDisabled={!canZoom}
                   closeDisabled={disabled}
+                  draggable={canDrag}
+                  dragging={isDragging}
+                  onHeaderPointerDown={
+                    canDrag
+                      ? (event) =>
+                          drag.startDrag(
+                            event,
+                            node.id,
+                            { title: fileTitle, icon: <FilePaneHeaderIcon /> },
+                            () => actions.focus(node.id),
+                          )
+                      : undefined
+                  }
                   resize={resizeControl}
                   onFocus={() => actions.focus(node.id)}
                   onToggleExpand={() => actions.toggleZoom(node.id)}
@@ -236,14 +259,30 @@ export const WorkbenchTabPanel = memo(function WorkbenchTabPanel({
                 !isTerminalPane(node) &&
                 Object.keys(node.content).length > 0);
             if (hasUnknownContent) {
+              const unknownDraggable = canDrag && node.type === "block";
+              const unknownTitle = node.title?.trim() || "Unsupported pane";
               return (
                 <UnknownPaneCard
                   key={`unknown:${environmentId}:${coreId}:${tab.id}:${node.id}`}
                   title={node.title}
                   focused={focused === node.id}
+                  solo={isSolo}
                   expanded={expanded === node.id}
                   zoomDisabled={!canZoom}
                   closeDisabled={disabled}
+                  draggable={unknownDraggable}
+                  dragging={isDragging}
+                  onHeaderPointerDown={
+                    unknownDraggable
+                      ? (event) =>
+                          drag.startDrag(
+                            event,
+                            node.id,
+                            { title: unknownTitle, icon: <FilePaneHeaderIcon /> },
+                            () => actions.focus(node.id),
+                          )
+                      : undefined
+                  }
                   resize={resizeControl}
                   onFocus={() => actions.focus(node.id)}
                   onToggleExpand={() => actions.toggleZoom(node.id)}
@@ -269,10 +308,11 @@ export const WorkbenchTabPanel = memo(function WorkbenchTabPanel({
                 machineRecoveries={machineRecoveries}
                 repository={repository}
                 focused={focused === node.id}
+                solo={isSolo}
                 expanded={expanded === node.id}
                 zoomDisabled={!canZoom}
                 canDrag={canDrag}
-                dragging={drag.active?.paneId === node.id}
+                dragging={isDragging}
                 onStartDrag={drag.startDrag}
                 resizeVisible={visible && !expanded}
                 resizeDisabled={!adjustable || !focusedDivider(root, node.id)}

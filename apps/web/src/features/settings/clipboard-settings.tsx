@@ -1,15 +1,9 @@
 import { useId, useState } from "react";
 
-import {
-  Alert,
-  AlertDescription,
-  SettingsGroup,
-  SettingsRow,
-  SettingsSection,
-  Switch,
-} from "../../ui/index.ts";
+import { SettingsRow, Switch } from "../../ui/index.ts";
 import { saveTerminalAutoCopy, useTerminalAutoCopy } from "./terminal-keyboard-preferences.ts";
 
+/** Shortcuts > Terminal input "Copy on select" row; a save error replaces its second line. */
 export function ClipboardSettings({ desktop }: { desktop: boolean }) {
   const host = desktop ? "desktop" : "web";
   const switchId = useId();
@@ -36,27 +30,26 @@ export function ClipboardSettings({ desktop }: { desktop: boolean }) {
   }
 
   return (
-    <SettingsSection title="Clipboard">
-      <SettingsGroup>
-        <SettingsRow
-          label="Copy on select"
-          description="When on, selecting text in a terminal copies it to the system clipboard. Applies only to this browser or desktop app."
-          htmlFor={switchId}
-        >
-          <Switch
-            id={switchId}
-            size="md"
-            checked={autoCopy}
-            aria-disabled={saving}
-            onCheckedChange={(checked) => void toggle(checked)}
-          />
-        </SettingsRow>
-      </SettingsGroup>
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-    </SettingsSection>
+    <SettingsRow
+      label="Copy on select"
+      description={
+        error ? (
+          <span role="alert" className="text-danger">
+            {error}
+          </span>
+        ) : (
+          `Selecting text in a terminal copies it. Applies to this ${desktop ? "app" : "browser"} only.`
+        )
+      }
+      htmlFor={switchId}
+    >
+      <Switch
+        id={switchId}
+        size="md"
+        checked={autoCopy}
+        aria-disabled={saving}
+        onCheckedChange={(checked) => void toggle(checked)}
+      />
+    </SettingsRow>
   );
 }

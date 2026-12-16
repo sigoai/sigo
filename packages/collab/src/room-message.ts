@@ -6,17 +6,24 @@ import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
 
 import { MESSAGE_SYNC, readConnectionState, sendFrame, toUint8Array } from "./room-support.ts";
-import type { CollabWireMessage } from "./schema.ts";
-import { checkMergedUpdateSize, type CollabRoomStorage } from "./server.ts";
+import {
+  COLLAB_SCHEMA_VERSION,
+  COLLAB_STALE_GENERATION_CLOSE_CODE,
+  type CollabWireMessage,
+} from "./schema.ts";
+import { checkAndNormalizeIncomingUpdate, type CollabRoomStorage } from "./server.ts";
 
 export interface RoomMessageHost {
-  readonly document: Y.Doc;
+  getDocument(): Y.Doc;
   readonly collabStorage: CollabRoomStorage;
+  currentGeneration(): number;
   isReadOnly(connection: Connection): boolean;
   sendWireMessage(connection: Connection, message: CollabWireMessage): void;
   maxStateBytes(): number;
   now(): number;
   scheduleAlarm(now: number): Promise<void>;
+  reserveWrite?: ((accountId: string) => Promise<boolean>) | undefined;
+  onSizeLimitExceeded?: ((actualBytes: number, maxBytes: number) => void) | undefined;
 }
 
 export function handleRoomMessage(
@@ -24,7 +31,27 @@ export function handleRoomMessage(
   connection: Connection,
   message: WSMessage,
   superHandleMessage: (connection: Connection, message: WSMessage) => void,
-): void {
+): void | Promise<void> {
+  const connState = readConnectionState(connection);
+  const currentGeneration = host.currentGeneration();
+  if (
+    connState?.staleGeneration === true ||
+    (connState?.generation !== undefined && connState.generation !== currentGeneration)
+  ) {
+    host.sendWireMessage(connection, {
+      type: "error",
+      code: "stale_generation",
+      message: "Room generation changed; reconnect required.",
+      generation: currentGeneration,
+    });
+    try {
+      connection.close(COLLAB_STALE_GENERATION_CLOSE_CODE, "stale_generation");
+    } catch {
+      // Ignore close errors on already-closing sockets.
+    }
+    return;
+  }
+
   if (typeof message === "string") {
     superHandleMessage(connection, message);
     return;
@@ -38,11 +65,12 @@ export function handleRoomMessage(
     return;
   }
 
+  const doc = host.getDocument();
   const syncType = decoding.readVarUint(peekDecoder);
   if (syncType === syncProtocol.messageYjsSyncStep1) {
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, MESSAGE_SYNC);
-    syncProtocol.readSyncStep1(peekDecoder, encoder, host.document);
+    syncProtocol.readSyncStep1(peekDecoder, encoder, doc);
     if (encoding.length(encoder) > 1) {
       sendFrame(connection, encoding.toUint8Array(encoder));
     }
@@ -53,21 +81,27 @@ export function handleRoomMessage(
     return;
   }
 
+  const update = decoding.readVarUint8Array(peekDecoder);
+  if (update.byteLength === 0 || (update.byteLength === 2 && update[0] === 0 && update[1] === 0)) {
+    return;
+  }
+
   if (host.isReadOnly(connection)) {
     host.sendWireMessage(connection, {
       type: "error",
       code: "read_only",
-      message: "Guests have read-only access.",
+      message:
+        connState?.entityDeleted === true
+          ? "This Document was deleted."
+          : "Guests have read-only access.",
     });
     return;
   }
 
-  const update = decoding.readVarUint8Array(peekDecoder);
-  if (update.byteLength === 0) return;
-
   const maxBytes = host.maxStateBytes();
-  const sizeCheck = checkMergedUpdateSize(host.document, update, maxBytes);
+  const sizeCheck = checkAndNormalizeIncomingUpdate(doc, update, maxBytes);
   if (!sizeCheck.allowed) {
+    host.onSizeLimitExceeded?.(sizeCheck.mergedBytes, maxBytes);
     host.sendWireMessage(connection, {
       type: "error",
       code: "size_limit_exceeded",
@@ -78,18 +112,28 @@ export function handleRoomMessage(
     return;
   }
 
-  const state = readConnectionState(connection);
-  const now = host.now();
+  if (!sizeCheck.changed) return;
 
-  // Persist to SQLite update log BEFORE applying/broadcasting (ADR-0060).
-  host.collabStorage.appendUpdate({
-    update,
-    actorAccountId: state?.accountId ?? null,
-    actorName: state?.displayName ?? null,
-    now,
+  const commit = () => {
+    const now = host.now();
+    // Persist to SQLite before applying and broadcasting to the connected editors.
+    host.collabStorage.appendUpdate({
+      update: sizeCheck.normalizedUpdate,
+      actorAccountId: connState?.accountId ?? null,
+      actorName: connState?.displayName ?? null,
+      now,
+      schemaVersion: COLLAB_SCHEMA_VERSION,
+    });
+    void host.scheduleAlarm(now);
+    Y.applyUpdate(doc, sizeCheck.normalizedUpdate, connection);
+  };
+  if (!host.reserveWrite) {
+    commit();
+    return;
+  }
+  if (!connState) return;
+  return host.reserveWrite(connState.accountId).then((reserved) => {
+    if (reserved) commit();
+    else connection.close(1013, "room_write_unavailable");
   });
-  void host.scheduleAlarm(now);
-
-  // Applying to `this.document` triggers `YServer`'s broadcast and debounced `onSave()`.
-  Y.applyUpdate(host.document, update, connection);
 }

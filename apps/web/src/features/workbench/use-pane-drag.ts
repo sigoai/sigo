@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type PointerEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 
@@ -42,12 +43,15 @@ export function isDraggableHeaderTarget(target: EventTarget | null): boolean {
 export interface PaneDragMeta {
   readonly title: string;
   readonly agent?: string | null | undefined;
+  /** Optional custom icon for non-terminal panes (such as File panes) in the follow-the-pointer ghost capsule. */
+  readonly icon?: ReactNode | undefined;
 }
 
 export interface ActivePaneDrag {
   readonly paneId: string;
   readonly title: string;
   readonly agent?: string | null | undefined;
+  readonly icon?: ReactNode | undefined;
   /** Pointer position in stage-local CSS pixels (zero-lag ghost anchor). */
   readonly pointer: DropPoint;
   readonly zone: DropZone | null;
@@ -214,6 +218,7 @@ export function usePaneDrag({
       paneId: session.paneId,
       title: session.meta.title,
       agent: session.meta.agent,
+      icon: session.meta.icon,
       pointer,
       zone,
       overlayRect,
@@ -265,11 +270,6 @@ export function usePaneDrag({
     event.preventDefault();
     const captureElement = event.currentTarget;
     const pointerId = event.pointerId;
-    try {
-      captureElement.setPointerCapture?.(pointerId);
-    } catch {
-      // Synthetic pointer events in unit tests or unsupported environments may not support capture.
-    }
 
     const onPointerMove = (moveEvent: globalThis.PointerEvent) => {
       if (moveEvent.pointerId !== session.pointerId) return;
@@ -281,6 +281,12 @@ export function usePaneDrag({
           moveEvent.clientY - session.startY,
         );
         if (distance < DRAG_THRESHOLD_PX) return;
+        // Capture after activation so the native double click still targets the pressed title.
+        try {
+          captureElement.setPointerCapture?.(pointerId);
+        } catch {
+          // Synthetic pointer events or unsupported environments may not support capture.
+        }
         session.activated = true;
         document.documentElement.dataset.paneDragging = "";
         latestRef.current.stage?.setDimmedPane(latestRef.current.tab, session.paneId);
@@ -321,8 +327,9 @@ export function usePaneDrag({
       clearSession(session);
     };
 
-    const onLostCapture = () => {
-      if (sessionRef.current === session) clearSession(session);
+    const onLostCapture = (captureEvent: globalThis.PointerEvent) => {
+      if (captureEvent.target === captureElement && sessionRef.current === session)
+        clearSession(session);
     };
 
     const onKeyDown = (keyEvent: KeyboardEvent) => {

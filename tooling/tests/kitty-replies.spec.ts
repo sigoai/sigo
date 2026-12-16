@@ -148,13 +148,13 @@ test("core answers OSC 11 with the holder's focused card surface and tells a mod
     await scene.local.signIn(page);
     const screen = await openShell(page, scene.local);
     await type(page, `python3 -u ${colorProbe} 20`);
-    // Dark `--surface-card` (#1D1D23), as Codex reads it before drawing its message blocks.
+    // Dark `--surface-pane` (#1D1D23), as Codex reads it before drawing its message blocks.
     await expect.poll(screen).toContain("color-bg=rgb:1d1d/1d1d/2323");
     await page.emulateMedia({ colorScheme: "light" });
-    // Light `--surface-card` (#F9F9FA) after core's 997 push.
+    // Light `--surface-pane` (#FFFFFF) after core's 997 push (decision 0138).
     await expect
       .poll(screen, { timeout: 15_000 })
-      .toMatch(/color-push=2\s+color-bg=rgb:f9f9\/f9f9\/fafa/);
+      .toMatch(/color-push=2\s+color-bg=rgb:ffff\/ffff\/ffff/);
   } finally {
     await scene.dispose();
   }

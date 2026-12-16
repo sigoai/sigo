@@ -13,28 +13,28 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.sidebar-toggle:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 .tip{position:relative}
 .tip::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);white-space:nowrap;padding:4px 8px;border-radius:var(--radius-inner);font-size:12px;line-height:16px;background:var(--surface-card);color:var(--fg);box-shadow:var(--elevation-lift);opacity:0;pointer-events:none;z-index:5}
 .tip:hover::after,.tip:focus-visible::after{opacity:1;transition:opacity .12s .3s}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="width: 100%; height: 900px; display: flex; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; overflow: hidden; -webkit-font-smoothing: antialiased">
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; display: flex; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; overflow: hidden; -webkit-font-smoothing: antialiased">
+  <sc-if value="{{showTrafficLights}}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; top: 16px; left: 18px; display: flex; gap: 8px" aria-hidden="true">
+      <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
+      <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
+      <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
+    </div>
+  </sc-if>
+  <button type="button" class="sidebar-toggle" aria-label="{{sidebarToggleLabel}}" title="{{sidebarToggleTooltip}}" aria-pressed="{{sidebarOpen}}" style="{{sidebarToggleStyle}}">
+    <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M6 3v10"></path></svg>
+  </button>
 
   <!-- Sidebar: a flat, full-height rail flush with the window edges, Linear-style (decision 0058). No card, radius, shadow, divider or material; the window ground shows through and the pane cards separate it from the main area. -->
   <sc-if value="{{sidebarOpen}}" hint-placeholder-val="{{ true }}">
   <aside style="flex: none; width: 264px; height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; background: transparent; overflow: hidden">
-    <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 18px">
-      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
-      <div style="display: flex; gap: 8px" aria-hidden="true">
-        <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-        <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-        <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-      </div>
-      </sc-if>
-      <span style="flex: 1"></span>
-      <button type="button" aria-label="Collapse sidebar" style="{{iconBtn}}">
-        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M6 3v10"></path></svg>
-      </button>
+    <div style="height: 44px; flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px">
       <button type="button" aria-label="New terminal" title="New terminal" style="{{iconBtn}}">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
       </button>
@@ -150,7 +150,7 @@ body{margin:0}
               <span>{{g.count}}</span>
             </button>
             <sc-for list="{{g.items}}" as="a" hint-placeholder-count="2">
-              <a href="#" title="{{a.tip}}" aria-description="{{a.ask}}" style="{{a.rowStyle}}">
+              <a href="{{a.href}}" title="{{a.tip}}" aria-description="{{a.ask}}" style="{{a.rowStyle}}">
                 <span role="img" aria-label="{{a.agentName}}" title="{{a.agentName}}" style="width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--fg-muted)">
                   <sc-if value="{{a.isBot}}" hint-placeholder-val="{{ false }}">
                     <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{a.botDots}}" style="{{a.botFill}}"></path></svg>
@@ -238,6 +238,15 @@ body{margin:0}
         </sc-for>
         </sc-if>
       </section>
+      <sc-if value="{{explainerEntry}}" hint-placeholder-val="{{ false }}">
+        <a href="DeskExplainerList.dc.html" aria-current="{{explainerCurrent}}" style="{{explainerEntryStyle}}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg>
+          <span style="flex: 1">Explainers</span>
+          <sc-if value="{{explainerUnread}}" hint-placeholder-val="{{ false }}">
+            <span role="img" aria-label="Unread Explainers" style="width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--accent)"></span>
+          </sc-if>
+        </a>
+      </sc-if>
     </nav>
 
     <!-- Signed-in footer (decision 0069): Labs entries on the left (Workspaces today, more Labs features later), utilities on the right; the account lives at the top of Settings, so no avatar or name here -->
@@ -283,16 +292,7 @@ body{margin:0}
     <!-- Title bar (decision 0084): 44px, centered on the traffic lights; tabs sit directly on the window ground with no track. 6px above and below a 32px tab, so tab-to-card equals the pane gap and the window margin. The Space name appears only when the sidebar is collapsed; conditional observer presence sits on the right (decisions 0055, 0063) -->
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 2px 0 0">
       <sc-if value="{{sidebarCollapsed}}" hint-placeholder-val="{{ false }}">
-        <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
-        <div style="display: flex; gap: 8px; padding: 0 8px 0 6px" aria-hidden="true">
-          <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-          <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-          <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line)"></span>
-        </div>
-        </sc-if>
-        <button type="button" aria-label="Expand sidebar" style="{{iconBtn}}">
-          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M6 3v10"></path></svg>
-        </button>
+        <div style="{{collapsedTitlebarSpacer}}" aria-hidden="true"></div>
         <span style="display: flex; align-items: center; gap: 8px; flex: none; padding: 0 8px 0 4px; font-size: 14px; font-weight: 600; color: var(--fg)">
           <span style="width: 20px; height: 20px; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--tile-1); color: var(--fg-on-tile-1)">H</span>
           sigo
@@ -333,6 +333,16 @@ body{margin:0}
               <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
                 <span aria-hidden="true" style="margin-left: auto; color: var(--fg-muted); font-size: 11.25px">⌘T</span>
               </sc-if>
+            </button>
+            <button type="button" role="menuitem" onClick="{{closeTabCreate}}" style="{{tabCreateItem}}">
+              <span style="position: relative; display: grid; place-items: center">
+                <svg width="18.75" height="18.75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6m8 14h8"></path></svg>
+                <sc-if value="{{scratchRunning}}" hint-placeholder-val="{{ false }}">
+                  <span aria-label="Foreground process active" style="position: absolute; right: -2px; top: -2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-active); box-shadow: 0 0 0 2px var(--surface-popover)"></span>
+                </sc-if>
+              </span>
+              New Scratch Terminal
+              <span aria-hidden="true" style="margin-left: auto; color: var(--fg-muted); font-size: 11.25px">{{scratchShortcut}}</span>
             </button>
             <div role="separator" style="margin: 3.75px -5.625px; height: 1px; background: var(--line-overlay-divider)"></div>
             <div role="group" aria-label="Start an agent">
@@ -384,7 +394,7 @@ body{margin:0}
     <div style="{{gridStyle}}">
       <sc-for list="{{panes}}" as="p" hint-placeholder-count="3">
         <div style="{{p.cell}}">
-          <dc-import name="PaneCard" theme="{{theme}}" title="{{p.title}}" meta="{{p.meta}}" status="{{p.status}}" focused="{{p.focused}}" view="{{p.view}}" chat-available="{{p.chatAvailable}}" request-mode="{{requestMode}}" lines="{{p.lines}}" footer="{{p.footer}}" note="{{p.note}}" pty-size="{{p.ptySize}}" notice="{{p.notice}}" fit-cols="{{p.fitCols}}" exit="{{p.exit}}" offline="{{p.offline}}" summary="{{p.summary}}" diff-stat="{{p.diffStat}}" changes="{{p.changes}}" changes-state="{{p.changesState}}" menu="{{p.menu}}" drop="{{p.drop}}" transfer="{{p.transfer}}" marks="{{p.marks}}" interrupted="{{p.interrupted}}" on-focus="{{p.onFocus}}" on-view="{{p.onView}}" hint-size="100%,100%"></dc-import>
+          <dc-import name="PaneCard" theme="{{theme}}" title="{{p.title}}" meta="{{p.meta}}" status="{{p.status}}" focused="{{p.focused}}" solo="{{p.solo}}" view="{{p.view}}" chat-available="{{p.chatAvailable}}" request-mode="{{requestMode}}" lines="{{p.lines}}" footer="{{p.footer}}" note="{{p.note}}" pty-size="{{p.ptySize}}" notice="{{p.notice}}" fit-cols="{{p.fitCols}}" exit="{{p.exit}}" offline="{{p.offline}}" summary="{{p.summary}}" diff-stat="{{p.diffStat}}" changes="{{p.changes}}" changes-state="{{p.changesState}}" menu="{{p.menu}}" terminal-id="{{p.terminalId}}" renaming="{{p.renaming}}" drop="{{p.drop}}" transfer="{{p.transfer}}" marks="{{p.marks}}" interrupted="{{p.interrupted}}" on-focus="{{p.onFocus}}" on-view="{{p.onView}}" hint-size="100%,100%"></dc-import>
         </div>
       </sc-for>
     </div>
@@ -447,7 +457,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -569,7 +579,7 @@ class Component extends DCLogic {
       const isTaskGlyph = !isBot && !!o.task;
       return {
         isTaskGlyph, hasTrail: !!o.trail, trail: o.trail || '',
-        title, space, time, ask: o.ask || '', hasAsk: !!o.ask, unread: !!o.unread,
+        title, space, time, href: o.href || '#', ask: o.ask || '', hasAsk: !!o.ask, unread: !!o.unread,
         isBot, isColorAgent: !isBot && !isShell && !isTaskGlyph, isShellAgent: isShell,
         botDots: isBot ? botDots(o.bot[0]) : '', botFill: isBot ? botFill(o.bot[1]) : '',
         hasStatus: kind !== 'idle' && !o.trail,
@@ -610,6 +620,10 @@ class Component extends DCLogic {
         agent('idle', 'Check GitHub Runner', 'acme', '1h', { agent: 'claude' })
       ]}
     ];
+    if (inbox.publicRequest) {
+      const { title, detail, href, selected, trail } = inbox.publicRequest;
+      baseGroups[0].items.unshift(agent('needs', title, '', 'Now', { ask: detail, href, trail, unread: true, sel: selected !== false }));
+    }
     const needsCount = baseGroups[0].items.length;
     const pinnedItems = baseGroups.flatMap((g) => g.items.filter((a) => a.pinned));
     const groupsWithPins = (pinnedItems.length ? [{ label: 'Pinned', count: pinnedItems.length, items: pinnedItems }] : [])
@@ -736,11 +750,12 @@ class Component extends DCLogic {
     const sourcePanes = this.props.panes ?? paneDefs;
     const panes = sourcePanes.map((p) => ({
       note: '', ptySize: '', notice: null, fitCols: 0, exit: '', offline: '', footer: '', chatAvailable: false, span: false,
-      changes: null, changesState: 'ready', menu: null, drop: null, transfer: null, marks: null, interrupted: null,
+      changes: null, changesState: 'ready', menu: null, terminalId: 't7', renaming: null, drop: null, transfer: null, marks: null, interrupted: null,
       ...p,
       // paneProps = { <pane id>: { …PaneCard slots } }: overlay state on the default panes instead of re-copying the whole pane set
       ...((this.props.paneProps ?? {})[p.id] ?? {}),
       focused: focus === p.id,
+      solo: sourcePanes.length === 1,
       // Once the changes view ships, the header permanently shows +N −M (decision 0038); diffStats = { <pane id>: { added, removed } }
       diffStat: (this.props.diffStats ?? {})[p.id] ?? p.diffStat ?? null,
       view: views[p.id] ?? p.view ?? 'terminal',
@@ -750,6 +765,11 @@ class Component extends DCLogic {
       onView: (v) => this.setState({ views: { ...views, [p.id]: v } })
     }));
     const tabCreateOpen = this.state.tabCreateOpen ?? this.props.tabCreateOpen ?? false;
+    const isDesktop = (this.props.platform ?? 'desktop') === 'desktop';
+    const fullScreen = isDesktop && !!this.props.fullScreen;
+    const showTrafficLights = isDesktop && !fullScreen;
+    const sidebarToggleLeft = showTrafficLights ? 84 : fullScreen ? 16 : 12;
+    const collapsedTitlebarSpacerWidth = showTrafficLights ? 112 : fullScreen ? 44 : 76;
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', requestMode: this.props.requestMode ?? 'options',
       groups, machines, tabs, panes,
       rowMenu: rowMenu,
@@ -766,9 +786,16 @@ class Component extends DCLogic {
       workEmpty: this.props.workEmpty ? Object.assign({ hasSecondary: !!this.props.workEmpty.secondary }, this.props.workEmpty) : { title: '', detail: '', primary: '', secondary: '', hasSecondary: false },
       workNotice: this.props.workNotice ?? { title: '', detail: '', countdown: '', note: '', primary: '', secondary: '', link: '' },
       workNoticeHint: ((this.props.workNotice && this.props.workNotice.hint) || []).map((h) => ({ t: h[0], style: h[1] === 'code' ? "font-family: var(--font-mono); color: var(--fg);" : '' })),
-      isDesktop: (this.props.platform ?? 'desktop') === 'desktop',
+      isDesktop,
+      showTrafficLights,
+      sidebarToggleLabel: this.props.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar',
+      sidebarToggleTooltip: this.props.sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar',
+      sidebarToggleStyle: 'position: absolute; z-index: 5; top: 6px; left: ' + sidebarToggleLeft + 'px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); cursor: pointer;',
+      collapsedTitlebarSpacer: 'flex: none; width: ' + collapsedTitlebarSpacerWidth + 'px;',
       sidebarCollapsed: !!this.props.sidebarCollapsed, sidebarOpen: !this.props.sidebarCollapsed,
       tabCreateOpen,
+      scratchRunning: this.props.scratchRunning ?? false,
+      scratchShortcut: this.props.platform === 'web' ? 'Ctrl+`' : '⌃`',
       tabCreateExpanded: String(tabCreateOpen),
       tabCreateAgents: [
         { ...agentIcons.claude, disabled: false, opacity: 1, onClick: () => this.setState({ tabCreateOpen: false }) },
@@ -795,6 +822,10 @@ class Component extends DCLogic {
       // Footer Workspaces entry (decision 0069): needs a signed-in account; workspacesActive highlights it while a Workspace Task list or Task detail is open
       hasWorkspacesEntry: hasBots && hasWorkspaces, workspacesCurrent: this.props.workspacesActive ? 'page' : 'false',
       workspacesBtn: 'width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); text-decoration: none; color: ' + (this.props.workspacesActive ? 'var(--fg); background: var(--fill-selected);' : 'var(--fg-muted); background: transparent;'),
+      explainerEntry: !!this.props.explainerEntry,
+      explainerCurrent: this.props.explainerEntry === 'active' ? 'page' : null,
+      explainerUnread: this.props.explainerEntry === 'unread',
+      explainerEntryStyle: 'display: flex; align-items: center; gap: 8px; min-height: 32px; flex: none; padding: 0 8px; border-radius: var(--radius-row); color: var(--fg); text-decoration: none; font-weight: 600; background: ' + (this.props.explainerEntry === 'active' ? 'var(--fill-selected)' : 'transparent'),
       inboxBadge: needsCount, inboxBadgeShown: !(this.state.inboxOpen ?? true),
       inboxBadgeLabel: needsCount + ' needs you',
       badgeStyle: 'margin-left: 2px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--status-attention); color: var(--fg-on-accent); font-size: 11px; line-height: 18px; font-weight: 700; text-align: center;' };

@@ -19,54 +19,43 @@ a{color:var(--accent)}a:hover{opacity:.8}
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
 
 
-  <div style="position: absolute; left: 0; right: 0; top: 0; z-index: 2; padding: 54px 0 16px; background: linear-gradient(var(--surface-canvas) 84%, transparent)">
+  <div style="position: absolute; left: 0; right: 0; top: 0; z-index: 2; padding: 54px 0 4px; background: var(--surface-canvas); border-bottom: 0.5px solid var(--line-hair)">
     <div style="height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px">
-      <a href="IOSInbox.dc.html" aria-label="Back to Inbox" style="width: 44px; height: 44px; flex: none; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg); display: grid; place-items: center">
+      <a href="IOSInbox.dc.html" aria-label="Back to Inbox" style="box-sizing: border-box; width: 44px; height: 44px; flex: none; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg); display: grid; place-items: center">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
       </a>
-      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center">
-        <button type="button" aria-haspopup="menu" aria-expanded="{{viewMenuAttr}}" aria-label="SIGO-13 wrap-up, Chat view. Switch view" style="min-height: 44px; max-width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2px 8px; border: 0; background: transparent; font: inherit; color: var(--fg)">
-          <span style="font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">SIGO-13 wrap-up</span>
-          <span style="display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 15px; color: var(--fg-subtle); white-space: nowrap"><span style="color: var(--fg-muted); font-weight: 600">Chat</span>· claude · sigo-13<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg></span>
-        </button>
-        <span aria-label="Pane 1 of 3" style="display: flex; gap: 4px; padding-top: 3px">
+      <a href="IOSPaneMap.dc.html" aria-label="SIGO-13 wrap-up, sigo-13 · MacBook Pro. Pane 1 of 3. Show panes" style="flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--fg); text-decoration: none">
+        <span style="font-size: 17px; line-height: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">SIGO-13 wrap-up</span>
+        <span style="font-size: 12px; line-height: 15px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">sigo-13 · MacBook Pro</span>
+        <span aria-hidden="true" style="display: flex; gap: 4px; padding-top: 3px">
           <span style="width: 5px; height: 5px; border-radius: 999px; background: var(--fg)"></span>
           <span style="width: 5px; height: 5px; border-radius: 999px; background: var(--fill-key-active)"></span>
           <span style="width: 5px; height: 5px; border-radius: 999px; background: var(--fill-key-active)"></span>
         </span>
-      </div>
-      <div style="height: 44px; flex: none; display: flex; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)">
-        <a href="IOSPaneMap.dc.html" aria-label="Panes in tab: 3, current is left" style="width: 48px; height: 44px; display: grid; place-items: center">
-          <span aria-hidden="true" style="position: relative; width: 24px; height: 18px; display: grid; grid-template-columns: 1.2fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px">
-            <span style="grid-row: span 2; border-radius: 3px; background: var(--accent)"></span>
-            <span style="border-radius: 2px; background: var(--fill-key-active)"></span>
-            <span style="border-radius: 2px; background: var(--fill-key-active)"></span>
-            <span style="position: absolute; left: 2px; top: 2px; width: 4px; height: 4px; border-radius: 999px; background: var(--status-attention)"></span>
-          </span>
-        </a>
-        <button type="button" aria-label="More" style="width: 44px; height: 44px; border: 0; background: transparent; color: var(--fg); display: grid; place-items: center">
-          <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg>
-        </button>
-      </div>
+      </a>
+      <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded="{{moreMenuAttr}}" style="box-sizing: border-box; width: 44px; height: 44px; flex: none; padding: 0; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg); display: grid; place-items: center">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.4"></circle><circle cx="8" cy="8" r="1.4"></circle><circle cx="13" cy="8" r="1.4"></circle></svg>
+      </button>
     </div>
   </div>
 
-  <!-- View switch (decision 0095): the title opens a menu of Terminal / Chat / Changes -->
-  <sc-if value="{{viewMenu}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="View" style="position: absolute; top: 114px; left: 50%; z-index: 5; transform: translateX(-50%); width: 250px; padding: 6px; border-radius: 22px; background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 0.5px var(--line-hair)">
-      <a href="IOSTerminal.dc.html" role="menuitemradio" aria-checked="false" style="{{s.menuRow}}">
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg>
-        <span style="flex: 1">Terminal</span>
-      </a>
-      <span role="menuitemradio" aria-checked="true" style="{{s.menuRow}}">
-        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M3 4.5A2.5 2.5 0 0 1 5.5 2h5A2.5 2.5 0 0 1 13 4.5v4A2.5 2.5 0 0 1 10.5 11H7l-3 2.5V11A2.5 2.5 0 0 1 3 8.5z"></path></svg>
-        <span style="flex: 1; font-weight: 600">Chat</span>
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--accent)"><path d="M3 8.5l3 3 7-7"></path></svg>
-      </span>
-      <a href="IOSChanges.dc.html" role="menuitemradio" aria-checked="false" style="{{s.menuRow}}">
+  <!-- More menu (decision 0139): the view choice first, side by side, then this terminal's other content -->
+  <sc-if value="{{moreMenu}}" hint-placeholder-val="{{ false }}">
+    <div role="menu" aria-label="More" style="position: absolute; top: 110px; right: 16px; z-index: 5; width: 256px; box-sizing: border-box; padding: 6px; border-radius: 22px; background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 0.5px var(--line-hair)">
+      <div role="group" aria-label="View" style="display: flex; padding: 2px; border-radius: 16px; background: var(--fill-segment)">
+        <a href="IOSTerminal.dc.html" role="menuitemradio" aria-checked="false" style="flex: 1; height: 40px; display: flex; align-items: center; justify-content: center; gap: 7px; border-radius: 14px; font-size: 15px; text-decoration: none; color: var(--fg-muted); font-weight: 500"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg>Terminal</a>
+        <span role="menuitemradio" aria-checked="true" style="flex: 1; height: 40px; display: flex; align-items: center; justify-content: center; gap: 7px; border-radius: 14px; font-size: 15px; text-decoration: none; background: var(--fill-segment-on); color: var(--fg); font-weight: 600"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3 4.5A2.5 2.5 0 0 1 5.5 2h5A2.5 2.5 0 0 1 13 4.5v4A2.5 2.5 0 0 1 10.5 11H7l-3 2.5V11A2.5 2.5 0 0 1 3 8.5z"></path></svg>Chat</span>
+      </div>
+      <div role="separator" style="height: 0.5px; margin: 6px 12px; background: var(--line-hair)"></div>
+      <a href="IOSChanges.dc.html" role="menuitem" style="height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 14px; font-size: 17px; color: var(--fg); text-decoration: none;">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M8 2v6M5 5h6M5 12h6"></path></svg>
         <span style="flex: 1">Changes</span>
         <span style="flex: none; font-size: 15px; color: var(--fg-subtle)">4 files</span>
+      </a>
+      <a href="IOSPaneMap.dc.html" role="menuitem" style="height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 14px; font-size: 17px; color: var(--fg); text-decoration: none;">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M8.5 2.5v11M8.5 8h6"></path></svg>
+        <span style="flex: 1">Panes</span>
+        <span style="flex: none; font-size: 15px; color: var(--fg-subtle)">3</span>
       </a>
     </div>
   </sc-if>
@@ -96,7 +85,6 @@ a{color:var(--accent)}a:hover{opacity:.8}
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg>
           <span style="flex: none; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--fg)">pnpm check</span>
           <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">412 passed · 0 failed</span>
-          <span style="width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--status-done)"></span>
         </button>
         <button type="button" aria-expanded="false" style="{{toolRow}}">
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
@@ -122,10 +110,9 @@ a{color:var(--accent)}a:hover{opacity:.8}
       <div style="display: flex; flex-direction: column; margin: 0 -8px">
         <button type="button" aria-expanded="true" style="{{toolRow}}">
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--danger)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg>
           <span style="flex: none; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--fg)">pnpm vitest run</span>
           <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">1 failed · 411 passed</span>
-          <span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--danger)"></span>
         </button>
         <div style="{{s.codeBox}}">
           <div style="{{s.codeText}}">FAIL  src/codex-rollout.test.ts &gt; reads spawn_agent calls
@@ -143,21 +130,18 @@ AssertionError: expected 2 to be 3
           <span style="flex: none; color: var(--fg)">Edit</span>
           <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--fg-subtle)">codex-rollout.ts</span>
           <span style="flex: none; font-size: 13px; font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+4</span> <span style="color: var(--fg-diff-removed)">−2</span></span>
-          <span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--status-done)"></span>
         </a>
         <button type="button" aria-expanded="false" style="{{toolRow}}">
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
           <span style="flex: none; color: var(--fg)">Search</span>
           <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">spawn_agent · 6 files</span>
-          <span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--status-done)"></span>
         </button>
         <button type="button" aria-expanded="false" style="{{toolRow}}">
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="5" stroke="var(--line)"></circle><path d="M8 3a5 5 0 0 1 5 5" stroke="var(--status-active)"></path></svg>
           <span style="flex: none; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--fg)">pnpm vitest run</span>
           <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle); font-variant-numeric: tabular-nums">12 s</span>
-          <span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--status-active)"></span>
         </button>
       </div>
     </div>
@@ -168,15 +152,13 @@ AssertionError: expected 2 to be 3
     <div style="{{s.scene}}">
       <div style="align-self: flex-end; max-width: 80%; padding: 9px 14px; border-radius: 18px; background: var(--surface-card-plain); line-height: 22px">Map the transcript records and review ChatThread against its board, in the background.</div>
       <p style="margin: 0">Both checks run in the background. I'll merge once they report.</p>
-      <section aria-label="Background subagent Explore, running" style="{{s.group}}">
+      <section aria-label="Background subagent Explore, running" style="display: flex">
         <button type="button" aria-expanded="false" style="{{s.groupHead}}">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; font-weight: 600">Explore</span>
-          <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">Find every record kind in transcripts</span>
+          <span style="flex: none; font-weight: 600">Started in background</span>
+          <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">Explore · Find every record kind in transcripts</span>
           <span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--status-active)"></span>
         </button>
-        <div style="{{s.groupLine}}">Background · 9 tools · 2 m</div>
-        <div style="{{s.groupLine}} font-family: 'JetBrains Mono', monospace; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Read …/subagents/agent-a3f.jsonl</div>
       </section>
       <section aria-label="Background subagent Review, done" style="{{s.group}}">
         <button type="button" aria-expanded="false" style="{{s.groupHead}}">
@@ -274,27 +256,27 @@ AssertionError: expected 2 to be 3
       </button>
     </sc-if>
 
-    <!-- Running strip (decisions 0093, 0094): agent rows wrap to two lines at phone width -->
+    <!-- Background work keeps its own place above the composer (decision 0136). -->
     <sc-if value="{{hasActivity}}" hint-placeholder-val="{{ false }}">
-      <section aria-label="Running" style="border-radius: 20px; {{s.glassInline}} overflow: hidden">
-        <button type="button" aria-expanded="{{activityOpenAttr}}" style="{{s.actHead}}">
-          <span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--status-active)"></span>
-          <span style="flex: none; font-weight: 600">Working</span>
-          <span style="flex: none; font-size: 13px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">1 m 02 s · 3.2k tokens</span>
-          <span style="flex: 1"></span>
-          <span style="flex: none; font-size: 13px; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{agentsLabel}}</span>
-          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.actChevron}}"><path d="M4 10l4-4 4 4"></path></svg>
-        </button>
+      <section aria-label="Background work" style="padding: 0 12px">
+        <sc-if value="{{activityCollapsed}}" hint-placeholder-val="{{ false }}">
+          <button type="button" aria-expanded="false" style="{{s.activitySummary}}">
+            <span aria-hidden="true" style="{{s.activityDot}}"></span>
+            <span style="flex: 1; min-width: 0; font-weight: 500">4 running in the background</span>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"></path></svg>
+          </button>
+        </sc-if>
         <sc-if value="{{activityOpen}}" hint-placeholder-val="{{ true }}">
           <sc-for list="{{agents}}" as="a" hint-placeholder-count="2">
-            <button type="button" aria-label="{{a.label}}" style="{{s.actAgent}}">
-              <span style="display: flex; align-items: center; gap: 8px">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-                <span style="flex: none; font-weight: 600">{{a.type}}</span>
-                <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{a.task}}</span>
-                <span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--status-active)"></span>
+            <button type="button" aria-label="{{a.label}}" aria-expanded="false" style="{{a.style}}">
+              <span style="display: flex; align-items: center; gap: 6px">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
+                <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><strong>{{a.type}}</strong> {{a.task}}</span>
+                <span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{a.meta}}</span>
+                <span aria-hidden="true" style="{{s.activityDot}}"></span>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"></path></svg>
               </span>
-              <span style="padding-left: 22px; font-size: 13px; line-height: 18px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{a.meta}}</span>
+              <span style="display: block; padding-left: 19px; font: 12px/16px 'JetBrains Mono', monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{a.latest}}</span>
             </button>
           </sc-for>
         </sc-if>
@@ -321,7 +303,7 @@ AssertionError: expected 2 to be 3
         <sc-for list="{{mentions}}" as="m" hint-placeholder-count="4">
           <div role="option" aria-selected="{{m.sel}}" style="{{m.style}}">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>
-            <span style="flex: none; font-family: 'JetBrains Mono', monospace; font-size: 14px; color: var(--fg)">{{m.name}}</span>
+            <span style="flex: none; font-family: 'JetBrains Mono', monospace; font-size: 14px; color: var(--fg)"><strong style="color: var(--accent)">{{m.match}}</strong>{{m.rest}}</span>
             <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--fg-subtle)">{{m.dir}}</span>
           </div>
         </sc-for>
@@ -333,13 +315,13 @@ AssertionError: expected 2 to be 3
          44pt attach control and Send (a 30pt circle in a 44pt target); Send waits for a draft. -->
     <sc-if value="{{isIdle}}" hint-placeholder-val="{{ true }}">
       <div style="display: flex; align-items: flex-end; padding: 2px 0; border-radius: 27px; {{s.glassInline}} {{s.pillShadow}} box-sizing: border-box">
-        <button type="button" aria-label="Attach image or paste screenshot" style="{{s.roundBtn}}">
+        <button type="button" aria-label="Attach images" style="{{s.roundBtn}}">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
         </button>
         <label for="chat-reply" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message claude</label>
-        <input id="chat-reply" type="text" placeholder="Message claude" style="flex: 1; min-width: 0; height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px; outline: none">
-        <button type="button" aria-label="Send" disabled style="{{s.sendTarget}}">
-          <span style="{{s.sendIdle}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span>
+        <input id="chat-reply" type="text" value="{{compactDraft}}" placeholder="Message claude" style="flex: 1; min-width: 0; height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px; outline: none">
+        <button type="button" aria-label="Send" aria-disabled="{{sendDisabled}}" style="{{s.sendTarget}}">
+          <span style="{{compactSend}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></span>
         </button>
       </div>
     </sc-if>
@@ -349,9 +331,9 @@ AssertionError: expected 2 to be 3
          and stops at four lines, past which the text scrolls -->
     <sc-if value="{{isTyped}}" hint-placeholder-val="{{ false }}">
       <div style="display: flex; flex-direction: column; padding: 2px 0; border-radius: 27px; {{s.glassInline}} {{s.pillShadow}} box-sizing: border-box">
-        <div role="textbox" aria-multiline="true" aria-label="Message claude" style="padding: 6px 14px; font-size: 17px; line-height: 22px">{{draft}}<sc-if value="{{isMention}}" hint-placeholder-val="{{ false }}"><span style="color: var(--accent)">@chat-th</span></sc-if><span aria-hidden="true" style="display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -4px; background: var(--accent)"></span></div>
+        <div role="textbox" aria-multiline="true" aria-label="Message claude" style="padding: 6px 14px; font-size: 17px; line-height: 22px">{{draft}}<sc-if value="{{isMention}}" hint-placeholder-val="{{ false }}"><span>@chat-th</span></sc-if><span aria-hidden="true" style="display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -4px; background: var(--accent)"></span></div>
         <div role="toolbar" aria-label="Message tools" style="display: flex; align-items: center; justify-content: space-between; margin-top: 8px">
-          <button type="button" aria-label="Attach image or paste screenshot" style="{{s.roundBtn}}">
+          <button type="button" aria-label="Attach images" style="{{s.roundBtn}}">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
           </button>
           <button type="button" aria-label="Send" style="{{s.sendTarget}}">
@@ -361,7 +343,7 @@ AssertionError: expected 2 to be 3
       </div>
     </sc-if>
 
-    <!-- Images: + opens the photo picker; thumbnails sit inside the composer; Send waits for uploads (decision 0090, ADR-0027) -->
+    <!-- Images: + offers Photo Library and Paste Image. Send waits until pending uploads finish. -->
     <sc-if value="{{isImage}}" hint-placeholder-val="{{ false }}">
       <div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 0 2px; border-radius: 27px; {{s.glassInline}} {{s.pillShadow}} box-sizing: border-box">
         <div role="group" aria-label="Images" style="display: flex; gap: 8px; padding: 0 14px">
@@ -380,7 +362,7 @@ AssertionError: expected 2 to be 3
           </div>
         </div>
         <div style="display: flex; align-items: center; gap: 4px">
-          <button type="button" aria-label="Attach image or paste screenshot" style="{{s.roundBtn}}">
+          <button type="button" aria-label="Attach images" style="{{s.roundBtn}}">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
         </button>
           <span style="flex: 1; min-width: 0; padding: 0 4px; font-size: 17px; line-height: 22px">Make the card match this</span>
@@ -404,9 +386,19 @@ AssertionError: expected 2 to be 3
     </div>
     </sc-if>
   </div>
+  <sc-if value="{{showAttachmentMenu}}" hint-placeholder-val="{{ false }}">
+    <!-- Native iOS action sheet; the board shows its actions and placement. -->
+    <div style="position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding: 12px 12px 28px; background: var(--fill-scrim)">
+      <div role="dialog" aria-label="Attach images" style="overflow: hidden; display: flex; flex-direction: column; border-radius: 24px; background: var(--surface-float)">
+        <button type="button" style="{{s.attachmentAction}}">Photo Library</button>
+        <button type="button" style="{{s.attachmentAction}} border-top: 0.5px solid var(--line-hair)">Paste Image</button>
+      </div>
+      <button type="button" style="{{s.attachmentAction}} border-radius: 24px; background: var(--surface-float); font-weight: 600">Cancel</button>
+    </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"status":{"editor":"enum","options":["open","loading","notStarted","unavailable","error"],"default":"open"},"scene":{"editor":"enum","options":["turn","tools","subagents","blocks"],"default":"turn"},"composer":{"editor":"enum","options":["idle","typing","mention","image"],"default":"idle"},"activity":{"editor":"enum","options":["none","agents","collapsed"],"default":"none"},"loadingOlder":{"editor":"boolean","default":false},"jumpToLatest":{"editor":"boolean","default":false},"viewMenu":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"status":{"editor":"enum","options":["open","loading","notStarted","unavailable","error"],"default":"open"},"scene":{"editor":"enum","options":["turn","tools","subagents","blocks"],"default":"turn"},"composer":{"editor":"enum","options":["idle","short","typing","mention","image","attachmentMenu"],"default":"idle"},"activity":{"editor":"enum","options":["none","agents","collapsed"],"default":"none"},"loadingOlder":{"editor":"boolean","default":false},"jumpToLatest":{"editor":"boolean","default":false},"moreMenu":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -417,6 +409,7 @@ class Component extends DCLogic {
     const isOpen = status === 'open';
     // Composer variants only apply to an open conversation; loading and not-started show the idle composer
     const composer = isOpen ? (this.props.composer ?? 'idle') : 'idle';
+    const keyboardUp = composer === 'short' || composer === 'typing' || composer === 'mention';
     const notices = {
       notStarted: { title: 'No conversation yet', body: 'Messages you send here start one in this terminal.', hasActions: false },
       unavailable: { title: 'Chat isn\'t available for this terminal', body: 'Claude Code 2.3.0 is newer than this version of Sigo supports. The terminal view still works.', hasActions: true },
@@ -435,29 +428,32 @@ class Component extends DCLogic {
       noticeIconColor: status === 'error' ? 'var(--danger)' : 'var(--fg-muted)',
       isTurn: scene === 'turn', isTools: scene === 'tools', isSubagents: scene === 'subagents', isBlocks: scene === 'blocks',
       hasComposer: isOpen || status === 'loading' || status === 'notStarted',
-      isIdle: composer === 'idle', isTyped: composer === 'typing' || composer === 'mention', isMention: composer === 'mention', isImage: composer === 'image',
-      keyboardUp: composer === 'typing' || composer === 'mention',
+      isIdle: composer === 'idle' || composer === 'short' || composer === 'attachmentMenu',
+      showAttachmentMenu: composer === 'attachmentMenu',
+      compactDraft: composer === 'short' ? 'hello' : '',
+      sendDisabled: composer === 'short' ? 'false' : 'true',
+      compactSend: composer === 'short' ? 'width: 30px; height: 30px; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); display: grid; place-items: center;' : 'width: 30px; height: 30px; border-radius: 999px; background: var(--fill-strong); color: var(--fg-disabled); display: grid; place-items: center;', isTyped: composer === 'typing' || composer === 'mention', isMention: composer === 'mention', isImage: composer === 'image',
+      keyboardUp,
       draft: composer === 'typing' ? 'Use the settled state from the board, run design:check, then send me the renders before committing.' : 'Make the running strip match ',
       // The board draws the request card only on the plain turn; other states show what they change without it
       showRequest: isOpen && scene === 'turn' && composer === 'idle' && activity === 'none',
       showFoldedRequest: composer === 'typing',
       question: 'Mark them as "unverified items" and advance to done?',
-      hasActivity: isOpen && activity !== 'none',
-      activityOpen: activity === 'agents', activityOpenAttr: activity === 'agents' ? 'true' : 'false',
-      agentsLabel: activity === 'collapsed' ? '4 agents · 61.2k tokens' : '2 agents',
+      hasActivity: isOpen && !keyboardUp && (activity !== 'none' || scene === 'subagents'),
+      activityOpen: activity === 'agents' || (activity === 'none' && scene === 'subagents'), activityCollapsed: activity === 'collapsed',
       agents: [
-        { type: 'Explore', task: 'Find every record kind in transcripts', meta: '2 m 14 s · 18.4k tokens · 9 tools', label: 'Explore, running 2 minutes 14 seconds, 18.4k tokens, 9 tools' },
-        { type: 'Review', task: 'Check ChatThread against its board', meta: '48 s · 6.1k tokens · 4 tools', label: 'Review, running 48 seconds, 6.1k tokens, 4 tools' }
-      ],
-      viewMenu: !!this.props.viewMenu, viewMenuAttr: this.props.viewMenu ? 'true' : 'false',
+        { type: 'Explore', task: 'Find transcript record kinds', meta: '9 tools · 2m 14s', latest: 'Read subagents/agent-a3f.jsonl', label: 'Explore, 9 tools, 2 minutes 14 seconds' },
+        { type: 'Review', task: 'Check ChatThread against its board', meta: '4 tools · 48s', latest: 'Read ChatThread.dc.html', label: 'Review, 4 tools, 48 seconds' }
+      ].filter((agent, i) => activity !== 'none' || scene !== 'subagents' || i === 0).map((agent, i) => ({ ...agent, style: 'width: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 6px 0; border: 0; background: transparent; color: var(--fg); text-align: left; font: inherit; font-size: 15px; line-height: 20px;' + (i ? ' border-top: 0.5px solid var(--line-hair);' : '') })),
+      moreMenu: !!this.props.moreMenu, moreMenuAttr: this.props.moreMenu ? 'true' : 'false',
       showJump: isOpen && !!this.props.jumpToLatest,
       showLoadingOlder: isOpen && !!this.props.loadingOlder,
       mentions: [
-        { name: 'ChatThread.dc.html', dir: 'docs/design', sel: 'true' },
-        { name: 'chat-thread.tsx', dir: 'apps/web/src/ui', sel: 'false' },
-        { name: 'ChatThread.tsx', dir: 'apps/mobile/src/ui/patterns/chat-thread', sel: 'false' },
-        { name: 'chat-thread.spec.md', dir: 'apps/web/src/ui', sel: 'false' }
-      ].map((m) => ({ ...m, style: optionRow + (m.sel === 'true' ? ' background: var(--fill-selected);' : '') })),
+        { match: 'ChatThread', rest: '.dc.html', dir: 'docs/design', sel: 'false' },
+        { match: 'chat-th', rest: 'read.tsx', dir: 'apps/web/src/ui', sel: 'false' },
+        { match: 'ChatThread', rest: '.tsx', dir: 'apps/mobile/src/ui/patterns/chat-thread', sel: 'false' },
+        { match: 'chat-th', rest: 'read.spec.md', dir: 'apps/web/src/ui', sel: 'false' }
+      ].map((m) => ({ ...m, style: optionRow })),
       skeleton: [bar('62%', 44, 18, true), bar('92%', 12, 6), bar('80%', 12, 6), bar('46%', 12, 6), bar('58%', 12, 6), bar('64%', 12, 6), bar('88%', 12, 6), bar('70%', 12, 6)],
       kbRows: [
         row('qwertyuiop'.split('').map((c) => key(c))),
@@ -468,7 +464,6 @@ class Component extends DCLogic {
       toolRow: 'box-sizing: border-box; width: 100%; height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 15px; line-height: 20px; text-align: left; color: var(--fg-muted);',
       s: {
         glassInline: glass,
-        menuRow: 'height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 14px; font-size: 17px; color: var(--fg); text-decoration: none;',
         stream: 'flex: 1; min-height: 0; overflow: hidden; padding: 112px 16px 20px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; font-size: 16px; line-height: 23px;',
         scene: 'display: flex; flex-direction: column; gap: 14px;',
         codeBox: 'margin: 0 8px 6px 28px; border-radius: 12px; background: var(--fill-faint); box-shadow: inset 0 0 0 0.5px var(--line-hair); overflow: hidden;',
@@ -488,9 +483,9 @@ class Component extends DCLogic {
         sendReady: 'width: 30px; height: 30px; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); display: grid; place-items: center;',
         sendIdle: 'width: 30px; height: 30px; border-radius: 999px; background: var(--fill-strong); color: var(--fg-disabled); display: grid; place-items: center;',
         pillShadow: 'box-shadow: var(--elevation-floating);',
-        actHead: 'width: 100%; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; background: transparent; font: inherit; font-size: 15px; text-align: left; color: var(--fg);',
-        actChevron: 'flex: none; color: var(--fg-subtle);' + (activity === 'collapsed' ? '' : ' transform: rotate(180deg);'),
-        actAgent: 'width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 8px 14px 9px; border: 0; border-top: 0.5px solid var(--line-hair); background: transparent; font: inherit; font-size: 15px; line-height: 20px; text-align: left; color: var(--fg);'
+        activitySummary: 'width: 100%; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 15px; text-align: left; color: var(--fg);',
+        attachmentAction: 'min-height: 52px; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 17px;',
+        activityDot: 'width: 6px; height: 6px; flex: none; border-radius: 999px; background: var(--status-active);'
       }
     };
   }

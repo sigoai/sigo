@@ -3,6 +3,9 @@ import type { Editor } from "@tiptap/core";
 
 export interface CollabTiptapSurfaceProps {
   readonly isBrief: boolean;
+  readonly onConvertSelection?:
+    | ((selection: readonly import("@sigo/collab/schema").SelectedDescriptionEntry[]) => void)
+    | undefined;
   readonly session: CollabDocumentSession;
   readonly workspaceId: string;
   readonly serviceOrigin: string;

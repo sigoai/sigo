@@ -1,8 +1,9 @@
 import type { TerminalDirectory } from "@sigo/terminals/contract";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { DropdownMenu, DropdownMenuContent } from "../../../ui/index.ts";
 import { WorkbenchConnectionBanner } from "../connection-banners.tsx";
 import { publishFocusedRoot } from "../focused-root.ts";
 import { publishFocusedTerminal } from "../focused-terminal.ts";
@@ -16,17 +17,42 @@ import {
   isPathWithinRoot,
   isScratchForegroundRunning,
 } from "./scratch-entry-model.ts";
-import { ScratchEntry } from "./scratch-entry.tsx";
+import { useScratchKnownRoot } from "./scratch-entry-value.ts";
+import {
+  ScratchEntry,
+  useScratchEntryRunning,
+  type ScratchEntryContextValue,
+} from "./scratch-entry.tsx";
+import type { ScratchSession } from "./scratch-state.ts";
 
 let stores: WorkbenchStores;
 
 function renderWithStores(ui: ReactNode) {
-  const result = render(<WorkbenchStoresProvider stores={stores}>{ui}</WorkbenchStoresProvider>);
-  return {
-    ...result,
-    rerender: (next: ReactNode) =>
-      result.rerender(<WorkbenchStoresProvider stores={stores}>{next}</WorkbenchStoresProvider>),
-  };
+  function menu(item: ReactNode) {
+    return (
+      <WorkbenchStoresProvider stores={stores}>
+        <DropdownMenu defaultOpen>
+          <DropdownMenuContent>{item}</DropdownMenuContent>
+        </DropdownMenu>
+      </WorkbenchStoresProvider>
+    );
+  }
+  const result = render(menu(ui));
+  return { ...result, rerender: (next: ReactNode) => result.rerender(menu(next)) };
+}
+
+function TestScratchEntry({
+  onToggle,
+  session,
+  ...entry
+}: Pick<ScratchEntryContextValue, "availability" | "directory"> & {
+  session: ScratchSession | null;
+} & Pick<ComponentProps<typeof ScratchEntry>, "onToggle">) {
+  const knownRoot = useScratchKnownRoot(session);
+  const runningDot = useScratchEntryRunning({ ...entry, knownRoot }, undefined, true);
+  return (
+    <ScratchEntry availability={entry.availability} onToggle={onToggle} runningDot={runningDot} />
+  );
 }
 
 beforeEach(() => {
@@ -237,7 +263,7 @@ describe("Scratch running-dot derivation", () => {
 });
 
 describe("ScratchEntry", () => {
-  test("renders toggle button with Scratch label and shortcut tooltip, toggles on click, and shows pressed state when open", () => {
+  test("shows a shortcut next to the Scratch action and toggles on selection", () => {
     const onToggle = vi.fn();
     publishFocusedTerminal(stores, {
       environmentId: "env-1",
@@ -256,8 +282,8 @@ describe("ScratchEntry", () => {
       },
     ]);
 
-    const { rerender } = renderWithStores(
-      <ScratchEntry
+    renderWithStores(
+      <TestScratchEntry
         availability={{ open: false, canSummon: true, offline: false, coreLost: false }}
         directory={directory}
         session={null}
@@ -265,33 +291,13 @@ describe("ScratchEntry", () => {
       />,
     );
 
-    const button = screen.getByRole("button", { name: "Scratch" });
-    expect(button).toHaveAttribute("data-scratch-toggle", "");
-    expect(button).toHaveAttribute("aria-pressed", "false");
-    expect(button).not.toBeDisabled();
-    expect(button).toHaveTextContent(/^Scratch$/);
-    expect(button.getAttribute("title")).toMatch(/^Scratch \S+/);
-    expect(button.querySelector("kbd")).toBeNull();
+    const button = screen.getByRole("menuitem", { name: "New Scratch Terminal" });
+    expect(button).not.toHaveAttribute("aria-disabled");
+    expect(button).toHaveTextContent(/^New Scratch Terminal\s*\S+$/);
     expect(button.querySelector("[data-scratch-running-dot]")).toBeNull();
 
     fireEvent.click(button);
     expect(onToggle).toHaveBeenCalledOnce();
-
-    rerender(
-      <ScratchEntry
-        availability={{ open: true, canSummon: true, offline: false, coreLost: false }}
-        directory={directory}
-        session={{
-          reference: { environmentId: "env-1", coreId: "core-1", address: "t2" },
-          root: "/repo/sigo",
-          name: "sigo",
-        }}
-        onToggle={onToggle}
-      />,
-    );
-
-    expect(button).toHaveAttribute("aria-pressed", "true");
-    expect(button.className).toContain("bg-fill-selected");
   });
 
   test("shows running dot on File panes, empty tabs, and child shells while hidden", () => {
@@ -327,7 +333,7 @@ describe("ScratchEntry", () => {
     });
 
     const { rerender } = renderWithStores(
-      <ScratchEntry
+      <TestScratchEntry
         availability={{ open: false, canSummon: true, offline: false, coreLost: false }}
         directory={childShellRunningDir}
         session={null}
@@ -335,9 +341,9 @@ describe("ScratchEntry", () => {
       />,
     );
 
-    const button = screen.getByRole("button", { name: "Scratch" });
+    const button = screen.getByRole("menuitem", { name: "New Scratch Terminal" });
     expect(button.querySelector("[data-scratch-running-dot]")).not.toBeNull();
-    expect(button).toHaveAttribute("data-running", "true");
+    expect(button).toHaveAttribute("aria-description", "Foreground process active");
 
     // Switch to empty tab (focusedRoot is kind="space" with null folder, known via prior summon).
     publishFocusedRoot({
@@ -348,7 +354,7 @@ describe("ScratchEntry", () => {
       folder: null,
     });
     rerender(
-      <ScratchEntry
+      <TestScratchEntry
         availability={{ open: true, canSummon: true, offline: false, coreLost: false }}
         directory={childShellRunningDir}
         session={{
@@ -363,7 +369,7 @@ describe("ScratchEntry", () => {
 
     // Hide Scratch on the empty tab: knownRoots preserves the space -> root mapping and shows the dot.
     rerender(
-      <ScratchEntry
+      <TestScratchEntry
         availability={{ open: false, canSummon: true, offline: false, coreLost: false }}
         directory={childShellRunningDir}
         session={null}
@@ -374,7 +380,7 @@ describe("ScratchEntry", () => {
 
     // Child shell exits back to idle root shell: running dot disappears.
     rerender(
-      <ScratchEntry
+      <TestScratchEntry
         availability={{ open: false, canSummon: true, offline: false, coreLost: false }}
         directory={idleDir}
         session={null}
@@ -384,7 +390,7 @@ describe("ScratchEntry", () => {
     expect(button.querySelector("[data-scratch-running-dot]")).toBeNull();
   });
 
-  test("renders dimmed disabled offline state with Computer offline tooltip and the same label", () => {
+  test("shows why the Scratch menu item is disabled offline", () => {
     const onToggle = vi.fn();
     publishFocusedTerminal(stores, {
       environmentId: "env-1",
@@ -404,7 +410,7 @@ describe("ScratchEntry", () => {
     ]);
 
     renderWithStores(
-      <ScratchEntry
+      <TestScratchEntry
         availability={{ open: false, canSummon: false, offline: true, coreLost: false }}
         directory={runningDir}
         session={null}
@@ -412,22 +418,17 @@ describe("ScratchEntry", () => {
       />,
     );
 
-    const button = screen.getByRole("button", { name: "Scratch, Computer offline" });
-    expect(button).toBeDisabled();
+    const button = screen.getByRole("menuitem", { name: /New Scratch Terminal.*Computer offline/ });
     expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(button).toHaveAttribute("title", "Computer offline");
-    expect(button.className).toContain("opacity-50");
     expect(button.querySelector("[data-scratch-running-dot]")).toBeNull();
-    // Offline keeps the same visible label, so the tab strip never shifts.
-    expect(button).toHaveTextContent(/^Scratch$/);
 
     fireEvent.click(button);
     expect(onToggle).not.toHaveBeenCalled();
   });
 
-  test("renders non-interactive core-lost state without double-dimming when outer shell dims main", () => {
+  test("disables Hide Scratch when the core is lost", () => {
     renderWithStores(
-      <ScratchEntry
+      <TestScratchEntry
         availability={{ open: true, canSummon: false, offline: false, coreLost: true }}
         directory={undefined}
         session={null}
@@ -435,11 +436,8 @@ describe("ScratchEntry", () => {
       />,
     );
 
-    const button = screen.getByRole("button", { name: "Scratch" });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("aria-pressed", "true");
-    expect(button.className).toContain("bg-fill-selected");
-    expect(button.className).not.toContain("opacity-50");
+    const button = screen.getByRole("menuitem", { name: "Hide Scratch" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
   });
 
   test("the workbench warning remains actionable above an open Scratch sheet", () => {

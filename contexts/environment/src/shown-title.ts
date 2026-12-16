@@ -23,12 +23,15 @@ function stripLeadingOrPrefixedSpinner(title: string): string {
   return title;
 }
 
+/** Codex blinks `[ ! ]` and `[ . ]` before `Action Required` every second while it waits on the user. */
+const CODEX_ATTENTION_RE = /^\[ [!.] \] (?=Action Required)/u;
+
 /**
  * Strip leading, prefixed, and trailing agent spinner frames (braille dots, Claude Code stars,
- * and half-circles) while preserving bare spinner-only titles.
+ * and half-circles) and Codex's blinking attention mark, while preserving bare spinner-only titles.
  */
 export function shownTitle(title: string): string {
-  const afterLeading = stripLeadingOrPrefixedSpinner(title);
+  const afterLeading = stripLeadingOrPrefixedSpinner(title.replace(CODEX_ATTENTION_RE, ""));
   const trimmed = afterLeading.replace(TRAILING_SPINNER_RE, "");
   const trailed = afterLeading.slice(trimmed.length);
   if (trimmed !== "" && HAS_SPINNER_RE.test(trailed) && /^\s/u.test(trailed)) {

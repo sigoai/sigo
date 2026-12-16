@@ -37,13 +37,24 @@ body{margin:0}
         <span style="flex: none; font-size: 12px; color: var(--fg-subtle); white-space: nowrap">{{viewer}}</span>
       </sc-if>
       <button type="button" title="Open as pane ⌘↵" style="flex: none; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500; white-space: nowrap">Open as pane<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘↵</kbd></button>
-      <button type="button" aria-label="More actions" title="Copy address, Stop, Remove" style="{{iconBtn}}">
+      <button type="button" aria-label="More actions" title="Copy terminal ID" aria-haspopup="menu" aria-expanded="{{menuExpanded}}" style="{{moreBtn}}">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.1"></circle><circle cx="8" cy="8" r="1.1"></circle><circle cx="12.5" cy="8" r="1.1"></circle></svg>
       </button>
       <button type="button" aria-label="Close peek" title="{{closeTitle}}" style="{{iconBtn}}">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
       </button>
     </header>
+
+    <!-- More actions: the same item, ID and shortcut as the pane menu (decision 0144) -->
+    <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
+      <div role="menu" aria-label="More actions" style="position: absolute; z-index: 3; top: 38px; right: 44px; width: 248px; box-sizing: border-box; padding: 6px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px">
+        <button type="button" role="menuitem" style="width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: var(--fill-selected)">
+          <span style="flex: 1; white-space: nowrap">Copy terminal ID</span>
+          <span style="font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted)">t2k</span>
+          <kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">⌘.</kbd>
+        </button>
+      </div>
+    </sc-if>
 
     <sc-if value="{{hasStrip}}" hint-placeholder-val="{{ false }}">
       <p role="status" style="flex: none; margin: 0; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 14px; box-shadow: inset 0 -1px 0 var(--line-hair); font-size: 12px; color: var(--fg-muted)">
@@ -86,13 +97,15 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["observing","fitted","control","exited","loading","nested"],"default":"observing"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["observing","fitted","control","exited","loading","nested","menu"],"default":"observing"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     // Terminal peek (decision 0083). peek: observing = just opened from a helper row in Inbox, the PTY keeps its existing size and the picture uses the normal font size /
     // control = after the first key press, the PTY reflows to the sheet and Esc belongs to the terminal / exited = the helper has finished, the last screen stays readable /
     // loading = header first, screen later / nested = a helper of a helper, nested one level deeper in Inbox.
-    const state = this.props.peek ?? 'observing';
+    // menu = observing with More actions open (decision 0144).
+    const menuOpen = this.props.peek === 'menu';
+    const state = menuOpen ? 'observing' : (this.props.peek ?? 'observing');
     const theme = this.props.theme ?? 'dark';
     const codex = "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIyIDIgMjAgMjAiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNvZGV4PC90aXRsZT48cGF0aCBkPSJNOS4wNjQgMy4zNDRhNC41NzggNC41NzggMCAwMTIuMjg1LS4zMTJjMSAuMTE1IDEuODkxLjU0IDIuNjczIDEuMjc1LjAxLjAxLjAyNC4wMTcuMDM3LjAyMWEuMDkuMDkgMCAwMC4wNDMgMCA0LjU1IDQuNTUgMCAwMTMuMDQ2LjI3NWwuMDQ3LjAyMi4xMTYuMDU3YTQuNTgxIDQuNTgxIDAgMDEyLjE4OCAyLjM5OWMuMjA5LjUxLjMxMyAxLjA0MS4zMTUgMS41OTVhNC4yNCA0LjI0IDAgMDEtLjEzNCAxLjIyMy4xMjMuMTIzIDAgMDAuMDMuMTE1Yy41OTQuNjA3Ljk4OCAxLjMzIDEuMTgzIDIuMTcuMjg5IDEuNDI1LS4wMDcgMi43MS0uODg3IDMuODU0bC0uMTM2LjE2NmE0LjU0OCA0LjU0OCAwIDAxLTIuMjAxIDEuMzg4LjEyMy4xMjMgMCAwMC0uMDgxLjA3NmMtLjE5MS41NTEtLjM4MyAxLjAyMy0uNzQgMS40OTQtLjkgMS4xODctMi4yMjIgMS44NDYtMy43MTEgMS44MzgtMS4xODctLjAwNi0yLjIzOS0uNDQtMy4xNTctMS4zMDJhLjEwNy4xMDcgMCAwMC0uMTA1LS4wMjRjLS4zODguMTI1LS43OC4xNDMtMS4yMDQuMTM4YTQuNDQxIDQuNDQxIDAgMDEtMS45NDUtLjQ2NiA0LjU0NCA0LjU0NCAwIDAxLTEuNjEtMS4zMzVjLS4xNTItLjIwMi0uMzAzLS4zOTItLjQxNC0uNjE3YTUuODEgNS44MSAwIDAxLS4zNy0uOTYxIDQuNTgyIDQuNTgyIDAgMDEtLjAxNC0yLjI5OC4xMjQuMTI0IDAgMDAuMDA2LS4wNTYuMDg1LjA4NSAwIDAwLS4wMjctLjA0OCA0LjQ2NyA0LjQ2NyAwIDAxLTEuMDM0LTEuNjUxIDMuODk2IDMuODk2IDAgMDEtLjI1MS0xLjE5MiA1LjE4OSA1LjE4OSAwIDAxLjE0MS0xLjZjLjMzNy0xLjExMi45ODItMS45ODUgMS45MzMtMi42MTguMjEyLS4xNDEuNDEzLS4yNTEuNjAxLS4zMy4yMTUtLjA4OS40My0uMTY0LjY0Ni0uMjI3YS4wOTguMDk4IDAgMDAuMDY1LS4wNjYgNC41MSA0LjUxIDAgMDEuODI5LTEuNjE1IDQuNTM1IDQuNTM1IDAgMDExLjgzNy0xLjM4OHptMy40ODIgMTAuNTY1YS42MzcuNjM3IDAgMDAwIDEuMjcyaDMuNjM2YS42MzcuNjM3IDAgMTAwLTEuMjcyaC0zLjYzNnpNOC40NjIgOS4yM2EuNjM3LjYzNyAwIDAwLTEuMTA2LjYzMWwxLjI3MiAyLjIyNC0xLjI2NiAyLjEzNmEuNjM2LjYzNiAwIDEwMS4wOTUuNjQ5bDEuNDU0LTIuNDU1YS42MzYuNjM2IDAgMDAuMDA1LS42NEw4LjQ2MiA5LjIzeiIgZmlsbD0idXJsKCNsb2JlLWljb25zLWNvZGV4LV9SXzBfKSI+PC9wYXRoPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgaWQ9ImxvYmUtaWNvbnMtY29kZXgtX1JfMF8iIHgxPSIxMiIgeDI9IjEyIiB5MT0iMyIgeTI9IjIxIj48c3RvcCBzdG9wLWNvbG9yPSIjQjFBN0ZGIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIuNSIgc3RvcC1jb2xvcj0iIzdBOURGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzM5NDFGRiI+PC9zdG9wPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjwvc3ZnPg==";
     const nested = state === 'nested';
@@ -183,6 +196,7 @@ class Component extends DCLogic {
       hasViewer: state === 'control', viewer: 'You took control',
       closeTitle: state === 'control' ? 'Close' : 'Close Esc',
       hints, iconBtn,
+      hasMenu: menuOpen, menuExpanded: menuOpen ? 'true' : 'false', moreBtn: menuOpen ? iconBtn.replace('background: transparent', 'background: var(--fill-selected)') : iconBtn,
       bars: [260, 340, 0, 420, 0, 300, 220, 0, 380, 180].map((w) => ({ style: 'height: 8px; width: ' + w + 'px; border-radius: var(--radius-capsule); background: ' + (w ? 'var(--fill-regular)' : 'transparent') + ';' }))
     };
   }

@@ -2,6 +2,7 @@ import type { BrainModelRef } from "@sigo/bot-tooling";
 
 import {
   brainAdapterForCliKind,
+  codingPlanModelId,
   getRecommendedModelId,
   subscriptionKeyForCli,
   type DetectedCliAgent,
@@ -147,7 +148,14 @@ function resolveCodingPlanTarget(
       billingMode: "subscription_cli",
     });
   }
-  return { ok: true, model: { provider: adapter, modelId: target.modelId } };
+  return {
+    ok: true,
+    model: {
+      provider: adapter,
+      modelId: codingPlanModelId(target),
+      ...(target.effort !== undefined && { effort: target.effort }),
+    },
+  };
 }
 
 /**

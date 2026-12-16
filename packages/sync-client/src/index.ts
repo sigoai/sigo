@@ -1,0 +1,20 @@
+export * from "./sync-client.ts";
+export type { SyncHttpClient, SyncRpcClient, SyncTransport } from "./sync-client-types.ts";
+export {
+  createIndexedDbSyncStorage,
+  deleteSyncReplica,
+  SYNC_IDB_VERSION,
+  type CreateIndexedDbSyncStorageOptions,
+  type SyncIdbFactory,
+  type SyncIndexedDbStore,
+  type SyncOutboxStorageAdapter,
+  type SyncReplicaOptions,
+} from "./sync-idb.ts";
+export { eraseSyncReplicas, syncDbName, type SyncScope } from "./sync-scope.ts";
+export {
+  classifySyncMutationRejection,
+  syncMutationRejectionSchema,
+  syncOptimisticOpSchema,
+  syncPatchConditionSchema,
+} from "./sync-outbox.ts";
+export { syncEventSchema, type SyncEvent } from "./protocol.ts";

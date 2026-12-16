@@ -11,22 +11,20 @@ import {
 // and deterministic presence palette mapping over Sigo label design tokens (SIGO-655).
 
 const PRESENCE_COLOR_TOKENS: readonly string[] = [
-  "var(--label-violet)",
-  "var(--label-teal)",
-  "var(--label-blue)",
-  "var(--label-orange)",
-  "var(--label-green)",
-  "var(--label-red)",
+  "var(--line-presence-1)",
+  "var(--line-presence-2)",
+  "var(--line-presence-3)",
+  "var(--line-presence-4)",
 ];
 
-/** Deterministically maps a member account ID or name to a Sigo label token for live co-editing carets. */
+/** Deterministically maps a member account ID or name to a Sigo presence token for live co-editing carets. */
 export function pickCollabPresenceColor(seed: string): string {
   let hash = 0;
   for (let i = 0; i < seed.length; i += 1) {
     hash = (hash * 31 + seed.charCodeAt(i)) | 0;
   }
   const index = Math.abs(hash) % PRESENCE_COLOR_TOKENS.length;
-  return PRESENCE_COLOR_TOKENS[index] ?? "var(--label-violet)";
+  return PRESENCE_COLOR_TOKENS[index] ?? "var(--line-presence-1)";
 }
 
 export interface UploadWorkspaceAttachmentOptions {

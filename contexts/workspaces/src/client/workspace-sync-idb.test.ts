@@ -73,6 +73,7 @@ describe("createIndexedDbWorkspaceStorage", () => {
     expect(loaded).toEqual({
       snapshotCollections: ["tasks"],
       seq: 7,
+      replicaVersion: 2,
       workspaceKey: "PAY",
       role: "owner",
       collections: {
@@ -141,4 +142,34 @@ describe("createIndexedDbWorkspaceStorage", () => {
       storeB.close();
     }
   });
+});
+
+it("prevents an old replica handle from recreating a database after external deletion", async () => {
+  const indexedDB = new IDBFactory();
+  const options = { serviceOrigin: "https://api.test", workspaceId: "ws-revoked", indexedDB };
+  const replica = createIndexedDbWorkspaceStorage(options);
+  try {
+    await replica.saveSnapshot({ seq: 1, workspaceKey: "OLD", collections: {} });
+    replica.close();
+    expect((await replica.loadInitialState())?.workspaceKey).toBe("OLD");
+
+    await deleteWorkspaceSyncReplica(options);
+
+    await expect(replica.saveMetadata({ workspaceKey: "OLD", role: "owner" })).rejects.toThrow(
+      "The sync replica was removed.",
+    );
+    expect(await indexedDB.databases()).toEqual([]);
+
+    const replacement = createIndexedDbWorkspaceStorage(options);
+    try {
+      await expect(replacement.loadInitialState()).resolves.toBeNull();
+      await replacement.saveSnapshot({ seq: 1, workspaceKey: "NEW", collections: {} });
+      await replica.clear();
+      expect((await replacement.loadInitialState())?.workspaceKey).toBe("NEW");
+    } finally {
+      replacement.close();
+    }
+  } finally {
+    replica.close();
+  }
 });

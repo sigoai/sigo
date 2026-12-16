@@ -531,6 +531,7 @@
         "requestMode": "options|terminal",
         "bots": "signedOut",
         "platform": "desktop",
+        "fullScreen": "false",
         "sidebarCollapsed": "false|true"
       },
       "platform": "desktop",
@@ -539,6 +540,16 @@
       },
       "fixture": "e2e:tooling/tests/desktop.spec.ts#desktop discovers local core offline, edits layout and terminal, and restores same program after reopen @desktop",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "sidebarCollapsed": "false"
+          },
+          "what": "The signed-in desktop sidebar defaults to This computer until the user saves a computer choice.",
+          "reason": "The board depicts the all-computer view. Desktop opens in the local scope to keep the sidebar focused on the computer in use."
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "DeskShell only hosts the whole-window grid, sidebar collapse and dimMain; focus, panes, viewer, offlineMachine/offlineFor and grid are provided by data and context, platform comes from WorkbenchContext, and workNotice goes through the WorkbenchArea notices slot",
@@ -586,6 +597,20 @@
           "ticket": "SIGO-238"
         }
       ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "platform": "desktop",
+        "fullScreen": "true",
+        "sidebarCollapsed": "false|true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-chrome.tsx#SidebarAnchorControls"
+      },
+      "fixture": "e2e:tooling/tests/desktop-full-screen.spec.ts#macOS full screen aligns the sidebar toggle with Search @desktop",
+      "status": "implemented"
     },
     {
       "board": "DeskShell",
@@ -854,8 +879,8 @@
           "ticket": "SIGO-140"
         },
         {
-          "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented; there is no one-time :focus-visible focus ring when keyboard-switching panes. The terminal body's default background follows the card surface (the whole card brightens when focused)",
-          "reason": "Body padding and canvas layout change PTY size calculation, so this ticket does not touch terminal size; the focus ring needs separate logic for brief display",
+          "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented. The terminal body's default background follows the pane surface (surface-pane when focused, surface-pane-dim when unfocused, decision 0138).",
+          "reason": "Body padding and canvas layout change PTY size calculation, so terminal padding stays aligned with the terminal canvas.",
           "ticket": "SIGO-140"
         },
         {
@@ -911,8 +936,8 @@
           "ticket": "SIGO-140"
         },
         {
-          "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented; there is no one-time :focus-visible focus ring when keyboard-switching panes. The terminal body's default background follows the card surface (the whole card brightens when focused)",
-          "reason": "Body padding and canvas layout change PTY size calculation, so this ticket does not touch terminal size; the focus ring needs separate logic for brief display",
+          "what": "The terminal body padding follows the existing terminal canvas spacing and does not take 14 / 16 from the character grid; fitCols's striped edge fill is not implemented. The terminal body's default background follows the pane surface (surface-pane when focused, surface-pane-dim when unfocused, decision 0138).",
+          "reason": "Body padding and canvas layout change PTY size calculation, so terminal padding stays aligned with the terminal canvas.",
           "ticket": "SIGO-140"
         },
         {
@@ -1062,14 +1087,7 @@
         "component": "apps/mobile/src/ui/patterns/request-card/RequestCard.tsx#RequestCard"
       },
       "fixture": "mobile-gallery:RequestCard",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "Implementation is still key-state based (1–3 / ⏎ / esc + handle in terminal); the board changed to an option state (buttons with option text) and a terminal state (only 'handle in terminal')",
-          "reason": "Decision 0057 (2026-12-03): when options cannot be read, only 'Handle in terminal' is offered; code pending follow-up; the data source for option text belongs to SIGO-320",
-          "ticket": "SIGO-319"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "RequestCard",
@@ -1962,11 +1980,6 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "The board navigation has a 'Notifications' placeholder; the code has no such page",
-          "reason": "This page has no design or implementation yet; the placeholder exists only in the board",
-          "ticket": "SIGO-143"
-        },
-        {
           "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states",
           "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
@@ -1975,16 +1988,6 @@
           "what": "The shortcut page has a 'copy on select' toggle above the action list and a local save-failure notice.",
           "reason": "Follows the DeskAppearance settings group style. Existing navigation boards do not include a clipboard settings state.",
           "ticket": "SIGO-233"
-        },
-        {
-          "what": "The board navigation adds a 'Plan and usage' section (page=plan); the code has no such page yet",
-          "reason": "Decision 0054: the usage entry is in the account row and the settings popup; the page is pending implementation",
-          "ticket": "SIGO-309"
-        },
-        {
-          "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
-          "reason": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
-          "ticket": "SIGO-309"
         }
       ]
     },
@@ -2003,11 +2006,6 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "The board navigation has a 'Notifications' placeholder; the code has no such page",
-          "reason": "This page has no design or implementation yet; the placeholder exists only in the board",
-          "ticket": "SIGO-143"
-        },
-        {
           "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states",
           "reason": "Existing navigation states only provide placeholders; light/dark theme measured reference is in SIGO-231 evidence",
           "ticket": "SIGO-231"
@@ -2016,16 +2014,6 @@
           "what": "The shortcut page has a 'copy on select' toggle above the action list and a local save-failure notice.",
           "reason": "Follows the DeskAppearance settings group style. Existing navigation boards do not include a clipboard settings state.",
           "ticket": "SIGO-233"
-        },
-        {
-          "what": "The board navigation adds a 'Plan and usage' section (page=plan); the code has no such page yet",
-          "reason": "Decision 0054: the usage entry is in the account row and the settings popup; the page is pending implementation",
-          "ticket": "SIGO-309"
-        },
-        {
-          "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
-          "reason": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
-          "ticket": "SIGO-309"
         }
       ]
     },
@@ -2375,6 +2363,16 @@
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "requireApproval": "true"
+          },
+          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
+        }
       ]
     },
     {
@@ -2400,6 +2398,16 @@
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "requireApproval": "false"
+          },
+          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
+        }
       ]
     },
     {
@@ -2419,6 +2427,16 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
+        }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "true"
+          },
+          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
         }
       ]
     },
@@ -2440,6 +2458,16 @@
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "false"
+          },
+          "what": "The new-device notice reads '{name} just connected to this computer through your account' instead of '...just connected through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
+        }
       ]
     },
     {
@@ -2453,6 +2481,15 @@
       },
       "fixture": "e2e:tooling/tests/command-palette.spec.ts#desktop: opens command palette with platform shortcut and restores focus to terminal @desktop",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "empty|results"
+          },
+          "what": "The desktop search field shows the computer scope and offers a temporary All computers override.",
+          "reason": "The board shows a single search scope. Matching the sidebar makes the default predictable while keeping cross-computer search one menu away."
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "The empty palette footer shows `↵ Open` and `⌘K Actions` only while a row is selected; with no openable previous destination nothing is selected, so only `↑↓ Select` remains",
@@ -2546,6 +2583,74 @@
       ]
     },
     {
+      "board": "DeskPalette",
+      "state": {
+        "view": "pane-name"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "pane-name"
+          },
+          "what": "The row keeps the existing Computer, Remote machine, and Space context after the matching Pane name. Agent state stays in its status dot and Desktop keeps the search field's computer scope",
+          "reason": "Pane name matches use the shared terminal Results row and retain its existing context and controls.",
+          "ticket": "SIGO-879"
+        }
+      ]
+    },
+    {
+      "board": "DeskPalette",
+      "state": {
+        "view": "pane-commands"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
+      },
+      "fixture": "e2e:tooling/tests/copy-terminal-id.spec.ts#copies the focused pane and the Peek ID in native Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskPalette",
+      "state": {
+        "view": "pane-name"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
+      },
+      "fixture": "e2e:tooling/tests/palette-pane-name.spec.ts#browser: Pane names search the live layout and focus the matching pane (SIGO-879)",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "pane-name"
+          },
+          "what": "The row keeps the existing Computer, Remote machine, and Space context after the matching Pane name. Agent state stays in its status dot",
+          "reason": "Pane name matches use the shared terminal Results row and retain its existing context and controls.",
+          "ticket": "SIGO-879"
+        }
+      ]
+    },
+    {
+      "board": "DeskPalette",
+      "state": {
+        "view": "pane-commands"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
+      },
+      "fixture": "e2e:tooling/tests/copy-terminal-id.spec.ts#copies from the pane, Peek, and palette without writing or resizing a PTY",
+      "status": "partial"
+    },
+    {
       "board": "DeskWorktrees",
       "state": {
         "mode": "new|open"
@@ -2626,13 +2731,8 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "Font size range 10–20px (board max 18), default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
+          "what": "Font size default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
           "reason": "Only when the local side holds input is the row/column recomputed with the new char width and the size sent, to avoid a watching device changing someone else's layout",
-          "ticket": "SIGO-94"
-        },
-        {
-          "what": "Whether a font is installed is determined by measuring character width (measure the font with three generic fallbacks and compare with pure fallback); uninstalled options are greyed out and marked 'Not installed'",
-          "reason": "document.fonts.check always returns true for local font names without an @font-face",
           "ticket": "SIGO-94"
         },
         {
@@ -2665,6 +2765,15 @@
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
         }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "The font size slider uses the house Slider colors, not accent",
+          "reason": "The house Slider is shared by every slider in the app"
+        }
       ]
     },
     {
@@ -2680,13 +2789,8 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "Font size range 10–20px (board max 18), default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
+          "what": "Font size default 14px; when the local side does not hold input, only the local display is scaled and the PTY size on the computer is not changed",
           "reason": "Only when the local side holds input is the row/column recomputed with the new char width and the size sent, to avoid a watching device changing someone else's layout",
-          "ticket": "SIGO-94"
-        },
-        {
-          "what": "Whether a font is installed is determined by measuring character width (measure the font with three generic fallbacks and compare with pure fallback); uninstalled options are greyed out and marked 'Not installed'",
-          "reason": "document.fonts.check always returns true for local font names without an @font-face",
           "ticket": "SIGO-94"
         },
         {
@@ -2718,6 +2822,15 @@
           "what": "The sidebar Bots section, Bot task rows in Inbox, and the bottom-left account row are not implemented",
           "reason": "The embedded DeskShell defaults to bots=populated (the design shows Bots by default); the code does not yet have Bots functionality",
           "ticket": "SIGO-309"
+        }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "The font size slider uses the house Slider colors, not accent",
+          "reason": "The house Slider is shared by every slider in the app"
         }
       ]
     },
@@ -2820,6 +2933,54 @@
           "ticket": "SIGO-116"
         }
       ]
+    },
+    {
+      "board": "DeskPaneName",
+      "state": {
+        "state": "renaming|typing|named"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-pane.tsx#WorkbenchPane"
+      },
+      "fixture": "e2e:tooling/tests/pane-rename.spec.ts#renames from the title and palette without changing the native Electron window @desktop",
+      "status": "implemented"
+    },
+    {
+      "board": "DeskPaneName",
+      "state": {
+        "state": "menu|menuRemote|copied"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/pane-menu.tsx#PaneMenuButton"
+      },
+      "fixture": "e2e:tooling/tests/copy-terminal-id.spec.ts#copies the focused pane and the Peek ID in native Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskPaneName",
+      "state": {
+        "state": "renaming|typing|named"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/workbench-pane.tsx#WorkbenchPane"
+      },
+      "fixture": "e2e:tooling/tests/pane-rename.spec.ts#renames a terminal pane without changing PTY size, input, or the automatic title fallback",
+      "status": "implemented"
+    },
+    {
+      "board": "DeskPaneName",
+      "state": {
+        "state": "menu|menuRemote|copied"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/pane-menu.tsx#PaneMenuButton"
+      },
+      "fixture": "e2e:tooling/tests/copy-terminal-id.spec.ts#copies from the pane, Peek, and palette without writing or resizing a PTY",
+      "status": "partial"
     },
     {
       "board": "DeskStateCoreLost",
@@ -3179,18 +3340,13 @@
       ],
       "legacyDeviations": [
         {
-          "what": "The header shows the title, the view switch and the back button but no pane dots or pane map",
-          "reason": "The phone terminal page has no pane map yet; the terminal view's header omits it too",
-          "ticket": "SIGO-496"
-        },
-        {
           "what": "While the agent works and the draft is empty, Stop (a fill-regular circle with a danger square, in Send's 44px target inside the pill, as in T3Code) takes Send's place; typing brings Send back. No board draws Stop",
           "reason": "Stop replaces Send in place so the pill keeps its shape (decision 0108)",
           "ticket": "SIGO-511"
         },
         {
-          "what": "A / at the start of the draft opens the agent's commands above the composer, in the @ picker's shell (tap puts the command in the draft; one that opens a dialog runs and switches to the terminal), and a Chat bridge's agent settings show as a row of pull-down menus above the composer. The board has neither",
-          "reason": "The phone gets the same commands and settings as web; the pickers and system menus are the existing patterns (decision 0109)",
+          "what": "A / at the start of the draft opens the agent's commands above the composer, in the @ picker's shell (tap puts the command in the draft; one that opens a dialog runs and switches to the terminal). The board does not draw the command picker",
+          "reason": "The phone reuses the file picker layout for slash commands (decision 0109)",
           "ticket": "SIGO-512"
         }
       ]
@@ -3217,51 +3373,38 @@
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
       "status": "implemented",
-      "fixture": "mobile-gallery:ChatThread",
-      "legacyDeviations": [
-        {
-          "what": "Tool rows put status on the kind icon (a spinner while running, danger when failed) instead of a dot at the end of the row",
-          "reason": "Decision 0098 replaced the end-of-row dot for every Chat tool row; the board predates it",
-          "ticket": "SIGO-496"
-        },
-        {
-          "what": "Edit rows expand inline like other tools instead of opening the file's diff in Changes",
-          "reason": "The phone has no Changes view to open yet",
-          "ticket": "SIGO-496"
-        },
-        {
-          "what": "Markdown is read with a line-based subset (headings, paragraphs, lists, fenced code, pipe tables, quotes, rules) and code blocks are not syntax-coloured; image thumbnails and file chips in user bubbles are not drawn",
-          "reason": "The shared Markdown and Shiki stack is web-only; a full parser on React Native is a follow-up, and attachments in bubbles belong to the composer image work",
-          "ticket": "SIGO-496"
-        }
-      ]
+      "fixture": "mobile-gallery:ChatThread"
     },
     {
       "board": "IOSChat",
       "state": {
-        "composer": "typing|mention|image"
+        "composer": "short|typing|mention|image"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
       },
       "fixture": "mobile-gallery:ChatThread",
-      "status": "partial",
-      "legacyDeviations": [
+      "status": "partial"
+    },
+    {
+      "board": "IOSChat",
+      "state": {
+        "composer": "attachmentMenu"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/terminal-chat.tsx#TerminalChat"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "implemented",
+      "exceptions": [
         {
-          "what": "The attach slot is the system paste button (iOS paste control, Android clipboard button), not a + that opens the photo picker",
-          "reason": "The app has no photo picker module yet; the paste button is what the terminal view already uses and needs no photo library permission",
-          "ticket": "SIGO-501"
-        },
-        {
-          "what": "A pasted image shows no thumbnail: once uploaded, its path (or a Chat bridge's [Image 1]) goes in front of the draft, and Send shows a spinner with Uploading 1 image above the composer until then",
-          "reason": "Smallest version that sends images from the phone; thumbnails with remove buttons come with the photo picker",
-          "ticket": "SIGO-501"
-        },
-        {
-          "what": "The @ picker has no selected row and the mention stays plain @path text in the draft",
-          "reason": "There is no keyboard to move a selection on the phone; plain text keeps the system input and CJK IME intact, as on web (SIGO-491)",
-          "ticket": "SIGO-501"
+          "state": {
+            "composer": "attachmentMenu"
+          },
+          "what": "UIKit supplies the native photo and paste action sheet material and safe-area spacing.",
+          "reason": "The board shows the actions and placement; UIKit handles dismissal, accessibility and system presentation."
         }
       ]
     },
@@ -3271,8 +3414,11 @@
         "activity": "agents|collapsed"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/ui/patterns/chat-thread/ChatThread.tsx#ChatThread"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:ChatThread"
     },
     {
       "board": "IOSChat",
@@ -3290,19 +3436,22 @@
     {
       "board": "IOSChat",
       "state": {
-        "viewMenu": "true|false"
+        "moreMenu": "true|false"
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/split/terminal-page-header.tsx#terminalPageHeader"
+        "component": "apps/mobile/src/terminal-tools-menu.tsx#useTerminalTools"
       },
-      "fixture": "manual:verify-mobile",
       "status": "implemented",
-      "legacyDeviations": [
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
         {
-          "what": "The view menu is the house Menu (a native SwiftUI menu on iOS, a choice sheet on Android) with Terminal and Chat only: no icons, no Changes row and its file count",
-          "reason": "The house Menu draws system rows; the phone has no Changes view yet",
-          "ticket": "SIGO-496"
+          "state": {
+            "moreMenu": "true"
+          },
+          "what": "UIKit draws the view buttons with symbols above the labels, supplies selection appearance, and places counts and the Terminal ID in action subtitles. The compact landscape entry opens a bottom sheet.",
+          "reason": "The navigation item uses UIKit menu layout and selection semantics. The compact entry is outside the native navigation bar.",
+          "ticket": "SIGO-877"
         }
       ]
     },
@@ -3346,15 +3495,23 @@
         "changes": "ready"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSPaneMap",
-      "state": {},
+      "state": {
+        "names": "auto|named"
+      },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-panes.tsx#useTerminalPanes"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSCompose",
@@ -4184,19 +4341,24 @@
           "ticket": "SIGO-241"
         },
         {
-          "what": "Shortcut settings adds a backup-and-restore card, import preview, conflicts and disabled items, restore confirmation and corruption feedback; the editor adds single-action restore",
+          "what": "Shortcut settings adds an import preview, per-item conflict exclusion and corruption feedback",
           "reason": "Reuses the same settings route and editor. The board lacks states for file read/write, per-item conflict exclusion and device-scope confirmation; presented with existing cards and dialogs.",
           "ticket": "SIGO-243"
         },
         {
-          "what": "Shortcut settings adds an active test-press area showing the current combination, context and ownership; cleared on blur or exit.",
+          "what": "The open test area of Test a shortcut (Preview context, Test area, Close test, result) is not on the board; the Test a shortcut row is",
           "reason": "The board has no diagnostic state; reuses settings cards and existing components; states see docs/design/SIGO-244-shortcut-diagnostic.md.",
           "ticket": "SIGO-244"
-        },
+        }
+      ],
+      "exceptions": [
         {
-          "what": "The 'Back to output' action provides a recalibration entry, reusing the test-press, not-received and received states of the terminal keyboard board, and shows the current combination and conflicts.",
-          "reason": "The desktop board does not include exit-key calibration; a new combination must be received in the test area and save confirmed before an existing exit key is replaced.",
-          "ticket": "SIGO-228"
+          "state": {
+            "platform": "desktop",
+            "state": "list|recording|position|conflict|terminalConflict|protected|unavailable|disabled|terminal|layoutConflict"
+          },
+          "what": "Rows show 'Physical key' as their only recording-mode label",
+          "reason": "Physical-position bindings behave differently from character bindings, so the row keeps saying so"
         }
       ]
     },
@@ -4214,14 +4376,24 @@
       "fixture": "manual:verify-web",
       "legacyDeviations": [
         {
-          "what": "Shortcut settings adds a backup-and-restore card, import preview, conflicts and disabled items, restore confirmation and corruption feedback; the editor adds single-action restore",
+          "what": "Shortcut settings adds an import preview, per-item conflict exclusion and corruption feedback",
           "reason": "Reuses the same settings route and editor, and explicitly keeps the exit key that was test-pressed locally. The board lacks states for file read/write, per-item conflict exclusion and device-scope confirmation.",
           "ticket": "SIGO-243"
         },
         {
-          "what": "Shortcut settings adds an active test-press area showing the current combination, context and ownership; cleared on blur or exit.",
+          "what": "The open test area of Test a shortcut (Preview context, Test area, Close test, result) is not on the board; the Test a shortcut row is",
           "reason": "The board has no diagnostic state; reuses settings cards and existing components; states see docs/design/SIGO-244-shortcut-diagnostic.md.",
           "ticket": "SIGO-244"
+        }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "state": "list|recording|position|conflict|protected|unavailable|disabled|terminal|layoutConflict"
+          },
+          "what": "Rows show 'Physical key' as their only recording-mode label",
+          "reason": "Physical-position bindings behave differently from character bindings, so the row keeps saying so"
         }
       ]
     },
@@ -4234,7 +4406,7 @@
       "target": {
         "component": "apps/web/src/features/settings/option-settings.tsx#OptionSettings"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-desktop"
     },
     {
@@ -4246,7 +4418,7 @@
       "target": {
         "component": "apps/web/src/features/settings/option-settings.tsx#OptionSettings"
       },
-      "status": "partial",
+      "status": "implemented",
       "fixture": "manual:verify-web"
     },
     {
@@ -4772,6 +4944,33 @@
     {
       "board": "IOSTerminal",
       "state": {
+        "mode": "observe",
+        "overlay": "more",
+        "prompt": "none",
+        "interrupted": "none",
+        "pinch": "false",
+        "scroll": "top"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/terminal-tools-menu.tsx#useTerminalTools"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "overlay": "more"
+          },
+          "what": "UIKit draws the view buttons with symbols above the labels, supplies selection appearance, and places counts and the Terminal ID in action subtitles. The compact landscape entry opens a bottom sheet.",
+          "reason": "The navigation item uses UIKit menu layout and selection semantics. The compact entry is outside the native navigation bar.",
+          "ticket": "SIGO-877"
+        }
+      ]
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
         "mode": "control",
         "input": "box|keys",
         "composer": "line",
@@ -4875,8 +5074,11 @@
         "changes": "empty|noRepo|failed"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSChanges",
@@ -4885,8 +5087,22 @@
         "changes": "unpreviewable"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/terminal-changes.tsx#TerminalChangesScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "screen": "files",
+            "changes": "unpreviewable"
+          },
+          "what": "The list marks binary changes. Oversized files are identified after opening their diff.",
+          "reason": "File size limits are returned by the Files diff operation. The list uses the shared working-tree snapshot without reading every diff.",
+          "ticket": "SIGO-877"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -5222,7 +5438,7 @@
       "board": "DeskBotChat",
       "state": {
         "platform": "desktop",
-        "panel": "closed|tasks|materials",
+        "panel": "closed|tasks",
         "env": "online",
         "model": "ready",
         "turn": "normal",
@@ -5238,6 +5454,41 @@
         {
           "state": {
             "panel": "closed"
+          },
+          "what": "Bot reply prose uses the Web body-lg typography token (14/20). The board specifies 15/23",
+          "reason": "Decision 0125 adds formatted reply content. Keep the existing Bot chat body token so Live replies, history, and user messages use the same typography.",
+          "ticket": "SIGO-670"
+        },
+        {
+          "state": {
+            "env": "online"
+          },
+          "what": "The active turn has a live activity row above its reply. The settled disclosure reads 'Worked for 6m' for a six-minute turn",
+          "reason": "Decision 0125 specifies the live disclosure and duration copy. The board shows only the settled disclosure and uses 'Worked 6m'.",
+          "ticket": "SIGO-674"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "materials",
+        "env": "online",
+        "model": "ready",
+        "turn": "normal",
+        "failure": "none"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-chat-view.tsx#BotChatView"
+      },
+      "fixture": "e2e:tooling/tests/bot-delivery-proof.spec.ts#Delivery DecisionCard, read-only diff viewer, authenticated Live Preview wake/open, Request changes, Approve merge guardrail, and Bot Home Tasks/Materials",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "panel": "materials"
           },
           "what": "Bot reply prose uses the Web body-lg typography token (14/20). The board specifies 15/23",
           "reason": "Decision 0125 adds formatted reply content. Keep the existing Bot chat body token so Live replies, history, and user messages use the same typography.",
@@ -5340,7 +5591,7 @@
           "state": {
             "panel": "settings"
           },
-          "what": "Coding plan rows show the coloured AgentMark (Claude Code, Codex, Antigravity) instead of the board's monochrome Anthropic, OpenAI, and Gemini marks.",
+          "what": "Coding plans in the Provider value and menu show the coloured AgentMark (Claude Code, Codex, Antigravity) instead of the board's monochrome Anthropic, OpenAI, and Gemini marks.",
           "reason": "Coding plans are agents; AgentMark is the shared agent identity used in the Inbox and pane headers, so the same agent reads the same everywhere."
         },
         {
@@ -5349,6 +5600,13 @@
           },
           "what": "Connected services reads `Stored encrypted locally.`, Remote MCP servers are listed as rows under the Advanced header row instead of one chevron row with their count, and an expanded connected service shows its access level, `Re-authorize`, and `Disconnect` inline.",
           "reason": "The wording stays true for where Connections are stored today, and there is no sub-navigation inside the Bot home panel for a connection or server detail page."
+        },
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "With an API key chosen, Thinking reads `—`, disabled, with `Not available for API keys`, where the board shows `Medium`.",
+          "reason": "API keys run through Sigo's own brain path, whose models take no thinking level; only coding plans pass one to their agent (`--effort`, `model_reasoning_effort`)."
         }
       ]
     },
@@ -5383,7 +5641,7 @@
           "state": {
             "panel": "settings"
           },
-          "what": "Coding plan rows show the coloured AgentMark (Claude Code, Codex, Antigravity) instead of the board's monochrome Anthropic, OpenAI, and Gemini marks.",
+          "what": "Coding plans in the Provider value and menu show the coloured AgentMark (Claude Code, Codex, Antigravity) instead of the board's monochrome Anthropic, OpenAI, and Gemini marks.",
           "reason": "Coding plans are agents; AgentMark is the shared agent identity used in the Inbox and pane headers, so the same agent reads the same everywhere."
         },
         {
@@ -5392,6 +5650,137 @@
           },
           "what": "Connected services reads `Stored encrypted locally.`, Remote MCP servers are listed as rows under the Advanced header row instead of one chevron row with their count, and an expanded connected service shows its access level, `Re-authorize`, and `Disconnect` inline.",
           "reason": "The wording stays true for where Connections are stored today, and there is no sub-navigation inside the Bot home panel for a connection or server detail page."
+        },
+        {
+          "state": {
+            "panel": "settings"
+          },
+          "what": "With an API key chosen, Thinking reads `—`, disabled, with `Not available for API keys`, where the board shows `Medium`.",
+          "reason": "API keys run through Sigo's own brain path, whose models take no thinking level; only coding plans pass one to their agent (`--effort`, `model_reasoning_effort`)."
+        }
+      ]
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "list",
+        "focus": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-home-materials.tsx#BotHomeMaterialsTab"
+      },
+      "fixture": "gallery:bot-materials",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "view": "list",
+            "focus": "true|false"
+          },
+          "what": "Delivery evidence meta keeps the task number and short time (#41 · 18m) instead of ZIO-41 · 18 min ago",
+          "reason": "0142 keeps the Delivery evidence rows as they are; the task key is not on BotDeliveryProof"
+        },
+        {
+          "state": {
+            "view": "list",
+            "focus": "true|false"
+          },
+          "what": "Relative times use the app's short form (2h ago, 1d ago) instead of 2 h ago / yesterday",
+          "reason": "The shared formatBotRelativeTime formatter is used everywhere in Bot home"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "rules|memory",
+        "focus": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-document-view.tsx#BotDocumentView"
+      },
+      "fixture": "gallery:bot-materials",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "view": "rules|memory",
+            "focus": "true|false"
+          },
+          "what": "Back and the more-actions button reuse the rail's icon button, whose hover is radius-inner rather than a capsule",
+          "reason": "The rail's icon button is shared with the Bot home bar; one hover shape for all rail icon buttons"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "skill|skillOfficial|skillUntrusted",
+        "focus": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/skills/skill-detail-surface.tsx#SkillDetailSurface"
+      },
+      "status": "implemented",
+      "fixture": "gallery:bot-materials",
+      "exceptions": [
+        {
+          "state": {
+            "view": "skill|skillOfficial|skillUntrusted",
+            "focus": "true|false"
+          },
+          "what": "Back and the more-actions button reuse the rail's icon button, whose hover is radius-inner rather than a capsule",
+          "reason": "The rail's icon button is shared with the Bot home bar; one hover shape for all rail icon buttons"
+        },
+        {
+          "state": {
+            "view": "skill|skillOfficial|skillUntrusted",
+            "focus": "true|false"
+          },
+          "what": "Version rows read 'You · 1d ago' instead of 'You · yesterday' / 'Created · Dec 2'",
+          "reason": "The shared formatBotRelativeTime formatter is used everywhere in Bot home"
+        },
+        {
+          "state": {
+            "view": "skill|skillOfficial|skillUntrusted",
+            "focus": "true|false"
+          },
+          "what": "Restore saves the older version as a new version instead of making that version current",
+          "reason": "The skills API has no endpoint that activates an older version; saveSkill always writes a new version, which 0142 allows (no confirmation)"
+        }
+      ]
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "import|importError",
+        "focus": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/skills/skill-import-form.tsx#SkillImportForm"
+      },
+      "status": "implemented",
+      "fixture": "gallery:bot-materials",
+      "exceptions": [
+        {
+          "state": {
+            "view": "import|importError",
+            "focus": "true|false"
+          },
+          "what": "Back and the more-actions button reuse the rail's icon button, whose hover is radius-inner rather than a capsule",
+          "reason": "The rail's icon button is shared with the Bot home bar; one hover shape for all rail icon buttons"
+        },
+        {
+          "state": {
+            "view": "import|importError",
+            "focus": "true|false"
+          },
+          "what": "Placeholder text is fg-muted and the field border brightens on focus besides the 2px ring",
+          "reason": "These come from the house Input and Textarea, shared by every form"
         }
       ]
     },
@@ -5489,14 +5878,7 @@
         "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
       },
       "fixture": "e2e:tooling/tests/cloud-workbench.spec.ts#local-only users never see unsolicited cloud upgrade prompts",
-      "status": "implemented",
-      "legacyDeviations": [
-        {
-          "what": "The board navigation adds a 'Labs' item; the code does not have a Labs section yet",
-          "reason": "Decision 0069 adds Labs toggles (account card is implemented in SIGO-403; Labs is pending implementation)",
-          "ticket": "SIGO-309"
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "IOSBotsList",
@@ -5758,7 +6140,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+        "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
         "platform": "desktop",
         "width": "wide"
       },
@@ -5771,7 +6153,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+            "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
             "platform": "desktop",
             "width": "wide"
           },
@@ -5784,7 +6166,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+        "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
         "platform": "web",
         "width": "wide"
       },
@@ -5797,7 +6179,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "planned|blocked|running|parent|failed|reviewer|teammate|changes|accepted|offline|menu",
+            "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
             "platform": "web",
             "width": "wide"
           },
@@ -5845,7 +6227,7 @@
         "component": "apps/web/src/features/tasks/task-collab-description-editor.tsx#TaskCollabDescriptionEditor"
       },
       "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5897,7 +6279,7 @@
         "component": "apps/web/src/features/tasks/task-collab-description-editor.tsx#TaskCollabDescriptionEditor"
       },
       "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -5938,6 +6320,440 @@
       ]
     },
     {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "convert|converted|convert-conflict",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-description-conversion.spec.ts#Converts selected description items and undoes them in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "convert",
+            "platform": "desktop",
+            "width": "wide|narrow"
+          },
+          "what": "The text selection toolbar contains the conversion action and its shortcut.",
+          "reason": "The existing editor keeps its keyboard formatting actions. SIGO-892 adds the selection action for converting description items.",
+          "ticket": "SIGO-892"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "direct-done|all-done|closed|canceled|completed-all",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Closing parent Tasks in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "closed-limit",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Parent close limit in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "paste-preview|paste-limit|paste-created",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-paste.spec.ts#previews, creates, and safely undoes pasted sub-tasks in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "paste-preview|paste-limit"
+          },
+          "what": "The first sub-task composer has no section header. Preview rows use native checkboxes, and the pasted text over the limit is in a resizable textarea.",
+          "reason": "The composer follows the first-sub-task section layout while the parent has no children. Native controls provide keyboard selection and let users edit the original text."
+        },
+        {
+          "state": {
+            "state": "paste-created"
+          },
+          "what": "The Activity list uses a native disclosure control.",
+          "reason": "The disclosure keeps the batch summary and ordered Task list in one keyboard-accessible Activity item."
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "drag-order|drag-nest",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task drag reorder and nest with keyboard focus @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent-picker|moved-project",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task parent picker, cross-Project feedback, and Undo @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "undo-conflict",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task move and guarded Undo reconcile after reconnect @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "sub-task-deleted",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes and restores a Task subtree in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "deleted-with-parent|deleted-no-restore",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-deleted-view.tsx#TaskDeletedView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes and restores a Task subtree in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "offline-top-level|offline-no-project",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#recovers an offline sub-task in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent|sub-tasks|hide-completed|all-canceled|composer|composer-first|guest-sub-tasks|deep",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "gallery:task-sub-tasks",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "hide-completed"
+          },
+          "what": "Open descendants remain visible when a closed ancestor is hidden.",
+          "reason": "A status filter must preserve access to open Tasks in the branch.",
+          "ticket": "SIGO-883"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "progress-tip|siblings",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "convert|converted|convert-conflict",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-description-conversion.spec.ts#Converts selected description items and undoes them alongside co-editing",
+      "exceptions": [
+        {
+          "state": {
+            "state": "convert",
+            "platform": "web",
+            "width": "wide|narrow"
+          },
+          "what": "The text selection toolbar contains the conversion action and its shortcut.",
+          "reason": "The existing editor keeps its keyboard formatting actions. SIGO-892 adds the selection action for converting description items.",
+          "ticket": "SIGO-892"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "direct-done|all-done|closed|canceled|completed-all",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Closing parent Tasks on the Web",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "closed-limit",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Parent close limit on the Web",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "paste-preview|paste-limit|paste-created",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-paste.spec.ts#previews, creates, and safely undoes pasted sub-tasks",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "paste-preview|paste-limit"
+          },
+          "what": "The first sub-task composer has no section header. Preview rows use native checkboxes, and the pasted text over the limit is in a resizable textarea.",
+          "reason": "The composer follows the first-sub-task section layout while the parent has no children. Native controls provide keyboard selection and let users edit the original text."
+        },
+        {
+          "state": {
+            "state": "paste-created"
+          },
+          "what": "The Activity list uses a native disclosure control.",
+          "reason": "The disclosure keeps the batch summary and ordered Task list in one keyboard-accessible Activity item."
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "drag-order|drag-nest",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task drag reorder and nest with keyboard focus",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent-picker|moved-project",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task parent picker, cross-Project feedback, and Undo",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "undo-conflict",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task move and guarded Undo reconcile after reconnect",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "sub-task-deleted",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes a Task subtree, undoes it, and restores it from a descendant",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "deleted-with-parent|deleted-no-restore",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-deleted-view.tsx#TaskDeletedView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes a Task subtree, undoes it, and restores it from a descendant",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "offline-top-level|offline-no-project",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#recovers a sub-task after its parent was deleted while offline",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "parent|sub-tasks|hide-completed|all-canceled|composer|composer-first|guest-sub-tasks|deep",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "gallery:task-sub-tasks",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "hide-completed"
+          },
+          "what": "Open descendants remain visible when a closed ancestor is hidden.",
+          "reason": "A status filter must preserve access to open Tasks in the branch.",
+          "ticket": "SIGO-883"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "progress-tip|siblings",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#creates sub-tasks continuously and navigates between siblings",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added|agent-labels",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added|agent-labels",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
@@ -6142,6 +6958,126 @@
       ]
     },
     {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "nested|flat|hidden|parent-filtered|progress-tip|sub-tasks-board|sub-tasks-display",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-sub-task-views.spec.ts#Sub-task display in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "nested|flat|hidden|parent-filtered|progress-tip"
+          },
+          "what": "The gutter holds the row disclosure and property controls; the board also reserves room for a selection checkbox, which the list does not have yet.",
+          "reason": "Keep each control large enough to activate beside another row control.",
+          "ticket": "SIGO-889"
+        },
+        {
+          "state": {
+            "state": "sub-tasks-display"
+          },
+          "what": "Display uses the shared dropdown and Sub-tasks submenu.",
+          "reason": "Expose the available options in the existing Task controls and reuse their keyboard behavior.",
+          "ticket": "SIGO-889"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "parent-deleted",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes and restores a Task subtree in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "nested|flat|hidden|parent-filtered|progress-tip|sub-tasks-board|sub-tasks-display",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-sub-task-views.spec.ts#Sub-task display on the Web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "nested|flat|hidden|parent-filtered|progress-tip"
+          },
+          "what": "The gutter holds the row disclosure and property controls; the board also reserves room for a selection checkbox, which the list does not have yet.",
+          "reason": "Keep each control large enough to activate beside another row control.",
+          "ticket": "SIGO-889"
+        },
+        {
+          "state": {
+            "state": "sub-tasks-display"
+          },
+          "what": "Display uses the shared dropdown and Sub-tasks submenu.",
+          "reason": "Expose the available options in the existing Task controls and reuse their keyboard behavior.",
+          "ticket": "SIGO-889"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "parent-deleted",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes a Task subtree, undoes it, and restores it from a descendant",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off|bulk-labels",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off|bulk-labels",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskNewTask",
       "state": {
         "state": "project",
@@ -6264,6 +7200,74 @@
       ]
     },
     {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "sub-task",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sub-task"
+          },
+          "what": "The New sub-task dialog shows inherited Project, status, priority, owner, and due date controls.",
+          "reason": "The expanded capture uses the existing New Task surface; labels, relation pickers, and GitHub Issue import are outside this capture scope.",
+          "ticket": "SIGO-647"
+        }
+      ]
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "sub-task",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#creates sub-tasks continuously and navigates between siblings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sub-task"
+          },
+          "what": "The New sub-task dialog shows inherited Project, status, priority, owner, and due date controls.",
+          "reason": "The expanded capture uses the existing New Task surface; labels, relation pickers, and GitHub Issue import are outside this capture scope.",
+          "ticket": "SIGO-647"
+        }
+      ]
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "suggested|no-suggestions|label-picker",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "suggested|no-suggestions|label-picker",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskTaskSearch",
       "state": {
         "state": "results|noMatch",
@@ -6374,7 +7378,7 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "owner|create|menu|merge|delete|empty|member",
+        "state": "active|filter|no-match|create|edit|name-taken|color|menu|move-to-group|merge|group-menu|new-group|archived|deleted|restore-name|empty|merged|label-archived|label-deleted|group-one|group-deleted|undo-refused",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -6384,7 +7388,7 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "owner|create|menu|merge|delete|empty|member",
+        "state": "active|filter|no-match|create|edit|name-taken|color|menu|move-to-group|merge|group-menu|new-group|archived|deleted|restore-name|empty|merged|label-archived|label-deleted|group-one|group-deleted|undo-refused",
         "platform": "web"
       },
       "platform": "web",
@@ -6642,8 +7646,8 @@
             "guest": "true|false",
             "platform": "desktop"
           },
-          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
-          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
         }
       ]
@@ -6677,8 +7681,8 @@
             "guest": "true|false",
             "platform": "web"
           },
-          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
-          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
         }
       ]
@@ -6706,8 +7710,8 @@
           "state": {
             "platform": "desktop"
           },
-          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
-          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
         }
       ]
@@ -6735,8 +7739,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "The top bar has Tasks and Projects tabs. Exact Document links display a selected Documents tab.",
-          "reason": "Workspace-wide Documents and Designs destinations are pending.",
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
         }
       ]
@@ -6754,8 +7758,28 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceOfflineStatus"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "tasks|projects|documents|designs",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "false",
+            "pending": "true",
+            "guest": "true|false",
+            "platform": "desktop"
+          },
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
+          "ticket": "SIGO-726"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceBar",
@@ -6768,6 +7792,44 @@
         "pending": "true",
         "guest": "true|false",
         "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/workspace-task-bar-controls.tsx#WorkspaceOfflineStatus"
+      },
+      "fixture": "e2e:tooling/tests/workspace-documents-sync-status.spec.ts#Documents sync status: online pending, offline, non-blocking sync-error + Retry, save-error pause/resume, and 512 KB guards",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "tasks|projects|documents|designs",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "false",
+            "pending": "true",
+            "guest": "true|false",
+            "platform": "web"
+          },
+          "what": "The top bar has Tasks, Projects, and Documents tabs.",
+          "reason": "The Designs tab destination is pending.",
+          "ticket": "SIGO-726"
+        }
+      ]
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "open|groups|search|search-group|create|create-new|restore|empty|full|selection|merge"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "open|groups|search|search-group|create|create-new|restore|empty|full|selection|merge"
       },
       "platform": "web",
       "target": {},
@@ -6996,48 +8058,336 @@
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "empty|editing|slash|mention|tree-menu|offline|sync-error|save-error|trash|backlinks|comments|history|suggestion|info",
+        "state": "empty|editing",
         "platform": "desktop"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+        "component": "apps/web/src/features/documents/workspace-documents-view.tsx#WorkspaceDocumentsView"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
       "exceptions": [
         {
           "state": {
+            "state": "editing",
             "platform": "desktop"
           },
-          "what": "The exact Document link renders the selected title and formatted content in the Workspace card",
-          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Document tree navigation and editing belong to the Documents UI milestone.",
-          "ticket": "SIGO-708"
+          "what": "Editing shows the Document tree, breadcrumb, live presence avatars and carets, Edited by, collaborative title, and the complete M1 block set without Stage 4 mention chips/block handle or M2 History/Comments controls",
+          "reason": "Block handle, mention chips, History, and Comments land in follow-up tickets (SIGO-796, SIGO-799, and M2).",
+          "ticket": "SIGO-792"
         }
       ]
     },
     {
       "board": "DeskWorkspaceDocuments",
       "state": {
-        "state": "empty|editing|slash|mention|tree-menu|offline|sync-error|save-error|trash|backlinks|comments|history|suggestion|info",
+        "state": "empty|editing",
         "platform": "web"
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workspaces/workspace-resource-reader.tsx#WorkspaceResourceReader"
+        "component": "apps/web/src/features/documents/workspace-documents-view.tsx#WorkspaceDocumentsView"
       },
-      "fixture": "e2e:tooling/tests/cli-web-links.spec.ts#compiled Web links open the exact Workspace, Task, Document, and Project without a linked Computer",
+      "fixture": "e2e:tooling/tests/workspace-documents.spec.ts#Documents tab empty state, nested tree, live co-editing, presence, Guest read-only, links, and title seeding",
       "status": "partial",
       "exceptions": [
         {
           "state": {
+            "state": "editing",
             "platform": "web"
           },
-          "what": "The exact Document link renders the selected title and formatted content in the Workspace card",
-          "reason": "SIGO-708 provides an authenticated reader that can fill the browser for Accounts without a Computer. Document tree navigation and editing belong to the Documents UI milestone.",
-          "ticket": "SIGO-708"
+          "what": "Editing shows the Document tree, breadcrumb, live presence avatars and carets, Edited by, collaborative title, and the complete M1 block set without Stage 4 mention chips/block handle or M2 History/Comments controls",
+          "reason": "Block handle, mention chips, History, and Comments land in follow-up tickets (SIGO-796, SIGO-799, and M2).",
+          "ticket": "SIGO-792"
         }
       ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "slash",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-slash-menu.tsx#DocumentSlashMenu"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "slash",
+            "platform": "desktop"
+          },
+          "what": "Slash command menu renders the full Text, Lists, and Blocks catalog with Markdown shortcuts, real-time filtering, keyboard navigation, and active item one-line description footer; surrounding Document chrome omits Stage 4 mention chips and M2 History/Comments controls",
+          "reason": "Mention chips, block handle, History, and Comments land in follow-up tickets (SIGO-796, SIGO-799, and M2); active description footer surfaces each block's one-line description while keeping compact menu height.",
+          "ticket": "SIGO-795"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "slash",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-slash-menu.tsx#DocumentSlashMenu"
+      },
+      "fixture": "e2e:tooling/tests/workspace-documents-blocks.spec.ts#Documents complete block set, slash menu, Markdown shortcuts, tables, image uploads, and paste preservation",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "slash",
+            "platform": "web"
+          },
+          "what": "Slash command menu renders the full Text, Lists, and Blocks catalog with Markdown shortcuts, real-time filtering, keyboard navigation, and active item one-line description footer; surrounding Document chrome omits Stage 4 mention chips and M2 History/Comments controls",
+          "reason": "Mention chips, block handle, History, and Comments land in follow-up tickets (SIGO-796, SIGO-799, and M2); active description footer surfaces each block's one-line description while keeping compact menu height.",
+          "ticket": "SIGO-795"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "tree-menu",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-row-menu.tsx#DocumentRowMenu"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "tree-menu",
+            "platform": "desktop"
+          },
+          "what": "Row context menu renders Rename, Add Document inside, Move to..., Copy link, Set icon, Available offline switch, separator, and Delete",
+          "reason": "Set icon exposes Document icon selection from the row menu; Available offline persistence and subtree inheritance are wired via document_offline_reasons.",
+          "ticket": "SIGO-793"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "tree-menu",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-row-menu.tsx#DocumentRowMenu"
+      },
+      "fixture": "e2e:tooling/tests/workspace-documents-tree.spec.ts#Document tree drag-and-drop, cycle rollback, offline replay, expand persistence, icons, and row context menu",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "tree-menu",
+            "platform": "web"
+          },
+          "what": "Row context menu renders Rename, Add Document inside, Move to..., Copy link, Set icon, Available offline switch, separator, and Delete",
+          "reason": "Set icon exposes Document icon selection from the row menu; Available offline persistence and subtree inheritance are wired via document_offline_reasons.",
+          "ticket": "SIGO-793"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "trash",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-trash-view.tsx#DocumentTrashView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "implemented"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "trash",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-trash-view.tsx#DocumentTrashView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-documents-trash.spec.ts#Document soft delete, live read-only and seamless Undo, Trash permissions, former-parent fallback, and trash design shots",
+      "status": "implemented"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "offline|sync-error|save-error",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-sync-banner.tsx#DocumentSyncBanner"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "offline|sync-error|save-error",
+            "platform": "desktop"
+          },
+          "what": "Renders Offline tree note, per-device offline tree filtering, top-bar Offline/pending count, non-blocking sync-error banner with Retry, and save-error pause banner with dimmed read-only editor without M2 History/Comments controls",
+          "reason": "History and Comments land in M2.",
+          "ticket": "SIGO-798"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "offline|sync-error|save-error",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-sync-banner.tsx#DocumentSyncBanner"
+      },
+      "fixture": "e2e:tooling/tests/workspace-documents-sync-status.spec.ts#Documents sync status: online pending, offline, non-blocking sync-error + Retry, save-error pause/resume, and 512 KB guards",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "offline|sync-error|save-error",
+            "platform": "web"
+          },
+          "what": "Renders Offline tree note, per-device offline tree filtering, top-bar Offline/pending count, non-blocking sync-error banner with Retry, and save-error pause banner with dimmed read-only editor without M2 History/Comments controls",
+          "reason": "History and Comments land in M2.",
+          "ticket": "SIGO-798"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "mention",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-mention-menu.tsx#DocumentMentionMenu"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "mention",
+            "platform": "desktop"
+          },
+          "what": "Mention picker renders People, Tasks, Documents, and Projects groups with live filtering, keyboard navigation, and live inline chips across Documents, Task descriptions, and Project briefs; surrounding Document header omits M2 History and Comments controls",
+          "reason": "History and Comments land in M2.",
+          "ticket": "SIGO-799"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "mention",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-mention-menu.tsx#DocumentMentionMenu"
+      },
+      "fixture": "e2e:tooling/tests/workspace-documents-mentions.spec.ts#Documents mention picker, live mention chips, deleted states, Backlinks, and design shots",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "mention",
+            "platform": "web"
+          },
+          "what": "Mention picker renders People, Tasks, Documents, and Projects groups with live filtering, keyboard navigation, and live inline chips across Documents, Task descriptions, and Project briefs; surrounding Document header omits M2 History and Comments controls",
+          "reason": "History and Comments land in M2.",
+          "ticket": "SIGO-799"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "backlinks",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/documents/document-backlinks.tsx#DocumentBacklinks"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "backlinks",
+            "platform": "desktop"
+          },
+          "what": "Backlinks section lists live mentioning Documents, Tasks, and Projects with excerpts, kind labels, click navigation, and immediate soft-delete filtering; surrounding Document header omits M2 History and Comments controls",
+          "reason": "History and Comments land in M2.",
+          "ticket": "SIGO-799"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "backlinks",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/documents/document-backlinks.tsx#DocumentBacklinks"
+      },
+      "fixture": "e2e:tooling/tests/workspace-documents-mentions.spec.ts#Documents mention picker, live mention chips, deleted states, Backlinks, and design shots",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "backlinks",
+            "platform": "web"
+          },
+          "what": "Backlinks section lists live mentioning Documents, Tasks, and Projects with excerpts, kind labels, click navigation, and immediate soft-delete filtering; surrounding Document header omits M2 History and Comments controls",
+          "reason": "History and Comments land in M2.",
+          "ticket": "SIGO-799"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|history|suggestion|info",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceDocuments",
+      "state": {
+        "state": "comments|history|suggestion|info",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskWorkspaceDesigns",
@@ -7716,10 +9066,34 @@
       "fixture": "e2e:tooling/tests/terminal-peek.spec.ts#browses an expanded branch with a nested helper (dark)"
     },
     {
+      "board": "TerminalPeek",
+      "state": {
+        "peek": "menu"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/peek/terminal-peek.tsx#TerminalPeek"
+      },
+      "fixture": "e2e:tooling/tests/copy-terminal-id.spec.ts#copies the focused pane and the Peek ID in native Electron @desktop",
+      "status": "implemented"
+    },
+    {
+      "board": "TerminalPeek",
+      "state": {
+        "peek": "menu"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/peek/terminal-peek.tsx#TerminalPeek"
+      },
+      "fixture": "e2e:tooling/tests/copy-terminal-id.spec.ts#copies from the pane, Peek, and palette without writing or resizing a PTY",
+      "status": "implemented"
+    },
+    {
       "board": "DeskPlanUsage",
       "state": {
         "platform": "desktop",
-        "plan": "free|pro|proYearly|max|canceling|pastDue|appStore"
+        "plan": "proYearly|canceling|pastDue|appStore"
       },
       "platform": "desktop",
       "target": {
@@ -7730,14 +9104,92 @@
     {
       "board": "DeskPlanUsage",
       "state": {
+        "platform": "desktop",
+        "plan": "free|pro|max"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "plan": "free|pro|max"
+          },
+          "what": "The ADR-0044 limit rows (Workspaces owned and joined, Active Tasks, Bots, Routines, MCP, Storage) and the billing line are not shown",
+          "reason": "The client has no data for these limits or for billing yet; today it reports cloud computer time only"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "plan": "free|pro|max"
+          },
+          "what": "Usage's description is the 'Local environments are free forever...' sentence and cloud environment rows sit inside the Usage group",
+          "reason": "The workspace rows the board's sentence introduces are not built"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "plan": "free|pro|max"
+          },
+          "what": "Compare plans and Upgrade show an info toast",
+          "reason": "There is no plan comparison or checkout flow in the client yet"
+        }
+      ]
+    },
+    {
+      "board": "DeskPlanUsage",
+      "state": {
         "platform": "web",
-        "plan": "free|pro|proYearly|max|canceling|pastDue|appStore"
+        "plan": "proYearly|canceling|pastDue|appStore"
       },
       "platform": "web",
       "target": {
         "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
       },
       "status": "not-started"
+    },
+    {
+      "board": "DeskPlanUsage",
+      "state": {
+        "platform": "web",
+        "plan": "free|pro|max"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/plan-and-usage.tsx#PlanAndUsagePanel"
+      },
+      "fixture": "manual:verify-web",
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "plan": "free|pro|max"
+          },
+          "what": "The ADR-0044 limit rows (Workspaces owned and joined, Active Tasks, Bots, Routines, MCP, Storage) and the billing line are not shown",
+          "reason": "The client has no data for these limits or for billing yet; today it reports cloud computer time only"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "plan": "free|pro|max"
+          },
+          "what": "Usage's description is the 'Local environments are free forever...' sentence and cloud environment rows sit inside the Usage group",
+          "reason": "The workspace rows the board's sentence introduces are not built"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "plan": "free|pro|max"
+          },
+          "what": "Compare plans and Upgrade show an info toast",
+          "reason": "There is no plan comparison or checkout flow in the client yet"
+        }
+      ]
     },
     {
       "board": "DeskPlans",
@@ -7818,7 +9270,17 @@
         "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
       },
       "fixture": "gallery:models-page",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "connected|attention"
+          },
+          "what": "Row text actions are 28px high instead of 26px",
+          "reason": "They reuse the Bot settings text action class so both pages share one fix action"
+        }
+      ]
     },
     {
       "board": "DeskModels",
@@ -7831,7 +9293,17 @@
         "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
       },
       "fixture": "gallery:models-page",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "connected|attention"
+          },
+          "what": "Row text actions are 28px high instead of 26px",
+          "reason": "They reuse the Bot settings text action class so both pages share one fix action"
+        }
+      ]
     },
     {
       "board": "DeskAddProvider",
@@ -8247,11 +9719,16 @@
           "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
           "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
           "ticket": "SIGO-536"
-        },
+        }
+      ],
+      "exceptions": [
         {
-          "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
-          "reason": "Decision 0100 orders it after Models; it stays last among the sections the code has",
-          "ticket": "SIGO-536"
+          "state": {
+            "platform": "desktop",
+            "view": "create|noExpiry"
+          },
+          "what": "A focused field shows a brighter border, not the board's 2px ring",
+          "reason": "This comes from the house Input, shared by every form"
         }
       ]
     },
@@ -8272,11 +9749,16 @@
           "what": "Create and revoke dialogs add an inline danger line for network or server failures other than the 50-token limit; deleting an expired row that fails shows a destructive alert above the list",
           "reason": "The board only covers the limit error; an unknown create outcome must not be retried silently, so the dialog asks the person to check the list first",
           "ticket": "SIGO-536"
-        },
+        }
+      ],
+      "exceptions": [
         {
-          "what": "The section follows 'Plan and usage' in the navigation because the code has no 'Models' section yet",
-          "reason": "Decision 0100 orders it after Models; it stays last among the sections the code has",
-          "ticket": "SIGO-536"
+          "state": {
+            "platform": "web",
+            "view": "create|noExpiry"
+          },
+          "what": "A focused field shows a brighter border, not the board's 2px ring",
+          "reason": "This comes from the house Input, shared by every form"
         }
       ]
     },
@@ -8501,11 +9983,6 @@
           "what": "Header icon buttons use the shared small ghost pill Button (26px, rounded-capsule) instead of 28px rounded-inner buttons.",
           "reason": "Routes through apps/web/src/ui/button.tsx per Decision 0056 and matches TerminalPeek header buttons.",
           "ticket": "SIGO-607"
-        },
-        {
-          "what": "The Scratch tab-strip entry button sits in the tab strip trailing slot immediately left of the persistent top-right FilesRailToggleButton anchor rather than flush against the right window edge.",
-          "reason": "Preserves the fixed top-right FilesRailToggleButton window anchor across Files rail collapse/expand (DeskShell rightAnchor).",
-          "ticket": "SIGO-608"
         }
       ]
     },
@@ -8530,13 +10007,378 @@
           "what": "Header icon buttons use the shared small ghost pill Button (26px, rounded-capsule) instead of 28px rounded-inner buttons.",
           "reason": "Routes through apps/web/src/ui/button.tsx per Decision 0056 and matches TerminalPeek header buttons.",
           "ticket": "SIGO-607"
-        },
-        {
-          "what": "The Scratch tab-strip entry button sits in the tab strip trailing slot immediately left of the persistent top-right FilesRailToggleButton anchor rather than flush against the right window edge.",
-          "reason": "Preserves the fixed top-right FilesRailToggleButton window anchor across Files rail collapse/expand (DeskShell rightAnchor).",
-          "ticket": "SIGO-608"
         }
       ]
+    },
+    {
+      "board": "DeskSettingsGeneral",
+      "state": {
+        "platform": "desktop",
+        "view": "default|updateReady|attention|removeConfirm"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/desktop-general.tsx#DesktopGeneral"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskSettingsGeneral",
+      "state": {
+        "platform": "web",
+        "view": "default"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/desktop-general.tsx#DesktopGeneral"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "default"
+          },
+          "what": "This computer has no Go offline in the local browser",
+          "reason": "The local browser has no computer service API; it can only show the status"
+        }
+      ]
+    },
+    {
+      "board": "DeskAccessTokens",
+      "state": {
+        "platform": "desktop",
+        "view": "loading|error"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
+      },
+      "status": "implemented",
+      "fixture": "gallery:access-tokens"
+    },
+    {
+      "board": "DeskModels",
+      "state": {
+        "platform": "desktop",
+        "view": "loading|error"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
+      },
+      "status": "implemented",
+      "fixture": "gallery:models-page",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "view": "loading"
+          },
+          "what": "The loading row's spinner animates",
+          "reason": "A still spinner reads as stuck; the board can only draw one frame"
+        }
+      ]
+    },
+    {
+      "board": "DeskAccessTokens",
+      "state": {
+        "platform": "web",
+        "view": "loading|error"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/access-tokens/access-tokens-section.tsx#AccessTokensSection"
+      },
+      "status": "implemented",
+      "fixture": "gallery:access-tokens"
+    },
+    {
+      "board": "DeskModels",
+      "state": {
+        "platform": "web",
+        "view": "loading|error"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/models-settings-page.tsx#ModelsSettingsPage"
+      },
+      "status": "implemented",
+      "fixture": "gallery:models-page",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "loading"
+          },
+          "what": "The loading row's spinner animates",
+          "reason": "A still spinner reads as stuck; the board can only draw one frame"
+        }
+      ]
+    },
+    {
+      "board": "DeskKeyboardSettings",
+      "state": {
+        "platform": "desktop",
+        "state": "restore"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/settings/keyboard-settings.tsx#KeyboardSettings"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskKeyboardSettings",
+      "state": {
+        "platform": "web",
+        "state": "browserConflicts|restore"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/keyboard-settings.tsx#KeyboardSettings"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-web"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "desktop",
+        "removal": "revokeDevice"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/devices/revoke-device-dialog.tsx#RevokeDeviceDialog"
+      },
+      "status": "implemented",
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "ExplainerPage",
+      "state": {
+        "sample": "terminal|sign-in|build|plan|retry|route|refund|checkout"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerDiscussion",
+      "state": {
+        "view": "select-text|select-diagram|select-guest|ask|ask-new-agent|ask-waiting|ask-untrusted|comment|ask-about-comment|peek-ask|follow-ups|answered|waiting|failed|answer-for-comment|original-removed|comments|comment-thread|empty"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerDiscussion",
+      "state": {
+        "view": "select-text|select-diagram|select-guest|ask|ask-new-agent|ask-waiting|ask-untrusted|comment|ask-about-comment|peek-ask|follow-ups|answered|waiting|failed|answer-for-comment|original-removed|comments|comment-thread|empty"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerWorkspace",
+      "state": {
+        "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|workspace-copy|copy-menu|no-longer-shared"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerWorkspace",
+      "state": {
+        "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|workspace-copy|copy-menu|no-longer-shared"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerList",
+      "state": {
+        "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-list.tsx#ExplainerList"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
+          },
+          "what": "Redesigned list",
+          "reason": "The private publishing slice shipped a plain list. Thumbnails, audience, search, and shared lists follow with the sharing workflows.",
+          "ticket": "SIGO-902"
+        }
+      ]
+    },
+    {
+      "board": "DeskExplainerList",
+      "state": {
+        "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-list.tsx#ExplainerList"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#publishes into the open list and keeps place through a new version and Undo",
+      "exceptions": [
+        {
+          "state": {
+            "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
+          },
+          "what": "Redesigned list",
+          "reason": "The private publishing slice shipped a plain list. Thumbnails, audience, search, and shared lists follow with the sharing workflows.",
+          "ticket": "SIGO-902"
+        }
+      ]
+    },
+    {
+      "board": "DeskExplainerReader",
+      "state": {
+        "view": "private|shared|member|light-page|ready|peek|pane|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-reader.tsx#ExplainerReader"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "private|shared|member|light-page|ready|peek|pane|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
+          },
+          "what": "Redesigned reader chrome and states",
+          "reason": "The private publishing slice shipped the earlier reader. The new top bar, ready card, version, source, and discussion states follow with the sharing and follow-up workflows.",
+          "ticket": "SIGO-902"
+        }
+      ]
+    },
+    {
+      "board": "DeskExplainerReader",
+      "state": {
+        "view": "private|shared|member|light-page|ready|peek|pane|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-reader.tsx#ExplainerReader"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#publishes into the open list and keeps place through a new version and Undo",
+      "exceptions": [
+        {
+          "state": {
+            "view": "private|shared|member|light-page|ready|peek|pane|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
+          },
+          "what": "Redesigned reader chrome and states",
+          "reason": "The private publishing slice shipped the earlier reader. The new top bar, ready card, version, source, and discussion states follow with the sharing and follow-up workflows.",
+          "ticket": "SIGO-902"
+        }
+      ]
+    },
+    {
+      "board": "DeskExplainerEntry",
+      "state": {
+        "view": "first-publish|share-request|public-request|delete-request|search"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerEntry",
+      "state": {
+        "view": "first-publish|share-request|public-request|delete-request|search"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerShare",
+      "state": {
+        "view": "private|choose-workspace|no-workspace|workspace|public|both|public-behind|copied|link-menu|stop-sharing|turn-off|reset|taken-down"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerShare",
+      "state": {
+        "view": "private|choose-workspace|no-workspace|workspace|public|both|public-behind|copied|link-menu|stop-sharing|turn-off|reset|taken-down"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerPublicReview",
+      "state": {
+        "view": "clean|named|secret|suspicious|update"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskExplainerPublicReview",
+      "state": {
+        "view": "clean|named|secret|suspicious|update"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebExplainerPublic",
+      "state": {
+        "view": "published|named|report|reported|off|removed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebExplainerPublicPhone",
+      "state": {
+        "view": "published|named|report|reported|off|removed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSExplainers",
+      "state": {
+        "view": "list|list-shared|list-empty|search|inbox-request|reader|reader-shared|menu|offline|offline-uncached|selected|ask|ask-waiting|follow-ups|comments|share|share-private|review|review-secret|review-suspicious|review-update"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "AndroidExplainers",
+      "state": {
+        "view": "list|list-shared|list-empty|search|inbox-request|reader|reader-shared|menu|offline|offline-uncached|selected|ask|ask-waiting|follow-ups|comments|share|share-private|review|review-secret|review-suspicious|review-update"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

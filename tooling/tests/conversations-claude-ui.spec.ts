@@ -461,13 +461,12 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(
       chatLayer.getByRole("region", { name: "Summary kept after compaction" }).locator("strong"),
     ).toHaveText("earlier work");
-    // The turn after the compaction has finished: its answer shows, and the work before it folds into one line timed
-    // from its first record to its last (decision 0102). The message sent mid-turn reads as the user's, and the
-    // background task's notification as a notice, never as raw markup.
+    // The answer stays visible and earlier work folds into one timed line (decision 0102).
+    // The background strip handles completed tasks, so the stream omits their notices (decision 0136).
     await expect(chatLayer.getByText("Checked step 60", { exact: true })).toBeAttached();
     await expect(chatLayer.getByText("Also check the logs", { exact: true })).toBeAttached();
+    await expect(chatLayer.getByText(/"Run the suite" completed/)).toHaveCount(0);
     await expect(chatLayer.getByRole("note")).toHaveText([
-      /^Background command "Run the suite" completed \(exit code 0\)\d\d:\d\d$/,
       /^\/model opus · Set model to Opus\d\d:\d\d$/,
     ]);
     await expect(chatLayer.getByText(/<(task-notification|command-name)>/)).toHaveCount(0);
@@ -699,10 +698,12 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await claudePane.getByRole("button", { name: "Pane menu" }).click();
     await page.getByRole("menuitemradio", { name: /Terminal/ }).click();
     core("keys", claude, "p", "enter");
-    await page.waitForTimeout(500);
     await claudePane.getByRole("button", { name: "Pane menu" }).click();
     await page.getByRole("menuitemradio", { name: /Chat/ }).click();
     const note = (n: number) => chatLayer.getByText(`Earlier note ${n}`, { exact: true });
+    // Switching views reuses the live subscription. Reload after the last note arrives to test a fresh page.
+    await expect(note(250)).toBeVisible({ timeout: 15_000 });
+    await page.reload();
     await expect(note(250)).toBeVisible({ timeout: 15_000 });
     await expect(note(50)).toHaveCount(0);
     await list.evaluate((element) => {

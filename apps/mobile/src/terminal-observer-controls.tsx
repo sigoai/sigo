@@ -6,6 +6,7 @@ import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
 import { holderLabel } from "./terminal-other-input.tsx";
 import { useTerminalTools } from "./terminal-tools-menu.tsx";
+import { terminalToolId } from "./terminal-tools.ts";
 import { Button, Tag, TerminalKeyBar } from "./ui/index.ts";
 
 export function useObserverControls(props: TerminalObserverProps, session: ObserverSession) {
@@ -116,35 +117,25 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     address: link.reference.address,
     coreId: link.reference.coreId,
     href: link.href,
+    terminalId: terminalToolId(link.reference, props.environmentState?.projection),
     folder: place?.folder,
     computer: place?.computer,
-    canRead,
-    canToggleHistory:
-      status === "observing" && (!displayedFlow || observerFrame?.historyTruncated === true),
-    historyOn: scrollHistory,
-    onReadScreen: () => void readScreen(),
-    onToggleHistory: () => setScrollHistory((current) => !current),
+    viewSwitch: unavailable || identityMismatch ? undefined : props.viewSwitch,
+    destinations: props.destinations,
+    onReadScreen: canRead ? () => void readScreen() : undefined,
+    history:
+      status === "observing" && (!displayedFlow || observerFrame?.historyTruncated === true)
+        ? { on: scrollHistory, toggle: () => setScrollHistory((current) => !current) }
+        : undefined,
   });
   const notice =
     !failed && otherInput ? (
       <Tag tone="neutral">{`${holderLabel(otherInput.holder)} just typed`}</Tag>
     ) : undefined;
-  // Native bar (phone stack and iPad detail column): title, view switch, and `More` (design decision 0126).
-  const nativeBar =
-    props.pageHeader === undefined
-      ? undefined
-      : {
-          ...props.pageHeader,
-          right: [
-            {
-              kind: "button" as const,
-              icon: "ellipsis-horizontal" as const,
-              accessibilityLabel: "More",
-              testID: `${tools.testID}-button`,
-              onPress: tools.open,
-            },
-          ],
-        };
+  const nativeBar = props.pageHeader && {
+    ...props.pageHeader,
+    right: [tools.barItem],
+  };
   usePageHeader(nativeBar);
 
   return {

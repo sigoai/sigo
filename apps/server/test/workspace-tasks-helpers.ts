@@ -1,4 +1,8 @@
-import { TASK_SYNC_COLLECTIONS, createTaskOptimistically } from "@sigo/tasks/client";
+import {
+  TASK_SYNC_COLLECTIONS,
+  createTaskOptimistically,
+  type CreateTaskOptimisticallyInput,
+} from "@sigo/tasks/client";
 import {
   openWorkspaceSyncSession,
   type WorkspaceSyncConnectWebSocket,
@@ -168,7 +172,7 @@ export async function withTasks(
   service: TestService,
   token: string,
   workspaceId: string,
-  titles: readonly string[],
+  inputs: readonly (string | CreateTaskOptimisticallyInput)[],
 ) {
   const session = openWorkspaceSyncSession({
     workspaceId,
@@ -181,8 +185,13 @@ export async function withTasks(
   try {
     await session.ready;
     const created = [];
-    for (const title of titles) {
-      created.push(await createTaskOptimistically(session, { title }).confirmed);
+    for (const input of inputs) {
+      created.push(
+        await createTaskOptimistically(
+          session,
+          typeof input === "string" ? { title: input } : input,
+        ).confirmed,
+      );
     }
     return created;
   } finally {

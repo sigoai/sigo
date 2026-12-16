@@ -25,7 +25,8 @@ async function navigationCore(
       type: "block",
       ...(terminal && { content: { terminal } }),
     });
-    async function writeLayout(version: number, rightAddress: string | undefined) {
+    async function writeLayout(version: number, rightAddress: string | undefined, single = false) {
+      const leftPane = pane("nav-left", emptySource ? undefined : "t7");
       const layout = await layoutRpc(core.socketPath, "doc.set", {
         version,
         value: {
@@ -38,14 +39,13 @@ async function navigationCore(
                 {
                   id: "nav-first",
                   name: tabNames[0],
-                  root: {
-                    id: "nav-row",
-                    type: "row",
-                    children: [
-                      pane("nav-left", emptySource ? undefined : "t7"),
-                      pane("nav-right", rightAddress),
-                    ],
-                  },
+                  root: single
+                    ? leftPane
+                    : {
+                        id: "nav-row",
+                        type: "row",
+                        children: [leftPane, pane("nav-right", rightAddress)],
+                      },
                 },
                 ...tabNames.slice(1, -1).map((name, index) => ({
                   id: `nav-extra-${index}`,
@@ -64,6 +64,7 @@ async function navigationCore(
     return {
       core,
       addRight: () => writeLayout(1, right),
+      removeRight: () => writeLayout(1, undefined, true),
       rightAddress: right,
       lastAddress: last,
       left: probe,
@@ -207,7 +208,7 @@ test("the tab strip scrolls in a narrow window while Create remains visible", as
   }
 });
 
-test("macOS 原生方向键与末尾标签交接输入，无目标序号停用 @desktop", async () => {
+test("macOS tab shortcuts restore pane input and skip unavailable tabs @desktop", async () => {
   const testInfo = test.info();
   test.skip(
     process.platform !== "darwin" ||
@@ -242,35 +243,74 @@ test("macOS 原生方向键与末尾标签交接输入，无目标序号停用 @
     await nativeKey(app, "3", ["meta"]);
     await expect(tab(page, "起点")).toHaveAttribute("aria-selected", "true");
     await nativeKey(app, "Right", ["meta", "alt"]);
-    await expect(
-      paneByTitle(page, "nav-right").getByRole("textbox", { name: "Terminal input" }),
-    ).toBeFocused();
+    const rightInput = paneByTitle(page, "nav-right").getByRole("textbox", {
+      name: "Terminal input",
+    });
+    const lastInput = paneByTitle(page, "nav-last").getByRole("textbox", {
+      name: "Terminal input",
+    });
+    await expect(rightInput).toBeFocused();
     await page.keyboard.type("B");
     await expect.poll(async () => (await right()).keys).toBe("42");
+
+    await nativeKey(app, "2", ["meta"]);
+    await expect(lastInput).toBeFocused();
+    await page.keyboard.type("C");
+    await expect.poll(async () => (await last()).keys).toBe("43");
+    await nativeKey(app, "1", ["meta"]);
+    await expect(rightInput).toBeFocused();
+    await page.keyboard.type("D");
+    await expect.poll(async () => (await right()).keys).toBe("4244");
+
+    await nativeKey(app, "Tab", ["control"]);
+    await expect(lastInput).toBeFocused();
+    await nativeKey(app, "Tab", ["control", "shift"]);
+    await expect(rightInput).toBeFocused();
+
     await nativeKey(app, "P", ["meta", "shift"]);
     const palette = page.getByRole("dialog", { name: "Command palette" });
     // Cmd+Shift+P opens the Commands Scope (ADR-0065), whose field asks for Commands only.
-    await palette.getByPlaceholder("Search Commands").fill("Previous pane");
-    await palette.getByRole("option", { name: /^Previous pane/ }).click();
+    const search = palette.getByPlaceholder("Search Commands");
+    await search.fill("Previous pane");
+    await expect(palette.getByRole("option", { name: /^Previous pane/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await search.press("Enter");
     await expect(
       paneByTitle(page, "nav-left").getByRole("textbox", { name: "Terminal input" }),
     ).toBeFocused();
     await nativeKey(app, "9", ["meta"]);
     await expect(tab(page, "末尾")).toHaveAttribute("aria-selected", "true");
-    const destination = paneByTitle(page, "nav-last").getByRole("region", {
-      name: "Terminal screen",
-    });
-    await expect(destination).toBeFocused();
-    await destination.press("Enter");
-    await page.keyboard.type("C");
-    await expect.poll(async () => (await last()).keys).toBe("43");
-    const actual = { left: await left(), right: await right(), last: await last() };
-    expect(actual.left).toMatchObject({ pid: original.left.pid, keys: "41" });
-    expect(actual.right).toMatchObject({ pid: original.right.pid, keys: "42" });
-    expect(actual.last).toMatchObject({ pid: original.last.pid, keys: "43" });
+    await expect(lastInput).toBeFocused();
+    await page.keyboard.type("E");
+    await expect.poll(async () => (await last()).keys).toBe("4345");
     await expect.poll(menu).toEqual([false, false]);
     await page.screenshot({ path: join(evidenceDir("SIGO-237"), "desktop-last-tab.png") });
-    await testInfo.attach("隔离 PTY", { body: JSON.stringify({ original, actual }) });
+
+    await nativeKey(app, "1", ["meta"]);
+    await expect(paneByTitle(page, "nav-left").getByRole("textbox")).toBeFocused();
+    await nativeKey(app, "Right", ["meta", "alt"]);
+    await expect(rightInput).toBeFocused();
+    await nativeKey(app, "2", ["meta"]);
+    await expect(lastInput).toBeFocused();
+    await fixture.removeRight();
+    await expect(
+      page.locator('.workbench-tree[data-scene-tab="nav-last"]:visible'),
+    ).toHaveAttribute("data-scene-layout", "2");
+    await nativeKey(app, "1", ["meta"]);
+    const leftInput = paneByTitle(page, "nav-left").getByRole("textbox", {
+      name: "Terminal input",
+    });
+    await expect(leftInput).toBeFocused();
+    await expect(paneByTitle(page, "nav-right")).toHaveCount(0);
+    await page.keyboard.type("F");
+    await expect.poll(async () => (await left()).keys).toBe("4146");
+    const actual = { left: await left(), right: await right(), last: await last() };
+    expect(actual.left).toMatchObject({ pid: original.left.pid, keys: "4146" });
+    expect(actual.right).toMatchObject({ pid: original.right.pid, keys: "4244" });
+    expect(actual.last).toMatchObject({ pid: original.last.pid, keys: "4345" });
+    await testInfo.attach("Isolated PTY", { body: JSON.stringify({ original, actual }) });
   } finally {
     await cleanUp(
       () => app?.close(),

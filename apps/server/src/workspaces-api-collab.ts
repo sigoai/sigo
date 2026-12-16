@@ -1,7 +1,10 @@
 import { WebCors, type AccountService, type AccountServiceConfig } from "@sigo/accounts/server";
 import {
   COLLAB_ROOM_PROTOCOL,
+  COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES,
   DOCUMENT_EDIT_REQUEST_MAX_BYTES,
+  collabRoomSyncRequestSchema,
+  descriptionConversionRequestSchema,
   formatCollabRoomObjectName,
   parseCollabRoomId,
   saveDocumentEditInputSchema,
@@ -9,14 +12,14 @@ import {
 } from "@sigo/collab/schema";
 import { readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 
-import type { CollabRoom } from "./collab-room.ts";
-import type { Database } from "./database.ts";
 import {
-  authenticateWorkspaceToken,
-  isAllowedWorkspaceOrigin,
+  authenticateAccountSyncToken,
+  isAllowedAccountSyncOrigin,
   readBearerToken,
   readWebSocketCredential,
-} from "./workspace-auth.ts";
+} from "./account-sync-auth.ts";
+import type { CollabRoom } from "./collab-room.ts";
+import type { Database } from "./database.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import {
   rateLimitedResponse,
@@ -27,7 +30,7 @@ import {
 // Collab room routes: hibernating WebSocket admission for the editor, plus HTTP document edit reads/writes
 // and revision list/restore. Membership is checked in D1 before any `CollabRoom` DO is instantiated.
 
-async function readDocumentEditBody(request: Request): Promise<unknown> {
+async function readBoundedJsonBody(request: Request, maxBytes: number): Promise<unknown> {
   const reader = request.body?.getReader();
   if (!reader) return;
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
@@ -38,7 +41,7 @@ async function readDocumentEditBody(request: Request): Promise<unknown> {
       const { value, done } = await reader.read();
       if (done) break;
       length += value.length;
-      if (length > DOCUMENT_EDIT_REQUEST_MAX_BYTES) {
+      if (length > maxBytes) {
         await reader.cancel();
         return;
       }
@@ -80,12 +83,12 @@ export async function handleCollabRoomApi(
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response(null, { status: 426 });
     }
-    if (!isAllowedWorkspaceOrigin(config.webOrigin, request.headers.get("Origin"))) {
+    if (!isAllowedAccountSyncOrigin(config.webOrigin, request.headers.get("Origin"))) {
       return new Response(null, { status: 403 });
     }
     const token = readWebSocketCredential(request, COLLAB_ROOM_PROTOCOL);
     if (!token) return new Response(null, { status: 401 });
-    const accountId = await authenticateWorkspaceToken(accounts, token);
+    const accountId = await authenticateAccountSyncToken(accounts, token);
     if (!accountId) return new Response(null, { status: 401 });
 
     // Pre-check D1 existence & active membership BEFORE instantiating any DO so forged workspaceIds
@@ -108,7 +111,7 @@ export async function handleCollabRoomApi(
   }
 
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateWorkspaceToken(accounts, token) : undefined;
+  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
   if (!accountId) {
     return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
   }
@@ -148,7 +151,9 @@ export async function handleCollabRoomApi(
     }
     if (request.method === "POST") {
       if (admission.role === "guest") return respond({ error: "guest_read_only" }, 403);
-      const parsed = saveDocumentEditInputSchema.safeParse(await readDocumentEditBody(request));
+      const parsed = saveDocumentEditInputSchema.safeParse(
+        await readBoundedJsonBody(request, DOCUMENT_EDIT_REQUEST_MAX_BYTES),
+      );
       if (!parsed.success) return respond({ error: "invalid_edit" }, 400);
       const result = await room.saveDocumentEdit(accountId, parsed.data);
       if (result.kind === "saved") return respond(result, 200);
@@ -161,6 +166,70 @@ export async function handleCollabRoomApi(
       };
       return respond(result, statuses[result.code]);
     }
+  }
+
+  if (
+    route.mode === "description-conversion" &&
+    parsedRoom.entityType === "task" &&
+    request.method === "POST"
+  ) {
+    const respond = (value: unknown, status: number) =>
+      cors.apply(
+        request,
+        Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
+      );
+    if (admission.role === "guest") {
+      return respond(
+        {
+          kind: "rejected",
+          code: "guest_read_only",
+          message: "Guests have read-only access.",
+        },
+        403,
+      );
+    }
+    const parsed = descriptionConversionRequestSchema.safeParse(
+      await readBoundedJsonBody(request, 2048),
+    );
+    if (!parsed.success)
+      return respond(
+        {
+          kind: "rejected",
+          code: "invalid_request",
+          message: "Invalid description conversion.",
+        },
+        400,
+      );
+    const result = await collabRooms
+      .getByName(objectName)
+      .changeTaskDescriptionConversion(accountId, parsed.data);
+    return respond(result, 200);
+  }
+
+  if (route.mode === "sync" && request.method === "POST") {
+    const respond = (value: unknown, status: number) =>
+      cors.apply(
+        request,
+        Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
+      );
+    const parsed = collabRoomSyncRequestSchema.safeParse(
+      await readBoundedJsonBody(request, COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES),
+    );
+    if (!parsed.success) {
+      return respond({ error: "invalid_request", message: "Invalid offline sync request." }, 400);
+    }
+    const result = await collabRooms.getByName(objectName).syncOfflineState(accountId, parsed.data);
+    if (result.ok) {
+      return respond(result.response, 200);
+    }
+    const statuses = {
+      not_found: 404,
+      read_only: 403,
+      invalid_request: 400,
+      size_limit_exceeded: 413,
+      write_unavailable: 503,
+    };
+    return respond({ error: result.code, message: result.message }, statuses[result.code]);
   }
 
   if (parsedRoom.entityType === "document") {
@@ -206,8 +275,12 @@ export async function handleCollabRoomApi(
       ...(admission.displayName !== undefined && { actorName: admission.displayName }),
     });
     if (!restored.ok) {
-      const status =
-        restored.code === "not_found" ? 404 : restored.code === "size_limit_exceeded" ? 413 : 400;
+      const status = {
+        not_found: 404,
+        size_limit_exceeded: 413,
+        invalid_room: 400,
+        write_unavailable: 503,
+      }[restored.code];
       return cors.apply(
         request,
         Response.json(

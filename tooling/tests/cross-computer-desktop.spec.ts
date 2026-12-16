@@ -16,7 +16,7 @@ import {
   makeRepository,
   spaceRow,
 } from "./cross-computer-fixture.ts";
-import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
+import { launchDesktop, showAllDesktopComputers, signInDesktop } from "./desktop-fixture.ts";
 import { runHostDaemon, runDevices, runDevicesAsync, runLogin } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { captureWorkbench, classifyWorkbench } from "./space-switch-frames.ts";
@@ -245,6 +245,7 @@ test.describe("桌面汇总账号下的电脑", () => {
         channel = await installChannelGate(window);
         await signInDesktop(app, window, service, github);
         await window.goto(new URL("/", window.url()).href);
+        await showAllDesktopComputers(window);
       } else {
         channel = await installChannelGate(page);
         await openBrowser(page, localRoot, local.socket, service.origin);

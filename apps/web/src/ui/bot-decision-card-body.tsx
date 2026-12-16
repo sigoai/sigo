@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type * as React from "react";
 
+import { QuestionOptions, QuestionSteps } from "./bot-decision-card-question.tsx";
 import { BTN_BASE, TurnErrorBody } from "./bot-decision-card-shared.tsx";
 import { cn } from "./lib/utils.ts";
 
@@ -26,6 +27,8 @@ export interface DecisionBodyProps {
   readonly settingContent: React.ReactNode | undefined;
   readonly previewBusy: boolean;
   readonly onAnswer: ((answer: BotDecisionAnswer) => void) | undefined;
+  /** The agent's own `Other`: opens the card's reply, since it takes a typed answer. */
+  readonly onTyped: () => void;
   readonly onOpenPreview: (() => void) | undefined;
   readonly onWakePreview: (() => void) | undefined;
   readonly onOpenFileDiff: ((filePath?: string) => void) | undefined;
@@ -41,6 +44,7 @@ export function DecisionBody({
   settingContent,
   previewBusy,
   onAnswer,
+  onTyped,
   onOpenPreview,
   onWakePreview,
   onOpenFileDiff,
@@ -50,28 +54,31 @@ export function DecisionBody({
 
   return (
     <>
-      {/* Question body */}
-      {card.kind === "question" && (
-        <>
-          <p className="m-0 text-body whitespace-pre-wrap">{card.payload.prompt}</p>
-          <div role="group" aria-label="Quick options" className="flex flex-col gap-1.5">
-            {card.payload.options.map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
+      {/* Question body: one question, or several asked in turn (decision 0141) */}
+      {card.kind === "question" &&
+        (card.payload.questions ? (
+          <QuestionSteps
+            key={card.id}
+            questions={card.payload.questions}
+            disabled={disabled}
+            onPicks={(picks) => onAnswer?.({ kind: "picks", picks })}
+            onTyped={onTyped}
+          />
+        ) : (
+          <>
+            <p className="m-0 text-body whitespace-pre-wrap">{card.payload.prompt}</p>
+            {card.payload.options.length > 0 && (
+              <QuestionOptions
+                options={card.payload.options}
                 disabled={disabled}
-                data-slot="decision-question-option"
-                data-option-key={opt.key}
-                onClick={() => onAnswer?.({ kind: "option", optionKey: opt.key, label: opt.label })}
-                className="flex min-h-7.5 cursor-pointer items-center gap-2.5 rounded-capsule border-0 bg-surface-popover px-3.5 py-1 text-left text-body text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:text-fg-disabled"
-              >
-                <span className="font-mono text-caption text-fg-subtle">{opt.key}</span>
-                <span className="min-w-0 flex-1">{opt.label}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+                onPick={(opt) =>
+                  onAnswer?.({ kind: "option", optionKey: opt.key, label: opt.label })
+                }
+                onTyped={onTyped}
+              />
+            )}
+          </>
+        ))}
 
       {/* Guardrail body */}
       {card.kind === "guardrail" && (

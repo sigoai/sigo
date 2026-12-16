@@ -11,7 +11,7 @@ import type { RequestCardProps } from "./request-card.tsx";
 export type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
 
 /** Data for the Request card; callbacks are supplied by ChatThread's `onKey` / `onTerminal`. */
-export type ChatRequest = Omit<RequestCardProps, "onKey" | "onTerminal">;
+export type ChatRequest = Omit<RequestCardProps, "onKey" | "onAnswer" | "onTerminal">;
 
 /** The live row (decisions 0117, 0119, 0120): what the agent is doing now, then elapsed time and tokens. */
 export interface ChatActivity {
@@ -67,6 +67,8 @@ export interface ChatThreadProps {
   onCopy?: ((text: string) => void) | undefined;
   /** Key or option pressed on the Request card. */
   onKey: (key: string) => void;
+  /** Several questions answered on the Request card (decision 0141): each question's picked option keys, in order. */
+  onAnswer?: ((picks: readonly (readonly string[])[]) => void) | undefined;
   /** Request card "Handle in terminal" action: switches back to the terminal view. */
   onTerminal: () => void;
   /** When embedded inside PaneCard, omit its own `surface-card` background to follow the card. */

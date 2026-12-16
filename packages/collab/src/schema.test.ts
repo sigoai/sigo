@@ -5,12 +5,14 @@ import {
   COLLAB_MAX_STATE_BYTES,
   COLLAB_REVISION_IDLE_MS,
   COLLAB_ROOM_PROTOCOL,
+  COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
   collabRevisionR2Key,
   collabRoomPath,
   createCollabExtensions,
   formatCollabRoomObjectName,
   formatTaskDescriptionRoomId,
   getCollabProseMirrorSchema,
+  getCollabSizeStatus,
   isAllowedCollabAttachmentMimeType,
   isWithinCollabSizeLimit,
   markdownToProseMirrorJson,
@@ -93,10 +95,16 @@ describe("@sigo/collab/schema", () => {
       expect(readCollabRoomRoute("/v1/workspaces/ws-abc/sync")).toBeUndefined();
       expect(collabRevisionR2Key("ws-abc", "rev-1")).toBe("workspaces/ws-abc/revisions/rev-1.md");
       expect(COLLAB_MAX_STATE_BYTES).toBe(512 * 1024);
+      expect(COLLAB_SIZE_WARNING_THRESHOLD_BYTES).toBe(400 * 1024);
       expect(COLLAB_REVISION_IDLE_MS).toBe(5 * 60 * 1000);
       expect(COLLAB_ROOM_PROTOCOL).toBe("sigo-collab-room.v1");
       expect(isWithinCollabSizeLimit(512 * 1024)).toBe(true);
       expect(isWithinCollabSizeLimit(512 * 1024 + 1)).toBe(false);
+      expect(getCollabSizeStatus(0)).toBe("ok");
+      expect(getCollabSizeStatus(400 * 1024 - 1)).toBe("ok");
+      expect(getCollabSizeStatus(400 * 1024)).toBe("approaching");
+      expect(getCollabSizeStatus(512 * 1024)).toBe("approaching");
+      expect(getCollabSizeStatus(512 * 1024 + 1)).toBe("exceeded");
     });
 
     it("formats and parses Workspace attachment upload/read routes and validates MIME types", () => {
@@ -225,7 +233,7 @@ describe("@sigo/collab/schema", () => {
       expect(yjsStateToMarkdown(markdownToYjsState("   \n\n  "))).toBe("");
     });
 
-    it("preserves unsupported markdown syntax (GFM tables, raw HTML blocks, footnotes) as plain text without dropping content", () => {
+    it("parses GFM tables natively and preserves unsupported markdown syntax (raw HTML blocks, embeds, footnotes) as plain text without dropping content", () => {
       const source = [
         "Intro paragraph",
         "",
@@ -235,12 +243,15 @@ describe("@sigo/collab/schema", () => {
         "",
         '<custom-widget data-id="7">Widget body</custom-widget>',
         "",
+        '<iframe src="https://example.com/embed" title="Embedded chart"></iframe>',
+        "",
         "Note with footnote[^1].",
         "",
         "[^1]: Footnote explanation text.",
       ].join("\n");
 
       const json = markdownToProseMirrorJson(source);
+      expect(json.content?.some((node) => node.type === "table")).toBe(true);
       const viaJson = proseMirrorJsonToMarkdown(json);
       const viaYjs = yjsStateToMarkdown(markdownToYjsState(source));
 
@@ -251,6 +262,7 @@ describe("@sigo/collab/schema", () => {
       expect(viaYjs).toContain("Alpha");
       expect(viaYjs).toContain("Beta");
       expect(viaYjs).toContain("Widget body");
+      expect(viaYjs).toContain("Embedded chart");
       expect(viaYjs).toContain("Footnote explanation text.");
     });
 

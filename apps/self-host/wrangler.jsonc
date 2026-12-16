@@ -14,7 +14,10 @@
     { "binding": "DB", "database_name": "sigo", "migrations_dir": "../server/migrations" },
   ],
   // R2 bucket for Cloud environment DirectoryBackup archives and zero-wake EncryptedBotReadSnapshot blobs (ADR-0030).
-  "r2_buckets": [{ "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" }],
+  "r2_buckets": [
+    { "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" },
+    { "binding": "EXPLAINER_CONTENT", "bucket_name": "sigo-explainers" },
+  ],
   // Scheduled cleanup for Lock Screen Live Activities (end when counts hit zero, expire after 8 hours).
   "triggers": { "crons": ["*/5 * * * *"] },
   "durable_objects": {
@@ -23,6 +26,7 @@
       { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
       { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
       { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
+      { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
     ],
   },
   // Tags already applied by earlier self-host bundles; append new ones, never rewrite these.
@@ -40,5 +44,6 @@
     { "tag": "v3", "new_sqlite_classes": ["CloudEnvironmentDO"] },
     { "tag": "v4", "new_sqlite_classes": ["WorkspaceStore"] },
     { "tag": "v5", "new_sqlite_classes": ["CollabRoom"] },
+    { "tag": "v6", "new_sqlite_classes": ["ExplainerStore"] },
   ],
 }

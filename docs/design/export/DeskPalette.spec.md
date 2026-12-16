@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:9c9093dd4853cdc4`
+- Source hash: `sha256:3dab77935c58d71b`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,14 +16,19 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | empty / results / spaces / spaces-switching / actions / inside | "empty" |
+| `view` | enum | empty / results / spaces / spaces-switching / actions / inside / pane-name / pane-commands | "empty" |
+| `explainerResults` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=empty / results / spaces / spaces-switching / actions / inside | desktop | partial | 0 |
+| view=empty / results / spaces / spaces-switching / actions / inside | desktop | partial | 1 |
 | view=empty / results / spaces / actions / inside | web | partial | 0 |
+| view=pane-name | desktop | partial | 1 |
+| view=pane-commands | desktop | partial | 0 |
+| view=pane-name | web | partial | 1 |
+| view=pane-commands | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
 
@@ -41,10 +46,14 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 | view=actions | light | `DeskPalette/view-actions.light.png` |
 | view=inside | dark | `DeskPalette/view-inside.dark.png` |
 | view=inside | light | `DeskPalette/view-inside.light.png` |
+| view=pane-name | dark | `DeskPalette/view-pane-name.dark.png` |
+| view=pane-name | light | `DeskPalette/view-pane-name.light.png` |
+| view=pane-commands | dark | `DeskPalette/view-pane-commands.dark.png` |
+| view=pane-commands | light | `DeskPalette/view-pane-commands.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}})
+- **DeskShell** (theme={{theme}}, explainer-entry={{explainerEntry}})
 
 ## Token
 
@@ -67,9 +76,14 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{g.rows}}` as `r`
         - div role=“option” aria-selected=“{{r.selected}}”
           - “{{r.lead}}”
+          - if `{{r.isPage}}`
+            - svg
           - “{{r.pre}}”
           - “{{r.hit}}”
           - “{{r.post}}”
+          - “{{r.metaPre}}”
+          - “{{r.metaHit}}”
+          - “{{r.metaPost}}”
           - “{{r.meta}}”
           - “{{r.kind}}”
           - kbd “{{r.kbd}}”
@@ -134,6 +148,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “n out”
 - “⌘↵ Open in new window”
 - “esc Clear”
+- “Who”
+- “s a feature flag”
+- “Explainer”
+- “How a terminal reaches your phone”
+- “Only one device”
+- “s the terminal at a time”
+- “SIGO-688 Hand over”
+- “from the lock screen”
+- “↵ Open at match”
 - “Search Spaces”
 - “Spaces”
 - “Remove Spaces scope”
@@ -158,11 +181,28 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pnpm dev”
 - “~/repos/github/sigoai/sigo”
 - “⌘↵ Open in right pane”
+- “codex — Review MR 769”
+- “In progress · edgex-web”
+- “Auth”
+- “claude — Compare token formats”
+- “Waiting for reply · cedar”
+- “Token”
+- “SIGO-701 Device”
+- “Sigo · Planned”
+- “Commands”
+- “Remove Commands scope”
+- “Rename”
+- “SIGO-13 wrap-up”
+- “Copy terminal ID”
+- “Zoom”
+- “Close”
+- “(keep running)”
+- “⌘W”
+- “↵ Run”
 - “Open”
 - “Open in new window”
 - “New tab here”
 - “⌘T”
-- “Rename”
 - “⌘R”
 - “Copy path”
 - “⇧⌘C”

@@ -22,6 +22,7 @@ function makeMenuProps(overrides: Partial<PaneMenuProps> = {}): PaneMenuProps {
       change: vi.fn(),
       increase: vi.fn(),
       decrease: vi.fn(),
+      reset: vi.fn(),
     },
     close: { disabled: false, onClose: vi.fn() },
     end: { disabled: false, onEnd: vi.fn() },

@@ -165,7 +165,7 @@ test.describe("Unified contextual Right rail & Bot home (SIGO-816)", () => {
       await expect(homePanel.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
       await expect(homePanel.locator('[data-slot="bot-home-identity"]')).toHaveCount(0);
       await homePanel.getByRole("button", { name: "Back to Home" }).click();
-      await expect(homePanel.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+      await expect(homePanel.getByRole("tablist", { name: "Home", exact: true })).toBeVisible();
       await expect(homePanel.locator('[data-slot="bot-home-identity"]')).toBeVisible();
 
       await homePanel.locator('[data-slot="bot-material-row"][data-doc-kind="soul"]').click();

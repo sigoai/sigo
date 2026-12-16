@@ -72,6 +72,8 @@ export class LocalVtStreamEvents {
         return;
       case "retake":
         return host.attention().retake();
+      case "takeAborted":
+        return host.attention().takeAborted(event.takeId);
       case "redrawn":
         return host.attention().cancelRedraws();
       case "winch":

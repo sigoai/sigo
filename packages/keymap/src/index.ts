@@ -7,7 +7,7 @@ import {
   type DesktopPlatform,
   type ShortcutId,
 } from "./desktop-defaults.ts";
-import { desktopLayoutCharacter } from "./key-character.ts";
+import { desktopLayoutCharacter, periodShortcutCharacter } from "./key-character.ts";
 
 export { desktopLayoutCharacter, macosMetaAltLetter, macosShiftBracket } from "./key-character.ts";
 export { isTerminalEditShortcut, TERMINAL_EDIT_SHORTCUTS } from "./desktop-defaults.ts";
@@ -102,6 +102,8 @@ const desktopCommandBase = [
   "close-pane",
   "terminal-search",
   "redraw-terminal",
+  "rename-pane",
+  "copy-terminal-id",
   "copy",
   "paste",
 ] as const;
@@ -163,6 +165,7 @@ function matchesChord(chord: string, press: DesktopPress) {
     press.shiftKey !== parts.includes("Shift")
   )
     return false;
+  if (name === ".") return periodShortcutCharacter(press) === ".";
   if (name.startsWith("Numpad"))
     return (
       (press.code === name && press.key === name.slice(6)) ||
@@ -192,7 +195,7 @@ export function desktopShortcutLayoutConfirmed(
   characters: ReadonlySet<string>,
 ): boolean {
   // Font-size symbols can be confirmed from the event itself; the Shift required to produce them does not appear in the layout base-key map.
-  if (isTerminalFontShortcut(id)) return true;
+  if (isTerminalFontShortcut(id) || id === "copy-terminal-id") return true;
   const chord = desktopDefaultChords(id, platform)[0];
   const name = chord?.split("+").at(-1);
   const character = name ? characterForBinding(name) : undefined;

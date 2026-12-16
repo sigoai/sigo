@@ -33,16 +33,17 @@ The selected tab is a flat `fill-segment-on` thumb with no shadow. An open menu 
 
 ## Props mapping
 
-| Board       | Code | Notes                                                                          |
-| ----------- | ---- | ------------------------------------------------------------------------------ |
-| `platform`  | —    | Pending: Desktop and Web share one component.                                  |
-| `tab`       | —    | Pending: the selected feature tab, remembered per person per Workspace.        |
-| `menu`      | —    | Pending: which bar menu is open.                                               |
-| `workspace` | —    | Pending: comes from the current Workspace (name, key, color tile, membership). |
-| `primary`   | —    | Pending: hidden when the selected tab shows its own empty-state action.        |
-| `offline`   | —    | Pending: the Workspace replica is offline; the label counts unsynced changes.  |
-| `pending`   | —    | Pending: online with unsynced changes (for example a Document sync failure).   |
-| `guest`     | —    | Pending: the viewer's Workspace role is `Guest`.                               |
+| Board          | Code    | Notes                                                                                                 |
+| -------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `platform`     | —       | Pending: Desktop and Web share one component.                                                         |
+| `tab`          | —       | Pending: the selected feature tab, remembered per person per Workspace.                               |
+| `menu`         | —       | Pending: which bar menu is open.                                                                      |
+| `workspace`    | —       | Pending: comes from the current Workspace (name, key, color tile, membership).                        |
+| `primary`      | —       | Pending: hidden when the selected tab shows its own empty-state action.                               |
+| `offline`      | —       | Pending: the Workspace replica is offline; the label counts unsynced changes.                         |
+| `pending`      | —       | Pending: online with unsynced changes (for example a Document sync failure).                          |
+| `explainerTab` | Pending | Selects Explainers after Designs and hides the primary button in `DeskExplainerList` (decision 0146). |
+| `guest`        | —       | Pending: the viewer's Workspace role is `Guest`.                                                      |
 
 ## Tokens
 

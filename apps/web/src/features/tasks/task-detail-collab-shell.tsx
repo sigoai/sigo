@@ -9,6 +9,7 @@ import {
   TaskCollabDescriptionEditor,
   type TaskDescriptionHistoryPreview,
 } from "./task-collab-description-editor.tsx";
+import { TaskDescriptionConversionNotices } from "./task-description-conversion-notices.tsx";
 import {
   buildRevisionPreviewMeta,
   TaskDescriptionHistoryPanel,
@@ -72,6 +73,8 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
     getAuthToken,
     setCollabRoomActive,
     showInfoToast,
+    descriptionConversion,
+    toastNotice,
   } = useWorkspaceTasksSession();
 
   const statusesQuery = useWorkspaceTaskStatuses(session);
@@ -199,6 +202,7 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
         readOnly,
         historyOpen: slotHistoryOpen,
         onCloseHistory,
+        onShowSubTasks,
       }) => {
         const activePreview: TaskDescriptionHistoryPreview | null =
           slotHistoryOpen && previewRevision
@@ -212,18 +216,34 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
             : null;
 
         return (
-          <TaskCollabDescriptionEditor
-            workspaceId={workspace.id}
-            serviceOrigin={serviceOrigin}
-            task={slotTask}
-            isClosedTask={isClosedTask}
-            isOffline={isOffline}
-            readOnly={readOnly}
-            getToken={getAuthToken}
-            currentUser={currentUser}
-            historyPreview={activePreview}
-            onActiveRoomChange={setCollabRoomActive}
-          />
+          <>
+            <TaskCollabDescriptionEditor
+              workspaceId={workspace.id}
+              serviceOrigin={serviceOrigin}
+              task={slotTask}
+              isClosedTask={isClosedTask}
+              isOffline={isOffline}
+              readOnly={readOnly}
+              getToken={getAuthToken}
+              currentUser={currentUser}
+              historyPreview={activePreview}
+              onActiveRoomChange={setCollabRoomActive}
+              onConvertSelection={
+                descriptionConversion
+                  ? (selection) => descriptionConversion.start(slotTask.id, selection)
+                  : undefined
+              }
+            />
+            {descriptionConversion && (
+              <TaskDescriptionConversionNotices
+                taskId={slotTask.id}
+                conversion={descriptionConversion}
+                canMutate={canMutate}
+                toastMessage={toastNotice?.message}
+                onShowSubTasks={onShowSubTasks}
+              />
+            )}
+          </>
         );
       }}
       renderHistoryPanel={({ task: slotTask, isNarrow, onClose }) => (

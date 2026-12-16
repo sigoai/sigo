@@ -86,6 +86,20 @@ describe("LocalVtAttention 恢复门控（SIGO-257，移植到数据通道）", 
     expect(gated).toEqual([]);
   });
 
+  it("allows new input after the worker aborts the pending take", () => {
+    const { attention, mount, viewer, gated } = setup(true);
+    viewer.painted = true;
+    attention.claim("user");
+    attention.control(control("none"));
+    expect(attention.taking).toBe(true);
+    attention.takeAborted(1);
+    expect(gated).toEqual([true, false]);
+    expect(attention.takeForInput()).toBe(2);
+    attention.takeAborted(1);
+    expect(attention.taking).toBe(true);
+    expect(mount.take).toHaveBeenCalledTimes(2);
+  });
+
   it("恢复期间别的设备持有输入权时不抢，画面与控制状态到齐后解除门控", () => {
     const { attention, mount, viewer, gated } = setup(true);
     expect(gated).toEqual([true]);

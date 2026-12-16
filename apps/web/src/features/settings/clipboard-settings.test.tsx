@@ -22,7 +22,7 @@ test("enabling copy on select from legacy settings preserves exit key and persis
   const control = screen.getByRole("switch", { name: "Copy on select" });
   expect(control).not.toBeChecked();
   expect(control).toHaveAccessibleDescription(
-    "When on, selecting text in a terminal copies it to the system clipboard. Applies only to this browser or desktop app.",
+    "Selecting text in a terminal copies it. Applies to this browser only.",
   );
 
   await user.tab();

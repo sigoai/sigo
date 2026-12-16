@@ -7,9 +7,9 @@
 @import "./ui/styles/sonner.css";
 @import "./ui/styles/reduced-motion.css";
 @import "./features/files/file-peek.css";
-@import "./features/files/file-pane.css";
 @import "./features/files/files-actions.css";
 @import "./features/tasks/task-collab-editor.css";
+@import "./features/documents/documents.css";
 
 /* Element-level global styles live in Tailwind's base layer (after preflight) so component utilities can override them;
    when unlayered, rules like `p { color }` override component color utilities (SIGO-145). */
@@ -358,7 +358,7 @@
 }
 /* The canvas (z-index 1, first child of main area) must sit above card backgrounds and below z-indexed overlays inside cards (search bar, history boundary hint,
    jump-to-bottom): cards cannot create their own stacking context, so z-1 on the focused card does not apply here (cards never overlap, differing only in shadow order). */
-.workbench-tree[data-engine-layout] [data-slot="pane-card"] {
+.workbench-tree[data-engine-layout] :is([data-pane-frame], [data-slot="pane-card"]) {
   z-index: auto;
 }
 /* Pane title bars on the canvas (SIGO-303, drawn natively from tokens and card metadata since SIGO-529): once the canvas shows the title bar surface and
@@ -460,7 +460,7 @@
   border: 0;
   border-radius: 0;
 }
-.layout-pane [role="status"]:only-child {
+.layout-pane [data-slot="pane-card-content"] > [role="status"]:only-child {
   margin: 0;
   padding: 12px;
 }
@@ -573,7 +573,7 @@
   background: var(--surface-ground);
 }
 /* Shared Workspaces view (decisions 0069 / 0076): covers the main area, both tabs and panes rows, above the open computer, which stays mounted underneath. */
-.workspaces-view {
+:is(.workspaces-view, .workbench-cover) {
   position: relative;
   z-index: 2;
   grid-column: panes-start / panes-end;
@@ -593,11 +593,11 @@
 }
 /* When a required update banner is active, keep full-canvas Bot and Workspaces views strictly below the banner row. */
 .workbench-shell[data-update-banner="true"] [data-slot="bot-chat-shell"],
-.workbench-shell[data-update-banner="true"] .workspaces-view {
+.workbench-shell[data-update-banner="true"] :is(.workspaces-view, .workbench-cover) {
   grid-row: panes-start / panes-end;
 }
 /* Keep row 1 (tabs) covered when Workspaces is mounted above a Computer view with an active update banner, across wide and narrow viewports. */
-.workbench-shell[data-update-banner="true"]:has(> .workspaces-view)::before {
+.workbench-shell[data-update-banner="true"]:has(> :is(.workspaces-view, .workbench-cover))::before {
   content: "";
   grid-area: tabs;
   z-index: 2;
@@ -668,6 +668,10 @@
 }
 .workbench-anchor-left {
   left: 12px;
+}
+.workbench-anchor-left > [data-sidebar-toggle] {
+  width: var(--sidebar-toggle-size);
+  height: var(--sidebar-toggle-size);
 }
 .workbench-anchor-right {
   right: calc(10px + var(--window-controls-width));
@@ -793,6 +797,7 @@ body:has(> [data-slot="desktop-update-restarting"])
 }
 :root {
   --window-controls-width: 0px;
+  --sidebar-toggle-size: 32px;
 }
 /* Windows window controls (WindowControls): three 28px icon buttons, each with a 4px gap before it, pinned right of the rail toggle. */
 :root[data-titlebar="custom"] {
@@ -851,20 +856,38 @@ body:has(> [data-slot="desktop-update-restarting"])
     inset: 0 0 auto;
     height: 44px;
   }
-  & .workbench-shell[data-update-banner="true"]:has(> .workspaces-view)::before {
+  &
+    .workbench-shell[data-update-banner="true"]:has(
+      > :is(.workspaces-view, .workbench-cover)
+    )::before {
     -webkit-app-region: drag;
   }
 }
 :root[data-titlebar="inset"] {
+  --sidebar-anchor-inset: 84px;
+  --sidebar-collapsed-titlebar-inset: 120px;
+
+  &[data-window-full-screen] {
+    /* Center over the Search magnifier: two px-3 insets and half its size-3.75 width. */
+    --sidebar-anchor-inset: calc(var(--spacing) * 7.875 - var(--sidebar-toggle-size) / 2);
+    --sidebar-collapsed-titlebar-inset: calc(
+      var(--sidebar-anchor-inset) + var(--sidebar-toggle-size) + var(--spacing)
+    );
+  }
+
   /* Pin the left toggle right beside macOS traffic lights, and keep tab bar leading space monotonically clear of traffic lights + toggle. */
   & .workbench-anchor-left {
-    left: 84px;
+    left: var(--sidebar-anchor-inset);
   }
   & .workbench-tabs {
-    padding-left: calc(6px + (1 - var(--shell-left-progress)) * 114px);
+    padding-left: calc(
+      6px + (1 - var(--shell-left-progress)) * (var(--sidebar-collapsed-titlebar-inset) - 6px)
+    );
   }
   & .bot-chat-header {
-    padding-left: calc(42px + (1 - var(--shell-left-progress, 1)) * 78px);
+    padding-left: calc(
+      42px + (1 - var(--shell-left-progress, 1)) * (var(--sidebar-collapsed-titlebar-inset) - 42px)
+    );
   }
   & body > #root > header {
     padding-left: 84px;
@@ -898,7 +921,7 @@ body:has(> [data-slot="desktop-update-restarting"])
     padding: 0 calc(46px + var(--window-controls-width)) 0 48px;
   }
   :root[data-titlebar="inset"] .workbench-titlebar {
-    padding-left: 120px;
+    padding-left: var(--sidebar-collapsed-titlebar-inset);
   }
   .workbench-tabs {
     padding: 6px 6px 0;
@@ -910,7 +933,7 @@ body:has(> [data-slot="desktop-update-restarting"])
     padding-left: 6px;
   }
   :root[data-titlebar="inset"] .workbench-shell[data-sidebar="collapsed"] .workbench-tabs {
-    padding-left: 120px;
+    padding-left: var(--sidebar-collapsed-titlebar-inset);
   }
   .workbench-tabs-reveal {
     transition: none;
@@ -919,7 +942,7 @@ body:has(> [data-slot="desktop-update-restarting"])
     left: 10px;
   }
   :root[data-titlebar="inset"] .workbench-anchor-left {
-    left: 84px;
+    left: var(--sidebar-anchor-inset);
   }
   .workbench-anchor-right {
     right: calc(10px + var(--window-controls-width));
@@ -1032,6 +1055,46 @@ body:has(> [data-slot="desktop-update-restarting"])
 }
 .workbench-right-rail-surface[hidden] {
   display: none;
+}
+/* Bot home keeps its own card (decisions 0134, 0137): 6px from the window edges like the Bot conversation card, and 2px
+   in from the rail edge, so the 8px gap to the conversation card ends inside the rail where the resize handle lives. */
+.bot-home-surface {
+  padding: 0 6px 6px 2px;
+}
+.bot-home-card {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* Back + title (+ actions) at the top of the card in Settings and the document editor. */
+.bot-home-card-bar {
+  height: 44px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 6px;
+}
+/* Home view: the settings gear sits in the card's top-right corner, beside the Bot identity, and never scrolls. */
+.bot-home-settings-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+/* Toasts stay over the work area while a docked right rail (Bot home, Files) is open: the rail is where the user just
+   acted, and a toast there would cover its next control. An overlay drawer fills the window, so toasts stay put. */
+html:has(.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay]))
+  [data-sonner-toaster][data-x-position="right"] {
+  right: calc(var(--offset-right) + var(--shell-right-visual, 0px));
+}
+/* The track clips, so the hover line fills the 2px of the gap the rail owns, flush with the card, card-high. */
+.workbench-right-rail-track:has(> #bot-home) .workbench-right-rail-resize-handle::after {
+  left: 0;
+  bottom: 6px;
 }
 /* Bot conversation 44px surface-ground header aligned to the y = 22px title centerline (Decision 0133). */
 .bot-chat-header {

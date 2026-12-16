@@ -1,18 +1,21 @@
 import { encodeHibernationRPCEvent } from "@orpc/server/hibernation";
-import type { DurableObjectSqliteStorage, SqliteStore } from "@sigo/sqlite-store";
+import { createWorkspaceDocumentsModule } from "@sigo/documents/server";
+import type { SqliteStore } from "@sigo/sqlite-store";
 import { createTasksWorkspaceModule } from "@sigo/tasks/server";
 import { workspaceRoleSchema } from "@sigo/workspaces/contract";
 import {
   createProjectsWorkspaceModule,
-  createWorkspaceDocumentsModule,
   WorkspaceStoreKernel,
-  type WorkspaceAlarmScheduler,
   type WorkspaceContentModule,
+  type WorkspaceStorePort,
 } from "@sigo/workspaces/server";
 import { z } from "zod";
 
 import type { CollabRoom } from "./collab-room.ts";
 import { createCollabRoomsWorkspaceModule } from "./collab-rooms-module.ts";
+import type { SyncSocketTransport } from "./sync-socket-transport.ts";
+import { durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
+import type { WorkspaceStore } from "./workspace-store.ts";
 
 // Wiring for the per-Workspace `WorkspaceStore` Durable Object (ADR-0059): shared headers, the hibernation-safe
 // socket attachment shape, bindings, alarm scheduler, content-module registry, and kernel construction.
@@ -36,46 +39,10 @@ const socketAttachmentSchema = z.object({
 });
 export type SocketAttachment = z.infer<typeof socketAttachmentSchema>;
 
-export function adaptStorage(storage: DurableObjectStorage): DurableObjectSqliteStorage {
-  return {
-    sql: {
-      exec(query, ...bindings) {
-        return storage.sql.exec(query, ...bindings);
-      },
-    },
-    transactionSync<T>(closure: () => T): T {
-      return storage.transactionSync(closure);
-    },
-  };
-}
-
-function createAlarmScheduler(storage: DurableObjectStorage): WorkspaceAlarmScheduler {
-  return {
-    async setAlarm(atMs: number): Promise<void> {
-      await storage.setAlarm(atMs);
-    },
-    async deleteAlarm(): Promise<void> {
-      await storage.deleteAlarm();
-    },
-    async getAlarm(): Promise<number | null> {
-      return (await storage.getAlarm()) ?? null;
-    },
-  };
-}
-
 export function parseAttachment(ws: WebSocket): SocketAttachment | null {
   const raw: unknown = ws.deserializeAttachment();
   const parsed = socketAttachmentSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
-}
-
-export function hasProtocol(request: Request, protocol: string): boolean {
-  const header = request.headers.get("Sec-WebSocket-Protocol");
-  if (!header) return false;
-  return header
-    .split(",")
-    .map((entry) => entry.trim())
-    .includes(protocol);
 }
 
 /**
@@ -105,34 +72,22 @@ export function defaultWorkspaceContentModules(
 export function createWorkspaceStoreKernel(input: {
   readonly ctx: DurableObjectState;
   readonly store: SqliteStore;
+  readonly sockets: SyncSocketTransport<SocketAttachment>;
   readonly modules: readonly WorkspaceContentModule[];
   readonly now: () => number;
   readonly resetPurgedState: () => void;
 }): WorkspaceStoreKernel {
-  const { ctx, store, modules, now, resetPurgedState } = input;
+  const { ctx, store, sockets, modules, now, resetPurgedState } = input;
   return new WorkspaceStoreKernel({
     store,
     modules,
     now,
-    alarmScheduler: createAlarmScheduler(ctx.storage),
+    alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
     onBroadcastChanges: (changes, excludeSocketId) => {
-      for (const ws of ctx.getWebSockets()) {
-        const attachment = parseAttachment(ws);
-        if (!attachment || !attachment.syncStreamId) continue;
-        if (excludeSocketId !== undefined && attachment.socketId === excludeSocketId) continue;
-        try {
-          for (const change of changes) {
-            ws.send(
-              encodeHibernationRPCEvent(attachment.syncStreamId, {
-                type: "delta",
-                change,
-              }),
-            );
-          }
-        } catch {
-          // Best-effort broadcast: a socket closing concurrently will clean up in webSocketClose.
-        }
-      }
+      sockets.broadcast(
+        changes.map((change) => ({ type: "delta", change })),
+        excludeSocketId,
+      );
     },
     onBroadcastRosterUpdated: (accountId, event) => {
       for (const ws of ctx.getWebSockets()) {
@@ -178,4 +133,20 @@ export function createWorkspaceStoreKernel(input: {
       await ctx.storage.deleteAll();
     },
   });
+}
+
+/** Creates the in-process `WorkspaceStorePort` bridging D1 control-plane commits into each Workspace's DO. */
+export function createWorkspaceStorePort(
+  namespace: DurableObjectNamespace<WorkspaceStore>,
+): WorkspaceStorePort {
+  return {
+    initWorkspace: (snapshot) => namespace.getByName(snapshot.workspaceId).initWorkspace(snapshot),
+    pushRoster: (snapshot) => namespace.getByName(snapshot.workspaceId).pushRoster(snapshot),
+    notifyWorkspaceDeleted: (snapshot) =>
+      namespace.getByName(snapshot.workspaceId).notifyWorkspaceDeleted(snapshot),
+    notifyWorkspaceRestored: (snapshot) =>
+      namespace.getByName(snapshot.workspaceId).notifyWorkspaceRestored(snapshot),
+    notifyWorkspacePurged: (workspaceId) =>
+      namespace.getByName(workspaceId).notifyWorkspacePurged(),
+  };
 }

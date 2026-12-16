@@ -1,11 +1,12 @@
 import { RPCHandler as FetchRPCHandler } from "@orpc/server/fetch";
-import { encodeHibernationRPCEvent, HibernationPlugin } from "@orpc/server/hibernation";
+import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler as WebSocketRPCHandler } from "@orpc/server/websocket";
 import { readAccountProfiles } from "@sigo/accounts/server";
-import type { CollabAdmissionResult } from "@sigo/collab/room";
+import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
 import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
-import type { CollabRevisionStore } from "@sigo/collab/server";
-import { openDurableObjectSqliteStore } from "@sigo/sqlite-store";
+import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
+import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
+import { readTaskDescriptionConversion } from "@sigo/tasks/server";
 import {
   WORKSPACE_SYNC_PROTOCOL,
   workspaceSyncRpcBasePath,
@@ -17,20 +18,33 @@ import {
   WorkspaceStoreError,
   workspaceSyncRouter,
   type WorkspaceContentModule,
+  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceRoomRecord,
   type WorkspaceRosterSnapshot,
   type WorkspaceStoreKernel,
-  type WorkspaceStorePort,
 } from "@sigo/workspaces/server";
 import { DurableObject } from "cloudflare:workers";
 
-import { createCollabRevisionStore } from "./collab-rooms-module.ts";
-import { openDatabase } from "./database.ts";
 import {
-  adaptStorage,
+  createCollabAttachmentRefStore,
+  createCollabRevisionStore,
+} from "./collab-rooms-module.ts";
+import { openDatabase } from "./database.ts";
+import { SyncSocketTransport } from "./sync-socket-transport.ts";
+import { adaptSyncStorage } from "./sync-store-durable-object.ts";
+import {
+  applyCollabBodySnapshot,
+  evaluateCollabAdmission,
+  recordCollabRevisionWithMemberNames,
+  registerCollabAttachmentUpload,
+  reserveCollabTaskDescriptionWrite,
+  undoCollabDescriptionConversion,
+  type RecordCollabRevisionInput,
+  type TaskDescriptionWrite,
+} from "./workspace-store-collab.ts";
+import {
   createWorkspaceStoreKernel,
   defaultWorkspaceContentModules,
-  hasProtocol,
   parseAttachment,
   WORKSPACE_STORE_HEADER_ACCOUNT_ID,
   WORKSPACE_STORE_HEADER_ROSTER_VERSION,
@@ -40,6 +54,7 @@ import {
 } from "./workspace-store-wiring.ts";
 
 export {
+  createWorkspaceStorePort,
   WORKSPACE_STORE_HEADER_ACCOUNT_ID,
   WORKSPACE_STORE_HEADER_ROSTER_VERSION,
   WORKSPACE_STORE_HEADER_WORKSPACE_ID,
@@ -52,7 +67,10 @@ export {
 
 export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   private readonly kernel: WorkspaceStoreKernel;
+  private readonly store: SqliteStore;
+  private readonly sockets: SyncSocketTransport<SocketAttachment>;
   private readonly revisions: CollabRevisionStore;
+  private readonly attachmentRefs: CollabAttachmentRefStore;
   private readonly wsRpcHandler: WebSocketRPCHandler<{
     readonly kernel: WorkspaceStoreKernel;
     readonly accountId: string | undefined;
@@ -78,11 +96,15 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
 
   constructor(ctx: DurableObjectState, env: WorkspaceStoreBindings) {
     super(ctx, env);
-    const store = openDurableObjectSqliteStore(adaptStorage(ctx.storage));
+    const store = openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage));
+    this.store = store;
+    this.sockets = new SyncSocketTransport(ctx, parseAttachment);
     this.revisions = createCollabRevisionStore(store, env.CLOUD_STORAGE);
+    this.attachmentRefs = createCollabAttachmentRefStore(store, env.CLOUD_STORAGE);
     this.kernel = createWorkspaceStoreKernel({
       ctx,
       store,
+      sockets: this.sockets,
       modules: this.contentModules(env),
       now: () => this.now(),
       resetPurgedState: () => {
@@ -210,6 +232,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     readonly entityType: string;
     readonly entityId: string;
     readonly isOpen?: boolean | undefined;
+    readonly generation?: number | undefined;
   }): Promise<void> {
     await this.ensureMigrated();
     this.kernel.registerRoom(input);
@@ -218,6 +241,11 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
   async setRoomOpen(roomId: string, open: boolean): Promise<void> {
     await this.ensureMigrated();
     this.kernel.setRoomOpen(roomId, open);
+  }
+
+  async setRoomGeneration(roomId: string, generation: number): Promise<void> {
+    await this.ensureMigrated();
+    this.kernel.setRoomGeneration(roomId, generation);
   }
 
   async unregisterRoom(roomId: string): Promise<void> {
@@ -243,78 +271,80 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     bodyKind: string,
   ): Promise<CollabAdmissionResult> {
     await this.ensureReady(workspaceId);
-    const member = this.kernel.getMemberInfo(accountId);
-    if (!member) return { allowed: false, reason: "not_member" };
-    const bodyState = this.kernel.getEntityBodyState(entityType, entityId, bodyKind);
-    if (!bodyState.exists || bodyState.deleted) {
-      return { allowed: false, reason: bodyState.deleted ? "entity_deleted" : "entity_not_found" };
-    }
-    return {
-      allowed: true,
-      role: member.role,
-      displayName: member.name,
-      seedMarkdown: bodyState.seedMarkdown,
-    };
+    return evaluateCollabAdmission(this.kernel, accountId, entityType, entityId, bodyKind);
   }
 
-  /** Reads optional markdown seed for a cold `CollabRoom` wake (Bot/API/import bodies only). */
-  async getCollabSeedMarkdown(
-    workspaceId: string,
-    entityType: string,
-    entityId: string,
-    bodyKind: string,
-  ): Promise<string | null> {
+  async getTaskDescriptionConversion(workspaceId: string, taskId: string, operationId: string) {
     await this.ensureReady(workspaceId);
-    const bodyState = this.kernel.getEntityBodyState(entityType, entityId, bodyKind);
-    if (!bodyState.exists || bodyState.deleted) return null;
-    return bodyState.seedMarkdown;
+    return readTaskDescriptionConversion(this.store, taskId, operationId);
+  }
+
+  async undoTaskDescriptionConversion(
+    workspaceId: string,
+    taskId: string,
+    input: { readonly operationId: string; readonly actorId: string },
+  ) {
+    await this.ensureReady(workspaceId);
+    return undoCollabDescriptionConversion(this.store, this.kernel, taskId, input);
+  }
+
+  async reserveTaskDescriptionWrite(workspaceId: string, input: TaskDescriptionWrite) {
+    await this.ensureReady(workspaceId);
+    return reserveCollabTaskDescriptionWrite(this.store, this.kernel, input);
+  }
+
+  /** Reads the optional seed for a cold CollabRoom wake. */
+  async getCollabSeed(identity: CollabRoomIdentity) {
+    await this.ensureReady(identity.workspaceId);
+    const state = this.kernel.getEntityBodyState(
+      identity.entityType,
+      identity.entityId,
+      identity.bodyKind,
+    );
+    return state.exists && !state.deleted ? state : null;
   }
 
   /** Writes a derived markdown snapshot from `CollabRoom` back to the owning content module and broadcasts it. */
   async applyBodyMarkdownSnapshot(
     workspaceId: string,
-    input: {
-      readonly entityType: string;
-      readonly entityId: string;
-      readonly bodyKind: string;
-      readonly markdown: string;
-    },
+    input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
   ): Promise<boolean> {
     await this.ensureReady(workspaceId);
-    return this.kernel.applyEntityBodySnapshot(input);
+    return applyCollabBodySnapshot(
+      this.kernel,
+      this.attachmentRefs,
+      workspaceId,
+      input,
+      this.now(),
+    );
+  }
+
+  /** Registers a newly uploaded Workspace attachment in `collab_attachment_refs` and ensures the weekly sweep alarm is armed. */
+  async registerCollabAttachment(
+    _workspaceId: string,
+    input: { readonly attachmentId: string; readonly r2Key: string; readonly uploadedAt?: number },
+  ): Promise<void> {
+    await this.ensureMigrated();
+    await registerCollabAttachmentUpload(this.kernel, this.attachmentRefs, {
+      attachmentId: input.attachmentId,
+      r2Key: input.r2Key,
+      uploadedAt: input.uploadedAt ?? this.now(),
+    });
   }
 
   /** Persists a closed Description revision in `collab_revisions` (offloading oversized bodies to R2). */
   async recordCollabRevision(
     workspaceId: string,
-    input: {
-      readonly roomId: string;
-      readonly entityType: string;
-      readonly entityId: string;
-      readonly markdown: string;
-      readonly editorAccountIds: readonly string[];
-      readonly editorNames?: Readonly<Record<string, string>> | undefined;
-    },
+    input: RecordCollabRevisionInput,
   ): Promise<CollabRevisionSummary> {
     await this.ensureReady(workspaceId);
-    const editorNames: Record<string, string> = { ...input.editorNames };
-    for (const accountId of input.editorAccountIds) {
-      if (editorNames[accountId]?.trim()) continue;
-      const memberName = this.kernel.getMemberInfo(accountId)?.name?.trim();
-      if (memberName) {
-        editorNames[accountId] = memberName;
-      }
-    }
-    return this.revisions.recordRevision({
+    return recordCollabRevisionWithMemberNames(
+      this.kernel,
+      this.revisions,
       workspaceId,
-      roomId: input.roomId,
-      entityType: input.entityType,
-      entityId: input.entityId,
-      markdown: input.markdown,
-      editorAccountIds: input.editorAccountIds,
-      ...(Object.keys(editorNames).length > 0 && { editorNames }),
-      now: Date.now(),
-    });
+      input,
+      this.now(),
+    );
   }
 
   /** Lists Description revisions for a room (newest first). */
@@ -353,23 +383,13 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     const role = this.kernel.getMemberRole(accountId);
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       if (!role) return new Response(null, { status: 404 });
-      const pair = new WebSocketPair();
-      const client = pair[0];
-      const server = pair[1];
-      this.ctx.acceptWebSocket(server);
-      const attachment: SocketAttachment = {
+      return this.sockets.open(request, WORKSPACE_SYNC_PROTOCOL, {
         socketId: crypto.randomUUID(),
         workspaceId,
         accountId,
         role,
         syncStreamId: null,
-      };
-      server.serializeAttachment(attachment);
-      const headers = new Headers();
-      if (hasProtocol(request, WORKSPACE_SYNC_PROTOCOL)) {
-        headers.set("Sec-WebSocket-Protocol", WORKSPACE_SYNC_PROTOCOL);
-      }
-      return new Response(null, { status: 101, webSocket: client, headers });
+      });
     }
 
     const prefix = workspaceSyncRpcBasePath(workspaceId);
@@ -404,11 +424,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
         accountId: attachment.accountId,
         socketId: attachment.socketId,
         onSyncStreamOpened: (streamId, initial) => {
-          const latest = parseAttachment(ws) ?? attachment;
-          ws.serializeAttachment({ ...latest, syncStreamId: streamId });
-          for (const event of buildInitialSyncEvents(initial)) {
-            ws.send(encodeHibernationRPCEvent(streamId, event));
-          }
+          this.sockets.subscribe(ws, streamId, attachment, buildInitialSyncEvents(initial));
         },
       },
     });
@@ -426,20 +442,4 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     await this.ensureMigrated();
     await this.kernel.onAlarm();
   }
-}
-
-/** Creates the in-process `WorkspaceStorePort` bridging D1 control-plane commits into each Workspace's DO. */
-export function createWorkspaceStorePort(
-  namespace: DurableObjectNamespace<WorkspaceStore>,
-): WorkspaceStorePort {
-  return {
-    initWorkspace: (snapshot) => namespace.getByName(snapshot.workspaceId).initWorkspace(snapshot),
-    pushRoster: (snapshot) => namespace.getByName(snapshot.workspaceId).pushRoster(snapshot),
-    notifyWorkspaceDeleted: (snapshot) =>
-      namespace.getByName(snapshot.workspaceId).notifyWorkspaceDeleted(snapshot),
-    notifyWorkspaceRestored: (snapshot) =>
-      namespace.getByName(snapshot.workspaceId).notifyWorkspaceRestored(snapshot),
-    notifyWorkspacePurged: (workspaceId) =>
-      namespace.getByName(workspaceId).notifyWorkspacePurged(),
-  };
 }

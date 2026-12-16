@@ -22,7 +22,7 @@ import {
   type ExtendedInboxMarkAction,
   type InboxEntry,
   type InboxRequest,
-  type QuickReplyInput,
+  type QuickReplySend,
   type TerminalInbox,
 } from "@sigo/terminals/contract";
 import { HTTPError } from "ky";
@@ -269,7 +269,7 @@ export async function markInbox(
 export async function replyToRequest(
   client: EnvironmentClient,
   request: InboxRequest,
-  input: QuickReplyInput,
+  input: QuickReplySend,
   signal?: AbortSignal,
 ) {
   const reply = await client.api

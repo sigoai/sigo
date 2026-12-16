@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { previewRequest, replyToRequest } from "../inbox/inbox-api.ts";
-import { SETTLED_MS, useChatRequest } from "./use-chat-request.ts";
+import { SETTLED_MS, TAIL_REFRESH_MS, useChatRequest } from "./use-chat-request.ts";
 
 vi.mock("../inbox/inbox-api.ts", () => ({ previewRequest: vi.fn(), replyToRequest: vi.fn() }));
 vi.mock("../workbench/use-now.ts", () => ({ useNow: () => 0 }));
@@ -94,6 +94,41 @@ describe("useChatRequest", () => {
     );
     hook.rerender({ asked: permission });
     expect(hook.result.current.request?.tail).toBeUndefined();
+  });
+
+  test("the terminal's lines follow the prompt while the card shows; a bare title gives way to them", async () => {
+    vi.useFakeTimers();
+    const first = ["Allow Computer Use to use Sigo?", "› 1. Allow", "  2. Cancel"];
+    const next = ["Allow Computer Use to click?", "› 1. Allow", "  2. Cancel"];
+    vi.mocked(previewRequest).mockResolvedValue({ status: "current", tail: first, agent: null });
+    // Codex reports no prompt text, only its window title.
+    const titled = { ...entry("blocked"), title: "Action Required | sigo", message: null };
+    const hook = mount(titled);
+    expect(hook.result.current.request?.question).toBe("Action Required | sigo");
+
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(hook.result.current.request).toMatchObject({ question: "", tail: first });
+
+    vi.mocked(previewRequest).mockResolvedValue({ status: "current", tail: next, agent: null });
+    await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS));
+    expect(hook.result.current.request?.tail).toEqual(next);
+
+    // Once the request is gone, nothing reads the terminal any more.
+    await act(async () => hook.rerender({ current: entry("working") }));
+    const reads = vi.mocked(previewRequest).mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS * 3));
+    expect(previewRequest).toHaveBeenCalledTimes(reads);
+  });
+
+  test("a prompt text from the agent stays as the question beside the terminal's lines", async () => {
+    vi.mocked(previewRequest).mockResolvedValue({
+      status: "current",
+      tail: ["› 1. Yes"],
+      agent: null,
+    });
+    const hook = mount(entry("blocked"));
+    await waitFor(() => expect(hook.result.current.request?.tail).toEqual(["› 1. Yes"]));
+    expect(hook.result.current.request?.question).toBe("Push now?");
   });
 
   test("a Chat bridge's permission request offers its options and keeps them once settled", async () => {
@@ -225,5 +260,63 @@ describe("useChatRequest", () => {
     act(() => hook.result.current.onKey("1"));
     expect(replyToRequest).toHaveBeenCalledOnce();
     await act(async () => finish({ status: "sent", agent: null }));
+  });
+
+  test("a question the agent did not stop for shows while it works and is answered through the conversation (decision 0131)", async () => {
+    const asked: ConversationEntry[] = [
+      { id: "u1", kind: "user", text: "pick a color" },
+      {
+        id: "call_q1",
+        kind: "assistant",
+        text: "Which color?",
+        ask: {
+          question: "Which color?",
+          options: [
+            { label: "Red", keys: ["shift+left", "1"] },
+            { label: "Green", keys: ["shift+left", "2"] },
+          ],
+        },
+      },
+    ];
+    let finish: (outcome: "sent") => void = () => undefined;
+    const answer = vi.fn(() => new Promise<"sent">((resolve) => (finish = resolve)));
+    const hook = renderHook(
+      ({ current }: { current: InboxEntry }) =>
+        useChatRequest(client, current, undefined, true, asked, answer),
+      { initialProps: { current: entry("working") } },
+    );
+    expect(hook.result.current.request).toMatchObject({
+      question: "Which color?",
+      options: [
+        { key: "1", text: "Red" },
+        { key: "2", text: "Green" },
+        { key: "3", text: "Other reply…", opensTerminal: true },
+      ],
+    });
+    // How the hook answers is not something the card draws.
+    expect(hook.result.current.request).not.toHaveProperty("asked");
+    act(() => hook.result.current.onKey("2"));
+    act(() => hook.result.current.onKey("2"));
+    expect(answer).toHaveBeenCalledOnce();
+    expect(answer).toHaveBeenCalledWith("call_q1", ["shift+left", "2"]);
+    expect(replyToRequest).not.toHaveBeenCalled();
+    // Codex holds the answer until its next step, so the card leaves before the conversation shows it.
+    await act(async () => finish("sent"));
+    expect(hook.result.current.request).toBeUndefined();
+    expect(previewRequest).not.toHaveBeenCalled();
+  });
+
+  test("no card for such a question once the turn ended", () => {
+    const asked: ConversationEntry[] = [
+      {
+        id: "call_q1",
+        kind: "assistant",
+        text: "Which?",
+        ask: { question: "Which?", options: [] },
+      },
+    ];
+    const idle = { ...entry("working"), state: "done" as const };
+    const hook = renderHook(() => useChatRequest(client, idle, undefined, true, asked, vi.fn()));
+    expect(hook.result.current.request).toBeUndefined();
   });
 });

@@ -1,4 +1,5 @@
-import { act, type ReactElement, type ReactNode } from "react";
+import { act, type ReactElement } from "react";
+import { KeyboardController, useKeyboardState } from "react-native-keyboard-controller";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
@@ -8,6 +9,7 @@ import { RequestCard } from "./request-card/RequestCard.tsx";
 
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator",
+  Image: "Image",
   Platform: { OS: "android", Version: 36 },
   Pressable: "Pressable",
   ScrollView: "ScrollView",
@@ -25,14 +27,6 @@ vi.mock("react-native-reanimated", async () =>
   (await import("../../test/reanimated.ts")).createReanimatedMock(),
 );
 vi.mock("@expo/vector-icons", () => ({ Ionicons: "Ionicons" }));
-// The system pull-down menu: its choices and selection are what is under test, not the native sheet.
-vi.mock("./menu/Menu.tsx", async () => {
-  const { createElement } = await import("react");
-  return {
-    Menu: ({ children, ...props }: { children: ReactNode } & Record<string, unknown>) =>
-      createElement("Menu", props, children),
-  };
-});
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 20, left: 0 }),
 }));
@@ -74,6 +68,7 @@ const ENTRIES: readonly ChatEntry[] = [
         summary: "a.ts",
         counts: { added: 4, removed: 2 },
         status: "done",
+        block: { label: "File changes", lines: [], open: { file: "src/a.ts", diff: true } },
       },
       { id: "run", kind: "command", label: "pnpm test", summary: "12 s", status: "running" },
     ],
@@ -124,6 +119,7 @@ describe("RequestCard（iOS）", () => {
     const onInbox = vi.fn();
     const renderer = render(
       <RequestCard
+        quickKeys
         waitedSince={0}
         now={4 * minute + 5_000}
         question="推进 done 吗？"
@@ -171,7 +167,7 @@ describe("RequestCard（iOS）", () => {
     );
     expect(textOf(byTestID(renderer, "request-card"))).toContain("Waiting for reply · just now");
     expect(all(renderer, (props) => props.testID === "request-card-inbox")).toHaveLength(0);
-    expect(all(renderer, (props) => props.testID === "request-card-terminal")).toHaveLength(0);
+    expect(all(renderer, (props) => props.testID === "request-card-terminal")).toHaveLength(1);
     const option = byTestID(renderer, "request-card-option-2");
     expect(option.props.accessibilityLabel).toBe("2 先等我测完");
     act(() => option.props.onPress());
@@ -232,6 +228,92 @@ describe("RequestCard question tool (decision 0119)", () => {
   });
 });
 
+describe("RequestCard several questions (decision 0141)", () => {
+  const questions = [
+    {
+      header: "Place",
+      question: "Where?",
+      options: [
+        { key: "1", text: "Materials" },
+        { key: "2", text: "Settings" },
+        { key: "3", text: "Other reply…", opensTerminal: true },
+      ],
+    },
+    {
+      question: "Which parts?",
+      options: [
+        { key: "1", text: "Rules" },
+        { key: "2", text: "Memory" },
+      ],
+      multiple: true,
+    },
+  ];
+
+  it("asks each question in turn and answers them all at once after the last", () => {
+    const onAnswer = vi.fn();
+    const renderer = render(
+      <RequestCard
+        waitedSince={0}
+        now={0}
+        question="Where?"
+        questions={questions}
+        others={0}
+        onKey={vi.fn()}
+        onAnswer={onAnswer}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />,
+    );
+    expect(textOf(byTestID(renderer, "request-card"))).toContain(
+      "Place · 1 of 2 · Waiting for reply",
+    );
+    act(() => byTestID(renderer, "request-card-option-2").props.onPress());
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(textOf(byTestID(renderer, "request-card"))).toContain("2 of 2");
+    expect(byTestID(renderer, "request-card-next").props.disabled).toBe(true);
+    act(() => byTestID(renderer, "request-card-option-2").props.onPress());
+    expect(byTestID(renderer, "request-card-option-2").props.accessibilityState).toEqual({
+      checked: true,
+    });
+    act(() => byTestID(renderer, "request-card-next").props.onPress());
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith([["2"], ["2"]]);
+  });
+
+  it("goes back with the pick kept, and shows the terminal's last lines in keys mode", () => {
+    const onAnswer = vi.fn();
+    const renderer = render(
+      <RequestCard
+        waitedSince={0}
+        now={0}
+        question="Where?"
+        questions={questions}
+        others={0}
+        onKey={vi.fn()}
+        onAnswer={onAnswer}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />,
+    );
+    act(() => byTestID(renderer, "request-card-option-1").props.onPress());
+    act(() => byTestID(renderer, "request-card-back").props.onPress());
+    expect(textOf(byTestID(renderer, "request-card"))).toContain("1 of 2");
+    const keys = render(
+      <RequestCard
+        waitedSince={0}
+        now={0}
+        question="Action Required"
+        quickKeys
+        tail={["", "Run mkdir?", "  1. Yes", ""]}
+        others={0}
+        onKey={vi.fn()}
+        onTerminal={vi.fn()}
+        onInbox={vi.fn()}
+      />,
+    );
+    expect(textOf(byTestID(keys, "request-card-tail"))).toBe("Run mkdir?\n  1. Yes");
+  });
+});
+
 describe("ChatThread (IOSChat)", () => {
   function renderThread(props: Partial<Parameters<typeof ChatThread>[0]> = {}) {
     const handlers = {
@@ -266,6 +348,91 @@ describe("ChatThread (IOSChat)", () => {
     expect(textOf(messages)).not.toContain("lint passed");
     act(() => tool.props.onPress());
     expect(textOf(byTestID(renderer, "chat-thread-messages"))).toContain("lint passed");
+  });
+
+  it("opens an edit directly in Changes", () => {
+    const onOpenDiff = vi.fn();
+    const { renderer } = renderThread({ onOpenDiff });
+    const edit = byTestID(renderer, "chat-thread-tool-edit");
+    expect(edit.props.accessibilityRole).toBe("link");
+    act(() => edit.props.onPress());
+    expect(onOpenDiff).toHaveBeenCalledWith("src/a.ts");
+  });
+
+  it("dismisses the keyboard on message taps while leaving controls and the draft usable", () => {
+    const dismiss = vi.mocked(KeyboardController.dismiss).mockClear();
+    const visibility = vi.spyOn(KeyboardController, "isVisible").mockReturnValue(true);
+    try {
+      const onOpenDiff = vi.fn();
+      const { renderer } = renderThread({ draft: "Keep writing", onOpenDiff });
+      const [messageArea] = all(renderer, (props) => typeof props.onTouchStart === "function");
+      const edit = byTestID(renderer, "chat-thread-tool-edit");
+      const touch = (timestamp: number, pageX = 30, touches = [{}]) => ({
+        nativeEvent: { pageX, pageY: 40, timestamp, touches },
+      });
+
+      act(() => {
+        messageArea?.props.onTouchStart(touch(0));
+        messageArea?.props.onTouchEnd(touch(50, 30, []));
+      });
+      expect(dismiss).toHaveBeenCalledOnce();
+
+      act(() => {
+        messageArea?.props.onTouchStart(touch(100));
+        edit.props.onPress();
+        messageArea?.props.onTouchEnd(touch(150, 30, []));
+      });
+      expect(dismiss).toHaveBeenCalledTimes(2);
+      expect(onOpenDiff).toHaveBeenCalledExactlyOnceWith("src/a.ts");
+      expect(byTestID(renderer, "chat-thread-composer-input").props.value).toBe("Keep writing");
+
+      act(() => {
+        messageArea?.props.onTouchStart(touch(200));
+        messageArea?.props.onTouchMove(touch(230, 60));
+        messageArea?.props.onTouchEnd(touch(250, 30, []));
+        messageArea?.props.onTouchStart(touch(300));
+        messageArea?.props.onTouchEnd(touch(850, 30, []));
+        messageArea?.props.onTouchStart(touch(900));
+        messageArea?.props.onTouchCancel();
+        messageArea?.props.onTouchEnd(touch(950, 30, []));
+      });
+      expect(dismiss).toHaveBeenCalledTimes(2);
+    } finally {
+      visibility.mockRestore();
+      dismiss.mockClear();
+    }
+  });
+
+  it("keeps an unanswered request visible while typing and dismisses the keyboard when tapped", () => {
+    vi.mocked(useKeyboardState).mockReturnValue(true);
+    try {
+      const { renderer } = renderThread({
+        request: { waitedSince: 0, now: minute, question: "Advance to done?", others: 0 },
+      });
+      expect(all(renderer, (props) => props.testID === "request-card")).toHaveLength(0);
+      const folded = byTestID(renderer, "chat-thread-folded-request");
+      expect(folded.props.accessibilityLabel).toContain("Advance to done?");
+      act(() => folded.props.onPress());
+      expect(KeyboardController.dismiss).toHaveBeenCalledOnce();
+    } finally {
+      vi.mocked(useKeyboardState).mockReturnValue(false);
+      vi.mocked(KeyboardController.dismiss).mockClear();
+    }
+  });
+
+  it("allows an image-only draft and blocks Send while its upload is pending", async () => {
+    const items = [{ id: "a", uri: "file:///draft.jpg", status: "ready" as const }];
+    const { renderer, onSend } = renderThread({
+      images: { items, pending: false, failed: false, onRemove: vi.fn() },
+    });
+    await act(async () => byTestID(renderer, "chat-thread-composer-send").props.onPress());
+    expect(onSend).toHaveBeenCalledWith("");
+    const pending = renderThread({
+      images: { items, pending: true, failed: false, onRemove: vi.fn() },
+    });
+    const send = byTestID(pending.renderer, "chat-thread-composer-send");
+    expect(send.props.disabled).toBe(true);
+    expect(send.props.accessibilityLabel).toBe("Uploading image");
   });
 
   it("opens a subagent to three nested tools, then the rest and its report", () => {
@@ -374,7 +541,7 @@ describe("ChatThread (IOSChat)", () => {
     // It lands on the next frame, once the new inset has reached the native scroll view.
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(messages().props.style).toEqual({ opacity: 1 });
-    // Taps reach the entries with the keyboard up; on Android it stays until Back or a drag toward earlier messages.
+    // A tap can reach an entry while the message area dismisses the keyboard.
     expect(messages().props.keyboardShouldPersistTaps).toBe("always");
     expect(messages().props.keyboardDismissMode).toBe("none");
     expect(jump()).toHaveLength(0);
@@ -397,9 +564,15 @@ describe("ChatThread (IOSChat)", () => {
     const onSend = vi.fn(async () => false);
     const { renderer, onKey } = renderThread({
       onSend,
-      request: { waitedSince: 0, now: minute, question: "Advance to done?", others: 0 },
+      request: {
+        waitedSince: 0,
+        now: minute,
+        question: "Advance to done?",
+        others: 0,
+        options: [{ key: "1", text: "Advance" }],
+      },
     });
-    act(() => byTestID(renderer, "request-card-key-1").props.onPress());
+    act(() => byTestID(renderer, "request-card-option-1").props.onPress());
     expect(onKey).toHaveBeenCalledWith("1");
 
     const input = byTestID(renderer, "chat-thread-composer-input");
@@ -475,46 +648,6 @@ describe("ChatThread (IOSChat)", () => {
     // A slash later in a message is plain text.
     typeAtEnd("see a/b");
     expect(all(renderer, (props) => props.testID === "chat-command-picker")).toHaveLength(0);
-  });
-
-  it("shows one menu per agent setting above the composer, and switches it (decision 0109)", () => {
-    const onSetting = vi.fn(async () => undefined);
-    const settings = [
-      {
-        id: "model",
-        name: "Model",
-        value: "gemini-4-neon",
-        choices: [
-          { value: "gemini-4-neon", name: "Gemini 4 Neon" },
-          { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", description: "Faster" },
-        ],
-      },
-      {
-        id: "mode",
-        name: "Mode",
-        value: "default",
-        choices: [
-          { value: "default", name: "Default" },
-          { value: "plan", name: "Plan" },
-        ],
-      },
-    ];
-    const { renderer } = renderThread({ settings, onSetting });
-    const menus = renderer.container.queryAll((node) => node.type === "Menu");
-    expect(menus.map((menu) => menu.props.accessibilityLabel)).toEqual([
-      "Model: Gemini 4 Neon",
-      "Mode: Default",
-    ]);
-    expect(textOf(menus[0] as never)).toBe("Gemini 4 Neon");
-    expect(menus[0]?.props.options).toEqual([
-      { value: "gemini-4-neon", label: "Gemini 4 Neon" },
-      { value: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
-    ]);
-    act(() => menus[1]?.props.onSelect("plan"));
-    expect(onSetting).toHaveBeenCalledExactlyOnceWith("mode", "plan");
-
-    const bare = renderThread({ settings: [], onSetting }).renderer;
-    expect(bare.container.queryAll((node) => node.type === "Menu")).toHaveLength(0);
   });
 
   it("keeps Send waiting while a pasted image uploads, then puts its path before the draft", async () => {

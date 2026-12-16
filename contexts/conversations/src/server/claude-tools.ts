@@ -1,10 +1,12 @@
 import { z } from "zod";
 
-import type {
-  ConversationAsk,
-  ConversationEntry,
-  ConversationToolKind,
+import {
+  ASK_MAX_QUESTIONS,
+  type ConversationAsk,
+  type ConversationEntry,
+  type ConversationToolKind,
 } from "../contract/entry.ts";
+import { askQuestion } from "./ask-question.ts";
 
 // Claude Code's tool calls and results, normalised into conversation entries (decision 0088). Names and result shapes
 // follow what Claude Code writes to its transcript; anything unrecognised still shows, as an `other` tool.
@@ -67,24 +69,27 @@ const askInputSchema = z.looseObject({
     .min(1),
 });
 
-/** The first question as the request card shows it; the rest, or several answers, are left to the terminal. */
+/**
+ * Claude Code's question tool as the request card asks it. One single choice is answered by its number. Several
+ * questions, or a multiple choice, are each answered in turn (decision 0141; checked live against 2.1.347): a digit
+ * picks a single choice and moves to the next question, or ticks a multiple choice's box, which Tab leaves. After the
+ * last of several questions comes a review, where `1` submits; a multiple choice asked alone has a `Submit` row instead,
+ * which Tab reaches and Enter presses.
+ */
 function askOf(input: Record<string, unknown>): ConversationAsk | undefined {
   const parsed = askInputSchema.safeParse(input);
-  const [first] = parsed.success ? parsed.data.questions : [];
-  if (!parsed.success || !first) return undefined;
+  const all = parsed.success ? parsed.data.questions.slice(0, ASK_MAX_QUESTIONS) : [];
+  const shown = all.map(askQuestion);
+  const [first] = shown;
+  if (!first) return undefined;
+  const { multiple: _multiple, ...head } = first;
+  if (shown.length === 1 && !first.multiple) return head;
   return {
-    ...(first.header && { header: first.header.slice(0, 256) }),
-    question: first.question.slice(0, 4096),
-    options: first.options
-      .slice(0, 16)
-      .map(({ label, description }) =>
-        description
-          ? { label: label.slice(0, 512), description: description.slice(0, 4096) }
-          : { label: label.slice(0, 512) },
-      ),
-    ...((parsed.data.questions.length > 1 || first.multiSelect === true) && {
-      several: true as const,
-    }),
+    ...head,
+    several: true,
+    questions: shown,
+    next: ["tab"],
+    submit: shown.length === 1 ? ["enter"] : ["1"],
   };
 }
 

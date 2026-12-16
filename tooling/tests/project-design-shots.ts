@@ -10,10 +10,13 @@ export async function captureProjectDesign(
   board: string,
   state: Record<string, string>,
   widths?: readonly ("wide" | "narrow")[],
+  { includeTaskToast = false } = {},
 ) {
   if (!process.env.SIGO_DESIGN_SHOTS) return;
   const page = "page" in target ? target.page() : target;
-  await expect(page.locator('[data-slot="task-toast"]')).toHaveCount(0, { timeout: 9_000 });
+  if (!includeTaskToast) {
+    await expect(page.locator('[data-slot="task-toast"]')).toHaveCount(0, { timeout: 9_000 });
+  }
   const viewport = page.viewportSize() ?? projectViewport;
   const cdp = platform === "desktop" ? await page.context().newCDPSession(page) : undefined;
   try {

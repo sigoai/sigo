@@ -200,7 +200,7 @@ export const simctlDriver = (metroPort?: number): SimulatorDriver => ({
     const dir = await mkdtemp(join(tmpdir(), "design-simulator-"));
     try {
       const path = join(dir, "screen.png");
-      await runSimctl(["io", udid, "screenshot", "--type=png", path]);
+      await runSimctl(["io", udid, "screenshot", "--display=primary", "--type=png", path]);
       return await readFile(path);
     } finally {
       await rm(dir, { recursive: true, force: true });

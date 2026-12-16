@@ -116,7 +116,7 @@ test("desktop Account and devices: account and computers, new device notice, app
   await expect(account).toContainText("end-to-end encrypted");
   const computers = window.getByRole("region", { name: "My computers" });
   await expect(computers).toContainText(
-    `1 / ${environments.quota} computers · phones and browsers don't use up a slot`,
+    `1 of ${environments.quota} · phones and browsers don't use a slot`,
   );
   const self = computers.getByRole("listitem", { name: hostname() });
   await expect(self).toContainText("This computer");
@@ -181,6 +181,10 @@ test("desktop Account and devices: account and computers, new device notice, app
   // Revoke device.
   const ipadRow = devices.getByRole("listitem", { name: "iPad Air" });
   await ipadRow.getByRole("button", { name: "Revoke", exact: true }).click();
+  await window
+    .getByRole("alertdialog", { name: "Revoke iPad Air?" })
+    .getByRole("button", { name: "Revoke device" })
+    .click();
   await expect(ipadRow).toHaveCount(0);
   if (!session) throw new Error("Missing approved device channel.");
   await session.closed;
@@ -236,7 +240,7 @@ test("desktop My computers: removes an offline computer after confirming; online
 
   const lost = computers.getByRole("listitem", { name: "home-mini" });
   await expect(lost).toContainText("Offline", { timeout: 20_000 });
-  await expect(computers).toContainText("2 / 3 computers");
+  await expect(computers.getByText(/^2 of 3\b/)).toBeVisible();
   await expect(self.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
 
   await lost.getByRole("button", { name: "Remove home-mini" }).click();
@@ -244,6 +248,6 @@ test("desktop My computers: removes an offline computer after confirming; online
   await dialog.getByRole("button", { name: "Remove computer" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(lost).toHaveCount(0);
-  await expect(computers).toContainText("1 / 3 computers");
+  await expect(computers.getByText(/^1 of 3\b/)).toBeVisible();
   await expect(self).toContainText("This computer");
 });

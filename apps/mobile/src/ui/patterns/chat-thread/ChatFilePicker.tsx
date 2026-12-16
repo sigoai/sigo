@@ -4,6 +4,7 @@ import type { ChatFileMatch } from "@sigo/files/client";
 import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
+import { GlassBackdrop } from "../../primitives/glass-backdrop/GlassBackdrop.tsx";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 
 export function ChatFilePicker({
@@ -19,8 +20,9 @@ export function ChatFilePicker({
       accessibilityRole="list"
       accessibilityLabel="Files"
       testID="chat-file-picker"
-      className="mx-[12px] rounded-[20px] bg-surface-float p-[6px]"
+      className="mx-[12px] overflow-hidden rounded-[20px] p-[6px]"
     >
+      <GlassBackdrop shape={{ cornerRadius: 20 }} />
       {files.map((file) => (
         <Pressable
           key={file.mention}
@@ -34,12 +36,34 @@ export function ChatFilePicker({
             size={15}
             color={colors.fgMuted}
           />
-          <Text className="shrink-0 font-mono text-[14px] text-fg">{file.name}</Text>
+          <Text numberOfLines={1} className="max-w-[58%] font-mono text-keycap text-fg">
+            <MatchName file={file} />
+          </Text>
           <Text numberOfLines={1} className="min-w-0 flex-1 text-[13px] text-fg-subtle">
             {file.dir}
           </Text>
         </Pressable>
       ))}
     </View>
+  );
+}
+
+function MatchName({ file }: { readonly file: ChatFileMatch }) {
+  const matches = file.matches ?? [];
+  const parts = matches.map(([start, end], index) => ({
+    start,
+    before: file.name.slice(matches[index - 1]?.[1] ?? 0, start),
+    match: file.name.slice(start, end),
+  }));
+  return (
+    <>
+      {parts.map(({ start, before, match }) => (
+        <Text key={start}>
+          {before}
+          <Text className="font-semibold text-accent">{match}</Text>
+        </Text>
+      ))}
+      {file.name.slice(matches.at(-1)?.[1] ?? 0)}
+    </>
   );
 }

@@ -11,9 +11,10 @@ import {
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronsUpDown, UserX } from "lucide-react";
+import { ChevronsUpDown, Unlink, UserX } from "lucide-react";
 import { useState } from "react";
 
+import { cn } from "../../ui/index.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
 import { WorkspaceActivityRow } from "./workspace-activity-row.tsx";
 
@@ -48,7 +49,7 @@ function isPriorityKey(value: string | null): value is TaskPriority {
 }
 
 interface FormattedActivityLine {
-  readonly kind: "person" | "owner-cleared";
+  readonly kind: "person" | "owner-cleared" | "parent-recovered";
   readonly actor: string;
   readonly actorLetter: string;
   readonly isFormerMember: boolean;
@@ -81,6 +82,16 @@ function formatActivityLine(
       actorLetter: "",
       isFormerMember: false,
       actionText: rest,
+    };
+  }
+
+  if (event.kind === "parent_task_changed" && event.note) {
+    return {
+      kind: "parent-recovered",
+      actor: "Parent removed",
+      actorLetter: "",
+      isFormerMember: false,
+      actionText: event.note,
     };
   }
 
@@ -143,6 +154,12 @@ function formatActivityLine(
           ? "cleared due date"
           : `set due date to ${formatShortDueDate(event.toValue)}`;
       break;
+    case "sub_tasks_added": {
+      const count =
+        event.payload && "subTasks" in event.payload ? event.payload.subTasks.length : 0;
+      actionText = `added ${count} sub-task${count === 1 ? "" : "s"}`;
+      break;
+    }
     case "deleted":
       actionText = "deleted the Task";
       break;
@@ -191,6 +208,29 @@ function ActivityEventRow({
     hasRoster,
   });
 
+  const subTasks = event.payload && "subTasks" in event.payload ? event.payload.subTasks : null;
+  const summary = (
+    <span className="min-w-0 flex-1 text-body leading-5 text-fg-muted">
+      <strong className="font-semibold text-fg">{line.actor}</strong>
+      {line.isFormerMember && (
+        <span
+          data-slot="former-member-label"
+          className="ml-1.5 inline-flex items-center rounded-capsule bg-fill-regular px-1.5 py-0 text-caption font-normal text-fg-subtle"
+        >
+          Former member
+        </span>
+      )}{" "}
+      <span>{line.actionText}</span>
+      {line.targetFormerMember && (
+        <span
+          data-slot="former-member-label"
+          className="ml-1.5 inline-flex items-center rounded-capsule bg-fill-regular px-1.5 py-0 text-caption font-normal text-fg-subtle"
+        >
+          Former member
+        </span>
+      )}
+    </span>
+  );
   return (
     <WorkspaceActivityRow
       slot="task-activity-row"
@@ -198,12 +238,16 @@ function ActivityEventRow({
       createdAt={event.createdAt}
       now={now}
       marker={
-        line.kind === "owner-cleared" ? (
+        line.kind !== "person" ? (
           <span
             aria-hidden="true"
             className="grid size-5 flex-none place-items-center text-fg-subtle"
           >
-            <UserX className="size-3.5" strokeWidth={1.5} />
+            {line.kind === "owner-cleared" ? (
+              <UserX className="size-3.5" strokeWidth={1.5} />
+            ) : (
+              <Unlink className="size-3.5" strokeWidth={1.5} />
+            )}
           </span>
         ) : (
           <span
@@ -215,26 +259,31 @@ function ActivityEventRow({
         )
       }
     >
-      <span className="min-w-0 flex-1 text-body leading-5 text-fg-muted">
-        <strong className="font-semibold text-fg">{line.actor}</strong>
-        {line.isFormerMember && (
-          <span
-            data-slot="former-member-label"
-            className="ml-1.5 inline-flex items-center rounded-capsule bg-fill-regular px-1.5 py-0 text-caption font-normal text-fg-subtle"
-          >
-            Former member
-          </span>
-        )}{" "}
-        <span>{line.actionText}</span>
-        {line.targetFormerMember && (
-          <span
-            data-slot="former-member-label"
-            className="ml-1.5 inline-flex items-center rounded-capsule bg-fill-regular px-1.5 py-0 text-caption font-normal text-fg-subtle"
-          >
-            Former member
-          </span>
-        )}
-      </span>
+      {subTasks ? (
+        <details className="min-w-0 flex-1">
+          <summary className="cursor-pointer rounded-row text-body text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus">
+            {summary}
+          </summary>
+          <ol className="my-1.5 flex list-none flex-col gap-1 pl-4">
+            {subTasks.map((task) => (
+              <li
+                key={task.id}
+                className={cn(
+                  "flex min-w-0 gap-2 text-label",
+                  task.depth === 1 && "pl-4",
+                  task.depth === 2 && "pl-8",
+                  task.depth >= 3 && "pl-12",
+                )}
+              >
+                <span className="shrink-0 text-fg-subtle">{task.identifier}</span>
+                <span className="wrap-anywhere text-fg-muted">{task.title}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : (
+        summary
+      )}
     </WorkspaceActivityRow>
   );
 }

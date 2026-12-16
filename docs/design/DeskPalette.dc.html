@@ -17,7 +17,7 @@ body{margin:0}
 </helmet>
 <div class="{{themeClass}}" style="{{rootStyle}}">
   <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" theme="{{theme}}" explainer-entry="{{explainerEntry}}" hint-size="100%,900px"></dc-import>
   </div>
   <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
 
@@ -35,10 +35,10 @@ body{margin:0}
         <div style="padding: 10px 12px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{g.label}}</div>
         <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
           <div role="option" aria-selected="{{r.selected}}" aria-disabled="{{r.disabled}}" style="{{r.rowStyle}}">
-            <span style="{{r.leadStyle}}">{{r.lead}}</span>
+            <span style="{{r.leadStyle}}">{{r.lead}}<sc-if value="{{r.isPage}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg></sc-if></span>
             <span style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px">
               <span style="white-space: nowrap; font-weight: 500">{{r.pre}}<span style="color: var(--accent)">{{r.hit}}</span>{{r.post}}</span>
-              <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{r.meta}}</span>
+              <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)"><span style="color: var(--fg-muted)">{{r.metaPre}}<span style="color: var(--accent)">{{r.metaHit}}</span>{{r.metaPost}}</span>{{r.meta}}</span>
             </span>
             <span style="{{r.dotStyle}}"></span>
             <span style="{{r.kindStyle}}">{{r.kind}}</span>
@@ -69,23 +69,26 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","spaces","spaces-switching","actions","inside"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["empty","results","spaces","spaces-switching","actions","inside","pane-name","pane-commands"],"default":"empty"},"explainerResults":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const view = this.props.view ?? 'empty';
+    const explainerEntry = this.props.explainerResults ? 'available' : '';
+    const view = this.props.explainerResults ? 'explainers' : this.props.view ?? 'empty';
     const dark = theme !== 'light';
     const TILE = { h: 1, e: 2, b: 3, s: 4 };
     const tile = (k, l) => ({ lead: l, leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--tile-' + TILE[k] + '); color: var(--fg-on-tile-' + TILE[k] + ');' });
+    const page = { isPage: true, lead: '', leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; color: var(--fg-muted); background: var(--fill-regular);' };
     const icon = (g) => ({ lead: g, leadStyle: 'width: 22px; height: 22px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 13px; color: var(--fg-muted); background: var(--fill-regular);' });
     const dot = (c) => c ? 'width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: ' + c + ';' : 'display: none;';
     const kbdS = (k) => k ? 'height: 20px; display: inline-flex; align-items: center; font-family: var(--font-sans); font-size: 11px; color: var(--fg-muted); padding: 0 8px; border-radius: var(--radius-capsule); background: var(--fill-regular); flex: none;' : 'display: none;';
     const kindS = (k) => k ? 'flex: none; font-size: 12px; color: var(--fg-subtle);' : 'display: none;';
     // Row height 40, radius-row; the kind label sits at the right so mixed-kind lists stay readable (decision 0130).
     const row = (lead, pre, hit, post, meta, o) => {
-      const { c, kbd, sel, kind, off } = o || {};
+      // name: [before, hit, after] of a Pane name that matched; it leads the meta so the reason for the row is visible (decision 0144)
+      const { c, kbd, sel, kind, off, name } = o || {};
       return Object.assign({}, lead, {
-        pre, hit, post, meta, kbd: kbd || '', kbdStyle: kbdS(kbd), dotStyle: dot(c), kind: kind || '', kindStyle: kindS(kind),
+        pre, hit, post, meta: name && meta ? ' · ' + meta : meta, metaPre: name ? name[0] : '', metaHit: name ? name[1] : '', metaPost: name ? name[2] : '', kbd: kbd || '', kbdStyle: kbdS(kbd), dotStyle: dot(c), kind: kind || '', kindStyle: kindS(kind),
         selected: sel ? 'true' : 'false', disabled: off ? 'true' : 'false',
         rowStyle: 'height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: var(--radius-row);' + (sel ? ' background: var(--fill-selected);' : '') + (off ? ' color: var(--fg-disabled);' : '')
       });
@@ -127,6 +130,17 @@ class Component extends DCLogic {
         ],
         hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in new window', '⌘K Actions'], hintsRight: ['esc Clear']
       },
+      explainers: {
+        query: 'control', placeholder: '', chips: [], listLabel: 'Results',
+        groups: [
+          { label: 'Results', rows: [
+            row(page, 'Who ', 'control', 's a feature flag', 'acme-app', { sel: true, kind: 'Explainer' }),
+            row(page, 'How a terminal reaches your phone', '', '', '', { name: ['Only one device ', 'control', 's the terminal at a time'], kind: 'Explainer' }),
+            row(icon('#'), 'SIGO-688 Hand over ', 'control', ' from the lock screen', 'Sigo · In progress', { kind: 'Task' })
+          ]}
+        ],
+        hintsLeft: ['↑↓ Select', '↵ Open at match'], hintsRight: ['esc Clear']
+      },
       spaces: {
         query: '', placeholder: 'Search Spaces', chips: [{ label: 'Spaces', aria: 'Remove Spaces scope' }], listLabel: 'Spaces',
         groups: [
@@ -160,9 +174,33 @@ class Component extends DCLogic {
         hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in right pane'], hintsRight: ['esc Back']
       }
     };
+    V['pane-name'] = {
+      query: 'auth', placeholder: '', chips: [], listLabel: 'Results',
+      groups: [
+        { label: 'Results', rows: [
+          row(tile('e', 'E'), 'codex — Review MR 769', '', '', 'In progress · edgex-web', { sel: true, c: ACT, kind: 'Terminal', name: ['', 'Auth', ' refactor'] }),
+          row(tile('b', 'C'), 'claude — Compare token formats', '', '', 'Waiting for reply · cedar', { c: ATT, kind: 'Terminal', name: ['Token ', 'auth', ' spike'] }),
+          row(icon('#'), 'SIGO-701 Device ', 'auth', ' expiry', 'Sigo · Planned', { kind: 'Task' })
+        ]}
+      ],
+      hintsLeft: ['↑↓ Select', '↵ Open', '⌘↵ Open in right pane', '⌘K Actions'], hintsRight: ['esc Clear']
+    };
+    V['pane-commands'] = {
+      query: 'pane', placeholder: '', chips: [{ label: 'Commands', aria: 'Remove Commands scope' }], listLabel: 'Commands',
+      groups: [
+        { label: 'Commands', rows: [
+          row(icon('>'), 'Rename ', 'pane', '', 'SIGO-13 wrap-up', { sel: true }),
+          row(icon('>'), 'Copy terminal ID', '', '', 't7', { kbd: '⌘.' }),
+          row(icon('>'), 'Zoom ', 'pane', '', '', { kbd: '⇧⌘↵' }),
+          row(icon('>'), 'Close ', 'pane', ' (keep running)', '', { kbd: '⌘W' })
+        ]}
+      ],
+      hintsLeft: ['↑↓ Select', '↵ Run'], hintsRight: ['⌫ All results']
+    };
     V.actions.groups = V.results.groups;
     const v = switching ? V.spaces : V[view] || V.empty;
     return Object.assign({
+      explainerEntry,
       theme, themeClass: dark ? 'sd-dark' : 'sd-light',
       showActions: view === 'actions',
       listSize: view === 'actions' ? 'min-height: 332px' : '',

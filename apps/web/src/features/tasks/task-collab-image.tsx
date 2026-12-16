@@ -1,7 +1,7 @@
 import type { AnyExtension } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { ImageOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 import {
   extractWorkspaceAttachmentPath,
@@ -208,4 +208,28 @@ export function withAuthenticatedCollabImages(
       },
     });
   });
+}
+
+export function TaskAttachmentInput({
+  inputRef,
+  onSelect,
+}: {
+  readonly inputRef: RefObject<HTMLInputElement | null>;
+  readonly onSelect: (files: readonly File[]) => void;
+}) {
+  return (
+    <input
+      ref={inputRef}
+      type="file"
+      accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+      aria-hidden="true"
+      tabIndex={-1}
+      className="hidden"
+      onChange={(event) => {
+        const files = event.target.files ? Array.from(event.target.files) : [];
+        event.target.value = "";
+        if (files.length > 0) onSelect(files);
+      }}
+    />
+  );
 }

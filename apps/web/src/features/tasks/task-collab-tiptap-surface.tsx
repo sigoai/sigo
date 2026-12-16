@@ -6,6 +6,11 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { TableControlsToolbar, withCollabBlockViews } from "../documents/collab-block-views.tsx";
+import {
+  WorkspaceMentionPickerBridge,
+  type EditorMentionHandle,
+} from "../documents/document-mention-menu.tsx";
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "./task-attachments.ts";
 import {
   extractImageFiles,
@@ -15,10 +20,14 @@ import {
   textEncoder,
 } from "./task-collab-description-helpers.ts";
 import {
+  TaskAttachmentInput,
   TaskAttachmentUploadCard,
-  withAuthenticatedCollabImages,
   type PendingAttachmentUpload,
 } from "./task-collab-image.tsx";
+import {
+  TaskDescriptionSelectionToolbar,
+  useTaskDescriptionSelectionToolbar,
+} from "./task-description-selection-toolbar.tsx";
 import {
   applySlashBlockItem,
   filterSlashBlockItems,
@@ -30,6 +39,7 @@ import {
 
 export function CollabTiptapSurface({
   isBrief,
+  onConvertSelection,
   session,
   workspaceId,
   serviceOrigin,
@@ -46,12 +56,19 @@ export function CollabTiptapSurface({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadIdRef = useRef(1);
   const editorRef = useRef<Editor | null>(null);
+  const mentionHandleRef = useRef<EditorMentionHandle | null>(null);
   const slashStateRef = useRef<{
     readonly command: ActiveSlashCommand;
     readonly items: readonly SlashBlockItem[];
     readonly selectedIndex: number;
   } | null>(null);
 
+  const selectionToolbar = useTaskDescriptionSelectionToolbar(containerRef, {
+    isBrief,
+    readOnly,
+    onConvertSelection,
+    session,
+  });
   const [uploads, setUploads] = useState<readonly PendingAttachmentUpload[]>(
     () => initialUploads ?? [],
   );
@@ -60,6 +77,7 @@ export function CollabTiptapSurface({
     initialSlashOpen ? { from: 0, to: 0, query: "" } : null,
   );
   const [slashSelectedIndex, setSlashSelectedIndex] = useState(0);
+  const [inTable, setInTable] = useState(false);
   const [slashPosition, setSlashPosition] = useState<{
     readonly top: number;
     readonly left: number;
@@ -127,6 +145,9 @@ export function CollabTiptapSurface({
   }
 
   function syncSlashMenu(editor: Editor) {
+    selectionToolbar.sync(editor);
+    setInTable(!readOnly && editor.isActive("table"));
+    mentionHandleRef.current?.sync(editor);
     if (readOnly) {
       setSlashCommand(null);
       slashStateRef.current = null;
@@ -155,6 +176,10 @@ export function CollabTiptapSurface({
   }
 
   function handleEditorKeyDown(event: KeyboardEvent): boolean {
+    if (selectionToolbar.handleKeyDown(event, editorRef.current)) return true;
+    if (mentionHandleRef.current?.handleKeyDown(event, editorRef.current)) {
+      return true;
+    }
     const activeSlash = slashStateRef.current;
     if (!activeSlash || readOnly) return false;
     const { items, selectedIndex, command } = activeSlash;
@@ -273,7 +298,7 @@ export function CollabTiptapSurface({
     immediatelyRender: false,
     ...(isBrief && !readOnly && { autofocus: "start" as const }),
     extensions: [
-      ...withAuthenticatedCollabImages(createCollabExtensions(), {
+      ...withCollabBlockViews(createCollabExtensions(), {
         serviceOrigin,
         getToken,
       }),
@@ -357,6 +382,9 @@ export function CollabTiptapSurface({
         </div>
       )}
 
+      <TaskDescriptionSelectionToolbar editor={editor} toolbar={selectionToolbar} />
+      {inTable && <TableControlsToolbar editor={editor} readOnly={readOnly} />}
+
       <div
         className="sigo-collab-editor"
         data-readonly={readOnly ? "true" : undefined}
@@ -388,21 +416,14 @@ export function CollabTiptapSurface({
         />
       )}
 
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
-        aria-hidden="true"
-        tabIndex={-1}
-        className="hidden"
-        onChange={(event) => {
-          const files = event.target.files ? Array.from(event.target.files) : [];
-          event.target.value = "";
-          if (files.length > 0) {
-            startImageUploads(files);
-          }
-        }}
+      <WorkspaceMentionPickerBridge
+        editor={editor}
+        containerRef={containerRef}
+        readOnly={readOnly}
+        handleRef={mentionHandleRef}
       />
+
+      <TaskAttachmentInput inputRef={fileInputRef} onSelect={startImageUploads} />
     </section>
   );
 }

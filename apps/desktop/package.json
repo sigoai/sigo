@@ -23,6 +23,7 @@
     "@sigo/daemon-protocol": "workspace:*",
     "@sigo/design-tokens": "workspace:*",
     "@sigo/environment": "workspace:*",
+    "@sigo/explainers": "workspace:*",
     "@sigo/files": "workspace:*",
     "@sigo/keymap": "workspace:*",
     "@sigo/notifications": "workspace:*",

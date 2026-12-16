@@ -3,7 +3,7 @@
 # Desktop · Workbench · Terminal peek (TerminalPeek)
 
 - Source: [TerminalPeek.dc.html](../TerminalPeek.dc.html)
-- Source hash: `sha256:80fa932d3fbcc05d`
+- Source hash: `sha256:2fe69e21d121469d`
 - Page title: Sigo Workbench · Terminal peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `peek` | enum | observing / fitted / control / exited / loading / nested | "observing" |
+| `peek` | enum | observing / fitted / control / exited / loading / nested / menu | "observing" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -34,6 +34,8 @@ Manifest records (`docs/design/manifest.json`):
 | peek=exited | web | implemented | 0 |
 | peek=loading | web | implemented | 0 |
 | peek=nested | web | implemented | 0 |
+| peek=menu | desktop | implemented | 0 |
+| peek=menu | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/export/TerminalPeek/`, 2×, not committed):
 
@@ -51,6 +53,8 @@ State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/expor
 | peek=loading | light | `TerminalPeek/peek-loading.light.png` |
 | peek=nested | dark | `TerminalPeek/peek-nested.dark.png` |
 | peek=nested | light | `TerminalPeek/peek-nested.light.png` |
+| peek=menu | dark | `TerminalPeek/peek-menu.dark.png` |
+| peek=menu | light | `TerminalPeek/peek-menu.light.png` |
 
 ## Shared components
 
@@ -58,7 +62,7 @@ State screenshots (run `pnpm design:render TerminalPeek` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-modal`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-modal`, `--surface-popover`
 
 ## Structure
 
@@ -77,10 +81,16 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button type=“button” title=“Open as pane ⌘↵”
       - “Open as pane”
       - kbd “⌘↵”
-    - button aria-label=“More actions” type=“button” title=“Copy address, Stop, Remove”
+    - button aria-label=“More actions” aria-expanded=“{{menuExpanded}}” type=“button” title=“Copy terminal ID”
       - svg
     - button aria-label=“Close peek” type=“button” title=“{{closeTitle}}”
       - svg
+  - if `{{hasMenu}}`
+    - div role=“menu” aria-label=“More actions”
+      - button role=“menuitem” type=“button”
+        - “Copy terminal ID”
+        - “t2k”
+        - kbd “⌘.”
   - if `{{hasStrip}}`
     - p role=“status”
       - “{{strip.text}}”
@@ -113,8 +123,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Open as pane”
 - “⌘↵”
 - “More actions”
-- “Copy address, Stop, Remove”
+- “Copy terminal ID”
 - “Close peek”
+- “t2k”
+- “⌘.”
 - “Terminal output”
 - “Fit view”
 - “Actual size”

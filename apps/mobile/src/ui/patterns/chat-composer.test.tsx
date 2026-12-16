@@ -72,11 +72,12 @@ describe("ChatThreadComposer", () => {
         {...props}
       />,
     );
-    const pill = byTestID(renderer, "composer-pill");
-    const row = pill.children.find((child) => typeof child !== "string" && child.props.onLayout);
+    const draftLayout = byTestID(renderer, "composer-draft-layout");
+    const row = draftLayout.children.find(
+      (child) => typeof child !== "string" && child.props.onLayout,
+    );
     return {
       renderer,
-      pill,
       /** Lays the composer out: a 358pt row with a 290pt slot after the 44pt leading control, 22pt lines. */
       measure(draftWidth: number, wrappedHeight: number) {
         const texts = renderer.container.queryAll(
@@ -94,8 +95,8 @@ describe("ChatThreadComposer", () => {
         return slot;
       },
       height: () => {
-        const styles = pill.props.style as [object, { read: () => { height: number } }];
-        return styles[1].read().height;
+        const style = draftLayout.props.style as { read: () => { height: number } };
+        return style.read().height;
       },
       input: () => byTestID(renderer, "composer-input"),
     };

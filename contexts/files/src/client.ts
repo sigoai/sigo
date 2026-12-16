@@ -2,6 +2,7 @@ export {
   chatFileMatch,
   chatFileSearch,
   chatImageRead,
+  chatImageReadBytes,
   chatListedFolder,
   chatMention,
   type ChatFileMatch,

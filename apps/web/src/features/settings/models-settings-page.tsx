@@ -84,7 +84,7 @@ function buildRowsForComputer(input: {
     const tone = readinessTone(plan.readiness.state);
     const action: ModelsProviderRowAction | undefined =
       plan.readiness.state === "sign_in_required"
-        ? { kind: "sign_in", label: "Sign in", primary: false }
+        ? { kind: "sign_in", label: "Sign in" }
         : undefined;
     rows.push({
       id: `plan:${plan.codingPlan}`,
@@ -111,12 +111,11 @@ function buildRowsForComputer(input: {
 
     let action: ModelsProviderRowAction | undefined;
     if (cred.status === "invalid_key") {
-      action = { kind: "replace_key", label: "Replace key", primary: true };
+      action = { kind: "replace_key", label: "Replace key" };
     } else if (cred.status === "out_of_credit" && providerDef.usageUrl) {
       action = {
         kind: "add_credit",
         label: "Add credit",
-        primary: false,
         url: providerDef.usageUrl,
       };
     }

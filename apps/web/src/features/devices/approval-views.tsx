@@ -1,5 +1,6 @@
 import type { WaitingApproval } from "@sigo/access/client";
 import type { AccessPolicy, PendingApproval } from "@sigo/access/contract";
+import { useId } from "react";
 
 import {
   Alert,
@@ -9,7 +10,7 @@ import {
   SettingsRow,
   Switch,
 } from "../../ui/index.ts";
-import { DeviceIcon, KIND_LABELS } from "./device-views.tsx";
+import { DeviceIcon, KIND_LABELS, NOTICE_ROW_CLASS } from "./device-views.tsx";
 
 // "New-device approval": request banners and toggle on a Trusted device (showRequest branch and bottom
 // switch of DeskDevices), plus the pending-approval screen on the new device (Web counterpart of IOSStateApproval).
@@ -58,7 +59,7 @@ export function ApprovalRequests({
   );
 }
 
-/** Single "X requests access" banner (DeskDevices showRequest): attention tint background, monospace verification code. */
+/** Single "X requests access" row (DeskDevices showRequest): bare device icon in `status-attention`, monospace verification code. */
 export function ApprovalBanner({
   request,
   now,
@@ -75,17 +76,14 @@ export function ApprovalBanner({
   const name = request.name ?? "Unnamed device";
   const kind = request.kind ? KIND_LABELS[request.kind].toLowerCase() : "device";
   return (
-    <div
-      role="status"
-      className="flex items-center gap-3 bg-status-attention-dim px-4 py-3 text-body not-first:border-t not-first:border-line-hair"
-    >
-      <span className="grid size-8 flex-none place-items-center rounded-tile bg-surface-card text-status-attention">
+    <div role="status" className={NOTICE_ROW_CLASS}>
+      <span className="flex flex-none text-status-attention">
         <DeviceIcon kind={request.kind} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="font-medium text-fg">{name} requests access</span>
-        <span className="text-body-sm text-fg-muted">
-          Check the verification code on the {kind}{" "}
+        <span className="font-semibold text-fg">{name} requests access</span>
+        <span className="text-label text-fg-subtle">
+          Check the code on the {kind}:{" "}
           <span className="font-mono tracking-wider text-fg">{request.code}</span> · expires in{" "}
           {minutesLeft(request.expiresAt, now)} min
         </span>
@@ -112,7 +110,7 @@ export function ApprovalBanner({
   );
 }
 
-/** Toggle row for new-device approval: title, description, and role=switch. */
+/** Toggle row for new-device approval: the second line says what the current value does (decision 0143). */
 export function ApprovalPolicyRow({
   policy,
   pending,
@@ -122,14 +120,20 @@ export function ApprovalPolicyRow({
   pending: boolean;
   onChange: (policy: AccessPolicy) => void;
 }) {
+  const id = useId();
   return (
     <SettingsRow
       label="New-device approval"
-      description="When off, devices signed in to your account can connect directly. When on, even if your account is compromised, new devices must check a short code here before they can get in."
+      htmlFor={id}
+      description={
+        policy === "approve"
+          ? "New devices must match a short code here before they connect."
+          : "Devices signed in to your account connect directly."
+      }
     >
       <Switch
+        id={id}
         size="md"
-        aria-label="New-device approval"
         checked={policy === "approve"}
         disabled={pending}
         onCheckedChange={(checked) => onChange(checked ? "approve" : "trust")}

@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0074 Workspace settings is a dialog with General, Members, Statuses, and Labels pages
 
+> **Revised 2026-12-16 by [0147](./0147-task-labels.md)**: the Labels page has groups, archive, and restore, and Members can edit it.
+
 > 2026-12-10: the Members page bullets are superseded by [ADR-0052](../../adr/0052-workspace-membership-invitations-and-join-quota.md) (Guest role, email invitations, Invite link, Access requests, `Members can invite`, Task reassignment on removal, top-bar share popover) and will be redrawn.
 
 > [ADR-0036](../../adr/0036-personal-workspace-entitlement-and-service-split.md) and [ADR-0045](../../adr/0045-workspace-identity-key-aliases-and-membership.md) establish exactly one Workspace Owner. 2026-12-09 (SIGO-475): the General page bullets below are revised for that rule; the Members page bullets that mention promoting members to Owner or a last Owner are superseded the same way and are not yet redrawn. The ownership transfer flow requires a separate design.

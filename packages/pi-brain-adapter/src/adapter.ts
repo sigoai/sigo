@@ -42,9 +42,12 @@ import { createTurnApi } from "./adapter-turns.ts";
 import { toBrainWakeState } from "./adapter-utils.ts";
 import {
   type BrainProviderRegistryHandle,
+  CLI_PI_MODEL_ID,
+  isSubscriptionCliProvider,
   resolveProviderRegistryBinding,
 } from "./brain-provider-registry.ts";
 import type { ConstraintCandidateExtractor } from "./compaction.ts";
+import type { CliModelChoice } from "./subscription-cli-shared.ts";
 import { buildToolPackExtensions, type GateDecisionParkedInfo } from "./tool-bridge.ts";
 
 /** Configuration options for creating a Pi-backed `BrainEnginePort`. */
@@ -107,13 +110,16 @@ export async function createPiBrainAdapter(
   const botCompactionEpochs = new Map<string, number>();
   const taintedConversations = new Set<number>();
   const lastMirrorByBot = new Map<string, CompactionMirrorRecord>();
+  // Coding plan models and thinking levels are not Pi models: Pi runs the plan's `default` model and
+  // the coding plan provider reads the Bot's choice from the session scope.
+  const cliModels = new Map<string, CliModelChoice>();
   let harnessRef: Harness | undefined;
 
   registryBinding.setSessionScopeResolver((sessionId) => {
     const botId =
       (sessionId ? providerSessionToBotId.get(sessionId) : undefined) ?? sessionId ?? "default";
     const compactionEpoch = botCompactionEpochs.get(botId) ?? 0;
-    return { botId, compactionEpoch };
+    return { botId, compactionEpoch, cliModel: cliModels.get(botId) };
   });
 
   if (options.toolPacks) {
@@ -362,14 +368,22 @@ export async function createPiBrainAdapter(
     return conversation;
   }
 
+  function resolveModel(botId: string, config: BrainBotConfig): BrainModelRef {
+    const resolved =
+      options.resolveBotModel?.(botId, config.model, config.modelSlot) ?? config.model;
+    if (!isSubscriptionCliProvider(resolved.provider)) return resolved;
+    const { modelId, effort } = resolved;
+    cliModels.set(botId, { modelId, ...(effort !== undefined && { effort }) });
+    return { provider: resolved.provider, modelId: CLI_PI_MODEL_ID };
+  }
+
   async function applyBotConfig(
     conversation: Conversation,
     botId: string,
     config: BrainBotConfig,
     sectionsOverride?: readonly BrainPromptSection[],
   ): Promise<void> {
-    const resolvedModel =
-      options.resolveBotModel?.(botId, config.model, config.modelSlot) ?? config.model;
+    const resolvedModel = resolveModel(botId, config);
     await conversation.configure(
       {
         model: { provider: resolvedModel.provider, modelId: resolvedModel.modelId },
@@ -407,8 +421,7 @@ export async function createPiBrainAdapter(
     resolveExtensions,
     requireConversation,
     applyBotConfig,
-    resolveModel: (botId, config) =>
-      options.resolveBotModel?.(botId, config.model, config.modelSlot) ?? config.model,
+    resolveModel,
   };
 
   return {

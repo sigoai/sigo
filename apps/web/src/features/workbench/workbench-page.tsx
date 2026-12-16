@@ -29,13 +29,14 @@ import { remoteFilesScope, webAccess } from "../security/access-scopes.ts";
 import { TERMINAL_ROUTE } from "../terminals/terminal-links.ts";
 import { computerSpaces } from "./computer-spaces.ts";
 import { resolveConnectionScopes } from "./connection-scopes.ts";
+import { useCopyTerminalIdCommand } from "./copy-terminal-id-command.ts";
 import { DeskShell } from "./desk-shell.tsx";
 import { useFocusedTerminal } from "./focused-terminal.ts";
 import { layoutQuery } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
 import { TerminalPeekContext } from "./peek/terminal-peek-context.ts";
 import { usePeekFocusRestore } from "./peek/use-peek-focus-restore.ts";
-import { scratchEntryValue } from "./scratch/scratch-entry-value.ts";
+import { useScratchEntryValue } from "./scratch/scratch-entry-value.ts";
 import { ScratchEntryContext } from "./scratch/scratch-entry.tsx";
 import { resolveScratchConnectionState } from "./scratch/scratch-state.ts";
 import { useScratchController } from "./scratch/use-scratch-controller.ts";
@@ -184,6 +185,12 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     !currentBot.page &&
     !legacyEntry &&
     terminalPeek.environmentId === directory?.environmentId;
+  useCopyTerminalIdCommand(
+    !currentBot.page && !search.workspaces && !search.explainers && !legacyEntry,
+    terminalPeekVisible ? terminalPeek : undefined,
+    focusedTerminal?.environmentId === shownEnvironmentId ? focusedTerminal.terminalId : undefined,
+    directory,
+  );
   const pinnedPeek = Boolean(
     terminalPeek && locateTerminal(peekLayout.data?.value ?? null, terminalPeek.address, undefined),
   );
@@ -206,7 +213,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     frameScopes,
     Boolean(directory),
   );
-  const scratchEntryContextValue = scratchEntryValue({
+  const scratchEntryContextValue = useScratchEntryValue({
     enabled: !currentBot.page && !legacyEntry,
     environmentId: shownEnvironmentId,
     visible: scratchVisible,
@@ -295,7 +302,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
       environmentId,
       currentBot,
       hasSidebar,
-      coverViewOpen: Boolean(search.workspaces),
+      coverViewOpen: Boolean(search.workspaces || search.explainers),
       legacyTerminalRoute: Boolean(legacyEntry),
       hasDirectory: Boolean(directory),
     });

@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   COLLAB_ATTACHMENT_ALLOWED_MIME_TYPES,
   COLLAB_MAX_STATE_BYTES,
+  COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
   type CollabRoomRouteMatch,
   type ParsedCollabRoomId,
   type ParsedCollabRoomObjectName,
@@ -20,6 +21,11 @@ export function formatTaskDescriptionRoomId(taskId: string): string {
 /** Formats the canonical room ID for a Project brief. */
 export function formatProjectBriefRoomId(projectId: string): string {
   return `project-brief:${projectId}`;
+}
+
+/** Formats the canonical room ID for a Document body (`document-body:<documentId>`). */
+export function formatDocumentBodyRoomId(documentId: string): string {
+  return `document-body:${documentId}`;
 }
 
 /** Formats the Durable Object name for a `CollabRoom` (`<workspaceId>/<roomId>`). */
@@ -59,6 +65,15 @@ export function collabRoomPath(workspaceId: string, roomId: string): string {
   return `${WORKSPACES_BASE_PATH}/${encodeURIComponent(workspaceId)}/rooms/${encodeURIComponent(roomId)}`;
 }
 
+/** API-origin state-vector offline sync path (`/v1/workspaces/:id/rooms/:roomId/sync`). */
+export function collabRoomSyncPath(workspaceId: string, roomId: string): string {
+  return `${collabRoomPath(workspaceId, roomId)}/sync`;
+}
+
+export function collabDescriptionConversionPath(workspaceId: string, roomId: string): string {
+  return `${collabRoomPath(workspaceId, roomId)}/description-conversion`;
+}
+
 /** R2 object key for an overflowed Description revision body (`workspaces/<id>/revisions/<revId>.md`). */
 export function collabRevisionR2Key(workspaceId: string, revisionId: string): string {
   return `workspaces/${workspaceId}/revisions/${revisionId}.md`;
@@ -91,10 +106,34 @@ export function isAllowedCollabAttachmentMimeType(contentType: string): boolean 
 }
 
 const SAFE_ATTACHMENT_ID = /^[A-Za-z0-9_-]{8,128}$/;
+const WORKSPACE_ATTACHMENT_URL_RE =
+  /\/v1\/workspaces\/([^/\s)"'<>]+)\/attachments\/([A-Za-z0-9_-]{8,128})/g;
 
 /** Returns whether an attachment ID is a safe opaque token without path traversal characters. */
 export function isValidWorkspaceAttachmentId(attachmentId: string): boolean {
   return SAFE_ATTACHMENT_ID.test(attachmentId);
+}
+
+/**
+ * Extracts unique Workspace attachment IDs referenced in markdown/text content via
+ * `/v1/workspaces/<workspaceId>/attachments/<attachmentId>` URLs.
+ */
+export function extractWorkspaceAttachmentIds(text: string, workspaceId?: string): string[] {
+  if (!text.includes("/attachments/")) return [];
+  const found = new Set<string>();
+  WORKSPACE_ATTACHMENT_URL_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = WORKSPACE_ATTACHMENT_URL_RE.exec(text)) !== null) {
+    const rawWorkspace = match[1];
+    const attachmentId = match[2];
+    if (!rawWorkspace || !attachmentId || !isValidWorkspaceAttachmentId(attachmentId)) continue;
+    if (workspaceId !== undefined) {
+      const decodedWorkspace = decodeSegment(rawWorkspace);
+      if (decodedWorkspace !== workspaceId) continue;
+    }
+    found.add(attachmentId);
+  }
+  return [...found].sort();
 }
 
 /**
@@ -159,6 +198,9 @@ export function readCollabRoomRoute(pathname: string): CollabRoomRouteMatch | un
   }
   if (parts.length === 4 && parts[3] === "document")
     return { workspaceId, roomId, mode: "document" };
+  if (parts.length === 4 && parts[3] === "description-conversion")
+    return { workspaceId, roomId, mode: "description-conversion" };
+  if (parts.length === 4 && parts[3] === "sync") return { workspaceId, roomId, mode: "sync" };
   if (parts.length === 4 && parts[3] === "revisions") {
     return { workspaceId, roomId, mode: "list_revisions" };
   }
@@ -175,12 +217,25 @@ export function readCollabRoomRoute(pathname: string): CollabRoomRouteMatch | un
   return undefined;
 }
 
+export type CollabSizeStatus = "ok" | "approaching" | "exceeded";
+
 /** Returns whether a serialized Yjs state byte length fits within the 512 KB cap. */
 export function isWithinCollabSizeLimit(
   byteLength: number,
   maxBytes: number = COLLAB_MAX_STATE_BYTES,
 ): boolean {
   return byteLength <= maxBytes;
+}
+
+/** Classifies a serialized Yjs state size against the approaching-limit warning and 512 KB cap. */
+export function getCollabSizeStatus(
+  byteLength: number,
+  maxBytes: number = COLLAB_MAX_STATE_BYTES,
+  warningThresholdBytes: number = COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
+): CollabSizeStatus {
+  if (byteLength > maxBytes) return "exceeded";
+  if (byteLength >= warningThresholdBytes) return "approaching";
+  return "ok";
 }
 
 /** Measures the byte length of a serialized Yjs state update. */

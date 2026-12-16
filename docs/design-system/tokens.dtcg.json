@@ -83,7 +83,37 @@
           "alpha": 1,
           "hex": "#1a1a20"
         },
-        "$description": "Unfocused pane card surface. Focus is the brighter card surface plus the lift shadow; content never dims."
+        "$description": "Recessed secondary card surface: settings dialog navigation rail, stale decision cards, and inner wells inside surface-card."
+      },
+      "surface-pane": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.1137,
+            0.1137,
+            0.1373
+          ],
+          "alpha": 1,
+          "hex": "#1d1d23"
+        },
+        "$description": "Focused workbench pane card surface (decision 0138): matches surface-card on dark and steps up to pure white on light so focus reads by background alone without a border or shadow."
+      },
+      "surface-pane-dim": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0824,
+            0.0824,
+            0.102
+          ],
+          "alpha": 1,
+          "hex": "#15151a"
+        },
+        "$description": "Unfocused workbench pane card surface (decision 0138): recessed toward surface-ground from surface-pane so unfocused panes separate from both the focused pane and the ground without any outline or content dimming."
+      },
+      "surface-pane-solo": {
+        "$value": "{web-dark.color.surface-pane-dim}",
+        "$description": "Single-pane workbench card surface (decision 0138): follows surface-pane-dim on dark so a full-window pane stays calm without multi-pane highlight glare, and follows surface-pane (white) on light so a single pane stays clean above surface-ground."
       },
       "fg-on-card": {
         "$value": "{web-dark.color.fg}",
@@ -1633,12 +1663,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.9373,
-            0.9373,
-            0.9412
+            0.9137,
+            0.9137,
+            0.9176
           ],
           "alpha": 1,
-          "hex": "#efeff0"
+          "hex": "#e9e9ea"
         },
         "$description": "Window ground of the pane-card layout: sidebar, tab bar, status bar and the gaps between cards sit directly on it."
       },
@@ -1679,7 +1709,37 @@
           "alpha": 1,
           "hex": "#f4f4f5"
         },
-        "$description": "Unfocused pane card surface. Focus is the brighter card surface plus the lift shadow; content never dims."
+        "$description": "Recessed secondary card surface: settings dialog navigation rail, stale decision cards, and inner wells inside surface-card."
+      },
+      "surface-pane": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1,
+            1,
+            1
+          ],
+          "alpha": 1,
+          "hex": "#ffffff"
+        },
+        "$description": "Focused workbench pane card surface (decision 0138): matches surface-card on dark and steps up to pure white on light so focus reads by background alone without a border or shadow."
+      },
+      "surface-pane-dim": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.9569,
+            0.9569,
+            0.9608
+          ],
+          "alpha": 1,
+          "hex": "#f4f4f5"
+        },
+        "$description": "Unfocused workbench pane card surface (decision 0138): recessed toward surface-ground from surface-pane so unfocused panes separate from both the focused pane and the ground without any outline or content dimming."
+      },
+      "surface-pane-solo": {
+        "$value": "{web-light.color.surface-pane}",
+        "$description": "Single-pane workbench card surface (decision 0138): follows surface-pane-dim on dark so a full-window pane stays calm without multi-pane highlight glare, and follows surface-pane (white) on light so a single pane stays clean above surface-ground."
       },
       "fg-on-card": {
         "$value": "{web-light.color.fg}",
@@ -3293,7 +3353,37 @@
           "alpha": 1,
           "hex": "#1a1a20"
         },
-        "$description": "Unfocused pane card surface. Focus is the brighter card surface plus the lift shadow; content never dims."
+        "$description": "Recessed secondary card surface: settings dialog navigation rail, stale decision cards, and inner wells inside surface-card."
+      },
+      "surface-pane": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.1137,
+            0.1137,
+            0.1373
+          ],
+          "alpha": 1,
+          "hex": "#1d1d23"
+        },
+        "$description": "Focused workbench pane card surface (decision 0138): matches surface-card on dark and steps up to pure white on light so focus reads by background alone without a border or shadow."
+      },
+      "surface-pane-dim": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0824,
+            0.0824,
+            0.102
+          ],
+          "alpha": 1,
+          "hex": "#15151a"
+        },
+        "$description": "Unfocused workbench pane card surface (decision 0138): recessed toward surface-ground from surface-pane so unfocused panes separate from both the focused pane and the ground without any outline or content dimming."
+      },
+      "surface-pane-solo": {
+        "$value": "{ios-dark.color.surface-pane-dim}",
+        "$description": "Single-pane workbench card surface (decision 0138): follows surface-pane-dim on dark so a full-window pane stays calm without multi-pane highlight glare, and follows surface-pane (white) on light so a single pane stays clean above surface-ground."
       },
       "surface-card-plain": {
         "$value": {
@@ -4700,12 +4790,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.9373,
-            0.9373,
-            0.9412
+            0.9137,
+            0.9137,
+            0.9176
           ],
           "alpha": 1,
-          "hex": "#efeff0"
+          "hex": "#e9e9ea"
         },
         "$description": "Window ground of the pane-card layout: sidebar, tab bar, status bar and the gaps between cards sit directly on it."
       },
@@ -4746,7 +4836,37 @@
           "alpha": 1,
           "hex": "#f4f4f5"
         },
-        "$description": "Unfocused pane card surface. Focus is the brighter card surface plus the lift shadow; content never dims."
+        "$description": "Recessed secondary card surface: settings dialog navigation rail, stale decision cards, and inner wells inside surface-card."
+      },
+      "surface-pane": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1,
+            1,
+            1
+          ],
+          "alpha": 1,
+          "hex": "#ffffff"
+        },
+        "$description": "Focused workbench pane card surface (decision 0138): matches surface-card on dark and steps up to pure white on light so focus reads by background alone without a border or shadow."
+      },
+      "surface-pane-dim": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.9569,
+            0.9569,
+            0.9608
+          ],
+          "alpha": 1,
+          "hex": "#f4f4f5"
+        },
+        "$description": "Unfocused workbench pane card surface (decision 0138): recessed toward surface-ground from surface-pane so unfocused panes separate from both the focused pane and the ground without any outline or content dimming."
+      },
+      "surface-pane-solo": {
+        "$value": "{ios-light.color.surface-pane}",
+        "$description": "Single-pane workbench card surface (decision 0138): follows surface-pane-dim on dark so a full-window pane stays calm without multi-pane highlight glare, and follows surface-pane (white) on light so a single pane stays clean above surface-ground."
       },
       "surface-card-plain": {
         "$value": {
@@ -6216,7 +6336,37 @@
           "alpha": 1,
           "hex": "#1a1a20"
         },
-        "$description": "Unfocused pane card surface. Focus is the brighter card surface plus the lift shadow; content never dims."
+        "$description": "Recessed secondary card surface: settings dialog navigation rail, stale decision cards, and inner wells inside surface-card."
+      },
+      "surface-pane": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.1137,
+            0.1137,
+            0.1373
+          ],
+          "alpha": 1,
+          "hex": "#1d1d23"
+        },
+        "$description": "Focused workbench pane card surface (decision 0138): matches surface-card on dark and steps up to pure white on light so focus reads by background alone without a border or shadow."
+      },
+      "surface-pane-dim": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0824,
+            0.0824,
+            0.102
+          ],
+          "alpha": 1,
+          "hex": "#15151a"
+        },
+        "$description": "Unfocused workbench pane card surface (decision 0138): recessed toward surface-ground from surface-pane so unfocused panes separate from both the focused pane and the ground without any outline or content dimming."
+      },
+      "surface-pane-solo": {
+        "$value": "{android-dark.color.surface-pane-dim}",
+        "$description": "Single-pane workbench card surface (decision 0138): follows surface-pane-dim on dark so a full-window pane stays calm without multi-pane highlight glare, and follows surface-pane (white) on light so a single pane stays clean above surface-ground."
       },
       "surface-card-plain": {
         "$value": "{android-dark.color.surface-card}",
@@ -7492,12 +7642,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.9373,
-            0.9373,
-            0.9412
+            0.9137,
+            0.9137,
+            0.9176
           ],
           "alpha": 1,
-          "hex": "#efeff0"
+          "hex": "#e9e9ea"
         },
         "$description": "Window ground of the pane-card layout: sidebar, tab bar, status bar and the gaps between cards sit directly on it."
       },
@@ -7538,7 +7688,37 @@
           "alpha": 1,
           "hex": "#f4f4f5"
         },
-        "$description": "Unfocused pane card surface. Focus is the brighter card surface plus the lift shadow; content never dims."
+        "$description": "Recessed secondary card surface: settings dialog navigation rail, stale decision cards, and inner wells inside surface-card."
+      },
+      "surface-pane": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1,
+            1,
+            1
+          ],
+          "alpha": 1,
+          "hex": "#ffffff"
+        },
+        "$description": "Focused workbench pane card surface (decision 0138): matches surface-card on dark and steps up to pure white on light so focus reads by background alone without a border or shadow."
+      },
+      "surface-pane-dim": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.9569,
+            0.9569,
+            0.9608
+          ],
+          "alpha": 1,
+          "hex": "#f4f4f5"
+        },
+        "$description": "Unfocused workbench pane card surface (decision 0138): recessed toward surface-ground from surface-pane so unfocused panes separate from both the focused pane and the ground without any outline or content dimming."
+      },
+      "surface-pane-solo": {
+        "$value": "{android-light.color.surface-pane}",
+        "$description": "Single-pane workbench card surface (decision 0138): follows surface-pane-dim on dark so a full-window pane stays calm without multi-pane highlight glare, and follows surface-pane (white) on light so a single pane stays clean above surface-ground."
       },
       "surface-card-plain": {
         "$value": "{android-light.color.surface-card}",

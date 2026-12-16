@@ -47,6 +47,8 @@
     "@sigo/commands": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/state": "workspace:*",
+    "@sigo/sync-client": "workspace:*",
+    "@sigo/sync-store": "workspace:*",
     "@tanstack/db": "1.0.0-rc.1.6",
     "@tanstack/offline-transactions": "1.2.1",
     "@tanstack/react-db": "1.0.0-rc.1.6",

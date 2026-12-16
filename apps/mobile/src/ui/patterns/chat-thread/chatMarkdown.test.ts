@@ -62,7 +62,7 @@ test("reads the Markdown an agent answer is made of", () => {
       kind: "list",
       items: [{ marker: "1.", depth: 0, inlines: [{ kind: "text", text: "step" }] }],
     },
-    { kind: "code", text: "const a = 1;\n\n  return a;" },
+    { kind: "code", language: "ts", text: "const a = 1;\n\n  return a;" },
     {
       kind: "table",
       header: [[{ kind: "text", text: "State" }], [{ kind: "text", text: "Body" }]],

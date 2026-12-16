@@ -3,6 +3,7 @@ import {
   defineDecisionKind,
   type DecisionKindRegistry,
 } from "@sigo/decision-protocol";
+import { isQuickReplySequenceKey, type QuickReplySequenceKey } from "@sigo/terminals/contract";
 
 import {
   DEFAULT_MAX_RUN_DURATION_MS,
@@ -33,6 +34,8 @@ export type RunInterruptionDecision =
   | {
       readonly action: "delegate";
       readonly answer: string;
+      /** The agent's own first option, pressed instead of typing `answer` when its adapter named it (decision 0141). */
+      readonly keys?: readonly QuickReplySequenceKey[] | undefined;
       readonly policyReason: string;
     }
   | {
@@ -47,6 +50,10 @@ export interface EvaluateRunInterruptionInput {
   readonly promptText: string;
   readonly runElapsedMs: number;
   readonly actionCommand?: string | undefined;
+  /** The agent's own options, as its adapter reports them (decision 0141); absent, they are read from `promptText`. */
+  readonly options?: readonly QuestionDecisionOption[] | undefined;
+  /** Several questions asked together: product choices, so always the user's. */
+  readonly several?: boolean | undefined;
 }
 
 const MERGE_MAIN_PATTERNS: readonly RegExp[] = [
@@ -103,17 +110,16 @@ export function extractQuickOptions(promptText: string): readonly QuestionDecisi
   }
   if (numbered.length >= 2) return numbered;
 
+  // The key is what is typed: a y/n prompt takes `y` or `n`.
   if (/\(y\/n\)|\[y\/n\]|\(yes\/no\)/i.test(promptText)) {
     return [
-      { key: "1", label: "Yes, continue" },
-      { key: "2", label: "No, stop and check with me" },
+      { key: "y", label: "Yes, continue" },
+      { key: "n", label: "No, stop and check with me" },
     ];
   }
 
-  return [
-    { key: "1", label: "Proceed with recommended option" },
-    { key: "2", label: "Pause so I can inspect first" },
-  ];
+  // No options to read: only a typed reply is offered, never invented choices.
+  return [];
 }
 
 function matchesCustomPattern(pattern: string, text: string): boolean {
@@ -193,18 +199,22 @@ export function evaluateRunInterruption(
   }
 
   // 2. Apply AutonomyLevel for non-guardrail prompts.
-  if (input.autonomyLevel === "ask_everything") {
-    return {
-      action: "question",
-      prompt,
-      options: extractQuickOptions(prompt),
-    };
-  }
+  const options = input.options ?? extractQuickOptions(prompt);
+  const question = { action: "question", prompt, options } as const;
+  if (input.autonomyLevel === "ask_everything" || input.several) return question;
+  // The agent's own first answer (`Yes`, or its question tool's first option) is what a delegated yes presses.
+  const first = input.options?.find((option) => !option.typed && option.key !== "esc");
+  const keys = first && (first.keys ?? keyOf(first.key));
+  if (input.options && !keys) return question;
+  const delegated = {
+    action: "delegate",
+    answer: first?.label ?? "yes",
+    ...(keys && { keys }),
+  } as const;
 
   if (input.autonomyLevel === "all_except_guardrails") {
     return {
-      action: "delegate",
-      answer: "yes",
+      ...delegated,
       policyReason: "Autonomy level allows answering all non-guardrail questions.",
     };
   }
@@ -216,17 +226,17 @@ export function evaluateRunInterruption(
 
   if (isRoutine) {
     return {
-      action: "delegate",
-      answer: "yes",
+      ...delegated,
       policyReason: "Routine engineering confirmation within autonomy policy.",
     };
   }
 
-  return {
-    action: "question",
-    prompt,
-    options: extractQuickOptions(prompt),
-  };
+  return question;
+}
+
+/** `key` as a key the terminal is pressed with, when it is one. */
+function keyOf(key: string): readonly QuickReplySequenceKey[] | undefined {
+  return isQuickReplySequenceKey(key) ? [key] : undefined;
 }
 
 /**
@@ -247,6 +257,23 @@ export function createBotDecisionKindRegistry(): DecisionKindRegistry {
           if (!valid) {
             return { ok: false, reason: `Unknown option key "${answer.optionKey}".` };
           }
+        }
+        if (answer.kind === "picks") {
+          const questions = payload.questions ?? [];
+          const valid =
+            answer.picks.length === questions.length &&
+            questions.every((question, index) => {
+              const picked = answer.picks[index] ?? [];
+              const keys = new Set(
+                question.options.filter((opt) => !opt.typed).map((opt) => opt.key),
+              );
+              return (
+                picked.length > 0 &&
+                (question.multiple || picked.length === 1) &&
+                picked.every((key) => keys.has(key))
+              );
+            });
+          if (!valid) return { ok: false, reason: "Picks do not answer every question." };
         }
         return { ok: true };
       },

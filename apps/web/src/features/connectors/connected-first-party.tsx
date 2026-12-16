@@ -1,23 +1,26 @@
 import type { ConnectionGrantLevel, FirstPartyConnectorId } from "@sigo/connectors/contract";
 import { formatGrantLevelLabel, projectBotConnectedServices } from "@sigo/connectors/headless";
-import { ChevronRight, ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useId, useState } from "react";
 
 import {
   BrandMark,
-  Button,
   cn,
   INSET_GROUP_CLASS,
   INSET_GROUP_DIVIDER_CLASS,
+  Switch,
   toast,
 } from "../../ui/index.ts";
 import { leaveApp, pageOrigin } from "../account/page-location.ts";
 import {
+  BOT_SETTINGS_FIELD_LABEL_CLASS,
   BOT_SETTINGS_FIX_ACTION_CLASS,
   BOT_SETTINGS_ROW_BUTTON_CLASS,
   BOT_SETTINGS_ROW_CLASS,
   BOT_SETTINGS_TEXT_ACTION_CLASS,
+  BotSettingsRowText,
 } from "../bots/bot-settings-section.tsx";
+import { ConnectorAuthForm } from "./connector-auth-form.tsx";
 import { savePendingConnectorOAuth, type useBotConnectors } from "./connectors-api.ts";
 
 const GRANT_LEVELS: readonly ConnectionGrantLevel[] = ["off", "read", "write"];
@@ -38,48 +41,58 @@ export function GrantSelector({
   readonly onChangeLevel: (next: ConnectionGrantLevel) => void;
   readonly onToggleOwnWriteAuto: (next: boolean) => void;
 }) {
+  const labelId = useId();
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div
-        role="radiogroup"
-        aria-label="Bot access level"
-        className="inline-flex rounded-capsule bg-fill-segment p-0.5"
-      >
-        {GRANT_LEVELS.map((opt) => {
-          const active = level === opt;
-          return (
-            <button
-              key={opt}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              disabled={disabled}
-              data-slot="connector-grant-option"
-              data-grant-level={opt}
-              onClick={() => onChangeLevel(opt)}
-              className={cn(
-                "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-caption transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus disabled:opacity-50",
-                active
-                  ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-transparent font-normal text-fg-muted hover:text-fg",
-              )}
-            >
-              {formatGrantLevelLabel(opt)}
-            </button>
-          );
-        })}
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-col gap-1.25">
+        <span id={labelId} className={BOT_SETTINGS_FIELD_LABEL_CLASS}>
+          Access
+        </span>
+        <div
+          role="radiogroup"
+          aria-labelledby={labelId}
+          className="grid grid-cols-3 gap-0.5 rounded-capsule bg-fill-segment p-0.5"
+        >
+          {GRANT_LEVELS.map((opt) => {
+            const active = level === opt;
+            return (
+              <button
+                key={opt}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                disabled={disabled}
+                data-slot="connector-grant-option"
+                data-grant-level={opt}
+                onClick={() => onChangeLevel(opt)}
+                className={cn(
+                  "h-6.5 cursor-pointer rounded-capsule border-0 px-2 text-label whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus disabled:opacity-50",
+                  active
+                    ? "bg-fill-segment-on font-semibold text-fg"
+                    : "bg-transparent font-normal text-fg-muted hover:text-fg",
+                )}
+              >
+                {formatGrantLevelLabel(opt)}
+              </button>
+            );
+          })}
+        </div>
       </div>
       {level === "write" && (
-        <label className="inline-flex cursor-pointer items-center gap-1.5 text-caption text-fg-muted">
-          <input
-            type="checkbox"
+        <div className="flex items-center gap-2.5">
+          <BotSettingsRowText
+            title="Auto-approve own writes"
+            sub="External sends still need your approval"
+          />
+          <Switch
+            aria-label="Auto-approve own writes"
+            data-slot="connector-own-write-auto"
+            size="md"
             checked={ownWriteAuto}
             disabled={disabled}
-            data-slot="connector-own-write-auto"
-            onChange={(event) => onToggleOwnWriteAuto(event.target.checked)}
+            onCheckedChange={onToggleOwnWriteAuto}
           />
-          <span>Auto own-writes</span>
-        </label>
+        </div>
       )}
     </div>
   );
@@ -104,11 +117,9 @@ export function ConnectedFirstParty({
 }) {
   const [connectingId, setConnectingId] = useState<FirstPartyConnectorId | null>(null);
   const [detailsId, setDetailsId] = useState<FirstPartyConnectorId | null>(null);
-  const [tokenDraft, setTokenDraft] = useState("");
-  const [apiBaseDraft, setApiBaseDraft] = useState("");
   const { startOAuth, connectToken, disconnect, setGrant } = api;
 
-  function handleOAuth(connectorId: FirstPartyConnectorId) {
+  function handleOAuth(connectorId: FirstPartyConnectorId, apiBase: string) {
     startOAuth.mutate(
       {
         connectorId,
@@ -116,7 +127,7 @@ export function ConnectedFirstParty({
         returnTo: `${pageOrigin()}/oauth/callback`,
         grantLevel: "write",
         ownWriteAuto: true,
-        ...(apiBaseDraft.trim() && { apiBaseUrlOverride: apiBaseDraft.trim() }),
+        ...(apiBase && { apiBaseUrlOverride: apiBase }),
       },
       {
         onSuccess(res) {
@@ -135,23 +146,20 @@ export function ConnectedFirstParty({
     );
   }
 
-  function handleTokenConnect(connectorId: FirstPartyConnectorId) {
-    const trimmed = tokenDraft.trim();
-    if (!trimmed) return;
+  function handleTokenConnect(connectorId: FirstPartyConnectorId, token: string, apiBase: string) {
+    if (!token) return;
     connectToken.mutate(
       {
         connectorId,
-        token: trimmed,
+        token,
         botId,
         grantLevel: "write",
         ownWriteAuto: true,
-        ...(apiBaseDraft.trim() && { apiBaseUrlOverride: apiBaseDraft.trim() }),
+        ...(apiBase && { apiBaseUrlOverride: apiBase }),
       },
       {
         onSuccess(res) {
           setConnectingId(null);
-          setTokenDraft("");
-          setApiBaseDraft("");
           toast.success(
             res.updatedExisting
               ? `Updated ${res.connection.displayName}`
@@ -194,11 +202,17 @@ export function ConnectedFirstParty({
                 className={BOT_SETTINGS_ROW_BUTTON_CLASS}
               >
                 {mark}
-                <span className="min-w-0 flex-1 truncate">{name}</span>
-                <span className="flex min-w-0 items-center gap-1.5 text-fg-subtle">
-                  <span aria-hidden="true" className={cn(STATUS_DOT, "bg-status-done")} />
-                  <span className="truncate">{activeConn.externalAccountLabel}</span>
-                </span>
+                <BotSettingsRowText
+                  title={name}
+                  sub={
+                    <>
+                      <span aria-hidden="true" className={cn(STATUS_DOT, "bg-status-done")} />
+                      <span className="truncate">
+                        {activeConn.externalAccountLabel} · {formatGrantLevelLabel(grantLevel)}
+                      </span>
+                    </>
+                  }
+                />
                 <ChevronRight
                   aria-hidden="true"
                   className={cn(
@@ -210,13 +224,22 @@ export function ConnectedFirstParty({
             ) : (
               <div className={BOT_SETTINGS_ROW_CLASS}>
                 {mark}
-                <span className="min-w-0 flex-1 truncate">{name}</span>
-                {activeConn?.status === "reauth_required" && (
-                  <span className="flex min-w-0 items-center gap-1.5 text-fg-subtle">
-                    <span aria-hidden="true" className={cn(STATUS_DOT, "bg-status-attention")} />
-                    <span className="truncate">{activeConn.externalAccountLabel}</span>
-                  </span>
-                )}
+                <BotSettingsRowText
+                  title={name}
+                  sub={
+                    activeConn?.status === "reauth_required" ? (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className={cn(STATUS_DOT, "bg-status-attention")}
+                        />
+                        <span className="truncate">{activeConn.externalAccountLabel}</span>
+                      </>
+                    ) : (
+                      "Not connected"
+                    )
+                  }
+                />
                 <button
                   type="button"
                   data-slot="settings-connector-connect"
@@ -234,10 +257,7 @@ export function ConnectedFirstParty({
             )}
 
             {detailsOpen && (
-              <div
-                data-slot="settings-connector-details"
-                className="flex flex-wrap items-center gap-2 px-3 pb-2.5 pl-9"
-              >
+              <div data-slot="settings-connector-details" className="flex flex-col gap-2 px-3 pb-3">
                 <GrantSelector
                   level={grantLevel}
                   ownWriteAuto={ownWriteAuto}
@@ -257,91 +277,47 @@ export function ConnectedFirstParty({
                     })
                   }
                 />
-                <span className="flex-1" />
-                <button
-                  type="button"
-                  data-slot="settings-connector-reauth"
-                  aria-expanded={isOpen}
-                  onClick={toggleConnecting}
-                  className={BOT_SETTINGS_TEXT_ACTION_CLASS}
-                >
-                  Re-authorize
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Disconnect ${name}`}
-                  data-slot="settings-connector-disconnect"
-                  disabled={disconnect.isPending}
-                  onClick={() =>
-                    disconnect.mutate(activeConn.id, {
-                      onSuccess() {
-                        toast.success(`Disconnected ${name}.`);
-                      },
-                    })
-                  }
-                  className={cn(BOT_SETTINGS_TEXT_ACTION_CLASS, "hover:text-danger")}
-                >
-                  Disconnect
-                </button>
+                <div className="flex justify-end gap-0.5">
+                  <button
+                    type="button"
+                    data-slot="settings-connector-reauth"
+                    aria-expanded={isOpen}
+                    onClick={toggleConnecting}
+                    className={BOT_SETTINGS_TEXT_ACTION_CLASS}
+                  >
+                    Re-authorize
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Disconnect ${name}`}
+                    data-slot="settings-connector-disconnect"
+                    disabled={disconnect.isPending}
+                    onClick={() =>
+                      disconnect.mutate(activeConn.id, {
+                        onSuccess() {
+                          toast.success(`Disconnected ${name}.`);
+                        },
+                      })
+                    }
+                    className={cn(BOT_SETTINGS_TEXT_ACTION_CLASS, "hover:text-danger")}
+                  >
+                    Disconnect
+                  </button>
+                </div>
               </div>
             )}
 
             {isOpen && (
-              <div className="px-3 pb-2.5">
-                <div
-                  data-slot="settings-connector-auth-form"
-                  className="flex flex-col gap-2 rounded-inner bg-surface-card p-2.5 ring-1 ring-line-hair"
-                >
-                  <Button
-                    type="button"
-                    size="small"
-                    variant="secondary"
-                    disabled={startOAuth.isPending}
-                    onClick={() => handleOAuth(row.manifest.id)}
-                  >
-                    <ExternalLink aria-hidden="true" className="size-3.5" />
-                    <span>Authorize via OAuth</span>
-                  </Button>
-                  <input
-                    type="password"
-                    value={tokenDraft}
-                    onChange={(event) => setTokenDraft(event.target.value)}
-                    aria-label={`${name} token`}
-                    placeholder={`Or paste ${name} API token…`}
-                    data-slot="settings-connector-token-input"
-                    className="h-7 rounded-capsule border-0 bg-surface-popover px-2.5 text-body-sm text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-                  />
-                  <input
-                    type="url"
-                    value={apiBaseDraft}
-                    onChange={(event) => setApiBaseDraft(event.target.value)}
-                    aria-label={`${name} API URL (optional)`}
-                    placeholder="Optional API URL override"
-                    data-slot="settings-connector-url-input"
-                    className="h-7 rounded-capsule border-0 bg-surface-popover px-2.5 font-mono text-caption text-fg ring-1 ring-line-hair outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
-                  />
-                  <div className="flex justify-end gap-1.5">
-                    <Button
-                      type="button"
-                      size="small"
-                      variant="ghost"
-                      onClick={() => setConnectingId(null)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="button"
-                      size="small"
-                      variant="primary"
-                      disabled={connectToken.isPending || !tokenDraft.trim()}
-                      data-slot="settings-connector-token-save"
-                      onClick={() => handleTokenConnect(row.manifest.id)}
-                    >
-                      Save
-                    </Button>
-                  </div>
-                </div>
-              </div>
+              <ConnectorAuthForm
+                name={name}
+                oauthPending={startOAuth.isPending}
+                tokenPending={connectToken.isPending}
+                onOAuth={(apiBase) => handleOAuth(row.manifest.id, apiBase)}
+                onSaveToken={(token, apiBase) =>
+                  handleTokenConnect(row.manifest.id, token, apiBase)
+                }
+                onCancel={() => setConnectingId(null)}
+              />
             )}
           </div>
         );

@@ -2,6 +2,7 @@
 // wiring, and the stage element. Everything the presentation, editing, pane-action, and view layers
 // need is returned as one object so those layers stay focused on their own responsibility.
 import { spaceName as resolveSpaceName } from "@sigo/layout/client";
+import type { LayoutSpace } from "@sigo/layout/contract";
 import type { ControlHolder, TerminalDirectory } from "@sigo/terminals/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -18,6 +19,7 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useComputerInbox } from "../inbox/inbox-api.ts";
 import { useAppearance } from "../settings/appearance.ts";
 import { terminalFontFamily } from "../settings/terminal-appearance.ts";
+import { tabKey, type TabKey } from "./canvas-stage.ts";
 import { rememberWorktreeVisit } from "./compact-worktree.ts";
 import { useComputers } from "./computers.ts";
 import { useCoreLink } from "./core-link.ts";
@@ -107,6 +109,7 @@ export function useWorkbenchScene({
     layout,
     edit,
     movePane: submitMovePane,
+    renamePane: submitPaneRename,
     refresh: refreshLayout,
   } = useLayout(
     client,
@@ -143,7 +146,7 @@ export function useWorkbenchScene({
       }
     | undefined
   >(undefined);
-  const [focusedPane, focusPane] = useState<string>();
+  const [focusedPanes, setFocusedPanes] = useState<ReadonlyMap<TabKey, string>>(() => new Map());
   // Presence projection (SIGO-115): other viewers received per Pane, keyed by paneId; the Tab bar merges those in the selected Tab.
   const [paneViewers, setPaneViewers] = useState<Record<string, readonly ControlHolder[]>>({});
   // New terminal dialog (ADR-0008): opened via sidebar `+`, Command Palette, or Desktop menu.
@@ -198,11 +201,19 @@ export function useWorkbenchScene({
       ? zoom.paneId
       : undefined;
   if (zoom && !expanded) setZoom(undefined);
-  // When no Pane has been clicked yet, focus falls on the first Pane.
-  const focused =
-    tab &&
-    (expanded ??
-      (focusedPane && containsPane(tab.root, focusedPane) ? focusedPane : firstPane(tab.root)));
+  function resolveFocusedPane(spaceId: string, tab: LayoutSpace["tabs"][number]) {
+    const remembered = focusedPanes.get(tabKey(spaceId, tab.id));
+    return remembered && containsPane(tab.root, remembered) ? remembered : firstPane(tab.root);
+  }
+
+  function focusPane(paneId: string, key = space && tab && tabKey(space.id, tab.id)) {
+    if (!key) return;
+    setFocusedPanes((previous) =>
+      previous.get(key) === paneId ? previous : new Map(previous).set(key, paneId),
+    );
+  }
+
+  const focused = space && tab && (expanded ?? resolveFocusedPane(space.id, tab));
   const focusedNode = tab && focused ? findPane(tab.root, focused) : undefined;
   useWorkbenchPosition(
     environmentId,
@@ -355,6 +366,7 @@ export function useWorkbenchScene({
     layout,
     edit,
     submitMovePane,
+    submitPaneRename,
     refreshLayout,
     movePaneUnsupported,
     cache,
@@ -367,7 +379,7 @@ export function useWorkbenchScene({
     lastZoomRef,
     zoomOwnsFocusRef,
     pendingPaneFocusRef,
-    focusedPane,
+    resolveFocusedPane,
     focusPane,
     paneViewers,
     setPaneViewers,

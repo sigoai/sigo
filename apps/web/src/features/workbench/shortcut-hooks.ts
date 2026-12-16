@@ -1,11 +1,12 @@
 import type { RightPanelSurface } from "@sigo/commands";
 import type { ShortcutId } from "@sigo/keymap";
 import { useStore } from "@sigo/state/react";
-import { use, useLayoutEffect, useEffectEvent } from "react";
+import { use, useLayoutEffect, useEffectEvent, type RefObject } from "react";
 
 import type { ShortcutConfiguration } from "./shortcut-configuration.ts";
 import {
   register,
+  registerTerminalCommand,
   standaloneTargets,
   configurations,
   type RegisteredShortcut,
@@ -19,7 +20,7 @@ import { useOptionalWorkbenchStores } from "./workbench-stores.tsx";
 /** Only the single currently available target executes the action. */
 export function useShortcut(
   id: ShortcutId,
-  handler: () => void | false,
+  handler: (source?: "keyboard") => void | false,
   {
     available = true,
     availableNow,
@@ -29,6 +30,7 @@ export function useShortcut(
     target,
     targetLabel,
     unavailableReason,
+    viewport,
   }: {
     available?: boolean;
     availableNow?: () => boolean;
@@ -38,6 +40,7 @@ export function useShortcut(
     target?: string;
     targetLabel?: string;
     unavailableReason?: string;
+    viewport?: RefObject<HTMLElement | null> | undefined;
   } = {},
 ): void {
   const stores = useOptionalWorkbenchStores();
@@ -47,41 +50,37 @@ export function useShortcut(
   const checksAvailability = availableNow !== undefined;
   const rightPanelSurface = rightPanel?.surface;
   const rightPanelOpen = rightPanel?.open;
-  useLayoutEffect(
-    () =>
-      registered && role === "active"
-        ? register(
-            id,
-            {
-              run: () => run(),
-              available,
-              availableNow: checksAvailability ? () => checkAvailability() : undefined,
-              sidebarCollapsed,
-              ...(rightPanelSurface !== undefined && {
-                rightPanel: { surface: rightPanelSurface, open: Boolean(rightPanelOpen) },
-              }),
-              target,
-              targetLabel,
-              unavailableReason,
-            },
-            stores,
-          )
-        : undefined,
-    [
-      id,
+  useLayoutEffect(() => {
+    if (!registered || role !== "active") return;
+    const handler = {
+      run: (source?: "keyboard") => run(source),
       available,
-      checksAvailability,
-      registered,
-      role,
+      availableNow: checksAvailability ? () => checkAvailability() : undefined,
       sidebarCollapsed,
-      rightPanelSurface,
-      rightPanelOpen,
+      ...(rightPanelSurface !== undefined && {
+        rightPanel: { surface: rightPanelSurface, open: Boolean(rightPanelOpen) },
+      }),
       target,
       targetLabel,
       unavailableReason,
-      stores,
-    ],
-  );
+    };
+    if (!viewport) return register(id, handler, stores);
+    if (viewport.current) return registerTerminalCommand(viewport.current, id, handler, stores);
+  }, [
+    id,
+    available,
+    checksAvailability,
+    registered,
+    role,
+    sidebarCollapsed,
+    rightPanelSurface,
+    rightPanelOpen,
+    target,
+    targetLabel,
+    unavailableReason,
+    viewport,
+    stores,
+  ]);
 }
 
 export function useShortcutTargets() {

@@ -36,6 +36,7 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
+    "@sigo/collab": "workspace:*",
     "@sigo/commands": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/workspaces": "workspace:*",

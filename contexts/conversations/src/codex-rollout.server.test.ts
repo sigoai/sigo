@@ -180,6 +180,80 @@ describe("Codex rollout", () => {
     ]);
   });
 
+  it("reads a Plan-mode question call as its question, and its output as the answer", () => {
+    const parse = codexLineParser();
+    // Shape per codex-rs request_user_input_spec.rs at rust-v0.177.4; the text is synthetic.
+    const call = (questions: unknown[]) =>
+      JSON.stringify({
+        timestamp: "2026-12-15T03:00:00.000Z",
+        type: "response_item",
+        payload: {
+          type: "function_call",
+          name: "request_user_input",
+          namespace: "message_user",
+          call_id: "call_q",
+          arguments: JSON.stringify({ questions }),
+        },
+      });
+    const scope = {
+      id: "scope",
+      header: "Scope",
+      question: "How far?",
+      options: [{ label: "Small", description: "One file" }, { label: "Large" }],
+    };
+    const name = { id: "name", question: "Name it?", options: [{ label: "a" }, { label: "b" }] };
+    expect(parse(call([scope, name]))).toEqual({
+      kind: "entries",
+      entries: [
+        {
+          id: "call_q",
+          kind: "tool_call",
+          toolUseId: "call_q",
+          tool: "other",
+          name: "request_user_input",
+          text: "How far?",
+          at: "2026-12-15T03:00:00.000Z",
+          ask: {
+            header: "Scope",
+            question: "How far?",
+            options: [{ label: "Small", description: "One file" }, { label: "Large" }],
+            several: true,
+            questions: [
+              {
+                header: "Scope",
+                question: "How far?",
+                options: [{ label: "Small", description: "One file" }, { label: "Large" }],
+              },
+              { question: "Name it?", options: [{ label: "a" }, { label: "b" }] },
+            ],
+          },
+        },
+      ],
+    });
+    const output = (callId: string) =>
+      JSON.stringify({
+        timestamp: "2026-12-15T03:00:09.000Z",
+        type: "response_item",
+        payload: { type: "function_call_output", call_id: callId, output: '{"answers":{}}' },
+      });
+    expect(parse(output("call_q"))).toMatchObject({
+      kind: "entries",
+      entries: [{ kind: "tool_result", toolUseId: "call_q", status: "done" }],
+    });
+    // Other calls' outputs, and the other response items, repeat what item_completed says.
+    expect(parse(output("call_q")).kind).toBe("ignored");
+    expect(parse(output("call_exec")).kind).toBe("ignored");
+    expect(
+      parse(
+        JSON.stringify({ type: "response_item", payload: { type: "message", role: "assistant" } }),
+      ).kind,
+    ).toBe("ignored");
+    // A single question is an ordinary ask.
+    const single = parse(call([scope]));
+    expect(single).toMatchObject({ entries: [{ ask: { question: "How far?" } }] });
+    expect(JSON.stringify(single)).not.toContain('"several"');
+  });
+
   it("tells records it skips on purpose from lines it cannot read", () => {
     const parse = codexLineParser();
     expect(parse('{"timestamp":"t","ordinal":3,"type":"world_state","payload":{}}').kind).toBe(
@@ -208,6 +282,85 @@ describe("Codex rollout", () => {
         '{"timestamp":"t","ordinal":5,"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage"}}}',
       ).kind,
     ).toBe("malformed");
+  });
+
+  // Key sets of real 0.177.4 records (a probe with a mock model, 2026-12-14); the text is synthetic.
+  const item = (second: number, value: Record<string, unknown>) =>
+    JSON.stringify({
+      timestamp: at(second),
+      ordinal: second,
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        thread_id: "t1",
+        turn_id: "turn1",
+        item: value,
+        started_at_ms: 1,
+        completed_at_ms: 2,
+      },
+    });
+  const asking = (questions: unknown[]) =>
+    item(9, {
+      type: "AgentMessage",
+      id: "call_q1",
+      content: [{ type: "Text", text: "Which account?\n- The shared one\n- My own" }],
+      phase: "final_answer",
+      delivery: "async",
+      questions,
+    });
+
+  it("keeps the question of Codex's request_user_input_async on its message, answered from its panel", () => {
+    const asked = { title: "Which account?", options: ["The shared one", "My own"] };
+    expect(parseAll(asking([asked]))).toEqual([
+      {
+        id: "call_q1",
+        kind: "assistant",
+        text: "Which account?\n- The shared one\n- My own",
+        // Shift+Left opens the panel (`⇧← to answer`), where a digit picks by position.
+        ask: {
+          question: "Which account?",
+          options: [
+            { label: "The shared one", keys: ["shift+left", "1"] },
+            { label: "My own", keys: ["shift+left", "2"] },
+          ],
+        },
+        at: at(9),
+      },
+    ]);
+    expect(parseAll(asking([{ title: "Which account?", options: null }]))[0]).toMatchObject({
+      ask: { question: "Which account?", options: [] },
+    });
+    // Several questions are answered one after another in the panel, which only the terminal can follow.
+    expect(parseAll(asking([asked, { title: "Which region?", options: ["EU"] }]))[0]).toMatchObject(
+      {
+        ask: {
+          question: "Which account?",
+          options: [{ label: "The shared one" }, { label: "My own" }],
+          several: true,
+        },
+      },
+    );
+  });
+
+  it("shows the answer picked in Codex's question panel as the user's message, not its envelope", () => {
+    const reply = (text: string) =>
+      item(12, {
+        type: "UserMessage",
+        id: "u2",
+        client_id: "c2",
+        content: [{ type: "text", text, text_elements: [] }],
+      });
+    const id = JSON.stringify(["request_user_input_async", "call_q1", 0]);
+    const envelope = `<send_user_message_question_reply>\n${JSON.stringify([
+      { answer: "My own", question: "Which account?", questionItemId: id },
+    ])}\n</send_user_message_question_reply>`;
+    expect(parseAll(reply(envelope))).toEqual([
+      { id: "u2", kind: "user", text: "My own", at: at(12) },
+    ]);
+    // Anything else in the envelope stays as written.
+    const broken =
+      "<send_user_message_question_reply>\nnot json\n</send_user_message_question_reply>";
+    expect(parseAll(reply(broken))[0]).toMatchObject({ text: broken });
   });
 
   it("declares the Codex versions it reads", () => {

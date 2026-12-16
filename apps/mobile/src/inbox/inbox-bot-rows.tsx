@@ -176,24 +176,27 @@ function BotTaskNeedsYouCard({
         )}
 
         {/* Question cards expose inline quick option replies directly in Inbox (Decision 0053) */}
-        {isQuestion && card.payload.options.length > 0 && (
+        {/* `Other` takes a typed reply, given on the card itself. */}
+        {isQuestion && card.payload.options.some((option) => !option.typed) && (
           <View testID={`inbox-bot-options-${entry.taskId}`} className="gap-1.5 pt-1">
-            {card.payload.options.map((option) => (
-              <Pressable
-                key={option.key}
-                testID={`inbox-bot-option-${entry.taskId}-${option.key}`}
-                accessibilityRole="button"
-                accessibilityLabel={`${option.key} ${option.label}`}
-                disabled={busyKey !== null}
-                onPress={() => void selectOption(option.key, option.label)}
-                style={[styles.optionBtn, { backgroundColor: colors.fillKey }]}
-              >
-                <Text className="font-mono text-label text-fg-subtle">{option.key}</Text>
-                <Text numberOfLines={1} className="min-w-0 flex-1 text-body font-medium text-fg">
-                  {option.label}
-                </Text>
-              </Pressable>
-            ))}
+            {card.payload.options
+              .filter((option) => !option.typed)
+              .map((option) => (
+                <Pressable
+                  key={option.key}
+                  testID={`inbox-bot-option-${entry.taskId}-${option.key}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${option.key} ${option.label}`}
+                  disabled={busyKey !== null}
+                  onPress={() => void selectOption(option.key, option.label)}
+                  style={[styles.optionBtn, { backgroundColor: colors.fillKey }]}
+                >
+                  <Text className="font-mono text-label text-fg-subtle">{option.key}</Text>
+                  <Text numberOfLines={1} className="min-w-0 flex-1 text-body font-medium text-fg">
+                    {option.label}
+                  </Text>
+                </Pressable>
+              ))}
           </View>
         )}
 

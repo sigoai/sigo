@@ -80,6 +80,7 @@ function makeTask(
     descriptionSource: "markdown",
     projectId: null,
     parentTaskId: null,
+    sortKey: null,
     createdBy: "acc-mei",
     createdAt: Date.UTC(2026, 11, 4, 10, 0, 0),
     updatedAt: NOW - 9 * 60_000,
@@ -204,6 +205,7 @@ function renderDetail(options: {
       >
         <TaskDetailView
           task={options.task}
+          onOpenTask={vi.fn()}
           onCloseTask={options.onCloseTask ?? vi.fn()}
           now={NOW}
           {...(options.eventsOverride !== undefined && { eventsOverride: options.eventsOverride })}
@@ -271,7 +273,9 @@ describe("TaskDetailView", () => {
     expect(session.getCollection(tasksCollectionDescriptor).get("t-41")?.title).toBe(
       "Fix Safari 17 pay click",
     );
-    expect(screen.getByRole("status")).toHaveTextContent("PAY-41 renamed");
+    expect(
+      screen.getByText("PAY-41 renamed", { exact: true }).closest('[role="status"]'),
+    ).toBeVisible();
 
     // Cmd+Z outside editable input reverts title.
     fireEvent.keyDown(window, { key: "z", metaKey: true });
@@ -437,6 +441,10 @@ describe("TaskDetailView", () => {
       expect(writeText).toHaveBeenCalledWith("PAY-55");
     });
 
+    writeText.mockClear();
+    fireEvent.keyDown(window, { key: ".", metaKey: true });
+    await waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith("PAY-55"));
+
     // Delete Task deletes immediately and returns to Task list.
     await user.click(screen.getByRole("button", { name: "More actions" }));
     await user.click(screen.getByRole("menuitem", { name: /Delete Task/ }));
@@ -571,7 +579,7 @@ describe("TaskDetailView", () => {
 
     expect(
       buildTaskShareUrl(
-        "https://sigo.sh/?service=https%3A%2F%2Fapi.sigo.sh&page=doc",
+        "https://sigo.sh/?service=https%3A%2F%2Fapi.sigo.sh&document=doc",
         "ws-pay",
         "PAY-41",
         { serviceOrigin: "https://api.sigo.sh" },

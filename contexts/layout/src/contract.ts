@@ -19,6 +19,7 @@ export {
 
 export {
   AGENT_PRESETS,
+  MAX_LAYOUT_NAME_LENGTH,
   MAX_SPLIT_WEIGHT,
   MAX_TERMINAL_COMMAND_LENGTH,
   isAbsoluteFilePath,
@@ -34,6 +35,7 @@ export {
   type AgentPreset,
   type LayoutIntent,
   type MovePaneIntent,
+  type RenamePaneIntent,
   type MovePaneTarget,
   type MovePaneZone,
   type NewWorktree,
@@ -50,6 +52,7 @@ export {
   layoutStreamEventSchema,
   layoutTargetSchema,
   layoutWatchTargetSchema,
+  unsupportedLayoutIntentErrorSchema,
   readLayoutEvents,
   type AgentAvailability,
   type LayoutEdit,
@@ -64,7 +67,9 @@ export {
   isTerminalPane,
   nodeFiles,
   nodeTerminals,
+  paneName,
   paneTerminals,
+  terminalPaneNodes,
   spaceDisplayName,
   spaceOfTerminal,
   spacePlace,
@@ -74,6 +79,7 @@ export {
   type TerminalSpace,
 } from "./contract/spaces.ts";
 
+export { applyRenamePane } from "./rename-pane.ts";
 export { layoutIds } from "./ids.ts";
 export { applyMovePane, type MovePaneInput, type MovePaneResult } from "./move-pane.ts";
 

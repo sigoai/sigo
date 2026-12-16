@@ -8,6 +8,7 @@ import {
   useShellMotionController,
 } from "../workbench/desk-shell.tsx";
 import { useBotHomeRailOpen } from "../workbench/right-rail-state.ts";
+import { BOT_HOME_CARD_CLASS } from "./bot-home-panel.tsx";
 
 /** Lightweight flat skeleton portaled into the right rail while switching Bots with Bot home open. */
 export function BotHomeRailSkeleton() {
@@ -16,20 +17,20 @@ export function BotHomeRailSkeleton() {
       data-slot="bot-home-skeleton"
       aria-label="Loading Bot home"
       aria-busy="true"
-      className="workbench-right-rail-surface"
+      className="workbench-right-rail-surface bot-home-surface"
     >
-      <header className="bot-home-rail-header">
-        <span className="right-rail-title">Home</span>
-      </header>
-      <div className="flex flex-col items-center gap-2 px-3 pt-1 pb-4">
-        <Skeleton className="size-16 rounded-capsule" />
-        <Skeleton className="h-5 w-24 rounded-capsule" />
-        <Skeleton className="h-3.5 w-40 rounded-capsule" />
-        <Skeleton className="mt-2 h-8 w-40 rounded-capsule" />
-      </div>
-      <div className="flex flex-col gap-3 pt-1 pr-1 pb-2 pl-3">
-        <Skeleton className="h-24 w-full rounded-card" />
-        <Skeleton className="h-24 w-full rounded-card" />
+      <div aria-hidden="true" className="bot-home-rail-header" />
+      <div className={BOT_HOME_CARD_CLASS}>
+        <div className="flex flex-col items-center gap-2 px-3 pt-5 pb-4">
+          <Skeleton className="size-16 rounded-capsule" />
+          <Skeleton className="h-5 w-24 rounded-capsule" />
+          <Skeleton className="h-3.5 w-40 rounded-capsule" />
+          <Skeleton className="mt-2 h-8 w-40 rounded-capsule" />
+        </div>
+        <div className="flex flex-col gap-3 pt-1 pr-3 pb-2 pl-3">
+          <Skeleton className="h-24 w-full rounded-card" />
+          <Skeleton className="h-24 w-full rounded-card" />
+        </div>
       </div>
     </aside>
   );

@@ -6,6 +6,7 @@ import {
   DEFAULT_TASK_STATUSES,
   TASK_PRIORITIES,
   queryTasks,
+  selectSubTaskProgress,
   type TaskPriority,
   type TaskRow,
 } from "./contract.ts";
@@ -23,6 +24,7 @@ function makeTask(overrides: Partial<TaskRow> & { readonly id: string }): TaskRo
     descriptionSource: "client",
     projectId: null,
     parentTaskId: null,
+    sortKey: null,
     createdBy: "acc-1",
     createdAt: 1_700_000_000_000,
     updatedAt: 1_700_000_000_000,
@@ -31,6 +33,38 @@ function makeTask(overrides: Partial<TaskRow> & { readonly id: string }): TaskRo
     ...overrides,
   };
 }
+
+describe("Direct sub-task progress", () => {
+  it("counts Started statuses including review and excludes canceled and deleted Tasks", () => {
+    const progress = selectSubTaskProgress(
+      [
+        makeTask({ id: "parent" }),
+        makeTask({ id: "accepted", parentTaskId: "parent", statusId: "status_accepted" }),
+        makeTask({ id: "working", parentTaskId: "parent", statusId: "status_in_progress" }),
+        makeTask({ id: "review", parentTaskId: "parent", statusId: "status_in_review" }),
+        makeTask({ id: "canceled", parentTaskId: "parent", statusId: "status_duplicate" }),
+        makeTask({ id: "deleted", parentTaskId: "parent", deletedAt: 1 }),
+        makeTask({ id: "grandchild", parentTaskId: "accepted" }),
+        makeTask({ id: "canceled-only", parentTaskId: "grandchild", statusId: "status_canceled" }),
+      ],
+      DEFAULT_TASK_STATUSES,
+    );
+    expect(progress.get("parent")).toMatchObject({
+      total: 3,
+      completed: 1,
+      started: 2,
+      canceled: 1,
+      counts: [
+        { status: { id: "status_in_progress" }, count: 1 },
+        { status: { id: "status_in_review" }, count: 1 },
+        { status: { id: "status_accepted" }, count: 1 },
+      ],
+    });
+    expect(progress.get("accepted")).toMatchObject({ total: 1, completed: 0 });
+    expect(progress.get("grandchild")).toMatchObject({ total: 0, canceled: 1 });
+    expect(progress.has("review")).toBe(false);
+  });
+});
 
 describe("Task local query engine", () => {
   const now = Date.UTC(2026, 11, 11, 12, 0, 0); // 2026-12-11
@@ -49,6 +83,80 @@ describe("Task local query engine", () => {
       "root",
       "child",
     ]);
+  });
+
+  it("nests matching siblings in shared order and keeps filtered or cross-category children visible", () => {
+    const tasks = [
+      makeTask({ id: "root", statusId: "status_in_progress", priority: "low" }),
+      makeTask({
+        id: "second",
+        parentTaskId: "root",
+        sortKey: "a1",
+        statusId: "status_in_review",
+        priority: "urgent",
+        ownerId: "me",
+      }),
+      makeTask({
+        id: "first",
+        parentTaskId: "root",
+        sortKey: "a0",
+        statusId: "status_in_progress",
+        ownerId: "me",
+      }),
+      makeTask({
+        id: "grandchild",
+        parentTaskId: "first",
+        sortKey: "a0",
+        statusId: "status_in_review",
+      }),
+      makeTask({ id: "planned", parentTaskId: "root", sortKey: "a2" }),
+    ];
+
+    const nested = queryTasks({ tasks, list: { subTasks: "nested" } });
+    const rows = nested.groups.flatMap((group) => group.listRows ?? []);
+    expect(rows.map(({ task, depth, expanded }) => [task.id, depth, expanded])).toEqual([
+      ["root", 0, true],
+      ["first", 1, true],
+      ["grandchild", 2, undefined],
+      ["second", 1, undefined],
+      ["planned", 0, undefined],
+    ]);
+    expect(nested.groups.map(({ category, count }) => [category, count])).toEqual([
+      ["started", 4],
+      ["unstarted", 1],
+    ]);
+
+    const mine = queryTasks({
+      tasks,
+      list: { subTasks: "nested" },
+      scope: "mine",
+      currentAccountId: "me",
+    });
+    expect(mine.groups[0]?.listRows?.map(({ task, depth }) => [task.id, depth])).toEqual([
+      ["second", 0],
+      ["first", 0],
+    ]);
+    const collapsed = queryTasks({
+      tasks,
+      list: { subTasks: "nested", collapsedTaskIds: new Set(["root"]) },
+    });
+    expect(collapsed.totalCount).toBe(5);
+    expect(collapsed.groups[0]).toMatchObject({
+      count: 4,
+      listRows: [{ task: { id: "root" }, expanded: false }],
+    });
+
+    const flat = queryTasks({ tasks, list: { subTasks: "flat" } });
+    expect(flat.groups[0]?.listRows?.map(({ task, depth }) => [task.id, depth])).toEqual([
+      ["second", 0],
+      ["root", 0],
+      ["first", 0],
+      ["grandchild", 0],
+    ]);
+    const hidden = queryTasks({ tasks, list: { subTasks: "hidden" }, search: "default" });
+    expect(hidden.totalCount).toBe(1);
+    expect([...hidden.matchesByTaskId.keys()]).toEqual(["root"]);
+    expect(hidden.groups.flatMap(({ tasks }) => tasks.map(({ id }) => id))).toEqual(["root"]);
   });
 
   it("groups by category in Started -> Unstarted -> Backlog -> folded Completed/Canceled order and sorts by priority within groups", () => {
@@ -269,6 +377,8 @@ describe("Task local query engine", () => {
           ? `Fix Safari payment flow #${String(num)}`
           : `Regular work item #${String(num)}`,
         statusId,
+        parentTaskId: i % 48 < 8 ? null : `task-${String(num - 8)}`,
+        sortKey: i % 48 < 8 ? null : "a0",
         priority,
         ownerId,
         dueDate,
@@ -293,6 +403,7 @@ describe("Task local query engine", () => {
     const t0 = performance.now();
     const allGrouped = queryTasks({
       tasks,
+      list: { subTasks: "nested" },
       statuses: DEFAULT_TASK_STATUSES,
       now,
     });
@@ -306,6 +417,7 @@ describe("Task local query engine", () => {
       tasks,
       statuses: DEFAULT_TASK_STATUSES,
       scope: "mine",
+      list: { subTasks: "nested" },
       currentAccountId: "acc-1",
       filters: {
         priorities: ["urgent", "high", "medium", "low"],

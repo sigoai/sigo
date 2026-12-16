@@ -7,14 +7,15 @@ import { viewerColors } from "./local-vt-view.ts";
 
 afterEach(() => {
   document.body.replaceChildren();
+  document.documentElement.style.removeProperty("--surface-pane");
   document.documentElement.style.removeProperty("--surface-card");
 });
 
 function card(focused: boolean) {
-  document.documentElement.style.setProperty("--surface-card", "#1D1D23");
+  document.documentElement.style.setProperty("--surface-pane", "#1D1D23");
   const element = document.createElement("div");
   element.dataset.slot = "pane-card";
-  element.style.setProperty("--pane-card-surface", focused ? "#1D1D23" : "#1A1A20");
+  element.style.setProperty("--pane-card-surface", focused ? "#1D1D23" : "#15151A");
   const viewport = document.createElement("div");
   element.append(viewport);
   document.body.append(element);
@@ -31,11 +32,20 @@ test("a pane card reports its focused surface whether or not it is focused, plus
   expect(viewerColors(card(false))).toEqual({ ...scheme, bg: 0x1d1d23 });
 });
 
-test("outside a card the scheme background counts; before a viewport mounts, the card surface does", () => {
+test("outside a card the scheme background counts; Scratch uses surface-card; before a viewport mounts, surface-pane counts", () => {
   const { theme } = currentTerminalLook();
   const peek = document.createElement("div");
   document.body.append(peek);
   expect(viewerColors(peek).bg).toBe(Number.parseInt(theme.background?.slice(1) ?? "", 16));
+
   document.documentElement.style.setProperty("--surface-card", "#F9F9FA");
-  expect(viewerColors(null).bg).toBe(0xf9f9fa);
+  document.documentElement.style.setProperty("--surface-pane", "#FFFFFF");
+  const scratch = document.createElement("div");
+  scratch.dataset.terminalSurface = "";
+  scratch.style.setProperty("--pane-card-surface", "#F9F9FA");
+  const scratchViewport = document.createElement("div");
+  scratch.append(scratchViewport);
+  document.body.append(scratch);
+  expect(viewerColors(scratchViewport).bg).toBe(0xf9f9fa);
+  expect(viewerColors(null).bg).toBe(0xffffff);
 });

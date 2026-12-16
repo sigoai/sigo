@@ -1,19 +1,21 @@
 import {
+  indexLiveTaskChildren,
   TASK_PRIORITY_LABELS,
-  type TaskEvent,
+  selectSubTaskProgress,
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
-import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   isActiveProject,
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
+import { SubTasksSection } from "./sub-tasks-section.tsx";
 import { TaskActivityTimeline } from "./task-activity-timeline.tsx";
+import { TaskAncestorBreadcrumbs, TaskParentLine } from "./task-ancestor-navigation.tsx";
 import { TaskDescriptionSection } from "./task-description-section.tsx";
 import { TaskDetailHeader } from "./task-detail-header.tsx";
 import {
@@ -21,11 +23,19 @@ import {
   TaskDetailPropertyChips,
   type DetailPickerKind,
 } from "./task-detail-properties.tsx";
+import type { TaskDetailViewProps } from "./task-detail-view-types.ts";
+export type {
+  TaskDetailDescriptionSlotProps,
+  TaskDetailViewProps,
+} from "./task-detail-view-types.ts";
+import { TaskDetailTitle } from "./task-detail-title.tsx";
+import { taskAncestors } from "./task-detail-tree.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
-import { isTaskComposingKey } from "./task-undo-stack.ts";
+import { TaskParentPicker } from "./task-parent-picker.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
 import { formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
+import { useTaskParentPicker } from "./use-task-parent-picker.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Workspace Task detail view matching DeskTaskDetail (`planned`, `menu`, `owner-cleared`, `guest`,
@@ -33,42 +43,10 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 // Exposes `renderDescription` and `renderHistoryPanel` slots so SIGO-655 swaps in Tiptap 3 + Yjs
 // collaborative editing and Description history with minimal diff.
 
-export interface TaskDetailDescriptionSlotProps {
-  readonly task: TaskRow;
-  readonly readOnly: boolean;
-  readonly historyOpen: boolean;
-  readonly onCloseHistory: () => void;
-}
-
-export interface TaskDetailViewProps {
-  readonly task: TaskRow;
-  readonly onCloseTask: () => void;
-  readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
-  /** Optional deterministic clock override for tests and Gallery fixtures. */
-  readonly now?: number | undefined;
-  /** Optional static Activity events override for tests and Gallery fixtures. */
-  readonly eventsOverride?: readonly TaskEvent[] | undefined;
-  /** Optional layout override for narrow-width tests and Gallery fixtures. */
-  readonly forceNarrow?: boolean | undefined;
-  /** Optional initial More actions menu open state for Gallery fixtures. */
-  readonly initialMenuOpen?: boolean | undefined;
-  /** SIGO-655 seam: swap in collaborative Tiptap 3 + Yjs description editor. */
-  readonly renderDescription?: ((props: TaskDetailDescriptionSlotProps) => ReactNode) | undefined;
-  /** SIGO-655 seam: Description history panel toggled from More actions (right column on wide, stacked on narrow). */
-  readonly renderHistoryPanel?:
-    | ((props: {
-        readonly task: TaskRow;
-        readonly isNarrow: boolean;
-        readonly onClose: () => void;
-      }) => ReactNode)
-    | undefined;
-  /** Optional callback fired when Description history opens or closes. */
-  readonly onHistoryOpenChange?: ((open: boolean) => void) | undefined;
-}
-
 export function TaskDetailView({
   task,
   onCloseTask,
+  onOpenTask,
   onOpenProject,
   now: fixedNow,
   eventsOverride,
@@ -84,6 +62,11 @@ export function TaskDetailView({
     session,
     sessionSeq,
     members,
+    currentAccountId,
+    getAuthToken,
+    createTask,
+    createTaskBatch,
+    queueNewTaskCollabSync,
     canMutate,
     workspaceKey,
     isOffline,
@@ -92,6 +75,7 @@ export function TaskDetailView({
     openNewTask,
     updateTask,
     deleteTask,
+    moveTask,
     undoLast,
     showInfoToast,
     dismissToast,
@@ -102,26 +86,35 @@ export function TaskDetailView({
   const { items: taskRows } = useWorkspaceTasks(session);
   const projects = projectRows.filter(isActiveProject);
   const project = projects.find(({ id }) => id === task.projectId);
-  const parent = taskRows.find(({ id }) => id === task.parentTaskId);
   const statuses = statusesQuery.items;
+  const ancestors = taskAncestors(task, taskRows);
+  const parent = ancestors.at(-1);
+  const childrenByParent = indexLiveTaskChildren(taskRows);
+  const parentPicker = useTaskParentPicker({
+    task,
+    ancestors,
+    childrenByParent,
+    canMutate,
+    moveTask,
+  });
+  const progressByParent = selectSubTaskProgress(taskRows, statuses);
   const containerRef = useRef<HTMLDivElement>(null);
-  const titleInputRef = useRef<HTMLInputElement>(null);
 
   const isNarrow = useIsNarrowDetail(containerRef, forceNarrow);
   const [activePicker, setActivePicker] = useState<DetailPickerKind | null>(null);
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState(task.title);
+  const [subTaskComposerOpen, setSubTaskComposerOpen] = useState(false);
+  const [revealedSubTasks, setRevealedSubTasks] = useState<readonly string[]>();
   const [trackedTaskId, setTrackedTaskId] = useState(task.id);
   const [clockNow, setClockNow] = useState(() => Date.now());
 
   if (task.id !== trackedTaskId) {
     setTrackedTaskId(task.id);
-    setEditingTitle(false);
-    setTitleDraft(task.title);
     setActivePicker(null);
     setHistoryOpen(false);
+    setSubTaskComposerOpen(false);
+    setRevealedSubTasks(undefined);
   }
 
   useEffect(() => {
@@ -157,39 +150,6 @@ export function TaskDetailView({
   const canceledStatus = statuses.find((status) => status.anchor === "canceled");
   const canCancelTask =
     canMutate && canceledStatus !== undefined && currentStatus?.category !== "canceled";
-
-  function startEditingTitle() {
-    if (!canMutate) return;
-    setTitleDraft(task.title);
-    setEditingTitle(true);
-    requestAnimationFrame(() => {
-      titleInputRef.current?.focus();
-    });
-  }
-
-  function commitTitle() {
-    setEditingTitle(false);
-    const trimmed = titleDraft.trim();
-    if (!trimmed || trimmed === task.title) {
-      setTitleDraft(task.title);
-      return;
-    }
-    updateTask(task, { title: trimmed }, `${refLabel} renamed`);
-  }
-
-  function handleTitleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (isTaskComposingKey(event)) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      commitTitle();
-      return;
-    }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setTitleDraft(task.title);
-      setEditingTitle(false);
-    }
-  }
 
   function handleChangeStatus(statusId: string) {
     setActivePicker(null);
@@ -237,7 +197,8 @@ export function TaskDetailView({
   function handleDeleteTask() {
     if (!canMutate) return;
     deleteTask(task);
-    onCloseTask();
+    if (parent) onOpenTask(parent.identifier ?? parent.id);
+    else onCloseTask();
   }
 
   function handleCancelTask() {
@@ -257,8 +218,14 @@ export function TaskDetailView({
     activePicker,
     setActivePicker,
     openNewTask,
+    onOpenSubTasks: () => setSubTaskComposerOpen(true),
     onDeleteTask: handleDeleteTask,
+    onSetParent: () => parentPicker.run("set-task-parent"),
   });
+
+  function openRelatedTask(related: TaskRow) {
+    if (related.id !== task.id) onOpenTask(related.identifier ?? related.id);
+  }
 
   const createdEventActorName = eventsOverride?.find((ev) => ev.kind === "created")?.actorName;
 
@@ -288,13 +255,32 @@ export function TaskDetailView({
       aria-label={`Task ${displayIdentifier} ${task.title}`}
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-card text-body text-fg"
     >
+      {parentPicker.mode && (
+        <TaskParentPicker
+          mode={parentPicker.mode}
+          task={task}
+          rows={taskRows}
+          excluded={parentPicker.excluded}
+          statuses={statuses}
+          onSelect={parentPicker.select}
+          onClose={parentPicker.close}
+        />
+      )}
       <TaskDetailHeader
         workspaceName={workspace.name}
         project={project}
         displayIdentifier={displayIdentifier}
         pendingNumber={pendingNumber}
+        ancestors={
+          <TaskAncestorBreadcrumbs
+            ancestors={ancestors}
+            foldMiddle={isNarrow || ancestors.length > 4}
+            onOpenTask={openRelatedTask}
+          />
+        }
         menuOpen={menuOpen}
         onMenuOpenChange={setMenuOpen}
+        onTaskParentCommand={parentPicker.run}
         copyLinkHint={copyLinkHint}
         copyIdHint={copyIdHint}
         deleteHint={deleteHint}
@@ -329,36 +315,23 @@ export function TaskDetailView({
           className="flex min-w-0 flex-1 justify-center overflow-y-auto px-10 pt-2 pb-16"
         >
           <div className="flex w-full max-w-170 flex-none flex-col gap-5">
-            {/* Inline editable title (plain h1 for Guests) */}
             <div>
-              {!canMutate ? (
-                <h1 className="m-0 text-display-sm font-semibold tracking-tight text-fg">
-                  {task.title}
-                </h1>
-              ) : editingTitle ? (
-                <h1 className="m-0 text-display-sm font-semibold tracking-tight text-fg">
-                  <input
-                    ref={titleInputRef}
-                    type="text"
-                    aria-label="Task title"
-                    value={titleDraft}
-                    onChange={(event) => setTitleDraft(event.target.value)}
-                    onBlur={commitTitle}
-                    onKeyDown={handleTitleKeyDown}
-                    className="font-inherit tracking-inherit m-0 -mx-1 block w-full rounded-inner border-0 bg-fill-faint px-1 py-0 text-fg text-inherit ring-2 ring-line-focus outline-none"
-                  />
-                </h1>
-              ) : (
-                <h1 className="m-0 text-display-sm font-semibold tracking-tight text-fg">
-                  <button
-                    type="button"
-                    data-slot="task-title-button"
-                    onClick={startEditingTitle}
-                    className="font-inherit tracking-inherit m-0 -mx-1 block w-full cursor-text rounded-inner border-0 bg-transparent px-1 py-0 text-left text-fg text-inherit outline-none hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus"
-                  >
-                    {task.title}
-                  </button>
-                </h1>
+              <TaskDetailTitle
+                key={task.id}
+                title={task.title}
+                canMutate={canMutate}
+                onRename={(title) => updateTask(task, { title }, `${refLabel} renamed`)}
+              />
+
+              {parent && (
+                <TaskParentLine
+                  parent={parent}
+                  taskId={task.id}
+                  siblings={childrenByParent.get(parent.id) ?? []}
+                  statuses={statuses}
+                  progress={progressByParent.get(parent.id)}
+                  onOpenTask={openRelatedTask}
+                />
               )}
             </div>
 
@@ -372,10 +345,40 @@ export function TaskDetailView({
                 readOnly: !canMutate,
                 historyOpen,
                 onCloseHistory: () => updateHistoryOpen(false),
+                onShowSubTasks: (ids) => setRevealedSubTasks([...ids]),
               })
             ) : (
               <TaskDescriptionSection task={task} readOnly={!canMutate} />
             )}
+
+            <SubTasksSection
+              key={task.id}
+              parent={task}
+              childrenByParent={childrenByParent}
+              progressByParent={progressByParent}
+              statuses={statuses}
+              projects={projects}
+              members={members}
+              workspace={workspace}
+              serviceOrigin={serviceOrigin}
+              currentAccountId={currentAccountId}
+              canMutate={canMutate}
+              now={now}
+              revealedTaskIds={revealedSubTasks}
+              composerOpen={subTaskComposerOpen}
+              onComposerOpenChange={setSubTaskComposerOpen}
+              onOpenTask={openRelatedTask}
+              onUpdate={updateTask}
+              onMove={moveTask}
+              onCreate={({ description, ...input }) => {
+                const handle = createTask(input);
+                if (description.trim().length > 0) {
+                  void queueNewTaskCollabSync(handle.id, description, handle.confirmed);
+                }
+              }}
+              onCreateBatch={createTaskBatch}
+              getToken={getAuthToken}
+            />
 
             {/* Activity system timeline */}
             <TaskActivityTimeline

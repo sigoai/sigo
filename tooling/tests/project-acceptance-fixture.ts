@@ -129,9 +129,17 @@ export async function startProjectAcceptance(
     return {
       client,
       dispose,
+      get desktopApp() {
+        return app;
+      },
       member,
       openMember,
       openOwner: () => openWeb(owner.sessionToken),
+      async openGuest() {
+        const guest = await createTestAccount(db, { name: "Guest observer" });
+        await addWorkspaceMember(db, workspace.id, guest, { role: "guest", invitedBy: owner });
+        return openWeb(guest.sessionToken);
+      },
       owner,
       service: server,
       workspace,

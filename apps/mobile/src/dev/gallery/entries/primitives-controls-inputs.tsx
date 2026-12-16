@@ -10,6 +10,7 @@ import {
   LineTabsDemo,
   PillTabsDemo,
   SegmentedDemo,
+  SegmentedIconsDemo,
   SortControlDemo,
   TimePickerDemo,
   ToggleDemo,
@@ -60,6 +61,7 @@ export const primitiveInputEntries: readonly GalleryEntry[] = [
     states: [
       { label: "Regular", render: () => <SegmentedDemo small={false} /> },
       { label: "small", render: () => <SegmentedDemo small /> },
+      { label: "With icons", render: () => <SegmentedIconsDemo /> },
     ],
   },
   {

@@ -18,6 +18,7 @@ import {
   type DeletedTaskConflictData,
   type DeletedTaskInfo,
   type TaskEventKind,
+  type TaskEventPayload,
   type TaskRow,
 } from "../contract.ts";
 import {
@@ -41,6 +42,7 @@ export function recordTaskEvent(
     readonly toValue: string | null;
     readonly previousOwnerName?: string | null | undefined;
     readonly nextOwnerName?: string | null | undefined;
+    readonly payload?: TaskEventPayload;
     readonly note: string | null;
     readonly createdAt: number;
   },
@@ -49,8 +51,8 @@ export function recordTaskEvent(
   tx.run(
     `INSERT INTO task_events (
        id, task_id, kind, actor_account_id, actor_name,
-       from_value, to_value, previous_owner_name, next_owner_name, note, created_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       from_value, to_value, previous_owner_name, next_owner_name, note, created_at, payload_json
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     event.taskId,
     event.kind,
@@ -62,6 +64,7 @@ export function recordTaskEvent(
     event.nextOwnerName ?? null,
     event.note,
     event.createdAt,
+    event.payload ? JSON.stringify(event.payload) : null,
   );
   return id;
 }
@@ -201,11 +204,21 @@ export function buildDeletedTaskConflictError(
 
 export function buildDeletedTaskInfo(
   row: StoredTaskRow,
-  ctx: Pick<WorkspaceQueryContext, "workspaceKey" | "actorAccountId" | "actorRole" | "now">,
+  ctx: Pick<
+    WorkspaceQueryContext,
+    "workspaceKey" | "actorAccountId" | "actorRole" | "now" | "store"
+  >,
 ): DeletedTaskInfo {
   const deletedAt = row.deleted_at ?? row.updated_at;
   const deletedBy = row.deleted_by ?? "";
   const deletedByName = row.deleted_by_name ?? (deletedBy || "Former member");
+  const rootId = row.delete_root_id ?? row.id;
+  const root = rootId === row.id ? row : readStoredTask(ctx.store, rootId);
+  const batch = ctx.store.get(
+    "SELECT count(*) AS count FROM tasks WHERE delete_root_id = ? AND deleted_at IS NOT NULL",
+    rootId,
+  );
+  const subTaskCount = Number(batch?.["count"] ?? 1) - 1;
   return {
     taskId: row.id,
     number: row.number,
@@ -215,6 +228,15 @@ export function buildDeletedTaskInfo(
     deletedByName,
     deletedAt,
     restoreDeadline: taskRestoreDeadline(deletedAt),
+    ...(root &&
+      (rootId !== row.id || subTaskCount > 0) && {
+        deletionRoot: {
+          taskId: root.id,
+          identifier: formatTaskIdentifier(ctx.workspaceKey, root.number),
+          subTaskCount,
+          title: root.title,
+        },
+      }),
     canRestore: canRestoreTask({
       actorAccountId: ctx.actorAccountId,
       actorRole: ctx.actorRole,
@@ -223,4 +245,32 @@ export function buildDeletedTaskInfo(
       now: ctx.now,
     }),
   };
+}
+
+export function recordParentChange(
+  ctx: WorkspaceMutationContext,
+  id: string,
+  fromId: string | null,
+  toId: string | null,
+): void {
+  if (fromId === toId) return;
+  const from = fromId === null ? null : readStoredTask(ctx.tx, fromId);
+  const to = toId === null ? null : readStoredTask(ctx.tx, toId);
+  const snapshot = (row: StoredTaskRow | null) =>
+    row && {
+      number: row.number,
+      identifier: formatTaskIdentifier(ctx.workspaceKey, row.number),
+      title: row.title,
+    };
+  recordTaskEvent(ctx.tx, {
+    taskId: id,
+    kind: "parent_task_changed",
+    actorAccountId: ctx.actorAccountId,
+    actorName: ctx.actorName,
+    fromValue: fromId,
+    toValue: toId,
+    payload: { previousParent: snapshot(from), nextParent: snapshot(to) },
+    note: null,
+    createdAt: ctx.now,
+  });
 }

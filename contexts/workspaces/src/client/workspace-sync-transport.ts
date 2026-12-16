@@ -1,7 +1,20 @@
+import { createORPCClient, ORPCError } from "@orpc/client";
+import { RPCLink } from "@orpc/client/websocket";
+import type { ContractRouterClient } from "@orpc/contract";
+import type { SyncEvent, SyncTransport } from "@sigo/sync-client";
 import { z } from "zod";
 
-import type { WorkspaceSyncEvent } from "../sync-contract.ts";
-import type { WorkspaceSyncWebSocket } from "./workspace-sync-client-types.ts";
+import {
+  WORKSPACE_SYNC_PROTOCOL,
+  workspaceSyncEventSchema,
+  workspaceSyncPath,
+  type WorkspaceSyncContract,
+} from "../sync-contract.ts";
+import { createWorkspaceHttpClient } from "./workspace-http-client.ts";
+import type {
+  OpenWorkspaceSyncSessionOptions,
+  WorkspaceSyncWebSocket,
+} from "./workspace-sync-client-types.ts";
 
 // WebSocket transport for the Workspace sync stream: URL and subprotocol encoding plus the default
 // browser connection.
@@ -53,13 +66,6 @@ export function toWebSocketUrl(serviceOrigin: string, path: string): string {
 }
 
 const REVOKED_CLOSE_CODES = new Set([4403, 4404]);
-const DEFAULT_RECONNECT_BASE_MS = 500;
-const DEFAULT_RECONNECT_MAX_MS = 15_000;
-
-/**
- * Opens a local-first Workspace sync session backed by TanStack DB, IndexedDB persistence,
- * a `@tanstack/offline-transactions` outbox, and multi-tab leader coordination.
- */
 
 export function isRevokedCloseEvent(rawEvent: unknown): boolean {
   const parsed = closeEventSchema.safeParse(rawEvent);
@@ -79,11 +85,59 @@ export function parseCloseReason(rawEvent: unknown): string {
   return parsed.success ? (parsed.data.reason ?? "") : "";
 }
 
-/** True when the browser reports no network connectivity. */
-export function isBrowserOffline(): boolean {
-  const nav = (globalThis as { readonly navigator?: { readonly onLine?: unknown } }).navigator;
-  return nav?.onLine === false;
+export function createWorkspaceSyncTransport(
+  options: OpenWorkspaceSyncSessionOptions,
+): SyncTransport {
+  const createHttpClient = () => createWorkspaceHttpClient(options);
+  return {
+    createHttpClient,
+    async connect() {
+      const {
+        serviceOrigin,
+        workspaceId,
+        getToken,
+        connectWebSocket = defaultConnectWebSocket,
+      } = options;
+      const token = await getToken();
+      const socket = await connectWebSocket(
+        toWebSocketUrl(serviceOrigin, workspaceSyncPath(workspaceId)),
+        [WORKSPACE_SYNC_PROTOCOL, encodeWebSocketSubprotocolToken(token)],
+        { Authorization: `Bearer ${token}` },
+      );
+      const client: ContractRouterClient<WorkspaceSyncContract> = createORPCClient(
+        new RPCLink({ websocket: socket }),
+      );
+      return { socket, client };
+    },
+    decodeEvent: decodeWorkspaceEvent,
+    readRevokedCloseReason(event) {
+      return isRevokedCloseEvent(event) ? parseCloseReason(event) || "access_revoked" : undefined;
+    },
+    async probeRevocation(sinceSeq) {
+      if (!options.fetch && typeof globalThis.fetch === "undefined") return undefined;
+      try {
+        await createHttpClient().pull({ sinceSeq });
+      } catch (error) {
+        if (error instanceof ORPCError && error.code === "NOT_FOUND") return "member_removed";
+      }
+      return undefined;
+    },
+  };
 }
 
-export type { WorkspaceSyncEvent };
-export { DEFAULT_RECONNECT_BASE_MS, DEFAULT_RECONNECT_MAX_MS };
+function decodeWorkspaceEvent(raw: unknown): SyncEvent | undefined {
+  const parsed = workspaceSyncEventSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const event = parsed.data;
+  switch (event.type) {
+    case "snapshot_start":
+    case "caught_up": {
+      const { workspaceKey, ...rest } = event;
+      return { ...rest, scopeKey: workspaceKey };
+    }
+    case "roster_updated":
+      return { type: "metadata_updated", scopeKey: event.workspaceKey, role: event.role };
+    default:
+      return event;
+  }
+}

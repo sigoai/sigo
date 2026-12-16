@@ -1,6 +1,7 @@
 export * from "./contract/tasks.ts";
 export * from "./contract/task-context.ts";
 export * from "./contract/deleted-tasks.ts";
+export * from "./contract/task-disposition.ts";
 
 export {
   TASK_DUE_SOON_DAYS,
@@ -19,10 +20,15 @@ export {
   formatTaskEventSummary,
   taskEventKindSchema,
   taskEventSchema,
+  taskParentEventPayloadSchema,
+  taskEventPayloadSchema,
+  type TaskEventPayload,
+  type TaskAddedSubTask,
   type CollapseTimelineOptions,
   type CollapsedTimelineItem,
   type TaskEvent,
   type TaskEventKind,
+  type TaskParentEventPayload,
 } from "./domain/events.ts";
 export {
   formatTaskBranchName,
@@ -110,3 +116,21 @@ export {
   type TaskSearchResponse,
   type WorkspaceTaskHit,
 } from "./task-search.ts";
+
+export { orderTaskInsertion, taskSiblings, type TaskSibling } from "./contract/task-sort.ts";
+export { previewTaskMove } from "./contract/task-move-preview.ts";
+export { resolveSubTaskDefaults } from "./domain/sub-task-defaults.ts";
+export { selectSubTaskProgress, type SubTaskProgress } from "./domain/sub-task-progress.ts";
+export { formatTaskParentRecovery, taskParentRecoveryNotice } from "./domain/task-recovery-copy.ts";
+
+export type {
+  SubTaskDisplayMode,
+  TaskListPresentationOptions,
+  TaskListPresentationRow,
+} from "./domain/task-list-rows.ts";
+
+export {
+  indexLiveTaskChildren,
+  selectTaskDisposition,
+  selectVisibleSubTasks,
+} from "./domain/task-subtree.ts";

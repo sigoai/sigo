@@ -5,6 +5,7 @@ import { memo, useState } from "react";
 import { Linking, ScrollView, Text, View } from "react-native";
 
 import { parseBotMarkdownBlocks } from "./botMarkdown.ts";
+import { ChatCodeBlock } from "./ChatCodeBlock.tsx";
 import { parseChatMarkdown, type ChatBlock, type ChatInline } from "./chatMarkdown.ts";
 
 const INLINE_CLASS: Record<Exclude<ChatInline["kind"], "text">, string> = {
@@ -83,6 +84,7 @@ function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot
         </View>
       );
     case "code":
+      if (!bot) return <ChatCodeBlock text={block.text} language={block.language} />;
       return (
         <View className="overflow-hidden rounded-[12px] border-[0.5px] border-line-hair bg-fill-faint">
           <ScrollView

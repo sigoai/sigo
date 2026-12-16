@@ -1,0 +1,43 @@
+{
+  "name": "@sigo/explainers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": {
+      "@sigo/source": "./src/client.ts",
+      "types": "./src/client.ts",
+      "import": "./dist/client.js"
+    },
+    "./contract": {
+      "@sigo/source": "./src/contract.ts",
+      "types": "./src/contract.ts",
+      "import": "./dist/contract.js"
+    },
+    "./server": {
+      "@sigo/source": "./src/server.ts",
+      "types": "./src/server.ts",
+      "import": "./dist/server.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@csstools/css-tokenizer": "4.0.3",
+    "@orpc/client": "1.17.3",
+    "@orpc/contract": "1.17.3",
+    "@orpc/openapi": "1.17.3",
+    "@orpc/server": "1.17.3",
+    "@sigo/sqlite-store": "workspace:*",
+    "@sigo/sync-client": "workspace:*",
+    "@sigo/sync-store": "workspace:*",
+    "idb": "8.0.4",
+    "parse5": "^8.1.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@sigo/typescript-config": "workspace:*"
+  }
+}

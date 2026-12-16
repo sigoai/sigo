@@ -2,12 +2,27 @@ import { vi } from "vitest";
 
 (globalThis as { __DEV__?: boolean }).__DEV__ = true;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-// Node returns a Timeout object, while browser timers use numeric handles.
+// Schedule and cancel frames via timers while always returning numeric handles in Node tests.
 if (typeof globalThis.requestAnimationFrame === "undefined") {
-  const toFrameHandle = (handle: number | NodeJS.Timeout) => Number(handle);
-  globalThis.requestAnimationFrame = (callback) =>
-    toFrameHandle(setTimeout(() => callback(performance.now()), 0));
-  globalThis.cancelAnimationFrame = (handle) => clearTimeout(handle);
+  let nextFrameHandle = 1;
+  const scheduledFrames = new Map<number, ReturnType<typeof setTimeout>>();
+
+  globalThis.requestAnimationFrame = (callback) => {
+    const handle = nextFrameHandle++;
+    const timer = setTimeout(() => {
+      scheduledFrames.delete(handle);
+      callback(performance.now());
+    }, 0);
+    scheduledFrames.set(handle, timer);
+    return handle;
+  };
+  globalThis.cancelAnimationFrame = (handle) => {
+    if (handle == null) return;
+    const timer = scheduledFrames.get(handle);
+    if (timer === undefined) return;
+    scheduledFrames.delete(handle);
+    clearTimeout(timer);
+  };
 }
 
 vi.mock("expo-sqlite/kv-store", () => ({
@@ -82,6 +97,15 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
+// Clipboard and Photos are native. Tests that exercise their results provide their own responses.
+vi.mock("expo-clipboard", () => ({
+  getImageAsync: vi.fn(),
+  setStringAsync: vi.fn(async () => true),
+}));
+vi.mock("expo-image-picker", () => ({
+  launchImageLibraryAsync: vi.fn(async () => ({ canceled: true, assets: null })),
+}));
+
 // Keyboard-driven motion runs on the UI thread natively; tests render its hosts as plain elements: the provider passes
 // children through, the chat list is a ScrollView host, and the keyboard reads as closed.
 vi.mock("react-native-keyboard-controller", async () => {
@@ -99,6 +123,7 @@ vi.mock("react-native-keyboard-controller", async () => {
     },
     useReanimatedKeyboardAnimation: () => ({ height: closed, progress: closed }),
     // The keyboard is down in tests: dismissing resolves at once.
-    KeyboardController: { isVisible: () => false, dismiss: () => Promise.resolve() },
+    useKeyboardState: vi.fn(() => false),
+    KeyboardController: { isVisible: () => false, dismiss: vi.fn(() => Promise.resolve()) },
   };
 });

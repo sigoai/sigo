@@ -1,13 +1,13 @@
 ---
 id: 0023
-title: Focus is shown by surface and shadow, not outline; unfocused content does not lower opacity (shadow part superseded by 0059)
+title: Focus is shown by surface and shadow, not outline; unfocused content does not lower opacity (visual surfaces and shadows superseded by 0059 / 0138)
 group: Pane card (decided 2026-11-27)
 date: 2026-11-27
 ---
 
 # 0023 Focus relies on surface and shadow, not outline; unfocused content keeps its opacity
 
-> Superseded in part by [0059](./0059-flat-selection-no-shadow.md) (2026-12-04): the focused card no longer uses the `lift` shadow. All cards use `rest`; focus is shown by surface only.
+> Superseded in part by [0059](./0059-flat-selection-no-shadow.md) (2026-12-04) and [0138](./0138-pane-focus-by-background-only.md) (2026-12-14): pane focus now uses dedicated `surface-pane` / `surface-pane-dim` backgrounds with a wider step and drops all card hairlines and `elevation-rest` / `elevation-lift` shadows. The `--pane-card-surface` mechanism and the rule that unfocused content keeps full opacity (`sigo/no-dim-unfocused-pane`) remain in effect.
 
 ## Context
 

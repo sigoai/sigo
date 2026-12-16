@@ -179,8 +179,9 @@ describe("model-access migrations, envelope encryption, and store", () => {
         brain: {
           mode: "subscription_cli",
           provider: "claude-agent-sdk",
-          modelId: "claude-sonnet-4-5",
+          modelId: "opus",
           cliKind: "claude-code",
+          effort: "xhigh",
         },
         routineCheap: {
           mode: "byok_api",
@@ -191,6 +192,7 @@ describe("model-access migrations, envelope encryption, and store", () => {
         now: 1_000,
       });
       expect(saved.botId).toBe("bot_1");
+      expect(store.getBotModel("bot_1")?.brain).toMatchObject({ modelId: "opus", effort: "xhigh" });
       expect(store.getBotModel("bot_1")?.routineCheap.modelId).toBe("gpt-4o-mini");
       expect(store.deleteBotModel("bot_1")).toBe(true);
       expect(store.getBotModel("bot_1")).toBeUndefined();

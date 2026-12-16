@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop / Web - Explainer requests and search</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body { margin: 0 }
+/* Shared Explainers kit: the same rules appear in every Explainers board. */
+.xs { position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased }
+.xs-shell { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); isolation: isolate }
+.xs-ground { position: absolute; inset: 0 0 0 264px; background: var(--surface-ground) }
+.xs-btn { height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 500 13px/20px var(--font-sans); white-space: nowrap; text-decoration: none }
+.xs-btn.sm { height: 26px; padding: 0 10px; font-size: 12px }
+.xs-btn.ghost { background: transparent; color: var(--fg-muted) }
+.xs-btn.on { background: var(--fill-selected); color: var(--fg) }
+.xs-btn.primary { background: var(--accent); color: var(--fg-on-accent); font-weight: 600 }
+.xs-btn.danger { background: var(--danger); color: var(--fg-on-danger); font-weight: 600 }
+.xs-btn.link { height: auto; padding: 0; background: transparent; color: var(--accent) }
+.xs-btn[disabled] { background: var(--fill-regular); color: var(--fg-disabled); font-weight: 500 }
+.xs-btn kbd { font: 400 11px/16px var(--font-sans); color: var(--fg-subtle) }
+.xs-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted) }
+.xs-icon.sm { width: 24px; height: 24px }
+.xs-icon.on { background: var(--fill-selected); color: var(--fg) }
+.xs-av { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font: 600 10px/1 var(--font-sans) }
+.xs-av.lg { width: 24px; height: 24px; font-size: 11px }
+.xs-av.agent { background: var(--accent-dim); color: var(--accent) }
+.xs-tile { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); background: var(--tile-1); color: var(--fg-on-tile-1); font: 700 12px/1 var(--font-sans) }
+.xs-tile.plain { background: var(--fill-regular); color: var(--fg-muted) }
+.xs-muted { color: var(--fg-muted) } .xs-subtle { color: var(--fg-subtle) } .xs-small { font-size: 12px; line-height: 17px }
+.xs-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.xs-grow { flex: 1; min-width: 0 }
+.xs-dot { width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--accent) }
+.xs-dot.attention { background: var(--status-attention) } .xs-dot.active { background: var(--status-active) } .xs-dot.done { background: var(--status-done) }
+.xs-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500 }
+.xs-state.attention { color: var(--status-attention) } .xs-state.active { color: var(--status-active) } .xs-state.quiet { color: var(--fg-subtle); font-weight: 400 }
+.xs-spin { flex: none; display: block }
+.xs-pop { position: absolute; z-index: 30; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
+.xs-menu { padding: 6px }
+.xs-item { width: 100%; min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: 13px/20px var(--font-sans); text-align: left }
+.xs-item.on { background: var(--fill-selected) } .xs-item.danger { color: var(--danger) }
+.xs-item svg { flex: none; color: var(--fg-subtle) } .xs-item.danger svg { color: inherit }
+.xs-rule { height: 1px; margin: 6px 4px; background: var(--line-overlay) }
+.xs-switch { width: 32px; height: 20px; flex: none; box-sizing: border-box; display: flex; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off) }
+.xs-switch i { width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb) }
+.xs-switch[aria-checked="true"] { justify-content: flex-end; background: var(--fill-switch-on) }
+.xs-seg { height: 30px; flex: none; box-sizing: border-box; padding: 2px; display: inline-flex; gap: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment) }
+.xs-seg button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: 500 13px/20px var(--font-sans) }
+.xs-seg button[aria-selected="true"] { background: var(--fill-segment-on); color: var(--fg) }
+.xs-seg small { font-size: 12px; color: var(--fg-subtle) }
+.xs-thumb { position: relative; display: block; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-canvas); box-shadow: 0 0 0 1px var(--line) }
+.xs-thumb > div { position: absolute; top: 0; left: 0; width: 1040px; transform-origin: 0 0; pointer-events: none }
+.xs-scrim { position: absolute; z-index: 40; inset: 0; display: grid; place-items: center; background: var(--fill-scrim) }
+.xs-dialog { box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
+.xs-dialog h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600 }
+.xs-dialog p { margin: 6px 0 0; color: var(--fg-muted) }
+.xs-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
+.xs-toast { position: absolute; z-index: 30; left: calc(50% + 132px); bottom: 28px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-weight: 500; white-space: nowrap }
+/* Requests use the ready card's place and behavior: they wait in the terminal corner and in Inbox, and never take focus. */
+.en-card { position: absolute; z-index: 6; right: 512px; bottom: 24px; width: 340px; box-sizing: border-box; padding: 8px 8px 14px; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
+.en-copy { padding: 12px 8px 0 } .en-copy h2 { margin: 6px 0 4px; font-size: 14px; line-height: 20px; font-weight: 600 } .en-copy p { margin: 0; color: var(--fg-muted) }
+</style>
+</helmet>
+<div class="{{themeClass}}">
+<div class="xs">
+  <sc-if value="{{search}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskPalette" theme="{{theme}}" explainer-results="true" hint-size="100%,900px"></dc-import></sc-if>
+  <sc-if value="{{card}}" hint-placeholder-val="{{ true }}">
+    <dc-import name="DeskExplainerReader" theme="{{theme}}" view="ready" card="{{noCard}}" inbox="{{inbox}}" publish-line="{{publishLine}}" hint-size="100%,900px"></dc-import>
+    <section class="en-card" role="region" aria-labelledby="en-title">
+      <span class="xs-thumb" style="height: 150px"><div style="transform: scale(.3115)"><dc-import name="ExplainerPage" theme="{{theme}}" hint-size="1040px,480px"></dc-import></div></span>
+      <div class="en-copy"><span class="xs-state attention"><span class="xs-dot attention"></span>Needs you</span><h2 id="en-title">{{card.title}}</h2><p>{{card.text}}</p>
+        <div style="display: flex; gap: 8px; margin-top: 14px"><button type="button" class="xs-btn" style="flex: 1">{{card.no}}</button><button type="button" class="{{yesClass}}" style="flex: 1">{{card.yes}}</button></div></div>
+    </section>
+  </sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"view":{"editor":"enum","options":["first-publish","share-request","public-request","delete-request","search"],"default":"first-publish"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const view = this.props.view ?? 'first-publish';
+    const card = {
+      'first-publish': { title: 'Keep Explainers on Sigo?', text: 'Explainers are stored on Sigo so you can open them on any device. They are not end-to-end encrypted.', no: 'Keep on this Mac', yes: 'Keep on Sigo', trail: 'Confirm' },
+      'share-request': { title: 'Claude wants to share this with Payments', text: 'Its 5 people could read v5 and comment. Your follow-ups stay private.', no: 'Decline', yes: 'Share', trail: 'Share' },
+      'public-request': { title: 'Claude wants to make v5 public', text: 'You see exactly what readers get before anything goes out.', no: 'Decline', yes: 'Review…', trail: 'Public' },
+      'delete-request': { title: 'Claude wants to delete this Explainer', text: 'You can restore it for 30 days.', no: 'Decline', yes: 'Delete', trail: 'Delete' }
+    }[view] ?? null;
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', search: view === 'search', card, yesClass: 'xs-btn ' + (view === 'delete-request' ? 'danger' : 'primary'), noCard: false, publishLine: view === 'first-publish' ? 'Waiting for you to confirm the first Explainer from this Mac' : '',
+      inbox: card ? { publicRequest: { title: 'How a terminal reaches your phone', detail: card.title, selected: false, trail: card.trail } } : {}
+    };
+  }
+}
+</script>
+</body>
+</html>

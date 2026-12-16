@@ -1,22 +1,14 @@
 import { persistLocalCollabMarkdown } from "@sigo/collab/client";
 import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
-import {
-  type CreateTaskOptimisticallyHandle,
-  type CreateTaskOptimisticallyInput,
-  type UpdateTaskOptimisticallyInput,
-} from "@sigo/tasks/client";
-import { canMutateTasks, type ResolvedTask, type TaskRow } from "@sigo/tasks/contract";
-import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
-import type {
-  WorkspaceSyncProgress,
-  WorkspaceSyncSession,
-  WorkspaceSyncStatus,
-} from "@sigo/workspaces/headless";
+import { canMutateTasks, type TaskRow } from "@sigo/tasks/contract";
+import type { WorkspaceRole } from "@sigo/workspaces/contract";
 import { createContext, use, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import {
   clearActiveWorkspaceTasksBridge,
   setActiveWorkspaceTasksBridge,
@@ -34,55 +26,6 @@ import {
 // feedback toasts shared by the Workspace top bar, Task list (SIGO-653), Task detail (SIGO-654),
 // and `Cmd+K` Task search (SIGO-655).
 
-export interface WorkspaceTasksContextValue {
-  readonly workspace: Workspace;
-  readonly serviceOrigin: string;
-  readonly session: WorkspaceSyncSession;
-  readonly members: readonly WorkspaceMember[];
-  readonly currentAccountId: string | null;
-  readonly role: WorkspaceRole;
-  readonly canMutate: boolean;
-  readonly syncStatus: WorkspaceSyncStatus;
-  readonly sessionSeq: number;
-  readonly workspaceKey: string;
-  readonly pendingCount: number;
-  readonly isOffline: boolean;
-  readonly isHydrating: boolean;
-  readonly isFirstLoad: boolean;
-  readonly loadProgress: WorkspaceSyncProgress | null;
-  readonly toastNotice: TaskToastNotice | null;
-  readonly newTaskOpen: boolean;
-  readonly newTaskInitialTitle: string | undefined;
-  readonly newTaskInitialProjectId: string | undefined;
-  readonly taskProjectFilterId: string | undefined;
-  readonly setTaskProjectFilterId: (id: string | undefined) => void;
-  readonly setNewTaskOpen: (open: boolean) => void;
-  readonly openNewTask: (initialTitle?: string, initialProjectId?: string) => void;
-  readonly createTask: (input: CreateTaskOptimisticallyInput) => CreateTaskOptimisticallyHandle;
-  readonly updateTask: (
-    task: TaskRow,
-    patch: Omit<UpdateTaskOptimisticallyInput, "id">,
-    toastMessage: string,
-  ) => void;
-  readonly deleteTask: (task: TaskRow) => void;
-  readonly restoreTask: (taskId: string, optimisticTask?: TaskRow) => Promise<TaskRow | null>;
-  readonly resolveTaskIdentifier: (
-    identifier: string,
-    workspaceId?: string,
-  ) => Promise<ResolvedTask | null>;
-  readonly undoLast: () => void;
-  readonly recordWorkspaceUndo: (mutationId: string, label: string, undo: () => void) => void;
-  readonly showInfoToast: (message: string) => void;
-  readonly dismissToast: () => void;
-  readonly getAuthToken: () => Promise<string>;
-  readonly setCollabRoomActive: (roomId: string, active: boolean) => void;
-  readonly queueNewTaskCollabSync: (
-    taskId: string,
-    descriptionMarkdown: string,
-    confirmed: Promise<TaskRow>,
-  ) => Promise<void>;
-}
-
 const WorkspaceTasksContext = createContext<WorkspaceTasksContextValue | null>(null);
 
 export {
@@ -92,12 +35,19 @@ export {
 } from "./workspace-tasks-sync-helpers.ts";
 import {
   createSyncTokenProvider,
-  type TaskToastNotice,
+  updateCollabPendingCounts,
+  type CollabPendingCountsState,
+  type WorkspaceTasksContextValue,
   type WorkspaceTasksSyncProviderProps,
 } from "./workspace-tasks-sync-helpers.ts";
 
-export type { TaskToastNotice } from "./workspace-tasks-sync-helpers.ts";
-export type { WorkspaceTasksSyncProviderProps } from "./workspace-tasks-sync-helpers.ts";
+export type {
+  TaskToastNotice,
+  WorkspaceTasksContextValue,
+  WorkspaceTasksSyncProviderProps,
+} from "./workspace-tasks-sync-helpers.ts";
+import { useOfflineTaskEditRecovery } from "./use-offline-task-edit-recovery.ts";
+import { useTaskDescriptionConversions } from "./use-task-description-conversions.ts";
 import { useWorkspaceCollabPrefetch } from "./use-workspace-collab-prefetch.ts";
 import { useWorkspaceSyncState } from "./use-workspace-sync-state.ts";
 import { useWorkspaceTaskActions } from "./use-workspace-task-actions.ts";
@@ -117,12 +67,20 @@ export function WorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProp
 }
 
 function LiveWorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProps) {
-  const { service } = useAccountScope();
+  const { host, service } = useAccountScope();
   const bridge = useDesktopBridge();
+  const desktop = useDesktopAccount().data;
+  const browser = useBrowserAccountSession(host ? undefined : service).data;
+  const accountId = host
+    ? desktop?.kind === "signed_in" && desktop.serviceOrigin === service?.origin
+      ? desktop.account.id
+      : undefined
+    : browser?.user.id;
   return (
     <ActiveWorkspaceTasksSyncProvider
       {...props}
       service={service}
+      accountId={accountId}
       bridge={bridge}
       serviceOrigin={service?.origin ?? ""}
     />
@@ -146,11 +104,13 @@ function ActiveWorkspaceTasksSyncProvider({
   service,
   bridge,
   serviceOrigin,
+  accountId,
   children,
 }: WorkspaceTasksSyncProviderProps & {
   readonly service: URL | undefined;
   readonly bridge: DesktopWorkbench | undefined;
   readonly serviceOrigin: string;
+  readonly accountId?: string | undefined;
 }) {
   const [newTaskOpen, setNewTaskOpenState] = useState(false);
   const [newTaskInitialTitle, setNewTaskInitialTitle] = useState<string | undefined>(undefined);
@@ -160,6 +120,10 @@ function ActiveWorkspaceTasksSyncProvider({
   const [projectFilter, setProjectFilter] = useState<{ workspaceId: string; id: string } | null>(
     null,
   );
+  const [collabPendingState, setCollabPendingState] = useState<CollabPendingCountsState>({
+    workspaceId: null,
+    counts: {},
+  });
   const [browserOnline, setBrowserOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
@@ -184,6 +148,7 @@ function ActiveWorkspaceTasksSyncProvider({
     workspace,
     sessionOverride,
     serviceOrigin,
+    accountId,
     bridge,
     initialFirstLoad,
     initialProgress,
@@ -216,12 +181,13 @@ function ActiveWorkspaceTasksSyncProvider({
   const role: WorkspaceRole = activeState.role ?? workspace?.role ?? "guest";
   const canMutate = workspace !== undefined && canMutateTasks(role);
   const workspaceKey = activeState.workspaceKey || workspace?.key || "";
-  const pendingCount = initialPendingCount ?? activeState.pendingCount;
-  const isOffline =
-    initialOffline ??
-    (!browserOnline ||
-      activeState.syncStatus === "disconnected" ||
-      (activeState.syncStatus !== "synced" && pendingCount > 0));
+  const activeCollabPending =
+    collabPendingState.workspaceId === workspaceId
+      ? Object.values(collabPendingState.counts).reduce((sum, count) => sum + count, 0)
+      : 0;
+  const pendingCount = initialPendingCount ?? activeState.pendingCount + activeCollabPending;
+  const isOffline = initialOffline ?? (!browserOnline || activeState.syncStatus === "disconnected");
+  const isDesktop = bridge !== undefined;
   const isHydrating =
     initialFirstLoad === undefined &&
     sessionOverride === undefined &&
@@ -238,11 +204,13 @@ function ActiveWorkspaceTasksSyncProvider({
 
   const {
     createTask,
+    createTaskBatch,
     updateTask,
     deleteTask,
     restoreTask,
     resolveTaskIdentifier,
     showInfoToast,
+    moveTask,
     recordWorkspaceUndo,
     undoLast,
   } = useWorkspaceTaskActions({
@@ -289,6 +257,15 @@ function ActiveWorkspaceTasksSyncProvider({
     return createSyncTokenProvider(service, bridge)();
   }
 
+  const offlineEditRecovery = useOfflineTaskEditRecovery(session);
+  const descriptionConversion = useTaskDescriptionConversions(
+    workspaceId && service && session && currentAccountId && canMutate
+      ? { workspaceId, serviceOrigin, session, accountId: currentAccountId, getToken: getAuthToken }
+      : null,
+    isOffline,
+    recordWorkspaceUndo,
+  );
+
   function setCollabRoomActive(roomId: string, active: boolean): void {
     if (active) {
       activeCollabRoomsRef.current.add(roomId);
@@ -296,6 +273,10 @@ function ActiveWorkspaceTasksSyncProvider({
     } else {
       activeCollabRoomsRef.current.delete(roomId);
     }
+  }
+
+  function setCollabPendingCount(roomId: string, count: number): void {
+    setCollabPendingState((prev) => updateCollabPendingCounts(prev, workspaceId, roomId, count));
   }
 
   async function queueNewTaskCollabSync(
@@ -372,10 +353,11 @@ function ActiveWorkspaceTasksSyncProvider({
           workspaceKey,
           pendingCount,
           isOffline,
+          isDesktop,
           isHydrating,
           isFirstLoad,
           loadProgress: activeState.loadProgress,
-          toastNotice: activeState.toastNotice,
+          toastNotice: activeState.toastNotice ?? offlineEditRecovery.notice,
           newTaskOpen,
           newTaskInitialTitle,
           newTaskInitialProjectId,
@@ -393,16 +375,20 @@ function ActiveWorkspaceTasksSyncProvider({
             setNewTaskOpenState(true);
           },
           createTask,
+          createTaskBatch,
+          descriptionConversion,
           updateTask,
           deleteTask,
           restoreTask,
           resolveTaskIdentifier,
           undoLast,
+          moveTask,
           recordWorkspaceUndo,
           showInfoToast,
-          dismissToast,
+          dismissToast: activeState.toastNotice ? dismissToast : offlineEditRecovery.dismiss,
           getAuthToken,
           setCollabRoomActive,
+          setCollabPendingCount,
           queueNewTaskCollabSync,
         }
       : null;

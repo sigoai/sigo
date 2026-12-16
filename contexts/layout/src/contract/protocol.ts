@@ -39,6 +39,13 @@ export const layoutEditSchema: z.ZodObject<{
 });
 export type LayoutEdit = z.infer<typeof layoutEditSchema>;
 
+/** An older Host daemon does not recognize the requested layout intent. */
+export const unsupportedLayoutIntentErrorSchema: z.ZodObject<{
+  error: z.ZodLiteral<"unsupported_intent">;
+}> = z.object({
+  error: z.literal("unsupported_intent"),
+});
+
 const layoutReleaseFailureSchema: z.ZodObject<{
   address: z.ZodString;
   operation: z.ZodEnum<{ label: "label"; end: "end" }>;

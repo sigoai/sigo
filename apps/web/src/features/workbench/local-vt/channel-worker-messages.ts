@@ -21,6 +21,7 @@ export interface ChannelRoute {
   revision: number | undefined;
   retry?: ReturnType<typeof setTimeout>;
   retryMs?: number;
+  recoveringSince?: number;
 }
 
 export interface ChannelWorkerState {
@@ -75,6 +76,12 @@ export function createChannelHandlers(state: ChannelWorkerState): ChannelWorkerH
       route.revision = record.version;
       route.open = true;
       delete route.retryMs;
+      if (route.recoveringSince !== undefined) {
+        console.debug("Terminal channel reconnected", {
+          elapsedMs: Math.round(performance.now() - route.recoveringSince),
+        });
+        delete route.recoveringSince;
+      }
       for (const pending of route.outbox.splice(0)) state.transmit(route, pending);
       for (const [id, routeKey] of state.mountRoutes)
         if (routeKey === key) state.mounts.get(id)?.negotiated();

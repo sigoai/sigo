@@ -1,22 +1,32 @@
 import {
   createTaskOptimistically,
+  createTasksOptimistically,
+  undoCreatedTasks,
   deleteTaskOptimistically,
   resolveTaskByIdentifier,
   restoreTaskOptimistically,
+  taskDeletionRows,
+  tasksCollectionDescriptor,
   updateTaskOptimistically,
   type CreateTaskOptimisticallyHandle,
   type CreateTaskOptimisticallyInput,
+  type CreateTasksOptimisticallyInput,
+  type CreateTasksOptimisticallyHandle,
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
-import type { ResolvedTask, TaskRow } from "@sigo/tasks/contract";
+import type { MoveTaskPositionInput, ResolvedTask, TaskRow } from "@sigo/tasks/contract";
+import { uuidv7 } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import type { RefObject } from "react";
 
+import { closeTaskWithUndo } from "./task-disposition-action.ts";
+import { moveWorkspaceTask } from "./task-move-actions.ts";
 import type { TaskUndoEntry } from "./task-undo-stack.ts";
 import {
   createSyncTokenProvider,
   buildRevertPatch,
   formatTaskRef,
+  type TaskToastNotice,
 } from "./workspace-tasks-sync-helpers.ts";
 
 interface UseWorkspaceTaskActionsOptions {
@@ -32,11 +42,7 @@ interface UseWorkspaceTaskActionsOptions {
   readonly undoStackRef: RefObject<
     ReturnType<typeof import("./task-undo-stack.ts").createTaskUndoStack>
   >;
-  readonly showToast: (notice: {
-    readonly kind: "undo" | "rejected" | "info";
-    readonly message: string;
-    readonly undoable: boolean;
-  }) => void;
+  readonly showToast: (notice: Omit<TaskToastNotice, "id">) => void;
   readonly dismissToast: () => void;
 }
 
@@ -65,12 +71,49 @@ export function useWorkspaceTaskActions({
     return handle;
   }
 
+  function createTaskBatch(input: CreateTasksOptimisticallyInput): CreateTasksOptimisticallyHandle {
+    if (!session) {
+      throw new Error("Workspace sync session is not ready.");
+    }
+    const handle = createTasksOptimistically(session, {
+      ...input,
+      ...(currentAccountId !== null && { actorAccountId: currentAccountId }),
+    });
+    const count = handle.ids.length;
+    recordWorkspaceUndo(
+      handle.mutationId,
+      `${count} sub-task${count === 1 ? "" : "s"} created`,
+      () => {
+        void undoCreatedTasks(session, { undoOperationId: handle.mutationId }).catch(
+          () => undefined,
+        );
+      },
+    );
+    void handle.confirmed.catch(() => undefined);
+    return handle;
+  }
+
   function updateTask(
     task: TaskRow,
     patch: Omit<UpdateTaskOptimisticallyInput, "id">,
     toastMessage: string,
   ): void {
-    if (!session) return;
+    if (!canMutate || !session) return;
+    if (
+      patch.statusId !== undefined &&
+      Object.keys(patch).length === 1 &&
+      closeTaskWithUndo({
+        session,
+        task,
+        statusId: patch.statusId,
+        workspaceKey,
+        toastMessage,
+        stack: undoStackRef.current,
+        showToast,
+      })
+    ) {
+      return;
+    }
     const revertPatch = buildRevertPatch(task, patch);
     const handle = updateTaskOptimistically(session, {
       id: task.id,
@@ -92,21 +135,40 @@ export function useWorkspaceTaskActions({
   }
 
   function deleteTask(task: TaskRow): void {
-    if (!session) return;
+    if (!canMutate || !session) return;
+    const mutationId = uuidv7();
     const ref = formatTaskRef(task, workspaceKey);
-    const message = `${ref} deleted`;
-    void deleteTaskOptimistically(session, { id: task.id }).catch(() => undefined);
-    undoStackRef.current.push({
-      kind: "delete",
-      taskId: task.id,
-      label: message,
-      deletedTask: task,
+    const rows = taskDeletionRows(session.getCollection(tasksCollectionDescriptor).list(), task);
+    const subTaskCount = rows.length - 1;
+    const message = (count: number) =>
+      count === 0
+        ? `${ref} deleted`
+        : `${ref} and ${count} sub-task${count === 1 ? "" : "s"} deleted`;
+    let optimisticTasks = rows;
+    const confirmed = deleteTaskOptimistically(session, { id: task.id, subtree: true, mutationId });
+
+    recordWorkspaceUndo(mutationId, message(subTaskCount), () => {
+      void restoreTaskOptimistically(session, {
+        id: task.id,
+        expectedDeleteMutationId: mutationId,
+        optimisticTasks,
+      }).catch(() => undefined);
     });
-    showToast({
-      kind: "undo",
-      message,
-      undoable: true,
-    });
+    void confirmed
+      .then(({ deletedTaskIds }) => {
+        if (!deletedTaskIds) return;
+        const confirmedIds = new Set(deletedTaskIds);
+        optimisticTasks = rows.filter(({ id }) => confirmedIds.has(id));
+        const latest = undoStackRef.current.peek();
+        if (
+          latest?.kind === "workspace" &&
+          latest.mutationId === mutationId &&
+          subTaskCount !== deletedTaskIds.length - 1
+        ) {
+          showToast({ kind: "undo", message: message(deletedTaskIds.length - 1), undoable: true });
+        }
+      })
+      .catch(() => undefined);
   }
 
   async function restoreTask(taskId: string, optimisticTask?: TaskRow): Promise<TaskRow | null> {
@@ -145,9 +207,14 @@ export function useWorkspaceTaskActions({
     });
   }
 
-  function recordWorkspaceUndo(mutationId: string, label: string, undo: () => void): void {
+  function recordWorkspaceUndo(
+    mutationId: string,
+    label: string,
+    undo: () => void,
+    detail?: string,
+  ): void {
     undoStackRef.current.push({ kind: "workspace", mutationId, label, undo });
-    showToast({ kind: "undo", message: label, undoable: true });
+    showToast({ kind: "undo", message: label, detail, undoable: true });
   }
 
   function undoLast(): void {
@@ -159,24 +226,21 @@ export function useWorkspaceTaskActions({
       entry.undo();
       return;
     }
-    if (entry.kind === "update") {
-      void updateTaskOptimistically(session, entry.revertPatch).confirmed.catch(() => undefined);
-      return;
-    }
-    void restoreTaskOptimistically(session, {
-      id: entry.taskId,
-      optimisticTask: entry.deletedTask,
-    }).catch(() => undefined);
+    void updateTaskOptimistically(session, entry.revertPatch).confirmed.catch(() => undefined);
   }
 
   return {
     createTask,
+    createTaskBatch,
     updateTask,
     deleteTask,
     restoreTask,
     resolveTaskIdentifier,
     showInfoToast,
     recordWorkspaceUndo,
+    moveTask: (move: MoveTaskPositionInput) => {
+      if (session && canMutate) moveWorkspaceTask(session, workspaceKey, move, recordWorkspaceUndo);
+    },
     undoLast,
   };
 }

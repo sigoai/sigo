@@ -1,12 +1,15 @@
-import { PlusIcon } from "lucide-react";
+import { Ellipsis, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
+import { RenameField } from "../../features/workbench/workbench-rename-field.tsx";
 import {
   AgentMark,
   Badge,
   Button,
   ChatThread,
   PaneCard,
+  PaneCardFrame,
+  PaneCardHeader,
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
@@ -72,6 +75,44 @@ function PaneCardGallery() {
               <code>$ tail -f deploy.log</code>
             </PaneCard>
           </div>
+        </div>
+      </GalleryState>
+      <GalleryState title="Solo visible pane">
+        <div className="flex gap-1.5 bg-surface-ground p-1.5">
+          <div className="flex h-36 w-80">
+            <PaneCard
+              className="flex-1"
+              status="attention"
+              focused
+              solo
+              title="zsh"
+              meta="berth · develop"
+            >
+              <code>$ pwd</code>
+            </PaneCard>
+          </div>
+        </div>
+      </GalleryState>
+      <GalleryState title="Shared frame (non-terminal pane)" code="PaneCardFrame + PaneCardHeader">
+        <div className="flex gap-1.5 bg-surface-ground p-1.5">
+          {[true, false].map((focused) => (
+            <div key={String(focused)} className="flex h-36 w-80">
+              <PaneCardFrame
+                slot="file-pane-card"
+                aria-label={`workbench-layout.tsx ${focused ? "focused" : "unfocused"}`}
+                focused={focused}
+                className="flex-1"
+              >
+                <PaneCardHeader>
+                  <span className="truncate font-semibold text-fg">workbench-layout.tsx</span>
+                  <span className="min-w-0 flex-1 truncate text-label text-fg-muted">
+                    sigo-13 · feat/sigo-13
+                  </span>
+                </PaneCardHeader>
+                <div className="p-3 font-mono text-label text-fg-muted">const GAP = 6;</div>
+              </PaneCardFrame>
+            </div>
+          ))}
         </div>
       </GalleryState>
       <GalleryState title="Agent marks" code="AgentMark">
@@ -217,8 +258,46 @@ function ScrollAreaGallery() {
   );
 }
 
+function PaneCardRenameGallery() {
+  const title = "Release checklist";
+  return (
+    <GalleryState title="Renaming a pane">
+      <div className="flex h-36 w-96 bg-surface-ground p-1.5">
+        <PaneCard
+          className="flex-1"
+          status="attention"
+          focused
+          title={title}
+          titleEditor={
+            <RenameField
+              pane
+              label={`Rename pane ${title}`}
+              value={title}
+              onDone={noop}
+              onCancel={noop}
+            />
+          }
+          agent="claude"
+          meta="claude · sigo-13 · feat/sigo-13"
+          menu={
+            <Button size="small" variant="ghost" iconOnly aria-label="Pane menu">
+              <Ellipsis aria-hidden="true" />
+            </Button>
+          }
+        >
+          <code>$ pnpm check</code>
+        </PaneCard>
+      </div>
+    </GalleryState>
+  );
+}
+
 export const layoutPaneEntries = {
-  "pane-card": { covers: [PaneCard, AgentMark], render: PaneCardGallery },
+  "pane-card": {
+    covers: [PaneCard, PaneCardFrame, PaneCardHeader, AgentMark],
+    render: PaneCardGallery,
+  },
+  "pane-card-rename": { covers: [PaneCard], render: PaneCardRenameGallery },
   "pane-card-chat": { covers: [PaneCard, ChatThread], render: PaneCardChatGallery },
   resizable: {
     covers: [ResizableHandle, ResizablePanel, ResizablePanelGroup],

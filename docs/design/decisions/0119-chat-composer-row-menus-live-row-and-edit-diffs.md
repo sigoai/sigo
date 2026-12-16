@@ -34,7 +34,7 @@ Boards: [ChatComposer](../ChatComposer.dc.html), [ChatAgentSettings](../ChatAgen
   - **Right**: a 14px usage ring for the agent's limits from [ADR-0053](../../adr/0053-agent-limits-from-agent-reported-local-channels.md). The ring fills to the window that is furthest used: `line` track, `fg-muted` arc, `danger` at 100%. Its accessible name says both windows (`Usage: 5-hour 34%, weekly 12%`).
   - **Hovering or focusing the ring opens a card** above it (`surface-popover`, 260px): `Usage` and `Updated 2 min ago`, then one row per window with its name, a 4px bar, the percentage and `Resets 3:40 PM`. With no reading, there is no ring.
   - **Status text** (an image still uploading) stands left of the ring while it lasts.
-- **The phone is unchanged**: its settings stay as pull-down menus above the composer (0114).
+- **Phone composer**: follows the IOSChat board and omits agent settings selectors, per [0109](./0109-chat-agent-settings-and-commands.md).
 
 ### 2. Each agent's own `/` `@` `$` menus
 

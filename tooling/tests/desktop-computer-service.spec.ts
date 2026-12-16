@@ -221,7 +221,7 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
     const offlineSettings = offlinePage.getByRole("region", { name: "This computer" });
     await expect(offlineSettings).toContainText("Computer offline");
     expect(await offlinePage.evaluate(async () => (await fetch("/api/layout")).status)).toBe(503);
-    await offlineSettings.getByRole("button", { name: "Remove Sigo..." }).click();
+    await offlinePage.getByRole("button", { name: "Remove Sigo..." }).click();
     const offlineDialog = offlinePage.getByRole("alertdialog", {
       name: "Remove Sigo from this computer?",
     });
@@ -243,14 +243,14 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
     await page.waitForURL("sigo-local://workbench/**");
     await page.goto("sigo-local://workbench/?settings=general");
     const settings = page.getByRole("region", { name: "This computer" });
-    const startup = page.getByRole("switch", { name: "Start Sigo in the background at login" });
+    const startup = page.getByRole("switch", { name: "Start in the background at login" });
     await startup.click();
     await expect(startup).toBeChecked();
-    await settings.getByRole("button", { name: "Remove Sigo..." }).click();
+    await page.getByRole("button", { name: "Remove Sigo..." }).click();
     const dialog = page.getByRole("alertdialog", { name: "Remove Sigo from this computer?" });
     await dialog.getByRole("button", { name: "Cancel" }).click();
     expect(status()).toMatchObject({ state: "running", pid: restarted.pid });
-    await settings.getByRole("button", { name: "Remove Sigo..." }).click();
+    await page.getByRole("button", { name: "Remove Sigo..." }).click();
     await dialog.getByRole("button", { name: "Remove Sigo", exact: true }).click();
     await expect(settings).toContainText("Computer service removed");
     await expect(startup).not.toBeChecked();
@@ -350,7 +350,7 @@ test("an offline Desktop can reopen This computer without Local or Account servi
     const settings = page.getByRole("region", { name: "This computer" });
     await expect(settings).toContainText("Computer offline");
     expect(await page.evaluate(async () => (await fetch("/api/layout")).status)).toBe(503);
-    const remove = settings.getByRole("button", { name: "Remove Sigo..." });
+    const remove = page.getByRole("button", { name: "Remove Sigo..." });
     await expect(remove).toBeVisible();
     await expect(remove).toBeEnabled();
     await remove.press("Enter");

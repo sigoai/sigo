@@ -32,7 +32,7 @@ test("Web 编辑器可用键盘录制、拒绝退出键并确认重叠绑定", a
       .press("Enter");
     const settings = page.getByRole("dialog", { name: "Settings" });
     await expect(settings).toBeVisible();
-    const search = settings.getByRole("searchbox", { name: "Search actions, keys or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
     const apple = await page.evaluate(() => navigator.userAgent.includes("Macintosh"));
     await search.fill("Search terminal");
     const searchAction = settings.getByRole("listitem").filter({ hasText: "Search terminal" });
@@ -134,7 +134,7 @@ test("另一页改变冲突动作后，编辑器要求重新确认", async ({ pa
     await second.goto(local.href);
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings
-      .getByRole("searchbox", { name: "Search actions, keys or scope" })
+      .getByRole("searchbox", { name: "Search by action, key, or scope" })
       .fill("Collapse sidebar");
     await settings.getByRole("button", { name: "Edit the Collapse sidebar shortcut" }).click();
     const editor = settings.getByRole("region", { name: "Edit the Collapse sidebar shortcut" });
@@ -211,7 +211,7 @@ test("桌面录制侧栏组合并同步菜单，把旧键和解除的组合交�
     app = await launchDesktop(root, undefined, { env: { HC_SOCKET: socket } });
     const page = await app.firstWindow();
     const settings = page.getByRole("dialog", { name: "Settings" });
-    const search = settings.getByRole("searchbox", { name: "Search actions, keys or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
     const output = page.getByRole("region", { name: "Terminal screen" }).first();
     const collapse = page.getByRole("button", { name: "Collapse sidebar" });
     const expand = page.getByRole("button", { name: "Expand sidebar" });
@@ -277,11 +277,14 @@ test("桌面录制侧栏组合并同步菜单，把旧键和解除的组合交�
     await expand.click();
 
     const edited = await editSidebar();
-    await edited.editor.getByRole("button", { name: "Pass to terminal" }).press("Enter");
+    await edited.editor.getByRole("button", { name: "Other options" }).press("Enter");
+    await page.getByRole("menuitem", { name: "Pass to terminal" }).press("Enter");
     await expect(row).toContainText("Passed to terminal · No app key");
     await page.screenshot({ path: join(evidence, "desktop-pass-to-terminal.png") });
     await page.reload();
-    await expect(settings.getByRole("heading", { name: "Shortcuts", exact: true })).toBeVisible();
+    await expect(
+      settings.getByRole("heading", { name: "Shortcuts", exact: true }).first(),
+    ).toBeVisible();
     await search.fill("Collapse sidebar");
     await expect(row).toContainText("Passed to terminal · No app key");
     await closeAndFocusTerminal();
@@ -353,11 +356,12 @@ test("交给终端影响另一个作用域中的绑定时须先确认 @desktop",
     url.searchParams.set("settings", "keyboard");
     await page.goto(url.href);
     const settings = page.getByRole("dialog", { name: "Settings" });
-    const search = settings.getByRole("searchbox", { name: "Search actions, keys or scope" });
+    const search = settings.getByRole("searchbox", { name: "Search by action, key, or scope" });
     await search.fill("Collapse sidebar");
     await settings.getByRole("button", { name: "Edit the Collapse sidebar shortcut" }).click();
     const editor = settings.getByRole("region", { name: "Edit the Collapse sidebar shortcut" });
-    await editor.getByRole("button", { name: "Pass to terminal" }).click();
+    await editor.getByRole("button", { name: "Other options" }).click();
+    await page.getByRole("menuitem", { name: "Pass to terminal" }).click();
     await expect(editor.getByText(/"Command palette".*has no key/)).toBeVisible();
     const apply = editor.getByRole("button", { name: "Confirm pass to terminal" });
     await expect(apply).toBeDisabled();

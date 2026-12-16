@@ -37,6 +37,14 @@ describe("sentImages", () => {
 });
 
 describe("mentionParts", () => {
+  test("keeps a quoted path together and leaves sentence punctuation in the message", () => {
+    expect(mentionParts('Compare @"docs/Work notes.md", then reply')).toEqual([
+      "Compare ",
+      { mention: "docs/Work notes.md" },
+      ", then reply",
+    ]);
+  });
+
   test("splits out @ file references, without the punctuation after them", () => {
     expect(
       mentionParts("Compare @apps/web/src/ui/chat-thread.tsx with @README.md, then fix"),

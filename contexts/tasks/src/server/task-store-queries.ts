@@ -46,7 +46,7 @@ export function handleListEventsQuery(
   }
   const rows = ctx.store.all(
     `SELECT id, task_id, kind, actor_account_id, actor_name, from_value, to_value,
-            previous_owner_name, next_owner_name, note, created_at
+            previous_owner_name, next_owner_name, note, created_at, payload_json
      FROM task_events
      WHERE task_id = ?
      ORDER BY created_at ASC, rowid ASC`,
@@ -87,7 +87,7 @@ export function handleProjectCompletionsQuery(
   const rows = ctx.store.all(
     `WITH RECURSIVE project_tasks(id) AS (
        SELECT id FROM tasks WHERE project_id = ? AND parent_task_id IS NULL
-       UNION ALL
+       UNION
        SELECT child.id FROM tasks child JOIN project_tasks parent ON child.parent_task_id = parent.id
      )
      SELECT ${taskCompletionEventColumns}, task.number

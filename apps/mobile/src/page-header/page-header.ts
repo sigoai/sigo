@@ -36,6 +36,9 @@ export interface PageHeaderButton extends PageHeaderItemBase {
 /** One row of a header menu. */
 export interface PageHeaderMenuAction {
   readonly title: string;
+  readonly subtitle?: string;
+  readonly icon?: IconName;
+  readonly disabled?: boolean;
   readonly onPress: () => void;
   /** Checked state for selection menus; omit for plain command rows. */
   readonly checked?: boolean;
@@ -49,6 +52,12 @@ export interface PageHeaderMenu extends PageHeaderItemBase {
   /** Menu title shown above the rows (e.g. `Filter by computer`). */
   readonly menuTitle?: string;
   readonly actions: readonly PageHeaderMenuAction[];
+  /** An inline, single-selection group before the command rows. */
+  readonly leadingSelection?: readonly PageHeaderMenuAction[];
+  /** An inline group below the main command rows. */
+  readonly trailingActions?: readonly PageHeaderMenuAction[];
+  /** Informational row below the commands. */
+  readonly footer?: { readonly title: string; readonly subtitle?: string };
 }
 
 export type PageHeaderItem = PageHeaderButton | PageHeaderMenu;
@@ -77,6 +86,8 @@ export interface PageHeader {
   readonly right?: readonly PageHeaderItem[];
   /** Overrides the system back title; defaults to the previous page's title. */
   readonly backTitle?: string;
+  /** iOS: show only the system back chevron when false. */
+  readonly backTitleVisible?: boolean;
   readonly hideBackButton?: boolean;
   /** Custom title view replacing the text title (title + subtitle, progress dots, Bot name capsule). */
   readonly titleView?: ReactNode;

@@ -36,7 +36,7 @@ import {
   type ExtendedInboxMarkAction,
   type InboxEntryIdentity,
   type InboxRequest,
-  type QuickReplyInput,
+  type QuickReplySend,
   type TerminalInbox,
   type TerminalReference,
 } from "@sigo/terminals/contract";
@@ -363,7 +363,7 @@ export async function previewInboxRequest(
 export async function replyInboxRequest(
   environment: EnvironmentConnection,
   request: InboxRequest,
-  input: QuickReplyInput,
+  input: QuickReplySend,
   signal: AbortSignal,
   canSend?: () => boolean,
 ) {

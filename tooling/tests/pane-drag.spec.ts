@@ -85,6 +85,8 @@ test("pane title bar drag swaps two panes keeping ids, weights, terminal connect
     const pane = (id: string) => page.locator(`[data-layout-pane="${id}"]`);
     const card = (id: string) => pane(id).locator('[data-slot="pane-card"]');
     const head = (id: string) => pane(id).locator('[data-slot="pane-card-head"]');
+    const title = (id: string) => pane(id).locator('[data-slot="pane-title"]');
+    const editor = page.getByRole("textbox", { name: /^Rename pane / });
     const input = (id: string) => pane(id).getByRole("textbox", { name: "Terminal input" });
     const editRequests = async () =>
       (await apiProbe.requests()).filter(({ path }) => path.endsWith("/api/layout/edit")).length;
@@ -132,19 +134,21 @@ test("pane title bar drag swaps two panes keeping ids, weights, terminal connect
     // Drag the UNFOCUSED right pane onto the center of the left pane: focus must stay on left pane.
     const leftBoxBefore = await pane("p-left").boundingBox();
     const rightBoxBefore = await pane("p-right").boundingBox();
-    const rightTitleBox = await head("p-right").boundingBox();
+    const rightTitleBox = await title("p-right").boundingBox();
     if (!leftBoxBefore || !rightBoxBefore || !rightTitleBox) {
       throw new Error("Pane geometry unavailable before drag");
     }
     expect(leftBoxBefore.x).toBeLessThan(rightBoxBefore.x);
 
-    const startX = rightTitleBox.x + 80;
+    const startX = rightTitleBox.x + rightTitleBox.width / 2;
     const startY = rightTitleBox.y + rightTitleBox.height / 2;
     const targetX = leftBoxBefore.x + leftBoxBefore.width / 2;
     const targetY = leftBoxBefore.y + leftBoxBefore.height / 2;
 
     await page.mouse.move(startX, startY);
     await page.mouse.down();
+    await page.mouse.move(startX + 4, startY);
+    await expect(page.locator('[data-slot="pane-drag-ghost"]')).toBeVisible();
     await page.mouse.move(targetX, targetY, { steps: 10 });
 
     // Visual indicators during drag: ghost label, swap drop zone, global grabbing cursor, unchanged focus.
@@ -163,6 +167,8 @@ test("pane title bar drag swaps two panes keeping ids, weights, terminal connect
     await expect(page.locator('[data-slot="pane-drag-ghost"]')).toHaveCount(0);
     await expect(page.locator('[data-slot="pane-drop-zone"]')).toHaveCount(0);
     await expect(page.locator("html")).not.toHaveAttribute("data-pane-dragging", "");
+
+    await expect(editor).toHaveCount(0);
 
     // Core layout document updates once: swapped order, same block IDs, weights stayed at [3, 1].
     version += 1;
@@ -237,6 +243,10 @@ test("pane title bar drag swaps two panes keeping ids, weights, terminal connect
     await expect(page.locator('[data-slot="pane-drag-ghost"]')).toHaveCount(0);
     await page.mouse.up();
 
+    await title("p-left").dblclick();
+    await expect(editor).toBeFocused();
+    await editor.press("Escape");
+
     // Restore split, then collapse to a single pane: grip hidden and dragging disabled.
     await pane("p-left").locator("[data-pane-menu]").click();
     await page.getByRole("menuitem", { name: /Restore split/ }).click();
@@ -258,6 +268,11 @@ test("pane title bar drag swaps two panes keeping ids, weights, terminal connect
     await page.mouse.move(singleHead.x + 200, singleHead.y + 120, { steps: 6 });
     await expect(page.locator('[data-slot="pane-drag-ghost"]')).toHaveCount(0);
     await page.mouse.up();
+    await title("p-left").dblclick();
+    await expect(editor).toBeFocused();
+    await editor.press("Escape");
+    expect((await readDocument(socketPath)).version).toBe(version);
+    expect((await probe()).keys).toBe("6162");
   } finally {
     await cleanUp(
       () => local?.dispose(),

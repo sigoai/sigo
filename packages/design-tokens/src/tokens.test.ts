@@ -93,7 +93,10 @@ test("关键槽取画板值", () => {
 test("卡片方案 token 取 MainCards 画板值，web 与 mobile 都产出", () => {
   // Expected values copied from docs/design/README.md (pane cards) and Foundations board, not derived from source.
   const expected: Record<string, readonly [dark: string, light: string]> = {
-    "surface-ground": ["#050507", "#EFEFF0"],
+    "surface-ground": ["#050507", "#E9E9EA"],
+    "surface-pane": ["#1D1D23", "#FFFFFF"],
+    "surface-pane-dim": ["#15151A", "#F4F4F5"],
+    "surface-pane-solo": ["var(--surface-pane-dim)", "var(--surface-pane)"],
     "surface-card-dim": ["#1A1A20", "#F4F4F5"],
     "fill-segment": ["rgba(0,0,0,0.22)", "rgba(0,0,0,0.05)"],
     "fill-segment-on": ["#36363E", "#FFFFFF"],
@@ -317,11 +320,19 @@ test("web 主文字在 background / card 上达到 7:1", () => {
   }
 });
 
-test("web 卡片方案：三级文字在 ground / card-dim / card 上达到 4.5:1，分段选中面上次要文字可读", () => {
+test("web card scheme keeps >= 4.5:1 tertiary/secondary text and >= 7:1 primary text across ground, pane, and card surfaces", () => {
   for (const mode of ["web-dark", "web-light"] as const) {
-    for (const surface of ["surface-ground", "surface-card-dim", "surface-card"]) {
+    for (const surface of [
+      "surface-ground",
+      "surface-pane-dim",
+      "surface-pane",
+      "surface-pane-solo",
+      "surface-card-dim",
+      "surface-card",
+    ]) {
       assert.ok(ratio("fg-subtle", surface, mode) >= 4.5, `${mode} text-3 on ${surface}`);
       assert.ok(ratio("fg-muted", surface, mode) >= 4.5, `${mode} muted on ${surface}`);
+      assert.ok(ratio("fg", surface, mode) >= 7, `${mode} fg on ${surface}`);
     }
     assert.ok(ratio("fg-muted", "fill-segment-on", mode) >= 4.5, `${mode} muted on seg-on`);
   }
@@ -537,10 +548,15 @@ test("画板样式表由 token 生成：Desk / Web 取 web 档，iOS 取 ios 档
   const deskLight = block(desk, ".sd-light");
   assert.ok(deskDark.includes("color-scheme: dark;"));
   assert.ok(deskDark.includes("--surface-ground: #050507;"));
+  assert.ok(deskDark.includes("--surface-pane: #1D1D23;"));
+  assert.ok(deskDark.includes("--surface-pane-dim: #15151A;"));
   assert.ok(deskDark.includes("--surface-card: #1D1D23;"));
   assert.ok(deskDark.includes("--status-attention: #F87171;"));
   assert.ok(deskDark.includes("--fg-muted: #A1A1AA;"));
   assert.ok(deskDark.includes("--elevation-lift: inset 0 1px 0"));
+  assert.ok(deskLight.includes("--surface-ground: #E9E9EA;"));
+  assert.ok(deskLight.includes("--surface-pane: #FFFFFF;"));
+  assert.ok(deskLight.includes("--surface-pane-dim: #F4F4F5;"));
   assert.ok(deskLight.includes("--status-attention-ring: rgba(220,38,38,0.32);"));
   assert.ok(deskLight.includes("--fg-subtle: #5F5F69;"));
   assert.ok(!deskDark.includes("--surface-glass:"), "iOS 专用槽不进 Desk 样式表");

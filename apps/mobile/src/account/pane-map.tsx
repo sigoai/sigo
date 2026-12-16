@@ -126,11 +126,13 @@ function PaneCard({
   pane,
   offlineSnapshot,
   flex,
+  current,
   onOpenTerminal,
 }: {
   readonly pane: LivePaneDescriptor;
   readonly offlineSnapshot: boolean;
   readonly flex: number;
+  readonly current: boolean;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
@@ -139,9 +141,11 @@ function PaneCard({
 }) {
   const colors = useThemeColors();
   const attention = pane.status === "attention";
-  const borderStyle = attention
-    ? { borderWidth: 1, borderColor: colors.statusAttentionRing }
-    : { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineHair };
+  const borderStyle = current
+    ? { borderWidth: 2, borderColor: colors.lineFocus }
+    : attention
+      ? { borderWidth: 1, borderColor: colors.statusAttentionRing }
+      : { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.lineHair };
   const statusText = offlineSnapshot
     ? "offline"
     : pane.status === "attention"
@@ -224,7 +228,8 @@ function PaneCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${pane.title}, ${statusText}`}
+      accessibilityLabel={`${pane.title}, ${statusText}${current ? ", currently viewing" : ""}`}
+      accessibilityState={{ selected: current }}
       testID={`space-pane-${reference.address}`}
       onPress={() => onOpenTerminal(reference, pane.title, pane.place)}
       style={({ pressed }) => [
@@ -248,6 +253,7 @@ function LiveNode({
   previews,
   offlineSnapshot,
   now,
+  currentAddress,
   onOpenTerminal,
 }: {
   readonly node: LayoutNode;
@@ -258,6 +264,7 @@ function LiveNode({
   readonly previews: Readonly<Record<string, string>>;
   readonly offlineSnapshot: boolean;
   readonly now: number;
+  readonly currentAddress: string | undefined;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
@@ -286,6 +293,7 @@ function LiveNode({
             previews={previews}
             offlineSnapshot={offlineSnapshot}
             now={now}
+            currentAddress={currentAddress}
             onOpenTerminal={onOpenTerminal}
           />
         ))}
@@ -298,6 +306,7 @@ function LiveNode({
       pane={pane}
       offlineSnapshot={offlineSnapshot}
       flex={nodeWeight(node)}
+      current={currentAddress !== undefined && pane.reference?.address === currentAddress}
       onOpenTerminal={onOpenTerminal}
     />
   );
@@ -318,6 +327,7 @@ export function LivePaneMap({
   previews,
   offlineSnapshot = false,
   now,
+  currentAddress,
   onOpenTerminal,
 }: {
   readonly root: LayoutNode;
@@ -330,6 +340,7 @@ export function LivePaneMap({
   readonly previews: Readonly<Record<string, string>>;
   readonly offlineSnapshot?: boolean;
   readonly now: number;
+  readonly currentAddress?: string;
   readonly onOpenTerminal: (
     reference: TerminalReference,
     title: string,
@@ -347,6 +358,7 @@ export function LivePaneMap({
         previews={previews}
         offlineSnapshot={offlineSnapshot}
         now={now}
+        currentAddress={currentAddress}
         onOpenTerminal={onOpenTerminal}
       />
     </View>

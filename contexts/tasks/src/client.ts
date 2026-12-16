@@ -7,6 +7,7 @@ export {
 export {
   createTaskOptimistically,
   deleteTaskOptimistically,
+  moveTasksOptimistically,
   restoreTaskOptimistically,
   updateTaskOptimistically,
   type CreateTaskOptimisticallyHandle,
@@ -29,3 +30,16 @@ export {
   TaskSearchError,
   type SearchWorkspaceTasksOptions,
 } from "./task-search-client.ts";
+
+export {
+  createTasksOptimistically,
+  undoCreatedTasks,
+  type CreateTasksOptimisticallyHandle,
+  type CreateTasksOptimisticallyInput,
+} from "./client/task-create-batch.ts";
+export { taskDeletionRows } from "./domain/task-subtree.ts";
+
+export {
+  closeTaskDescendantsOptimistically,
+  undoTaskDispositionOptimistically,
+} from "./client/task-disposition-mutations.ts";

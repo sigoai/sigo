@@ -35,8 +35,10 @@ function Dot({ status, small }: { readonly status: ChatSubagentStatus; readonly 
 export function ChatSubagentGroup({
   agent,
   onResult,
+  inStream = false,
 }: {
   readonly agent: ChatSubagent;
+  readonly inStream?: boolean;
   /** "Result below": scroll to the notice holding a background subagent's result. */
   readonly onResult?: ((noticeId: string) => void) | undefined;
 }) {
@@ -47,8 +49,12 @@ export function ChatSubagentGroup({
   const hidden = agent.tools.length - tools.length;
   const name = `${agent.background ? "Background subagent" : "Subagent"} ${agent.type}, ${STATUS_TEXT[agent.status]}`;
   const finished = agent.finished;
+  const compact = inStream && agent.background && agent.status === "running" && !expanded;
   return (
-    <View accessibilityLabel={name} className="rounded-[14px] bg-fill-faint pb-[8px] pt-[4px]">
+    <View
+      accessibilityLabel={name}
+      className={compact ? "" : "rounded-[14px] bg-fill-faint pb-[8px] pt-[4px]"}
+    >
       <Pressable
         testID={`chat-thread-subagent-${agent.type}`}
         accessibilityRole="button"
@@ -58,14 +64,18 @@ export function ChatSubagentGroup({
         className="h-[40px] flex-row items-center gap-[9px] px-[12px]"
       >
         <Icon name="people-outline" size={15} color={colors.fgMuted} />
-        <Text className="text-body font-semibold text-fg">{agent.type}</Text>
+        <Text className="text-body font-semibold text-fg">
+          {compact ? "Started in background" : agent.type}
+        </Text>
         <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-subtle">
-          {agent.task}
+          {compact ? `${agent.type} · ${agent.task}` : agent.task}
         </Text>
         <Dot status={agent.status} />
       </Pressable>
-      <Text className="pl-[36px] pr-[12px] text-label text-fg-subtle">{agent.meta}</Text>
-      {!expanded && agent.activity && (
+      {!compact && (
+        <Text className="pl-[36px] pr-[12px] text-label text-fg-subtle">{agent.meta}</Text>
+      )}
+      {!compact && !expanded && agent.activity && (
         <Text
           numberOfLines={1}
           className="pl-[36px] pr-[12px] font-mono text-caption text-fg-subtle"

@@ -1,15 +1,11 @@
-import {
-  runNamespaceMigrations,
-  type NamespaceMigrationSet,
-  type SqliteStore,
-} from "@sigo/sqlite-store";
+import type { SqliteStore } from "@sigo/sqlite-store";
+import { SyncStore } from "@sigo/sync-store";
 
 import type { WorkspaceRosterSnapshot } from "../application/workspace-store-port.ts";
 import type { WorkspaceRole } from "../contract.ts";
 import {
   WORKSPACE_CHANGE_LOG_RETENTION_MS,
   WORKSPACE_MUTATION_RETENTION_MS,
-  type WorkspaceChangeRecord,
   type WorkspaceMutateOutput,
   type WorkspacePullOutput,
 } from "../sync-contract.ts";
@@ -18,7 +14,6 @@ import {
   dispatchEntityLifecycleEvents,
   handleKernelAlarm,
   purgeKernelWorkspace,
-  syncDurableAlarm,
 } from "./workspace-store-kernel-lifecycle.ts";
 import { WORKSPACE_STORE_KERNEL_MIGRATIONS } from "./workspace-store-kernel-migrations.ts";
 import { executeWorkspaceMutation } from "./workspace-store-kernel-mutations.ts";
@@ -27,9 +22,9 @@ import { applyRosterSnapshotToStore } from "./workspace-store-kernel-roster.ts";
 import { readIntMeta, readMeta, rosterRowSchema } from "./workspace-store-kernel-sql.ts";
 import {
   WorkspaceStoreError,
-  type WorkspaceAlarmScheduler,
   type WorkspaceContentModule,
   type WorkspaceEntityBodyAdapter,
+  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
@@ -43,15 +38,7 @@ import {
 } from "./workspace-store-kernel-types.ts";
 import { createRoomsRegistry } from "./workspace-store-rooms.ts";
 
-// Generic per-Workspace Durable Object SQLite kernel (ADR-0059).
-// Owns migrations, member roster, monotonic counters, change log (`seq`), `mutationId` idempotency,
-// room registry, alarm scheduling, and post-commit lifecycle hooks. Contains zero Task- or Collab-specific logic.
-//
-// Split by responsibility: schema (workspace-store-kernel-migrations.ts), SQL primitives
-// (workspace-store-kernel-sql.ts), rooms (workspace-store-rooms.ts), roster reconciliation
-// (workspace-store-kernel-roster.ts), mutations, reads, lifecycle and alarms
-// (workspace-store-kernel-mutations.ts, workspace-store-kernel-reads.ts,
-// workspace-store-kernel-lifecycle.ts), and public types (workspace-store-kernel-types.ts).
+// Workspace policy and content modules layered on the SQLite sync store (ADR-0059).
 
 export {
   WorkspaceStoreError,
@@ -59,6 +46,8 @@ export {
   type WorkspaceChangeInput,
   type WorkspaceContentModule,
   type WorkspaceEntityBodyAdapter,
+  type WorkspaceEntityBodyMentionReference,
+  type WorkspaceEntityBodySnapshotInput,
   type WorkspaceEntityBodyState,
   type WorkspaceEntityLifecycleEvent,
   type WorkspaceHookContext,
@@ -82,16 +71,11 @@ export class WorkspaceStoreKernel {
   private readonly queryHandlers: Map<string, WorkspaceQueryHandler>;
   private readonly bodyAdapters: Map<string, WorkspaceEntityBodyAdapter>;
   private readonly now: () => number;
-  private readonly alarmScheduler: WorkspaceAlarmScheduler | undefined;
-  private readonly changeLogRetentionMs: number;
-  private readonly mutationRetentionMs: number;
+  private readonly sync: SyncStore;
   private readonly onCloseMemberSockets:
     | ((accountId: string, reason: string) => void | Promise<void>)
     | undefined;
   private readonly onCloseAllSockets: ((reason: string) => void | Promise<void>) | undefined;
-  private readonly onBroadcastChanges:
-    | ((changes: readonly WorkspaceChangeRecord[], excludeSocketId?: string) => void)
-    | undefined;
   private readonly onBroadcastRosterUpdated:
     | ((
         accountId: string,
@@ -100,8 +84,6 @@ export class WorkspaceStoreKernel {
     | undefined;
   private readonly onPurgeStorage: (() => Promise<void>) | undefined;
 
-  private migrated = false;
-  private migrationFailure: Error | undefined;
   private readonly roomsRegistry: WorkspaceRoomRegistry;
   private readonly runtime: WorkspaceStoreKernelRuntime;
 
@@ -109,12 +91,19 @@ export class WorkspaceStoreKernel {
     this.store = options.store;
     this.modules = options.modules ?? [];
     this.now = options.now ?? (() => Date.now());
-    this.alarmScheduler = options.alarmScheduler;
-    this.changeLogRetentionMs = options.changeLogRetentionMs ?? WORKSPACE_CHANGE_LOG_RETENTION_MS;
-    this.mutationRetentionMs = options.mutationRetentionMs ?? WORKSPACE_MUTATION_RETENTION_MS;
+    this.sync = new SyncStore({
+      store: this.store,
+      schema: WORKSPACE_STORE_KERNEL_MIGRATIONS,
+      migrations: this.modules.flatMap((module) => (module.migrations ? [module.migrations] : [])),
+      now: this.now,
+      alarmScheduler: options.alarmScheduler,
+      changeLogRetentionMs: options.changeLogRetentionMs ?? WORKSPACE_CHANGE_LOG_RETENTION_MS,
+      mutationRetentionMs: options.mutationRetentionMs ?? WORKSPACE_MUTATION_RETENTION_MS,
+      onBroadcastChanges: options.onBroadcastChanges,
+      onMigrationError: (error) => new WorkspaceStoreError("STORE_UNAVAILABLE", error.message),
+    });
     this.onCloseMemberSockets = options.onCloseMemberSockets;
     this.onCloseAllSockets = options.onCloseAllSockets;
-    this.onBroadcastChanges = options.onBroadcastChanges;
     this.onBroadcastRosterUpdated = options.onBroadcastRosterUpdated;
     this.onPurgeStorage = options.onPurgeStorage;
 
@@ -159,20 +148,15 @@ export class WorkspaceStoreKernel {
       modules: this.modules,
       mutationHandlers: this.mutationHandlers,
       queryHandlers: this.queryHandlers,
-      bodyAdapters: this.bodyAdapters,
       now: this.now,
-      alarmScheduler: this.alarmScheduler,
-      changeLogRetentionMs: this.changeLogRetentionMs,
-      mutationRetentionMs: this.mutationRetentionMs,
+      sync: this.sync,
       onCloseMemberSockets: this.onCloseMemberSockets,
       onCloseAllSockets: this.onCloseAllSockets,
-      onBroadcastChanges: this.onBroadcastChanges,
       onBroadcastRosterUpdated: this.onBroadcastRosterUpdated,
       onPurgeStorage: this.onPurgeStorage,
       rooms: this.roomsRegistry,
       ensureMigrated: () => this.ensureMigrated(),
       createHookContext: (now) => this.createHookContext(now),
-      syncDurableAlarm: () => this.syncDurableAlarm(),
       dispatchEntityLifecycleEvents: (events, now) =>
         this.dispatchEntityLifecycleEvents(events, now),
     };
@@ -183,24 +167,7 @@ export class WorkspaceStoreKernel {
    * Any failure fails closed and refuses all subsequent operations without leaving partial schema.
    */
   ensureMigrated(): void {
-    if (this.migrated) return;
-    if (this.migrationFailure) {
-      throw new WorkspaceStoreError("STORE_UNAVAILABLE", this.migrationFailure.message);
-    }
-    const sets: NamespaceMigrationSet[] = [WORKSPACE_STORE_KERNEL_MIGRATIONS];
-    for (const mod of this.modules) {
-      if (mod.migrations) sets.push(mod.migrations);
-    }
-    try {
-      runNamespaceMigrations(this.store, sets, {
-        now: this.now,
-        allowUnregisteredObjects: this.store.driver === "durable-object",
-      });
-      this.migrated = true;
-    } catch (error) {
-      this.migrationFailure = error instanceof Error ? error : new Error(String(error));
-      throw new WorkspaceStoreError("STORE_UNAVAILABLE", this.migrationFailure.message);
-    }
+    this.sync.ensureMigrated();
   }
 
   get rooms(): WorkspaceRoomRegistry {
@@ -212,12 +179,17 @@ export class WorkspaceStoreKernel {
     readonly entityType: string;
     readonly entityId: string;
     readonly isOpen?: boolean | undefined;
+    readonly generation?: number | undefined;
   }): void {
     this.roomsRegistry.register(input);
   }
 
   setRoomOpen(roomId: string, open: boolean): void {
     this.roomsRegistry.setOpen(roomId, open);
+  }
+
+  setRoomGeneration(roomId: string, generation: number): void {
+    this.roomsRegistry.setGeneration(roomId, generation);
   }
 
   unregisterRoom(roomId: string): void {
@@ -289,37 +261,64 @@ export class WorkspaceStoreKernel {
     return this.store.transaction((tx) => adapter.getBodyState(tx, entityId, bodyKind));
   }
 
+  /** Checks room write admission and records the owning module's guard in the same transaction. */
+  reserveEntityBodyWrite(
+    accountId: string,
+    entityType: string,
+    entityId: string,
+    bodyKind: string,
+  ): boolean {
+    this.ensureMigrated();
+    const adapter = this.bodyAdapters.get(entityType);
+    if (!adapter) return false;
+    return this.store.transaction((tx) => {
+      if (readMeta(tx, "deleted_at") !== undefined) return false;
+      const role = this.getMemberRole(accountId);
+      if (!role || role === "guest") return false;
+      const state = adapter.getBodyState(tx, entityId, bodyKind);
+      if (!state.exists || state.deleted) return false;
+      adapter.reserveBodyWrite?.(tx, entityId, bodyKind);
+      return true;
+    });
+  }
+
   /**
    * Writes a derived markdown snapshot back to the owning content module inside a single transaction
    * and broadcasts any emitted change records to connected Workspace sync clients.
    */
-  async applyEntityBodySnapshot(input: {
-    readonly entityType: string;
-    readonly entityId: string;
-    readonly bodyKind: string;
-    readonly markdown: string;
-  }): Promise<boolean> {
+  async applyEntityBodySnapshot(
+    input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
+  ): Promise<boolean> {
     this.ensureMigrated();
     if (readMeta(this.store, "deleted_at") !== undefined) return false;
     const adapter = this.bodyAdapters.get(input.entityType);
     if (!adapter) return false;
     const hookCtx = this.createHookContext(this.now());
+    const normalizedInput: WorkspaceEntityBodySnapshotInput & { readonly entityType: string } = {
+      entityType: input.entityType,
+      entityId: input.entityId,
+      bodyKind: input.bodyKind,
+      markdown: input.markdown,
+      ...(input.title !== undefined && { title: input.title }),
+      ...(input.plainText !== undefined && { plainText: input.plainText }),
+      ...(input.blockCount !== undefined && { blockCount: input.blockCount }),
+      ...(input.wordCount !== undefined && { wordCount: input.wordCount }),
+      ...(input.lastEditedBy !== undefined && { lastEditedBy: input.lastEditedBy }),
+      ...(input.lastEditedAt !== undefined && { lastEditedAt: input.lastEditedAt }),
+      ...(input.attachmentIds !== undefined && { attachmentIds: input.attachmentIds }),
+      ...(input.mentions !== undefined && { mentions: input.mentions }),
+    };
     await hookCtx.runSystemTransaction((txCtx) => {
-      adapter.applyBodyMarkdownSnapshot(txCtx, {
-        entityId: input.entityId,
-        bodyKind: input.bodyKind,
-        markdown: input.markdown,
-      });
+      adapter.applyBodyMarkdownSnapshot(txCtx, normalizedInput);
+      for (const mod of this.modules) {
+        mod.onBodySettled?.(txCtx, normalizedInput);
+      }
     });
     return true;
   }
 
   private createHookContext(now: number): WorkspaceHookContext {
     return createHookContext(this.runtime, now);
-  }
-
-  private syncDurableAlarm(): Promise<void> {
-    return syncDurableAlarm(this.runtime);
   }
 
   private dispatchEntityLifecycleEvents(
@@ -351,6 +350,7 @@ export class WorkspaceStoreKernel {
     readonly mutationId: string;
     readonly type: string;
     readonly payload: unknown;
+    readonly internal?: boolean;
     readonly excludeSocketId?: string | undefined;
   }): Promise<WorkspaceMutateOutput> {
     return executeWorkspaceMutation(this.runtime, input);
@@ -378,11 +378,18 @@ export class WorkspaceStoreKernel {
   /** Permanently purges the Workspace's DO storage after invoking `onWorkspacePurged` hooks. */
   async purgeWorkspace(): Promise<void> {
     await purgeKernelWorkspace(this.runtime);
-    this.migrated = false;
+    this.sync.resetMigrationState();
   }
 
   /** Handles scheduled alarms: Workspace 7-day purge and any content-module alarms. */
   onAlarm(): Promise<void> {
     return handleKernelAlarm(this.runtime);
+  }
+
+  /** Schedules `owner` for `atMs` only when no alarm for `owner` is already pending in `ws_alarms`. */
+  async ensureAlarmScheduled(owner: string, atMs: number): Promise<void> {
+    this.ensureMigrated();
+    if (this.sync.hasAlarm(owner)) return;
+    await this.createHookContext(this.now()).scheduleAlarm(owner, atMs);
   }
 }

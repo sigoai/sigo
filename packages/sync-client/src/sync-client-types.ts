@@ -1,0 +1,150 @@
+import type {
+  SyncChangeRecord,
+  SyncMutateInput,
+  SyncMutateOutput,
+  SyncQueryInput,
+  SyncSnapshotPhase,
+  SyncEvent,
+  SyncQueryOutput,
+  SyncRole,
+} from "./protocol.ts";
+import type {
+  SyncCollection,
+  SyncCollectionDescriptor,
+  SyncCollectionEntry,
+} from "./sync-collections.ts";
+import type { SyncIdbFactory, SyncPersistedState, SyncReplicaOptions } from "./sync-idb.ts";
+import type { SyncClientMutateInput, SyncMutationRejection } from "./sync-outbox.ts";
+import type { SyncScope } from "./sync-scope.ts";
+import type { SyncBroadcastChannelFactory } from "./tab-coordinator.ts";
+
+export type {
+  SyncCollection,
+  SyncCollectionDescriptor,
+  SyncCollectionEntry,
+} from "./sync-collections.ts";
+
+// Public types for the headless Sync client (ADR-0059, SIGO-649, SIGO-650).
+
+export type SyncStatus = "connecting" | "synced" | "disconnected" | "revoked" | "closed";
+
+export type SyncWebSocket = Pick<
+  WebSocket,
+  "addEventListener" | "removeEventListener" | "send" | "readyState" | "close"
+>;
+
+export type SyncConnectWebSocket = (
+  url: string,
+  protocols: readonly string[],
+  headers?: Readonly<Record<string, string>>,
+) => Promise<SyncWebSocket>;
+
+export interface SyncProgress {
+  readonly loaded: number;
+  readonly total: number;
+  readonly phase?: SyncSnapshotPhase | undefined;
+}
+
+/** Storage port for persisting the local replica and `seq` cursor (implemented by IndexedDB store by default). */
+export interface SyncStoragePort {
+  loadInitialState(): Promise<SyncPersistedState | null>;
+  saveSnapshot(input: {
+    readonly seq: number;
+    readonly scopeKey: string;
+    readonly role?: SyncRole | null | undefined;
+    readonly collections: Readonly<Record<string, readonly Record<string, unknown>[]>>;
+  }): Promise<void>;
+  saveDelta(input: { readonly seq: number; readonly change: SyncChangeRecord }): Promise<void>;
+  clear(): Promise<void>;
+}
+
+/** Custom outbox port override (defaults to the persistent `@tanstack/offline-transactions` outbox). */
+export interface SyncOutboxPort {
+  enqueue(
+    input: SyncClientMutateInput,
+    send: (input: SyncMutateInput) => Promise<SyncMutateOutput>,
+  ): Promise<SyncMutateOutput>;
+  pendingCount(): number;
+}
+
+export interface OpenSyncSessionOptions {
+  readonly scope: SyncScope;
+  readonly transport: SyncTransport;
+  readonly permanentRejectionCodes?: ReadonlySet<string> | undefined;
+  readonly collections: readonly SyncCollectionEntry[];
+  readonly storage?: SyncStoragePort | undefined;
+  readonly outbox?: SyncOutboxPort | undefined;
+  /** Custom IDBFactory (e.g. `fake-indexeddb` in Node tests), `null` to disable IndexedDB, or omitted to use global `indexedDB`. */
+  readonly indexedDB?: SyncIdbFactory | null | undefined;
+  readonly replica?: SyncReplicaOptions | undefined;
+  /** Custom BroadcastChannel factory for multi-tab coordination, `null` to disable, or omitted to use global `BroadcastChannel`. */
+  readonly broadcastChannel?: SyncBroadcastChannelFactory | null | undefined;
+  /** Automatic reconnect with exponential backoff when offline or disconnected (default: `true`). */
+  readonly autoReconnect?: boolean | undefined;
+  /** Base reconnect delay in ms (default: `500`). */
+  readonly reconnectBaseDelayMs?: number | undefined;
+  /** Maximum reconnect delay in ms (default: `15_000`). */
+  readonly reconnectMaxDelayMs?: number | undefined;
+  /** Leader lease TTL in ms for multi-tab coordination (default: `5_000`). */
+  readonly leaderLeaseMs?: number | undefined;
+  /** Leader heartbeat interval in ms for multi-tab coordination (default: `1_500`). */
+  readonly leaderHeartbeatMs?: number | undefined;
+  readonly onProgress?: ((progress: SyncProgress) => void) | undefined;
+  readonly onStatusChange?: ((status: SyncStatus) => void) | undefined;
+  readonly onAccessRevoked?: ((reason: string) => void) | undefined;
+  readonly onMutationAcknowledged?: ((type: string, ack: SyncMutateOutput) => void) | undefined;
+  readonly upgradeReplica?:
+    | {
+        readonly version: number;
+        upgradeRow(collection: string, row: Record<string, unknown>): Record<string, unknown>;
+        upgradeMutation(input: SyncMutateInput): SyncMutateInput | null;
+        readonly rejectedMutationReason: string;
+      }
+    | undefined;
+  readonly onMutationRejected?: ((rejection: SyncMutationRejection) => void) | undefined;
+  readonly onPendingCountChange?: ((count: number) => void) | undefined;
+}
+
+export interface SyncSession {
+  readonly scopeId: string;
+  /** Resolves once the local IndexedDB replica and persisted outbox overlays are hydrated (works offline). */
+  readonly localReady: Promise<void>;
+  /** Resolves once the initial snapshot or delta catch-up completes against `the sync service`. */
+  readonly ready: Promise<void>;
+  getStatus(): SyncStatus;
+  getSeq(): number;
+  getScopeKey(): string;
+  getRole(): SyncRole | null;
+  getPendingCount(): number;
+  isLeader(): boolean;
+  getCollection<T extends Record<string, unknown>>(
+    descriptor: SyncCollectionDescriptor<T>,
+  ): SyncCollection<T>;
+  mutate(input: SyncClientMutateInput): Promise<SyncMutateOutput>;
+  mutateOverHttp(input: SyncMutateInput): Promise<SyncMutateOutput>;
+  query(input: SyncQueryInput): Promise<unknown>;
+  reconnect(): void;
+  waitForOutboxIdle(): Promise<void>;
+  purgeLocalReplica(): Promise<void>;
+  listArchivedMutations(): Promise<readonly SyncMutationRejection[]>;
+  onMutationRejected(listener: (rejection: SyncMutationRejection) => void): () => void;
+  subscribe(listener: () => void): () => void;
+  close(): void;
+}
+
+export interface SyncHttpClient {
+  mutate(input: SyncMutateInput): PromiseLike<SyncMutateOutput>;
+  query(input: SyncQueryInput): PromiseLike<SyncQueryOutput>;
+}
+
+export interface SyncRpcClient extends SyncHttpClient {
+  sync(input: { readonly sinceSeq: number }): PromiseLike<AsyncIterable<unknown>>;
+}
+
+export interface SyncTransport {
+  connect(): Promise<{ readonly socket: SyncWebSocket; readonly client: SyncRpcClient }>;
+  createHttpClient(): SyncHttpClient;
+  decodeEvent(raw: unknown): SyncEvent | undefined;
+  readRevokedCloseReason?(event: Event): string | undefined;
+  probeRevocation?(sinceSeq: number): Promise<string | undefined>;
+}

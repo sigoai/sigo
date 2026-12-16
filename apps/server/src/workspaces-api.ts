@@ -8,6 +8,7 @@ import {
   type AccountServiceConfig,
 } from "@sigo/accounts/server";
 import { readCollabRoomRoute, readWorkspaceAttachmentRoute } from "@sigo/collab/schema";
+import { DOCUMENTS_SEARCH_PATH } from "@sigo/documents/contract";
 import type { EmailSender } from "@sigo/notifications/email";
 import { TASKS_RESOLVE_PATH, TASKS_SEARCH_PATH } from "@sigo/tasks/contract";
 import { PROJECTS_RESOLVE_PATH, readWorkspaceSyncRoute } from "@sigo/workspaces/contract";
@@ -18,6 +19,7 @@ import type { Database } from "./database.ts";
 import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store.ts";
 import { handleWorkspaceAttachmentApi } from "./workspaces-api-attachments.ts";
 import { handleCollabRoomApi } from "./workspaces-api-collab.ts";
+import { handleSearchDocumentsApi } from "./workspaces-api-documents.ts";
 import { handleResolveProjectApi } from "./workspaces-api-projects.ts";
 import {
   invitationEmailSender,
@@ -77,6 +79,9 @@ export async function handleWorkspacesApi(
   if (pathname === TASKS_SEARCH_PATH) {
     return handleSearchTasksApi(request, { db, accounts, workspaceStore }, cors);
   }
+  if (pathname === DOCUMENTS_SEARCH_PATH) {
+    return handleSearchDocumentsApi(request, { db, accounts, workspaceStore }, cors);
+  }
 
   if (pathname === PROJECTS_RESOLVE_PATH) {
     return handleResolveProjectApi(request, { db, accounts, workspaceStore }, cors);
@@ -87,7 +92,7 @@ export async function handleWorkspacesApi(
     return handleWorkspaceAttachmentApi(
       request,
       attachmentRoute,
-      { db, accounts, cloudStorage },
+      { db, accounts, cloudStorage, workspaceStore },
       cors,
     );
   }

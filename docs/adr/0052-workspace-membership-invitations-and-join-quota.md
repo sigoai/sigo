@@ -4,6 +4,8 @@ status: accepted
 
 # Workspace Membership: Guests, Email Invitations, Invite Links, and a Join Quota Instead of Member Limits
 
+> [ADR-0075](./0075-explainers.md) allows sharing a single Explainer with a Workspace. Tasks, Documents, and Designs still have no per-item sharing.
+
 Date: 2026-12-10. Decided by the owner.
 
 Sigo is a consumer product, not team SaaS. Sigo charges people, never Workspaces: each person's own plan decides how many Workspaces they may own and join. We therefore drop per-Workspace member limits, limit Free accounts to owning one Workspace and joining one, add a `Guest` role that is never limited, and replace "invite a named account" with email invitations, an optional Invite link, and Access requests.

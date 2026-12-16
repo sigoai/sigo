@@ -76,6 +76,7 @@ function makeTask(
     descriptionSource: "client",
     projectId: null,
     parentTaskId: null,
+    sortKey: null,
     createdBy: "acc-zio",
     createdAt: NOW - 3_600_000,
     updatedAt: NOW - 600_000,
@@ -494,6 +495,48 @@ describe("TaskListView", () => {
     expect(screen.getByText("Getting Payments ready on this device")).toBeVisible();
     expect(screen.getByText("3,412 of 10,000 Tasks")).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("Offline \u00B7 3 changes pending");
+  });
+
+  it("downloads the original values of archived offline edits after opening a Workspace", async () => {
+    const { session } = await createSeededSession({ tasks: [] });
+    sessions.push(session);
+    const original = { id: "t-41", parentTaskId: null, title: "Keep this input" };
+    renderList({
+      session: {
+        ...session,
+        listArchivedMutations: async () => [
+          {
+            mutationId: "offline-edit",
+            type: "tasks.update",
+            payload: original,
+            code: "INVALID_MUTATION",
+            reason: "Reapply this edit",
+          },
+        ],
+      },
+    });
+
+    const download = await screen.findByRole("button", { name: "Download edits" });
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sigo-edit");
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+    try {
+      fireEvent.click(download);
+      expect(click).toHaveBeenCalledOnce();
+      const blob = createUrl.mock.calls[0]?.[0];
+      if (!(blob instanceof Blob)) throw new Error("Expected a JSON download");
+      const json = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.addEventListener("load", () => resolve(String(reader.result)), { once: true });
+        reader.addEventListener("error", () => reject(reader.error), { once: true });
+        reader.readAsText(blob);
+      });
+      expect(JSON.parse(json)).toEqual([{ mutationId: "offline-edit", values: original }]);
+    } finally {
+      click.mockRestore();
+      createUrl.mockRestore();
+    }
   });
 
   it("shows non-blocking rejection toast without modal dialogs when the server rejects a mutation", async () => {

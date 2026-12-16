@@ -1,4 +1,5 @@
 import type { DeviceKind, TrustedDevice, TrustedDevices } from "@sigo/access/contract";
+import { useState } from "react";
 
 import {
   Alert,
@@ -10,8 +11,20 @@ import {
   SettingsSection,
 } from "../../ui/index.ts";
 import { LaptopIcon } from "../account/account-chrome.tsx";
+import { RevokeDeviceDialog } from "./revoke-device-dialog.tsx";
 
 // Device list and "new device connected" notices, matching the "Devices that can access this computer" section of DeskDevices.
+
+/** Status column (dot and text) with a fixed width, so statuses line up across My computers and the device list (decision 0143). */
+export const STATUS_COLUMN_CLASS =
+  "flex flex-none items-center gap-1.5 text-label text-fg-muted sm:w-32.5";
+
+/** Row action width shared by Remove and Revoke; rows without an action keep an empty slot of the same width. */
+export const ROW_ACTION_CLASS = "w-17.5 flex-none";
+
+/** Notice row inside a device group: same geometry as SettingsRow, content and divider 12px in (decision 0143). */
+export const NOTICE_ROW_CLASS =
+  "flex min-h-row-comfy items-center gap-3 px-3 py-2 text-body not-first:mx-3 not-first:border-t not-first:border-line-hair not-first:px-0";
 
 export const KIND_LABELS: Record<DeviceKind, string> = {
   phone: "Phone",
@@ -23,8 +36,8 @@ export const KIND_LABELS: Record<DeviceKind, string> = {
 function PhoneIcon() {
   return (
     <svg
-      width="16"
-      height="16"
+      width="15"
+      height="15"
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
@@ -40,8 +53,8 @@ function PhoneIcon() {
 function BrowserIcon() {
   return (
     <svg
-      width="16"
-      height="16"
+      width="15"
+      height="15"
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
@@ -54,9 +67,29 @@ function BrowserIcon() {
   );
 }
 
+/** Bare 15px computer icon for My computers rows (DeskDevices, decision 0134: no tile). */
+export function ComputerIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="flex-none text-fg-muted"
+    >
+      <rect x="1.8" y="2.8" width="12.4" height="8.4" rx="1.4" />
+      <path d="M5.5 13.6h5M8 11.2v2.4" />
+    </svg>
+  );
+}
+
 export function DeviceIcon({ kind }: { kind: DeviceKind | null }) {
   if (kind === "browser") return <BrowserIcon />;
-  if (kind === "computer") return <LaptopIcon size={16} />;
+  if (kind === "computer") return <LaptopIcon size={15} />;
   return <PhoneIcon />;
 }
 
@@ -103,15 +136,16 @@ export function DeviceRow({
   pending: boolean;
   onRevoke: (deviceId: string) => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const name = deviceName(device);
   const { meta, activity } = describe(device, now);
   return (
     <SettingsRow
       role="listitem"
       aria-label={name}
-      className="gap-3.5"
+      className="gap-3"
       leading={
-        <span className="grid size-8 place-items-center rounded-tile bg-fill-strong text-fg-muted">
+        <span className="flex text-fg-muted">
           <DeviceIcon kind={device.kind} />
         </span>
       }
@@ -120,12 +154,16 @@ export function DeviceRow({
           <span id={`device-${device.id}`} className="truncate">
             {name}
           </span>
-          {current && <span className="text-body-sm font-normal text-fg-muted">This browser</span>}
+          {current && (
+            <span className="flex h-4.5 flex-none items-center rounded-capsule bg-fill-strong px-1.5 text-caption font-medium text-fg-muted">
+              This browser
+            </span>
+          )}
         </span>
       }
       description={meta}
     >
-      <span className="flex flex-none items-center gap-1.5 text-body-sm text-fg-muted sm:w-37.5">
+      <span className={STATUS_COLUMN_CLASS}>
         <span
           aria-hidden="true"
           className={cn(
@@ -135,17 +173,30 @@ export function DeviceRow({
         />
         {activity}
       </span>
-      {!current && (
+      {current ? (
+        <span aria-hidden="true" className={ROW_ACTION_CLASS} />
+      ) : (
         <Button
           type="button"
           variant="secondary"
           size="small"
           aria-describedby={`device-${device.id}`}
           disabled={pending}
-          onClick={() => onRevoke(device.id)}
+          className={ROW_ACTION_CLASS}
+          onClick={() => setConfirming(true)}
         >
           Revoke
         </Button>
+      )}
+      {confirming && (
+        <RevokeDeviceDialog
+          name={name}
+          onCancel={() => setConfirming(false)}
+          onRevoke={() => {
+            setConfirming(false);
+            onRevoke(device.id);
+          }}
+        />
       )}
     </SettingsRow>
   );
@@ -187,7 +238,7 @@ export function DeviceList({
   );
 }
 
-/** "New device connected": other devices auto-trusted via Account awaiting confirmation, one banner each with "That's me" or "Not me, revoke". */
+/** "New device connected": other devices auto-trusted via Account awaiting confirmation, one banner each with "That's me" or "Not me, revoke" (no confirmation; Restore undoes it). */
 export function NewDeviceNotices({
   devices,
   pending,
@@ -235,14 +286,11 @@ export function NewDeviceBanner({
   onRevoke: (deviceId: string) => void;
 }) {
   return (
-    <div
-      role="status"
-      className="flex items-center gap-3 bg-fill-regular px-4 py-3 text-body not-first:border-t not-first:border-line-hair"
-    >
-      <span className="flex-none text-fg-muted">
+    <div role="status" className={NOTICE_ROW_CLASS}>
+      <span className="flex flex-none text-accent">
         <DeviceIcon kind={device.kind} />
       </span>
-      <span className="flex-1">
+      <span className="min-w-0 flex-1">
         {deviceName(device)} just connected to this computer through your account.
       </span>
       <Button

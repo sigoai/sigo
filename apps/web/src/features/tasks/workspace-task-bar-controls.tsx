@@ -2,7 +2,7 @@ import { getDeletedTaskInfo } from "@sigo/tasks/client";
 import { parseTaskIdentifier, type DeletedTaskInfo, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { CloudOff, Plus } from "lucide-react";
+import { CloudOff, CloudUpload, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
@@ -13,7 +13,9 @@ import {
 import { NewTaskDialog } from "./new-task-dialog.tsx";
 import { TaskDeletedView } from "./task-deleted-view.tsx";
 import { TaskDetailCollabShell } from "./task-detail-collab-shell.tsx";
+import { TaskKeyHeader } from "./task-key-header.tsx";
 import { TaskListView } from "./task-list-view.tsx";
+import { useOpenRecoveredTask } from "./use-open-recovered-task.ts";
 import {
   useOptionalWorkspaceTasksSession,
   useWorkspaceTasksSession,
@@ -30,18 +32,18 @@ export function WorkspaceTabsPill({
 }: {
   readonly workspaceName: string;
   readonly tab: "Tasks" | "Documents" | "Projects";
-  readonly onTabChange: (tab: "Tasks" | "Projects") => void;
+  readonly onTabChange: (tab: "Tasks" | "Projects" | "Documents") => void;
 }) {
   return (
     <Tabs
       value={tab}
       activationMode="manual"
       onValueChange={(next) => {
-        if (next === "Tasks" || next === "Projects") onTabChange(next);
+        if (next === "Tasks" || next === "Projects" || next === "Documents") onTabChange(next);
       }}
     >
       <TabsList aria-label={`${workspaceName} tabs`} className="h-8.5 min-w-0 gap-0.5 p-0.75">
-        {(["Tasks", "Projects"] as const).map((label) => (
+        {(["Tasks", "Projects", "Documents"] as const).map((label) => (
           <TabsTrigger
             key={label}
             value={label}
@@ -51,15 +53,6 @@ export function WorkspaceTabsPill({
             {label}
           </TabsTrigger>
         ))}
-        {tab === "Documents" && (
-          <TabsTrigger
-            value="Documents"
-            aria-controls="workspace-content-panel"
-            className="h-7 px-3 data-[state=active]:bg-fill-segment-on data-[state=active]:font-semibold"
-          >
-            Documents
-          </TabsTrigger>
-        )}
       </TabsList>
     </Tabs>
   );
@@ -67,21 +60,29 @@ export function WorkspaceTabsPill({
 
 export function WorkspaceOfflineStatus() {
   const ctx = useOptionalWorkspaceTasksSession();
-  if (!ctx || !ctx.isOffline) return null;
-  const { pendingCount } = ctx;
+  if (!ctx) return null;
+  const { isOffline, pendingCount } = ctx;
+  if (!isOffline && pendingCount <= 0) return null;
 
-  const label =
-    pendingCount > 0
-      ? `Offline \u00B7 ${String(pendingCount)} ${pendingCount === 1 ? "change" : "changes"} pending`
-      : "Offline";
+  const pendingLabel = `${String(pendingCount)} ${pendingCount === 1 ? "change" : "changes"} pending`;
+  const label = isOffline
+    ? pendingCount > 0
+      ? `Offline \u00B7 ${pendingLabel}`
+      : "Offline"
+    : pendingLabel;
 
   return (
     <span
       role="status"
       data-slot="workspace-offline-status"
+      data-state={isOffline ? "offline" : "pending"}
       className="inline-flex flex-none items-center gap-1.5 pr-2 text-label text-fg-subtle tabular-nums"
     >
-      <CloudOff aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+      {isOffline ? (
+        <CloudOff aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+      ) : (
+        <CloudUpload aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+      )}
       <span>{label}</span>
     </span>
   );
@@ -170,6 +171,7 @@ function WorkspaceTasksCardLoaded({
     syncStatus,
     restoreTask,
     resolveTaskIdentifier,
+    toastNotice,
   } = useWorkspaceTasksSession();
   const tasks = useWorkspaceTasks(session);
 
@@ -293,10 +295,18 @@ function WorkspaceTasksCardLoaded({
       ? resolution.state
       : { kind: "resolving" };
 
+  useOpenRecoveredTask(
+    activeResolution.kind === "deleted"
+      ? activeResolution.deletedInfo.identifier
+      : (selectedTask?.identifier ?? selectedTaskKey),
+    toastNotice?.recoveredTask,
+    onOpenTask,
+  );
+
   async function handleRestoreDeleted(deletedInfo: DeletedTaskInfo) {
     setRestoring(true);
     try {
-      const restored = await restoreTask(deletedInfo.taskId);
+      const restored = await restoreTask(deletedInfo.deletionRoot?.taskId ?? deletedInfo.taskId);
       if (restored) {
         setResolution(null);
       }
@@ -311,6 +321,7 @@ function WorkspaceTasksCardLoaded({
         selectedTask ? (
           <TaskDetailCollabShell
             task={selectedTask}
+            onOpenTask={onOpenTask}
             onCloseTask={onCloseTask}
             onOpenProject={onOpenProject}
           />
@@ -320,6 +331,7 @@ function WorkspaceTasksCardLoaded({
             deletedInfo={activeResolution.deletedInfo}
             members={members}
             onCloseTask={onCloseTask}
+            onOpenTask={onOpenTask}
             restoring={restoring}
             onRestore={() => void handleRestoreDeleted(activeResolution.deletedInfo)}
           />
@@ -365,34 +377,6 @@ function WorkspaceTasksCardLoaded({
 
       <WorkspaceTaskCapture />
     </>
-  );
-}
-
-function TaskKeyHeader({
-  workspaceName,
-  taskKey,
-  onCloseTask,
-}: {
-  readonly workspaceName: string;
-  readonly taskKey: string;
-  readonly onCloseTask: () => void;
-}) {
-  return (
-    <header data-slot="task-header" className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-body text-fg-subtle">
-        <button
-          type="button"
-          onClick={onCloseTask}
-          className="cursor-pointer rounded-inner border-0 bg-transparent px-1 py-0.5 text-body text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-        >
-          {workspaceName}
-        </button>
-        <span aria-hidden="true">/</span>
-        <span aria-current="page" className="text-fg-muted">
-          {taskKey}
-        </span>
-      </nav>
-    </header>
   );
 }
 

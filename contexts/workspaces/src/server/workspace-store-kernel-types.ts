@@ -1,4 +1,5 @@
 import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
+import type { SyncStore } from "@sigo/sync-store";
 
 import type { WorkspaceRole } from "../contract.ts";
 import type {
@@ -44,6 +45,7 @@ export interface WorkspaceRoomRecord {
   readonly entityType: string;
   readonly entityId: string;
   readonly isOpen: boolean;
+  readonly generation: number;
   readonly createdAt: number;
 }
 
@@ -53,8 +55,10 @@ export interface WorkspaceRoomRegistry {
     readonly entityType: string;
     readonly entityId: string;
     readonly isOpen?: boolean | undefined;
+    readonly generation?: number | undefined;
   }): void;
   setOpen(roomId: string, open: boolean): void;
+  setGeneration(roomId: string, generation: number): void;
   unregister(roomId: string): void;
   list(filter?: {
     readonly entityType?: string;
@@ -82,6 +86,7 @@ export interface WorkspaceMutationContext {
   readonly actorRole: WorkspaceRole;
   readonly actorName: string | null;
   readonly mutationId: string;
+  readonly internal: boolean;
   readonly now: number;
   readonly tx: SqliteExecutor;
   /** Checks whether the identifier still has post-commit purge work pending. */
@@ -121,6 +126,13 @@ export interface WorkspaceSystemTxContext {
   nextCounter(name: string): number;
   /** Clears Project associations through the owning modules inside this transaction. */
   clearProjectReferences(projectId: string): void;
+  /** Replaces retained mutation acknowledgements for a purged logical operation. */
+  redactMutationResult(
+    mutationType: string,
+    operationId: string,
+    result: unknown,
+    exceptMutationId: string | null,
+  ): void;
   emitChange(change: WorkspaceChangeInput): WorkspaceChangeRecord;
   emitLifecycleEvent(event: WorkspaceEntityLifecycleEvent): void;
   scheduleAlarm(owner: string, atMs: number): void;
@@ -198,18 +210,40 @@ export interface WorkspaceEntityBodyState {
    * Client-created entities return `null` so `CollabRoom` never seeds from markdown.
    */
   readonly seedMarkdown: string | null;
+  /**
+   * Non-null when an entity's collaborative `title` fragment should be seeded once on first room load
+   * (for example a Document created with an initial title via CLI or server mutation, ADR-0069).
+   */
+  readonly seedTitle?: string | null | undefined;
+}
+
+export interface WorkspaceEntityBodyMentionReference {
+  readonly targetKind: "member" | "task" | "document" | "project";
+  readonly targetId: string;
+  readonly excerpt: string;
+}
+
+export interface WorkspaceEntityBodySnapshotInput {
+  readonly entityId: string;
+  readonly bodyKind: string;
+  readonly markdown: string;
+  readonly title?: string | undefined;
+  readonly plainText?: string | undefined;
+  readonly blockCount?: number | undefined;
+  readonly wordCount?: number | undefined;
+  readonly lastEditedBy?: string | null | undefined;
+  readonly lastEditedAt?: number | null | undefined;
+  readonly attachmentIds?: readonly string[] | undefined;
+  readonly mentions?: readonly WorkspaceEntityBodyMentionReference[] | undefined;
 }
 
 export interface WorkspaceEntityBodyAdapter {
   readonly entityType: string;
   getBodyState(tx: SqliteExecutor, entityId: string, bodyKind: string): WorkspaceEntityBodyState;
+  reserveBodyWrite?(tx: SqliteExecutor, entityId: string, bodyKind: string): void;
   applyBodyMarkdownSnapshot(
     ctx: WorkspaceSystemTxContext,
-    input: {
-      readonly entityId: string;
-      readonly bodyKind: string;
-      readonly markdown: string;
-    },
+    input: WorkspaceEntityBodySnapshotInput,
   ): void;
 }
 
@@ -222,6 +256,12 @@ export interface WorkspaceContentModule {
     | undefined;
   readonly queries?: Readonly<Record<string, WorkspaceQueryHandler>> | undefined;
   readonly bodyAdapters?: readonly WorkspaceEntityBodyAdapter[] | undefined;
+  readonly onBodySettled?:
+    | ((
+        ctx: WorkspaceSystemTxContext,
+        input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
+      ) => void)
+    | undefined;
   readonly hooks?: WorkspaceLifecycleHooks | undefined;
   readonly onClearProjectReferences?:
     | ((ctx: WorkspaceSystemTxContext, projectId: string) => void)
@@ -261,18 +301,12 @@ export interface WorkspaceStoreKernelRuntime {
   readonly modules: readonly WorkspaceContentModule[];
   readonly mutationHandlers: ReadonlyMap<string, WorkspaceMutationHandler>;
   readonly queryHandlers: ReadonlyMap<string, WorkspaceQueryHandler>;
-  readonly bodyAdapters: ReadonlyMap<string, WorkspaceEntityBodyAdapter>;
   readonly now: () => number;
-  readonly alarmScheduler: WorkspaceAlarmScheduler | undefined;
-  readonly changeLogRetentionMs: number;
-  readonly mutationRetentionMs: number;
+  readonly sync: SyncStore;
   readonly onCloseMemberSockets:
     | ((accountId: string, reason: string) => void | Promise<void>)
     | undefined;
   readonly onCloseAllSockets: ((reason: string) => void | Promise<void>) | undefined;
-  readonly onBroadcastChanges:
-    | ((changes: readonly WorkspaceChangeRecord[], excludeSocketId?: string) => void)
-    | undefined;
   readonly onBroadcastRosterUpdated:
     | ((
         accountId: string,
@@ -283,7 +317,6 @@ export interface WorkspaceStoreKernelRuntime {
   readonly rooms: WorkspaceRoomRegistry;
   ensureMigrated(): void;
   createHookContext(now: number): WorkspaceHookContext;
-  syncDurableAlarm(): Promise<void>;
   dispatchEntityLifecycleEvents(
     events: readonly WorkspaceEntityLifecycleEvent[],
     now: number,

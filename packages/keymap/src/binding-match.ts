@@ -14,6 +14,7 @@ import {
   desktopFontCharacter,
   macosMetaAltLetter,
   macosShiftBracket,
+  periodShortcutCharacter,
   windowsTabCharacter,
 } from "./key-character.ts";
 import { matchWebShortcut } from "./web-shortcuts.ts";
@@ -79,7 +80,11 @@ export function inferredDefault(
     (Boolean(windowsTabDigit(binding, environment)) ||
       fontUsesLayout(binding, environment) ||
       macosTabBracket(binding, environment, press) === binding.trigger.key ||
-      macosDefaultMetaAltLetter(binding, environment, press) === binding.trigger.key)
+      macosDefaultMetaAltLetter(binding, environment, press) === binding.trigger.key ||
+      (binding.origin === "default" &&
+        binding.action === "copy-terminal-id" &&
+        periodShortcutCharacter(press, environment.layout?.get(press.code)) ===
+          binding.trigger.key))
   );
 }
 
@@ -156,6 +161,8 @@ export function matchesBinding(
     if (press.key !== key) return false;
   }
   const mapped = environment.layout?.get(press.code);
+  if (desktopDefault && binding.action === "copy-terminal-id")
+    return matchesShortcutTrigger(trigger, press, periodShortcutCharacter(press, mapped) ?? "");
   const character = windowsTabDigit(binding, environment)
     ? windowsTabCharacter(press.key, mapped)
     : fontUsesLayout(binding, environment)

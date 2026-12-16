@@ -7,6 +7,7 @@ import {
   expect,
   test,
   type Browser,
+  type ElectronApplication,
   type Locator,
   type Page,
   type TestInfo,
@@ -31,6 +32,9 @@ export async function peekFixture(
     root: string;
     page: Page;
     socketPath: string;
+    desktop?: ElectronApplication;
+    stopHostDaemon?: () => Promise<void>;
+    parentProbe: () => Promise<ProbeReading>;
     runChild: RunChild;
     proxy?: CoreFaultProxy;
     probe: () => Promise<ProbeReading>;
@@ -160,6 +164,9 @@ export async function peekFixture(
         runChild: core.runChild,
         ...(proxy && { proxy }),
         socketPath: core.socketPath,
+        ...(desktop && { desktop }),
+        ...(environment && { stopHostDaemon: () => environment.hostDaemon.stop() }),
+        parentProbe: core.probe,
         probe: () => probe(0),
         helper,
         parent: page.getByRole("link", { name: /peek-parent/ }),

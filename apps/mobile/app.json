@@ -49,6 +49,7 @@
       "@react-native-community/datetimepicker",
       "expo-web-browser",
       "expo-apple-authentication",
+      ["expo-image-picker", { "microphonePermission": false }],
       [
         "expo-camera",
         {

@@ -88,6 +88,8 @@ function paletteUsesKey(event: KeyboardEvent): boolean {
 
 interface ShortcutActions {
   available(id: ShortcutId): boolean;
+  workbenchCommands(): object;
+  terminalView(focus: Element | null): { has(id: ShortcutId): boolean } | undefined;
   isTerminalInput(element: Element | null): boolean;
   isTerminalOutput(element: Element): boolean;
   match(
@@ -121,16 +123,23 @@ export function startDesktopShortcuts(
   let layoutSignature = "";
   let refutedSidebarLayout: string | undefined;
   let generation = 0;
+  let firstGenerationForFocus = 0;
   let disposed = false;
   let queued = false;
   let published = 0;
   let state: DesktopShortcutSnapshot | undefined;
+  let bindingsChanged = true;
+  let focusChanged = false;
   let focus: Element | null;
+  let terminalView: ReturnType<ShortcutActions["terminalView"]>;
+  let workbenchCommands: object | undefined;
   let page: string;
 
   function readState() {
     const element = document.activeElement;
     const scope = focusedScope(element, actions.isTerminalInput(element));
+    const view = actions.terminalView(element);
+    const commands = actions.workbenchCommands();
     const palette = element
       ?.closest("[role=dialog], [role=menu], [role=alertdialog]")
       ?.matches("[data-command-palette]");
@@ -143,16 +152,31 @@ export function startDesktopShortcuts(
     );
     const titles = DESKTOP_COMMAND_IDS.map((id) => actions.title(id));
     const path = window.location.href;
+    const checkBindings = bindingsChanged;
+    bindingsChanged = false;
+    const newFocus =
+      focusChanged ||
+      focus !== element ||
+      terminalView !== view ||
+      page !== path ||
+      state?.scope !== scope;
+    focusChanged = false;
     if (
       state &&
-      focus === element &&
-      page === path &&
-      state.scope === scope &&
-      state.menu.every(({ title }, index) => title === titles[index]) &&
+      !newFocus &&
+      workbenchCommands === commands &&
+      state.menu.every(
+        ({ action, title, labels }, index) =>
+          title === titles[index] &&
+          (!checkBindings || labels.join("\0") === actions.labels(action).join("\0")),
+      ) &&
       state.available.join() === available.join()
     )
       return state;
+    if (newFocus) firstGenerationForFocus = generation + 1;
     focus = element;
+    terminalView = view;
+    workbenchCommands = commands;
     page = path;
     const next: DesktopShortcutSnapshot = {
       document: documentId,
@@ -160,11 +184,11 @@ export function startDesktopShortcuts(
       scope,
       available,
       // Native menus are generated from the Command registry: placement, state title, and effective bindings.
-      menu: DESKTOP_COMMAND_IDS.map((id, index) => ({
-        action: id,
-        menu: desktopMenuOf(id),
-        title: titles[index] ?? id,
-        labels: [...actions.labels(id)],
+      menu: DESKTOP_COMMAND_IDS.map((action, index) => ({
+        action,
+        menu: desktopMenuOf(action),
+        title: titles[index] ?? action,
+        labels: [...actions.labels(action)],
       })),
     };
     state = next;
@@ -183,11 +207,6 @@ export function startDesktopShortcuts(
       // Host rejects IPC from a previous document during close or reload.
       void host.sync(next).catch(() => undefined);
     });
-  }
-
-  function targetsChanged() {
-    state = undefined;
-    publish();
   }
 
   function updateLayout(next: ReadonlyMap<string, string> | undefined) {
@@ -213,13 +232,19 @@ export function startDesktopShortcuts(
       ),
     );
     actions.layoutChanged(confirmed, layout);
-    targetsChanged();
+    publish();
   }
 
   const stopLayout = subscribeKeyboardLayout(() => updateLayout(getKeyboardLayout()));
-  const onFocus = () => publish();
+  const onFocusChange = () => {
+    focusChanged = true;
+    publish();
+  };
 
-  const stopActions = actions.subscribe(targetsChanged);
+  const stopActions = actions.subscribe(() => {
+    bindingsChanged = true;
+    publish();
+  });
   const stopCommands = host.onCommand((raw) => {
     const parsed = desktopShortcutCommandSchema.safeParse(raw);
     if (!parsed.success) return;
@@ -227,12 +252,17 @@ export function startDesktopShortcuts(
     if (command.document !== documentId || command.request <= request) return;
     request = command.request;
     const current = readState();
-    const outcome =
-      command.generation !== current.generation
-        ? "stale"
-        : !current.available.includes(command.action) || actions.isComposing()
-          ? "unavailable"
-          : actions.run(command.action);
+    const stale =
+      command.generation !== current.generation &&
+      (!terminalView?.has(command.action) ||
+        command.generation < firstGenerationForFocus ||
+        command.generation > current.generation);
+    // Independent menu changes can race an action on the same terminal view.
+    const outcome = stale
+      ? "stale"
+      : !current.available.includes(command.action) || actions.isComposing()
+        ? "unavailable"
+        : actions.run(command.action);
     publish();
     void host.result({ ...command, outcome }).catch(() => undefined);
   });
@@ -248,11 +278,11 @@ export function startDesktopShortcuts(
     subtree: true,
   });
 
-  document.addEventListener("focusin", publish);
-  document.addEventListener("focusout", publish);
-  document.addEventListener("visibilitychange", publish);
-  window.addEventListener("focus", onFocus);
-  window.addEventListener("blur", publish);
+  document.addEventListener("focusin", onFocusChange);
+  document.addEventListener("focusout", onFocusChange);
+  document.addEventListener("visibilitychange", onFocusChange);
+  window.addEventListener("focus", onFocusChange);
+  window.addEventListener("blur", onFocusChange);
   publish();
 
   return {
@@ -298,7 +328,7 @@ export function startDesktopShortcuts(
             : undefined,
         systemCopy:
           platform === "macos" &&
-          current.scope === "terminal" &&
+          (current.scope === "terminal" || output) &&
           resolveDesktopShortcut({ ...press, character: delivered }, platform, ["copy"]) === "copy",
         forwardSidebar:
           actions.passes(bindingPress) ||
@@ -318,11 +348,11 @@ export function startDesktopShortcuts(
       stopActions();
       stopCommands();
       scopeChanges.disconnect();
-      document.removeEventListener("focusin", publish);
-      document.removeEventListener("focusout", publish);
-      document.removeEventListener("visibilitychange", publish);
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("blur", publish);
+      document.removeEventListener("focusin", onFocusChange);
+      document.removeEventListener("focusout", onFocusChange);
+      document.removeEventListener("visibilitychange", onFocusChange);
+      window.removeEventListener("focus", onFocusChange);
+      window.removeEventListener("blur", onFocusChange);
       stopLayout();
     },
   };

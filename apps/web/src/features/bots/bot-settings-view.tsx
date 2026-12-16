@@ -4,7 +4,6 @@ import { ChevronRight, ChevronsUpDown, Ellipsis } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import {
-  BotAvatar,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -47,21 +46,68 @@ const AUTONOMY_OPTIONS: readonly {
 ];
 
 /**
- * Bot settings view of the Bot home panel (DeskBotChat `panel=settings`, decisions 0132–0134): an
- * identity row whose More menu holds Pause and Delete, then Bot model, Autonomy, Triggers and
- * automations, Connected services, and Advanced, all in one section pattern.
+ * The `⋯` menu in the Bot settings card bar (decision 0137): Pause or Resume, and Delete, which only
+ * opens the confirmation.
+ */
+export function BotActionsMenu({
+  botName,
+  isPaused,
+  updatingBot,
+  deletingBot,
+  onTogglePause,
+  onRequestDelete,
+}: {
+  readonly botName: string;
+  readonly isPaused: boolean;
+  readonly updatingBot: boolean;
+  readonly deletingBot: boolean;
+  readonly onTogglePause: () => void;
+  /** Opens the delete confirmation; nothing is deleted until it is confirmed. */
+  readonly onRequestDelete: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`More actions for ${botName}`}
+          className="right-rail-icon-btn"
+        >
+          <Ellipsis aria-hidden="true" className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          data-slot="bot-pause-button"
+          disabled={updatingBot}
+          onSelect={onTogglePause}
+        >
+          {isPaused ? "Resume Bot" : "Pause Bot"}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-slot="bot-delete-button"
+          variant="destructive"
+          disabled={deletingBot}
+          onSelect={onRequestDelete}
+        >
+          Delete Bot
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * Bot settings view of the Bot home panel (DeskBotChat `panel=settings`, decisions 0132–0137): Bot
+ * model, Autonomy, Triggers and automations, Connected services, and Advanced, all in one section
+ * pattern. Pause and Delete sit in the card bar's `BotActionsMenu`.
  */
 export function BotSettingsView({
   environmentId,
   bot,
   modelReadiness,
-  isPaused,
-  updatingBot,
   updatingPolicy,
-  deletingBot,
-  onTogglePause,
   onUpdateAutonomy,
-  onRequestDelete,
   onOpenMigration,
   triggersAndAutomationsSlot,
   connectedServicesSlot,
@@ -70,18 +116,12 @@ export function BotSettingsView({
   environmentId: string;
   bot: BotSummary;
   modelReadiness?: BotModelReadiness | undefined;
-  isPaused: boolean;
-  updatingBot: boolean;
   updatingPolicy: boolean;
-  deletingBot: boolean;
-  onTogglePause: () => void;
   onUpdateAutonomy: (level: BotAutonomyLevel) => void;
-  /** Opens the delete confirmation; nothing is deleted until it is confirmed. */
-  onRequestDelete: () => void;
   onOpenMigration?: ((direction: "to_cloud" | "to_local") => void) | undefined;
   triggersAndAutomationsSlot?: ReactNode | undefined;
   connectedServicesSlot?: ReactNode | undefined;
-  /** Rows for the Advanced group, above Runtime environment. */
+  /** Rows for the Advanced group, above Runs on. */
   remoteMcpServersSlot?: ReactNode | undefined;
 }) {
   const [guardrailsOpen, setGuardrailsOpen] = useState(false);
@@ -91,47 +131,6 @@ export function BotSettingsView({
 
   return (
     <div className="flex flex-col gap-section-gap pt-0.5">
-      <div className="flex items-center gap-2.5 pl-1">
-        <BotAvatar
-          seed={bot.avatar.seed}
-          tone={bot.avatar.tone}
-          muted={isPaused}
-          className="size-row-dense"
-        />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-body-lg font-semibold text-fg">{bot.name}</span>
-          <span className="truncate text-label text-fg-subtle">Runs on {computer}</span>
-        </span>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`More actions for ${bot.name}`}
-              className="-mr-1.5 grid size-row-dense flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-muted transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-            >
-              <Ellipsis aria-hidden="true" className="size-4" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              data-slot="bot-pause-button"
-              disabled={updatingBot}
-              onSelect={onTogglePause}
-            >
-              {isPaused ? "Resume Bot" : "Pause Bot"}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              data-slot="bot-delete-button"
-              variant="destructive"
-              disabled={deletingBot}
-              onSelect={onRequestDelete}
-            >
-              Delete Bot
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
       <BotModelSettingsSection
         environmentId={environmentId}
         botId={bot.id}
@@ -228,7 +227,7 @@ export function BotSettingsView({
                 )}
               >
                 <BotSettingsRowText
-                  title="Runtime environment"
+                  title="Runs on"
                   sub={bot.runtime === "cloud" ? "Cloud computer" : "This computer"}
                 />
                 <button

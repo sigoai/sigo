@@ -1,0 +1,52 @@
+import { z } from "zod";
+
+import { taskIdSchema, taskRowSchema, updateTaskInputSchema } from "./tasks.ts";
+
+export const UPDATE_MANY_TASKS_MUTATION = "tasks.updateMany";
+export const UNDO_TASK_DISPOSITION_MUTATION = "tasks.undoDisposition";
+export const TASK_UPDATE_MANY_LIMIT = 500;
+
+const taskIdsSchema: z.ZodArray<z.ZodString> = z
+  .array(taskIdSchema)
+  .min(1)
+  .max(TASK_UPDATE_MANY_LIMIT);
+const operationIdSchema: z.ZodString = z.string().min(1).max(128);
+const parentOperationSchema: z.ZodObject<{
+  id: z.ZodString;
+  operationId: z.ZodString;
+}> = z.strictObject({
+  id: taskIdSchema,
+  operationId: operationIdSchema,
+});
+
+export const updateManyTasksInputSchema: z.ZodObject<{
+  ids: typeof taskIdsSchema;
+  patch: z.ZodObject<Omit<typeof updateTaskInputSchema.shape, "id">>;
+  closeDescendantsOf: z.ZodOptional<typeof parentOperationSchema>;
+}> = z.strictObject({
+  ids: taskIdsSchema,
+  patch: updateTaskInputSchema.omit({ id: true }),
+  closeDescendantsOf: parentOperationSchema.optional(),
+});
+
+const descendantsOperationSchema: z.ZodObject<{
+  ids: typeof taskIdsSchema;
+  operationId: z.ZodString;
+}> = z.strictObject({ ids: taskIdsSchema, operationId: operationIdSchema });
+
+export const undoTaskDispositionInputSchema: z.ZodObject<{
+  parent: typeof parentOperationSchema;
+  descendants: z.ZodOptional<typeof descendantsOperationSchema>;
+}> = z.strictObject({
+  parent: parentOperationSchema,
+  descendants: descendantsOperationSchema.optional(),
+});
+
+export const taskBatchUpdateResultSchema: z.ZodObject<{
+  tasks: z.ZodArray<typeof taskRowSchema>;
+}> = z.object({ tasks: z.array(taskRowSchema) });
+
+export type TaskBatchUpdateResult = z.infer<typeof taskBatchUpdateResultSchema>;
+
+export type UpdateManyTasksInput = z.infer<typeof updateManyTasksInputSchema>;
+export type UndoTaskDispositionInput = z.infer<typeof undoTaskDispositionInputSchema>;

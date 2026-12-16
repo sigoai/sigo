@@ -121,16 +121,22 @@ export function applySurface(
 }
 
 /**
- * Default colors core answers OSC 10/11/12 with (as 0xRRGGBB): scheme foreground and cursor, and as background the focused card surface
- * (the one a pane card or Scratch draws, also before its viewport mounts), never the dimmed unfocused one, so a focus change pushes no
- * color change to programs. Outside a card (Peek) the terminal draws the scheme background.
+ * Default colors core answers OSC 10/11/12 with (as 0xRRGGBB): scheme foreground and cursor, and as background the focused surface
+ * (surface-pane for a workbench pane card or unmounted runtime pane, surface-card for Scratch), never the dimmed unfocused one, so a focus
+ * change pushes no color change to programs. Outside a card (Peek) the terminal draws the scheme background.
  */
 export function viewerColors(container: HTMLElement | null) {
   const { theme } = currentTerminalLook();
-  const card =
-    !container || cardSurface(container)
-      ? getComputedStyle(document.documentElement).getPropertyValue("--surface-card")
-      : "";
+  const surfaceToken = !container
+    ? "--surface-pane"
+    : container.closest('[data-slot="pane-card"]')
+      ? "--surface-pane"
+      : container.closest("[data-terminal-surface]")
+        ? "--surface-card"
+        : "";
+  const card = surfaceToken
+    ? getComputedStyle(document.documentElement).getPropertyValue(surfaceToken)
+    : "";
   return {
     fg: wasmColor(theme.foreground),
     bg: wasmColor(card.trim() || theme.background),

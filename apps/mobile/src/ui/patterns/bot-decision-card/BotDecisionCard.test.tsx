@@ -103,6 +103,54 @@ describe("BotDecisionCard (mobile)", () => {
     act(() => root.unmount());
   });
 
+  it("asks several questions in turn and sends every pick at once (decision 0141)", () => {
+    const onAnswer = vi.fn();
+    const root = createRoot();
+    const card = {
+      id: "card-q",
+      botId: "bot-iris",
+      kind: "question",
+      status: "pending",
+      version: 1,
+      createdAt: 1000,
+      updatedAt: 1000,
+      payload: {
+        title: "Place the materials",
+        prompt: "Where?",
+        options: [],
+        questions: [
+          {
+            question: "Where?",
+            options: [
+              { key: "1", label: "Materials", keys: ["1"] },
+              { key: "2", label: "Other reply…", keys: ["2"], typed: true },
+            ],
+          },
+          {
+            question: "Which parts?",
+            multiple: true,
+            options: [
+              { key: "1", label: "Rules", keys: ["1"] },
+              { key: "2", label: "Memory", keys: ["2"] },
+            ],
+          },
+        ],
+      },
+    } as BotDecisionCardView;
+    act(() => root.render(<BotDecisionCard card={card} onAnswer={onAnswer} />));
+    const id = "bot-decision-card-card-q";
+    act(() => byTestId(root, `${id}-option-1`).props.onPress());
+    expect(byTestId(root, `${id}-next`).props.disabled).toBe(true);
+    act(() => byTestId(root, `${id}-option-2`).props.onPress());
+    expect(byTestId(root, `${id}-option-2`).props.accessibilityState).toEqual({
+      disabled: false,
+      checked: true,
+    });
+    act(() => byTestId(root, `${id}-next`).props.onPress());
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ kind: "picks", picks: [["1"], ["2"]] });
+    act(() => root.unmount());
+  });
+
   it("collapses resolved cards into a single summary line and disables expired cards", () => {
     const onAnswer = vi.fn();
     const root = createRoot();

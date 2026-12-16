@@ -56,7 +56,7 @@ function settings(page: Page) {
 }
 
 async function openImport(page: Page) {
-  const opener = settings(page).getByRole("button", { name: "Import configuration" });
+  const opener = settings(page).getByRole("button", { name: "Import..." });
   await opener.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Import keyboard configuration" });
   await expect(dialog).toBeVisible();
@@ -104,7 +104,7 @@ test("Web 下载备份、取消和拒绝零变更，解决冲突后整份应用�
     const original = await rawPreferences(page, key);
 
     const downloaded = page.waitForEvent("download");
-    await settings(page).getByRole("button", { name: "Export configuration" }).press("Enter");
+    await settings(page).getByRole("button", { name: "Export", exact: true }).press("Enter");
     const file = await (await downloaded).path();
     const backup = {
       version: 3,
@@ -466,7 +466,8 @@ test("等待提交期间布局变化或离开编辑时保留原配置和后续�
       .getByRole("button", { name: "Edit the Collapse sidebar shortcut" })
       .press("Enter");
     await withPreferenceLock(page, key, async () => {
-      await editorA.getByRole("button", { name: "Disable shortcut" }).press("Enter");
+      await editorA.getByRole("button", { name: "Other options" }).press("Enter");
+      await page.getByRole("menuitem", { name: "Disable shortcut" }).press("Enter");
       await expect(editorA).toHaveAttribute("aria-busy", "true");
       await expect.poll(() => preferenceLocks(page, key, "pending")).toBe(1);
       await openerB.press("Enter");
@@ -476,12 +477,18 @@ test("等待提交期间布局变化或离开编辑时保留原配置和后续�
       name: "Edit the Search terminal shortcut",
     });
     await expect(editorB).toBeVisible();
-    await expect(openerB).toBeFocused();
+    // An open editor's toggle reads "Close" and its name says so (WCAG 2.5.3).
+    await expect(
+      settings(page).getByRole("button", { name: "Close the Search terminal shortcut editor" }),
+    ).toBeFocused();
     expect(await rawPreferences(page, key)).toBe(before);
 
-    const search = settings(page).getByRole("searchbox", { name: "Search actions, keys or scope" });
+    const search = settings(page).getByRole("searchbox", {
+      name: "Search by action, key, or scope",
+    });
     await withPreferenceLock(page, key, async () => {
-      await editorB.getByRole("button", { name: "Disable shortcut" }).press("Enter");
+      await editorB.getByRole("button", { name: "Other options" }).press("Enter");
+      await page.getByRole("menuitem", { name: "Disable shortcut" }).press("Enter");
       await expect.poll(() => preferenceLocks(page, key, "pending")).toBe(1);
       await search.focus();
     });
@@ -549,15 +556,11 @@ test("Web browser without cross-window locks explains limitations and preserves 
     await expect(
       settings(page).getByText(/The current host cannot coordinate saves across multiple windows/),
     ).toBeVisible();
+    await expect(settings(page).getByRole("button", { name: "Import..." })).toBeDisabled();
     await expect(
-      settings(page).getByRole("button", { name: "Import configuration" }),
+      settings(page).getByRole("button", { name: "Restore defaults..." }),
     ).toBeDisabled();
-    await expect(
-      settings(page).getByRole("button", { name: "Restore all defaults" }),
-    ).toBeDisabled();
-    await expect(
-      settings(page).getByRole("button", { name: "Export configuration" }),
-    ).toBeEnabled();
+    await expect(settings(page).getByRole("button", { name: "Export", exact: true })).toBeEnabled();
     const clipboard = page.getByRole("switch", { name: "Copy on select" });
     await clipboard.click();
     await expect(clipboard).toBeChecked();
@@ -568,10 +571,12 @@ test("Web browser without cross-window locks explains limitations and preserves 
       name: "Edit the Collapse sidebar shortcut",
     });
     await sidebarEdit.press("Enter");
-    await sidebarEditor.getByRole("button", { name: "Disable shortcut" }).press("Enter");
+    await sidebarEditor.getByRole("button", { name: "Other options" }).press("Enter");
+    await page.getByRole("menuitem", { name: "Disable shortcut" }).press("Enter");
     await expect(sidebarEditor).toBeHidden();
     await sidebarEdit.press("Enter");
-    await sidebarEditor.getByRole("button", { name: "Reset action to default" }).press("Enter");
+    await sidebarEditor.getByRole("button", { name: "Other options" }).press("Enter");
+    await page.getByRole("menuitem", { name: "Reset action to default" }).press("Enter");
     await expect(sidebarEditor).toBeHidden();
     await settings(page).getByRole("button", { name: "Close settings" }).press("Enter");
     await page.getByRole("link", { name: "backup-fallback-probe", exact: true }).click();
@@ -660,23 +665,28 @@ test("桌面确认导入后重启仍有有效绑定，单项与全部恢复同�
     await expect.poll(() => sidebarMenuLabel(app!)).toContain("Expand sidebar");
     await page.getByRole("button", { name: "Expand sidebar" }).click();
     await openKeyboardSettings(page);
-    const search = settings(page).getByRole("searchbox", { name: "Search actions, keys or scope" });
+    const search = settings(page).getByRole("searchbox", {
+      name: "Search by action, key, or scope",
+    });
     await search.fill("Collapse sidebar");
     await settings(page)
       .getByRole("button", { name: "Edit the Collapse sidebar shortcut" })
       .press("Enter");
-    await settings(page).getByRole("button", { name: "Reset action to default" }).press("Enter");
+    await settings(page).getByRole("button", { name: "Other options" }).press("Enter");
+    await page.getByRole("menuitem", { name: "Reset action to default" }).press("Enter");
     await expect.poll(() => sidebarMenuLabel(app!)).not.toContain(hint);
     expect(JSON.parse((await rawPreferences(page, key)) ?? "null")).toEqual({
       ...backup,
       bindings: [],
     });
 
-    await settings(page).getByRole("button", { name: "Restore all defaults" }).press("Enter");
-    const confirmation = page.getByRole("dialog", { name: "Restore all defaults" });
+    await settings(page).getByRole("button", { name: "Restore defaults..." }).press("Enter");
+    const confirmation = page.getByRole("alertdialog", { name: "Restore all defaults?" });
     await expect(confirmation.getByText(/Shift\+Escape/)).toBeVisible();
     await confirmation.screenshot({ path: evidencePath(testInfo, "desktop-restore.png") });
-    await confirmation.getByRole("button", { name: "Confirm restore all" }).press("Enter");
+    await confirmation
+      .getByRole("button", { name: "Restore defaults", exact: true })
+      .press("Enter");
     await expect(confirmation).toBeHidden();
     expect(JSON.parse((await rawPreferences(page, key)) ?? "null")).toEqual({
       ...backup,

@@ -23,8 +23,22 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=empty / editing / slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info, platform=desktop | desktop | partial | 1 |
-| state=empty / editing / slash / mention / tree-menu / offline / sync-error / save-error / trash / backlinks / comments / history / suggestion / info, platform=web | web | partial | 1 |
+| state=empty / editing, platform=desktop | desktop | partial | 1 |
+| state=empty / editing, platform=web | web | partial | 1 |
+| state=slash, platform=desktop | desktop | partial | 1 |
+| state=slash, platform=web | web | partial | 1 |
+| state=tree-menu, platform=desktop | desktop | partial | 1 |
+| state=tree-menu, platform=web | web | partial | 1 |
+| state=trash, platform=desktop | desktop | implemented | 0 |
+| state=trash, platform=web | web | implemented | 0 |
+| state=offline / sync-error / save-error, platform=desktop | desktop | partial | 1 |
+| state=offline / sync-error / save-error, platform=web | web | partial | 1 |
+| state=mention, platform=desktop | desktop | partial | 1 |
+| state=mention, platform=web | web | partial | 1 |
+| state=backlinks, platform=desktop | desktop | partial | 1 |
+| state=backlinks, platform=web | web | partial | 1 |
+| state=comments / history / suggestion / info, platform=desktop | desktop | not-started | 0 |
+| state=comments / history / suggestion / info, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/design/export/DeskWorkspaceDocuments/`, 2×, not committed):
 
@@ -34,22 +48,42 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=desktop, state=empty | light | `DeskWorkspaceDocuments/platform-desktop__state-empty.light.png` |
 | platform=desktop, state=editing | dark | `DeskWorkspaceDocuments/platform-desktop__state-editing.dark.png` |
 | platform=desktop, state=editing | light | `DeskWorkspaceDocuments/platform-desktop__state-editing.light.png` |
+| platform=web, state=empty | dark | `DeskWorkspaceDocuments/platform-web__state-empty.dark.png` |
+| platform=web, state=empty | light | `DeskWorkspaceDocuments/platform-web__state-empty.light.png` |
+| platform=web, state=editing | dark | `DeskWorkspaceDocuments/platform-web__state-editing.dark.png` |
+| platform=web, state=editing | light | `DeskWorkspaceDocuments/platform-web__state-editing.light.png` |
 | platform=desktop, state=slash | dark | `DeskWorkspaceDocuments/platform-desktop__state-slash.dark.png` |
 | platform=desktop, state=slash | light | `DeskWorkspaceDocuments/platform-desktop__state-slash.light.png` |
-| platform=desktop, state=mention | dark | `DeskWorkspaceDocuments/platform-desktop__state-mention.dark.png` |
-| platform=desktop, state=mention | light | `DeskWorkspaceDocuments/platform-desktop__state-mention.light.png` |
+| platform=web, state=slash | dark | `DeskWorkspaceDocuments/platform-web__state-slash.dark.png` |
+| platform=web, state=slash | light | `DeskWorkspaceDocuments/platform-web__state-slash.light.png` |
 | platform=desktop, state=tree-menu | dark | `DeskWorkspaceDocuments/platform-desktop__state-tree-menu.dark.png` |
 | platform=desktop, state=tree-menu | light | `DeskWorkspaceDocuments/platform-desktop__state-tree-menu.light.png` |
+| platform=web, state=tree-menu | dark | `DeskWorkspaceDocuments/platform-web__state-tree-menu.dark.png` |
+| platform=web, state=tree-menu | light | `DeskWorkspaceDocuments/platform-web__state-tree-menu.light.png` |
+| platform=desktop, state=trash | dark | `DeskWorkspaceDocuments/platform-desktop__state-trash.dark.png` |
+| platform=desktop, state=trash | light | `DeskWorkspaceDocuments/platform-desktop__state-trash.light.png` |
+| platform=web, state=trash | dark | `DeskWorkspaceDocuments/platform-web__state-trash.dark.png` |
+| platform=web, state=trash | light | `DeskWorkspaceDocuments/platform-web__state-trash.light.png` |
 | platform=desktop, state=offline | dark | `DeskWorkspaceDocuments/platform-desktop__state-offline.dark.png` |
 | platform=desktop, state=offline | light | `DeskWorkspaceDocuments/platform-desktop__state-offline.light.png` |
 | platform=desktop, state=sync-error | dark | `DeskWorkspaceDocuments/platform-desktop__state-sync-error.dark.png` |
 | platform=desktop, state=sync-error | light | `DeskWorkspaceDocuments/platform-desktop__state-sync-error.light.png` |
 | platform=desktop, state=save-error | dark | `DeskWorkspaceDocuments/platform-desktop__state-save-error.dark.png` |
 | platform=desktop, state=save-error | light | `DeskWorkspaceDocuments/platform-desktop__state-save-error.light.png` |
-| platform=desktop, state=trash | dark | `DeskWorkspaceDocuments/platform-desktop__state-trash.dark.png` |
-| platform=desktop, state=trash | light | `DeskWorkspaceDocuments/platform-desktop__state-trash.light.png` |
+| platform=web, state=offline | dark | `DeskWorkspaceDocuments/platform-web__state-offline.dark.png` |
+| platform=web, state=offline | light | `DeskWorkspaceDocuments/platform-web__state-offline.light.png` |
+| platform=web, state=sync-error | dark | `DeskWorkspaceDocuments/platform-web__state-sync-error.dark.png` |
+| platform=web, state=sync-error | light | `DeskWorkspaceDocuments/platform-web__state-sync-error.light.png` |
+| platform=web, state=save-error | dark | `DeskWorkspaceDocuments/platform-web__state-save-error.dark.png` |
+| platform=web, state=save-error | light | `DeskWorkspaceDocuments/platform-web__state-save-error.light.png` |
+| platform=desktop, state=mention | dark | `DeskWorkspaceDocuments/platform-desktop__state-mention.dark.png` |
+| platform=desktop, state=mention | light | `DeskWorkspaceDocuments/platform-desktop__state-mention.light.png` |
+| platform=web, state=mention | dark | `DeskWorkspaceDocuments/platform-web__state-mention.dark.png` |
+| platform=web, state=mention | light | `DeskWorkspaceDocuments/platform-web__state-mention.light.png` |
 | platform=desktop, state=backlinks | dark | `DeskWorkspaceDocuments/platform-desktop__state-backlinks.dark.png` |
 | platform=desktop, state=backlinks | light | `DeskWorkspaceDocuments/platform-desktop__state-backlinks.light.png` |
+| platform=web, state=backlinks | dark | `DeskWorkspaceDocuments/platform-web__state-backlinks.dark.png` |
+| platform=web, state=backlinks | light | `DeskWorkspaceDocuments/platform-web__state-backlinks.light.png` |
 | platform=desktop, state=comments | dark | `DeskWorkspaceDocuments/platform-desktop__state-comments.dark.png` |
 | platform=desktop, state=comments | light | `DeskWorkspaceDocuments/platform-desktop__state-comments.light.png` |
 | platform=desktop, state=history | dark | `DeskWorkspaceDocuments/platform-desktop__state-history.dark.png` |
@@ -58,26 +92,6 @@ State screenshots (run `pnpm design:render DeskWorkspaceDocuments` into `docs/de
 | platform=desktop, state=suggestion | light | `DeskWorkspaceDocuments/platform-desktop__state-suggestion.light.png` |
 | platform=desktop, state=info | dark | `DeskWorkspaceDocuments/platform-desktop__state-info.dark.png` |
 | platform=desktop, state=info | light | `DeskWorkspaceDocuments/platform-desktop__state-info.light.png` |
-| platform=web, state=empty | dark | `DeskWorkspaceDocuments/platform-web__state-empty.dark.png` |
-| platform=web, state=empty | light | `DeskWorkspaceDocuments/platform-web__state-empty.light.png` |
-| platform=web, state=editing | dark | `DeskWorkspaceDocuments/platform-web__state-editing.dark.png` |
-| platform=web, state=editing | light | `DeskWorkspaceDocuments/platform-web__state-editing.light.png` |
-| platform=web, state=slash | dark | `DeskWorkspaceDocuments/platform-web__state-slash.dark.png` |
-| platform=web, state=slash | light | `DeskWorkspaceDocuments/platform-web__state-slash.light.png` |
-| platform=web, state=mention | dark | `DeskWorkspaceDocuments/platform-web__state-mention.dark.png` |
-| platform=web, state=mention | light | `DeskWorkspaceDocuments/platform-web__state-mention.light.png` |
-| platform=web, state=tree-menu | dark | `DeskWorkspaceDocuments/platform-web__state-tree-menu.dark.png` |
-| platform=web, state=tree-menu | light | `DeskWorkspaceDocuments/platform-web__state-tree-menu.light.png` |
-| platform=web, state=offline | dark | `DeskWorkspaceDocuments/platform-web__state-offline.dark.png` |
-| platform=web, state=offline | light | `DeskWorkspaceDocuments/platform-web__state-offline.light.png` |
-| platform=web, state=sync-error | dark | `DeskWorkspaceDocuments/platform-web__state-sync-error.dark.png` |
-| platform=web, state=sync-error | light | `DeskWorkspaceDocuments/platform-web__state-sync-error.light.png` |
-| platform=web, state=save-error | dark | `DeskWorkspaceDocuments/platform-web__state-save-error.dark.png` |
-| platform=web, state=save-error | light | `DeskWorkspaceDocuments/platform-web__state-save-error.light.png` |
-| platform=web, state=trash | dark | `DeskWorkspaceDocuments/platform-web__state-trash.dark.png` |
-| platform=web, state=trash | light | `DeskWorkspaceDocuments/platform-web__state-trash.light.png` |
-| platform=web, state=backlinks | dark | `DeskWorkspaceDocuments/platform-web__state-backlinks.dark.png` |
-| platform=web, state=backlinks | light | `DeskWorkspaceDocuments/platform-web__state-backlinks.light.png` |
 | platform=web, state=comments | dark | `DeskWorkspaceDocuments/platform-web__state-comments.dark.png` |
 | platform=web, state=comments | light | `DeskWorkspaceDocuments/platform-web__state-comments.light.png` |
 | platform=web, state=history | dark | `DeskWorkspaceDocuments/platform-web__state-history.dark.png` |

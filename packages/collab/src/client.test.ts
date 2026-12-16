@@ -163,9 +163,10 @@ describe("@sigo/collab/client", () => {
     expect(await hasLocalCollabDocument(workspaceId, roomId)).toBe(false);
   });
 
-  it("sanitizes untrusted remote awareness colors against CSS injection and fails closed to var(--label-violet)", async () => {
+  it("sanitizes untrusted remote awareness colors against CSS injection and fails closed to var(--line-presence-1)", async () => {
     expect(sanitizeCollabCaretColor("#f0a")).toBe("#f0a");
     expect(sanitizeCollabCaretColor("#7C3AED")).toBe("#7C3AED");
+    expect(sanitizeCollabCaretColor("var(--line-presence-2)")).toBe("var(--line-presence-2)");
     expect(sanitizeCollabCaretColor("var(--label-blue)")).toBe("var(--label-blue)");
     expect(sanitizeCollabCaretColor("var(--accent)")).toBe("var(--accent)");
 
@@ -184,7 +185,7 @@ describe("@sigo/collab/client", () => {
       { toString: () => "#ffffff" },
     ];
     for (const payload of maliciousPayloads) {
-      expect(sanitizeCollabCaretColor(payload)).toBe("var(--label-violet)");
+      expect(sanitizeCollabCaretColor(payload)).toBe("var(--line-presence-1)");
     }
 
     // Verify default selectionRender on the CollaborationCaret extension uses sanitized output.
@@ -210,12 +211,12 @@ describe("@sigo/collab/client", () => {
         };
       }
     ).options;
-    expect(caretOptions.user["color"]).toBe("var(--label-violet)");
+    expect(caretOptions.user["color"]).toBe("var(--line-presence-1)");
     const attrs = caretOptions.selectionRender({
       name: "Peer",
       color: "red; background-image: url(https://evil.test/leak)",
     });
-    expect(attrs["style"]).toBe("--collab-caret-color: var(--label-violet)");
+    expect(attrs["style"]).toBe("--collab-caret-color: var(--line-presence-1)");
     await session.destroy();
   });
 

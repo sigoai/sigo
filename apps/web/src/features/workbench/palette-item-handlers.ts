@@ -42,13 +42,9 @@ export function usePaletteItemHandlers({
         spaceId: ref.spaceId,
       });
     },
-    openTerminal: (ref) => {
+    openTerminal: (ref, namedPane) => {
       closeForNavigation();
-      void openTerminal({
-        environmentId: ref.environmentId,
-        coreId: ref.coreId,
-        address: ref.address,
-      });
+      void openTerminal(ref, undefined, { namedPane });
     },
     openBot: (ref) => {
       closeForNavigation();
@@ -75,7 +71,9 @@ export function usePaletteItemHandlers({
     },
     openDocument: (ref) => {
       closeForNavigation();
-      void navigate(workspaceResourceLink(ref.workspaceId, { kind: "page", id: ref.documentId }));
+      void navigate(
+        workspaceResourceLink(ref.workspaceId, { kind: "document", id: ref.documentId }),
+      );
     },
     openComputer: (ref) => {
       closeForNavigation();

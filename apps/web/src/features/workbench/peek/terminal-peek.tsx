@@ -1,21 +1,23 @@
-import type { TerminalDirectory, TerminalGrid, TerminalReference } from "@sigo/terminals/contract";
+import {
+  formatTerminalId,
+  type TerminalDirectory,
+  type TerminalGrid,
+  type TerminalReference,
+} from "@sigo/terminals/contract";
 import { Link } from "@tanstack/react-router";
-import { Copy, Ellipsis, X } from "lucide-react";
+import { Ellipsis, X } from "lucide-react";
 import { use, useEffect, useEffectEvent, useId, useState } from "react";
-import { toast } from "sonner";
 
 import {
   AgentMark,
   Button,
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
   StatusDot,
   statusLabel,
   waitedLabel,
 } from "../../../ui/index.ts";
-import { useDesktopBridge } from "../../desktop/use-desktop-bridge.ts";
 import {
   resolveProjectedTerminal,
   useEnvironmentTerminal,
@@ -24,6 +26,7 @@ import { useComputerInbox } from "../../inbox/inbox-api.ts";
 import { openAdjacentInboxTerminal } from "../../inbox/inbox-visible-order.ts";
 import { useInboxNavigation, useOpenWorkbenchTerminal } from "../../inbox/use-inbox-navigation.ts";
 import { terminalLink } from "../../terminals/terminal-links.ts";
+import { CopyTerminalIdMenuItem } from "../copy-terminal-id-menu-item.tsx";
 import { useCoreLink } from "../core-link.ts";
 import {
   isMachineTargetOffline,
@@ -36,7 +39,6 @@ import { isApple } from "../shortcuts.ts";
 import { SingleTerminalStage } from "../single-terminal-stage.tsx";
 import { TerminalObserver } from "../terminal-observer.tsx";
 import { useNow } from "../use-now.ts";
-import { userTerminalClipboard } from "../user-terminal-clipboard.ts";
 import { WindowSceneRole } from "../window-scene.ts";
 import { useComputerClient } from "../workbench-context.ts";
 import { animateTerminalPin } from "./animate-terminal-pin.ts";
@@ -68,7 +70,6 @@ export function TerminalPeek({
   const [pinning, setPinning] = useState(false);
   const [readyGeneration, setReadyGeneration] = useState<number>();
   const [grid, setGrid] = useState<TerminalGrid>();
-  const desktop = useDesktopBridge();
   const coreLink = useCoreLink();
   const active = use(WindowSceneRole) === "active";
   const client = useComputerClient(reference.environmentId);
@@ -121,7 +122,12 @@ export function TerminalPeek({
     sidebarCollapsed,
     railOpen,
     placement: { kind: "fill" },
-    keepOpenSelectors: ["[data-inbox-entry]", "[data-terminal-peek-actions]"],
+    keepOpenSelectors: [
+      "[data-inbox-entry]",
+      "[data-terminal-peek-actions]",
+      "[data-palette-trigger]",
+      "[data-command-palette]",
+    ],
     dismissEnabled: active,
     pinAnchor: pinTarget?.paneId,
     onDropAsPane: pinTarget && !pinning ? (drop) => pin(drop.direction) : undefined,
@@ -155,17 +161,6 @@ export function TerminalPeek({
     if (!started) setPinning(false);
   }
 
-  async function copyAddress() {
-    const clipboard = userTerminalClipboard(desktop);
-    try {
-      if (!clipboard) throw new Error("Clipboard unavailable");
-      await clipboard.writeText(reference.address);
-      toast.success("Address copied");
-    } catch {
-      toast.error("Could not copy address.");
-    }
-  }
-
   return (
     <section
       ref={sheetRef}
@@ -177,7 +172,12 @@ export function TerminalPeek({
       tabIndex={-1}
       style={geometry}
       onKeyDownCapture={(event) => {
-        if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+        if (
+          event.nativeEvent.isComposing ||
+          event.defaultPrevented ||
+          (event.target instanceof Element && event.target.closest("[data-terminal-search]"))
+        )
+          return;
         if (
           event.key === "Enter" &&
           (event.metaKey || (!isApple && event.ctrlKey)) &&
@@ -267,10 +267,9 @@ export function TerminalPeek({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" data-terminal-peek-actions>
-            <DropdownMenuItem onSelect={() => void copyAddress()}>
-              <Copy aria-hidden="true" />
-              Copy address
-            </DropdownMenuItem>
+            <CopyTerminalIdMenuItem
+              terminalId={formatTerminalId(reference.address, core?.machine?.name)}
+            />
           </DropdownMenuContent>
         </DropdownMenu>
         <Button

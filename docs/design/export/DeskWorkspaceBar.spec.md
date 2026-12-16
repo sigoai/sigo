@@ -3,7 +3,7 @@
 # Component · DeskWorkspaceBar Workspace top bar (DeskWorkspaceBar)
 
 - Source: [DeskWorkspaceBar.dc.html](../DeskWorkspaceBar.dc.html)
-- Source hash: `sha256:f58fcfedca0579ff`
+- Source hash: `sha256:386f3e5ce1ed6053`
 - Page title: Component · Workspace top bar
 - Group: Shared components
 - Preview size: 1440 × 120
@@ -24,6 +24,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `offline` | boolean | true / false | false |
 | `pending` | boolean | true / false | false |
 | `guest` | boolean | true / false | false |
+| `explainerTab` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -35,8 +36,8 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, pending=false, guest=true / false, platform=web | web | partial | 1 |
 | tab=projects, menu=closed, workspace=payments, primary=true / false, platform=desktop, offline=true / false, pending=false, guest=true / false | desktop | partial | 1 |
 | tab=projects, menu=closed, workspace=payments, primary=true / false, platform=web, offline=true / false, pending=false, guest=true / false | web | partial | 1 |
-| tab=tasks / projects / documents / designs, menu=closed, workspace=payments, primary=true / false, offline=false, pending=true, guest=true / false, platform=desktop | desktop | not-started | 0 |
-| tab=tasks / projects / documents / designs, menu=closed, workspace=payments, primary=true / false, offline=false, pending=true, guest=true / false, platform=web | web | not-started | 0 |
+| tab=tasks / projects / documents / designs, menu=closed, workspace=payments, primary=true / false, offline=false, pending=true, guest=true / false, platform=desktop | desktop | partial | 1 |
+| tab=tasks / projects / documents / designs, menu=closed, workspace=payments, primary=true / false, offline=false, pending=true, guest=true / false, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceBar` into `docs/design/export/DeskWorkspaceBar/`, 2×, not committed):
 

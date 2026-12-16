@@ -68,6 +68,7 @@ export interface ChromeTokens {
   readonly colors: {
     readonly cardFocused: ChromeColor;
     readonly card: ChromeColor;
+    readonly cardSolo?: ChromeColor | undefined;
     readonly rule: ChromeColor;
     readonly title: ChromeColor;
     readonly titleMuted: ChromeColor;
@@ -119,7 +120,13 @@ export type PaneChromeStatus = "attention" | "active" | "done" | "idle" | "exite
 /** Structured title bar content of one pane (no DOM involved). */
 export interface PaneChrome {
   readonly focused: boolean;
+  /** True when this pane is the sole visible pane on the tab stage (single-pane tab or zoomed pane, decision 0138). */
+  readonly solo?: boolean | undefined;
   readonly title: string;
+  /** Width reserved by the live DOM title editor, measured from the normal title origin. */
+  readonly titleEditorWidth?: number | undefined;
+  /** Width of the title and subtitle group, held steady during rename. */
+  readonly titleGroupWidth?: number | undefined;
   /** `agent · worktree · branch`, `<Device> just typed`, or the offline computer name. */
   readonly subtitle?: string | undefined;
   /** Leading agent mark: brand colors (`brand`), or monochrome tinted `muted` / `strong`. */
@@ -349,7 +356,11 @@ export function layoutPaneChrome(
       width,
       height,
       radius: [radius, radius, 0, 0],
-      fill: chrome.focused ? colors.cardFocused : colors.card,
+      fill: chrome.solo
+        ? (colors.cardSolo ?? colors.cardFocused)
+        : chrome.focused
+          ? colors.cardFocused
+          : colors.card,
     },
     {
       kind: "rect",
@@ -416,12 +427,13 @@ export function layoutPaneChrome(
   x += metrics.icon + metrics.gap;
   const status = statusWidth(chrome.status, tokens);
   const room = Math.max(0, leadEnd - x - (status ? metrics.gap + status : 0));
-  const titleNatural = measure.width(chrome.title, fonts.title);
+  const titleNatural = chrome.titleEditorWidth ?? measure.width(chrome.title, fonts.title);
   const subtitleNatural = chrome.subtitle ? measure.width(chrome.subtitle, fonts.subtitle) : 0;
   const natural = titleNatural + (chrome.subtitle ? metrics.gap + subtitleNatural : 0);
-  const button = Math.min(natural, room);
+  const button = Math.min(natural, chrome.titleGroupWidth ?? room, room);
   const titleWidth = Math.min(titleNatural, button);
-  text(chrome.title, fonts.title, chrome.muted ? colors.titleMuted : colors.title, x, titleWidth);
+  if (chrome.titleEditorWidth === undefined)
+    text(chrome.title, fonts.title, chrome.muted ? colors.titleMuted : colors.title, x, titleWidth);
   const subtitleWidth = button - titleWidth - metrics.gap;
   if (chrome.subtitle && subtitleWidth > 0)
     text(
@@ -431,7 +443,8 @@ export function layoutPaneChrome(
       x + titleWidth + metrics.gap,
       subtitleWidth,
     );
-  const statusX = x + button + metrics.gap;
+  const group = Math.min(chrome.titleGroupWidth ?? button, room);
+  const statusX = x + group + metrics.gap;
   // The DOM spinner uses the same reserved glyph box without repainting the canvas on each tick.
   if (chrome.status === "active") return { primitives, activeStatusX: statusX };
   if (status) primitives.push(...statusPrimitives(chrome.status, statusX, middle, tokens));

@@ -170,6 +170,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     dismissDetail,
     goToInbox,
     goToSpaces,
+    terminalDetails,
   } = useMobileNavigationActions({
     setNav,
     dismissOverlays: dismissDetailOverlays,
@@ -247,7 +248,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   const top = topMobileDetail(nav);
   const topTerminal = top?.kind === "terminal" ? top : undefined;
   const topBot = top?.kind === "bot" ? top : undefined;
-  const showHome = !hasDetail;
   const terminalVisible = topTerminal !== undefined && !(layout.split && inlineReply !== undefined);
   // In split mode, Spaces polls only when expanded; in narrow windows, only when the Spaces root tab is visible (SIGO-195 review A9).
   const spacesActive = spacesPollingActive({
@@ -255,7 +255,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     split: layout.split,
     spacesOpen,
     tab: nav.tab,
-    showHome,
+    showHome: !hasDetail,
   });
 
   const home = (
@@ -338,6 +338,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         onPopDetail={popDetail}
         onGoToInbox={goToInbox}
         onGoToSpaces={goToSpaces}
+        terminalDetails={terminalDetails}
         onOpenBotTerminal={(reference, title) =>
           selectTerminalFromBot(terminalLink(service!, reference.environmentId, reference), title)
         }
