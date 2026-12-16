@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { WorkspaceMutateInput } from "../sync-contract.ts";
 
-export const WORKSPACE_REPLICA_SCHEMA_VERSION: number = 3;
+export const WORKSPACE_REPLICA_SCHEMA_VERSION: number = 4;
 export const LEGACY_TASK_MOVE_MESSAGE: string =
   "An older Task change needs review because it edits several fields. Open the Task and reapply any missing changes.";
 

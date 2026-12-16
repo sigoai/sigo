@@ -177,3 +177,6 @@ export {
   workspaceLabelSearchResultSchema,
   type TaskLabelSearchHit,
 } from "./task-label-search.ts";
+
+export * from "./contract/task-label-groups.ts";
+export { planTaskLabelDiff } from "./domain/task-label-diff.ts";

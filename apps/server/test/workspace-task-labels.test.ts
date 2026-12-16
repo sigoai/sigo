@@ -134,10 +134,8 @@ it("converges offline labels and keeps concurrent Task additions, alias removals
     const [firstAck, duplicateAck] = await writes;
     expect(firstAck).toMatchObject({ id: "bug", name: "Bug" });
     expect(duplicateAck).toMatchObject({ id: "bug", name: "Bug" });
-    await expect
-      .poll(() => read(b.session, task.id)?.labelIds)
-      .toEqual(["bug", "bug-alias", "checkout"]);
-    expect(read(b.session, other.id)?.labelIds).toEqual(["bug-alias"]);
+    await expect.poll(() => read(b.session, task.id)?.labelIds).toEqual(["bug", "checkout"]);
+    expect(read(b.session, other.id)?.labelIds).toEqual(["bug"]);
 
     await updateLabels(a.session, "remove-via-alias", task.id, { removeLabelIds: ["bug-alias"] });
     await updateLabels(a.session, "remove-via-target", other.id, { removeLabelIds: ["bug"] });

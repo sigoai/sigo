@@ -19,44 +19,52 @@ import {
   type TaskLabelChanges,
   type TaskRow,
 } from "../contract.ts";
+import { planTaskLabelDiff, type TaskLabelDiff } from "../domain/task-label-diff.ts";
 import { resolveTaskLabel, resolveTaskLabels, taskLabelNameKey } from "../domain/task-labels.ts";
-import { taskLabelsCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
+import {
+  taskLabelGroupsCollectionDescriptor,
+  taskLabelsCollectionDescriptor,
+  tasksCollectionDescriptor,
+} from "./task-collections.ts";
 
-interface LabelDiff {
-  readonly addLabelIds?: readonly string[] | undefined;
-  readonly removeLabelIds?: readonly string[] | undefined;
-}
-
-export function optimisticTaskLabelDiff(
+export function previewTaskLabelIds(
   session: WorkspaceSyncSession,
-  task: TaskRow,
-  input: LabelDiff,
-): WorkspaceOptimisticOp[] {
-  if (!input.addLabelIds?.length && !input.removeLabelIds?.length) return [];
-
+  currentIds: readonly string[],
+  input: TaskLabelDiff,
+  extraLabel?: TaskLabelRow,
+): readonly string[] {
+  if (!input.addLabelIds?.length && !input.removeLabelIds?.length) return currentIds;
   const labels = new Map(
     session
       .getCollection(taskLabelsCollectionDescriptor)
       .list()
       .map((label) => [label.id, label]),
   );
-  const removals = new Set(
-    (input.removeLabelIds ?? []).map((id) => resolveTaskLabel(id, labels)?.id ?? id),
+  if (extraLabel) labels.set(extraLabel.id, extraLabel);
+  const groups = new Map(
+    session
+      .getCollection(taskLabelGroupsCollectionDescriptor)
+      .list()
+      .map((group) => [group.id, group]),
   );
-  const remove = new Set(input.removeLabelIds ?? []);
-  for (const id of task.labelIds) {
-    if (removals.has(resolveTaskLabel(id, labels)?.id ?? id)) remove.add(id);
-  }
-  return [
-    {
-      collection: TASKS_COLLECTION,
-      op: "set",
-      id: task.id,
-      field: "labelIds",
-      ...(input.addLabelIds && { add: input.addLabelIds }),
-      remove: [...remove],
-    },
-  ];
+  const { nextIds, unknownAdds } = planTaskLabelDiff(currentIds, input, labels, groups);
+  return [...new Set([...nextIds, ...unknownAdds.filter((id) => !labels.has(id))])];
+}
+
+export function optimisticTaskLabelDiff(
+  session: WorkspaceSyncSession,
+  task: TaskRow,
+  input: TaskLabelDiff,
+  extraLabel?: TaskLabelRow,
+): WorkspaceOptimisticOp[] {
+  if (!input.addLabelIds?.length && !input.removeLabelIds?.length) return [];
+  const next = previewTaskLabelIds(session, task.labelIds, input, extraLabel);
+  const currentSet = new Set(task.labelIds);
+  const nextSet = new Set(next);
+  const add = next.filter((id) => !currentSet.has(id));
+  const remove = task.labelIds.filter((id) => !nextSet.has(id));
+  if (add.length === 0 && remove.length === 0) return [];
+  return [{ collection: TASKS_COLLECTION, op: "set", id: task.id, field: "labelIds", add, remove }];
 }
 
 export type CreateTaskLabelOptimisticallyInput = Omit<CreateTaskLabelInput, "id"> & {
@@ -96,11 +104,20 @@ export function createTaskLabelOptimistically(
   const optimistic: WorkspaceOptimisticOp[] = [
     { collection: TASK_LABELS_COLLECTION, op: "upsert", item: label },
   ];
-  if (input.taskId !== undefined) {
-    optimistic.push(
-      { collection: TASKS_COLLECTION, op: "set", id: input.taskId, field: "labelIds", add: [id] },
-      { collection: TASKS_COLLECTION, op: "patch", id: input.taskId, patch: { updatedAt: now } },
-    );
+  const task =
+    input.taskId === undefined
+      ? undefined
+      : session.getCollection(tasksCollectionDescriptor).get(input.taskId);
+  if (task) {
+    const assignments = optimisticTaskLabelDiff(session, task, { addLabelIds: [id] }, label);
+    if (assignments.length > 0) {
+      optimistic.push(...assignments, {
+        collection: TASKS_COLLECTION,
+        op: "patch",
+        id: task.id,
+        patch: { updatedAt: now },
+      });
+    }
   }
   const confirmed = session
     .mutate({

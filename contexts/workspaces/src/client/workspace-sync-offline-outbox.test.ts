@@ -415,18 +415,27 @@ it("rehydrates the legacy offline outbox for one Account and replays it after re
   }
 });
 
-it("upgrades a v2 Task replica, refreshes its labels, and resumes its queued write exactly once", async () => {
+it("upgrades a v2 Task replica, refreshes its labels and groups, and resumes its queued write exactly once", async () => {
   const descriptor = defineWorkspaceCollection({
     name: "tasks",
     schema: z.object({ id: z.string(), title: z.string(), labelIds: z.array(z.string()) }),
     getKey: (task) => task.id,
   });
+  const groupDescriptor = defineWorkspaceCollection({
+    name: "task_label_groups",
+    schema: z.object({ id: z.string(), name: z.string() }),
+    getKey: (group) => group.id,
+  });
+  const group = { id: "type", name: "Type" };
   const task = { id: "task-1", title: "Cached title", labelIds: ["bug"] };
   const harness = createTestHarness({
     modules: [
       {
         name: "tasks",
-        readSnapshot: () => [{ collection: "tasks", items: [task] }],
+        readSnapshot: () => [
+          { collection: "tasks", items: [task] },
+          { collection: "task_label_groups", items: [group] },
+        ],
         mutations: {
           "tasks.update"(ctx, raw) {
             const patch = z.object({ id: z.string(), title: z.string() }).parse(raw);
@@ -447,7 +456,7 @@ it("upgrades a v2 Task replica, refreshes its labels, and resumes its queued wri
     broadcastChannel: null,
     autoReconnect: false,
     getToken: () => "tok-alice",
-    collections: [descriptor],
+    collections: [descriptor, groupDescriptor],
     connectWebSocket: harness.connectAs("alice"),
     fetch: harness.fetchAs("alice"),
   } as const;
@@ -511,8 +520,9 @@ it("upgrades a v2 Task replica, refreshes its labels, and resumes its queued wri
       title: "Offline edit",
       labelIds: ["bug"],
     });
+    expect(reopened.getCollection(groupDescriptor).list()).toEqual([group]);
     expect(harness.sentMutationCounts.get("original-task-update-id")).toBe(1);
-    await expect.poll(async () => (await v2Store.loadInitialState())?.replicaVersion).toBe(3);
+    await expect.poll(async () => (await v2Store.loadInitialState())?.replicaVersion).toBe(4);
   } finally {
     for (const session of sessions) session.close();
     v2Store.close();

@@ -3,7 +3,7 @@ import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 import { TASKS_COLLECTION } from "../contract.ts";
 import { taskBulkMigration } from "./task-bulk-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
-import { taskLabelsSql, taskLabelUndoSql } from "./task-label-migration.ts";
+import { taskLabelsSql, taskLabelUndoSql, taskLabelGroupsSql } from "./task-label-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
@@ -245,6 +245,7 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     },
     taskBulkMigration,
     { version: 16, name: "task_label_undo", sql: taskLabelUndoSql },
+    { version: 17, name: "task_label_groups", sql: taskLabelGroupsSql },
     {
       version: 18,
       name: "task_label_merge_undo",

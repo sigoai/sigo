@@ -42,9 +42,14 @@ import {
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
 } from "../contract/task-disposition.ts";
+import {
+  EDIT_TASK_LABEL_GROUPS_MUTATION,
+  TASK_LABEL_GROUPS_COLLECTION,
+} from "../contract/task-label-groups.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
+import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import { handleMergeTaskLabel, handleUndoTaskLabelMerge } from "./task-label-merge.ts";
-import { readTaskLabels, taskLabelIdsSql } from "./task-label-records.ts";
+import { readTaskLabelGroups, readTaskLabels, taskLabelIdsSql } from "./task-label-records.ts";
 import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
@@ -111,6 +116,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
     mutations: Object.fromEntries(
       Object.entries({
         [CREATE_TASK_MUTATION]: handleCreateTask,
+        [EDIT_TASK_LABEL_GROUPS_MUTATION]: handleEditTaskLabelGroups,
         [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
         [MERGE_TASK_LABEL_MUTATION]: handleMergeTaskLabel,
         [UNDO_TASK_LABEL_MERGE_MUTATION]: handleUndoTaskLabelMerge,
@@ -212,6 +218,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       );
 
       return [
+        { collection: TASK_LABEL_GROUPS_COLLECTION, items: readTaskLabelGroups(tx) },
         { collection: TASK_LABELS_COLLECTION, items: readTaskLabels(tx) },
         {
           collection: TASK_STATUSES_COLLECTION,

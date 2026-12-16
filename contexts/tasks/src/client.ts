@@ -2,6 +2,7 @@ export {
   TASK_SYNC_COLLECTIONS,
   taskCompletionsCollectionDescriptor,
   taskLabelsCollectionDescriptor,
+  taskLabelGroupsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
 } from "./client/task-collections.ts";
