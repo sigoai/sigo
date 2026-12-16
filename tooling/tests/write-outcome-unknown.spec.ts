@@ -74,9 +74,6 @@ test("terminal write with dropped receipt never auto-replays across core disconn
         : {
             agent: {
               state: "blocked",
-              app: "claude-code",
-              kind: "question",
-              msg: "Confirm?",
               createdMs: 1_000,
               statusMs: 2_000,
               turn: 1,
