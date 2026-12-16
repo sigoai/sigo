@@ -182,7 +182,7 @@ jobs:
         run: >-
           node --conditions=@sigo/source tooling/check/measure-daemon-startup.mjs
           target/x86_64-unknown-linux-musl/release/sigo
-          --warmup 1 --samples 10 --budget-p95 50
+          --warmup 1 --samples 100 --budget-p95 50
       - name: Require Rust Host daemon memory budgets (ADR-0072)
         run: >-
           node --conditions=@sigo/source tooling/check/measure-daemon-memory.mjs
