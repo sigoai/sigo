@@ -48,7 +48,7 @@ export function LabelColorPalette({
         >
           <span
             aria-hidden="true"
-            className="size-3 rounded-full bg-current"
+            className="size-3 rounded-capsule bg-current"
             style={{ color: "var(--" + token + ")" }}
           />
         </RadioGroupItem>
@@ -99,7 +99,7 @@ export function WorkspaceLabelEditor({
       <div className="relative">
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-3 left-3 size-2.5 rounded-full bg-current"
+          className="pointer-events-none absolute top-3 left-3 size-2.5 rounded-capsule bg-current"
           style={{ color: "var(--" + fields.color + ")" }}
         />
         <Input
