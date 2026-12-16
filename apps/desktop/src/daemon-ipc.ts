@@ -41,7 +41,7 @@ export function registerDaemonProtoIpc(deps: DesktopIpcDeps): void {
 
   ipcMain.handle("desktop-daemon-hello", async (event) => {
     guard.assertWorkbench(event);
-    const result = await services.hostDaemonClient.protoHello(ipcSignal(deps));
+    const result = await services.unixConnection.hello(ipcSignal(deps));
     return {
       protocolVersion: result.raw.protocolVersion,
       appVersion: result.raw.appVersion,
@@ -53,7 +53,7 @@ export function registerDaemonProtoIpc(deps: DesktopIpcDeps): void {
 
   ipcMain.handle("desktop-daemon-status", async (event) => {
     guard.assertWorkbench(event);
-    const status = await services.hostDaemonClient.protoStatus(ipcSignal(deps));
+    const status = await services.unixConnection.status(ipcSignal(deps));
     return {
       daemon: serializeDaemonDescriptor(status.daemon),
       linkState: status.linkState,
@@ -66,7 +66,7 @@ export function registerDaemonProtoIpc(deps: DesktopIpcDeps): void {
 
   ipcMain.handle("desktop-daemon-diagnostics", async (event) => {
     guard.assertWorkbench(event);
-    const diag = await services.hostDaemonClient.protoDiagnostics(ipcSignal(deps));
+    const diag = await services.unixConnection.diagnostics(ipcSignal(deps));
     return {
       daemon: serializeDaemonDescriptor(diag.daemon),
       core: diag.core ? { state: diag.core.state, source: diag.core.source } : undefined,

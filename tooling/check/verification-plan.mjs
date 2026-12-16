@@ -49,7 +49,7 @@ const DESKTOP_INPUTS = [
   /^apps\/web\/src\/features\/workbench\/(?:local-vt\/|(?:core-link|desktop-shortcuts|shortcuts|(?:user-|use-)?terminal-clipboard|use-terminal-(?:connection|keyboard-access))\.)/,
   /^contexts\/access\/src\/infrastructure\/local-owner\./,
   /^contexts\/environment\/src\/(?:contract\.|environment-stream-contract\.|server\.|infrastructure\/(?:core-|local-core-))/,
-  /^contexts\/terminals\/src\/(?:contract\.|image-paste-contract\.|mount-uplink\.|record-port\.|records\/)/,
+  /^contexts\/terminals\/src\/(?:contract\.|image-paste-contract\.|mount-uplink\.|records\/)/,
   /^packages\/(?:commands|daemon-protocol|keymap)\//,
   /^packages\/terminal-view\/src\/(?:input\/|pointer\/(?:context-menu|controller)\.|view(?:-api|-input)?\.)/,
   /^tooling\/test-fixtures\//,

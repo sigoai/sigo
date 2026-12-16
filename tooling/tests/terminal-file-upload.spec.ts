@@ -25,6 +25,7 @@ import {
 import { cleanUp, evidenceDir, layoutRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey } from "./desktop-keyboard.ts";
+import { emulateDesktopSecureChannel } from "./emulated-desktop-channel.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
@@ -282,6 +283,7 @@ test("pastes ordered Finder files into a Remote machine and reports rejected ite
     await seedSinglePaneSpace(destination.socketPath);
     const local = await startLocalEnvironment({ root, coreSocket: source.socketPath });
     try {
+      await emulateDesktopSecureChannel(page);
       await page.addInitScript(() => {
         const selectionId = crypto.randomUUID();
         const first = crypto.randomUUID();
@@ -290,16 +292,7 @@ test("pastes ordered Finder files into a Remote machine and reports rejected ite
           service: null,
           titleBar: "native",
           secureChannel: {
-            connect(request: string) {
-              window.postMessage(
-                {
-                  sigo: "secure-channel-link",
-                  request,
-                  link: { kind: "websocket", origin: location.origin },
-                },
-                location.origin,
-              );
-            },
+            connect: (request: string) => Reflect.get(window, "__sigoTestSecureChannel")(request),
           },
           shortcuts: { sync: async () => {}, onCommand: () => () => {} },
           account: async () => ({ kind: "signed_out" }),

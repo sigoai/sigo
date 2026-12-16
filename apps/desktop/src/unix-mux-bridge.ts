@@ -1,14 +1,16 @@
-import { encodeOpenHeader, METHOD_TERMINAL_RECORDS } from "@sigo/daemon-protocol";
 import { LOCAL_CHANNEL_FRAME_BYTES } from "@sigo/relay/contract";
 import { openLocalSession, type Carrier, type Stream } from "@sigo/secure-channel";
 
-import { serveRecordPort, type RecordPortEnd } from "./record-port.ts";
 import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
 
-export { METHOD_TERMINAL_RECORDS };
-
 /** Subset of Electron `MessagePortMain` required by the main-process Unix mux bridge. */
-export type MuxBridgePort = RecordPortEnd;
+export interface MuxBridgePort {
+  postMessage(message: unknown): void;
+  on(event: "message", listener: (event: { data: unknown }) => void): void;
+  on(event: "close", listener: () => void): void;
+  start(): void;
+  close(): void;
+}
 
 function createBridgePortCarrier(port: MuxBridgePort): Carrier {
   const messageListeners = new Set<(bytes: Uint8Array<ArrayBuffer>) => void>();
@@ -144,82 +146,4 @@ export async function bridgeRendererMuxPort(
   rendererSession.onStream((rendererStream) => {
     void relayStream(rendererStream, connection, combined);
   });
-}
-
-/**
- * Bridges a renderer terminal-records `MessagePortMain` directly onto a dedicated raw rev-7
- * terminal records stream on the shared Unix socket mux, replacing in-process `openLocalRecords`.
- */
-export async function bridgeRendererRecordsPort(
-  port: MuxBridgePort,
-  connection: DesktopUnixDaemonConnection,
-  lifetime: AbortSignal,
-): Promise<boolean> {
-  if (lifetime.aborted) {
-    port.close();
-    return false;
-  }
-  let daemonStream: Stream;
-  try {
-    daemonStream = await connection.openStream(
-      {
-        priority: "interactive-terminal",
-        compressible: false,
-        metadata: encodeOpenHeader({
-          method: METHOD_TERMINAL_RECORDS,
-          deadlineMs: 0,
-          traceId: "",
-        }),
-      },
-      lifetime,
-    );
-  } catch {
-    port.close();
-    return false;
-  }
-
-  let sendChain: Promise<void> = Promise.resolve();
-  const opened = serveRecordPort(port, (transport) => {
-    const onLifetimeAbort = () => {
-      daemonStream.reset();
-      transport.close("shutdown");
-    };
-    lifetime.addEventListener("abort", onLifetimeAbort, { once: true });
-
-    void (async () => {
-      try {
-        for await (const frame of daemonStream.messages) {
-          transport.send(frame);
-        }
-        transport.close("session_ended");
-      } catch {
-        transport.close("session_ended");
-      } finally {
-        lifetime.removeEventListener("abort", onLifetimeAbort);
-      }
-    })();
-
-    return {
-      receive(bytes) {
-        const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
-        copy.set(bytes);
-        sendChain = sendChain
-          .then(() => daemonStream.send(copy))
-          .catch(() => {
-            daemonStream.reset();
-            transport.close("session_ended");
-          });
-      },
-      close() {
-        lifetime.removeEventListener("abort", onLifetimeAbort);
-        daemonStream.reset();
-      },
-    };
-  });
-
-  if (!opened) {
-    daemonStream.reset();
-    return false;
-  }
-  return true;
 }

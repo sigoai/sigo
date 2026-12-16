@@ -357,15 +357,8 @@ export function localConnect(
     }
     const owner = binding.owners.values().next().value;
     if (!owner) throw new Error("Missing Local owner attachment.");
-    const { reply, port } = await requestOwner(owner, { kind: "local-carrier" }, signal);
+    const { port } = await requestOwner(owner, { kind: "local-carrier" }, signal);
     if (port) return openLocalChannel(createLocalPortChannelCarrier(port, signal));
-    if (reply.kind === "local-carrier" && reply.origin)
-      return openLocalChannel(createLoopbackChannelCarrier(new URL(reply.origin), signal));
-    if (reply.kind === "local-carrier" && reply.updateRequired)
-      throw new RelayCloseError(
-        RELAY_V2_CLOSE.environment_update_required,
-        "environment_update_required",
-      );
     throw new Error("The Local owner carrier is unavailable.");
   };
 }

@@ -80,11 +80,10 @@ export function createDesktopWindowController(deps: DesktopWindowDeps): DesktopW
       view.on("leave-full-screen", () => view.webContents.send("window-full-screen", false));
     }
     const lifetime = new AbortController();
-    // One Local owner session per window: independent takeover scope; its observation streams close with `lifetime` on window close.
+    // The window's Secure channel port and its streams close with `lifetime` on window close.
     window = {
       view,
       lifetime,
-      hostDaemon: services.hostDaemonClient.session(),
       terminalClipboard: createTerminalClipboard(),
       screenshotRequests: new Map(),
     };

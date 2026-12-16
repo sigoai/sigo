@@ -8,9 +8,9 @@ import { app, session, type BrowserWindow, type Session } from "electron";
 import { DesktopAccount } from "./account.ts";
 import { createTerminalClipboard } from "./clipboard-files.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
-import { HostDaemonClient, type OwnerSession } from "./host-daemon-client.ts";
 import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
 import { LoginItem } from "./login-item.ts";
+import { LoopbackSocketGuard } from "./loopback-socket-guard.ts";
 import { deviceName, testRestartDelay, type AgentRuntime } from "./main-agent.ts";
 import { isWorkbench } from "./main-agent.ts";
 import {
@@ -24,10 +24,11 @@ import type { ManagedHostDaemon } from "./managed-host-daemon.ts";
 import { officialService } from "./official-service.ts";
 import { QuitGuard } from "./quit-guard.ts";
 import { forgetLegacyDeviceKeys } from "./relay-account.ts";
-import { TerminalRecords } from "./terminal-records.ts";
+import { SecureChannelBridge } from "./secure-channel-bridge.ts";
 import type { SigoTray } from "./tray.ts";
+import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
 import type { UnixHostDaemon } from "./unix-host-daemon.ts";
-import { bridgeRendererMuxPort, bridgeRendererRecordsPort } from "./unix-mux-bridge.ts";
+import { bridgeRendererMuxPort } from "./unix-mux-bridge.ts";
 import { defaultProtoStateDirectory } from "./unix-socket-path.ts";
 import type { DesktopUpdates } from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
@@ -37,7 +38,6 @@ import { serveWorkbench } from "./workbench-protocol.ts";
 export interface DesktopWindow {
   view: BrowserWindow;
   lifetime: AbortController;
-  hostDaemon: OwnerSession;
   terminalClipboard: ReturnType<typeof createTerminalClipboard>;
   screenshotRequests: Map<string, AbortController>;
 }
@@ -57,12 +57,13 @@ export interface DesktopServices {
   readonly hostDaemon: ManagedHostDaemon | UnixHostDaemon;
   readonly managedHost: ManagedHostDaemon | undefined;
   readonly unixHost: UnixHostDaemon | undefined;
-  readonly hostDaemonClient: HostDaemonClient;
+  /** The shared Unix socket connection to Host daemon. */
+  readonly unixConnection: DesktopUnixDaemonConnection;
   readonly environment: HostDaemonEnvironment;
   readonly account: DesktopAccount;
   readonly loginItem: LoginItem;
   readonly desktopSession: Session;
-  readonly records: TerminalRecords;
+  readonly secureChannel: SecureChannelBridge;
   readonly quitGuard: QuitGuard;
   readonly bundledRuntime: string;
   readonly hasBundledRuntime: boolean;
@@ -106,15 +107,6 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     }
     if (hostDaemon.serving && presence) reportPresence(presence);
   }
-  // One Environment service per computer (ADR-0014): the workbench window and main process are both Local owner clients of Host daemon, and the main process holds no Environment state.
-  // When a CLI Host daemon is already serving the same state directory, Desktop still connects to it via local credentials (external).
-  const hostDaemonClient = new HostDaemonClient({
-    stateDirectory,
-    appVersion: app.getVersion(),
-    unixConnection,
-    // In dev mode, `pnpm dev` runs Host daemon on this state directory: connect directly without waiting for host state.
-    whenServing: (signal) => (dev ? Promise.resolve() : hostDaemon.whenServing(signal)),
-  });
   // Every main-process call to Host daemon: the main process never reads or writes the Environment state directory directly (ADR-0014).
   const environment = new HostDaemonEnvironment(unixConnection);
   /** Latest computer away state (from powerMonitor); re-reported after Host daemon restarts. */
@@ -223,28 +215,17 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   desktopSession.setPermissionCheckHandler((_contents, permission, origin) =>
     grantsWorkbenchPermission(permission, origin, isWorkbench),
   );
-  // Terminal data channel (ADR-0028, SIGO-289): directly to Host daemon via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
-  // the main process only hands off the port or injects the handshake cookie and never touches terminal bytes.
-  const records = new TerminalRecords({
-    openUnixMux: async (port, lifetime) => {
-      await bridgeRendererMuxPort(port, unixConnection, lifetime);
-      return true;
-    },
-    openUnixRecords: (port, lifetime) => bridgeRendererRecordsPort(port, unixConnection, lifetime),
-    window: () => {
+  const secureChannel = new SecureChannelBridge((port, lifetime) =>
+    bridgeRendererMuxPort(port, unixConnection, lifetime),
+  );
+  new LoopbackSocketGuard({
+    contentsId: () => {
       const current = deps.getWindow();
-      return (
-        current && {
-          contents: current.view.webContents,
-          owner: current.hostDaemon,
-          lifetime: current.lifetime.signal,
-        }
-      );
+      return current && !current.lifetime.signal.aborted ? current.view.webContents.id : undefined;
     },
     relay: discoveredRelay,
     service: () => account.service,
-  });
-  records.install(desktopSession);
+  }).install(desktopSession);
   desktopSession.protocol.handle(scheme, (request) => {
     const current = deps.getWindow();
     return serveWorkbench(request, {
@@ -263,12 +244,12 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     hostDaemon,
     managedHost,
     unixHost,
-    hostDaemonClient,
+    unixConnection,
     environment,
     account,
     loginItem,
     desktopSession,
-    records,
+    secureChannel,
     quitGuard,
     bundledRuntime,
     hasBundledRuntime,
