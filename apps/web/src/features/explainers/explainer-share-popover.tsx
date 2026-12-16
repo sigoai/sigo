@@ -78,7 +78,7 @@ function SharePanel({
           type="button"
           size="small"
           variant="secondary"
-          aria-label={`Share · ${sharing.isSuccess ? audience : "Explainer"}`}
+          aria-label={sharing.isSuccess ? `${audience} Share` : "Share"}
           className="shrink-0 rounded-capsule"
         >
           {share ? <Building2 aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}

@@ -424,16 +424,16 @@ test("opens the Account's private Explainers through the Desktop proxy @desktop"
     expect(await heading.evaluate((element) => element.ownerDocument.defaultView?.origin)).toBe(
       "null",
     );
-    await window.getByRole("button", { name: "Share · Only you" }).press("Enter");
+    await window.getByRole("button", { name: "Only you Share" }).press("Enter");
     const panel = window.getByRole("dialog", { name: "Share" });
     await panel.getByRole("combobox", { name: "Workspace" }).selectOption(workspaceId);
     await panel.getByRole("switch", { name: "Share with Payments" }).press("Enter");
     await expect(panel.getByRole("button", { name: "Copy link" })).toBeVisible();
-    await expect(window.getByRole("button", { name: "Share · Payments" })).toBeVisible();
+    await expect(window.getByRole("button", { name: "Payments Share" })).toBeVisible();
     await captureSharing(window, "DeskExplainerShare", "workspace");
     await panel.getByRole("switch", { name: "Share with Payments" }).press("Enter");
     await panel.getByRole("button", { name: "Stop sharing" }).press("Enter");
-    await expect(window.getByRole("button", { name: "Share · Only you" })).toBeVisible();
+    await expect(window.getByRole("button", { name: "Only you Share" })).toBeVisible();
     await window.getByRole("button", { name: "Discussion, 0 follow-ups" }).press("Enter");
     const discussion = window.getByRole("complementary", { name: "Discussion" });
     await expect(discussion.getByText("Select text or a diagram to ask a question.")).toBeVisible();
@@ -603,13 +603,13 @@ test("shares a live Explainer with Workspace members and revokes their open read
     memberUrl.searchParams.set("tab", "explainers");
     await Promise.all([page.goto(ownerUrl.href), memberPage.goto(memberUrl.href)]);
     await expect(memberPage.getByText("No Explainers shared in this Workspace")).toBeVisible();
-    await page.getByRole("button", { name: "Share · Only you" }).click();
+    await page.getByRole("button", { name: "Only you Share" }).click();
     const panel = page.getByRole("dialog", { name: "Share" });
     await expect(panel).toBeVisible();
     await captureSharing(page, "DeskExplainerShare", "private");
     await panel.getByRole("combobox", { name: "Workspace" }).selectOption(workspaceId);
     await panel.getByRole("switch", { name: "Share with Payments" }).click();
-    await expect(page.getByRole("button", { name: "Share · Payments" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Payments Share" })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Copy link" })).toBeVisible();
     await captureSharing(page, "DeskExplainerShare", "workspace");
 
@@ -651,7 +651,7 @@ test("shares a live Explainer with Workspace members and revokes their open read
     await memberPage.reload();
     await expect(memberPage.getByRole("heading", { name: "No longer shared" })).toBeVisible();
     await captureSharing(memberPage, "DeskExplainerWorkspace", "no-longer-shared");
-    await expect(page.getByRole("button", { name: "Share · Only you" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Only you Share" })).toBeVisible();
   } finally {
     await memberContext.close();
     await site.dispose();
