@@ -1299,7 +1299,10 @@ mod tests {
             .unwrap();
             conn.execute(
                 "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-                params![identity.pkcs8_der(), identity.public_key_b64u()],
+                params![
+                    identity.pkcs8_der().expose_secret(),
+                    identity.public_key_b64u()
+                ],
             )
             .unwrap();
         }

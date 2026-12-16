@@ -425,7 +425,7 @@ fn run_sigo(
 
 #[test]
 fn project_cli_crud_delete_restore_errors_and_web_links() {
-    let pat = generate_personal_access_token();
+    let pat = generate_personal_access_token().expose_secret().to_owned();
     let state = Arc::new(Mutex::new(MockServiceState {
         expected_pat: pat.clone(),
         account_id: "acct_owner".to_owned(),

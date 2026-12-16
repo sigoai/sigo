@@ -248,7 +248,10 @@ impl ExplainerOutbox {
             return Ok(PublicationStatus::Queued);
         }
         let input = entry.input.as_request(&entry.id);
-        match client.publish_explainer(&credential.bearer, &input).await {
+        match client
+            .publish_explainer(credential.bearer.expose_secret(), &input)
+            .await
+        {
             Ok(receipt) => {
                 if crate::explainer_follow_ups::record_publication(
                     &self.0.state_dir,

@@ -10,8 +10,10 @@ use sigo_protocol::connectors::v1::{
     ConnectionGrant, ConnectionView, McpFrozenManifest, McpFrozenTool,
 };
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
+use sigo_types::secret::SecretString;
 use thiserror::Error;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::connectors::vault::{ConnectorVault, EncryptedSecretEnvelope, VaultError, build_aad};
 
@@ -110,19 +112,35 @@ pub const CONNECTORS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
 };
 
 /// Decrypted secret payload stored envelope-encrypted inside `conn_connections`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredConnectionSecret {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub access_token: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refresh_token: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
+    pub access_token: Option<SecretString>,
+    #[serde(default)]
+    pub refresh_token: Option<SecretString>,
+    #[serde(default)]
     pub token_type: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub expires_at: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bearer_token: Option<String>,
+    #[serde(default)]
+    pub bearer_token: Option<SecretString>,
+}
+
+/// Borrowed plaintext payload of [`StoredConnectionSecret`], built only to be encrypted.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConnectionSecretPayload<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access_token: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_token: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token_type: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expires_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bearer_token: Option<&'a str>,
 }
 
 /// Stored PKCE OAuth state row in `conn_oauth_states`.
@@ -131,7 +149,7 @@ pub struct StoredOAuthState {
     pub state: String,
     pub connector_id: String,
     pub bot_id: Option<String>,
-    pub code_verifier: String,
+    pub code_verifier: SecretString,
     pub redirect_uri: String,
     pub return_to: String,
     pub api_base_url: String,
@@ -645,7 +663,7 @@ impl ConnectorStore {
                     env_id,
                     state.connector_id,
                     state.bot_id,
-                    state.code_verifier,
+                    state.code_verifier.expose_secret(),
                     state.redirect_uri,
                     state.return_to,
                     state.api_base_url,
@@ -692,7 +710,7 @@ impl ConnectorStore {
                             state: r.get(0)?,
                             connector_id: r.get(1)?,
                             bot_id: r.get(2)?,
-                            code_verifier: r.get(3)?,
+                            code_verifier: SecretString::new(r.get(3)?),
                             redirect_uri: r.get(4)?,
                             return_to: r.get(5)?,
                             api_base_url: r.get(6)?,
@@ -798,8 +816,8 @@ fn decrypt_secret_row(
     let plaintext = vault
         .decrypt(&envelope, &aad)
         .map_err(|_| ConnectorStoreError::CorruptedCredential)?;
-    let parsed: StoredConnectionSecret =
-        serde_json::from_str(&plaintext).map_err(|_| ConnectorStoreError::CorruptedCredential)?;
+    let parsed: StoredConnectionSecret = serde_json::from_str(plaintext.expose_secret())
+        .map_err(|_| ConnectorStoreError::CorruptedCredential)?;
     Ok(Some(parsed))
 }
 
@@ -813,8 +831,25 @@ fn encrypt_secret_opt(
     let Some(secret) = secret else {
         return Ok(None);
     };
-    let serialized =
-        serde_json::to_string(secret).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+    let payload = ConnectionSecretPayload {
+        access_token: secret
+            .access_token
+            .as_ref()
+            .map(SecretString::expose_secret),
+        refresh_token: secret
+            .refresh_token
+            .as_ref()
+            .map(SecretString::expose_secret),
+        token_type: secret.token_type.as_deref(),
+        expires_at: secret.expires_at,
+        bearer_token: secret
+            .bearer_token
+            .as_ref()
+            .map(SecretString::expose_secret),
+    };
+    let serialized = serde_json::to_string(&payload)
+        .map(Zeroizing::new)
+        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
     let aad = build_aad(environment_id, connection_id, connector_id);
     let envelope = vault
         .encrypt(&serialized, &aad)
@@ -1169,7 +1204,7 @@ mod tests {
                     last_error: None,
                     mcp_server_url: None,
                     secret: Some(StoredConnectionSecret {
-                        access_token: Some("gho_secret_alice".to_owned()),
+                        access_token: Some("gho_secret_alice".to_owned().into()),
                         token_type: Some("Bearer".to_owned()),
                         ..Default::default()
                     }),
@@ -1193,7 +1228,7 @@ mod tests {
                     last_error: None,
                     mcp_server_url: None,
                     secret: Some(StoredConnectionSecret {
-                        access_token: Some("lin_secret_alice".to_owned()),
+                        access_token: Some("lin_secret_alice".to_owned().into()),
                         token_type: Some("Bearer".to_owned()),
                         ..Default::default()
                     }),
@@ -1231,7 +1266,8 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .access_token
-                .as_deref(),
+                .as_ref()
+                .map(SecretString::expose_secret),
             Some("lin_secret_alice")
         );
 

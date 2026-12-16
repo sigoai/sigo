@@ -45,7 +45,7 @@ impl BotSnapshotsServiceState {
         GetSnapshotKeyResponse {
             environment_id: self.bots.environment_id.clone(),
             key_id: key.key_id.clone(),
-            key_base64_url: key.key_base64_url.clone(),
+            key_base64_url: key.key_base64_url.expose_secret().to_owned(),
         }
     }
 }

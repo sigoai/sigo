@@ -14,11 +14,13 @@
 //! - Strips upstream security-header overrides and enforces `CSP: sandbox`, `Cache-Control: no-store`,
 //!   `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`.
 
+use sigo_types::secret::SecretString;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use zeroize::Zeroizing;
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine as _;
@@ -90,20 +92,22 @@ const STRIPPED_UPSTREAM_HEADERS: &[&str] = &[
 ];
 
 /// Wire payload arriving after `RELAY_PREVIEW_REQUEST` on the Relay control WebSocket.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// No `Debug`: the path and cookie carry preview grants and session secrets.
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewProxyRequest {
     pub request_id: String,
     pub method: String,
     pub path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cookie: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
+    pub cookie: Option<SecretString>,
+    #[serde(default)]
     pub accept: Option<String>,
 }
 
 /// Wire payload emitted after `RELAY_PREVIEW_RESPONSE` on the Relay control WebSocket.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// No `Debug`: the headers can carry a preview session cookie.
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewProxyResponse {
     pub request_id: String,
@@ -125,8 +129,8 @@ pub struct IssuePreviewGrantInput {
 
 #[derive(Debug, Clone)]
 pub struct IssuedPreviewGrant {
-    pub grant_token: String,
-    pub redeem_path: String,
+    pub grant_token: SecretString,
+    pub redeem_path: SecretString,
     pub preview_origin: Option<String>,
     pub expires_at: i64,
 }
@@ -156,12 +160,13 @@ struct PreviewSessionRecord {
 #[derive(Debug, Clone)]
 struct RedeemedPreviewSession {
     session_id: String,
-    cookie_secret: String,
+    cookie_secret: SecretString,
     redirect_target: String,
     max_age_sec: u64,
 }
 
-#[derive(Debug, Clone)]
+// No `Debug`: the headers can carry a preview session cookie.
+#[derive(Clone)]
 pub struct PreviewOutcome {
     pub status: u16,
     pub headers: BTreeMap<String, String>,
@@ -275,7 +280,7 @@ impl LivePreviewBroker {
         let now = now_unix_ms();
 
         let grant_token = random_base64url(32)?;
-        let digest_key = sha256_hex(grant_token.as_bytes());
+        let digest_key = sha256_hex(grant_token.expose_secret().as_bytes());
 
         let mut st = self.state.lock().expect("live preview state lock");
         prune_expired(&mut st, now);
@@ -291,10 +296,10 @@ impl LivePreviewBroker {
         let preview_origin = st.isolated_origin.clone();
         drop(st);
 
-        let redeem_path = format!(
+        let redeem_path = SecretString::new(format!(
             "/preview/redeem?grant={}",
-            url_encode_component(&grant_token)
-        );
+            url_encode_component(grant_token.expose_secret())
+        ));
         Some(IssuedPreviewGrant {
             grant_token,
             redeem_path,
@@ -392,7 +397,7 @@ impl LivePreviewBroker {
             .process_request(
                 &request.method,
                 &request.path,
-                request.cookie.as_deref(),
+                request.cookie.as_ref().map(SecretString::expose_secret),
                 request.accept.as_deref(),
                 MAX_TUNNELED_PREVIEW_BODY_BYTES,
                 access,
@@ -466,7 +471,7 @@ impl LivePreviewBroker {
             format!(
                 "sigo_preview_{}={}; HttpOnly; SameSite=Lax; Path=/preview/app/{}/; Max-Age={}",
                 redeemed.session_id,
-                redeemed.cookie_secret,
+                redeemed.cookie_secret.expose_secret(),
                 redeemed.session_id,
                 redeemed.max_age_sec
             ),
@@ -507,7 +512,7 @@ impl LivePreviewBroker {
 
         let session_id = random_hex(12)?;
         let cookie_secret = random_base64url(32)?;
-        let secret_digest = sha256_bytes(cookie_secret.as_bytes());
+        let secret_digest = sha256_bytes(cookie_secret.expose_secret().as_bytes());
 
         let max_age_sec = {
             let mut st = self.state.lock().expect("live preview state lock");
@@ -750,8 +755,8 @@ async fn execute_open_or_wake_preview(
         proof_id: resolved_proof_id,
         title,
         state: "ready".to_owned(),
-        grant_token: grant.grant_token,
-        redeem_path: grant.redeem_path,
+        grant_token: grant.grant_token.expose_secret().to_owned(),
+        redeem_path: grant.redeem_path.expose_secret().to_owned(),
         preview_origin: grant.preview_origin.unwrap_or_default(),
         expires_at: grant.expires_at,
     })
@@ -1359,10 +1364,10 @@ fn sha256_hex(input: &[u8]) -> String {
     hex
 }
 
-fn random_base64url(len: usize) -> Option<String> {
-    let mut buf = vec![0u8; len];
-    SystemRandom::new().fill(&mut buf).ok()?;
-    Some(URL_SAFE_NO_PAD.encode(buf))
+fn random_base64url(len: usize) -> Option<SecretString> {
+    let mut buf = Zeroizing::new(vec![0u8; len]);
+    SystemRandom::new().fill(buf.as_mut_slice()).ok()?;
+    Some(SecretString::new(URL_SAFE_NO_PAD.encode(buf.as_slice())))
 }
 
 fn random_hex(len: usize) -> Option<String> {
@@ -1471,7 +1476,7 @@ mod tests {
                 PreviewProxyRequest {
                     request_id: "req-1".to_owned(),
                     method: "GET".to_owned(),
-                    path: grant.redeem_path.clone(),
+                    path: grant.redeem_path.expose_secret().to_owned(),
                     cookie: None,
                     accept: None,
                 },
@@ -1492,7 +1497,7 @@ mod tests {
                 PreviewProxyRequest {
                     request_id: "req-2".to_owned(),
                     method: "GET".to_owned(),
-                    path: grant.redeem_path.clone(),
+                    path: grant.redeem_path.expose_secret().to_owned(),
                     cookie: None,
                     accept: None,
                 },
@@ -1523,7 +1528,7 @@ mod tests {
                     request_id: "req-4".to_owned(),
                     method: "GET".to_owned(),
                     path: location.clone(),
-                    cookie: Some(cookie_pair.clone()),
+                    cookie: Some(cookie_pair.clone().into()),
                     accept: Some("text/html".to_owned()),
                 },
                 None,
@@ -1556,7 +1561,7 @@ mod tests {
                     request_id: "req-5".to_owned(),
                     method: "GET".to_owned(),
                     path: location.clone(),
-                    cookie: Some(cookie_pair),
+                    cookie: Some(cookie_pair.into()),
                     accept: None,
                 },
                 None,
@@ -1597,7 +1602,7 @@ mod tests {
             .write_all(
                 format!(
                     "GET {} HTTP/1.1\r\nHost: evil.example:{port}\r\nConnection: close\r\n\r\n",
-                    grant.redeem_path
+                    grant.redeem_path.expose_secret()
                 )
                 .as_bytes(),
             )
@@ -1614,7 +1619,7 @@ mod tests {
             .write_all(
                 format!(
                     "GET {} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n",
-                    grant.redeem_path
+                    grant.redeem_path.expose_secret()
                 )
                 .as_bytes(),
             )

@@ -162,7 +162,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     );
 
     let account_jwt = client.mint_account_token(&f.session_token).await.unwrap();
-    assert_eq!(account_jwt.split('.').count(), 3);
+    assert_eq!(account_jwt.expose_secret().split('.').count(), 3);
 
     // 3. Environment link, list, status, rename, channel-key rotation, bootstrap grant
     let env_id = Uuid::new_v4().to_string();
@@ -270,7 +270,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         .request_bootstrap_grant(&f.session_token, &env_id, &device_key)
         .await
         .unwrap();
-    assert_eq!(grant.split('.').count(), 3);
+    assert_eq!(grant.expose_secret().split('.').count(), 3);
 
     // 4. Relay v2 Host registration (`challenge` -> `proof` -> `ready`, latency, standby)
     let mut relay_host = RelayHostConnection::connect(&relay_origin, &env_id, &signer, false)

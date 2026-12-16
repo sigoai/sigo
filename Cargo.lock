@@ -2264,12 +2264,14 @@ dependencies = [
  "sigo-runtime",
  "sigo-service-client",
  "sigo-store",
+ "sigo-types",
  "tar",
  "tokio",
  "unicode-width 0.2.3",
  "url",
  "uuid",
  "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]
@@ -2282,8 +2284,10 @@ dependencies = [
  "prost",
  "serde",
  "serde_json",
+ "sigo-types",
  "thiserror",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -2307,6 +2311,7 @@ dependencies = [
  "sigo-release",
  "sigo-service-client",
  "sigo-store",
+ "sigo-types",
  "thiserror",
  "tokio",
  "tokio-tungstenite",
@@ -2314,6 +2319,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -2388,12 +2394,14 @@ dependencies = [
  "sigo-protocol",
  "sigo-service-client",
  "sigo-store",
+ "sigo-types",
  "thiserror",
  "tokio",
  "tracing",
  "url",
  "uuid",
  "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]
@@ -2409,6 +2417,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sigo-types",
  "thiserror",
  "tokio",
  "tokio-tungstenite",

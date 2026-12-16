@@ -3,6 +3,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
+use sigo_types::secret::SecretString;
 use url::Url;
 
 use crate::ServiceClient;
@@ -18,9 +19,9 @@ pub const DEVICE_CLIENT_ID: &str = "sigo-cli";
 pub const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
 
 /// RFC 8628 §3.2 device authorization code returned by `POST /api/auth/device/code`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct DeviceCode {
-    pub device_code: String,
+    pub device_code: SecretString,
     pub user_code: String,
     pub verification_uri: String,
     pub verification_uri_complete: String,
@@ -29,9 +30,9 @@ pub struct DeviceCode {
 }
 
 /// Outcome of a single `POST /api/auth/device/token` poll (RFC 8628 §3.5).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum DeviceTokenPoll {
-    Token(String),
+    Token(SecretString),
     AuthorizationPending,
     SlowDown,
     RateLimited { retry_after_ms: Option<u64> },
@@ -118,15 +119,15 @@ pub struct AccountSession {
     pub personal_access_token: Option<PersonalAccessTokenInfo>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct BrowserTokenExchange {
-    pub token: String,
+    pub token: SecretString,
     pub user: AccountUser,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct PkceAuthorizationCode {
-    pub identifier: String,
+    pub identifier: SecretString,
     pub state: String,
 }
 
@@ -141,8 +142,12 @@ pub fn decode_pkce_authorization_code(raw: &str) -> Option<PkceAuthorizationCode
     }
     let bytes = URL_SAFE_NO_PAD.decode(raw).ok()?;
     let parsed: PkceAuthorizationCode = serde_json::from_slice(&bytes).ok()?;
-    if !(16..=128).contains(&parsed.identifier.len())
-        || !parsed.identifier.bytes().all(|b| b.is_ascii_alphanumeric())
+    if !(16..=128).contains(&parsed.identifier.expose_secret().len())
+        || !parsed
+            .identifier
+            .expose_secret()
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric())
     {
         return None;
     }
@@ -166,7 +171,7 @@ struct BrowserTokenRequest<'a> {
 
 #[derive(Deserialize)]
 struct AccountTokenResponse {
-    token: String,
+    token: SecretString,
 }
 
 #[derive(Serialize)]
@@ -183,7 +188,7 @@ struct DeviceTokenRequest<'a> {
 
 #[derive(Deserialize)]
 struct DeviceTokenSuccessBody {
-    access_token: String,
+    access_token: SecretString,
     token_type: String,
 }
 
@@ -362,7 +367,7 @@ impl ServiceClient {
             .json()
             .await
             .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
-        if exchanged.token.is_empty() {
+        if exchanged.token.expose_secret().is_empty() {
             return Err(ServiceError::InvalidResponse(
                 "empty session token in exchange response".to_owned(),
             ));
@@ -395,7 +400,7 @@ impl ServiceClient {
     }
 
     /// Mints a short-lived (15 min) Account JWT (`GET /api/auth/token`) for Relay/WS admission.
-    pub async fn mint_account_token(&self, bearer: &str) -> ServiceResult<String> {
+    pub async fn mint_account_token(&self, bearer: &str) -> ServiceResult<SecretString> {
         let url = self.endpoint(&format!("{ACCOUNT_AUTH_PATH}/token"))?;
         let response = self.http().get(url).bearer_auth(bearer).send().await?;
         let status = response.status();
@@ -416,7 +421,7 @@ impl ServiceClient {
             .json()
             .await
             .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
-        if body.token.is_empty() || body.token.len() > 4096 {
+        if !(1..=4096).contains(&body.token.expose_secret().len()) {
             return Err(ServiceError::InvalidResponse(
                 "invalid account token length".to_owned(),
             ));
@@ -450,7 +455,7 @@ impl ServiceClient {
             .json()
             .await
             .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
-        if code.device_code.is_empty()
+        if code.device_code.expose_secret().is_empty()
             || code.user_code.is_empty()
             || code.expires_in == 0
             || code.interval == 0
@@ -488,7 +493,7 @@ impl ServiceClient {
                 .json()
                 .await
                 .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
-            if body.access_token.is_empty() || body.token_type != "Bearer" {
+            if body.access_token.expose_secret().is_empty() || body.token_type != "Bearer" {
                 return Err(ServiceError::InvalidResponse(
                     "unexpected device token response".to_owned(),
                 ));
@@ -526,7 +531,7 @@ mod tests {
             r#"{"identifier":"AbCdEf0123456789xyz","state":"cli-4321-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"}"#,
         );
         let decoded = decode_pkce_authorization_code(&encoded).unwrap();
-        assert_eq!(decoded.identifier, "AbCdEf0123456789xyz");
+        assert_eq!(decoded.identifier.expose_secret(), "AbCdEf0123456789xyz");
         assert!(decoded.state.starts_with("cli-4321-"));
 
         assert!(decode_pkce_authorization_code("short").is_none());

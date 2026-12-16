@@ -9,6 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sigo_types::secret::SecretBytes;
 
 use crate::error::{ServiceError, ServiceResult};
 
@@ -50,7 +51,7 @@ pub fn normalize_p256_low_s(sig: &mut [u8; 64]) {
 /// P-256 ECDSA key pair representing an Environment identity.
 pub struct EnvironmentSigner {
     key_pair: EcdsaKeyPair,
-    pkcs8_der: Vec<u8>,
+    pkcs8_der: SecretBytes,
     public_key_b64u: String,
     rng: SystemRandom,
 }
@@ -83,13 +84,13 @@ impl EnvironmentSigner {
         let public_key_b64u = URL_SAFE_NO_PAD.encode(public_bytes);
         Ok(Self {
             key_pair,
-            pkcs8_der: pkcs8_der.to_vec(),
+            pkcs8_der: SecretBytes::new(pkcs8_der.to_vec()),
             public_key_b64u,
             rng: SystemRandom::new(),
         })
     }
 
-    pub fn pkcs8_der(&self) -> &[u8] {
+    pub fn pkcs8_der(&self) -> &SecretBytes {
         &self.pkcs8_der
     }
 
@@ -275,7 +276,7 @@ mod tests {
         assert_eq!(signer.public_key_b64u().len(), 87);
         assert!(signer.public_key_b64u().starts_with('B'));
 
-        let restored = EnvironmentSigner::from_pkcs8(signer.pkcs8_der()).unwrap();
+        let restored = EnvironmentSigner::from_pkcs8(signer.pkcs8_der().expose_secret()).unwrap();
         assert_eq!(restored.public_key_b64u(), signer.public_key_b64u());
 
         let sig = signer.sign_raw(b"hello").unwrap();

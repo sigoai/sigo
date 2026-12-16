@@ -234,8 +234,11 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
 
     // Redeem a single-use Local owner token via POST /api/local/session for the HttpOnly cookie.
     let session_cookie = {
-        let token = issue_local_owner_token(&owner.secret, sigo_daemon::loopback::now_unix_ms());
-        let body = format!(r#"{{"token":"{token}"}}"#);
+        let token = issue_local_owner_token(
+            owner.secret.expose_secret(),
+            sigo_daemon::loopback::now_unix_ms(),
+        );
+        let body = format!(r#"{{"token":"{}"}}"#, token.expose_secret());
         let mut s = TcpStream::connect(&host_port).await.unwrap();
         let req = format!(
             "POST /api/local/session HTTP/1.1\r\n\
@@ -467,7 +470,7 @@ fn seed_linked_environment_db(
     .unwrap();
     conn.execute(
         "INSERT OR REPLACE INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-        params![signer.pkcs8_der(), signer.public_key_b64u()],
+        params![signer.pkcs8_der().expose_secret(), signer.public_key_b64u()],
     )
     .unwrap();
     conn.execute(
@@ -579,10 +582,14 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
 
     // 3a. Verify certified channel-key refresh when initiator presents an unknown static key.
     {
-        let mut stale_data =
-            RelayDataChannel::connect_client(&relay_origin, &env_id, &account_jwt, &web_origin)
-                .await
-                .unwrap();
+        let mut stale_data = RelayDataChannel::connect_client(
+            &relay_origin,
+            &env_id,
+            account_jwt.expose_secret(),
+            &web_origin,
+        )
+        .await
+        .unwrap();
         stale_data
             .wait_paired(Some(Duration::from_secs(5)))
             .await
@@ -617,10 +624,14 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
 
     // 3b. Valid Noise NK handshake over Relay -> `/api/channel/ping`, `Hello`, and untrusted `Status` rejection.
     {
-        let mut data_ch =
-            RelayDataChannel::connect_client(&relay_origin, &env_id, &account_jwt, &web_origin)
-                .await
-                .unwrap();
+        let mut data_ch = RelayDataChannel::connect_client(
+            &relay_origin,
+            &env_id,
+            account_jwt.expose_secret(),
+            &web_origin,
+        )
+        .await
+        .unwrap();
         data_ch
             .wait_paired(Some(Duration::from_secs(5)))
             .await

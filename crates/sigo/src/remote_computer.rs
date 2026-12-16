@@ -212,7 +212,7 @@ pub(crate) fn build_remote_target(
         service_origin: catalog.service.as_str().to_owned(),
         computer_id: entry.computer.id.clone(),
         generation: generation.to_owned(),
-        bearer: catalog.bearer.clone(),
+        bearer: catalog.bearer.expose_secret().to_owned(),
     })
 }
 

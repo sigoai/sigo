@@ -6,6 +6,7 @@ pub mod rpc;
 pub mod store;
 pub mod watch;
 
+use sigo_types::secret::{SecretBytes, SecretString};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -48,10 +49,13 @@ pub struct ChannelGrantRedemption<'a> {
     pub label: Option<&'a ValidatedDeviceLabel>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum ChannelGrantResult {
     Trusted,
-    Pending { receipt: String, expires_at_ms: i64 },
+    Pending {
+        receipt: SecretString,
+        expires_at_ms: i64,
+    },
     InvalidGrant,
     DeviceRevoked,
     ServiceUnavailable,
@@ -327,7 +331,7 @@ impl AccessManager {
                 |row| {
                     Ok((
                         row.get::<_, Option<String>>(0)?,
-                        row.get::<_, Option<Vec<u8>>>(1)?,
+                        row.get::<_, Option<Vec<u8>>>(1)?.map(SecretBytes::new),
                     ))
                 },
             )
@@ -340,7 +344,7 @@ impl AccessManager {
                 return Some(pin);
             }
             if let Some(pkcs8) = secret
-                && let Ok(signer) = EnvironmentSigner::from_pkcs8(&pkcs8)
+                && let Ok(signer) = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret())
             {
                 return Some(signer.public_key_b64u().to_owned());
             }
@@ -403,7 +407,7 @@ struct RelayDeviceMutable {
     challenge: Option<String>,
     commitment: Option<String>,
     enrollment_running: bool,
-    pending_receipt: Option<String>,
+    pending_receipt: Option<SecretString>,
     approval_granted: bool,
     session_watch: Option<DeviceSessionWatch>,
 }
@@ -544,7 +548,7 @@ impl RelayDeviceContext {
         Some((challenge, commitment))
     }
 
-    pub fn finish_grant_redemption(&self, pending_receipt: Option<String>) {
+    pub fn finish_grant_redemption(&self, pending_receipt: Option<SecretString>) {
         let mut guard = self.state.lock().expect("relay device state lock poisoned");
         guard.enrollment_running = false;
         if let Some(receipt) = pending_receipt {
@@ -577,7 +581,7 @@ impl RelayDeviceContext {
             };
             receipt.clone()
         };
-        let status = access.store().approval_status(&receipt);
+        let status = access.store().approval_status(receipt.expose_secret());
         if status == ApprovalPollStatus::Approved {
             let upgraded = self.upgrade_to_trusted(access);
             if upgraded {
@@ -587,7 +591,7 @@ impl RelayDeviceContext {
                     guard.pending_receipt.take()
                 };
                 if let Some(token) = consumed {
-                    access.store().clear_approval_receipt(&token);
+                    access.store().clear_approval_receipt(token.expose_secret());
                 }
             }
         }
@@ -624,7 +628,9 @@ impl RelayDeviceContext {
             }
         };
         if let Some(receipt) = pending {
-            access.store().clear_approval_receipt(&receipt);
+            access
+                .store()
+                .clear_approval_receipt(receipt.expose_secret());
             return true;
         }
         false
@@ -856,7 +862,7 @@ mod tests {
         .unwrap();
         conn.execute(
             "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-            params![signer.pkcs8_der(), signer.public_key_b64u()],
+            params![signer.pkcs8_der().expose_secret(), signer.public_key_b64u()],
         )
         .unwrap();
         drop(conn);

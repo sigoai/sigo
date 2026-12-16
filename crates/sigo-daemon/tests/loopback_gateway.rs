@@ -227,15 +227,17 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
     // 5. Single-use token redemption succeeds once, fails on replay.
     let cred = read_local_owner_info(&state).expect("local-credential.json must exist");
     assert_eq!(cred.origin, daemon1.origin);
-    let token = issue_local_owner_token(&cred.secret, now_unix_ms());
-    let (status, headers, body) = redeem_token_http(port1, &daemon1.origin, &token).await;
+    let token = issue_local_owner_token(cred.secret.expose_secret(), now_unix_ms());
+    let (status, headers, body) =
+        redeem_token_http(port1, &daemon1.origin, token.expose_secret()).await;
     assert_eq!(status, 200, "body={body}");
     assert!(headers.contains("HttpOnly"));
     assert!(headers.contains("SameSite=Strict"));
     let cookie = extract_cookie_pair(&headers).expect("Set-Cookie missing");
     assert!(cookie.starts_with("sigo_local_"));
 
-    let (replay_status, _, _) = redeem_token_http(port1, &daemon1.origin, &token).await;
+    let (replay_status, _, _) =
+        redeem_token_http(port1, &daemon1.origin, token.expose_secret()).await;
     assert_eq!(replay_status, 403);
 
     // 6. Authenticated WebSocket mux on `/api/channel/local` negotiates `Hello` and streams
@@ -446,7 +448,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
             Some(StoredReplicaCredential {
                 account_id: "fixture-account".into(),
                 receipt_id: "fixture-receipt".into(),
-                bearer: "fixture-credential".into(),
+                bearer: "fixture-credential".to_owned().into(),
             })
         }))),
     };
@@ -505,8 +507,9 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
         .parse()
         .unwrap();
     let secret = read_local_owner_info(&state).unwrap();
-    let token = issue_local_owner_token(&secret.secret, now_unix_ms());
-    let (status, headers, _) = redeem_token_http(port, &restarted.origin, &token).await;
+    let token = issue_local_owner_token(secret.secret.expose_secret(), now_unix_ms());
+    let (status, headers, _) =
+        redeem_token_http(port, &restarted.origin, token.expose_secret()).await;
     assert_eq!(status, 200);
     let cookie = extract_cookie_pair(&headers).unwrap();
     let mut ws_req = format!("ws://127.0.0.1:{port}{LOCAL_CHANNEL_PATH}")

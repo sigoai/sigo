@@ -81,7 +81,8 @@ impl NativeExplainerService {
         let origin = ServiceOrigin::parse(&link.service_origin).map_err(|_| link_unavailable())?;
         let client = ServiceClient::new(origin).map_err(|_| link_unavailable())?;
         let identity = link.identity_pkcs8.ok_or_else(link_unavailable)?;
-        let signer = EnvironmentSigner::from_pkcs8(&identity).map_err(|_| link_unavailable())?;
+        let signer = EnvironmentSigner::from_pkcs8(identity.expose_secret())
+            .map_err(|_| link_unavailable())?;
         Ok(Self {
             state_dir: state_dir.to_owned(),
             environment_id: link.environment_id,

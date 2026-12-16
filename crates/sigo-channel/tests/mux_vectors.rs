@@ -623,7 +623,7 @@ async fn noise_session_rekeys_after_one_hour_and_continues_working() {
         ResponderKeySelector::Static(StaticEnvironmentKey {
             environment_id: "rekey-time-env".into(),
             public_key: rs_pub,
-            private_scalar: rs_scalar,
+            private_scalar: rs_scalar.into(),
         }),
         Box::new(|_| DeviceAdmission::Trusted),
     );

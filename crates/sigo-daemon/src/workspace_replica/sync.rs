@@ -1,6 +1,7 @@
 //! HTTP pull (`pull_workspace_replica`) and hibernating WebSocket live sync (`sync_workspace_replica`)
 //! built directly on `sigo_service_client::workspaces` with chunked staging for low peak memory.
 
+use sigo_types::secret::SecretString;
 use std::time::Duration;
 
 use sigo_service_client::workspaces::{
@@ -23,7 +24,7 @@ const MAX_RETRY_MS: u64 = 15_000;
 #[derive(Debug, Clone)]
 pub struct ReplicaCredential {
     pub scope: WorkspaceReplicaScope,
-    pub bearer: String,
+    pub bearer: SecretString,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,7 +93,7 @@ pub async fn pull_workspace_replica(
 
         let pulled = tokio::select! {
             res = client.pull_workspace_streaming(
-                &credential.bearer,
+                credential.bearer.expose_secret(),
                 workspace_id,
                 since_seq,
                 |collection, item| {
@@ -378,7 +379,8 @@ where
     F2: FnMut(),
 {
     let deadline = tokio::time::Instant::now() + INITIAL_CAUGHT_UP_DEADLINE;
-    let connect_fut = client.connect_workspace_sync(&credential.bearer, workspace_id, since_seq);
+    let connect_fut =
+        client.connect_workspace_sync(credential.bearer.expose_secret(), workspace_id, since_seq);
     let mut stream = tokio::select! {
         res = tokio::time::timeout_at(deadline, connect_fut) => match res {
             Ok(Ok(stream)) => stream,

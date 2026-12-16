@@ -578,7 +578,7 @@ async fn enroll_new_peer(
 
     let rpc = RpcClient::new(session.clone());
     let req = RedeemGrantRequest {
-        grant,
+        grant: grant.expose_secret().to_owned(),
         nonce: nonce.clone(),
         device: Some(DeviceLabel {
             name: source_name.to_owned(),
@@ -644,7 +644,7 @@ async fn prepare_peer(
     let Some(ref pkcs8) = link.identity_pkcs8 else {
         return PrepareOutcome::Error("failed");
     };
-    let Ok(identity) = EnvironmentSigner::from_pkcs8(pkcs8).map(Arc::new) else {
+    let Ok(identity) = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).map(Arc::new) else {
         return PrepareOutcome::Error("failed");
     };
 
@@ -742,7 +742,7 @@ async fn prepare_peer(
                     &target.bearer,
                     &relay_origin,
                     target_env,
-                    &account_jwt,
+                    account_jwt.expose_secret(),
                     Arc::clone(&identity),
                     &source_name,
                     timeout,
@@ -4583,7 +4583,10 @@ mod tests {
             .unwrap();
             conn.execute(
                 "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-                params![target_signer.pkcs8_der(), target_signer.public_key_b64u()],
+                params![
+                    target_signer.pkcs8_der().expose_secret(),
+                    target_signer.public_key_b64u()
+                ],
             )
             .unwrap();
             conn.execute(

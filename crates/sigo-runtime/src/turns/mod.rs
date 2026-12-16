@@ -34,6 +34,7 @@ use sigo_protocol::{
     DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_BOT_PAUSED, DOMAIN_CODE_DECISION_NOT_FOUND,
     DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_MODEL_NOT_READY,
 };
+use sigo_types::secret::SecretString;
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use uuid::Uuid;
 
@@ -780,7 +781,7 @@ impl TurnEngine {
                 {
                     Some(secret) => secret,
                     None if cred.mode == "custom_https" && cred.key_last4.is_empty() => {
-                        String::new()
+                        SecretString::new(String::new())
                     }
                     None => return Err("Model API key could not be decrypted.".to_owned()),
                 };

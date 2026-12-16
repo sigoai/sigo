@@ -226,7 +226,7 @@ async fn run_peer(cfg: InteropConfig, carrier: sigo_channel::CarrierParts) -> Re
             let static_key = StaticEnvironmentKey {
                 environment_id: cfg.environment_id.clone(),
                 public_key: rs_pub,
-                private_scalar: rs_scalar,
+                private_scalar: rs_scalar.into(),
             };
             let selector = if cfg.certified_key_preface {
                 let force_cert = cfg

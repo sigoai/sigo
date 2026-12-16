@@ -1,6 +1,7 @@
 //! Protobuf RPC handlers for `sigo.notifications.v1.NotificationsService`
 //! (`RegisterPush`, `OpenInboxFromPush`, `ReportHandoffFocus`, `ReportHandoffPresence`).
 
+use sigo_types::secret::SecretString;
 use std::sync::Arc;
 
 use prost::Message;
@@ -111,7 +112,7 @@ fn validate_register_push(req: RegisterPushRequest) -> Result<PushRegistrationIn
             }
             Some(LiveActivityKeyInput {
                 installation: la.installation,
-                display_key: la.display_key,
+                display_key: SecretString::new(la.display_key),
             })
         }
         None => None,
@@ -125,15 +126,15 @@ fn validate_register_push(req: RegisterPushRequest) -> Result<PushRegistrationIn
             }
             Some(GatewayCredentialInput {
                 gateway: cred.gateway,
-                credential: cred.credential,
+                credential: SecretString::new(cred.credential),
             })
         }
         None => None,
     };
     Ok(PushRegistrationInput {
         registration: req.registration,
-        encryption_key: req.encryption_key,
-        token: req.token,
+        encryption_key: SecretString::new(req.encryption_key),
+        token: SecretString::new(req.token),
         platform,
         done_only_when_away,
         live_activity,

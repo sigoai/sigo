@@ -327,7 +327,10 @@ pub async fn invoke_coding_plan_cli(
     );
     if let Some(ref bridge) = mcp_bridge {
         env.insert("SIGO_MCP_URL".to_owned(), bridge.url.clone());
-        env.insert("SIGO_MCP_TOKEN".to_owned(), bridge.token.clone());
+        env.insert(
+            "SIGO_MCP_TOKEN".to_owned(),
+            bridge.token.expose_secret().to_owned(),
+        );
         env.insert(
             "SIGO_MCP_CONFIG".to_owned(),
             bridge.config_path.to_string_lossy().into_owned(),

@@ -545,8 +545,8 @@ fn build_local_owner_urls(
         ));
     };
 
-    let signed_token =
-        (!info.secret.is_empty()).then(|| issue_local_owner_token(&info.secret, now_unix_ms()));
+    let signed_token = (!info.secret.expose_secret().is_empty())
+        .then(|| issue_local_owner_token(info.secret.expose_secret(), now_unix_ms()));
 
     let mut base = Url::parse(&info.origin).map_err(|_| {
         CliError::new(
@@ -559,7 +559,7 @@ fn build_local_owner_urls(
     {
         let mut pairs = base.query_pairs_mut();
         if include_query_token && let Some(ref token) = signed_token {
-            pairs.append_pair("token", token);
+            pairs.append_pair("token", token.expose_secret());
         }
         for (k, v) in query {
             pairs.append_pair(k, v);
@@ -571,7 +571,7 @@ fn build_local_owner_urls(
     if !include_query_token && let Some(ref token) = signed_token {
         let mut frag = Url::parse("http://localhost/").expect("static base URL");
         frag.query_pairs_mut()
-            .append_pair(LOCAL_OWNER_FRAGMENT_PARAM, token);
+            .append_pair(LOCAL_OWNER_FRAGMENT_PARAM, token.expose_secret());
         if let Some(encoded) = frag.query() {
             launch.set_fragment(Some(encoded));
         }

@@ -51,6 +51,17 @@ fn key_from_slice_requires_exactly_32_bytes() {
 }
 
 #[test]
+fn key_can_be_filled_in_place_and_propagates_fill_errors() {
+    let key = SecretKey32::try_init(|buf| {
+        buf.fill(3);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(key.expose_secret(), &[3; 32]);
+    assert_eq!(SecretKey32::try_init(|_| Err("rng")).unwrap_err(), "rng");
+}
+
+#[test]
 fn secrets_zeroize_on_drop_and_cannot_be_serialized_or_compared() {
     fn zeroizes<T: ZeroizeOnDrop>() {}
     zeroizes::<SecretString>();

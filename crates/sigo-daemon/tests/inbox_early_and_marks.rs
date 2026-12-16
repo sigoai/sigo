@@ -167,8 +167,8 @@ async fn redeem_local_cookie(state_dir: &Path, origin: &str) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64;
-    let token = issue_local_owner_token(&info.secret, now_ms);
-    let body = serde_json::json!({ "token": token }).to_string();
+    let token = issue_local_owner_token(info.secret.expose_secret(), now_ms);
+    let body = serde_json::json!({ "token": token.expose_secret() }).to_string();
     let host_port = origin.strip_prefix("http://").expect("http origin");
     let mut tcp = TcpStream::connect(host_port)
         .await
