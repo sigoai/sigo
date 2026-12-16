@@ -145,3 +145,10 @@ export {
   taskLabelNameKey,
   type TaskLabelReference,
 } from "./domain/task-labels.ts";
+
+export {
+  TASK_WRITE_REASON_LIMIT,
+  taskWriteAttributionSchema,
+  type TaskWriteAttribution,
+} from "./domain/task-write-attribution.ts";
+export { mergeTaskLabelActivity, type TaskActivityEvent } from "./domain/task-activity.ts";

@@ -280,7 +280,12 @@ it("restores each bulk field and rejects the whole Undo after an ABA edit", asyn
     const second = await fixture.create("second", { statusId: "status_backlog" });
     const patch = { statusId: "status_in_progress", priority: "high", ownerId: "other-member" };
     const update = () =>
-      fixture.mutate("tasks.updateMany", { ids: [first.id, second.id], patch, undoable: true });
+      fixture.mutate("tasks.updateMany", {
+        ids: [first.id, second.id],
+        patch,
+        undoable: true,
+        via: "Codex",
+      });
     const undo = (operationId: string, actor = "owner") =>
       fixture.mutate("tasks.undoBulk", { operationId }, crypto.randomUUID(), actor);
     const bulk = await update();

@@ -91,6 +91,8 @@ const storedEventRowSchema = z.object({
   kind: taskEventKindSchema,
   actor_account_id: z.string().nullable(),
   actor_name: z.string().nullable(),
+  via: z.string().nullable(),
+  reason: z.string().nullable(),
   from_value: z.string().nullable(),
   to_value: z.string().nullable(),
   previous_owner_name: z.string().nullable().optional(),
@@ -244,6 +246,8 @@ export function toTaskEvent(raw: Record<string, unknown>): TaskEvent {
     kind: row.kind,
     actorAccountId: row.actor_account_id,
     actorName: row.actor_name,
+    ...(row.via !== null && { via: row.via }),
+    ...(row.reason !== null && { reason: row.reason }),
     fromValue: row.from_value,
     toValue: row.to_value,
     ...(row.previous_owner_name !== undefined &&

@@ -46,7 +46,7 @@ export function handleListEventsQuery(
   }
   const rows = ctx.store.all(
     `SELECT id, task_id, kind, actor_account_id, actor_name, from_value, to_value,
-            previous_owner_name, next_owner_name, note, created_at, payload_json
+            previous_owner_name, next_owner_name, note, created_at, payload_json, via, reason
      FROM task_events
      WHERE task_id = ?
      ORDER BY created_at ASC, rowid ASC`,

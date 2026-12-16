@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { taskWriteReasonSchema, taskWriteViaSchema } from "./task-write-attribution.ts";
+
 // Task Activity system events and timeline collapse rules (Decision 0071, Decision 0072, Decision 0124).
 
 export const MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE = "marked accepted without review";
@@ -100,6 +102,8 @@ export const taskEventSchema: z.ZodObject<{
   kind: typeof taskEventKindSchema;
   actorAccountId: z.ZodNullable<z.ZodString>;
   actorName: z.ZodNullable<z.ZodString>;
+  via: z.ZodOptional<typeof taskWriteViaSchema>;
+  reason: z.ZodOptional<typeof taskWriteReasonSchema>;
   fromValue: z.ZodNullable<z.ZodString>;
   toValue: z.ZodNullable<z.ZodString>;
   previousOwnerName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
@@ -113,6 +117,8 @@ export const taskEventSchema: z.ZodObject<{
   kind: taskEventKindSchema,
   actorAccountId: z.string().nullable(),
   actorName: z.string().nullable(),
+  via: taskWriteViaSchema.optional(),
+  reason: taskWriteReasonSchema.optional(),
   fromValue: z.string().nullable(),
   toValue: z.string().nullable(),
   previousOwnerName: z.string().nullable().optional(),
@@ -182,7 +188,9 @@ export function formatTaskEventSummary(
         changes.push("added " + list.format(labels.addedLabels.map(({ name }) => name)));
       if (labels?.removedLabels.length)
         changes.push("removed " + list.format(labels.removedLabels.map(({ name }) => name)));
-      return changes.length ? actor + " " + changes.join(", ") : actor + " changed labels";
+      return changes.length
+        ? actor + " " + changes.join(", ")
+        : actor + (labels ? " made no lasting label changes" : " changed labels");
     }
     case "parent_task_changed": {
       if (event.note) return event.note;
