@@ -23,12 +23,16 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=active / filter / no-match / create / edit / name-taken / color / menu, platform=desktop | desktop | partial | 2 |
+| state=active / filter / no-match / create / edit / color / menu, platform=desktop | desktop | partial | 2 |
+| state=name-taken, platform=desktop | desktop | partial | 1 |
 | state=empty / move-to-group / group-menu / new-group / group-one / group-deleted, platform=desktop | desktop | partial | 1 |
-| state=merge / archived / deleted / restore-name / merged / label-archived / label-deleted / undo-refused, platform=desktop | desktop | not-started | 0 |
-| state=active / filter / no-match / create / edit / name-taken / color / menu, platform=web | web | partial | 2 |
+| state=archived / deleted / restore-name / label-archived / label-deleted, platform=desktop | desktop | not-started | 0 |
+| state=merge / merged / undo-refused, platform=desktop | desktop | partial | 1 |
+| state=active / filter / no-match / create / edit / color / menu, platform=web | web | partial | 2 |
+| state=name-taken, platform=web | web | partial | 1 |
 | state=empty / move-to-group / group-menu / new-group / group-one / group-deleted, platform=web | web | partial | 1 |
-| state=merge / archived / deleted / restore-name / merged / label-archived / label-deleted / undo-refused, platform=web | web | not-started | 0 |
+| state=archived / deleted / restore-name / label-archived / label-deleted, platform=web | web | not-started | 0 |
+| state=merge / merged / undo-refused, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceLabels` into `docs/design/export/DeskWorkspaceLabels/`, 2×, not committed):
 
@@ -44,12 +48,12 @@ State screenshots (run `pnpm design:render DeskWorkspaceLabels` into `docs/desig
 | platform=desktop, state=create | light | `DeskWorkspaceLabels/platform-desktop__state-create.light.png` |
 | platform=desktop, state=edit | dark | `DeskWorkspaceLabels/platform-desktop__state-edit.dark.png` |
 | platform=desktop, state=edit | light | `DeskWorkspaceLabels/platform-desktop__state-edit.light.png` |
-| platform=desktop, state=name-taken | dark | `DeskWorkspaceLabels/platform-desktop__state-name-taken.dark.png` |
-| platform=desktop, state=name-taken | light | `DeskWorkspaceLabels/platform-desktop__state-name-taken.light.png` |
 | platform=desktop, state=color | dark | `DeskWorkspaceLabels/platform-desktop__state-color.dark.png` |
 | platform=desktop, state=color | light | `DeskWorkspaceLabels/platform-desktop__state-color.light.png` |
 | platform=desktop, state=menu | dark | `DeskWorkspaceLabels/platform-desktop__state-menu.dark.png` |
 | platform=desktop, state=menu | light | `DeskWorkspaceLabels/platform-desktop__state-menu.light.png` |
+| platform=desktop, state=name-taken | dark | `DeskWorkspaceLabels/platform-desktop__state-name-taken.dark.png` |
+| platform=desktop, state=name-taken | light | `DeskWorkspaceLabels/platform-desktop__state-name-taken.light.png` |
 | platform=desktop, state=empty | dark | `DeskWorkspaceLabels/platform-desktop__state-empty.dark.png` |
 | platform=desktop, state=empty | light | `DeskWorkspaceLabels/platform-desktop__state-empty.light.png` |
 | platform=desktop, state=move-to-group | dark | `DeskWorkspaceLabels/platform-desktop__state-move-to-group.dark.png` |
@@ -62,20 +66,20 @@ State screenshots (run `pnpm design:render DeskWorkspaceLabels` into `docs/desig
 | platform=desktop, state=group-one | light | `DeskWorkspaceLabels/platform-desktop__state-group-one.light.png` |
 | platform=desktop, state=group-deleted | dark | `DeskWorkspaceLabels/platform-desktop__state-group-deleted.dark.png` |
 | platform=desktop, state=group-deleted | light | `DeskWorkspaceLabels/platform-desktop__state-group-deleted.light.png` |
-| platform=desktop, state=merge | dark | `DeskWorkspaceLabels/platform-desktop__state-merge.dark.png` |
-| platform=desktop, state=merge | light | `DeskWorkspaceLabels/platform-desktop__state-merge.light.png` |
 | platform=desktop, state=archived | dark | `DeskWorkspaceLabels/platform-desktop__state-archived.dark.png` |
 | platform=desktop, state=archived | light | `DeskWorkspaceLabels/platform-desktop__state-archived.light.png` |
 | platform=desktop, state=deleted | dark | `DeskWorkspaceLabels/platform-desktop__state-deleted.dark.png` |
 | platform=desktop, state=deleted | light | `DeskWorkspaceLabels/platform-desktop__state-deleted.light.png` |
 | platform=desktop, state=restore-name | dark | `DeskWorkspaceLabels/platform-desktop__state-restore-name.dark.png` |
 | platform=desktop, state=restore-name | light | `DeskWorkspaceLabels/platform-desktop__state-restore-name.light.png` |
-| platform=desktop, state=merged | dark | `DeskWorkspaceLabels/platform-desktop__state-merged.dark.png` |
-| platform=desktop, state=merged | light | `DeskWorkspaceLabels/platform-desktop__state-merged.light.png` |
 | platform=desktop, state=label-archived | dark | `DeskWorkspaceLabels/platform-desktop__state-label-archived.dark.png` |
 | platform=desktop, state=label-archived | light | `DeskWorkspaceLabels/platform-desktop__state-label-archived.light.png` |
 | platform=desktop, state=label-deleted | dark | `DeskWorkspaceLabels/platform-desktop__state-label-deleted.dark.png` |
 | platform=desktop, state=label-deleted | light | `DeskWorkspaceLabels/platform-desktop__state-label-deleted.light.png` |
+| platform=desktop, state=merge | dark | `DeskWorkspaceLabels/platform-desktop__state-merge.dark.png` |
+| platform=desktop, state=merge | light | `DeskWorkspaceLabels/platform-desktop__state-merge.light.png` |
+| platform=desktop, state=merged | dark | `DeskWorkspaceLabels/platform-desktop__state-merged.dark.png` |
+| platform=desktop, state=merged | light | `DeskWorkspaceLabels/platform-desktop__state-merged.light.png` |
 | platform=desktop, state=undo-refused | dark | `DeskWorkspaceLabels/platform-desktop__state-undo-refused.dark.png` |
 | platform=desktop, state=undo-refused | light | `DeskWorkspaceLabels/platform-desktop__state-undo-refused.light.png` |
 | platform=web, state=active | dark | `DeskWorkspaceLabels/platform-web__state-active.dark.png` |
@@ -88,12 +92,12 @@ State screenshots (run `pnpm design:render DeskWorkspaceLabels` into `docs/desig
 | platform=web, state=create | light | `DeskWorkspaceLabels/platform-web__state-create.light.png` |
 | platform=web, state=edit | dark | `DeskWorkspaceLabels/platform-web__state-edit.dark.png` |
 | platform=web, state=edit | light | `DeskWorkspaceLabels/platform-web__state-edit.light.png` |
-| platform=web, state=name-taken | dark | `DeskWorkspaceLabels/platform-web__state-name-taken.dark.png` |
-| platform=web, state=name-taken | light | `DeskWorkspaceLabels/platform-web__state-name-taken.light.png` |
 | platform=web, state=color | dark | `DeskWorkspaceLabels/platform-web__state-color.dark.png` |
 | platform=web, state=color | light | `DeskWorkspaceLabels/platform-web__state-color.light.png` |
 | platform=web, state=menu | dark | `DeskWorkspaceLabels/platform-web__state-menu.dark.png` |
 | platform=web, state=menu | light | `DeskWorkspaceLabels/platform-web__state-menu.light.png` |
+| platform=web, state=name-taken | dark | `DeskWorkspaceLabels/platform-web__state-name-taken.dark.png` |
+| platform=web, state=name-taken | light | `DeskWorkspaceLabels/platform-web__state-name-taken.light.png` |
 | platform=web, state=empty | dark | `DeskWorkspaceLabels/platform-web__state-empty.dark.png` |
 | platform=web, state=empty | light | `DeskWorkspaceLabels/platform-web__state-empty.light.png` |
 | platform=web, state=move-to-group | dark | `DeskWorkspaceLabels/platform-web__state-move-to-group.dark.png` |
@@ -106,20 +110,20 @@ State screenshots (run `pnpm design:render DeskWorkspaceLabels` into `docs/desig
 | platform=web, state=group-one | light | `DeskWorkspaceLabels/platform-web__state-group-one.light.png` |
 | platform=web, state=group-deleted | dark | `DeskWorkspaceLabels/platform-web__state-group-deleted.dark.png` |
 | platform=web, state=group-deleted | light | `DeskWorkspaceLabels/platform-web__state-group-deleted.light.png` |
-| platform=web, state=merge | dark | `DeskWorkspaceLabels/platform-web__state-merge.dark.png` |
-| platform=web, state=merge | light | `DeskWorkspaceLabels/platform-web__state-merge.light.png` |
 | platform=web, state=archived | dark | `DeskWorkspaceLabels/platform-web__state-archived.dark.png` |
 | platform=web, state=archived | light | `DeskWorkspaceLabels/platform-web__state-archived.light.png` |
 | platform=web, state=deleted | dark | `DeskWorkspaceLabels/platform-web__state-deleted.dark.png` |
 | platform=web, state=deleted | light | `DeskWorkspaceLabels/platform-web__state-deleted.light.png` |
 | platform=web, state=restore-name | dark | `DeskWorkspaceLabels/platform-web__state-restore-name.dark.png` |
 | platform=web, state=restore-name | light | `DeskWorkspaceLabels/platform-web__state-restore-name.light.png` |
-| platform=web, state=merged | dark | `DeskWorkspaceLabels/platform-web__state-merged.dark.png` |
-| platform=web, state=merged | light | `DeskWorkspaceLabels/platform-web__state-merged.light.png` |
 | platform=web, state=label-archived | dark | `DeskWorkspaceLabels/platform-web__state-label-archived.dark.png` |
 | platform=web, state=label-archived | light | `DeskWorkspaceLabels/platform-web__state-label-archived.light.png` |
 | platform=web, state=label-deleted | dark | `DeskWorkspaceLabels/platform-web__state-label-deleted.dark.png` |
 | platform=web, state=label-deleted | light | `DeskWorkspaceLabels/platform-web__state-label-deleted.light.png` |
+| platform=web, state=merge | dark | `DeskWorkspaceLabels/platform-web__state-merge.dark.png` |
+| platform=web, state=merge | light | `DeskWorkspaceLabels/platform-web__state-merge.light.png` |
+| platform=web, state=merged | dark | `DeskWorkspaceLabels/platform-web__state-merged.dark.png` |
+| platform=web, state=merged | light | `DeskWorkspaceLabels/platform-web__state-merged.light.png` |
 | platform=web, state=undo-refused | dark | `DeskWorkspaceLabels/platform-web__state-undo-refused.dark.png` |
 | platform=web, state=undo-refused | light | `DeskWorkspaceLabels/platform-web__state-undo-refused.light.png` |
 

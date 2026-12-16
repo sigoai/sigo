@@ -30,21 +30,24 @@ export function TaskLabelPicker({
   inputRef,
   getSuggestions,
   getRecent,
+  mergePreview,
   onToggle,
   onCreate,
   onEscape,
 }: {
   readonly labels: readonly TaskLabelRow[];
   readonly groups: ReadonlyMap<string, TaskLabelGroupRow>;
-  readonly onAddStarterLabels: () => void;
+  readonly onAddStarterLabels?: (() => void) | undefined;
   readonly assigned: readonly TaskLabelRow[];
   readonly inputRef: RefObject<HTMLInputElement | null>;
   readonly getSuggestions?: (() => readonly string[]) | undefined;
   readonly getRecent?: (() => readonly string[]) | undefined;
   readonly onToggle: (id: string, add: boolean) => void;
-  readonly onCreate: (name: string) => void;
+  readonly onCreate?: ((name: string) => void) | undefined;
+  readonly mergePreview?: { readonly name: string; readonly taskCount: number };
   readonly onEscape: () => void;
 }) {
+  const prompt = mergePreview ? `Merge ${mergePreview.name} into…` : "Search or create a label";
   const manageLabels = useOptionalWorkspaceTasksSession()?.onManageLabels;
   const listId = useId();
   const descriptionId = useId();
@@ -59,7 +62,13 @@ export function TaskLabelPicker({
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const composing = useRef(false);
-  const { options, name, showCreate, atCapacity, invalidName } = taskLabelPickerOptions(
+  const {
+    options,
+    name,
+    showCreate: canCreate,
+    atCapacity,
+    invalidName,
+  } = taskLabelPickerOptions(
     labels,
     groups,
     openingAssignments,
@@ -68,9 +77,10 @@ export function TaskLabelPicker({
     recent,
     openingOrder,
   );
+  const showCreate = !mergePreview && canCreate;
   const assignmentIds = new Set(assigned.map(({ id }) => id));
   const createDisabled = atCapacity || invalidName;
-  const empty = !query && !labels.some(isCanonicalTaskLabel);
+  const empty = !mergePreview && !query && !labels.some(isCanonicalTaskLabel);
   const keys = options.map(({ label }) => LABEL_OPTION_PREFIX + label.id);
   if (showCreate && !createDisabled) keys.push(CREATE_OPTION);
   const defaultOption = query.trim()
@@ -96,11 +106,12 @@ export function TaskLabelPicker({
   function choose(key: string) {
     if (key === CREATE_OPTION) {
       if (!showCreate || createDisabled) return;
-      onCreate(name);
+      onCreate?.(name);
     } else {
       const option = options.find(({ label }) => LABEL_OPTION_PREFIX + label.id === key);
       if (!option) return;
       onToggle(option.label.id, !assignmentIds.has(option.label.id));
+      if (mergePreview) return;
     }
     clearSearch();
   }
@@ -141,13 +152,13 @@ export function TaskLabelPicker({
         <input
           ref={inputRef}
           role="combobox"
-          aria-label="Search or create a label"
+          aria-label={prompt}
           aria-expanded="true"
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={focusedKey ? optionId(focusedKey) : undefined}
           aria-describedby={empty ? undefined : descriptionId}
-          placeholder="Search or create a label"
+          placeholder={prompt}
           className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body-lg text-fg-on-popover outline-none placeholder:text-fg-subtle"
           value={query}
           onChange={(event) => {
@@ -171,16 +182,20 @@ export function TaskLabelPicker({
           >
             <X aria-hidden="true" className="size-2.5" />
           </button>
-        ) : (
+        ) : !mergePreview ? (
           <Kbd aria-hidden="true">L</Kbd>
-        )}
+        ) : null}
       </div>
       <div
         id={listId}
         role="listbox"
         aria-label="Task labels"
-        aria-multiselectable="true"
-        className={cn("max-h-84 overflow-y-auto", !empty && "p-1")}
+        aria-multiselectable={!mergePreview}
+        className={cn(
+          "max-h-84 overflow-y-auto",
+          !empty && "p-1",
+          mergePreview && !query.trim() && "h-84",
+        )}
       >
         {options.map(({ label, match, section, group }, index) => {
           const key = LABEL_OPTION_PREFIX + label.id;
@@ -222,7 +237,7 @@ export function TaskLabelPicker({
                 role="option"
                 tabIndex={-1}
                 id={optionId(key)}
-                aria-selected={checked}
+                aria-selected={mergePreview ? undefined : checked}
                 aria-label={
                   group
                     ? [
@@ -236,26 +251,28 @@ export function TaskLabelPicker({
                 className={cn(
                   ROW_CLASS,
                   "cursor-pointer hover:bg-fill-hover",
-                  focusedKey === key && "bg-fill-hover",
+                  focusedKey === key && (mergePreview ? "bg-fill-selected" : "bg-fill-hover"),
                 )}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => choose(key)}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "grid size-4 flex-none place-items-center border border-line-control",
-                    single ? "rounded-capsule" : "rounded-inner",
-                    checked && "border-fill-primary bg-fill-primary text-fg-on-primary",
-                  )}
-                >
-                  {checked &&
-                    (single ? (
-                      <span className="size-1.5 rounded-capsule bg-surface-popover" />
-                    ) : (
-                      <Check className="size-2.5" />
-                    ))}
-                </span>
+                {!mergePreview && (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "grid size-4 flex-none place-items-center border border-line-control",
+                      single ? "rounded-capsule" : "rounded-inner",
+                      checked && "border-fill-primary bg-fill-primary text-fg-on-primary",
+                    )}
+                  >
+                    {checked &&
+                      (single ? (
+                        <span className="size-1.5 rounded-capsule bg-surface-popover" />
+                      ) : (
+                        <Check className="size-2.5" />
+                      ))}
+                  </span>
+                )}
                 <TaskLabelDot color={label.color} />
                 <span
                   className={cn(
@@ -339,7 +356,7 @@ export function TaskLabelPicker({
             variant="accent"
             className="h-7.5 rounded-capsule px-3.5"
             onClick={() => {
-              onAddStarterLabels();
+              onAddStarterLabels?.();
               inputRef.current?.focus();
             }}
           >
@@ -352,10 +369,17 @@ export function TaskLabelPicker({
           id={descriptionId}
           className="flex h-12 flex-none items-center border-t border-line px-3.5 text-label leading-4 text-fg-muted"
         >
-          <span className="line-clamp-2">{activeLabel?.description}</span>
+          <span className="line-clamp-2">
+            {mergePreview && activeLabel && (
+              <span className="text-fg-on-popover">
+                {`${mergePreview.taskCount} ${mergePreview.taskCount === 1 ? "Task" : "Tasks"} with ${mergePreview.name} will show ${activeLabel.name}. `}
+              </span>
+            )}
+            {activeLabel?.description || (mergePreview && activeLabel ? "No description" : null)}
+          </span>
         </div>
       )}
-      {manageLabels && (
+      {!mergePreview && manageLabels && (
         <div className="border-t border-line px-2 py-1">
           <button
             type="button"

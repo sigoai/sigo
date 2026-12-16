@@ -1,5 +1,6 @@
 export * from "./contract/tasks.ts";
 export * from "./contract/task-labels.ts";
+export * from "./contract/task-label-merge.ts";
 export * from "./contract/task-context.ts";
 export * from "./contract/deleted-tasks.ts";
 export * from "./contract/task-disposition.ts";

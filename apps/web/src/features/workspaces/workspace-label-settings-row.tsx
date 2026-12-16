@@ -1,21 +1,11 @@
-import type { TaskLabelColor, TaskLabelRow } from "@sigo/tasks/contract";
+import type { TaskLabelColor, TaskLabelGroupRow, TaskLabelRow } from "@sigo/tasks/contract";
 import { Link } from "@tanstack/react-router";
-import { Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 
-import {
-  Button,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "../../ui/index.ts";
+import { Button, cn, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.ts";
 import { formatTaskDetailDate, TaskLabelDot } from "../tasks/index.ts";
 import { LabelColorPalette, labelColorName } from "./workspace-label-editor.tsx";
+import { WorkspaceLabelActions } from "./workspace-label-merge.tsx";
 import { workspaceLabelTasksLink } from "./workspaces-links.ts";
 
 const CELL_BUTTON =
@@ -34,6 +24,7 @@ export function WorkspaceLabelSettingsRow({
   onColor,
   onEdit,
   menuItems,
+  merge,
 }: {
   readonly label: TaskLabelRow;
   readonly workspaceId: string;
@@ -44,6 +35,11 @@ export function WorkspaceLabelSettingsRow({
   readonly onColor: (color: TaskLabelColor) => void;
   readonly onEdit: (focusDescription: boolean) => void;
   readonly menuItems: ReactNode;
+  readonly merge: {
+    readonly labels: readonly TaskLabelRow[];
+    readonly groups: ReadonlyMap<string, TaskLabelGroupRow>;
+    readonly onSelect: (target: TaskLabelRow) => void;
+  };
 }) {
   return (
     <div className={cn(ROW_GRID, "min-h-9 rounded-row hover:bg-fill-faint")}>
@@ -107,25 +103,16 @@ export function WorkspaceLabelSettingsRow({
         {author && author + ", "}
         {formatTaskDetailDate(label.updatedAt)}
       </time>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="small"
-            iconOnly
-            aria-label={`Actions for ${label.name}`}
-            className="size-6"
-          >
-            <Ellipsis aria-hidden="true" className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => onEdit(false)}>Rename</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onColorOpen(true)}>Change color</DropdownMenuItem>
-          {menuItems}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <WorkspaceLabelActions
+        label={label}
+        activeLabels={merge.labels}
+        groups={merge.groups}
+        taskCount={count}
+        onRename={() => onEdit(false)}
+        onColor={() => onColorOpen(true)}
+        onMerge={merge.onSelect}
+        menuItems={menuItems}
+      />
     </div>
   );
 }

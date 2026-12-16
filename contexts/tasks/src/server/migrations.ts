@@ -246,5 +246,13 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     taskBulkMigration,
     { version: 16, name: "task_label_undo", sql: taskLabelUndoSql },
     { version: 17, name: "task_label_groups", sql: taskLabelGroupsSql },
+    {
+      version: 18,
+      name: "task_label_merge_undo",
+      sql: `
+        ALTER TABLE task_labels ADD COLUMN merge_operation_id TEXT;
+        ALTER TABLE task_labels ADD COLUMN merge_actor_id TEXT;
+      `,
+    },
   ],
 };

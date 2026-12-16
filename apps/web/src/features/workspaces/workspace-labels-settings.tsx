@@ -24,11 +24,13 @@ import {
   useWorkspaceSyncCollection,
 } from "@sigo/workspaces/headless";
 import { Plus, Search, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { Button, cn, Input } from "../../ui/index.ts";
 import {
   isTaskComposingKey,
+  isEditableShortcutTarget,
+  TaskUndoToast,
   useOptionalWorkspaceTasksSession,
   type WorkspaceTasksContextValue,
 } from "../tasks/index.ts";
@@ -43,6 +45,7 @@ import {
   WorkspaceLabelGroupNotice,
   useWorkspaceLabelGroupNotice,
 } from "./workspace-label-group-notice.tsx";
+import { useWorkspaceLabelMerge } from "./workspace-label-merge.tsx";
 import { ROW_GRID, WorkspaceLabelSettingsRow } from "./workspace-label-settings-row.tsx";
 
 type Editor = {
@@ -80,6 +83,7 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
   const [editor, setEditor] = useState<Editor | null>(null);
   const [colorOpen, setColorOpen] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const sectionRef = useRef<HTMLElement>(null);
   const [groupEditor, setGroupEditor] = useState<{ group?: TaskLabelGroupRow; labelId?: string }>();
 
   const canonical = labels.filter(isCanonicalTaskLabel);
@@ -109,6 +113,7 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     }
     return next;
   }, [labels, tasks]);
+  const mergeAction = useWorkspaceLabelMerge(session, counts);
   const memberNames = new Map(members.map(({ accountId, name }) => [accountId, name]));
   const atCapacity = canonical.length >= WORKSPACE_TASK_LABEL_LIMIT;
 
@@ -124,7 +129,10 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     session,
     currentAccountId,
     reportFailure,
-    () => setNotice(""),
+    () => {
+      setNotice("");
+      mergeAction.dismiss();
+    },
   );
 
   function update(input: UpdateTaskLabelInput) {
@@ -179,6 +187,14 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     });
   }
 
+  function merge(source: TaskLabelRow, target: TaskLabelRow) {
+    sectionRef.current?.focus();
+    setEditor(null);
+    setNotice("");
+    clearGroupNotice();
+    mergeAction.merge(source, target);
+  }
+
   const groupForm = groupEditor && (
     <WorkspaceLabelGroupEditor
       key={groupEditor.group?.id ?? "new-group"}
@@ -198,7 +214,14 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
       findDuplicate={(name) =>
         canonical.find(
           (label) => label.id !== editor.label?.id && label.nameKey === taskLabelNameKey(name),
-        )?.name
+        )
+      }
+      onMerge={
+        editor.label
+          ? (target) => {
+              if (editor.label) merge(editor.label, target);
+            }
+          : undefined
       }
       onCancel={() => setEditor(null)}
       onSave={saveEditor}
@@ -214,22 +237,24 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
 
   return (
     <section
+      ref={sectionRef}
+      tabIndex={-1}
       aria-label="Workspace labels"
-      className="flex flex-col gap-1.5"
+      className="flex flex-col gap-1.5 outline-none"
       onKeyDown={(event) => {
         if (
-          !groupNotice?.operationId ||
-          !(event.metaKey || event.ctrlKey) ||
-          event.shiftKey ||
-          event.key.toLowerCase() !== "z" ||
-          isTaskComposingKey(event) ||
-          (event.target instanceof HTMLElement &&
-            event.target.closest("input, textarea, [contenteditable=true]"))
+          (!mergeAction.undo && !groupNotice?.operationId) ||
+          event.defaultPrevented ||
+          isTaskComposingKey(event)
         )
           return;
+        if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+        if (event.key.toLowerCase() !== "z" || isEditableShortcutTarget(event.target)) return;
         event.preventDefault();
         event.stopPropagation();
-        void runGroupEdit({ kind: "undo", operationId: groupNotice.operationId });
+        if (mergeAction.undo) mergeAction.undo();
+        else if (groupNotice?.operationId)
+          void runGroupEdit({ kind: "undo", operationId: groupNotice.operationId });
       }}
     >
       <div className="flex items-center justify-end gap-2">
@@ -343,6 +368,11 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
                           onEdit={editorFor}
                           onColorOpen={(open) => setColorOpen(open ? label.id : null)}
                           onColor={(color) => update({ id: label.id, color })}
+                          merge={{
+                            labels: active,
+                            groups: groupsById,
+                            onSelect: (target) => merge(label, target),
+                          }}
                           menuItems={
                             <WorkspaceMoveLabelMenu
                               groups={groups}
@@ -388,6 +418,13 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
             </Button>
           )}
         </div>
+      )}
+      {mergeAction.notice && (
+        <TaskUndoToast
+          notice={mergeAction.notice}
+          onUndo={() => mergeAction.undo?.()}
+          onDismiss={mergeAction.dismiss}
+        />
       )}
       {groupNotice && (
         <WorkspaceLabelGroupNotice

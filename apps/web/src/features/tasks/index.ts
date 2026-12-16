@@ -164,3 +164,4 @@ export {
 } from "./workspace-tasks-sync-context.tsx";
 
 export { useTaskLabelPaletteSource } from "./task-label-palette-source.ts";
+export { TaskLabelPicker } from "./task-label-picker.tsx";

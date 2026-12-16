@@ -16,6 +16,7 @@ import {
   GET_TASK_CONTEXT_QUERY,
   LIST_PROJECT_TASK_COMPLETIONS_QUERY,
   LIST_TASK_EVENTS_QUERY,
+  MERGE_TASK_LABEL_MUTATION,
   MOVE_TASK_MUTATION,
   RESOLVE_TASK_BY_NUMBER_QUERY,
   SEARCH_TASKS_QUERY,
@@ -28,6 +29,7 @@ import {
   TASK_STATUSES_COLLECTION,
   UPDATE_TASK_MUTATION,
   UNDO_TASK_LABELS_MUTATION,
+  UNDO_TASK_LABEL_MERGE_MUTATION,
   formatOwnerClearedNote,
   taskCommentSchema,
   taskCompletionSchema,
@@ -46,6 +48,7 @@ import {
 } from "../contract/task-label-groups.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
+import { handleMergeTaskLabel, handleUndoTaskLabelMerge } from "./task-label-merge.ts";
 import { readTaskLabelGroups, readTaskLabels, taskLabelIdsSql } from "./task-label-records.ts";
 import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
@@ -115,6 +118,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [CREATE_TASK_MUTATION]: handleCreateTask,
         [EDIT_TASK_LABEL_GROUPS_MUTATION]: handleEditTaskLabelGroups,
         [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
+        [MERGE_TASK_LABEL_MUTATION]: handleMergeTaskLabel,
+        [UNDO_TASK_LABEL_MERGE_MUTATION]: handleUndoTaskLabelMerge,
         [UPDATE_TASK_LABEL_MUTATION]: handleUpdateTaskLabel,
         [UNDO_TASK_LABELS_MUTATION]: handleUndoTaskLabels,
         [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
