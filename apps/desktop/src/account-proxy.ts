@@ -48,6 +48,13 @@ export function isExplainerProxyPath(
 ): boolean {
   if (method === "GET" && path === "/v1/explainers/availability") return true;
   if (method === "GET" && /^\/v1\/explainers\/search\?q=[^&#]+$/.test(path)) return true;
+  if (
+    method === "GET" &&
+    /^\/v1\/explainers\/mentions\/[a-z0-9%_-]+(?:\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/i.test(
+      path,
+    )
+  )
+    return true;
   if (isExplainerSharingProxyPath(path, method)) return true;
   const match = /^\/v1\/explainers\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(.*)$/i.exec(path);
   if (!match) return false;

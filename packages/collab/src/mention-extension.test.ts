@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/core";
+import { DOMSerializer } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
@@ -7,6 +8,7 @@ import {
   deriveCollabBodyStats,
   extractMentionReferences,
   formatCollabMentionUrl,
+  getCollabProseMirrorSchema,
   markdownToProseMirrorJson,
   markdownToYjsState,
   parseCollabMentionUrl,
@@ -26,8 +28,8 @@ function findMentionNodes(node: JSONContent): JSONContent[] {
 }
 
 describe("mentionChip extension and canonical Sigo GFM round-trip", () => {
-  it("formats and parses canonical sigo:// mention URLs for all four kinds", () => {
-    expect(COLLAB_MENTION_KINDS).toEqual(["member", "task", "document", "project"]);
+  it("formats and parses canonical sigo:// mention URLs for each kind", () => {
+    expect(COLLAB_MENTION_KINDS).toEqual(["member", "task", "document", "project", "explainer"]);
     for (const kind of COLLAB_MENTION_KINDS) {
       const id = `01941234-5678-7abc-8def-0123456789ab`;
       const url = formatCollabMentionUrl(kind, id);
@@ -37,6 +39,62 @@ describe("mentionChip extension and canonical Sigo GFM round-trip", () => {
     expect(parseCollabMentionUrl("https://sigo.sh/docs")).toBeNull();
     expect(parseCollabMentionUrl("sigo://unknown/123")).toBeNull();
     expect(parseCollabMentionUrl("sigo://document/")).toBeNull();
+  });
+
+  it("keeps an Explainer title out of shared Markdown, JSON, Yjs, and excerpts", () => {
+    const title = "Sensitive circuit map";
+    const id = "01941234-5678-7abc-8def-0123456789ab";
+    const href = `sigo://explainer/${id}`;
+    const canonical = `See [Private Explainer](${href}) beside [Runbook](sigo://document/doc-1).`;
+    const markdown = canonical.replace("Private Explainer", title);
+
+    expect(formatCollabMentionUrl("explainer", "entry/(one)")).toBe(
+      "sigo://explainer/entry%2F%28one%29",
+    );
+    const parsed = markdownToProseMirrorJson(markdown);
+    expect(findMentionNodes(parsed)[0]?.attrs).toEqual({
+      conversionId: null,
+      kind: "explainer",
+      targetId: id,
+      label: "",
+    });
+    expect(JSON.stringify(parsed)).not.toContain(title);
+    expect(proseMirrorJsonToMarkdown(parsed)).toBe(canonical);
+    const encoded = markdownToYjsState(markdown);
+    expect(new TextDecoder().decode(encoded)).not.toContain(title);
+    expect(yjsStateToMarkdown(encoded)).toBe(canonical);
+    expect(extractMentionReferences(markdown)).toEqual([
+      {
+        targetKind: "explainer",
+        targetId: id,
+        label: "Private Explainer",
+        excerpt: "See Private Explainer beside Runbook.",
+      },
+      {
+        targetKind: "document",
+        targetId: "doc-1",
+        label: "Runbook",
+        excerpt: "See Private Explainer beside Runbook.",
+      },
+    ]);
+  });
+
+  it("omits a stale Explainer label from rendered HTML attributes and exported Markdown", () => {
+    const title = "Unannounced funding decision";
+    const schema = getCollabProseMirrorSchema();
+    const chip = schema.nodeFromJSON({
+      type: "mentionChip",
+      attrs: { kind: "explainer", targetId: "01941234-5678-7abc-8def-0123456789ab", label: title },
+    });
+    const html = JSON.stringify(DOMSerializer.fromSchema(schema).nodes["mentionChip"]?.(chip));
+    expect(html).toContain("Private Explainer");
+    expect(html).not.toContain(title);
+    expect(
+      proseMirrorJsonToMarkdown({
+        type: "doc",
+        content: [{ type: "paragraph", content: [chip.toJSON() as JSONContent] }],
+      }),
+    ).toBe("[Private Explainer](sigo://explainer/01941234-5678-7abc-8def-0123456789ab)");
   });
 
   it("round-trips all four mention chip kinds losslessly through GFM Markdown and Yjs", () => {

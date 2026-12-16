@@ -22,6 +22,7 @@ export const collabErrorCodeSchema: z.ZodEnum<{
   not_found: "not_found";
   unauthorized: "unauthorized";
   invalid_room: "invalid_room";
+  invalid_update: "invalid_update";
   restore_failed: "restore_failed";
   stale_generation: "stale_generation";
 }> = z.enum([
@@ -30,6 +31,7 @@ export const collabErrorCodeSchema: z.ZodEnum<{
   "not_found",
   "unauthorized",
   "invalid_room",
+  "invalid_update",
   "restore_failed",
   "stale_generation",
 ]);

@@ -1,5 +1,6 @@
 import type { CollabMentionKind } from "@sigo/collab/schema";
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
+import type { ExplainerMention } from "@sigo/explainers/contract";
 import type { TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import {
   PROJECT_STATUS_LABELS,
@@ -13,10 +14,11 @@ import { displayDocumentTitle } from "./document-tree-model.ts";
 // Pure trigger detection, grouping, filtering, and insertion helpers for the `@` mention picker
 // (Decision 0077, ADR-0069, SIGO-799).
 
-export type MentionPickerGroup = "People" | "Tasks" | "Documents" | "Projects";
+export type MentionPickerGroup = "People" | "Tasks" | "Documents" | "Projects" | "Explainers";
 
 export const MENTION_PICKER_GROUPS: readonly MentionPickerGroup[] = [
   "People",
+  "Explainers",
   "Tasks",
   "Documents",
   "Projects",
@@ -36,6 +38,7 @@ export interface MentionPickerItem {
   readonly label: string;
   readonly insertLabel: string;
   readonly meta: string;
+  readonly explainer?: ExplainerMention;
   readonly avatarLetter?: string | undefined;
   readonly taskStatus?: Pick<TaskStatusRow, "category" | "anchor"> | undefined;
   readonly documentIcon?: string | null | undefined;
@@ -82,6 +85,7 @@ export function buildMentionPickerItems(input: {
   readonly statuses: readonly TaskStatusRow[];
   readonly documents: readonly WorkspaceDocumentListItem[];
   readonly projects: readonly WorkspaceProject[];
+  readonly explainers?: readonly ExplainerMention[] | undefined;
   readonly currentDocumentId?: string | undefined;
 }): readonly MentionPickerItem[] {
   const needle = input.query.trim().toLowerCase();
@@ -115,6 +119,23 @@ export function buildMentionPickerItems(input: {
       insertLabel: name,
       meta: roleLabel,
       avatarLetter: name.slice(0, 1).toLocaleUpperCase(),
+    });
+    count += 1;
+  }
+
+  count = 0;
+  for (const explainer of input.explainers ?? []) {
+    if (count >= limit) break;
+    if (!matches(explainer.title, explainer.authorName, explainer.audience)) continue;
+    items.push({
+      key: `explainer:${explainer.id}`,
+      group: "Explainers",
+      kind: "explainer",
+      targetId: explainer.id,
+      label: explainer.title,
+      insertLabel: "",
+      meta: explainer.audience,
+      explainer,
     });
     count += 1;
   }
@@ -201,7 +222,7 @@ export function applyMentionItem(
         attrs: {
           kind: item.kind,
           targetId: item.targetId,
-          label: item.insertLabel,
+          label: item.kind === "explainer" ? "" : item.insertLabel,
         },
       },
       { type: "text", text: " " },

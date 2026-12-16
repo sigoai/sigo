@@ -163,7 +163,7 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
   updateShare(
     id: string,
     target: Pick<ExplainerShare, "workspaceId" | "projectId"> | null,
-    expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId">,
+    expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId"> | null,
   ) {
     return this.kernel.sharing.update(id, target, expectedEntry);
   }

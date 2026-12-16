@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   isAccountProxyPath,
   isExplainerFollowUpProxyPath,
+  isExplainerProxyPath,
   isPublicAccountProxyPath,
 } from "../src/account-proxy.ts";
 
@@ -65,4 +66,14 @@ test("allows only the reader's exact follow-up routes and methods", () => {
   expect(isExplainerFollowUpProxyPath("POST", `${path}?q=other`)).toBe(false);
   expect(isExplainerFollowUpProxyPath("POST", `/v1/explainers/${id}/versions/1`)).toBe(false);
   expect(isExplainerFollowUpProxyPath("POST", "/v1/explainers")).toBe(false);
+});
+
+test("proxies authenticated read-only Explainer mention lookups", () => {
+  const path = "/v1/explainers/mentions/payments";
+  const id = "01941234-5678-7abc-8def-0123456789ab";
+  expect(isExplainerProxyPath(path, "GET")).toBe(true);
+  expect(isExplainerProxyPath(`${path}/${id}`, "GET")).toBe(true);
+  expect(isExplainerProxyPath(path, "POST")).toBe(false);
+  expect(isExplainerProxyPath(`${path}/${id}/thumbnail`, "GET")).toBe(false);
+  expect(isPublicAccountProxyPath(path)).toBe(false);
 });

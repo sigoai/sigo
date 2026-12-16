@@ -4,6 +4,7 @@ import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@t
 import * as Y from "yjs";
 
 import { ensureJsonBlockIds, ensureYDocBlockIds, snapshotYDocBlockIdOwners } from "./block-ids.ts";
+import { hasUnsafeExplainerMentionHistory } from "./explainer-mention-updates.ts";
 import {
   COLLAB_MAX_STATE_BYTES,
   COLLAB_XML_FRAGMENT_NAME,
@@ -27,6 +28,7 @@ export interface MergedSizeCheckResult {
 
 export interface NormalizedUpdateCheckResult extends MergedSizeCheckResult {
   readonly normalizedUpdate: Uint8Array;
+  readonly invalidUpdate?: true;
   readonly changed: boolean;
 }
 
@@ -41,28 +43,40 @@ export function checkAndNormalizeIncomingUpdate(
   field: string = COLLAB_XML_FRAGMENT_NAME,
 ): NormalizedUpdateCheckResult {
   const currentState = Y.encodeStateAsUpdate(doc);
-  const scratch = new Y.Doc();
+  const scratch = new Y.Doc({ gc: false });
   try {
-    if (currentState.byteLength > 0) {
-      Y.applyUpdate(scratch, currentState);
-    }
+    Y.applyUpdate(scratch, currentState);
     const preferredOwners = snapshotYDocBlockIdOwners(scratch, field);
     if (incomingUpdate.byteLength > 0) {
       Y.applyUpdate(scratch, incomingUpdate);
     }
-    const fixupUpdate = ensureYDocBlockIds(scratch, { field, preferredOwners });
+    // Missing parent structs prevent checking whether a payload belongs to an Explainer atom.
+    if (scratch.store.pendingStructs !== null || hasUnsafeExplainerMentionHistory(scratch)) {
+      return {
+        allowed: false,
+        changed: false,
+        mergedBytes: currentState.byteLength,
+        normalizedUpdate: new Uint8Array(),
+        invalidUpdate: true,
+      };
+    }
+    Y.tryGc(Y.createDeleteSetFromStructStore(scratch.store), scratch.store, scratch.gcFilter);
+    ensureYDocBlockIds(scratch, { field, preferredOwners });
     const mergedState = Y.encodeStateAsUpdate(scratch);
     const mergedBytes = mergedState.byteLength;
+    // Re-encode integrated structs so mismatched payloads for already known clocks never get forwarded.
+    const checked = Y.encodeStateAsUpdate(scratch, Y.encodeStateVector(doc));
     return {
       allowed: mergedBytes <= maxBytes,
       mergedBytes,
       changed:
-        scratch.store.pendingStructs !== null ||
-        scratch.store.pendingDs !== null ||
         mergedBytes !== currentState.byteLength ||
         mergedState.some((byte, index) => byte !== currentState[index]),
       normalizedUpdate:
-        fixupUpdate !== null ? Y.mergeUpdates([incomingUpdate, fixupUpdate]) : incomingUpdate,
+        checked.byteLength === incomingUpdate.byteLength &&
+        checked.every((byte, index) => byte === incomingUpdate[index])
+          ? incomingUpdate
+          : checked,
     };
   } finally {
     scratch.destroy();

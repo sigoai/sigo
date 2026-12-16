@@ -4,6 +4,8 @@ import { Paragraph } from "@tiptap/extension-paragraph";
 import { Text } from "@tiptap/extension-text";
 import * as Y from "yjs";
 
+import { normalizeCollabMentionKind, PRIVATE_EXPLAINER_LABEL } from "./mention-extension.ts";
+
 // Dedicated top-level Yjs `title` fragment helpers for collaborative Document titles (ADR-0069).
 // Kept separate from `default` so the ProseMirror body schema remains a single shared singleton
 // across Documents, Task descriptions, and Project briefs.
@@ -28,10 +30,11 @@ function collectXmlPlainText(node: Y.XmlFragment | Y.XmlElement | Y.XmlText | Y.
     return String(node.toString());
   }
   if (node instanceof Y.XmlElement && node.nodeName === "mentionChip") {
-    const rawKind = node.getAttribute("kind");
+    const kind = normalizeCollabMentionKind(node.getAttribute("kind"));
+    if (kind === "explainer") return PRIVATE_EXPLAINER_LABEL;
     const rawLabel = node.getAttribute("label");
     const label = typeof rawLabel === "string" ? rawLabel.trim() : "";
-    if (rawKind === "member") {
+    if (kind === "member") {
       return label.length === 0 ? "@Member" : label.startsWith("@") ? label : `@${label}`;
     }
     return label;

@@ -144,6 +144,9 @@ export async function syncOfflineRoomState(
     } catch {
       return { ok: false, code: "invalid_request", message: "Malformed Yjs update." };
     }
+    if (checked.invalidUpdate) {
+      return { ok: false, code: "invalid_request", message: "Invalid Yjs update." };
+    }
     if (!checked.allowed) {
       return {
         ok: false,

@@ -278,7 +278,8 @@ describe("createTasksWorkspaceModule", () => {
           ownerId: "owner-1",
           dueDate: "2026-12-20",
           descriptionSource: "markdown",
-          descriptionMarkdown: "- [ ] Acceptance check",
+          descriptionMarkdown:
+            "- [ ] Acceptance check [Sensitive diagram](sigo://explainer/01941234-5678-7abc-8def-0123456789ab)",
           parentTaskId: "task-1",
         },
       });
@@ -291,7 +292,8 @@ describe("createTasksWorkspaceModule", () => {
         ownerId: "owner-1",
         dueDate: "2026-12-20",
         descriptionSource: "markdown",
-        descriptionMarkdown: "- [ ] Acceptance check",
+        descriptionMarkdown:
+          "- [ ] Acceptance check [Private Explainer](sigo://explainer/01941234-5678-7abc-8def-0123456789ab)",
         projectId: null,
         parentTaskId: "task-1",
       });

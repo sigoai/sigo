@@ -291,6 +291,7 @@ export function TaskRichDescriptionInput({
       )}
 
       <WorkspaceMentionPickerBridge
+        includeExplainers={label === "Description"}
         editor={editor}
         containerRef={containerRef}
         readOnly={false}

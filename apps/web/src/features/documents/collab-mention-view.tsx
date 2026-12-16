@@ -16,6 +16,7 @@ import { TaskStatusGlyph } from "../tasks/task-glyphs.tsx";
 import { useOptionalCollabMentionNavigation } from "./collab-mention-context.tsx";
 import { DocumentIcon } from "./document-icons.tsx";
 import { displayDocumentTitle } from "./document-tree-model.ts";
+import { ExplainerMentionChip } from "./explainer-mention-chip.tsx";
 
 // Shared live React NodeView for `mentionChip` across Documents, Task descriptions, and Project briefs
 // (Decision 0077, ADR-0069, SIGO-799).
@@ -324,6 +325,20 @@ function LiveMentionChip({
 export function MentionChipNodeView(props: NodeViewProps) {
   const ctx = useOptionalWorkspaceTasksSession();
   const attrs = readChipAttrs(props);
+  if (attrs.kind === "explainer") {
+    return (
+      <NodeViewWrapper
+        as="span"
+        contentEditable={false}
+        data-slot="collab-mention-chip"
+        data-mention-kind="explainer"
+        data-mention-id={attrs.targetId}
+        className="sigo-mention-chip-wrap"
+      >
+        <ExplainerMentionChip targetId={attrs.targetId} />
+      </NodeViewWrapper>
+    );
+  }
   if (!ctx) {
     return (
       <StaticMentionChip

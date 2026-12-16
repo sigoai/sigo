@@ -24,9 +24,11 @@ import { formatDocAsBotMarkdown } from "./bot-markdown.ts";
 import { Callout } from "./callout-extension.ts";
 import { CollabChecklistItem } from "./checklist-item.ts";
 import {
+  cleanMentionTargetId,
   extractMentionReferencesFromDoc,
   extractMentionReferencesFromYDoc,
   MentionChip,
+  parseCollabMentionUrl,
   type CollabMentionReference,
 } from "./mention-extension.ts";
 import { createCollabPasteExtension } from "./paste-preservation.ts";
@@ -179,6 +181,20 @@ function isEmptyJsonContent(doc: JSONContent): boolean {
 }
 
 function normalizeTextContent(node: JSONContent): JSONContent {
+  for (const mark of node.marks ?? []) {
+    const href = mark.type === "link" ? mark.attrs?.["href"] : undefined;
+    const mention = typeof href === "string" ? parseCollabMentionUrl(href) : null;
+    if (mention?.kind === "explainer") {
+      return {
+        type: "mentionChip",
+        attrs: {
+          kind: mention.kind,
+          targetId: cleanMentionTargetId(mention.kind, mention.targetId),
+          label: "",
+        },
+      };
+    }
+  }
   if (Array.isArray(node.content)) {
     const normalizedChildren: JSONContent[] = [];
     for (const child of node.content) {
@@ -224,6 +240,15 @@ export function proseMirrorJsonToMarkdown(doc: JSONContent): string {
   if (isEmptyJsonContent(doc)) return "";
   const manager = getCollabMarkdownManager();
   return manager.serialize(doc).replace(/\s+$/, "");
+}
+
+/** Keeps pre-collaboration Markdown seeds from storing a caller-supplied Explainer caption. */
+export function redactExplainerMentionMarkdown(markdown: string): string {
+  if (!markdown.includes("sigo://explainer/")) return markdown;
+  const doc = markdownToProseMirrorJson(markdown);
+  if (!extractMentionReferencesFromDoc(doc).some(({ targetKind }) => targetKind === "explainer"))
+    return markdown;
+  return proseMirrorJsonToMarkdown(doc);
 }
 
 /**
@@ -335,6 +360,7 @@ export { sanitizePastedHtml, shouldParsePastedMarkdown } from "./paste-preservat
 export {
   COLLAB_MENTION_KINDS,
   MentionChip,
+  PRIVATE_EXPLAINER_LABEL,
   extractMentionReferencesFromDoc,
   extractMentionReferencesFromYDoc,
   formatCollabMentionUrl,

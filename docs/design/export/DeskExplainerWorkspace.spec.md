@@ -22,13 +22,21 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=mention-picker / mention-share / mention-preview / mention-private / mention-task / workspace-copy / copy-menu / no-longer-shared | desktop | partial | 3 |
-| view=mention-picker / mention-share / mention-preview / mention-private / mention-task / workspace-copy / copy-menu / no-longer-shared | web | partial | 3 |
+| view=workspace-copy / copy-menu / no-longer-shared | desktop | partial | 2 |
+| view=mention-picker / mention-share / mention-preview / mention-private / mention-task | desktop | partial | 1 |
+| view=workspace-copy / copy-menu / no-longer-shared | web | partial | 2 |
+| view=mention-picker / mention-share / mention-preview / mention-private / mention-task | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskExplainerWorkspace` into `docs/design/export/DeskExplainerWorkspace/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
+| view=workspace-copy | dark | `DeskExplainerWorkspace/view-workspace-copy.dark.png` |
+| view=workspace-copy | light | `DeskExplainerWorkspace/view-workspace-copy.light.png` |
+| view=copy-menu | dark | `DeskExplainerWorkspace/view-copy-menu.dark.png` |
+| view=copy-menu | light | `DeskExplainerWorkspace/view-copy-menu.light.png` |
+| view=no-longer-shared | dark | `DeskExplainerWorkspace/view-no-longer-shared.dark.png` |
+| view=no-longer-shared | light | `DeskExplainerWorkspace/view-no-longer-shared.light.png` |
 | view=mention-picker | dark | `DeskExplainerWorkspace/view-mention-picker.dark.png` |
 | view=mention-picker | light | `DeskExplainerWorkspace/view-mention-picker.light.png` |
 | view=mention-share | dark | `DeskExplainerWorkspace/view-mention-share.dark.png` |
@@ -39,12 +47,6 @@ State screenshots (run `pnpm design:render DeskExplainerWorkspace` into `docs/de
 | view=mention-private | light | `DeskExplainerWorkspace/view-mention-private.light.png` |
 | view=mention-task | dark | `DeskExplainerWorkspace/view-mention-task.dark.png` |
 | view=mention-task | light | `DeskExplainerWorkspace/view-mention-task.light.png` |
-| view=workspace-copy | dark | `DeskExplainerWorkspace/view-workspace-copy.dark.png` |
-| view=workspace-copy | light | `DeskExplainerWorkspace/view-workspace-copy.light.png` |
-| view=copy-menu | dark | `DeskExplainerWorkspace/view-copy-menu.dark.png` |
-| view=copy-menu | light | `DeskExplainerWorkspace/view-copy-menu.light.png` |
-| view=no-longer-shared | dark | `DeskExplainerWorkspace/view-no-longer-shared.dark.png` |
-| view=no-longer-shared | light | `DeskExplainerWorkspace/view-no-longer-shared.light.png` |
 
 ## Shared components
 

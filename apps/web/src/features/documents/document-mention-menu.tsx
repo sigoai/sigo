@@ -5,9 +5,12 @@ import {
   useWorkspaceSyncCollection,
 } from "@sigo/workspaces/headless";
 import type { Editor } from "@tiptap/core";
+import { FileText } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { ExplainerThumbnail, type ExplainerAccess } from "../explainers/explainer-discovery.tsx";
+import { useExplainerMentions } from "../explainers/use-explainer-mentions.ts";
 import {
   useOptionalWorkspaceTasksSession,
   type WorkspaceTasksContextValue,
@@ -24,6 +27,7 @@ import {
   type MentionPickerGroup,
   type MentionPickerItem,
 } from "./document-mention-model.ts";
+import { ExplainerMentionShare } from "./explainer-mention-share.tsx";
 
 export {
   MENTION_PICKER_GROUPS,
@@ -40,6 +44,8 @@ export {
 
 export interface DocumentMentionMenuProps {
   readonly items: readonly MentionPickerItem[];
+  readonly explainerAccess?: ExplainerAccess;
+  readonly workspaceId?: string;
   readonly selectedIndex: number;
   readonly onSelectIndex: (index: number) => void;
   readonly onSelectItem: (item: MentionPickerItem) => void;
@@ -52,6 +58,8 @@ export function DocumentMentionMenu({
   onSelectIndex,
   onSelectItem,
   position,
+  explainerAccess,
+  workspaceId,
 }: DocumentMentionMenuProps) {
   if (items.length === 0) return null;
 
@@ -65,7 +73,10 @@ export function DocumentMentionMenu({
       aria-label="Mention"
       data-slot="document-mention-menu"
       style={position ? { top: position.top, left: position.left } : undefined}
-      className="thin-scroll sigo-doc-mention-menu absolute z-20 w-85 overflow-y-auto rounded-card bg-surface-popover p-1.5 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+      className={cn(
+        "thin-scroll sigo-doc-mention-menu absolute z-20 overflow-y-auto rounded-card bg-surface-popover p-1.5 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay",
+        items.some(({ kind }) => kind === "explainer") ? "w-100" : "w-85",
+      )}
     >
       {MENTION_PICKER_GROUPS.map((group) => {
         const groupItems = items.filter((item) => item.group === group);
@@ -92,7 +103,8 @@ export function DocumentMentionMenu({
                     onSelectItem(item);
                   }}
                   className={cn(
-                    "flex h-7.5 w-full cursor-pointer items-center gap-2.5 rounded-inner border-0 px-2 text-left text-body text-fg-on-popover outline-none",
+                    "flex w-full cursor-pointer items-center gap-2.5 rounded-inner border-0 px-2 text-left text-body text-fg-on-popover outline-none",
+                    item.kind === "explainer" ? "h-13.5" : "h-7.5",
                     selected ? "bg-fill-selected" : "bg-transparent hover:bg-fill-hover",
                   )}
                 >
@@ -105,6 +117,17 @@ export function DocumentMentionMenu({
                     </span>
                   ) : item.kind === "task" ? (
                     <TaskStatusGlyph status={item.taskStatus} />
+                  ) : item.kind === "explainer" ? (
+                    item.explainer && explainerAccess ? (
+                      <ExplainerThumbnail
+                        item={item.explainer}
+                        access={explainerAccess}
+                        compact
+                        workspaceId={item.explainer.entryId ? workspaceId : undefined}
+                      />
+                    ) : (
+                      <FileText aria-hidden="true" className="size-3.5 flex-none text-fg-muted" />
+                    )
                   ) : item.kind === "project" ? (
                     <svg
                       width="14"
@@ -126,8 +149,13 @@ export function DocumentMentionMenu({
                       className="size-3.5 flex-none text-fg-muted"
                     />
                   )}
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  {item.meta.length > 0 && (
+                  <span className="min-w-0 flex-1 truncate">
+                    {item.label}
+                    {item.kind === "explainer" && (
+                      <span className="block text-label text-fg-subtle">{item.meta}</span>
+                    )}
+                  </span>
+                  {item.kind !== "explainer" && item.meta.length > 0 && (
                     <span className="flex-none text-label text-fg-subtle">{item.meta}</span>
                   )}
                 </button>
@@ -156,6 +184,7 @@ export interface WorkspaceMentionPickerBridgeProps {
   readonly editor: Editor | null;
   readonly containerRef: RefObject<HTMLDivElement | null>;
   readonly readOnly: boolean;
+  readonly includeExplainers?: boolean;
   readonly currentDocumentId?: string | undefined;
   readonly handleRef: RefObject<EditorMentionHandle | null>;
 }
@@ -176,6 +205,7 @@ function ActiveWorkspaceMentionPicker({
   containerRef,
   readOnly,
   currentDocumentId,
+  includeExplainers,
   handleRef,
 }: WorkspaceMentionPickerBridgeProps & { readonly ctx: WorkspaceTasksContextValue }) {
   const docsQuery = useWorkspaceDocuments(ctx.session);
@@ -183,25 +213,33 @@ function ActiveWorkspaceMentionPicker({
   const statusesQuery = useWorkspaceTaskStatuses(ctx.session);
   const projectsQuery = useWorkspaceSyncCollection(ctx.session, projectsCollectionDescriptor);
 
+  const mentionStateRef = useRef<ActiveMentionState | null>(null);
+  const dismissedFromRef = useRef<number | null>(null);
+  const [command, setCommand] = useState<ActiveMentionCommand | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [offerId, setOfferId] = useState<string | null>(null);
+  const [position, setPosition] = useState<{ readonly top: number; readonly left: number }>({
+    top: 32,
+    left: 0,
+  });
+  const { access, items: explainers } = useExplainerMentions(
+    ctx.session,
+    ctx.workspace.id,
+    undefined,
+    Boolean(includeExplainers && command && !readOnly && !ctx.isOffline),
+  );
   const sources = {
     members: ctx.members,
     tasks: tasksQuery.items,
     statuses: statusesQuery.items,
     documents: docsQuery.items,
     projects: projectsQuery.items,
+    explainers:
+      access.accountId && access.accountId === ctx.currentAccountId ? explainers : undefined,
   };
   const sourcesRef = useRef(sources);
   useEffect(() => {
     sourcesRef.current = sources;
-  });
-
-  const mentionStateRef = useRef<ActiveMentionState | null>(null);
-  const dismissedFromRef = useRef<number | null>(null);
-  const [command, setCommand] = useState<ActiveMentionCommand | null>(null);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [position, setPosition] = useState<{ readonly top: number; readonly left: number }>({
-    top: 32,
-    left: 0,
   });
 
   function clear() {
@@ -209,6 +247,7 @@ function ActiveWorkspaceMentionPicker({
     dismissedFromRef.current = null;
     setCommand(null);
     setSelectedIndex(0);
+    setOfferId(null);
   }
 
   function selectItem(
@@ -218,6 +257,9 @@ function ActiveWorkspaceMentionPicker({
   ) {
     clear();
     applyMentionItem(targetEditor, activeCommand, item);
+    if (item.explainer?.canShare && ctx.canMutate && !ctx.isOffline) {
+      setOfferId(item.targetId);
+    }
   }
 
   function sync(targetEditor: Editor) {
@@ -242,14 +284,10 @@ function ActiveWorkspaceMentionPicker({
       ...sourcesRef.current,
       currentDocumentId,
     });
-    if (items.length === 0) {
-      mentionStateRef.current = null;
-      setCommand(null);
-      return;
-    }
+    setOfferId(null);
     const nextIndex =
       mentionStateRef.current?.command.from === found.from
-        ? Math.min(mentionStateRef.current.selectedIndex, items.length - 1)
+        ? Math.max(0, Math.min(mentionStateRef.current.selectedIndex, items.length - 1))
         : 0;
     mentionStateRef.current = { command: found, items, selectedIndex: nextIndex };
     setCommand(found);
@@ -258,9 +296,22 @@ function ActiveWorkspaceMentionPicker({
   }
 
   function handleKeyDown(event: KeyboardEvent, targetEditor: Editor | null): boolean {
+    if (event.isComposing || targetEditor?.view.composing || readOnly) return false;
+    if (offerId && event.key === "Escape") {
+      event.preventDefault();
+      setOfferId(null);
+      return true;
+    }
     const active = mentionStateRef.current;
-    if (!active || readOnly) return false;
-    const { items, selectedIndex: currentIndex, command: activeCommand } = active;
+    if (!active) return false;
+    const { command: activeCommand } = active;
+    const items = buildMentionPickerItems({
+      query: activeCommand.query,
+      ...sourcesRef.current,
+      currentDocumentId,
+    });
+    if (items.length === 0 && event.key !== "Escape") return false;
+    const currentIndex = Math.min(active.selectedIndex, items.length - 1);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const delta = event.key === "ArrowDown" ? 1 : -1;
@@ -301,11 +352,26 @@ function ActiveWorkspaceMentionPicker({
       })
     : [];
 
+  if (offerId && !readOnly)
+    return (
+      <ExplainerMentionShare
+        key={offerId}
+        id={offerId}
+        ctx={ctx}
+        position={position}
+        dismiss={() => {
+          setOfferId(null);
+          editor?.commands.focus();
+        }}
+      />
+    );
   if (!activeCommand || activeItems.length === 0) return null;
 
   return (
     <DocumentMentionMenu
       items={activeItems}
+      explainerAccess={access}
+      workspaceId={ctx.workspace.id}
       selectedIndex={Math.min(selectedIndex, activeItems.length - 1)}
       position={position}
       onSelectIndex={(index) => {

@@ -1,3 +1,4 @@
+import { parseCollabMentionUrl, PRIVATE_EXPLAINER_LABEL } from "@sigo/collab/schema";
 // Lightweight, XSS-safe read-only Markdown block & inline parser for TaskDescriptionSection (SIGO-654).
 // Replaced by collaborative Tiptap 3 + Yjs in SIGO-655 while keeping the same semantic output.
 
@@ -77,7 +78,9 @@ export function parseInlineMarkdown(input: string): readonly InlineMarkdownToken
     } else if (emText !== undefined) {
       tokens.push({ kind: "em", text: emText });
     } else if (linkLabel !== undefined && linkHref !== undefined) {
-      if (isSafeLinkHref(linkHref)) {
+      if (parseCollabMentionUrl(linkHref)?.kind === "explainer") {
+        tokens.push({ kind: "link", label: PRIVATE_EXPLAINER_LABEL, href: linkHref });
+      } else if (isSafeLinkHref(linkHref)) {
         tokens.push({ kind: "link", label: linkLabel, href: linkHref });
       } else {
         pushTextToken(tokens, linkLabel);

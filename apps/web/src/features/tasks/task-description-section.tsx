@@ -1,8 +1,10 @@
+import { parseCollabMentionUrl } from "@sigo/collab/schema";
 import type { TaskRow } from "@sigo/tasks/contract";
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { ExplainerMentionChip } from "../documents/explainer-mention-chip.tsx";
 import { TaskAttachmentImage } from "./task-collab-image.tsx";
 import {
   parseInlineMarkdown,
@@ -51,7 +53,11 @@ function renderInlineTokens(tokens: readonly InlineMarkdownToken[]): ReactNode {
             {token.text}
           </code>
         );
-      case "link":
+      case "link": {
+        const mention = parseCollabMentionUrl(token.href);
+        if (mention?.kind === "explainer") {
+          return <ExplainerMentionChip key={key} targetId={mention.targetId} />;
+        }
         return (
           <a
             key={key}
@@ -63,6 +69,7 @@ function renderInlineTokens(tokens: readonly InlineMarkdownToken[]): ReactNode {
             {token.label}
           </a>
         );
+      }
     }
   });
 }

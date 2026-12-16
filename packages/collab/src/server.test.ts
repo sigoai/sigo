@@ -48,6 +48,35 @@ function makeMemoryBlobs(): {
 }
 
 describe("@sigo/collab/server", () => {
+  it("rejects a delta carrying an overwritten Explainer title before it reaches room history", () => {
+    const serverDoc = new Y.Doc();
+    const writer = new Y.Doc({ gc: false });
+    try {
+      Y.applyUpdate(
+        serverDoc,
+        markdownToYjsState(
+          "See [Private Explainer](sigo://explainer/01941234-5678-7abc-8def-0123456789ab).",
+        ),
+      );
+      Y.applyUpdate(writer, Y.encodeStateAsUpdate(serverDoc));
+      const paragraph = writer.getXmlFragment(COLLAB_XML_FRAGMENT_NAME).get(0) as Y.XmlElement;
+      const chip = paragraph.get(1) as Y.XmlElement;
+      writer.transact(() => {
+        chip.setAttribute("label", "Sensitive launch window");
+        chip.setAttribute("label", "");
+      });
+      const update = Y.encodeStateAsUpdate(writer, Y.encodeStateVector(serverDoc));
+      expect(new TextDecoder().decode(update)).toContain("Sensitive launch window");
+      expect(checkAndNormalizeIncomingUpdate(serverDoc, update).allowed).toBe(false);
+      expect(yjsStateToMarkdown(Y.encodeStateAsUpdate(serverDoc))).toBe(
+        "See [Private Explainer](sigo://explainer/01941234-5678-7abc-8def-0123456789ab).",
+      );
+    } finally {
+      writer.destroy();
+      serverDoc.destroy();
+    }
+  });
+
   describe("CollabRoomStorage durability, compaction, and one-time seeding", () => {
     it("appends updates to SQLite log, restores from snapshot + log tail across reloads, and compacts log on save", () => {
       const sqlite = openNodeSqliteStore(":memory:");

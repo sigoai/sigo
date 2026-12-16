@@ -8,15 +8,18 @@ import {
 } from "@tiptap/core";
 import { yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
+import { z } from "zod";
 
 // Shared inline atomic mention chip node (`mentionChip`) for the collaboration schema (ADR-0069, SIGO-799).
-// Supports Member, Task, Document, and Project mentions with lossless canonical Sigo GFM link round-trip:
+// Supports canonical Sigo GFM links and keeps Explainer metadata out of shared content:
 // - Member: `[@Mei](sigo://member/<id>)`
 // - Task: `[PAY-41 Safari pay button](sigo://task/<id>)`
 // - Document: `[Checkout runbook](sigo://document/<id>)`
 // - Project: `[Safari checkout](sigo://project/<id>)`
+// - Explainer: `[Private Explainer](sigo://explainer/<id>)`
 
-export const COLLAB_MENTION_KINDS = ["member", "task", "document", "project"] as const;
+export const COLLAB_MENTION_KINDS = ["member", "task", "document", "project", "explainer"] as const;
+export const PRIVATE_EXPLAINER_LABEL = "Private Explainer";
 
 export type CollabMentionKind = (typeof COLLAB_MENTION_KINDS)[number];
 
@@ -33,11 +36,13 @@ export interface CollabMentionReference {
   readonly excerpt: string;
 }
 
+const explainerIdSchema = z.uuid();
 const MENTION_KIND_SET = new Set<string>(COLLAB_MENTION_KINDS);
-const MENTION_URL_RE = /^sigo:\/\/(member|task|document|project)\/([^/\s?#]+)$/;
+const MENTION_URL_RE = /^sigo:\/\/(member|task|document|project|explainer)\/([^/\s?#]+)$/;
 const MENTION_MARKDOWN_RE =
-  /^\[((?:\\[[\]\\]|[^\]\n])*)\]\((sigo:\/\/(?:member|task|document|project)\/[^)\s]+)\)/;
-const MENTION_START_RE = /\[(?:\\[[\]\\]|[^\]\n])*\]\(sigo:\/\/(?:member|task|document|project)\//;
+  /^\[((?:\\[[\]\\]|[^\]\n])*)\]\((sigo:\/\/(?:member|task|document|project|explainer)\/[^)\s]+)\)/;
+const MENTION_START_RE =
+  /\[(?:\\[[\]\\]|[^\]\n])*\]\(sigo:\/\/(?:member|task|document|project|explainer)\//;
 const MAX_EXCERPT_CHARS = 160;
 
 export function normalizeCollabMentionKind(value: unknown): CollabMentionKind {
@@ -51,7 +56,8 @@ export function normalizeCollabMentionKind(value: unknown): CollabMentionKind {
 }
 
 export function formatCollabMentionUrl(kind: CollabMentionKind, targetId: string): string {
-  return `sigo://${kind}/${encodeURIComponent(targetId)}`;
+  const id = encodeURIComponent(targetId).replace(/\(/g, "%28").replace(/\)/g, "%29");
+  return `sigo://${kind}/${id}`;
 }
 
 export function parseCollabMentionUrl(
@@ -72,6 +78,10 @@ export function parseCollabMentionUrl(
   return { kind: normalizeCollabMentionKind(rawKind), targetId };
 }
 
+export function cleanMentionTargetId(kind: CollabMentionKind, targetId: string): string {
+  return kind !== "explainer" || explainerIdSchema.safeParse(targetId).success ? targetId : "";
+}
+
 function escapeMentionLabel(label: string): string {
   return label.replace(/[\\[\]]/g, (ch) => `\\${ch}`);
 }
@@ -81,6 +91,7 @@ function unescapeMentionLabel(raw: string): string {
 }
 
 function displayTextForMention(kind: CollabMentionKind, label: string): string {
+  if (kind === "explainer") return PRIVATE_EXPLAINER_LABEL;
   const trimmed = label.trim();
   if (kind === "member") {
     if (trimmed.length === 0) return "@Member";
@@ -90,6 +101,7 @@ function displayTextForMention(kind: CollabMentionKind, label: string): string {
 }
 
 function normalizeParsedLabel(kind: CollabMentionKind, rawLabel: string): string {
+  if (kind === "explainer") return "";
   const unescaped = unescapeMentionLabel(rawLabel).trim();
   if (kind === "member" && unescaped.startsWith("@")) {
     return unescaped.slice(1).trim();
@@ -105,12 +117,18 @@ interface MinimalHtmlElement {
 function readMentionAttrsFromElement(element: MinimalHtmlElement): CollabMentionAttrs {
   const href = element.getAttribute("href");
   const fromHref = href ? parseCollabMentionUrl(href) : null;
-  const rawKind = element.getAttribute("data-mention-kind") ?? fromHref?.kind;
+  const rawKind =
+    fromHref?.kind === "explainer"
+      ? fromHref.kind
+      : (element.getAttribute("data-mention-kind") ?? fromHref?.kind);
   const kind = normalizeCollabMentionKind(rawKind);
-  const targetId = (element.getAttribute("data-mention-id") ?? fromHref?.targetId ?? "").trim();
+  const targetId =
+    fromHref?.kind === "explainer"
+      ? fromHref.targetId
+      : (element.getAttribute("data-mention-id") ?? fromHref?.targetId ?? "").trim();
   const rawLabel = element.getAttribute("data-mention-label") ?? element.textContent ?? "";
   const label = normalizeParsedLabel(kind, rawLabel);
-  return { kind, targetId, label };
+  return { kind, targetId: cleanMentionTargetId(kind, targetId), label };
 }
 
 declare module "@tiptap/core" {
@@ -150,15 +168,22 @@ export const MentionChip: TiptapNode<MentionChipOptions> = Node.create<MentionCh
         default: "",
         parseHTML: (element: MinimalHtmlElement) => readMentionAttrsFromElement(element).targetId,
         renderHTML: (attributes: Record<string, unknown>) => ({
-          "data-mention-id":
+          "data-mention-id": cleanMentionTargetId(
+            normalizeCollabMentionKind(attributes["kind"]),
             typeof attributes["targetId"] === "string" ? attributes["targetId"] : "",
+          ),
         }),
       },
       label: {
         default: "",
         parseHTML: (element: MinimalHtmlElement) => readMentionAttrsFromElement(element).label,
         renderHTML: (attributes: Record<string, unknown>) => ({
-          "data-mention-label": typeof attributes["label"] === "string" ? attributes["label"] : "",
+          "data-mention-label":
+            normalizeCollabMentionKind(attributes["kind"]) === "explainer"
+              ? PRIVATE_EXPLAINER_LABEL
+              : typeof attributes["label"] === "string"
+                ? attributes["label"]
+                : "",
         }),
       },
     };
@@ -190,6 +215,12 @@ export const MentionChip: TiptapNode<MentionChipOptions> = Node.create<MentionCh
       }),
       displayTextForMention(kind, label),
     ];
+  },
+
+  renderText({ node }) {
+    return normalizeCollabMentionKind(node.attrs["kind"]) === "explainer"
+      ? PRIVATE_EXPLAINER_LABEL
+      : "";
   },
 
   markdownTokenName: "mentionChip",
@@ -228,7 +259,11 @@ export const MentionChip: TiptapNode<MentionChipOptions> = Node.create<MentionCh
     const kind = normalizeCollabMentionKind(typed.kind);
     const targetId = typeof typed.targetId === "string" ? typed.targetId : "";
     const label = typeof typed.label === "string" ? typed.label : "";
-    return helpers.createNode("mentionChip", { kind, targetId, label });
+    return helpers.createNode("mentionChip", {
+      kind,
+      targetId: cleanMentionTargetId(kind, targetId),
+      label: kind === "explainer" ? "" : label,
+    });
   },
 
   renderMarkdown(node: JSONContent): string {
@@ -236,7 +271,7 @@ export const MentionChip: TiptapNode<MentionChipOptions> = Node.create<MentionCh
     const targetId = typeof node.attrs?.["targetId"] === "string" ? node.attrs["targetId"] : "";
     const label = typeof node.attrs?.["label"] === "string" ? node.attrs["label"] : "";
     const display = escapeMentionLabel(displayTextForMention(kind, label));
-    return `[${display}](${formatCollabMentionUrl(kind, targetId)})`;
+    return `[${display}](${formatCollabMentionUrl(kind, cleanMentionTargetId(kind, targetId))})`;
   },
 
   addCommands() {
@@ -248,8 +283,8 @@ export const MentionChip: TiptapNode<MentionChipOptions> = Node.create<MentionCh
             type: this.name,
             attrs: {
               kind: normalizeCollabMentionKind(attributes.kind),
-              targetId: attributes.targetId,
-              label: attributes.label,
+              targetId: cleanMentionTargetId(attributes.kind, attributes.targetId),
+              label: attributes.kind === "explainer" ? "" : attributes.label,
             },
           }),
     };
@@ -307,7 +342,7 @@ function collectMentionReferencesFromJson(
       results.push({
         targetKind: kind,
         targetId,
-        label,
+        label: kind === "explainer" ? PRIVATE_EXPLAINER_LABEL : label,
         excerpt,
       });
     }

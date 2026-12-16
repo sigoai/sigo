@@ -417,6 +417,7 @@ export function CollabTiptapSurface({
       )}
 
       <WorkspaceMentionPickerBridge
+        includeExplainers
         editor={editor}
         containerRef={containerRef}
         readOnly={readOnly}

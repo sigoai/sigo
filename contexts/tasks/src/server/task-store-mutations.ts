@@ -1,3 +1,4 @@
+import { redactExplainerMentionMarkdown } from "@sigo/collab/schema";
 import {
   WorkspaceStoreError,
   readActiveProject,
@@ -78,7 +79,9 @@ export function createTask(
     );
   }
   const descriptionMarkdown =
-    descriptionSource === "markdown" ? (input.descriptionMarkdown ?? "") : "";
+    descriptionSource === "markdown"
+      ? redactExplainerMentionMarkdown(input.descriptionMarkdown ?? "")
+      : "";
 
   const requestedParent = input.parentTaskId ?? null;
   if (requestedParent === input.id) {

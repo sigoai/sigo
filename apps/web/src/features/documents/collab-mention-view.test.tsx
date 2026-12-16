@@ -70,6 +70,22 @@ describe("MentionChipNodeView member navigation (SIGO-787 US #45)", () => {
     cleanup();
   });
 
+  it("shows a noninteractive private Explainer when there is no authorized Workspace context", () => {
+    render(
+      <MentionChipNodeView
+        {...makeMentionNodeViewProps({
+          kind: "explainer",
+          targetId: "01941234-5678-7abc-8def-0123456789ab",
+          label: "Unreleased topology diagram",
+        })}
+      />,
+    );
+    expect(screen.getByText("Private Explainer")).toBeVisible();
+    expect(screen.queryByText("Unreleased topology diagram")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("renders active member chips as clickable buttons calling openMember, and former members as non-clickable spans", async () => {
     const session: WorkspaceSyncSession = openWorkspaceSyncSession({
       workspaceId: WORKSPACE.id,

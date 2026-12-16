@@ -48,7 +48,7 @@ export async function requestExplainerSharing(
   return response;
 }
 
-export function useExplainerShare(access: Access, id: string) {
+export function useExplainerShare(access: Access, id: string, ifUnshared = false) {
   const queryClient = useQueryClient();
   const queryKey = [...explainerSharingScope(access), "owner", id];
   const sharing = useQuery({
@@ -68,7 +68,7 @@ export function useExplainerShare(access: Access, id: string) {
         access,
         explainerSharePath(id),
         undefined,
-        target ?? { workspaceId: null },
+        target ? { ...target, ...(ifUnshared && { ifUnshared: true }) } : { workspaceId: null },
       );
       if (!response.ok) throw new Error("Could not confirm sharing");
       return explainerShareSchema.nullable().parse(await response.json());

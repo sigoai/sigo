@@ -180,7 +180,7 @@ export class ExplainerSharing {
   update(
     id: string,
     target: Pick<ExplainerShare, "workspaceId" | "projectId"> | null,
-    expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId">,
+    expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId"> | null,
   ): Promise<ExplainerShare | null | "not_found" | "conflict" | "pending"> {
     const { sync, sqlite, current, exclusive } = this.options;
     return exclusive(async () => {
@@ -194,7 +194,12 @@ export class ExplainerSharing {
           existing.workspaceId !== expectedEntry.workspaceId)
       )
         return "not_found";
-      if (target && existing && existing.workspaceId !== target.workspaceId) return "conflict";
+      if (
+        target &&
+        existing &&
+        (expectedEntry === null || existing.workspaceId !== target.workspaceId)
+      )
+        return "conflict";
       const next = target ? { ...target, entryId: existing?.entryId ?? crypto.randomUUID() } : null;
       const now = Date.now();
       await sync.write(now, (context) => {

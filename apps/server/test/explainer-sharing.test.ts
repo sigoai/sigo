@@ -202,6 +202,75 @@ it("shares the live version with Workspace members and Guests until the Workspac
   expect(await guestSearch("Owner")).toEqual({ hits: [] });
 });
 
+it("resolves Explainer mentions only for the current Account or an authorized Workspace entry", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const d1 = await service.d1();
+  const [author, reader, outsider] = await Promise.all([
+    createTestAccount(d1),
+    createTestAccount(d1),
+    createTestAccount(d1),
+  ]);
+  await seedWorkspaces(d1, author, [
+    { id: workspaceId, name: "Payments", key: "PAY" },
+    { id: otherWorkspaceId, name: "Other", key: "OTH" },
+  ]);
+  await addWorkspaceMember(d1, workspaceId, reader);
+  await addWorkspaceMember(d1, otherWorkspaceId, reader);
+  const id = await publish(author, "Sensitive topology diagram");
+  const bucket = await service.miniflare.getR2Bucket("EXPLAINER_CONTENT", "sigo-server");
+  const { objects } = await bucket.list({ prefix: `${author.accountId}/${id}/` });
+  const htmlKey = objects.find(({ key }) => key.endsWith(".html"))?.key;
+  expect(htmlKey).toBeDefined();
+  await bucket.put(htmlKey!.replace(/\.html$/, ".desktop.png"), new Uint8Array([1, 2, 3]));
+  const scoped = `/mentions/${workspaceId}`;
+  const path = `${scoped}/${id}`;
+  expect((await signedIn(reader, path)).status).toBe(404);
+  expect((await signedIn(outsider, path)).status).toBe(404);
+  expect(await (await signedIn(reader, scoped)).json()).toEqual({ items: [] });
+  expect(await (await signedIn(author, path)).json()).toMatchObject({
+    items: [{ id, entryId: null, title: "Sensitive topology diagram", canShare: true }],
+  });
+
+  const share = await signedIn(author, `/${id}/share`, { workspaceId, ifUnshared: true });
+  expect(share.status).toBe(200);
+  const { entryId } = z.object({ entryId: z.uuid() }).parse(await share.json());
+  expect((await signedIn(author, `/${id}/share`, { workspaceId, ifUnshared: true })).status).toBe(
+    409,
+  );
+  expect((await signedIn(reader, `/mentions/${otherWorkspaceId}/${id}`)).status).toBe(404);
+  expect((await signedIn(reader, `/mentions/${otherWorkspaceId}/${entryId}`)).status).toBe(404);
+  const shared = await signedIn(reader, path);
+  expect(shared.headers.get("Cache-Control")).toBe("no-store");
+  const metadata: unknown = await shared.json();
+  expect(metadata).toMatchObject({
+    items: [
+      { id: entryId, entryId, title: "Sensitive topology diagram", version: 1, canShare: false },
+    ],
+  });
+  expect(JSON.stringify(metadata)).not.toContain(id);
+  expect(JSON.stringify(metadata)).not.toContain("sourceNote");
+  expect(JSON.stringify(metadata)).not.toContain("<h1>");
+  expect(await (await signedIn(reader, `${scoped}/${entryId}`)).json()).toEqual(metadata);
+
+  const thumbnailPath = `/shared/${workspaceId}/${entryId}?version=1&thumbnail=desktop`;
+  expect(await (await signedIn(reader, thumbnailPath)).json()).toEqual({ png: "AQID" });
+  expect((await signedIn(outsider, thumbnailPath)).status).toBe(404);
+
+  await publish(author, "Current topology diagram", id);
+  expect(await (await signedIn(reader, path)).json()).toMatchObject({
+    items: [{ entryId, title: "Current topology diagram", version: 2 }],
+  });
+  await signedIn(author, `/${id}/share`, { workspaceId: null });
+  expect((await signedIn(reader, path)).status).toBe(404);
+  expect((await signedIn(reader, `${scoped}/${entryId}`)).status).toBe(404);
+  expect(
+    (await signedIn(reader, `/shared/${workspaceId}/${entryId}?version=2&thumbnail=desktop`))
+      .status,
+  ).toBe(404);
+  expect((await signedIn(reader, thumbnailPath)).status).toBe(404);
+  expect((await signedIn(author, path)).status).toBe(200);
+});
+
 it("lets Guests discuss a shared selection and restricts resolution and revoked reads", async () => {
   service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
   const d1 = await service.d1();

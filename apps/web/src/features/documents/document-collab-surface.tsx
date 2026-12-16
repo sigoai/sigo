@@ -390,6 +390,7 @@ export function DocumentCollabSurface({
             )}
 
             <WorkspaceMentionPickerBridge
+              includeExplainers
               editor={bodyEditor}
               containerRef={bodyContainerRef}
               readOnly={effectiveReadOnly}

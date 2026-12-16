@@ -21,6 +21,7 @@ import {
 } from "./workspace-explainer-comments.ts";
 
 const collection = EXPLAINER_SHARE_COLLECTION;
+export const WORKSPACE_EXPLAINER_MENTION_QUERY = "explainerShares.mention";
 export const WORKSPACE_EXPLAINERS_QUERY = "explainerShares.list";
 export const EXPLAINER_PROJECTS_QUERY = "explainerShares.projects";
 export const EXPLAINER_PROJECT_QUERY = "explainerShares.hasProject";
@@ -88,6 +89,22 @@ export function createWorkspaceExplainersModule(): WorkspaceContentModule {
       ],
     },
     queries: {
+      [WORKSPACE_EXPLAINER_MENTION_QUERY]: ({ store }, payload) => {
+        const id = z.uuid().parse(payload);
+        // Explicit share links keep their exact generation. Private-first references use the
+        // oldest surviving projection when an original has been shared here more than once.
+        const exact = readWorkspaceExplainerEntries(store, id);
+        if (exact.length) return exact;
+        const entries = store.all(
+          `SELECT entry_id AS entryId FROM wsx_explainer_entries
+           WHERE payload IS NOT NULL AND json_extract(payload, '$.id') = ?
+           ORDER BY rowid`,
+          id,
+        );
+        return entries.flatMap((raw) =>
+          readWorkspaceExplainerEntries(store, z.object({ entryId: z.uuid() }).parse(raw).entryId),
+        );
+      },
       [WORKSPACE_EXPLAINERS_QUERY]: ({ store }, payload) =>
         readWorkspaceExplainerEntries(store, z.uuid().nullable().parse(payload)),
       [EXPLAINER_PROJECTS_QUERY]: ({ store }) =>

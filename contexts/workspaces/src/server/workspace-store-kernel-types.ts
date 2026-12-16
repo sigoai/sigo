@@ -218,7 +218,7 @@ export interface WorkspaceEntityBodyState {
 }
 
 export interface WorkspaceEntityBodyMentionReference {
-  readonly targetKind: "member" | "task" | "document" | "project";
+  readonly targetKind: "member" | "task" | "document" | "project" | "explainer";
   readonly targetId: string;
   readonly excerpt: string;
 }

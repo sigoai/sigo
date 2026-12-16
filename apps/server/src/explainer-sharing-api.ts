@@ -14,6 +14,7 @@ import { readBearerToken } from "./account-sync-auth.ts";
 import { readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
 import { handleExplainerComments } from "./explainer-comments-api.ts";
+import { handleExplainerMentions } from "./explainer-mention-api.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
 import {
   EXPLAINER_PROJECT_QUERY,
@@ -129,7 +130,7 @@ async function shareOwner(request: Request, deps: SharingDeps, id: string) {
   }
   const parsed = explainerShareInputSchema.safeParse(input);
   if (!parsed.success) return code(400, "INVALID_REQUEST");
-  const { workspaceId, projectId } = parsed.data;
+  const { workspaceId, projectId, ifUnshared } = parsed.data;
   if (workspaceId) {
     const roster = await workspaceRoster(deps, workspaceId);
     const workspace = roster && (await findWorkspace(deps.db, deps.accountId, workspaceId));
@@ -149,7 +150,11 @@ async function shareOwner(request: Request, deps: SharingDeps, id: string) {
     )
       return code(400, "PROJECT_NOT_FOUND");
   }
-  const next = await store.updateShare(id, workspaceId ? { workspaceId, projectId } : null);
+  const next = await store.updateShare(
+    id,
+    workspaceId ? { workspaceId, projectId } : null,
+    ifUnshared ? null : undefined,
+  );
   if (next === "conflict") return code(409, "ALREADY_SHARED");
   if (next === "not_found") return code(404, "NOT_FOUND");
   if (next === "pending") return code(503, "PROJECTION_PENDING");
@@ -337,6 +342,24 @@ export async function handleExplainerSharing(
   request: Request,
   deps: SharingDeps,
 ): Promise<Response | undefined> {
+  const mention = await handleExplainerMentions(request, deps, async (workspaceId, entry) => {
+    const name = await authorName(deps, workspaceId, entry.authorId);
+    if (name === undefined) return;
+    const summary = await ownerStub(deps, entry.authorId).sharedSummary(
+      entry.id,
+      workspaceId,
+      entry.entryId,
+    );
+    if (!summary || !(await findWorkspace(deps.db, entry.authorId, workspaceId))) return;
+    return {
+      ...summary,
+      entryId: entry.entryId,
+      workspaceId,
+      projectId: entry.projectId,
+      authorName: name,
+    };
+  });
+  if (mention) return mention;
   if (new URL(request.url).pathname === EXPLAINER_SHARE_AUDIENCES_PATH) {
     if (request.method !== "GET") return code(405, "METHOD_NOT_ALLOWED");
     const [targets, workspaces] = await Promise.all([

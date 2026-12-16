@@ -27,10 +27,15 @@ export const explainerShareSchema: z.ZodType<ExplainerShare> = z.object({
   projectId: z.uuid().nullable(),
 });
 
-type ShareInput = { workspaceId: string | null; projectId: string | null };
+type ShareInput = {
+  workspaceId: string | null;
+  projectId: string | null;
+  ifUnshared?: true | undefined;
+};
 export const explainerShareInputSchema: z.ZodType<ShareInput> = z.strictObject({
   workspaceId: z.string().min(1).max(256).nullable(),
   projectId: z.uuid().nullable().default(null),
+  ifUnshared: z.literal(true).optional(),
 });
 
 export const sharedExplainerSummarySchema: z.ZodType<SharedExplainerSummary> = z.object({

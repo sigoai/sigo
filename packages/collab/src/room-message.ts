@@ -100,6 +100,14 @@ export function handleRoomMessage(
 
   const maxBytes = host.maxStateBytes();
   const sizeCheck = checkAndNormalizeIncomingUpdate(doc, update, maxBytes);
+  if (sizeCheck.invalidUpdate) {
+    host.sendWireMessage(connection, {
+      type: "error",
+      code: "invalid_update",
+      message: "This edit could not be synced.",
+    });
+    return;
+  }
   if (!sizeCheck.allowed) {
     host.onSizeLimitExceeded?.(sizeCheck.mergedBytes, maxBytes);
     host.sendWireMessage(connection, {

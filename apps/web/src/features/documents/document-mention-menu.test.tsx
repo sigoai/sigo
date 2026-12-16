@@ -135,7 +135,13 @@ describe("DocumentMentionMenu (SIGO-799, DeskWorkspaceDocuments mention)", () =>
   });
 
   it("groups People, Tasks, Documents, and Projects with secondary metadata and excludes deleted/current items", () => {
-    expect(MENTION_PICKER_GROUPS).toEqual(["People", "Tasks", "Documents", "Projects"]);
+    expect(MENTION_PICKER_GROUPS).toEqual([
+      "People",
+      "Explainers",
+      "Tasks",
+      "Documents",
+      "Projects",
+    ]);
     const items = buildMentionPickerItems({
       query: "",
       members: sampleMembers,
@@ -167,6 +173,39 @@ describe("DocumentMentionMenu (SIGO-799, DeskWorkspaceDocuments mention)", () =>
       currentDocumentId: currentDoc.id,
     });
     expect(filtered.map((item) => item.kind)).toEqual(["task", "project"]);
+  });
+
+  it("shows the authorized Explainer title in the picker and adds only its identity to editor content", () => {
+    const id = "01941234-5678-7abc-8def-0123456789ab";
+    const items = buildMentionPickerItems({
+      query: "terminal",
+      members: sampleMembers,
+      tasks: sampleTasks,
+      statuses: DEFAULT_TASK_STATUSES,
+      documents: [parentDoc],
+      projects: sampleProjects,
+      explainers: [
+        {
+          id,
+          entryId: null,
+          title: "Terminal design",
+          authorName: "Mei",
+          version: 1,
+          canShare: true,
+          audience: "Only you",
+        },
+      ],
+    });
+    expect(items).toMatchObject([
+      {
+        kind: "explainer",
+        group: "Explainers",
+        targetId: id,
+        label: "Terminal design",
+        insertLabel: "",
+        meta: "Only you",
+      },
+    ]);
   });
 
   it("renders accessible listbox options and invokes hover/selection callbacks", () => {
