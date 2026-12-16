@@ -28,7 +28,6 @@ import {
   explainerInitialSyncEvents,
   explainerSyncRouter,
   type ExplainerContent,
-  type PublicExplainerCopy,
   type ExplainerResult,
   type ValidatedPublication,
 } from "@sigo/explainers/server";
@@ -38,6 +37,7 @@ import { z } from "zod";
 
 import { createExplainerBrowserRenderer } from "./explainer-browser-renderer.ts";
 import { explainerWorkspaceMembership } from "./explainer-departures.ts";
+import { publicExplainerStorage } from "./explainer-public-storage.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage, durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
@@ -94,15 +94,9 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
     const publicBucket = env.EXPLAINER_PUBLIC_CONTENT;
     this.kernel = new ExplainerKernel(privateContent(env.EXPLAINER_CONTENT), {
       render: env.EXPLAINER_BROWSER && createExplainerBrowserRenderer(env.EXPLAINER_BROWSER),
-      publicBucket: publicBucket && {
-        async get(slug) {
-          return (await publicBucket.get(slug))?.json<PublicExplainerCopy>();
-        },
-        async put(slug, copy) {
-          await publicBucket.put(slug, JSON.stringify(copy));
-        },
-        delete: (slug) => publicBucket.delete(slug),
-      },
+      publicBucket:
+        publicBucket &&
+        publicExplainerStorage(publicBucket, env.EXPLAINER_CONTENT, () => this.accountId()),
       store: openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage)),
       alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
       workspaceCopies: {
@@ -158,6 +152,10 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
 
   publicLink(id: string, command?: PublicLinkCommand, name?: string | null) {
     return this.kernel.publicLink(id, command, name);
+  }
+
+  takeDownPublicLink(id: string, decisionId: string, reportedSlug: string) {
+    return this.kernel.takeDownPublicLink({ id, decisionId, reportedSlug });
   }
 
   share(id: string) {

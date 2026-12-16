@@ -10498,17 +10498,7 @@
         "component": "apps/web/src/features/explainers/explainer-share-popover.tsx#ExplainerSharePopover"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
-      "exceptions": [
-        {
-          "state": {
-            "view": "taken-down"
-          },
-          "what": "Moderation state in Share",
-          "reason": "Sigo takedowns and owner notices arrive with public page moderation.",
-          "ticket": "SIGO-909"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop"
     },
     {
       "board": "DeskExplainerShare",
@@ -10520,17 +10510,7 @@
         "component": "apps/web/src/features/explainers/explainer-share-popover.tsx#ExplainerSharePopover"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#shares a live Explainer with Workspace members and revokes their open reader",
-      "exceptions": [
-        {
-          "state": {
-            "view": "taken-down"
-          },
-          "what": "Moderation state in Share",
-          "reason": "Sigo takedowns and owner notices arrive with public page moderation.",
-          "ticket": "SIGO-909"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#shares a live Explainer with Workspace members and revokes their open reader"
     },
     {
       "board": "DeskExplainerPublicReview",
@@ -10586,17 +10566,7 @@
         "component": "apps/explainer-public/src/index.ts#shell"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
-      "exceptions": [
-        {
-          "state": {
-            "view": "published|named|report|reported|removed"
-          },
-          "what": "Report action and moderation states",
-          "reason": "The public reader and footer are wired. The Report action and moderation states arrive with public page moderation.",
-          "ticket": "SIGO-909"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer"
     },
     {
       "board": "WebExplainerPublicPhone",
@@ -10608,17 +10578,7 @@
         "component": "apps/explainer-public/src/index.ts#shell"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
-      "exceptions": [
-        {
-          "state": {
-            "view": "published|named|report|reported|removed"
-          },
-          "what": "Report action and moderation states",
-          "reason": "The public reader and footer are wired. The Report action and moderation states arrive with public page moderation.",
-          "ticket": "SIGO-909"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer"
     },
     {
       "board": "IOSExplainers",

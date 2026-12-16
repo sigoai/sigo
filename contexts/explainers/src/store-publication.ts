@@ -11,8 +11,16 @@ import {
 import type { ValidatedPublication, ExplainerResult } from "./server.ts";
 import { refreshExplainerShare } from "./share-store.ts";
 import { prepareExplainerPreview, thumbnailKey, type ExplainerRenderer } from "./store-preview.ts";
+import { stagedRowSchema } from "./store-schema.ts";
 import { replaceExplainerSearch } from "./store-search.ts";
-import type { ExplainerContent } from "./store.ts";
+
+export interface ExplainerContent {
+  put(key: string, html: ArrayBuffer): Promise<void>;
+  get(key: string): Promise<string | undefined>;
+  getThumbnail?(key: string): Promise<ArrayBuffer | undefined>;
+  delete(keys: string[]): Promise<void>;
+  purgePrefix(prefix: string): Promise<void>;
+}
 
 export const STAGED_CONTENT_ALARM = "staged-content";
 const HOUR = 60 * 60 * 1000;
@@ -188,4 +196,17 @@ export async function commitExplainerPublication({
     });
   });
   return { ok: true, value: publishReceipt(id, version, preview.overflow) };
+}
+
+export async function cleanStagedContent(
+  sqlite: SqliteStore,
+  content: ExplainerContent,
+): Promise<void> {
+  const keys = sqlite
+    .all("SELECT object_key AS key FROM explainer_staged_content")
+    .map((row) => stagedRowSchema.parse(row).key);
+  for (let start = 0; start < keys.length; start += 1000) {
+    await content.delete(keys.slice(start, start + 1000));
+  }
+  sqlite.run("DELETE FROM explainer_staged_content");
 }

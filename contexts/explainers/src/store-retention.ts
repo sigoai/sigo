@@ -12,7 +12,7 @@ import {
   type ExplainerVersionKey,
 } from "./contract.ts";
 import type { ExplainerResult } from "./server.ts";
-import type { ExplainerContent } from "./store.ts";
+import type { ExplainerContent } from "./store-publication.ts";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;

@@ -8,6 +8,7 @@ export interface PublicLinkState {
 export interface PublicLinkSummary {
   latest: number;
   link: PublicLinkState | null;
+  removedAt?: number | null | undefined;
 }
 export interface PublicExplainerCopy {
   version: number;
@@ -34,6 +35,7 @@ export const publicLinkStatusSchema: z.ZodType<PublicLinkStatus> = z.object({
   origin: z.url(),
   latest: z.number().int().positive(),
   link: publicLinkStateSchema.nullable(),
+  removedAt: z.number().int().nullish(),
 });
 const publicCopyShape = {
   version: z.number().int().positive(),

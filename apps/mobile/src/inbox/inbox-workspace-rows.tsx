@@ -14,7 +14,7 @@ import type {
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { InitialTile } from "../ui/index.ts";
+import { Icon, InitialTile } from "../ui/index.ts";
 import { workspaceInitial } from "../workspaces/workspace-join-state.ts";
 import { elapsed } from "./inbox-view.ts";
 import { AccessRequestCard, InvitationCard, TransferCard } from "./inbox-workspace-cards.tsx";
@@ -75,6 +75,8 @@ export function WorkspaceInboxNeedsYouCards({
 
 export function workspaceNotificationSummary(notification: AccountNotification): string {
   switch (notification.kind) {
+    case "explainer_public_removed":
+      return "Sigo turned off your public Explainer link";
     case "invitation_accepted":
       return `${notification.actorName} joined ${notification.workspace.name}`;
     case "removed_from_workspace":
@@ -127,10 +129,14 @@ export function WorkspaceInboxDoneRows({
               },
             ]}
           >
-            <InitialTile
-              letter={workspaceInitial(notification.workspace.name)}
-              tone={workspaceColorToTileTone(notification.workspace.color)}
-            />
+            {notification.kind === "explainer_public_removed" ? (
+              <Icon name="globe-outline" size={16} color={colors.fgMuted} />
+            ) : (
+              <InitialTile
+                letter={workspaceInitial(notification.workspace.name)}
+                tone={workspaceColorToTileTone(notification.workspace.color)}
+              />
+            )}
             <Text numberOfLines={2} className="min-w-0 flex-1 text-callout font-medium text-fg">
               {text}
             </Text>

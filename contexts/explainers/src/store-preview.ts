@@ -10,9 +10,9 @@ import type {
   ExplainerThumbnail,
 } from "./search-contract.ts";
 import type { ExplainerResult } from "./server.ts";
+import type { ExplainerContent } from "./store-publication.ts";
 import { versionVisible } from "./store-retention.ts";
 import { readExplainerSummary } from "./store-schema.ts";
-import type { ExplainerContent } from "./store.ts";
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
 const STATIC_BLOCKS =

@@ -145,11 +145,13 @@ export type ExplainerErrorCode =
   | "SOURCE_NOTE_TOO_LONG"
   | "HTML_TOO_LARGE"
   | "EXTERNAL_RESOURCE"
-  | "STORAGE_UNAVAILABLE";
+  | "STORAGE_UNAVAILABLE"
+  | "PUBLIC_LINK_REMOVED";
 
 const errors: Record<ExplainerErrorCode, { status: number; message: string }> = {
   NOT_FOUND: { status: 404, message: "Explainer not found" },
   DELETION_CONFLICT: { status: 409, message: "The Explainer deletion changed" },
+  PUBLIC_LINK_REMOVED: { status: 409, message: "Sigo turned off this public link" },
   VERSION_CONFLICT: { status: 409, message: "The latest Explainer version changed" },
   PUBLISH_ID_CONFLICT: { status: 409, message: "This publish ID was used with different content" },
   SOURCE_NOTE_REQUIRED: { status: 400, message: "A source note is required" },
@@ -272,6 +274,7 @@ export * from "./share-contract.ts";
 
 export * from "./comment-contract.ts";
 export * from "./public-link-contract.ts";
+export * from "./public-report-contract.ts";
 export { EXPLAINER_READER_HASH } from "./reader-bridge.ts";
 
 export * from "./mention-contract.ts";

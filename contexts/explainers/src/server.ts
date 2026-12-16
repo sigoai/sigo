@@ -22,7 +22,8 @@ import {
 import { externalExplainerResource } from "./publish-html.ts";
 
 export type { ExplainerRenderer } from "./store-preview.ts";
-export { ExplainerKernel, type ExplainerContent } from "./store.ts";
+export { ExplainerKernel } from "./store.ts";
+export type { ExplainerContent } from "./store-publication.ts";
 export {
   explainerInitialSyncEvents,
   explainerSyncRouter,

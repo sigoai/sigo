@@ -73,9 +73,9 @@ export interface TestAccount {
 /** Create an account and a Bearer session. Pass a negative `expiresInMs` to get an expired session. */
 export async function createTestAccount(
   d1: D1Like,
-  input: { name?: string; email?: string; expiresInMs?: number } = {},
+  input: { name?: string; email?: string; expiresInMs?: number; accountId?: string } = {},
 ): Promise<TestAccount> {
-  const accountId = randomUUID();
+  const accountId = input.accountId ?? randomUUID();
   const name = input.name ?? "test-account";
   const email = input.email ?? `${accountId}@accounts.test`;
   const now = Date.now();

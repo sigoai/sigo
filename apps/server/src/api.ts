@@ -71,8 +71,12 @@ import type { CloudEnvironmentDO } from "./cloud-environment.ts";
 import type { CollabRoom } from "./collab-room.ts";
 import { openDatabase, type Database } from "./database.ts";
 import { handleEmailTest } from "./email-test-api.ts";
+import {
+  handleExplainerModeration,
+  isExplainerModerationPath,
+  type ExplainerModerationBindings,
+} from "./explainer-moderation-api.ts";
 import { publicExplainersOrigin } from "./explainer-public-api.ts";
-import type { ExplainerStore } from "./explainer-store.ts";
 import { handleExplainersApi } from "./explainers-api.ts";
 import {
   handleLiveActivityInstallationRequest,
@@ -100,16 +104,16 @@ import { handleWorkspacesApi } from "./workspaces-api.ts";
 export { sweepApi } from "./api-sweep.ts";
 export { CloudEnvironmentDO } from "./cloud-environment.ts";
 export { CollabRoom } from "./collab-room.ts";
+export { ExplainerReportIntake } from "./explainer-report-intake.ts";
 export { ExplainerStore } from "./explainer-store.ts";
 export { WorkspaceStore } from "./workspace-store.ts";
 export type { RelayControlPort } from "./relay-control.ts";
 
 /** Bindings of the API role (ADR-0040), shared by `sigo-server` and the self-host Worker. */
-export interface ApiEnv extends ApnsBindings, EmailEnv {
+export interface ApiEnv extends ApnsBindings, EmailEnv, ExplainerModerationBindings {
   CLOUD_ENVIRONMENT: DurableObjectNamespace<CloudEnvironmentDO>;
   WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
   COLLAB_ROOM: DurableObjectNamespace<CollabRoom>;
-  EXPLAINER_STORE: DurableObjectNamespace<ExplainerStore>;
   SIGO_EXPLAINERS_ENABLED?: string;
   SIGO_PUBLIC_EXPLAINERS_ENABLED?: string;
   SIGO_PUBLIC_EXPLAINERS_ORIGIN?: string;
@@ -201,6 +205,8 @@ async function routeAccount(
   }
   if (url.pathname === ENVIRONMENT_LINK_STATUS_PATH)
     return handleEnvironmentLinkStatus(request, db);
+  if (isExplainerModerationPath(url.pathname))
+    return handleExplainerModeration(request, accounts, env);
   if (isExplainersPath(url.pathname)) {
     return handleExplainersApi(request, {
       db,

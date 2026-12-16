@@ -2,6 +2,7 @@ import { handleApiRequest, sweepApi, type ApiEnv, type RelayControlPort } from "
 
 export { CloudEnvironmentDO } from "./cloud-environment.ts";
 export { CollabRoom } from "./collab-room.ts";
+export { ExplainerReportIntake } from "./explainer-report-intake.ts";
 export { ExplainerStore } from "./explainer-store.ts";
 export { WorkspaceStore } from "./workspace-store.ts";
 

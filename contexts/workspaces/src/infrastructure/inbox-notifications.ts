@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
+import { z } from "zod";
 
 import { accountNotificationSchema, type AccountNotification } from "../contract.ts";
 import {
@@ -50,6 +51,12 @@ export async function listUnreadNotifications(
   type ParsedRow =
     | {
         readonly id: string;
+        readonly kind: "explainer_public_removed";
+        readonly payload: { readonly explainerId: string };
+        readonly createdAt: number;
+      }
+    | {
+        readonly id: string;
         readonly kind: "invitation_accepted";
         readonly payload: InvitationAcceptedNotificationPayload;
         readonly createdAt: number;
@@ -78,7 +85,16 @@ export async function listUnreadNotifications(
 
   for (const row of rows) {
     const raw = parseJson(row.payload);
-    if (row.kind === "invitation_accepted") {
+    if (row.kind === "explainer_public_removed") {
+      const parsed = z.object({ explainerId: z.uuid() }).safeParse(raw);
+      if (!parsed.success) continue;
+      parsedRows.push({
+        id: row.id,
+        kind: row.kind,
+        payload: parsed.data,
+        createdAt: row.createdAt,
+      });
+    } else if (row.kind === "invitation_accepted") {
       const parsed = invitationAcceptedPayloadSchema.safeParse(raw);
       if (!parsed.success) continue;
       actorIds.add(parsed.data.actorAccountId);
@@ -126,6 +142,14 @@ export async function listUnreadNotifications(
       : new Map<string, string>();
 
   return parsedRows.map((row) => {
+    if (row.kind === "explainer_public_removed") {
+      return accountNotificationSchema.parse({
+        id: row.id,
+        kind: row.kind,
+        explainerId: row.payload.explainerId,
+        createdAt: row.createdAt,
+      });
+    }
     if (row.kind === "invitation_accepted") {
       return accountNotificationSchema.parse({
         id: row.id,

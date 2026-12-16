@@ -225,7 +225,7 @@ function SharePanel({
                 </div>
               </div>
             )}
-            <ExplainerPublicLinkRow publicLink={publicLink} />
+            <ExplainerPublicLinkRow publicLink={publicLink} audienceName={workspace?.name} />
             {update.isError && (
               <p role="alert" className="m-0 text-danger">
                 Could not confirm the change. Check the sharing status and try again.

@@ -59,7 +59,7 @@ export function useContainerInbox({
     const removedNotification = notifications.find(
       (item) => item.kind === "removed_from_workspace" && item.workspace.id === activeContainer.id,
     );
-    if (removedNotification) {
+    if (removedNotification?.kind === "removed_from_workspace") {
       reportWorkspaceRemoved(removedNotification.workspace.name);
       return;
     }

@@ -25,6 +25,11 @@ import {
   publicLinkMigrations,
   type PublicExplainerBucket,
 } from "./public-link-store.ts";
+import {
+  publicRemovalMigrations,
+  type PublicRemovalCommand,
+  type PublicRemovalReceipt,
+} from "./public-removal-store.ts";
 import type { ExplainerResult, ValidatedPublication } from "./server.ts";
 import {
   ExplainerSharing,
@@ -39,7 +44,12 @@ import {
   softDeleteExplainer,
 } from "./store-lifecycle.ts";
 import { readExplainerThumbnail, type ExplainerRenderer } from "./store-preview.ts";
-import { commitExplainerPublication, STAGED_CONTENT_ALARM } from "./store-publication.ts";
+import {
+  cleanStagedContent,
+  commitExplainerPublication,
+  STAGED_CONTENT_ALARM,
+  type ExplainerContent,
+} from "./store-publication.ts";
 import {
   purgeExpiredExplainers,
   readExplainerHistory,
@@ -50,7 +60,6 @@ import {
   readExplainerList,
   readExplainerSummaries,
   readExplainerSummary,
-  stagedRowSchema,
 } from "./store-schema.ts";
 import {
   backfillExplainerSearch,
@@ -62,14 +71,6 @@ import type { ExplainerWorkspaceCopyPort } from "./store-workspace-copy.ts";
 const HOUR = 60 * 60 * 1000;
 
 const SEARCH_BACKFILL_ALARM = "search-backfill";
-
-export interface ExplainerContent {
-  put(key: string, html: ArrayBuffer): Promise<void>;
-  get(key: string): Promise<string | undefined>;
-  getThumbnail?(key: string): Promise<ArrayBuffer | undefined>;
-  delete(keys: string[]): Promise<void>;
-  purgePrefix(prefix: string): Promise<void>;
-}
 
 type ExplainerResultPromise<T> = Promise<ExplainerResult<T>>;
 
@@ -103,6 +104,7 @@ export class ExplainerKernel {
         explainerSharingMigrations,
         explainerSearchMigrations,
         publicLinkMigrations,
+        publicRemovalMigrations,
       ],
       changeLogRetentionMs: EXPLAINER_RETENTION_MS,
       mutationRetentionMs: EXPLAINER_RETENTION_MS,
@@ -308,10 +310,14 @@ export class ExplainerKernel {
       if (!summary) return { ok: false, code: "NOT_FOUND" };
       return command
         ? this.publicLinks.change(id, summary.version, command, name)
-        : ({
-            ok: true,
-            value: { latest: summary.version, link: this.publicLinks.state(id) },
-          } as const);
+        : this.publicLinks.status(id, summary.version);
+    });
+  }
+
+  takeDownPublicLink(input: PublicRemovalCommand): Promise<PublicRemovalReceipt | null> {
+    return this.exclusive(() => {
+      this.sync.ensureMigrated();
+      return this.publicLinks.takeDown(input.id, input.decisionId, input.reportedSlug);
     });
   }
 
@@ -345,7 +351,7 @@ export class ExplainerKernel {
       const now = Date.now();
       const due = this.sync.dueAlarms(now);
       if (due.some(({ owner }) => owner === STAGED_CONTENT_ALARM)) {
-        await this.cleanStagedContent();
+        await cleanStagedContent(this.sqlite, this.content);
       }
       let nextDeletion: number | undefined;
       if (due.some(({ owner }) => owner === DELETED_CONTENT_ALARM)) {
@@ -379,7 +385,7 @@ export class ExplainerKernel {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       if (!this.isDeleting()) this.sqlite.run("INSERT INTO explainer_lifecycle VALUES (1)");
-      await this.cleanStagedContent();
+      await cleanStagedContent(this.sqlite, this.content);
       await this.publicLinks.revokeAll();
       await this.sharing.retainDeparted({ accountPurge: true });
       await this.sharing.stopAll();
@@ -402,18 +408,6 @@ export class ExplainerKernel {
 
   private isDeleting(): boolean {
     return this.sqlite.get("SELECT deleting FROM explainer_lifecycle") !== undefined;
-  }
-
-  private async cleanStagedContent(): Promise<void> {
-    const keys = this.sqlite.all("SELECT object_key AS key FROM explainer_staged_content");
-    await this.deleteObjects(keys.map((row) => stagedRowSchema.parse(row).key));
-    this.sqlite.run("DELETE FROM explainer_staged_content");
-  }
-
-  private async deleteObjects(keys: string[]): Promise<void> {
-    for (let start = 0; start < keys.length; start += 1000) {
-      await this.content.delete(keys.slice(start, start + 1000));
-    }
   }
 
   private exclusive<T>(operation: () => Promise<T>): Promise<T> {

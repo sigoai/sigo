@@ -9,7 +9,14 @@ import {
   type PublicLinkCommand,
   type PublicLinkReview,
   type PublicLinkState,
+  type PublicLinkSummary,
 } from "./public-link-contract.ts";
+import {
+  pendingPublicRemovals,
+  readPublicRemoval,
+  type PublicRemoval,
+  type PublicRemovalReceipt,
+} from "./public-removal-store.ts";
 import { publicExplainerDocument } from "./reader-document.ts";
 import type { ExplainerResult } from "./server.ts";
 
@@ -79,7 +86,8 @@ async function previewDigest(copy: PublicExplainerCopy): Promise<string> {
 
 export interface PublicExplainerBucket {
   get(slug: string): Promise<PublicExplainerCopy | undefined>;
-  put(slug: string, value: PublicExplainerCopy): Promise<void>;
+  put(slug: string, value: PublicExplainerCopy, explainerId: string): Promise<void>;
+  remove(id: string, slugs: string[]): Promise<void>;
   delete(slug: string): Promise<void>;
 }
 
@@ -114,10 +122,67 @@ export class ExplainerPublicLinks {
   }
 
   state(id: string): PublicLinkState | null {
+    if (this.removedAt(id) !== null) return null;
     const row = this.row(id);
     return row?.acknowledgedSlug && row.acknowledgedVersion
       ? { slug: row.acknowledgedSlug, version: row.acknowledgedVersion }
       : null;
+  }
+
+  status(id: string, latest: number): ExplainerResult<PublicLinkSummary> {
+    return { ok: true, value: { latest, link: this.state(id), removedAt: this.removedAt(id) } };
+  }
+
+  private removedAt(id: string): number | null {
+    const removal = readPublicRemoval(this.sqlite, id);
+    return removal?.applied ? removal.removedAt : null;
+  }
+
+  async takeDown(
+    id: string,
+    decisionId: string,
+    reportedSlug: string,
+  ): Promise<PublicRemovalReceipt | null> {
+    let removal = readPublicRemoval(this.sqlite, id);
+    if (!removal) {
+      const now = Date.now();
+      await this.sync.write(now, (system) => {
+        system.tx.run(
+          "INSERT INTO explainerremoval_state (id, decision_id, reported_slug, removed_at) VALUES (?, ?, ?, ?)",
+          id,
+          decisionId,
+          reportedSlug,
+          now,
+        );
+        system.tx.run("DELETE FROM explainerpublic_reviews WHERE id = ?", id);
+        system.scheduleAlarm(PUBLIC_LINK_ALARM, now + RETRY_MS);
+      });
+      removal = { id, decisionId, reportedSlug, removedAt: now, applied: 0 };
+    }
+    const appliedAt = removal.applied ? removal.removedAt : await this.applyRemoval(removal);
+    return appliedAt === null ? null : { decisionId: removal.decisionId, removedAt: appliedAt };
+  }
+
+  private async applyRemoval(removal: PublicRemoval): Promise<number | null> {
+    if (!this.bucket) return null;
+    const row = this.row(removal.id);
+    const candidates = [row?.slug, row?.acknowledgedSlug, row?.previousSlug, removal.reportedSlug];
+    const slugs = [...new Set(candidates.filter((slug) => typeof slug === "string"))];
+    try {
+      await this.bucket.remove(removal.id, slugs);
+    } catch {
+      return null;
+    }
+    const appliedAt = Date.now();
+    this.sqlite.transaction((tx) => {
+      tx.run(
+        "UPDATE explainerremoval_state SET applied = 1, removed_at = ? WHERE id = ?",
+        appliedAt,
+        removal.id,
+      );
+      tx.run("DELETE FROM explainerpublic_links WHERE id = ?", removal.id);
+    });
+    return appliedAt;
   }
 
   async change(
@@ -126,6 +191,8 @@ export class ExplainerPublicLinks {
     command: PublicLinkCommand,
     name: string | null,
   ): Promise<ExplainerResult<PublicLinkReview | PublicLinkState | null>> {
+    if (readPublicRemoval(this.sqlite, id))
+      return { ok: false, code: "PUBLIC_LINK_REMOVED" } as const;
     if (!this.bucket) return { ok: false, code: "STORAGE_UNAVAILABLE" } as const;
     if (command.action === "review") {
       const body = await this.read(id, latest);
@@ -191,6 +258,8 @@ export class ExplainerPublicLinks {
   }
 
   async revoke(id: string, keepAddress = false): Promise<boolean> {
+    const removal = readPublicRemoval(this.sqlite, id);
+    if (removal) return removal.applied !== 0 || (await this.applyRemoval(removal)) !== null;
     const row = this.row(id);
     if (row && row.pending !== REVOCATION_PENDING) {
       const now = Date.now();
@@ -236,11 +305,16 @@ export class ExplainerPublicLinks {
   }
 
   async flush(): Promise<boolean> {
+    let retry = false;
+    for (const removal of pendingPublicRemovals(this.sqlite)) {
+      retry = (await this.applyRemoval(removal)) === null || retry;
+    }
     const rows = z
       .array(rowSchema)
       .parse(this.sqlite.all(`SELECT ${columns} FROM explainerpublic_links WHERE pending != 0`));
-    let retry = false;
-    for (const row of rows) retry = !(await this.reconcile(row)) || retry;
+    for (const row of rows) {
+      if (!readPublicRemoval(this.sqlite, row.id)) retry = !(await this.reconcile(row)) || retry;
+    }
     return retry;
   }
 
@@ -281,14 +355,14 @@ export class ExplainerPublicLinks {
       if (row.previousSlug) {
         const copy = (await this.bucket.get(row.previousSlug)) ?? (await this.bucket.get(row.slug));
         if (!copy) return false;
-        await this.bucket.put(row.slug, publicExplainerCopySchema.parse(copy));
+        await this.bucket.put(row.slug, publicExplainerCopySchema.parse(copy), row.id);
         await this.bucket.delete(row.previousSlug);
       } else {
         const version = await this.read(row.id, row.version);
         if (!version.ok) return false;
         const copy = this.copy(version.value, row.byline);
         if ((await previewDigest(copy)) !== row.digest) return false;
-        await this.bucket.put(row.slug, copy);
+        await this.bucket.put(row.slug, copy, row.id);
       }
     } catch {
       return false;

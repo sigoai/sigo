@@ -220,6 +220,9 @@ it("publishes the reviewed document without its private thumbnail", async () => 
         delete: async (slug) => {
           copies.delete(slug);
         },
+        remove: async (_id, slugs) => {
+          for (const slug of slugs) copies.delete(slug);
+        },
       },
     },
   );

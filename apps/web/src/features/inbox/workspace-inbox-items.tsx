@@ -26,6 +26,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { toast } from "../../ui/index.ts";
+import { explainerLink } from "../explainers/explainer-links.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import {
   ReceiveTransferDialog,
@@ -386,6 +387,10 @@ export function WorkspaceInboxDoneRows({
       return;
     }
     markNotificationRead(notification.id);
+    if (notification.kind === "explainer_public_removed") {
+      void navigate(explainerLink(notification.explainerId));
+      return;
+    }
     if (
       notification.kind === "invitation_accepted" ||
       notification.kind === "access_request_approved"

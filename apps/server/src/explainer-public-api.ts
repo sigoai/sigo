@@ -78,7 +78,11 @@ export async function handlePublicLink(
   const result = await store.publicLink(id, command, author?.name || null);
   if (!result.ok) {
     const status =
-      result.code === "VERSION_CONFLICT" ? 409 : result.code === "STORAGE_UNAVAILABLE" ? 503 : 404;
+      result.code === "VERSION_CONFLICT" || result.code === "PUBLIC_LINK_REMOVED"
+        ? 409
+        : result.code === "STORAGE_UNAVAILABLE"
+          ? 503
+          : 404;
     return fail(status, result.code);
   }
   return Response.json(result.value);

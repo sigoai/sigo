@@ -205,6 +205,18 @@ export const transferDeclinedNotificationSchema: z.ZodObject<{
 });
 export type TransferDeclinedNotification = z.infer<typeof transferDeclinedNotificationSchema>;
 
+const explainerPublicRemovedNotificationSchema: z.ZodObject<{
+  id: z.ZodString;
+  kind: z.ZodLiteral<"explainer_public_removed">;
+  explainerId: z.ZodUUID;
+  createdAt: z.ZodNumber;
+}> = z.object({
+  id: workspaceIdSchema,
+  kind: z.literal("explainer_public_removed"),
+  explainerId: z.uuid(),
+  createdAt: z.number().int(),
+});
+
 /** Unread account-level informational notifications shown in Inbox `Done` and cleared when read (ADR-0052). */
 export const accountNotificationSchema: z.ZodDiscriminatedUnion<
   [
@@ -214,6 +226,7 @@ export const accountNotificationSchema: z.ZodDiscriminatedUnion<
     typeof accessRequestDeclinedNotificationSchema,
     typeof transferAcceptedNotificationSchema,
     typeof transferDeclinedNotificationSchema,
+    typeof explainerPublicRemovedNotificationSchema,
   ]
 > = z.discriminatedUnion("kind", [
   invitationAcceptedNotificationSchema,
@@ -222,6 +235,7 @@ export const accountNotificationSchema: z.ZodDiscriminatedUnion<
   accessRequestDeclinedNotificationSchema,
   transferAcceptedNotificationSchema,
   transferDeclinedNotificationSchema,
+  explainerPublicRemovedNotificationSchema,
 ]);
 export type AccountNotification = z.infer<typeof accountNotificationSchema>;
 

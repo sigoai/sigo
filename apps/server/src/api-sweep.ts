@@ -4,6 +4,7 @@ import { purgeExpiredWorkspaces } from "@sigo/workspaces/server";
 import type { ApiEnv } from "./api.ts";
 import { openDatabase } from "./database.ts";
 import { sweepExplainerDepartures } from "./explainer-departures.ts";
+import { sweepExplainerReports } from "./explainer-report-store.ts";
 import { readApns } from "./live-activity.ts";
 import { createWorkspaceStorePort } from "./workspace-store.ts";
 
@@ -26,6 +27,7 @@ export async function sweepApi(env: ApiEnv): Promise<void> {
   const results = await Promise.allSettled([
     logFailure("Live Activity sweep", sweepLiveActivities({ db, apns: readApns(env) })),
     logFailure("Explainer departure sweep", sweepExplainerDepartures(env.DB, env.EXPLAINER_STORE)),
+    logFailure("Explainer moderation sweep", sweepExplainerReports(env.DB, env.EXPLAINER_STORE)),
     logFailure(
       "Workspace purge",
       purgeExpiredWorkspaces(db, Date.now(), createWorkspaceStorePort(env.WORKSPACE_STORE)),

@@ -60,6 +60,7 @@ export interface ServiceFaults {
   /** The API Worker loses its R2 binding. */
   cloudStorageUnavailable?: boolean;
   explainerContentUnavailable?: boolean;
+  explainerPublicContentUnavailable?: boolean;
 }
 
 export interface ServiceOptions extends ServiceFaults {
@@ -249,7 +250,9 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       ...builtWorkerOptions("server", SERVER, serverBundle(options)),
       d1Databases,
       r2Buckets: {
-        EXPLAINER_PUBLIC_CONTENT: r2Buckets.EXPLAINER_PUBLIC_CONTENT,
+        ...(!faults.explainerPublicContentUnavailable && {
+          EXPLAINER_PUBLIC_CONTENT: r2Buckets.EXPLAINER_PUBLIC_CONTENT,
+        }),
         ...(!faults.cloudStorageUnavailable && { CLOUD_STORAGE: r2Buckets.CLOUD_STORAGE }),
         ...(!faults.explainerContentUnavailable && {
           EXPLAINER_CONTENT: r2Buckets.EXPLAINER_CONTENT,
@@ -333,6 +336,9 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
           ? [
               {
                 ...builtWorkerOptions("explainer-public", "sigo-explainer-public"),
+                serviceBindings: {
+                  EXPLAINER_REPORT_INTAKE: { name: SERVER, entrypoint: "ExplainerReportIntake" },
+                },
                 r2Buckets: { EXPLAINER_PUBLIC_CONTENT: r2Buckets.EXPLAINER_PUBLIC_CONTENT },
                 bindings: {
                   SIGO_PUBLIC_EXPLAINERS_ENABLED:
@@ -361,6 +367,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     ...(options.relayPublicationUnavailable && { relayPublicationUnavailable: true }),
     ...(options.cloudStorageUnavailable && { cloudStorageUnavailable: true }),
     ...(options.explainerContentUnavailable && { explainerContentUnavailable: true }),
+    ...(options.explainerPublicContentUnavailable && { explainerPublicContentUnavailable: true }),
   };
   const lifetime = new AbortController();
   let worker: Miniflare | undefined;

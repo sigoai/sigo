@@ -6,7 +6,7 @@ import {
   type WorkspaceInboxOwnershipTransferItem,
   type WorkspaceInviteRole,
 } from "@sigo/workspaces/contract";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Globe2 } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -58,6 +58,8 @@ export function workspaceInboxItemTitle(item: WorkspaceInboxItem): string {
 
 export function workspaceNotificationTitle(notification: AccountNotification): string {
   switch (notification.kind) {
+    case "explainer_public_removed":
+      return "Sigo turned off your public Explainer link";
     case "invitation_accepted":
       return `${notification.actorName} joined ${notification.workspace.name}`;
     case "removed_from_workspace":
@@ -321,11 +323,15 @@ export function WorkspaceNotificationRow({
         onClick={() => onRead(notification)}
         className="flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-left text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
       >
-        <InitialTile
-          name={notification.workspace.name}
-          tone={workspaceColorTone(notification.workspace.color)}
-          size="xs"
-        />
+        {notification.kind === "explainer_public_removed" ? (
+          <Globe2 className="size-4 shrink-0 text-fg-muted" aria-hidden="true" />
+        ) : (
+          <InitialTile
+            name={notification.workspace.name}
+            tone={workspaceColorTone(notification.workspace.color)}
+            size="xs"
+          />
+        )}
         <UnreadTitle data-slot="inbox-title" unread={true} className="min-w-0 flex-1 text-fg">
           {title}
         </UnreadTitle>
