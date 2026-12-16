@@ -102,15 +102,6 @@ body{margin:0}
           </sc-if>
           {{ownerText}}
         </button>
-        <button type="button" aria-haspopup="menu" aria-label="Labels: {{labelsText}}" style="{{chip}}">
-          <sc-for list="{{labels}}" as="l" hint-placeholder-count="2">
-            <span aria-hidden="true" style="{{l.dot}}"></span>
-          </sc-for>
-          <sc-if value="{{noLabels}}" hint-placeholder-val="{{ false }}">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M2.5 3.5v4l6 6 5-5-6-6h-4z"></path><circle cx="5.5" cy="5.5" r="1" fill="currentColor"></circle></svg>
-          </sc-if>
-          {{labelsText}}
-        </button>
         <button type="button" aria-haspopup="dialog" aria-label="Due date" style="{{chip}}">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><rect x="2.5" y="3.5" width="11" height="10" rx="2"></rect><path d="M2.5 7h11M5.5 2v3M10.5 2v3"></path></svg>
           {{dueText}}
@@ -118,6 +109,19 @@ body{margin:0}
         <button type="button" aria-haspopup="menu" aria-label="More properties: parent Task, blocked by, related" title="Sub-task of…, Blocked by…, Related to…" style="{{chip}}">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" style="color: var(--fg-subtle)"><circle cx="3.5" cy="8" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="12.5" cy="8" r="1.3"></circle></svg>
         </button>
+      </div>
+      <!-- Labels have their own row (decision 0147): the picker button, the chosen labels, then up to three suggestions. The row is there before anything is suggested and keeps its height, so typing a title never moves the dialog; a suggestion turns solid where it stands when it is added -->
+      <div role="group" aria-label="Labels" style="min-height: 26px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+        <button type="button" aria-haspopup="dialog" aria-expanded="{{pickerOpen}}" aria-keyshortcuts="L" aria-label="Change labels" title="Change labels (L)" style="{{labelsBtn}}">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M2.5 3.5v4l6 6 5-5-6-6h-4z"></path><circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none"></circle></svg>
+          <sc-if value="{{noLabels}}" hint-placeholder-val="{{ false }}">Labels</sc-if>
+        </button>
+        <sc-for list="{{labels}}" as="l" hint-placeholder-count="2">
+          <button type="button" aria-haspopup="dialog" aria-label="{{l.name}}, change labels" style="{{chip}} padding: 0 10px 0 9px;"><span aria-hidden="true" style="{{l.dot}}"></span>{{l.name}}</button>
+        </sc-for>
+        <sc-for list="{{suggestions}}" as="l" hint-placeholder-count="2">
+          <button type="button" aria-label="Add suggested label {{l.name}}" style="{{l.style}}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M8 3v10M3 8h10"></path></svg><span aria-hidden="true" style="{{l.dot}}"></span>{{l.name}}</button>
+        </sc-for>
       </div>
     </div>
 
@@ -145,23 +149,31 @@ body{margin:0}
       </label>
       <button type="button" disabled="{{createDisabled}}" style="{{createBtn}}">{{createText}} <kbd style="font-family: var(--font-sans); font-size: 11px; opacity: .7">⌘↵</kbd></button>
     </div>
+    <!-- The shared label picker under the labels button. It covers the footer, never the title or the chosen labels -->
+    <sc-if value="{{pickerOpen}}" hint-placeholder-val="{{ false }}">
+      <div style="position: absolute; z-index: 2; left: 20px; top: 270px; width: 320px"><dc-import name="LabelPicker" theme="{{theme}}" state="open" labels="Bug,Safari" toggled="Checkout" suggested="Checkout,Accessibility" placed="true" hint-size="320px,466px"></dc-import></div>
+    </sc-if>
   </div>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","filled","create-more","draft-restored","project","sub-task"],"default":"filled"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","filled","create-more","draft-restored","project","sub-task","suggested","no-suggestions","label-picker"],"default":"filled"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const state = this.props.state ?? 'filled';
     // draft-restored reopens the dialog with the draft kept on this device; create-more shows the dialog cleared right after a create
-    const filled = state === 'filled' || state === 'draft-restored';
+    const picking = state === 'label-picker';
+    const filled = state === 'filled' || state === 'draft-restored' || picking;
+    // Title typed and nothing else yet: suggestions appear when typing pauses, and only with enough evidence
+    const suggesting = state === 'suggested', unsure = state === 'no-suggestions';
     const createMore = state === 'create-more';
     const showProject = state === 'project';
     // sub-task: expanded from the inline composer on PAY-40. Title, Priority and Owner come along; labels, due date and status are not inherited
     const hasParent = state === 'sub-task';
     const width = this.props.width ?? 'wide';
-    const ready = filled || hasParent;
+    const ready = filled || hasParent || suggesting || unsure;
+    const typed = filled || hasParent;
     const line = (text, o = {}) => ({ text, isItem: !!o.item, style: 'display: flex; align-items: flex-start; gap: 10px; min-height: 20px;' + (o.item ? ' padding-left: 2px;' : '') + (o.placeholder ? ' color: var(--fg-subtle);' : '') });
     const descriptionLines = filled
       ? [
@@ -171,12 +183,16 @@ class Component extends DCLogic {
           line('Safari 17: the pay window opens within 300 ms of a click', { item: true }),
           line('Chrome and Firefox behavior unchanged', { item: true }),
           line('VoiceOver reads the button label and price', { item: true })
-        ]
+        ].slice(0, picking ? 1 : 6)
       : [line('Add description... use - [ ] for what done looks like', { placeholder: true })];
     const field = 'border: 0; box-sizing: border-box; background: transparent; font: inherit; outline: none;';
-    // Workspace-scoped labels with their label-* palette colors (decision 0072); same colors as DeskWorkspaceLabels
-    const dot = (color) => 'width: 8px; height: 8px; flex: none; border-radius: var(--radius-capsule); background: ' + color + ';';
-    const labels = filled ? [{ dot: dot('var(--label-red)') }, { dot: dot('var(--label-teal)') }] : [];
+    // Labels of the Payments Workspace, the same names and colors as LabelPicker (decision 0147)
+    const LABELS = { Bug: 'var(--label-red)', Safari: 'var(--label-teal)', Checkout: 'var(--label-blue)', Accessibility: 'var(--label-orange)', Copy: 'var(--label-orange)' };
+    const dot = (name) => 'width: 8px; height: 8px; flex: none; border-radius: var(--radius-capsule); background: ' + LABELS[name] + ';';
+    const labels = (picking ? ['Bug', 'Checkout', 'Safari'] : filled ? ['Bug', 'Safari'] : []).map((name) => ({ name, dot: dot(name) }));
+    const suggestions = (picking ? ['Accessibility'] : filled ? ['Checkout', 'Accessibility'] : suggesting ? ['Bug', 'Safari', 'Checkout'] : hasParent ? ['Copy', 'Safari'] : [])
+      .map((name, i) => ({ name, dot: dot(name), style: 'height: 26px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 1px dashed var(--line-control); border-radius: var(--radius-capsule); font: inherit; font-size: 12px; '
+        + (suggesting && i === 0 ? 'background: var(--fill-hover); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);') }));
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       hasParent, width, hasOwner: hasParent, noOwner: !hasParent, ownerText: hasParent ? 'Mei' : 'Unassigned', dialogTitle: hasParent ? 'New sub-task' : 'New Task', createText: hasParent ? 'Create sub-task' : 'Create Task',
@@ -184,12 +200,12 @@ class Component extends DCLogic {
       showProject, listState: hasParent ? 'nested' : showProject ? 'project-filter' : createMore ? 'pending-number' : 'all', justCreated: createMore, restored: state === 'draft-restored', createMoreOn: String(createMore),
       switchTrack: 'width: 26px; height: 16px; box-sizing: border-box; padding: 2px; display: flex; justify-content: ' + (createMore ? 'flex-end' : 'flex-start') + '; border-radius: var(--radius-capsule); background: ' + (createMore ? 'var(--fill-switch-on)' : 'var(--fill-switch-off)') + ';',
       switchThumb: 'display: block; width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb);',
-      descriptionLines, labels, noLabels: !filled,
-      labelsText: filled ? 'Bug, Safari' : 'Labels',
-      hasPriority: ready, noPriority: !ready, priorityText: ready ? 'High' : 'Priority',
+      descriptionLines, labels, suggestions, noLabels: !labels.length, pickerOpen: picking,
+      labelsBtn: 'height: 26px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 .5px var(--line-control); color: var(--fg); font: inherit; font-size: 12px; ' + (labels.length ? 'width: 26px; padding: 0;' : 'padding: 0 10px 0 8px;') + ' background: ' + (picking ? 'var(--fill-selected)' : 'transparent') + ';',
+      hasPriority: typed, noPriority: !typed, priorityText: typed ? 'High' : 'Priority',
       dueText: filled ? 'Dec 12' : 'Due date',
       chip: 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; box-shadow: inset 0 0 0 .5px var(--line-control); color: var(--fg); font: inherit; font-size: 12px;',
-      titleValue: hasParent ? 'Say what to do when pop-ups are blocked' : filled ? 'Fix Safari pay click' : '',
+      titleValue: hasParent ? 'Say what to do when pop-ups are blocked' : filled || suggesting ? 'Fix Safari pay click' : unsure ? 'Plan the Q1 vendor review' : '',
       createDisabled: !ready,
       fieldLabel: 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);',
       titleInput: field + 'height: 28px; padding: 0; color: var(--fg); font-size: 18px; line-height: 26px; font-weight: 500;',

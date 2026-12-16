@@ -1026,6 +1026,13 @@
       "h": 900,
       "title": "Desktop · Explainer sample page",
       "expand": "fill"
+    },
+    "LabelPicker.dc.html": {
+      "x": 13440,
+      "y": -3600,
+      "w": 400,
+      "h": 560,
+      "title": "Component · LabelPicker label picker"
     }
   },
   "createdOnFiles": {

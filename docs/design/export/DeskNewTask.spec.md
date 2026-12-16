@@ -3,7 +3,7 @@
 # Desktop · New Task (DeskNewTask)
 
 - Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
-- Source hash: `sha256:23c81abd58450cf1`
+- Source hash: `sha256:3be66b86251a94e0`
 - Page title: Desktop · New Task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | blank / filled / create-more / draft-restored / project / sub-task | "filled" |
+| `state` | enum | blank / filled / create-more / draft-restored / project / sub-task / suggested / no-suggestions / label-picker | "filled" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -32,6 +32,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=create-more / draft-restored, platform=web | web | partial | 1 |
 | state=sub-task, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=sub-task, width=wide / narrow, platform=web | web | partial | 1 |
+| state=suggested / no-suggestions / label-picker, platform=desktop | desktop | not-started | 0 |
+| state=suggested / no-suggestions / label-picker, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export/DeskNewTask/`, 2×, not committed):
 
@@ -65,14 +67,27 @@ State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export
 | platform=web, state=sub-task, width=wide | light | `DeskNewTask/platform-web__state-sub-task__width-wide.light.png` |
 | platform=web, state=sub-task, width=narrow | dark | `DeskNewTask/platform-web__state-sub-task__width-narrow.dark.png` |
 | platform=web, state=sub-task, width=narrow | light | `DeskNewTask/platform-web__state-sub-task__width-narrow.light.png` |
+| platform=desktop, state=suggested | dark | `DeskNewTask/platform-desktop__state-suggested.dark.png` |
+| platform=desktop, state=suggested | light | `DeskNewTask/platform-desktop__state-suggested.light.png` |
+| platform=desktop, state=no-suggestions | dark | `DeskNewTask/platform-desktop__state-no-suggestions.dark.png` |
+| platform=desktop, state=no-suggestions | light | `DeskNewTask/platform-desktop__state-no-suggestions.light.png` |
+| platform=desktop, state=label-picker | dark | `DeskNewTask/platform-desktop__state-label-picker.dark.png` |
+| platform=desktop, state=label-picker | light | `DeskNewTask/platform-desktop__state-label-picker.light.png` |
+| platform=web, state=suggested | dark | `DeskNewTask/platform-web__state-suggested.dark.png` |
+| platform=web, state=suggested | light | `DeskNewTask/platform-web__state-suggested.light.png` |
+| platform=web, state=no-suggestions | dark | `DeskNewTask/platform-web__state-no-suggestions.dark.png` |
+| platform=web, state=no-suggestions | light | `DeskNewTask/platform-web__state-no-suggestions.light.png` |
+| platform=web, state=label-picker | dark | `DeskNewTask/platform-web__state-label-picker.dark.png` |
+| platform=web, state=label-picker | light | `DeskNewTask/platform-web__state-label-picker.light.png` |
 
 ## Shared components
 
 - **DeskTaskList** (theme={{theme}}, platform={{platform}}, state={{listState}}, width={{width}})
+- **LabelPicker** (theme={{theme}}, state=open, labels=Bug,Safari, toggled=Checkout, suggested=Checkout,Accessibility, placed=true)
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-red`, `--label-teal`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-done`, `--surface-card`, `--surface-ground`
+`--accent`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-blue`, `--label-orange`, `--label-red`, `--label-teal`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-done`, `--surface-card`, `--surface-ground`
 
 ## Structure
 
@@ -121,16 +136,21 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{noOwner}}`
       - if `{{hasOwner}}` “M”
       - “{{ownerText}}”
-    - button aria-label=“Labels: {{labelsText}}” type=“button”
-      - each `{{labels}}` as `l`
-      - if `{{noLabels}}`
-        - svg
-      - “{{labelsText}}”
     - button aria-label=“Due date” type=“button”
       - svg
       - “{{dueText}}”
     - button aria-label=“More properties: parent Task, blocked by, related” type=“button” title=“Sub-task of…, Blocked by…, Related to…”
       - svg
+  - div role=“group” aria-label=“Labels”
+    - button aria-label=“Change labels” aria-expanded=“{{pickerOpen}}” type=“button” title=“Change labels (L)”
+      - svg
+      - if `{{noLabels}}` “Labels”
+    - each `{{labels}}` as `l`
+      - button aria-label=“{{l.name}}, change labels” type=“button” “{{l.name}}”
+    - each `{{suggestions}}` as `l`
+      - button aria-label=“Add suggested label {{l.name}}” type=“button”
+        - svg
+        - “{{l.name}}”
   - button aria-label=“Import GitHub Issue” type=“button” title=“Import GitHub Issue”
     - svg
   - if `{{justCreated}}`
@@ -146,6 +166,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - button type=“button”
     - “{{createText}}”
     - kbd “⌘↵”
+  - if `{{pickerOpen}}`
+    - component **LabelPicker**
 
 ## Copy
 
@@ -171,10 +193,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Priority: {{priorityText}}”
 - “Owner: {{ownerText}}”
 - “M”
-- “Labels: {{labelsText}}”
 - “Due date”
 - “More properties: parent Task, blocked by, related”
 - “Sub-task of…, Blocked by…, Related to…”
+- “Labels”
+- “Change labels”
+- “Change labels (L)”
+- “{{l.name}}, change labels”
+- “Add suggested label {{l.name}}”
 - “Import GitHub Issue”
 - “Created Show the card brand while typing”
 - “Draft restored”
@@ -189,17 +215,21 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Chrome and Firefox behavior unchanged”
 - “VoiceOver reads the button label and price”
 - “Add description... use - [ ] for what done looks like”
+- “Bug”
+- “Checkout”
+- “Safari”
+- “Accessibility”
+- “Copy”
 - “Mei”
 - “Unassigned”
 - “New sub-task”
 - “New Task”
 - “Create sub-task”
 - “Create Task”
-- “Bug, Safari”
-- “Labels”
 - “High”
 - “Priority”
 - “Dec 12”
 - “Due date”
 - “Say what to do when pop-ups are blocked”
 - “Fix Safari pay click”
+- “Plan the Q1 vendor review”
