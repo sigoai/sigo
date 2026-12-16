@@ -122,7 +122,16 @@ pub async fn run_readonly_git_full(
     timeout: Duration,
     cancel: &mut watch::Receiver<bool>,
 ) -> GitRunOutcome {
-    run_local_git_full(args, cwd, stdin_bytes, max_stdout_bytes, timeout, cancel, false).await
+    run_local_git_full(
+        args,
+        cwd,
+        stdin_bytes,
+        max_stdout_bytes,
+        timeout,
+        cancel,
+        false,
+    )
+    .await
 }
 
 pub(crate) async fn run_local_git_full(

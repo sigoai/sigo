@@ -318,7 +318,9 @@ pub fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<String>, Fi
             out.push("--no-textconv".to_owned());
         }
     } else if subcommand == "cat-file" && !matches!(rest, ["-s", _]) {
-        return Err(FilesError::internal_error("Disallowed git cat-file action."));
+        return Err(FilesError::internal_error(
+            "Disallowed git cat-file action.",
+        ));
     } else if subcommand == "config"
         && !matches!(
             rest,
