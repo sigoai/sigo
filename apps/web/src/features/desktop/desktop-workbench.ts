@@ -21,7 +21,7 @@ import { z } from "zod";
  * shell capabilities (title bar, menu shortcut interception, launch at login, Host daemon process lifecycle)
  * and the Desktop Account session kept in the main process (PKCE + deep-link sign-in; the Account bearer
  * token never leaves the main process and is used to broker Relay credentials, grants, and "Add phone"
- * login handoffs). Environment capabilities all go through same-origin `/api` served by Host daemon; the
+ * login handoffs). Environment capabilities all go through the Secure channel to Host daemon; the
  * local Environment ID comes from the page's local-environment meta tag.
  */
 export interface DesktopWorkbench {
@@ -144,11 +144,7 @@ export interface DesktopWorkbench {
   };
   /** Authenticated Live Preview window (Decision 0050): opens an isolated separate BrowserWindow with a one-time Host daemon grant. */
   livePreview?: {
-    open(input: {
-      readonly title: string;
-      readonly grantToken: string;
-      readonly redeemUrl?: string | undefined;
-    }): Promise<void>;
+    open(input: { readonly title: string; readonly redeemUrl: string }): Promise<void>;
   };
   /** Invoked when the main-process Account state changes; returns an unsubscribe function. */
   onAccountChange(listener: (endedOrigin?: string) => void): () => void;

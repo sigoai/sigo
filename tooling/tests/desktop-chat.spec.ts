@@ -4,12 +4,13 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { FAKE_CLAUDE, FAKE_CLAUDE_SESSION_ID } from "./conversations-channel.ts";
 import { layoutRpc } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
-// Chat view in Desktop (SIGO-490): the Chat channel reaches the managed Host daemon through the hosted MessagePort,
-// like the Files channel, and reopens the conversation by itself after Host daemon restarts. The composer's image
+// Chat view in Desktop (SIGO-490): the Chat channel reaches Host daemon over the Secure channel port,
+// like every other stream, and reopens the conversation by itself after Host daemon restarts. The composer's image
 // previews load under the workbench's content policy.
 
 const PNG = Buffer.from(
@@ -128,19 +129,14 @@ test("Desktop Chat reads a Claude transcript over the hosted channel and survive
 
     // Kill the managed Host daemon; Desktop restarts it and Chat reads the transcript again over a fresh channel.
     // The workbench remounts panes after a restart, so the view returns to Terminal (remembering it is SIGO-495).
-    const hostDaemonPid = () =>
-      app!.evaluate(({ app: electronApp }) =>
-        electronApp
-          .getAppMetrics()
-          .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon")
-          .map(({ pid }) => pid),
-      );
-    const [before] = await hostDaemonPid();
-    expect(before).toBeGreaterThan(0);
-    process.kill(before!, "SIGKILL");
+    const hostDaemonPid = async () =>
+      (await findServingHostDaemon(join(root, "state"), AbortSignal.timeout(5_000)))?.pid;
+    const before = await hostDaemonPid();
+    if (!before) throw new Error("No Host daemon is serving this Desktop.");
+    process.kill(before, "SIGKILL");
     await expect
-      .poll(async () => (await hostDaemonPid()).find((pid) => pid !== before), { timeout: 30_000 })
-      .toBeGreaterThan(0);
+      .poll(async () => ((await hostDaemonPid()) ?? before) !== before, { timeout: 30_000 })
+      .toBe(true);
     await openChat();
     await expect(chat.getByText("[redacted user text]").first()).toBeVisible({ timeout: 30_000 });
     core("keys", claude, "a", "enter");

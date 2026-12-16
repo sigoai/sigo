@@ -13,9 +13,9 @@ import { launchDesktop } from "./desktop-fixture.ts";
 const workbench = "sigo-local://workbench/";
 const apiCsp =
   "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=' 'sha256-GZaDvQqe7HN8xDq72RijckVKlF3u0b+7aKQO+6k/F6w=' 'sha256-r8ZpELWxYY/C9VyWCH0y3fEU40DHx5vtDvGvUSn7S3w='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'";
-// Page and static assets allow the loopback records channel and the default Account Service's HTTPS and WebSocket endpoints.
+// Page and static assets allow only the default Account Service's HTTPS and WebSocket endpoints.
 // API replies keep the original security headers.
-const csp = `${apiCsp}; connect-src 'self' ws://127.0.0.1:* https://api.sigo.sh wss://api.sigo.sh;`;
+const csp = `${apiCsp}; connect-src 'self' https://api.sigo.sh wss://api.sigo.sh;`;
 // File one level above the dist directory (apps/web/dist): traversal would read it if vulnerable.
 const outside = readFileSync(
   fileURLToPath(new URL("../../apps/web/package.json", import.meta.url)),

@@ -9,18 +9,15 @@ import {
   createDaemonRpcClient,
   createDaemonRpcServer,
   decodeOpenHeader,
+  encodeOpenHeader,
   EnvironmentService,
+  METHOD_TERMINAL_RECORDS,
 } from "@sigo/daemon-protocol";
 import { openLocalSession, type Carrier } from "@sigo/secure-channel";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DesktopUnixDaemonConnection } from "../src/unix-daemon-connection.ts";
-import {
-  bridgeRendererMuxPort,
-  bridgeRendererRecordsPort,
-  METHOD_TERMINAL_RECORDS,
-  type MuxBridgePort,
-} from "../src/unix-mux-bridge.ts";
+import { bridgeRendererMuxPort, type MuxBridgePort } from "../src/unix-mux-bridge.ts";
 import { createUnixSocketCarrier } from "../src/unix-socket-carrier.ts";
 import { DAEMON_SOCKET_FILE } from "../src/unix-socket-path.ts";
 
@@ -335,22 +332,18 @@ describe("unix-mux-bridge", () => {
     expect(helloReply.daemon?.pid).toBe(7777);
     expect(statusReply.daemon?.pid).toBe(7777);
 
-    // 2. Bridge renderer terminal records port onto the SAME shared Unix connection.
-    const [mainRecordsPort, rendererRecordsPort] = createStubPortPair();
-    await bridgeRendererRecordsPort(mainRecordsPort, connection, lifetime.signal);
-
-    const echoed = new Promise<Uint8Array>((resolve) => {
-      rendererRecordsPort.on("message", ({ data }) => {
-        if (data instanceof Uint8Array) resolve(data);
-      });
+    // 2. Open a raw terminal records stream on the SAME renderer port.
+    const records = rendererSession.openStream({
+      priority: "interactive-terminal",
+      compressible: false,
+      metadata: encodeOpenHeader({ method: METHOD_TERMINAL_RECORDS, deadlineMs: 0, traceId: "" }),
     });
-    rendererRecordsPort.start();
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- MessagePortMain.postMessage has no targetOrigin parameter.
-    rendererRecordsPort.postMessage(new TextEncoder().encode("rev7-frame"));
-    const received = await echoed;
-    expect(new TextDecoder().decode(received)).toBe("rev7-frame");
+    await records.send(new TextEncoder().encode("rev7-frame"));
+    records.close();
+    const received: string[] = [];
+    for await (const frame of records.messages) received.push(new TextDecoder().decode(frame));
+    expect(received).toEqual(["rev7-frame"]);
     expect(recordsEchoed).toEqual(["rev7-frame"]);
-    rendererRecordsPort.close();
 
     // Main + renderer RPCs + renderer terminal records ALL multiplexed over ONE Unix socket!
     expect(unixConnections).toBe(1);

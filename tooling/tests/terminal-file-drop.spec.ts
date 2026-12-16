@@ -6,6 +6,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { samplePng } from "./clipboard-image-fixture.ts";
 import { cleanUp, evidenceDir, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
+import { emulateDesktopSecureChannel } from "./emulated-desktop-channel.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { openRecordsChannel, referenceFor } from "./records-channel.ts";
 
@@ -31,21 +32,13 @@ async function withDropProbe(
     core = await startCore(join(root, "core"), "drop-probe", undefined, mode ? { mode } : {});
     await seedSinglePaneSpace(core.socketPath);
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+    await emulateDesktopSecureChannel(page);
     await page.addInitScript((paths) => {
       Reflect.set(window, "desktopWorkbench", {
         service: null,
         titleBar: "native",
         secureChannel: {
-          connect(request: string) {
-            window.postMessage(
-              {
-                sigo: "secure-channel-link",
-                request,
-                link: { kind: "websocket", origin: location.origin },
-              },
-              location.origin,
-            );
-          },
+          connect: (request: string) => Reflect.get(window, "__sigoTestSecureChannel")(request),
         },
         shortcuts: { sync: async () => {}, onCommand: () => () => {} },
         account: async () => ({ kind: "signed_out" }),
