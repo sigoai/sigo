@@ -212,3 +212,94 @@ async fn verifies_repository_identity_before_using_another_checkout() {
         SourceError::RepositoryUnavailable,
     );
 }
+
+#[tokio::test]
+async fn deleted_file_replaced_by_directory_does_not_leak_nested_files() {
+    let repo = Repository::new();
+    fs::create_dir_all(repo.root().join("src")).unwrap();
+    repo.write("src/foo", "original listed file\n");
+    repo.commit("baseline");
+    let (_cancel_tx, mut cancel) = watch::channel(false);
+    let baseline = read_source_origin(repo.root(), None, &["src/foo".into()], &mut cancel)
+        .await
+        .unwrap();
+
+    fs::remove_file(repo.root().join("src/foo")).unwrap();
+    fs::create_dir(repo.root().join("src/foo")).unwrap();
+    repo.write("src/foo/secret.txt", "top-secret-unlisted-data\n");
+    repo.write("src/foo/oversized.txt", &"x\n".repeat(300 * 1024));
+    let target = repo.commit("replace file with directory");
+    repo.set_default(&target);
+
+    let comparison = compare_sources(repo.root(), &baseline, &mut cancel)
+        .await
+        .unwrap();
+    assert_eq!(comparison.changes.len(), 1);
+    assert_eq!(comparison.changes[0].path, "src/foo");
+    assert_eq!(comparison.changes[0].kind, SourceChangeKind::Deleted);
+
+    let diff = read_source_diff(repo.root(), &baseline, &target, "src/foo", &mut cancel)
+        .await
+        .unwrap();
+    assert_eq!(diff.added, 0);
+    assert_eq!(diff.removed, 1);
+    let rendered = format!("{:?}", diff.hunks);
+    assert!(rendered.contains("original listed file"));
+    assert!(!rendered.contains("secret.txt"));
+    assert!(!rendered.contains("top-secret-unlisted-data"));
+    assert!(!rendered.contains("oversized.txt"));
+}
+
+#[tokio::test]
+async fn unrelated_multi_remote_checkout_reports_repository_unavailable() {
+    let (_cancel_tx, mut cancel) = watch::channel(false);
+
+    let with_remote = Repository::new();
+    with_remote.write("source.rs", "baseline\n");
+    with_remote.commit("baseline");
+    let baseline_with_identity =
+        read_source_origin(with_remote.root(), None, &["source.rs".into()], &mut cancel)
+            .await
+            .unwrap();
+    assert!(baseline_with_identity.identity.is_some());
+
+    let local_only = Repository::new();
+    local_only.git(&["remote", "remove", "origin"]);
+    local_only.write("source.rs", "baseline\n");
+    local_only.commit("baseline");
+    let baseline_without_identity =
+        read_source_origin(local_only.root(), None, &["source.rs".into()], &mut cancel)
+            .await
+            .unwrap();
+    assert!(baseline_without_identity.identity.is_none());
+
+    let unrelated = Repository::new();
+    unrelated.git(&["remote", "remove", "origin"]);
+    unrelated.git(&[
+        "remote",
+        "add",
+        "upstream",
+        "https://example.invalid/other/upstream.git",
+    ]);
+    unrelated.git(&[
+        "remote",
+        "add",
+        "fork",
+        "https://example.invalid/other/fork.git",
+    ]);
+    unrelated.write("other.rs", "unrelated\n");
+    unrelated.commit("unrelated");
+
+    assert_eq!(
+        compare_sources(unrelated.root(), &baseline_with_identity, &mut cancel)
+            .await
+            .unwrap_err(),
+        SourceError::RepositoryUnavailable,
+    );
+    assert_eq!(
+        compare_sources(unrelated.root(), &baseline_without_identity, &mut cancel)
+            .await
+            .unwrap_err(),
+        SourceError::RepositoryUnavailable,
+    );
+}

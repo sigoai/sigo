@@ -154,3 +154,120 @@ it("stores the latest successful owner comparison for one immutable version", as
     await service.dispose();
   }
 });
+
+it("enforces method and parameter validation for retained shared copy source comparisons", async () => {
+  const service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  try {
+    const d1 = await service.d1();
+    const [owner, author, guest] = await Promise.all([
+      createTestAccount(d1),
+      createTestAccount(d1, { name: "Ana" }),
+      createTestAccount(d1),
+    ]);
+    const workspaceId = randomUUID();
+    await seedWorkspaces(d1, owner, [{ id: workspaceId, name: "Sources", key: "SRC" }]);
+    await addWorkspaceMember(d1, workspaceId, author);
+    await addWorkspaceMember(d1, workspaceId, guest, { role: "guest" });
+
+    const authorHeaders = {
+      Authorization: `Bearer ${author.sessionToken}`,
+      "Content-Type": "application/json",
+    };
+    const published = await service.fetch("/v1/explainers", {
+      method: "POST",
+      headers: authorHeaders,
+      body: JSON.stringify({
+        title: "Retained Sources",
+        html: "<h1>Retained</h1>",
+        sourceNote: "Context",
+        origin: {
+          repository: {
+            root: "/checkout",
+            commit: "a".repeat(40),
+            sourceFiles: ["src/one"],
+          },
+        },
+      }),
+    });
+    expect(published.status).toBe(201);
+    const { id } = z.object({ id: z.uuid() }).parse(await published.json());
+
+    const sharedResp = await service.fetch(`/v1/explainers/${id}/share`, {
+      method: "POST",
+      headers: authorHeaders,
+      body: JSON.stringify({ workspaceId }),
+    });
+    expect(sharedResp.status).toBe(200);
+    const { entryId } = z.object({ entryId: z.uuid() }).parse(await sharedResp.json());
+
+    const departed = await service.fetch(`/v1/workspaces/${workspaceId}/leave`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${author.sessionToken}` },
+    });
+    expect(departed.status).toBe(200);
+
+    const shared = `/v1/explainers/shared/${workspaceId}/${entryId}`;
+    const guestHeaders = { Authorization: `Bearer ${guest.sessionToken}` };
+    const retained = await service.fetch(shared, { headers: guestHeaders });
+    expect(retained.status).toBe(200);
+    expect(await retained.json()).toMatchObject({ formerMember: true, version: 1 });
+
+    const postResp = await service.fetch(`${shared}?version=1&sourceComparison=1`, {
+      method: "POST",
+      headers: guestHeaders,
+    });
+    expect(postResp.status).toBe(405);
+    expect(await postResp.json()).toEqual({ code: "METHOD_NOT_ALLOWED" });
+
+    const deleteResp = await service.fetch(`${shared}?version=1&sourceComparison=1`, {
+      method: "DELETE",
+      headers: guestHeaders,
+    });
+    expect(deleteResp.status).toBe(405);
+    expect(await deleteResp.json()).toEqual({ code: "METHOD_NOT_ALLOWED" });
+
+    const missingVersion = await service.fetch(`${shared}?sourceComparison=1`, {
+      headers: guestHeaders,
+    });
+    expect(missingVersion.status).toBe(400);
+    expect(await missingVersion.json()).toEqual({ code: "INVALID_REQUEST" });
+
+    const invalidFlag = await service.fetch(`${shared}?version=1&sourceComparison=2`, {
+      headers: guestHeaders,
+    });
+    expect(invalidFlag.status).toBe(400);
+    expect(await invalidFlag.json()).toEqual({ code: "INVALID_REQUEST" });
+
+    const invalidVersion = await service.fetch(`${shared}?version=0&sourceComparison=1`, {
+      headers: guestHeaders,
+    });
+    expect(invalidVersion.status).toBe(400);
+    expect(await invalidVersion.json()).toEqual({ code: "INVALID_VERSION" });
+
+    const conflictingParams = await service.fetch(
+      `${shared}?version=1&known=1&sourceComparison=1`,
+      { headers: guestHeaders },
+    );
+    expect(conflictingParams.status).toBe(400);
+    expect(await conflictingParams.json()).toEqual({ code: "INVALID_VERSION" });
+
+    const unknownVersion = await service.fetch(`${shared}?version=2&sourceComparison=1`, {
+      headers: guestHeaders,
+    });
+    expect(unknownVersion.status).toBe(404);
+    expect(await unknownVersion.json()).toEqual({ code: "NOT_SHARED" });
+
+    const validResp = await service.fetch(`${shared}?version=1&sourceComparison=1`, {
+      headers: guestHeaders,
+    });
+    expect(validResp.status).toBe(200);
+    expect(await validResp.json()).toEqual({ changed: null });
+
+    const nonMemberResp = await service.fetch(`${shared}?version=1&sourceComparison=1`, {
+      headers: { Authorization: `Bearer ${author.sessionToken}` },
+    });
+    expect(nonMemberResp.status).toBe(404);
+  } finally {
+    await service.dispose();
+  }
+});

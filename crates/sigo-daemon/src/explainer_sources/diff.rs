@@ -10,6 +10,9 @@ use super::{
     SourceChangeKind, SourceError, SourceOrigin, compare_commits, is_oid, verify_checkout,
 };
 
+const EMPTY_TREE_SHA1: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const EMPTY_TREE_SHA256: &str = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
+
 #[derive(Debug)]
 pub struct SourceDiff {
     pub hunks: Vec<FilesDiffHunk>,
@@ -58,7 +61,14 @@ pub async fn read_source_diff(
     if let Some(new) = &new {
         args.extend([old.as_str(), new.as_str(), "--"]);
     } else {
-        args.extend([&baseline.commit, target, "--", path]);
+        // Diff against the empty tree instead of `target` so replacing a deleted
+        // file with a directory at the same path cannot match files inside it.
+        let empty_tree = if baseline.commit.len() == 64 {
+            EMPTY_TREE_SHA256
+        } else {
+            EMPTY_TREE_SHA1
+        };
+        args.extend([baseline.commit.as_str(), empty_tree, "--", path]);
     }
     let output = git
         .read(&args, 768 * 1024)
