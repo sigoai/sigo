@@ -72,6 +72,7 @@ impl Publication {
 pub enum SubmitOutcome {
     WaitingForOwner,
     Queued,
+    AlreadyQueued,
     Full,
 }
 
@@ -127,31 +128,36 @@ impl Outbox {
                 params![scope, id],
                 |row| row.get(0),
             )?;
-            if !exists {
-                let used: i64 = tx.query_row(
-                    "SELECT COALESCE(SUM(length(CAST(payload AS BLOB))), 0) FROM queued_publications",
-                    [],
-                    |row| row.get(0),
-                )?;
-                if used.saturating_add(payload.len() as i64) > MAX_OUTBOX_BYTES {
-                    return Ok(SubmitOutcome::Full);
-                }
-                tx.execute(
-                    "INSERT INTO queued_publications(scope, id, payload) VALUES (?1, ?2, ?3)",
-                    params![scope, id, payload],
-                )?;
-                tx.execute(
-                    "INSERT OR IGNORE INTO publication_consent(scope, request) VALUES (?1, ?2)",
-                    params![scope, Uuid::new_v4().to_string()],
-                )?;
+            if exists {
+                return Ok(SubmitOutcome::AlreadyQueued);
             }
+            let used: i64 = tx.query_row(
+                "SELECT COALESCE(SUM(length(CAST(payload AS BLOB))), 0) FROM queued_publications",
+                [],
+                |row| row.get(0),
+            )?;
+            if used.saturating_add(payload.len() as i64) > MAX_OUTBOX_BYTES {
+                return Ok(SubmitOutcome::Full);
+            }
+            tx.execute(
+                "INSERT INTO queued_publications(scope, id, payload) VALUES (?1, ?2, ?3)",
+                params![scope, id, payload],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO publication_consent(scope, request) VALUES (?1, ?2)",
+                params![scope, Uuid::new_v4().to_string()],
+            )?;
             let approved: bool = tx.query_row(
                 "SELECT approved FROM publication_consent WHERE scope = ?",
                 [&scope],
                 |row| row.get(0),
             )?;
             tx.commit()?;
-            Ok(if approved { SubmitOutcome::Queued } else { SubmitOutcome::WaitingForOwner })
+            Ok(if approved {
+                SubmitOutcome::Queued
+            } else {
+                SubmitOutcome::WaitingForOwner
+            })
         })
     }
 

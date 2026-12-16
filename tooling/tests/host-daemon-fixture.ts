@@ -154,11 +154,13 @@ export function runHostDaemon(
   startupTimeoutMs?: number,
   json = false,
   executable = compiledSigo(),
+  fixtureInput?: string,
 ) {
   const child = spawn(executable, ["daemon", "run", ...(json ? ["--json"] : [])], {
     env,
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: [fixtureInput === undefined ? "ignore" : "pipe", "pipe", "inherit"],
   });
+  if (fixtureInput !== undefined) child.stdin?.end(fixtureInput);
   let printed = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
     printed += chunk;

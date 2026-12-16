@@ -27,7 +27,6 @@ use crate::rpc_server::DaemonRpcState;
 use ledger::{Attempt, Phase, Provenance};
 
 pub use ledger::record_publication;
-#[allow(unused_imports)]
 pub(crate) use rpc::assignment_for_caller;
 pub(crate) use rpc::register;
 pub use rpc::{ANSWER_METHOD, AnswerRequest, AnswerResponse};

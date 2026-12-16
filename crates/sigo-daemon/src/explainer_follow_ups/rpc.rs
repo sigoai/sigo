@@ -5,7 +5,7 @@ use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
 use sigo_service_client::explainer_delivery::FollowUpOutcome;
 
-use super::{clean_bundle, current_link, ledger};
+use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger};
 use crate::agent_context::{AgentContext, classify_native_caller};
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::rpc_server::DaemonRpcState;
@@ -24,13 +24,11 @@ pub struct AnswerResponse {
     pub follow_up_id: String,
 }
 
-#[allow(dead_code)]
 pub(crate) struct ExplainerAssignment {
     pub(crate) explainer_id: String,
     pub(crate) publish_id: String,
 }
 
-#[allow(dead_code)]
 pub(crate) async fn assignment_for_caller(
     state: &DaemonRpcState,
     peer: &PeerCredentials,
@@ -69,16 +67,32 @@ async fn find_assignment(
     if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope) {
         return Err(permission_denied());
     }
-    let db = ledger::open(&state.state_dir).map_err(|_| unavailable())?;
     let attempt = ledger::for_pane(
-        &db,
+        &ledger::open(&state.state_dir).map_err(|_| unavailable())?,
         &scope,
         &pane.terminal.core_id,
         &pane.terminal.address,
         created,
     )
     .map_err(|_| unavailable())?;
-    Ok(attempt.map(|attempt| (scope, attempt)))
+    if let Some(attempt) = attempt {
+        return Ok(Some((scope, attempt)));
+    }
+    // Core may have accepted the terminal before the worker records the pane in its ledger.
+    // Refuse an unbound publication until that assignment is visible.
+    let (_, core) = state
+        .streams
+        .find_core_session(&pane.terminal.core_id)
+        .await
+        .ok_or_else(unavailable)?;
+    let terminal = tokio::time::timeout(CORE_TIMEOUT, core.terminal_get(&pane.terminal.address))
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())?;
+    if terminal.created_ms != created || terminal.labels.contains_key(LABEL) {
+        return Err(unavailable());
+    }
+    Ok(None)
 }
 pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, peer: PeerCredentials) {
     server.handle_unary_bytes(ANSWER_METHOD, move |body, _ctx| {

@@ -57,17 +57,40 @@ pub fn register_explainer_outbox_handlers(
                     request.service_origin.is_empty() || scope.service == request.service_origin
                 })
                 .ok_or_else(link_required)?;
-            let input = publication(&state, peer, &scope, request).await;
+            let assignment =
+                crate::explainer_follow_ups::assignment_for_caller(&state, peer).await?;
+            let mut input = publication(&state, peer, &scope, request).await;
+            let bound_publish_id = if let Some(assignment) = assignment {
+                if input
+                    .explainer_id
+                    .as_ref()
+                    .is_some_and(|id| id != &assignment.explainer_id)
+                {
+                    return Err(Trailer::error(
+                        StatusCode::PermissionDenied,
+                        DOMAIN_CODE_PERMISSION_DENIED,
+                        "Publish a follow-up revision to its assigned Explainer.",
+                    ));
+                }
+                input.explainer_id = Some(assignment.explainer_id);
+                input.file_key = None;
+                Some(assignment.publish_id)
+            } else {
+                None
+            };
             if outbox.scope().as_ref() != Some(&scope) {
                 return Err(link_required());
             }
-            let (publish_id, result) = outbox.submit(&scope, input).await.map_err(|error| {
-                Trailer::error(
-                    StatusCode::FailedPrecondition,
-                    "explainer_publication_failed",
-                    error.to_string(),
-                )
-            })?;
+            let (publish_id, result) = outbox
+                .submit(&scope, input, bound_publish_id)
+                .await
+                .map_err(|error| {
+                    Trailer::error(
+                        StatusCode::FailedPrecondition,
+                        "explainer_publication_failed",
+                        error.to_string(),
+                    )
+                })?;
             let (outcome, explainer_id, version, phone_overflow) = match result {
                 PublicationStatus::WaitingForOwner => (Outcome::WaitingForOwner, None, 0, false),
                 PublicationStatus::Queued => (Outcome::Queued, None, 0, false),

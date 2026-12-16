@@ -100,11 +100,16 @@ impl ExplainerOutbox {
         &self,
         scope: &Scope,
         input: Publication,
+        bound_publish_id: Option<String>,
     ) -> Result<(String, PublicationStatus), QueueError> {
-        let id = Uuid::new_v4().to_string();
+        let id = bound_publish_id.unwrap_or_else(|| Uuid::new_v4().to_string());
         let saved = self.0.store.submit(scope, &id, &input)?;
         if saved == SubmitOutcome::Full {
             return Err(QueueError::Full);
+        }
+        if saved == SubmitOutcome::AlreadyQueued {
+            self.0.wake.notify_one();
+            return Ok((id, PublicationStatus::Queued));
         }
         let result = self.try_submit_now(scope, &id, input, saved).await;
         self.0.wake.notify_one();
@@ -245,6 +250,18 @@ impl ExplainerOutbox {
         let input = entry.input.as_request(&entry.id);
         match client.publish_explainer(&credential.bearer, &input).await {
             Ok(receipt) => {
+                if crate::explainer_follow_ups::record_publication(
+                    &self.0.state_dir,
+                    &scope.service,
+                    &scope.account,
+                    &input,
+                    &receipt,
+                )
+                .is_err()
+                {
+                    self.defer(scope, &entry.id)?;
+                    return Ok(PublicationStatus::Queued);
+                }
                 self.0.store.complete(scope, &entry.id, &receipt)?;
                 Ok(PublicationStatus::Published(receipt))
             }

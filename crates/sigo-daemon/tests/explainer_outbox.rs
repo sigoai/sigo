@@ -1,5 +1,5 @@
-use sigo_service_client::explainers::ExplainerPublication;
 use sigo_daemon::explainer_outbox::store::{Outbox, Publication, Scope, Stage, SubmitOutcome};
+use sigo_service_client::explainers::ExplainerPublication;
 use uuid::Uuid;
 
 #[test]
@@ -44,6 +44,14 @@ fn keeps_a_sealed_intent_across_restart_until_a_receipt_arrives() {
     drop(store);
 
     let store = Outbox::open(&dir).unwrap();
+    let replacement = Publication {
+        html: "<h1>Do not replace the saved revision</h1>".into(),
+        ..input.clone()
+    };
+    assert_eq!(
+        store.submit(&scope, &first, &replacement).unwrap(),
+        SubmitOutcome::AlreadyQueued
+    );
     assert!(store.next(&scope, 149).unwrap().is_none());
     let replay = store.next(&scope, 150).unwrap().unwrap();
     assert_eq!(replay.id, first);
