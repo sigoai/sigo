@@ -260,16 +260,13 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(tokyo).toHaveAttribute("aria-label", "vps-tokyo");
     await expect(spaceRow(home, "alpha")).toBeVisible();
     await expect(spaceRow(home, "beta")).toHaveCount(0);
-    await expect(tokyo.locator('[data-slot="status-dot"]').first()).toHaveAttribute(
-      "title",
-      "Online",
-      {
-        timeout: 30_000,
-      },
-    );
-    await expect(spaceRow(tokyo, "beta").locator('[data-slot="space-branch"]')).toHaveText("main", {
+    // An online computer's header names its status for screen readers only, and a Space row leaves out its default
+    // branch (decision 0149).
+    await expect(tokyo.getByText("Online", { exact: true })).toBeAttached({ timeout: 30_000 });
+    await expect(spaceRow(tokyo, "beta")).toHaveAttribute("data-branch", "main", {
       timeout: 30_000,
     });
+    await expect(spaceRow(tokyo, "beta").locator('[data-slot="space-branch"]')).toHaveCount(0);
     await expect(spaceRow(tokyo, "alpha")).toHaveCount(0);
     // Inbox aggregates agents from both computers: subtitles show each Space name.
     const inbox = window.locator('[data-slot="sidebar-inbox"]');
