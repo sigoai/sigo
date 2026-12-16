@@ -8,6 +8,7 @@ import {
   type TaskBatchUpdateResult,
   type UpdateManyTasksInput,
 } from "../contract/task-disposition.ts";
+import type { SkippedTaskLabel } from "../contract/task-labels.ts";
 import { isStatusCategoryClosed } from "../domain/statuses.ts";
 import { readOwnedStatusWrite } from "./task-status-writes.ts";
 import { applyUndoableTaskBatch } from "./task-store-bulk.ts";
@@ -96,7 +97,11 @@ export function handleUpdateManyTasks(
   }
   if (input.undoable) return applyUndoableTaskBatch(ctx, input);
   if (input.closeDescendantsOf) assertCloseDescendants(ctx, input, input.closeDescendantsOf);
-  return { tasks: input.ids.map((id) => applyTaskUpdate(ctx, { ...input.patch, id })) };
+  const skippedLabels: SkippedTaskLabel[] = [];
+  const tasks = input.ids.map((id) =>
+    applyTaskUpdate(ctx, { ...input.patch, id }, undefined, skippedLabels),
+  );
+  return { tasks, ...(skippedLabels.length && { skippedLabels }) };
 }
 
 export function handleUndoTaskDisposition(

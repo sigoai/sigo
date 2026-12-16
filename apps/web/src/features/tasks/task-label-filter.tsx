@@ -13,7 +13,7 @@ import {
   type TaskLabelRow,
 } from "@sigo/tasks/contract";
 import { Check, ChevronDown, X } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 
 import { cn, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.ts";
 import { TaskLabelDot } from "./task-label-chip.tsx";
@@ -167,22 +167,24 @@ function TaskLabelFilterPicker({
     .filter(
       (label) =>
         isCanonicalTaskLabel(label) &&
-        label.archivedAt === null &&
         (label.nameKey.includes(key) ||
           taskLabelNameKey(label.description).includes(key) ||
           (label.groupId !== null && groups.get(label.groupId)?.nameKey.includes(key))),
     )
     .sort((a, b) => compareGroupedTaskLabels(a, b, groups));
+  const archived = matchingLabels.filter(({ archivedAt }) => archivedAt !== null);
+  const activeLabels = matchingLabels.filter(({ archivedAt }) => archivedAt === null);
   const groupRows: LabelOption[] = [];
   for (const group of [...groups.values()].sort(compareTaskLabels)) {
     const id = groupOptions?.get(group.id);
     if (id && (!key || group.nameKey.includes(key))) groupRows.push({ name: group.name, id });
-    groupRows.push(...matchingLabels.filter(({ groupId }) => groupId === group.id));
+    groupRows.push(...activeLabels.filter(({ groupId }) => groupId === group.id));
   }
   const visible: LabelOption[] = [
     ...(noLabels.nameKey.includes(key) ? [noLabels] : []),
     ...groupRows,
-    ...matchingLabels.filter(({ groupId }) => groupId === null || !groups.has(groupId)),
+    ...activeLabels.filter(({ groupId }) => groupId === null || !groups.has(groupId)),
+    ...archived,
   ];
   const heldBy = new Map<string, TaskLabelMatchMode>();
   for (const candidate of TASK_LABEL_MATCH_MODES) {
@@ -310,57 +312,68 @@ function TaskLabelFilterPicker({
         className="max-h-84 overflow-y-auto p-1"
       >
         {visible.map((label) => {
+          const isArchived = "archivedAt" in label && label.archivedAt !== null;
           const holder = heldBy.get(taskLabelFilterOptionKey(label.id));
           const checked = holder === mode;
           const count = counts.get(label.id) ?? 0;
           const heldElsewhere = holder && holder !== mode ? matches[holder] : undefined;
           return (
-            <button
-              key={optionId(label.id)}
-              id={optionId(label.id)}
-              type="button"
-              role="option"
-              tabIndex={-1}
-              aria-selected={checked}
-              aria-label={
-                label.name +
-                (heldElsewhere ? ", " + heldElsewhere : "") +
-                ", " +
-                count +
-                (count === 1 ? " open Task" : " open Tasks")
-              }
-              className={cn(
-                "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2.5 text-left text-body text-fg-on-popover hover:bg-fill-hover",
-                active?.id === label.id && "bg-fill-hover",
+            <Fragment key={optionId(label.id)}>
+              {label.id === archived[0]?.id && (
+                <div
+                  role="presentation"
+                  className="px-2.5 pt-2 text-label font-semibold text-fg-subtle"
+                >
+                  Archived
+                </div>
               )}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => toggle(label.id)}
-            >
-              <span
-                aria-hidden="true"
+              <button
+                id={optionId(label.id)}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                aria-selected={checked}
+                aria-label={
+                  label.name +
+                  (isArchived ? ", archived" : "") +
+                  (heldElsewhere ? ", " + heldElsewhere : "") +
+                  ", " +
+                  count +
+                  (count === 1 ? " open Task" : " open Tasks")
+                }
                 className={cn(
-                  "grid size-4 flex-none place-items-center rounded-inner",
-                  checked ? "bg-fill-primary text-fg-on-primary" : "border border-line-control",
+                  "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2.5 text-left text-body text-fg-on-popover hover:bg-fill-hover",
+                  active?.id === label.id && "bg-fill-hover",
                 )}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => toggle(label.id)}
               >
-                {checked && <Check className="size-2.5" />}
-              </span>
-              {"color" in label && <TaskLabelDot color={label.color} />}
-              <span className="min-w-0 flex-1 truncate" title={label.name}>
-                {label.name}
-              </span>
-              {"groupId" in label && label.groupId !== null && groups.has(label.groupId) && (
-                <span className="min-w-0 truncate text-label text-fg-subtle">
-                  {groups.get(label.groupId)?.name}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "grid size-4 flex-none place-items-center rounded-inner",
+                    checked ? "bg-fill-primary text-fg-on-primary" : "border border-line-control",
+                  )}
+                >
+                  {checked && <Check className="size-2.5" />}
                 </span>
-              )}
-              {heldElsewhere && (
-                <span className="flex-none text-label text-fg-muted">{heldElsewhere}</span>
-              )}
-              <span className="min-w-4 flex-none text-right text-label text-fg-subtle tabular-nums">
-                {count}
-              </span>
-            </button>
+                {"color" in label && <TaskLabelDot color={label.color} archived={isArchived} />}
+                <span className="min-w-0 flex-1 truncate" title={label.name}>
+                  {label.name}
+                </span>
+                {"groupId" in label && label.groupId !== null && groups.has(label.groupId) && (
+                  <span className="min-w-0 truncate text-label text-fg-subtle">
+                    {groups.get(label.groupId)?.name}
+                  </span>
+                )}
+                {heldElsewhere && (
+                  <span className="flex-none text-label text-fg-muted">{heldElsewhere}</span>
+                )}
+                <span className="min-w-4 flex-none text-right text-label text-fg-subtle tabular-nums">
+                  {count}
+                </span>
+              </button>
+            </Fragment>
           );
         })}
         {visible.length === 0 && <p className="m-0 p-2 text-body text-fg-muted">No labels match</p>}

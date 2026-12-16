@@ -52,18 +52,26 @@ export function compareGroupedTaskLabels(
   return Number(!!rightGroup) - Number(!!leftGroup) || compareTaskLabels(left, right);
 }
 
-export function resolveTaskLabel<T extends TaskLabelReference>(
+export function traceTaskLabel<T extends TaskLabelReference>(
   id: string,
   labels: ReadonlyMap<string, T>,
 ): T | undefined {
   const visited = new Set<string>();
   let current = labels.get(id);
-  while (current && current.deletedAt === null && !visited.has(current.id)) {
-    if (current.mergedIntoId === null) return current;
+  while (current && !visited.has(current.id)) {
+    if (current.deletedAt !== null || current.mergedIntoId === null) return current;
     visited.add(current.id);
     current = labels.get(current.mergedIntoId);
   }
   return undefined;
+}
+
+export function resolveTaskLabel<T extends TaskLabelReference>(
+  id: string,
+  labels: ReadonlyMap<string, T>,
+): T | undefined {
+  const label = traceTaskLabel(id, labels);
+  return label?.deletedAt === null ? label : undefined;
 }
 
 /** Resolve stored references before presenting or filtering a Task's labels. */

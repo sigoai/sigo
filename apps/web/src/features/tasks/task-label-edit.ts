@@ -1,5 +1,6 @@
 import {
   createTaskLabelOptimistically,
+  restoreTaskLabelOptimistically,
   tasksCollectionDescriptor,
   undoTaskLabelsOptimistically,
   updateTaskOptimistically,
@@ -17,6 +18,7 @@ export interface TaskLabelEdit {
     readonly removed: readonly string[];
   }): void;
   create(name: string): void;
+  restore(id: string): void;
   finish(): void;
 }
 
@@ -122,6 +124,15 @@ export function startTaskLabelEdit({
             labelOperationId,
             onLabelChanges,
           }).confirmed,
+      );
+    },
+    restore(id) {
+      write((onLabelChanges) =>
+        restoreTaskLabelOptimistically(
+          session,
+          { id, taskId: task.id, labelOperationId },
+          onLabelChanges,
+        ),
       );
     },
     finish() {

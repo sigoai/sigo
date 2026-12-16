@@ -26,12 +26,12 @@ Manifest records (`docs/design/manifest.json`):
 | state=active / filter / no-match / create / edit / color / menu, platform=desktop | desktop | partial | 2 |
 | state=name-taken, platform=desktop | desktop | partial | 1 |
 | state=empty / move-to-group / group-menu / new-group / group-one / group-deleted, platform=desktop | desktop | partial | 1 |
-| state=archived / deleted / restore-name / label-archived / label-deleted, platform=desktop | desktop | not-started | 0 |
+| state=archived / deleted / restore-name / label-archived / label-deleted, platform=desktop | desktop | partial | 1 |
 | state=merge / merged / undo-refused, platform=desktop | desktop | partial | 1 |
 | state=active / filter / no-match / create / edit / color / menu, platform=web | web | partial | 2 |
 | state=name-taken, platform=web | web | partial | 1 |
 | state=empty / move-to-group / group-menu / new-group / group-one / group-deleted, platform=web | web | partial | 1 |
-| state=archived / deleted / restore-name / label-archived / label-deleted, platform=web | web | not-started | 0 |
+| state=archived / deleted / restore-name / label-archived / label-deleted, platform=web | web | partial | 1 |
 | state=merge / merged / undo-refused, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceLabels` into `docs/design/export/DeskWorkspaceLabels/`, 2×, not committed):

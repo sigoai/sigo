@@ -5,6 +5,7 @@ import { taskDueDateSchema } from "../domain/due-date.ts";
 import { taskEventSchema } from "../domain/events.ts";
 import { taskPrioritySchema } from "../domain/priority.ts";
 import {
+  skippedTaskLabelsSchema,
   taskLabelChangesSchema,
   taskLabelIdsSchema,
   taskLabelOperationIdSchema,
@@ -122,6 +123,7 @@ export const createTaskInputSchema: z.ZodObject<{
   beforeTaskId: z.ZodOptional<z.ZodString>;
   parentRecovery: z.ZodOptional<typeof taskParentRecoveryHintSchema>;
   labelIds: z.ZodOptional<typeof taskLabelIdsSchema>;
+  restoreLabelIds: z.ZodOptional<typeof taskLabelIdsSchema>;
 }> = z.object({
   id: taskIdSchema,
   title: taskTitleSchema,
@@ -136,22 +138,29 @@ export const createTaskInputSchema: z.ZodObject<{
   beforeTaskId: taskIdSchema.optional(),
   parentRecovery: taskParentRecoveryHintSchema.optional(),
   labelIds: taskLabelIdsSchema.optional(),
+  restoreLabelIds: taskLabelIdsSchema.optional(),
 });
 export type CreateTaskInput = z.infer<typeof createTaskInputSchema>;
 
 export const createTaskResultSchema: z.ZodObject<{
   task: typeof taskRowSchema;
   recovery: z.ZodOptional<typeof taskParentRecoverySchema>;
+  skippedLabels: z.ZodOptional<typeof skippedTaskLabelsSchema>;
 }> = z.object({
   task: taskRowSchema,
   recovery: taskParentRecoverySchema.optional(),
+  skippedLabels: skippedTaskLabelsSchema.optional(),
 });
 export type CreateTaskResult = z.infer<typeof createTaskResultSchema>;
 
 export const createTaskBatchItemSchema: z.ZodObject<
-  Omit<typeof createTaskInputSchema.shape, "labelIds"> & { labelIds: z.ZodOptional<z.ZodNever> }
+  Omit<typeof createTaskInputSchema.shape, "labelIds" | "restoreLabelIds"> & {
+    labelIds: z.ZodOptional<z.ZodNever>;
+    restoreLabelIds: z.ZodOptional<z.ZodNever>;
+  }
 > = createTaskInputSchema.extend({
   labelIds: z.never().optional(),
+  restoreLabelIds: z.never().optional(),
 });
 export type CreateTaskBatchItem = z.infer<typeof createTaskBatchItemSchema>;
 
@@ -222,9 +231,11 @@ export type UpdateTaskInput = z.infer<typeof updateTaskInputSchema>;
 export const updateTaskResultSchema: z.ZodObject<{
   task: typeof taskRowSchema;
   labelChanges: z.ZodOptional<typeof taskLabelChangesSchema>;
+  skippedLabels: z.ZodOptional<typeof skippedTaskLabelsSchema>;
 }> = z.object({
   task: taskRowSchema,
   labelChanges: taskLabelChangesSchema.optional(),
+  skippedLabels: skippedTaskLabelsSchema.optional(),
 });
 export type UpdateTaskResult = z.infer<typeof updateTaskResultSchema>;
 

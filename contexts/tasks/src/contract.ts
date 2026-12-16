@@ -183,3 +183,4 @@ export {
 
 export * from "./contract/task-label-groups.ts";
 export { planTaskLabelDiff } from "./domain/task-label-diff.ts";
+export * from "./contract/task-label-lifecycle.ts";

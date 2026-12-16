@@ -6803,7 +6803,33 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added",
+        "state": "label-not-added",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-undo-toast.tsx#TaskUndoToast"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#reports a deleted label add after offline replay",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-not-added",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The acceptance Workspace uses the shared Task notice with a smaller Task list and generated Task numbers.",
+          "reason": "The fixture replays a real offline write to obtain the server-generated Task identifier and deleting Member.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused",
         "width": "wide|narrow",
         "platform": "web"
       },
@@ -7336,6 +7362,34 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
+        "state": "label-not-added",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-undo-toast.tsx#TaskUndoToast"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#reports a deleted label add after offline replay",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "tasks",
+            "state": "label-not-added",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The acceptance Workspace uses the shared Task notice with a smaller Task list and generated Task numbers.",
+          "reason": "The fixture replays a real offline write to obtain the server-generated Task identifier and deleting Member.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
         "state": "label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off",
         "width": "wide|narrow",
         "platform": "web"
@@ -7361,7 +7415,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|bulk-labels",
+        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|labels-undo-refused|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|bulk-labels",
         "width": "wide|narrow",
         "platform": "web"
       },
@@ -7714,7 +7768,7 @@
             "platform": "desktop"
           },
           "what": "Workspace settings uses the shared dialog frame and shows active labels.",
-          "reason": "The shared settings frame follows Workspace settings. The archive and delete views follow in SIGO-937.",
+          "reason": "The shared settings frame follows Workspace settings.",
           "ticket": "SIGO-934"
         },
         {
@@ -7722,8 +7776,8 @@
             "state": "menu",
             "platform": "desktop"
           },
-          "what": "The row menu exposes label editing, group moves, and merge.",
-          "reason": "Archive and delete actions follow in SIGO-937.",
+          "what": "The row menu exposes label editing, group moves, merge, archive, and delete.",
+          "reason": "The shared menu and merge picker supply keyboard and focus behavior.",
           "ticket": "SIGO-937"
         }
       ]
@@ -7746,8 +7800,8 @@
             "state": "name-taken",
             "platform": "desktop"
           },
-          "what": "The active Labels page uses the shared Workspace settings frame and omits lifecycle tabs.",
-          "reason": "Archived and Deleted views follow in SIGO-937.",
+          "what": "The active Labels page uses the shared Workspace settings frame and compact controls.",
+          "reason": "The shared dialog owns sizing and navigation.",
           "ticket": "SIGO-937"
         }
       ]
@@ -7771,7 +7825,7 @@
             "platform": "desktop"
           },
           "what": "Group settings uses the shared Workspace settings frame, menus, and form controls. The starter action sits below its preview and New label stays in the toolbar.",
-          "reason": "The Workspace settings frame owns navigation and sizing. Shared controls supply keyboard and focus behavior; the archive and delete filters follow in SIGO-937.",
+          "reason": "The Workspace settings frame owns navigation and sizing. Shared controls supply keyboard and focus behavior.",
           "ticket": "SIGO-935"
         }
       ]
@@ -7783,8 +7837,22 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "archived|deleted|restore-name|label-archived|label-deleted",
+            "platform": "desktop"
+          },
+          "what": "Lifecycle views use the shared Workspace settings dialog and compact controls; the acceptance Workspace has a smaller label inventory.",
+          "reason": "The shared dialog owns sizing and navigation. The fixture keeps a minimal inventory to verify retention, restoration, and name conflicts.",
+          "ticket": "SIGO-937"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceLabels",
@@ -7804,8 +7872,8 @@
             "state": "merge|merged|undo-refused",
             "platform": "desktop"
           },
-          "what": "The active Labels page uses the shared Workspace settings frame and omits lifecycle tabs.",
-          "reason": "Archived and Deleted views follow in SIGO-937.",
+          "what": "The active Labels page uses the shared Workspace settings frame and compact controls.",
+          "reason": "The shared dialog owns sizing and navigation.",
           "ticket": "SIGO-937"
         }
       ]
@@ -7829,7 +7897,7 @@
             "platform": "web"
           },
           "what": "Workspace settings uses the shared dialog frame and shows active labels.",
-          "reason": "The shared settings frame follows Workspace settings. The archive and delete views follow in SIGO-937.",
+          "reason": "The shared settings frame follows Workspace settings.",
           "ticket": "SIGO-934"
         },
         {
@@ -7837,8 +7905,8 @@
             "state": "menu",
             "platform": "web"
           },
-          "what": "The row menu exposes label editing, group moves, and merge.",
-          "reason": "Archive and delete actions follow in SIGO-937.",
+          "what": "The row menu exposes label editing, group moves, merge, archive, and delete.",
+          "reason": "The shared menu and merge picker supply keyboard and focus behavior.",
           "ticket": "SIGO-937"
         }
       ]
@@ -7861,8 +7929,8 @@
             "state": "name-taken",
             "platform": "web"
           },
-          "what": "The active Labels page uses the shared Workspace settings frame and omits lifecycle tabs.",
-          "reason": "Archived and Deleted views follow in SIGO-937.",
+          "what": "The active Labels page uses the shared Workspace settings frame and compact controls.",
+          "reason": "The shared dialog owns sizing and navigation.",
           "ticket": "SIGO-937"
         }
       ]
@@ -7886,7 +7954,7 @@
             "platform": "web"
           },
           "what": "Group settings uses the shared Workspace settings frame, menus, and form controls. The starter action sits below its preview and New label stays in the toolbar.",
-          "reason": "The Workspace settings frame owns navigation and sizing. Shared controls supply keyboard and focus behavior; the archive and delete filters follow in SIGO-937.",
+          "reason": "The Workspace settings frame owns navigation and sizing. Shared controls supply keyboard and focus behavior.",
           "ticket": "SIGO-935"
         }
       ]
@@ -7898,8 +7966,22 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels",
+      "exceptions": [
+        {
+          "state": {
+            "state": "archived|deleted|restore-name|label-archived|label-deleted",
+            "platform": "web"
+          },
+          "what": "Lifecycle views use the shared Workspace settings dialog and compact controls; the acceptance Workspace has a smaller label inventory.",
+          "reason": "The shared dialog owns sizing and navigation. The fixture keeps a minimal inventory to verify retention, restoration, and name conflicts.",
+          "ticket": "SIGO-937"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceLabels",
@@ -7919,8 +8001,8 @@
             "state": "merge|merged|undo-refused",
             "platform": "web"
           },
-          "what": "The active Labels page uses the shared Workspace settings frame and omits lifecycle tabs.",
-          "reason": "Archived and Deleted views follow in SIGO-937.",
+          "what": "The active Labels page uses the shared Workspace settings frame and compact controls.",
+          "reason": "The shared dialog owns sizing and navigation.",
           "ticket": "SIGO-937"
         }
       ]
@@ -8362,7 +8444,29 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "restore|selection"
+        "state": "restore"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "restore"
+          },
+          "what": "The Restore option uses the shared picker row and displays the runtime archive date from the fixture.",
+          "reason": "The picker uses the anchored popover frame and the fixture archives a real label during the test.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "selection"
       },
       "platform": "desktop",
       "target": {},
@@ -8395,7 +8499,29 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "restore|selection"
+        "state": "restore"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels",
+      "exceptions": [
+        {
+          "state": {
+            "state": "restore"
+          },
+          "what": "The Restore option uses the shared picker row and displays the runtime archive date from the fixture.",
+          "reason": "The picker uses the anchored popover frame and the fixture archives a real label during the test.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "selection"
       },
       "platform": "web",
       "target": {},

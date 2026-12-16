@@ -119,6 +119,7 @@ export function WorkspaceLabelActions({
   activeLabels,
   groups,
   menuItems,
+  lifecycleItems,
   taskCount,
   onRename,
   onColor,
@@ -128,6 +129,7 @@ export function WorkspaceLabelActions({
   readonly activeLabels: readonly TaskLabelRow[];
   readonly groups: ReadonlyMap<string, TaskLabelGroupRow>;
   readonly menuItems: ReactNode;
+  readonly lifecycleItems: ReactNode;
   readonly taskCount: number;
   readonly onRename: () => void;
   readonly onColor: () => void;
@@ -176,6 +178,7 @@ export function WorkspaceLabelActions({
           >
             Merge into…
           </DropdownMenuItem>
+          {lifecycleItems}
         </DropdownMenuContent>
       </DropdownMenu>
       <PopoverContent

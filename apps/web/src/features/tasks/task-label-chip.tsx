@@ -52,6 +52,7 @@ export function TaskLabelChip({
     return (
       <span className={className} title={label.name}>
         {content}
+        {archived && <span className="sr-only">, archived</span>}
       </span>
     );
   return (

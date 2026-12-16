@@ -1,9 +1,12 @@
 import { Plus, Search, X } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Button, Input } from "../../ui/index.ts";
 
 interface WorkspaceLabelSettingsToolbarProps {
   readonly filter: string;
+  readonly tabs: ReactNode;
+  readonly active: boolean;
   readonly onFilterChange: (filter: string) => void;
   readonly canCreateGroup: boolean;
   readonly canCreateLabel: boolean;
@@ -13,6 +16,8 @@ interface WorkspaceLabelSettingsToolbarProps {
 
 export function WorkspaceLabelSettingsToolbar({
   filter,
+  tabs,
+  active,
   onFilterChange,
   canCreateGroup,
   canCreateLabel,
@@ -20,7 +25,8 @@ export function WorkspaceLabelSettingsToolbar({
   onCreateLabel,
 }: WorkspaceLabelSettingsToolbarProps) {
   return (
-    <div className="flex items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {tabs}
       <div className="relative max-w-44 min-w-0 flex-1">
         <Search
           aria-hidden="true"
@@ -48,24 +54,28 @@ export function WorkspaceLabelSettingsToolbar({
           </Button>
         )}
       </div>
-      <Button
-        type="button"
-        variant="secondary"
-        size="small"
-        onClick={onCreateGroup}
-        disabled={!canCreateGroup}
-      >
-        New group
-      </Button>
-      <Button
-        type="button"
-        variant="accent"
-        size="small"
-        onClick={onCreateLabel}
-        disabled={!canCreateLabel}
-      >
-        <Plus aria-hidden="true" className="size-3" /> New label
-      </Button>
+      {active && (
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            size="small"
+            onClick={onCreateGroup}
+            disabled={!canCreateGroup}
+          >
+            New group
+          </Button>
+          <Button
+            type="button"
+            variant="accent"
+            size="small"
+            onClick={onCreateLabel}
+            disabled={!canCreateLabel}
+          >
+            <Plus aria-hidden="true" className="size-3" /> New label
+          </Button>
+        </>
+      )}
     </div>
   );
 }

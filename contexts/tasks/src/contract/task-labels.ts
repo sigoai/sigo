@@ -14,6 +14,27 @@ export const taskLabelChangesSchema: z.ZodObject<{
   removed: z.ZodArray<z.ZodString>;
 }> = z.object({ added: z.array(z.string()), removed: z.array(z.string()) });
 export type TaskLabelChanges = z.infer<typeof taskLabelChangesSchema>;
+export const skippedTaskLabelsSchema: z.ZodArray<
+  z.ZodObject<{
+    taskId: z.ZodString;
+    taskIdentifier: z.ZodString;
+    labelId: z.ZodString;
+    labelName: z.ZodString;
+    deletedByAccountId: z.ZodString;
+    deletedByName: z.ZodNullable<z.ZodString>;
+  }>
+> = z.array(
+  z.object({
+    taskId: z.string(),
+    taskIdentifier: z.string(),
+    labelId: z.string(),
+    labelName: z.string(),
+    deletedByAccountId: z.string(),
+    deletedByName: z.string().nullable(),
+  }),
+);
+export type SkippedTaskLabel = z.infer<typeof skippedTaskLabelsSchema>[number];
+
 export const TASK_LABEL_NAME_LIMIT = 50;
 export const TASK_LABEL_DESCRIPTION_LIMIT = 255;
 export const WORKSPACE_TASK_LABEL_LIMIT = 500;
@@ -36,10 +57,10 @@ export const TASK_LABEL_COLORS = [
 export type TaskLabelColor = (typeof TASK_LABEL_COLORS)[number];
 
 const taskLabelColorSchema = z.enum(TASK_LABEL_COLORS);
-const labelIdSchema = z.string().min(1).max(64);
+export const labelIdSchema: z.ZodString = z.string().min(1).max(64);
 export const taskLabelIdsSchema: z.ZodArray<z.ZodString> = z.array(labelIdSchema);
 
-const taskLabelNameSchema = z
+export const taskLabelNameSchema: z.ZodString = z
   .string()
   .trim()
   .min(1, "Enter a label name.")
