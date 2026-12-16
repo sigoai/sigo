@@ -10538,8 +10538,53 @@
         "view": "list|list-shared|list-empty|search|inbox-request|reader|reader-shared|menu|offline|offline-uncached|selected|ask|ask-waiting|follow-ups|comments|share|share-private|review|review-secret|review-suspicious|review-update"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/explainers/explainer-screen.tsx#MobileExplainerScreen"
+      },
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "reader|reader-shared|offline"
+          },
+          "what": "Discussion and sharing controls",
+          "reason": "The reader shows the Workspace audience and available owner follow-up count. Mobile discussion and sharing actions arrive with the next reader ticket.",
+          "ticket": "SIGO-915"
+        },
+        {
+          "state": {
+            "view": "menu"
+          },
+          "what": "Changed source files",
+          "reason": "The menu shows version, source note, and find. Source comparison metadata arrives in the source change ticket.",
+          "ticket": "SIGO-918"
+        },
+        {
+          "state": {
+            "view": "list|list-shared|search"
+          },
+          "what": "Repository and activity metadata",
+          "reason": "The Explainer list uses the available title, thumbnail, date, and author. Repository and Inbox activity producers arrive in later tickets.",
+          "ticket": "SIGO-913"
+        },
+        {
+          "state": {
+            "view": "inbox-request"
+          },
+          "what": "Inbox request entry",
+          "reason": "The Explainer reader destination is ready for the Account Inbox request producer.",
+          "ticket": "SIGO-920"
+        },
+        {
+          "state": {
+            "view": "selected|ask|ask-waiting|follow-ups|comments|share|share-private|review|review-secret|review-suspicious|review-update"
+          },
+          "what": "Selection, discussion, sharing, and review states",
+          "reason": "Mobile authoring and actions arrive in the follow-up ticket.",
+          "ticket": "SIGO-915"
+        }
+      ],
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "AndroidExplainers",
@@ -10547,8 +10592,53 @@
         "view": "list|list-shared|list-empty|search|inbox-request|reader|reader-shared|menu|offline|offline-uncached|selected|ask|ask-waiting|follow-ups|comments|share|share-private|review|review-secret|review-suspicious|review-update"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/explainers/explainer-screen.tsx#MobileExplainerScreen"
+      },
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "reader|reader-shared|offline"
+          },
+          "what": "Discussion and sharing controls",
+          "reason": "The reader shows the Workspace audience and available owner follow-up count. Mobile discussion and sharing actions arrive with the next reader ticket.",
+          "ticket": "SIGO-915"
+        },
+        {
+          "state": {
+            "view": "menu"
+          },
+          "what": "Changed source files",
+          "reason": "The menu shows version, source note, and find. Source comparison metadata arrives in the source change ticket.",
+          "ticket": "SIGO-918"
+        },
+        {
+          "state": {
+            "view": "list|list-shared|search"
+          },
+          "what": "Repository and activity metadata",
+          "reason": "The Explainer list uses the available title, thumbnail, date, and author. Repository and Inbox activity producers arrive in later tickets.",
+          "ticket": "SIGO-913"
+        },
+        {
+          "state": {
+            "view": "inbox-request"
+          },
+          "what": "Inbox request entry",
+          "reason": "The Explainer reader destination is ready for the Account Inbox request producer.",
+          "ticket": "SIGO-920"
+        },
+        {
+          "state": {
+            "view": "selected|ask|ask-waiting|follow-ups|comments|share|share-private|review|review-secret|review-suspicious|review-update"
+          },
+          "what": "Selection, discussion, sharing, and review states",
+          "reason": "Mobile authoring and actions arrive in the follow-up ticket.",
+          "ticket": "SIGO-915"
+        }
+      ],
+      "fixture": "manual:verify-mobile"
     }
   ]
 }

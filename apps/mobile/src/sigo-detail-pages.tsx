@@ -1,16 +1,25 @@
 // Mobile detail page descriptors: first-frame native bars and the Space detail host.
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { SpaceDetailScreen } from "./account/space-detail-screen.tsx";
 import { spaceDetailPageHeader } from "./account/space-detail.tsx";
 import type { OpenedSpaceTarget } from "./account/space-list.tsx";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
+import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
+import { terminalPlace } from "./inbox/inbox-view.ts";
 import type { MobileDetailEntry } from "./mobile-navigation.ts";
 import { hiddenHeaderConfig } from "./page-header/native-header-config.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
+import { InlineReplyPanel } from "./sigo-terminal-screen.tsx";
 import { terminalPageHeader } from "./split/terminal-page-header.tsx";
-import { terminalPlaceSubtitle, type TerminalPlace } from "./terminal-link.ts";
+import {
+  terminalLink,
+  terminalPlaceSubtitle,
+  type TerminalLink,
+  type TerminalPlace,
+} from "./terminal-link.ts";
 
 export const HIDDEN_SPLIT_ROOT_HEADER = hiddenHeaderConfig();
 
@@ -24,6 +33,8 @@ export const EMPTY_DETAIL_HEADER: PageHeader = { title: "", hideBackButton: true
  * measured content (the PTY viewport) never jumps: Terminal (SIGO-661) refines it with the live title and More; Bot chat (SIGO-659) adds the Bot name capsule.
  */
 export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
+  if (entry.kind === "explainer" || entry.kind === "explainer-list")
+    return { title: "Explainers", contentBehindBar: false };
   if (entry.kind === "bot") return { title: "Bot" };
   if (entry.kind === "changes")
     return terminalPageHeader({
@@ -74,5 +85,41 @@ export function SpaceDetailScreenHost({
       onBack={onBack}
       onOpenTerminal={onOpenTerminal}
     />
+  );
+}
+
+export function MobileInlineReply({
+  service,
+  reply,
+  onClose,
+  onOpenTerminal,
+}: {
+  service: URL;
+  reply: InlineQuickReply;
+  onClose: () => void;
+  onOpenTerminal: (
+    link: TerminalLink,
+    viaInbox: boolean,
+    title: string,
+    place?: TerminalPlace,
+  ) => void;
+}) {
+  const { reference, title } = reply.entry;
+  return (
+    <SafeAreaView className="flex-1" edges={["top"]}>
+      <InlineReplyPanel
+        service={service}
+        reply={reply}
+        onClose={onClose}
+        onOpenTerminal={() =>
+          onOpenTerminal(
+            terminalLink(service, reference.environmentId, reference),
+            true,
+            title,
+            terminalPlace(reply.entry, reply.computerName),
+          )
+        }
+      />
+    </SafeAreaView>
   );
 }

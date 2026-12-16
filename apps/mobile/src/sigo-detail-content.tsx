@@ -1,13 +1,19 @@
 // Mobile detail content: Space, Bot, and terminal detail pages for the phone stack and iPad detail column.
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
+import { lazy, Suspense, use } from "react";
 
 import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
+import { MobileExplainerContext } from "./explainers/explainer-context.ts";
 import type { MobileDetailEntry } from "./mobile-navigation.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import { detailPageHeader, SpaceDetailScreenHost } from "./sigo-detail-pages.tsx";
 import { TerminalScreen } from "./sigo-terminal-screen.tsx";
 import { TerminalChangesScreen } from "./terminal-changes.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
+
+const MobileExplainerScreen = lazy(async () => ({
+  default: (await import("./explainers/explainer-screen.tsx")).MobileExplainerScreen,
+}));
 
 export interface DetailContentProps {
   readonly entry: MobileDetailEntry;
@@ -66,6 +72,18 @@ export function DetailContent(props: DetailContentProps) {
     onViewing,
   } = props;
 
+  const explainers = use(MobileExplainerContext);
+  if (entry.kind === "explainer" || entry.kind === "explainer-list") {
+    return explainers ? (
+      <Suspense fallback={null}>
+        <MobileExplainerScreen
+          service={explainers.service}
+          target={entry.target}
+          onBack={split ? onPopDetail : undefined}
+        />
+      </Suspense>
+    ) : null;
+  }
   if (entry.kind === "space") {
     if (!service) return null;
     return (

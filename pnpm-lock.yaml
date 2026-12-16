@@ -337,6 +337,9 @@ importers:
       '@shopify/flash-list':
         specifier: 2.3.2
         version: 2.3.2(@babel/runtime@7.29.15)(react-native@0.88.1(@babel/core@7.29.13)(@react-native/metro-config@0.88.1(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
+      '@sigo/explainers':
+        specifier: workspace:*
+        version: link:../../contexts/explainers
       '@sigo/access':
         specifier: workspace:*
         version: link:../../contexts/access

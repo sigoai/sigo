@@ -1,8 +1,10 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
+import { lazy, Suspense, use } from "react";
 import type { ScrollViewProps } from "react-native";
 
 import type { OpenedSpaceTarget } from "../account/space-list.tsx";
 import { TerminalTile } from "../account/terminal-tile.tsx";
+import { MobileExplainerContext } from "../explainers/explainer-context.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { EmptyState, FormScrollView, SettingsGroup, SettingsRow } from "../ui/index.ts";
 import type { SidebarSearchResult } from "./sidebar-search.ts";
@@ -10,20 +12,29 @@ import type { SidebarSearchResult } from "./sidebar-search.ts";
 // Results overlaying Inbox / Spaces when sidebar search has input: Spaces, Terminals, and Computers;
 // tapping a Space pushes SpaceDetail, tapping a terminal opens it, tapping a computer focuses it in Spaces.
 
+const ExplainerSearchResults = lazy(async () => ({
+  default: (await import("../explainers/explainer-search.tsx")).ExplainerSearchResults,
+}));
+
 export function SidebarSearchResults({
   result,
+  explainerQuery,
+  onExplainerChoose,
   onOpenSpace,
   onOpenTerminal,
   onOpenComputer,
   scrollProps,
 }: {
   result: SidebarSearchResult;
+  explainerQuery?: string;
+  onExplainerChoose?: () => void;
   onOpenSpace?: ((target: OpenedSpaceTarget) => void) | undefined;
   onOpenTerminal: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
   onOpenComputer: (computer: { id: string; name: string }) => void;
   scrollProps?: ScrollViewProps | undefined;
 }) {
   const { spaces, terminals, computers } = result;
+  const explainers = use(MobileExplainerContext);
   return (
     <FormScrollView
       className="bg-surface-grouped"
@@ -31,6 +42,11 @@ export function SidebarSearchResults({
       testID="sidebar-search-results"
       {...scrollProps}
     >
+      {explainers && explainerQuery && onExplainerChoose && (
+        <Suspense fallback={null}>
+          <ExplainerSearchResults query={explainerQuery} onChoose={onExplainerChoose} />
+        </Suspense>
+      )}
       {spaces.length === 0 && terminals.length === 0 && computers.length === 0 && (
         <EmptyState
           icon="search"

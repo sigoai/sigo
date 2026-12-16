@@ -84,16 +84,22 @@ export function writeMobileOfflineSnapshot(
         offlineSnapshotBytes(encoded),
         now,
       );
-      if (!topic.startsWith("conversation:")) return;
+      const family = topic.startsWith("conversation:")
+        ? { pattern: "conversation:%", count: MAX_CONVERSATIONS, bytes: MAX_CONVERSATION_BYTES }
+        : topic.startsWith("explainer:")
+          ? { pattern: "explainer:%", count: 8, bytes: 64 * 1024 * 1024 }
+          : undefined;
+      if (!family) return;
       const rows = await db.getAllAsync<{ key: string; bytes: number }>(
-        "SELECT key, bytes FROM snapshot WHERE origin = ? AND account = ? AND topic LIKE 'conversation:%' ORDER BY saved DESC, key",
+        "SELECT key, bytes FROM snapshot WHERE origin = ? AND account = ? AND topic LIKE ? ORDER BY saved DESC, key",
         scope.origin,
         scope.accountId,
+        family.pattern,
       );
       let bytes = 0;
       for (const [index, row] of rows.entries()) {
         bytes += row.bytes;
-        if (index >= MAX_CONVERSATIONS || bytes > MAX_CONVERSATION_BYTES)
+        if (index >= family.count || bytes > family.bytes)
           await db.runAsync("DELETE FROM snapshot WHERE key = ?", row.key);
       }
     });

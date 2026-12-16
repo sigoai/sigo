@@ -93,6 +93,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/features\/workbench\/(?:use-palette-sources|workbench-commands)\.ts$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
   /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,
+  /^apps\/mobile\/src\/explainers\/explainer-(?:data\.ts|screen\.tsx|search\.tsx)$/,
   /^apps\/mobile\/src\/inbox\//,
   /^apps\/mobile\/src\/account\/account-home\.tsx$/,
   /^apps\/mobile\/src\/security\/access-scopes\.ts$/,

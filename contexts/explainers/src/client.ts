@@ -115,3 +115,5 @@ export {
   staticExplainerDocument,
 } from "./reader-document.ts";
 export { captureAnchor, locateSelectionAnchor, resolveAnchor } from "./selection-anchor.ts";
+
+export { EXPLAINER_READER_HASH } from "./reader-bridge.ts";

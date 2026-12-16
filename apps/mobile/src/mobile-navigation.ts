@@ -1,7 +1,7 @@
 import type { OpenedSpaceTarget } from "./account/space-list.tsx";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { HomeTab } from "./home-tabs.tsx";
-import type { MobileDestination } from "./mobile-launch.ts";
+import type { MobileDestination, MobileExplainerTarget } from "./mobile-launch.ts";
 import { reuseTerminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 
 // UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Spaces) with
@@ -40,11 +40,16 @@ export interface MobileChangesDetail {
   readonly path?: string;
 }
 
+export type MobileExplainerDetail =
+  | { readonly kind: "explainer"; readonly key: string; readonly target: MobileExplainerTarget }
+  | { readonly kind: "explainer-list"; readonly key: string; readonly target?: undefined };
+
 export type MobileDetailEntry =
   | MobileBotDetail
   | MobileSpaceDetail
   | MobileTerminalDetail
-  | MobileChangesDetail;
+  | MobileChangesDetail
+  | MobileExplainerDetail;
 
 export interface MobileNavigationState {
   readonly tab: HomeTab;
@@ -73,7 +78,10 @@ export interface OpenTerminalFromBotInput {
 
 let nextDetailKey = 0;
 
-function allocateDetailKey(prefix: "bot" | "space" | "terminal", identity: string): string {
+function allocateDetailKey(
+  prefix: "bot" | "space" | "terminal" | "explainer",
+  identity: string,
+): string {
   nextDetailKey += 1;
   return `${prefix}:${nextDetailKey}:${identity}`;
 }
@@ -163,7 +171,23 @@ export function initialMobileNavigation(
       stack: [terminalEntry(undefined, destination.link, false, undefined, undefined)],
     };
   }
-  return { tab: "inbox", stack: [] };
+  const root = { tab: "inbox", stack: [] } as const;
+  return destination?.kind === "explainer" ? openMobileExplainer(root, destination.target) : root;
+}
+
+export function openMobileExplainer(
+  state: MobileNavigationState,
+  target?: MobileExplainerTarget,
+): MobileNavigationState {
+  return {
+    ...state,
+    stack: [
+      ...state.stack,
+      target
+        ? { kind: "explainer", key: allocateDetailKey("explainer", target.id), target }
+        : { kind: "explainer-list", key: allocateDetailKey("explainer", "list") },
+    ],
+  };
 }
 
 export function topMobileDetail(state: MobileNavigationState): MobileDetailEntry | undefined {
