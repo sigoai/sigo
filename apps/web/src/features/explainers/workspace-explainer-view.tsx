@@ -63,11 +63,10 @@ function WorkspaceExplainerReader({
   const [confirm, setConfirm] = useState(false);
   const [shown, setShown] = useState<SharedExplainerVersion>();
   const [previousSelection, setPreviousVersion] = useState<number | null>();
-  const previousVersion =
-    previousSelection === null
-      ? undefined
-      : (previousSelection ??
-        (match && latest.data && match.version < latest.data.version ? match.version : undefined));
+  if (previousSelection === undefined && latest.data) {
+    setPreviousVersion(match && match.version < latest.data.version ? match.version : null);
+  }
+  const previousVersion = previousSelection ?? undefined;
   const earlier = useSharedExplainer(
     access,
     workspace.id,

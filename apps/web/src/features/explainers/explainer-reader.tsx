@@ -73,11 +73,10 @@ export function ExplainerReader({
   if (!selected && latest) setSelected(latest);
   const [historyMode, setHistoryMode] = useState<"read" | "compare">();
   const [earlierSelection, setEarlierVersion] = useState<number | null>();
-  const earlierVersion =
-    earlierSelection === null
-      ? undefined
-      : (earlierSelection ??
-        (match && version !== undefined && match.version < version ? match.version : undefined));
+  if (earlierSelection === undefined && version !== undefined) {
+    setEarlierVersion(match && match.version < version ? match.version : null);
+  }
+  const earlierVersion = earlierSelection ?? undefined;
   const [compare, setCompare] = useState<ExplainerVersion>();
   const [compareVersion, setCompareVersion] = useState<number>();
   const compareQuery = useExplainerBody(access, id, deleted ? undefined : compareVersion, true);
