@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 
 import { z } from "zod";
 
+import { inspectRustTools, RUST_VERSION, WASM_TARGET } from "../check/rust-toolchain.mjs";
 import { designStatusSchema } from "../design/src/status.ts";
 
 const execFileAsync = promisify(execFile);
@@ -22,6 +23,7 @@ export const CAPABILITY_NAMES = [
   "playwright",
   "canvasSync",
   "designRender",
+  "rust",
 ];
 
 // Canvas sync and design render data come from `design status --json` (tooling/design/src/status.ts), not from probes here.
@@ -30,6 +32,18 @@ const BROWSER_REMEDY = "pnpm exec playwright install chromium";
 const FONTS_REMEDY = "git checkout -- tooling/design/fonts";
 /** The shared `design status` run has its own deadline, so one probe's abort cannot cancel it for the other. */
 const DESIGN_STATUS_TIMEOUT_MS = 3000;
+
+const RUST_TOOLCHAIN_REMEDY = `rustup toolchain install ${RUST_VERSION}`;
+const RUST_TOOLS = [
+  "cargo",
+  "rustfmt",
+  "clippy",
+  WASM_TARGET,
+  "cargo-nextest",
+  "cargo-deny",
+  "cargo-machete",
+  "cargo-bloat",
+];
 
 const DEV_CORE_SESSION = "sigo-dev";
 const MULTICA_WORKSPACE_SLUG = "sigo";
@@ -53,6 +67,7 @@ export const FALLBACK_REMEDIES = {
   playwright: BROWSER_REMEDY,
   canvasSync: "pnpm design:sync",
   designRender: `${BROWSER_REMEDY} && ${FONTS_REMEDY}`,
+  rust: RUST_TOOLCHAIN_REMEDY,
 };
 
 const devCoreStatusSchema = z.object({
@@ -426,6 +441,38 @@ async function probeDesignRender(designStatus) {
   };
 }
 
+async function probeRust(system, signal) {
+  // Keep rustup from downloading a missing toolchain during a status query.
+  const env = { ...system.env, RUSTUP_AUTO_INSTALL: "0" };
+  const run = (command, args) => system.run(command, args, { env, signal });
+  const [rustc, tools] = await Promise.all([
+    run("rustc", ["--version"]).then(
+      ({ stdout }) => stdout.trim(),
+      () => null,
+    ),
+    inspectRustTools(RUST_TOOLS, { run, fileExists: system.fileExists }),
+  ]);
+  const versionMatches = rustc?.split(" ")[1] === RUST_VERSION;
+  const missing = tools.filter((tool) => !tool.available);
+  if (versionMatches && missing.length === 0) {
+    return { available: true, detail: `${rustc}; ${RUST_TOOLS.join(", ")}`, remedy: null };
+  }
+
+  const details = [
+    rustc === null
+      ? "rustc not available"
+      : versionMatches
+        ? rustc
+        : `${rustc}, but rust-toolchain.toml requires ${RUST_VERSION}`,
+  ];
+  if (missing.length > 0) details.push(`missing ${missing.map(({ name }) => name).join(", ")}`);
+  const remedies = new Set([
+    ...(versionMatches ? [] : [RUST_TOOLCHAIN_REMEDY]),
+    ...missing.map(({ remedy }) => remedy),
+  ]);
+  return { available: false, detail: details.join("; "), remedy: [...remedies].join(" && ") };
+}
+
 export function createBuiltInProbes(system) {
   // Both design probes read one `design status --json` run, started lazily by whichever probe runs first. It runs under
   // its own deadline rather than the first probe's signal, so aborting that probe leaves the other one its result.
@@ -442,5 +489,6 @@ export function createBuiltInProbes(system) {
     devCore: (signal) => probeDevCore(system, signal),
     multica: (signal) => probeMultica(system, signal),
     playwright: (signal) => probePlaywright(system, signal),
+    rust: (signal) => probeRust(system, signal),
   };
 }

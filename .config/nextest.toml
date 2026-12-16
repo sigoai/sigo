@@ -1,0 +1,28 @@
+# cargo-nextest profiles and test groups (ADR-0080). `ci` inherits everything it does not override.
+
+[test-groups]
+# Tests that spawn real daemons, cores, or signal child processes.
+process-heavy = { max-threads = 2 }
+
+[profile.default]
+fail-fast = true
+# Report leaked child processes without failing.
+leak-timeout = { period = "200ms", result = "pass" }
+
+[[profile.default.overrides]]
+filter = "binary(=bot_durable_turns_sigkill) | binary(=terminal_streams_handoff) | binary(=update_rollback)"
+test-group = "process-heavy"
+
+[[profile.default.overrides]]
+# Tests that assert a 1 ms p99 run without other tests competing for the CPU.
+filter = "test(/_latency_within_one_ms_p99$/)"
+threads-required = "num-test-threads"
+
+[profile.ci]
+fail-fast = false
+retries = 0
+leak-timeout = { period = "200ms", result = "fail" }
+
+# Written to target/nextest/ci/junit.xml.
+[profile.ci.junit]
+path = "junit.xml"
