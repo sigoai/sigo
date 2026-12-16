@@ -32,8 +32,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=create-more / draft-restored, platform=web | web | partial | 1 |
 | state=sub-task, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=sub-task, width=wide / narrow, platform=web | web | partial | 1 |
-| state=suggested / no-suggestions / label-picker, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=suggested / no-suggestions / label-picker, width=wide / narrow, platform=web | web | partial | 0 |
+| state=suggested / no-suggestions / label-picker, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=suggested / no-suggestions / label-picker, width=wide / narrow, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export/DeskNewTask/`, 2×, not committed):
 

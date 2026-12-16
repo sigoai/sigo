@@ -7469,7 +7469,15 @@
         "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
       },
       "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#New Task labels, drafts, and local suggestions in Electron @desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The shared New Task form retains its existing placement, Project control, and footer. The board also shows an overflow and GitHub Issue import control.",
+          "reason": "The labels feature adds the fixed row and picker to the existing capture flow. The rest of the New Task form remains governed by the capture flow scope.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskNewTask",
@@ -7483,7 +7491,15 @@
         "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
       },
       "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#New Task labels, drafts, and local suggestions",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The shared New Task form retains its existing placement, Project control, and footer. The board also shows an overflow and GitHub Issue import control.",
+          "reason": "The labels feature adds the fixed row and picker to the existing capture flow. The rest of the New Task form remains governed by the capture flow scope.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskSearch",
