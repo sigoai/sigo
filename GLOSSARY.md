@@ -351,6 +351,26 @@ _Avoid_: Assignee
 One settled version of a Task's description, listed in `Show description history`. A revision closes when nobody has edited the description for five minutes or everyone has left it, and it is attributed to every person and Bot who edited it since the previous revision.
 _Avoid_: Description version, edit (as a noun)
 
+**Label**:
+A named, colored word from a Workspace's own list that its Owner and Members put on Tasks, for example `Bug` or `Safari`. A Task may have several. A label belongs to the Workspace, not to the Task, so renaming it changes it on every Task. Its optional description says when to use it, for people and agents alike. Labels are only for Tasks ([ADR-0076](./docs/adr/0076-task-labels.md)).
+_Avoid_: Tag, category
+
+**Label group**:
+A named set of labels, for example `Type`, that allows either one or several of its labels per Task. A group is never put on a Task itself, and groups do not nest.
+_Avoid_: Parent label, scoped label, label category
+
+**Archived label**:
+A label no longer offered for new use. Tasks that have it keep it, and it can be restored at any time.
+_Avoid_: Retired label, disabled label
+
+**Merged label**:
+A label that now stands for another one. Every Task that had it shows the other label instead.
+_Avoid_: Alias, duplicate label
+
+**Acting agent**:
+The coding agent through which a person changed a Task, shown as `via Codex`. The person still answers for the change. The agent reports its own name, so it informs readers and proves nothing ([ADR-0077](./docs/adr/0077-task-writes-record-the-acting-agent.md)).
+_Avoid_: Author, actor (for the agent)
+
 **Deleted Task**:
 A Task removed from every list and kept in its Workspace's trash for 30 days, during which the person who deleted it or the Workspace Owner can restore it with the same number. Deleting a Task deletes its sub-tasks with it, and restoring it brings the same ones back. Its number is never reused.
 _Avoid_: Archived Task, trashed Task
