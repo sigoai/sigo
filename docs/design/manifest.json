@@ -7472,7 +7472,7 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": { "state": "suggested|no-suggestions|label-picker" },
           "what": "The shared New Task form retains its existing placement, Project control, and footer. The board also shows an overflow and GitHub Issue import control.",
           "reason": "The labels feature adds the fixed row and picker to the existing capture flow. The rest of the New Task form remains governed by the capture flow scope.",
           "ticket": "SIGO-647"
@@ -7494,7 +7494,7 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": {},
+          "state": { "state": "suggested|no-suggestions|label-picker" },
           "what": "The shared New Task form retains its existing placement, Project control, and footer. The board also shows an overflow and GitHub Issue import control.",
           "reason": "The labels feature adds the fixed row and picker to the existing capture flow. The rest of the New Task form remains governed by the capture flow scope.",
           "ticket": "SIGO-647"
