@@ -20,6 +20,7 @@ import {
   type ExplainerSourceComparison,
 } from "./source-comparison-contract.ts";
 
+export * from "./agent-access-contract.ts";
 export * from "./search-contract.ts";
 export * from "./source-comparison-contract.ts";
 export {

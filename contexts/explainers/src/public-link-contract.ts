@@ -105,19 +105,30 @@ export const publicLinkReviewSchema: z.ZodType<PublicLinkReview> = z.object({
   comparison: publicReviewComparisonSchema.nullable(),
 });
 
+type PublicReviewRequest = { requestId: string; version: number };
+const reviewRequestSchema = z.strictObject({
+  requestId: z.uuid(),
+  version: z.number().int().positive(),
+});
+
 export type PublicLinkCommand =
-  | { action: "review"; author: boolean }
-  | { action: "approve"; version: number; token: string }
+  | { action: "review"; author: boolean; request?: PublicReviewRequest | undefined }
+  | { action: "approve"; version: number; token: string; request?: PublicReviewRequest | undefined }
   | { action: "off" | "reset"; slug: string; version: number };
 
 export const publicLinkCommandSchema: z.ZodType<PublicLinkCommand> = z.discriminatedUnion(
   "action",
   [
-    z.strictObject({ action: z.literal("review"), author: z.boolean() }),
+    z.strictObject({
+      action: z.literal("review"),
+      author: z.boolean(),
+      request: reviewRequestSchema.optional(),
+    }),
     z.strictObject({
       action: z.literal("approve"),
       version: z.number().int().positive(),
       token: z.uuid(),
+      request: reviewRequestSchema.optional(),
     }),
     z.strictObject({
       action: z.enum(["off", "reset"]),

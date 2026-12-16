@@ -3,6 +3,7 @@ import {
   publicLinkReviewSchema,
   publicLinkStateSchema,
   publicLinkStatusSchema,
+  type ExplainerPublicRequestKey,
   type PublicLinkCommand,
   type PublicLinkStatus,
 } from "@sigo/explainers/contract";
@@ -18,7 +19,7 @@ async function request(
   access: Access,
   id: string,
   signal?: AbortSignal,
-  command?: PublicLinkCommand,
+  command?: PublicLinkCommand | { action: "decline"; requestId: string; version: number },
 ) {
   const { transport, lease } = access;
   if (!transport || !lease || !canUseWebLease(lease))
@@ -37,7 +38,28 @@ async function request(
   return response;
 }
 
-export function useExplainerPublicLink(access: Access, id: string) {
+function reviewFailure(response: Response): never {
+  if (response.status === 403) throw new Error("Sign in again in Sigo to review this Explainer.");
+  if (response.status === 409)
+    throw new Error("This Request changed. Open Inbox to review the current Request.");
+  throw new Error("Could not prepare the public preview");
+}
+
+export async function declineExplainerPublicRequest(
+  access: Access,
+  key: ExplainerPublicRequestKey,
+) {
+  const { id, requestId, version } = key;
+  const response = await request(access, id, undefined, { action: "decline", requestId, version });
+  if (!response.ok) reviewFailure(response);
+}
+
+export function useExplainerPublicLink(
+  access: Access,
+  id: string,
+  requested?: ExplainerPublicRequestKey,
+) {
+  const binding = requested && { requestId: requested.requestId, version: requested.version };
   const client = useQueryClient();
   const queryKey = queryKeys.service(
     access.origin ?? "",
@@ -59,14 +81,24 @@ export function useExplainerPublicLink(access: Access, id: string) {
   });
   const review = useMutation({
     mutationFn: async (author: boolean) => {
-      const response = await request(access, id, undefined, { action: "review", author });
-      if (!response.ok) throw new Error("Could not prepare the public preview");
+      const response = await request(access, id, undefined, {
+        action: "review",
+        author,
+        request: binding,
+      });
+      if (!response.ok) reviewFailure(response);
       return publicLinkReviewSchema.parse(await response.json());
     },
   });
   const change = useMutation({
     mutationFn: async (command: Exclude<PublicLinkCommand, { action: "review" }>) => {
-      const response = await request(access, id, undefined, command);
+      const response = await request(
+        access,
+        id,
+        undefined,
+        command.action === "approve" ? { ...command, request: binding } : command,
+      );
+      if (response.status === 403) reviewFailure(response);
       if (response.status === 409)
         throw new Error("The Explainer changed. Review the latest version.");
       if (response.status === 422)

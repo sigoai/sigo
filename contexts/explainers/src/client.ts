@@ -14,6 +14,9 @@ import {
 
 import {
   EXPLAINER_COLLECTION,
+  EXPLAINER_PUBLIC_REQUEST_COLLECTION,
+  explainerPublicRequestSchema,
+  type ExplainerPublicRequest,
   EXPLAINER_SYNC_PATH,
   EXPLAINER_SYNC_PROTOCOL,
   explainerSummarySchema,
@@ -28,6 +31,13 @@ export const explainerCollection: SyncCollectionDescriptor<ExplainerSummary> = d
     getKey: ({ id }) => id,
   },
 );
+
+export const explainerPublicRequestCollection: SyncCollectionDescriptor<ExplainerPublicRequest> =
+  defineSyncCollection({
+    name: EXPLAINER_PUBLIC_REQUEST_COLLECTION,
+    schema: explainerPublicRequestSchema,
+    getKey: ({ id }) => id,
+  });
 
 function connectBrowserSocket(url: string, protocols: readonly string[]): Promise<SyncWebSocket> {
   return new Promise((resolve, reject) => {
@@ -72,7 +82,7 @@ export function openExplainerSyncSession(options: OpenExplainerSyncOptions): Syn
   return openSyncSession({
     ...options,
     scope: { serviceOrigin, accountId, kind: "account", id: "explainers" },
-    collections: [explainerCollection],
+    collections: [explainerCollection, explainerPublicRequestCollection],
     transport: {
       async connect() {
         const token = await getToken();

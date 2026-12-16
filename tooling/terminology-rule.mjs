@@ -64,9 +64,10 @@ const WORKSPACE_HOME = [
  */
 const WORKSPACE_CONSUMERS = [
   // Explainer sharing relates Account-owned pages to one Workspace (ADR-0075).
-  /^contexts\/explainers\/src\/(?:server|store|store-workspace-copy|search-contract|share-contract|share-store|comment-contract|mention-contract)\.ts$/,
-  /^apps\/server\/src\/(?:explainer-sharing-api|explainer-shared-access|explainer-copy-api|explainer-departures|explainer-departure-schema|explainer-comments-api|explainer-mention-api|explainer-store|explainers-api)\.ts$/,
-  /^apps\/web\/src\/features\/explainers\/(?:explainer-discovery|explainer-links|explainer-list|explainer-share-replica|explainer-comments|explainer-discussion-content|explainer-reader|use-explainer-comments|use-explainer-mentions|use-explainer-sharing)\.tsx?$/,
+  /^contexts\/terminals\/src\/(?:operation-approval|client\/proto-inbox-codec)\.ts$/,
+  /^contexts\/explainers\/src\/(?:server|store|store-workspace-copy|search-contract|share-contract|share-store|comment-contract|mention-contract|agent-access-contract)\.ts$/,
+  /^apps\/server\/src\/(?:explainer-native-api|explainer-sharing-api|explainer-shared-access|explainer-copy-api|explainer-departures|explainer-departure-schema|explainer-comments-api|explainer-mention-api|explainer-store|explainers-api)\.ts$/,
+  /^apps\/web\/src\/features\/explainers\/(?:explainer-request-card|explainer-discovery|explainer-links|explainer-list|explainer-share-replica|explainer-comments|explainer-discussion-content|explainer-reader|use-explainer-comments|use-explainer-mentions|use-explainer-sharing)\.tsx?$/,
   /^contexts\/accounts\/src\/(?:client|contract)\.ts$/,
   /^contexts\/accounts\/src\/infrastructure\/auth\.ts$/,
   /^contexts\/notifications\/src\//,

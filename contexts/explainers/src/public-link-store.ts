@@ -19,12 +19,7 @@ import {
   type PublicRemovalReceipt,
 } from "./public-removal-store.ts";
 import { checkPublicReview } from "./public-review-check.ts";
-import {
-  buildPublicReview,
-  matchesPublicReviewCopy,
-  PROOF_PREFIX,
-  reviewDigest,
-} from "./public-review-preview.ts";
+import { matchesPublicReviewCopy, PROOF_PREFIX, reviewDigest } from "./public-review-preview.ts";
 import { publicExplainerDocument } from "./reader-document.ts";
 import type { ExplainerResult } from "./server.ts";
 
@@ -32,6 +27,9 @@ export const PUBLIC_LINK_ALARM = "public-link-projection";
 const RETRY_MS = 30_000;
 const COPY_PENDING = 1;
 const REVOCATION_PENDING = 2;
+
+import { settlePublicRequest } from "./agent-access-store.ts";
+import { storePublicPreview } from "./public-review-store.ts";
 
 export const publicLinkMigrations: NamespaceMigrationSet = {
   namespace: "explainerpublic",
@@ -61,6 +59,11 @@ export const publicLinkMigrations: NamespaceMigrationSet = {
     );
   `,
     },
+    {
+      version: 2,
+      name: "bind_preview_to_public_request",
+      sql: "ALTER TABLE explainerpublic_reviews ADD COLUMN request_id TEXT;",
+    },
   ],
 };
 
@@ -80,6 +83,7 @@ const reviewSchema = z.object({
   token: z.uuid(),
   version: z.number(),
   byline: z.string().nullable(),
+  requestId: z.uuid().nullable(),
 });
 const columns =
   "id, slug, version, byline, preview_digest AS digest, pending, previous_slug AS previousSlug, acknowledged_slug AS acknowledgedSlug, acknowledged_version AS acknowledgedVersion";
@@ -169,6 +173,7 @@ export class ExplainerPublicLinks {
     latest: number,
     command: PublicLinkCommand,
     name: string | null,
+    requestId: string | null,
   ): Promise<ExplainerResult<PublicLinkReview | PublicLinkState | null>> {
     if (readPublicRemoval(this.sqlite, id))
       return { ok: false, code: "PUBLIC_LINK_REMOVED" } as const;
@@ -179,11 +184,19 @@ export class ExplainerPublicLinks {
       row = this.row(id);
     }
     if (command.action === "review") {
-      return this.review(id, latest, command.author ? name : null, this.state(id));
+      return storePublicPreview(
+        this.sqlite,
+        this.read,
+        id,
+        latest,
+        command.author ? name : null,
+        this.state(id),
+        requestId,
+      );
     }
     if (command.action === "approve") {
       const stored = this.sqlite.get(
-        "SELECT token, version, byline, preview_digest AS digest FROM explainerpublic_reviews WHERE id = ?",
+        "SELECT token, version, byline, preview_digest AS digest, request_id AS requestId FROM explainerpublic_reviews WHERE id = ?",
         id,
       );
       const review = stored && reviewSchema.parse(stored);
@@ -191,6 +204,7 @@ export class ExplainerPublicLinks {
         !review ||
         !review.digest.startsWith(PROOF_PREFIX) ||
         review.token !== command.token ||
+        review.requestId !== requestId ||
         review.version !== command.version ||
         latest !== command.version
       )
@@ -205,6 +219,7 @@ export class ExplainerPublicLinks {
         review.byline,
         review.digest,
         row?.previousSlug ?? null,
+        requestId,
       );
     } else {
       if (
@@ -240,36 +255,6 @@ export class ExplainerPublicLinks {
     if (next?.pending && !(await this.reconcile(next)))
       return { ok: false, code: "STORAGE_UNAVAILABLE" } as const;
     return { ok: true, value: this.state(id) } as const;
-  }
-
-  private async review(
-    id: string,
-    latest: number,
-    byline: string | null,
-    acknowledged: PublicLinkState | null,
-  ): Promise<ExplainerResult<PublicLinkReview>> {
-    const version = await this.read(id, latest);
-    if (!version.ok) return version;
-    try {
-      let baseline: ExplainerVersion | undefined;
-      if (acknowledged && acknowledged.version !== latest) {
-        const prior = await this.read(id, acknowledged.version);
-        if (!prior.ok) return prior;
-        baseline = prior.value;
-      }
-      const review = buildPublicReview(version.value, byline, baseline);
-      this.sqlite.run(
-        "INSERT OR REPLACE INTO explainerpublic_reviews VALUES (?, ?, ?, ?, ?)",
-        id,
-        review.token,
-        latest,
-        byline,
-        await reviewDigest(version.value, byline),
-      );
-      return { ok: true, value: review };
-    } catch {
-      return { ok: false, code: "STORAGE_UNAVAILABLE" };
-    }
   }
 
   private async checkedSource(
@@ -359,6 +344,7 @@ export class ExplainerPublicLinks {
     byline: string | null,
     digest: string,
     previousSlug: string | null,
+    requestId: string | null = null,
   ) {
     const now = Date.now();
     await this.sync.write(now, (system) => {
@@ -375,6 +361,7 @@ export class ExplainerPublicLinks {
         previousSlug,
       );
       system.tx.run("DELETE FROM explainerpublic_reviews WHERE id = ?", id);
+      if (requestId) settlePublicRequest(system, id);
       system.scheduleAlarm(PUBLIC_LINK_ALARM, now + RETRY_MS);
     });
   }

@@ -2,6 +2,7 @@ import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 
 import {
+  cliLoopbackOrigin,
   DESKTOP_AUTHORIZE_PATH,
   desktopAuthorizeRequestSchema,
   PERSONAL_ACCESS_TOKEN_FORBIDDEN_CODE,
@@ -126,6 +127,12 @@ export function desktopAuthorize(): BetterAuthPlugin {
         DESKTOP_AUTHORIZE_PATH,
         { method: "POST", body: desktopAuthorizeRequestSchema, use: [requireInteractiveBearer] },
         async (ctx) => {
+          if (cliLoopbackOrigin(ctx.body.state)) {
+            throw new APIError("BAD_REQUEST", {
+              code: "INVALID_STATE",
+              message: "Desktop authorization cannot use a CLI loopback state.",
+            });
+          }
           const sessionToken = await extractSessionToken(ctx.context.rawBearer, ctx.context.secret);
           if (!sessionToken) {
             throw new APIError("UNAUTHORIZED", {

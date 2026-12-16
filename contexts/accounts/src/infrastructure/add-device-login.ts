@@ -17,6 +17,7 @@ import { encodeBase64Url } from "./encoding.ts";
 
 const tokenBodySchema = z.object({ token: addDeviceLoginTokenSchema });
 const IDENTIFIER_PREFIX = "add-device-login:";
+const APP_ISSUER_PREFIX = "app-session:";
 
 async function identifier(token: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
@@ -36,7 +37,11 @@ export function addDeviceLogin(): BetterAuthPlugin {
           const expiresAt = Date.now() + ADD_DEVICE_LOGIN_LIFETIME_MS;
           await ctx.context.internalAdapter.createVerificationValue({
             identifier: await identifier(token),
-            value: ctx.context.session.user.id,
+            value:
+              ("appSession" in ctx.context.session.session &&
+              ctx.context.session.session.appSession === true
+                ? APP_ISSUER_PREFIX
+                : "") + ctx.context.session.user.id,
             expiresAt: new Date(expiresAt),
           });
           return ctx.json({ token, expiresAt });
@@ -50,9 +55,19 @@ export function addDeviceLogin(): BetterAuthPlugin {
           const consumed = await ctx.context.internalAdapter.consumeVerificationValue(
             await identifier(ctx.body.token),
           );
-          const user = consumed && (await ctx.context.internalAdapter.findUserById(consumed.value));
+          const value = consumed?.value;
+          if (!value) throw ctx.error("UNAUTHORIZED", { message: "Invalid add-device login." });
+          const appSession = value.startsWith(APP_ISSUER_PREFIX);
+          const user = await ctx.context.internalAdapter.findUserById(
+            appSession ? value.slice(APP_ISSUER_PREFIX.length) : value,
+          );
           if (!user) throw ctx.error("UNAUTHORIZED", { message: "Invalid add-device login." });
-          const session = await ctx.context.internalAdapter.createSession(user.id);
+          const session = await ctx.context.internalAdapter.createSession(
+            user.id,
+            false,
+            { appSession },
+            true,
+          );
           await setSessionCookie(ctx, { session, user });
           return ctx.json({ user: { id: user.id, name: user.name, email: user.email } });
         },
@@ -64,7 +79,8 @@ export function addDeviceLogin(): BetterAuthPlugin {
           const key = await identifier(ctx.body.token);
           const found = await ctx.context.internalAdapter.findVerificationValue(key);
           // Only tokens issued by the caller's own account may be cancelled; missing or already-used tokens also count as cancelled.
-          if (found?.value === ctx.context.session.user.id)
+          const accountId = ctx.context.session.user.id;
+          if (found?.value === accountId || found?.value === APP_ISSUER_PREFIX + accountId)
             await ctx.context.internalAdapter.consumeVerificationValue(key);
           return ctx.json({ cancelled: true });
         },

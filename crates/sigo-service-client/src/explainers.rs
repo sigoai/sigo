@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::signing::EnvironmentSigner;
 use crate::{ServiceClient, ServiceError, ServiceResult};
 
 pub const MAX_EXPLAINER_HTML_BYTES: usize = 16 * 1024 * 1024;
@@ -78,6 +79,33 @@ struct ErrorResponse {
 }
 
 impl ServiceClient {
+    pub async fn native_explainer_command(
+        &self,
+        signer: &EnvironmentSigner,
+        environment_id: &str,
+        command: &serde_json::Value,
+    ) -> ServiceResult<serde_json::Value> {
+        let path = format!("/v1/explainers/native/{environment_id}");
+        let body = serde_json::to_vec(command)
+            .map_err(|error| ServiceError::InvalidResponse(error.to_string()))?;
+        let response = self
+            .signed_environment_request(signer, reqwest::Method::POST, &path, body)
+            .await?;
+        let status = response.status().as_u16();
+        if status == 200 {
+            return Ok(response.json().await?);
+        }
+        Err(ServiceError::Status {
+            status,
+            code: response
+                .json::<ErrorResponse>()
+                .await
+                .ok()
+                .map(|error| error.code),
+            message: None,
+        })
+    }
+
     pub async fn publish_explainer(
         &self,
         bearer: &str,

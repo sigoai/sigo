@@ -71,6 +71,7 @@ export const accountSessions: Table<
     expiresAt: NotNull<Timestamp<"expires_at">>;
     ipAddress: Text<"ip_address">;
     userAgent: Text<"user_agent">;
+    appSession: HasDefault<NotNull<SQLiteBooleanBuilderInitial<"app_session">>>;
     createdAt: NotNull<Timestamp<"created_at">>;
     updatedAt: NotNull<Timestamp<"updated_at">>;
   }
@@ -85,6 +86,7 @@ export const accountSessions: Table<
     expiresAt: timestamp("expires_at").notNull(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
+    appSession: integer("app_session", { mode: "boolean" }).notNull().default(false),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
   },

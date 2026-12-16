@@ -4,6 +4,7 @@ import {
   accountSessionSchema,
   buildDesktopCallbackUrl,
   checkServiceMetadata,
+  decodePkceAuthorizationCode,
   DESKTOP_CALLBACK_URL,
   DESKTOP_CONNECTED_PATH,
   INVALID_PERSONAL_ACCESS_TOKEN_CODE,
@@ -18,7 +19,7 @@ import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount } from "./accounts.ts";
 import { createDesktopPkce, exchangeDesktopToken, followDesktopSignIn } from "./desktop.ts";
-import { DEFAULT_GITHUB_USER, fakeGitHub } from "./fake-github.ts";
+import { DEFAULT_GITHUB_USER, fakeGitHub, GITHUB_AUTHORIZE_URL } from "./fake-github.ts";
 import { created as createPersonalAccessToken } from "./personal-access-tokens.ts";
 import { CookieJar, startService, type TestService } from "./service.ts";
 import { signInOnWeb } from "./web-sign-in.ts";
@@ -47,7 +48,14 @@ describe("desktop sign-in", () => {
   test("with configured webOrigin, desktop handoff redirects to Connected to Sigo with single-use Desktop auth code and Web token yielding independent sessions", async () => {
     const avatarUrl = "https://avatars.example.test/ada.png";
     const github = fakeGitHub({ ...DEFAULT_GITHUB_USER, avatarUrl });
-    service = await startService({ outbound: github.outbound });
+    service = await startService({
+      outbound: github.outbound,
+      bindings: {
+        SIGO_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ORIGIN: "https://pages.sigo.sh",
+      },
+    });
     const login = createDesktopPkce();
     const result = await signInFromDesktop(service, github, login);
     assert.equal(result.cookies, "");
@@ -131,6 +139,30 @@ describe("desktop sign-in", () => {
     );
     assert.equal(desktopSession?.user.id, webSession?.user.id);
     assert.equal(desktopSession?.user.image, avatarUrl);
+
+    const draft = await service.fetch("/v1/explainers", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${webToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Public review test",
+        html: "<p>Architecture</p>",
+        sourceNote: "Code.",
+      }),
+    });
+    assert.equal(draft.status, 201);
+    const { id } = (await draft.json()) as { id: string };
+    for (const token of [webToken, desktopToken]) {
+      const reviewed = await service.fetch(`/v1/explainers/${id}/public-link`, {
+        method: "POST",
+        headers: {
+          Origin: service.webOrigin,
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ action: "review", author: false }),
+      });
+      assert.equal(reviewed.status, 200);
+    }
 
     // Establishing the Web Account session never creates a Trusted device or links any computer.
     const environmentsResponse = await service.fetch(ACCOUNT_ENVIRONMENTS_PATH, {
@@ -710,5 +742,126 @@ describe("desktop sign-in", () => {
     }
     assert.deepEqual(statuses, [200, 200, 200, 429]);
     assert.equal((await attempt("203.0.113.42")).status, 200);
+  });
+
+  test("CLI browser PKCE sign-in does not mint appSession and Desktop rejects cli- states", async () => {
+    const github = fakeGitHub();
+    service = await startService({
+      outbound: github.outbound,
+      bindings: {
+        SIGO_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ORIGIN: "https://pages.sigo.sh",
+      },
+    });
+    const login = createDesktopPkce();
+    const cliState = `cli-43210-${"a".repeat(43)}`;
+
+    // Desktop sign-in routes and Continue-as authorize reject CLI loopback states so namespaces cannot collide.
+    assert.equal(
+      (
+        await service.fetch(
+          `/v1/desktop/sign-in?state=${cliState}&code_challenge=${login.challenge}`,
+        )
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await service.fetch(
+          `/v1/desktop/sign-in/github?state=${cliState}&code_challenge=${login.challenge}`,
+        )
+      ).status,
+      404,
+    );
+    const webToken = await signInOnWeb(service, github);
+    assert.equal(
+      (
+        await service.fetch("/api/auth/desktop/authorize", {
+          method: "POST",
+          headers: {
+            Origin: service.webOrigin,
+            Authorization: `Bearer ${webToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ state: cliState, code_challenge: login.challenge }),
+          ip: "203.0.113.55",
+        })
+      ).status,
+      400,
+    );
+
+    // Walk full CLI browser PKCE sign-in (`/v1/cli/sign-in/github` -> GitHub -> `/v1/cli/handoff` -> `/api/auth/electron/token`).
+    const jar = new CookieJar();
+    const start = await service.fetch(
+      `/v1/cli/sign-in/github?state=${cliState}&code_challenge=${login.challenge}`,
+    );
+    assert.equal(start.status, 302);
+    jar.store(start);
+    const authorize = new URL(start.headers.get("location") ?? "");
+    assert.equal(authorize.origin + authorize.pathname, GITHUB_AUTHORIZE_URL);
+    const callback = new URL(authorize.searchParams.get("redirect_uri") ?? "");
+    callback.searchParams.set("code", github.authorize());
+    callback.searchParams.set("state", authorize.searchParams.get("state") ?? "");
+    let next = callback;
+    for (let hop = 0; next.origin === service.origin.origin; hop++) {
+      assert.ok(hop < 4, "Too many redirects inside service origin");
+      const response = await service.fetch(next.pathname + next.search, {
+        headers: { cookie: jar.header() },
+      });
+      assert.equal(response.status, 302);
+      jar.store(response);
+      next = new URL(response.headers.get("location") ?? "", service.origin);
+    }
+    assert.equal(next.origin, "http://127.0.0.1:43210");
+    const rawCode = new URLSearchParams(next.hash.slice(1)).get("code");
+    assert.ok(rawCode, `Expected CLI callback code in ${next.href}`);
+    const decoded = decodePkceAuthorizationCode(rawCode);
+    assert.ok(decoded && decoded.state === cliState);
+    const exchanged = await exchangeDesktopToken(service, {
+      token: decoded.identifier,
+      state: cliState,
+      code_verifier: login.verifier,
+    });
+    assert.equal(exchanged.status, 200);
+    const { token: cliToken } = (await exchanged.json()) as { token: string };
+    assert.ok(cliToken);
+    const cliSession = accountSessionSchema.parse(
+      await (
+        await service.fetch("/api/auth/get-session", {
+          headers: { Authorization: `Bearer ${cliToken}` },
+        })
+      ).json(),
+    );
+    assert.ok(cliSession?.user.id);
+
+    // CLI PKCE token must NOT obtain appSession privilege even with a forged Web Origin.
+    const draft = await service.fetch("/v1/explainers", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${webToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "CLI provenance test",
+        html: "<p>Architecture</p>",
+        sourceNote: "Code.",
+      }),
+    });
+    assert.equal(draft.status, 201);
+    const { id } = (await draft.json()) as { id: string };
+    const cliReview = await service.fetch(`/v1/explainers/${id}/public-link`, {
+      method: "POST",
+      headers: {
+        Origin: service.webOrigin,
+        Authorization: `Bearer ${cliToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ action: "review", author: false }),
+    });
+    assert.equal(cliReview.status, 403);
+    assert.deepEqual(await cliReview.json(), { code: "APP_SESSION_REQUIRED" });
+    const cliReceipts = await service.fetch(`/v1/explainers/${id}/read-receipts`, {
+      headers: { Origin: service.webOrigin, Authorization: `Bearer ${cliToken}` },
+    });
+    assert.equal(cliReceipts.status, 403);
+    assert.deepEqual(await cliReceipts.json(), { code: "APP_SESSION_REQUIRED" });
   });
 });

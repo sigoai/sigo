@@ -3,6 +3,9 @@ import { RPCHandler } from "@orpc/server/websocket";
 import { getOrInitAccountPlan } from "@sigo/cloud-environments/server";
 import {
   EXPLAINER_SYNC_PROTOCOL,
+  type ExplainerPublicRequestInput,
+  type ExplainerPublicRequestKey,
+  type ExplainerReadActor,
   type FollowUp,
   type ExplainerCommentCommand,
   type FollowUpList,
@@ -189,8 +192,9 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
     id: string,
     target: Pick<ExplainerShare, "workspaceId" | "projectId"> | null,
     expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId"> | null,
+    expectedVersion?: number,
   ) {
-    return this.kernel.sharing.update(id, target, expectedEntry);
+    return this.kernel.sharing.update(id, target, expectedEntry, expectedVersion);
   }
 
   sharedSummary(id: string, workspaceId: string, entryId: string) {
@@ -306,8 +310,37 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
     return this.kernel.recordUse(id);
   }
 
-  delete(id: string): Promise<ExplainerResult<ExplainerSummary>> {
-    return this.kernel.delete(id);
+  delete(id: string, version?: number): Promise<ExplainerResult<ExplainerSummary>> {
+    return this.kernel.delete(id, version);
+  }
+
+  inspect(id: string) {
+    return this.kernel.agentAccess.inspect(id) ?? null;
+  }
+
+  requestPublicLink(input: ExplainerPublicRequestInput) {
+    return this.kernel.agentAccess.requestPublicLink(input);
+  }
+
+  listPublicRequests() {
+    return this.kernel.agentAccess.listPublicRequests();
+  }
+
+  declinePublicRequest(input: ExplainerPublicRequestKey) {
+    return this.kernel.agentAccess.declinePublicRequest(input);
+  }
+
+  readForAgent(
+    id: string,
+    version: number | undefined,
+    days: ExplainerHistoryDays,
+    actor: Extract<ExplainerReadActor, { kind: "native" }>,
+  ) {
+    return this.kernel.agentAccess.readForAgent(id, version, days, actor);
+  }
+
+  listReadReceipts(id: string) {
+    return this.kernel.agentAccess.listReadReceipts(id);
   }
 
   recover(input: RecoverExplainer): Promise<ExplainerResult<ExplainerSummary>> {

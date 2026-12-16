@@ -495,6 +495,29 @@ enum DocumentCommand {
 
 #[derive(Debug, Subcommand)]
 enum ExplainerCommand {
+    /// List the Explainers in your Account.
+    List,
+    /// Read an Explainer by its ID or Sigo link.
+    View {
+        reference: String,
+        #[arg(long)]
+        version: Option<u32>,
+    },
+    /// Share an Explainer with a Workspace or request a public review.
+    Share {
+        reference: String,
+        #[arg(long, required_unless_present = "public", conflicts_with = "public")]
+        workspace: Option<String>,
+        #[arg(long)]
+        public: bool,
+    },
+    /// Delete an Explainer. It can be restored for 30 days.
+    Delete {
+        reference: String,
+        #[arg(long)]
+        yes: bool,
+    },
+
     /// Submit an explicit answer from the assigned follow-up agent terminal.
     Answer {
         /// Read the answer from standard input.
@@ -896,6 +919,46 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             ),
         },
         Command::Explainer { command } => match command {
+            ExplainerCommand::List => crate::explainer_access::run(
+                sigo_protocol::conversations::v1::NativeExplainerAction::List,
+                None,
+                None,
+                None,
+                false,
+                output,
+            ),
+            ExplainerCommand::View { reference, version } => crate::explainer_access::run(
+                sigo_protocol::conversations::v1::NativeExplainerAction::View,
+                Some(reference),
+                version,
+                None,
+                false,
+                output,
+            ),
+            ExplainerCommand::Share {
+                reference,
+                workspace,
+                public,
+            } => crate::explainer_access::run(
+                if public {
+                    sigo_protocol::conversations::v1::NativeExplainerAction::Public
+                } else {
+                    sigo_protocol::conversations::v1::NativeExplainerAction::Share
+                },
+                Some(reference),
+                None,
+                workspace,
+                false,
+                output,
+            ),
+            ExplainerCommand::Delete { reference, yes } => crate::explainer_access::run(
+                sigo_protocol::conversations::v1::NativeExplainerAction::Delete,
+                Some(reference),
+                None,
+                None,
+                yes,
+                output,
+            ),
             ExplainerCommand::Answer { .. } => explainer_answer::run(output),
             ExplainerCommand::Publish {
                 file,

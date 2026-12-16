@@ -82,6 +82,16 @@ pub struct OperationApproval {
     pub expires_at: u64,
     pub state: OperationApprovalState,
     pub decided_by: Option<String>,
+    pub explainer: Option<ExplainerApprovalTarget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExplainerApprovalTarget {
+    pub id: String,
+    pub version: u32,
+    pub thumbnail: bool,
+    pub workspace_name: Option<String>,
+    pub member_count: Option<u32>,
 }
 
 /// Action/target display facts describing the guarded operation.
@@ -443,9 +453,32 @@ impl OperationApprovals {
 
         let captured_scope = (self.scope)();
         let context = (self.classifier)(peer.clone()).await;
+        self.admit_classified(context, captured_scope, facts, None, immediate, deferred)
+            .await
+    }
 
+    pub(crate) async fn admit_classified<T, FI, FutI, FD, FutD>(
+        &self,
+        context: AgentContext,
+        captured_scope: String,
+        facts: OperationApprovalFacts,
+        explainer: Option<ExplainerApprovalTarget>,
+        immediate: FI,
+        deferred: FD,
+    ) -> Result<T, OperationAdmissionError>
+    where
+        FI: FnOnce() -> FutI,
+        FutI: Future<Output = T>,
+        FD: FnOnce() -> FutD + Send + 'static,
+        FutD: Future<Output = ApprovalExecutionOutcome> + Send + 'static,
+    {
+        if *self.shutdown_rx.borrow() || captured_scope != (self.scope)() {
+            return Err(OperationAdmissionError::ApprovalUnavailable);
+        }
         match context {
-            AgentContext::Unknown => Err(OperationAdmissionError::CallerIdentityUnavailable),
+            AgentContext::Unknown | AgentContext::Bot => {
+                Err(OperationAdmissionError::CallerIdentityUnavailable)
+            }
             AgentContext::Ordinary => Ok(immediate().await),
             AgentContext::Agent(pane) => {
                 let id = Uuid::new_v4().to_string();
@@ -463,6 +496,7 @@ impl OperationApprovals {
                     expires_at: created_at.saturating_add(lifetime_ms),
                     state: OperationApprovalState::Pending,
                     decided_by: None,
+                    explainer,
                 };
                 let execute: ExecuteFn = Box::new(move || Box::pin(deferred()));
 
@@ -515,7 +549,7 @@ impl OperationApprovals {
         let now = now_unix_ms();
 
         enum Claimed {
-            Immediate(OperationApproval),
+            Immediate(Box<OperationApproval>),
             Missing,
             Execute {
                 exec: ExecuteFn,
@@ -530,12 +564,12 @@ impl OperationApprovals {
             }
             let entry = guard.records.get_mut(id)?;
             if entry.view.state != OperationApprovalState::Pending {
-                Claimed::Immediate(entry.view.clone())
+                Claimed::Immediate(Box::new(entry.view.clone()))
             } else if entry.view.expires_at <= now {
                 let view = self
                     .settle_locked(&mut guard, id, OperationApprovalState::Expired, None)
                     .expect("entry exists");
-                Claimed::Immediate(view)
+                Claimed::Immediate(Box::new(view))
             } else if decision == OperationApprovalDecision::Decline {
                 let view = self
                     .settle_locked(
@@ -545,7 +579,7 @@ impl OperationApprovals {
                         Some(actor.clone()),
                     )
                     .expect("entry exists");
-                Claimed::Immediate(view)
+                Claimed::Immediate(Box::new(view))
             } else if let Some(exec) = entry.execute.take() {
                 // Claim synchronously before the first await and discard the executable closure.
                 if let Some(timer) = entry.timer.take() {
@@ -566,7 +600,7 @@ impl OperationApprovals {
             Claimed::Missing => None,
             Claimed::Immediate(view) => {
                 self.bump_version();
-                Some(view)
+                Some(*view)
             }
             Claimed::Execute {
                 exec,
@@ -644,6 +678,8 @@ mod tests {
             root_pid: 100,
             foreground_pid: Some(200),
             reported: true,
+            bot_owned: false,
+            parent_address: None,
             agent: Some("claude-code".to_owned()),
             created_at: Some(1_700_000_000_000),
         }

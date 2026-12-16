@@ -23,12 +23,14 @@ import { sql } from "drizzle-orm";
 import {
   authenticateAccountSyncToken,
   isAllowedAccountSyncOrigin,
+  readBearerToken,
   readWebSocketCredential,
 } from "./account-sync-auth.ts";
 import { isActiveAccountLink, readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
 import { handleExplainerDelivery, EXPLAINER_DELIVERY_PATH } from "./explainer-delivery-api.ts";
 import { accountWorkspaceExplainerBytes } from "./explainer-departures.ts";
+import { handleNativeExplainerRequest } from "./explainer-native-api.ts";
 import { handlePublicLink, PUBLIC_LINK_PATH } from "./explainer-public-api.ts";
 import { handleExplainerSharing, searchSharedExplainers } from "./explainer-sharing-api.ts";
 import {
@@ -97,6 +99,13 @@ export async function handleExplainersApi(
   }
 
   const pathname = new URL(request.url).pathname;
+  const native = await handleNativeExplainerRequest(
+    request,
+    db,
+    stores,
+    Boolean(deps.publicOrigin),
+  );
+  if (native) return respond(native);
   if (pathname === EXPLAINER_SYNC_PATH) {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return respond(new Response(null, { status: 426 }));
@@ -120,7 +129,7 @@ export async function handleExplainersApi(
       }),
     );
 
-  const bearer = /^Bearer (.+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const bearer = readBearerToken(request);
   if (pathname === EXPLAINER_SEARCH_PATH && bearer && isPersonalAccessTokenBearer(bearer))
     return respond(new Response(null, { status: 403 }));
 
@@ -134,6 +143,15 @@ export async function handleExplainersApi(
     );
   }
 
+  const receiptId = /^\/v1\/explainers\/([0-9a-f-]{36})\/read-receipts$/i.exec(pathname)?.[1];
+  if (receiptId && request.method === "GET") {
+    if ((await accounts.authenticateAppSession(request)) !== accountId)
+      return respond(Response.json({ code: "APP_SESSION_REQUIRED" }, { status: 403 }));
+    return respond(
+      Response.json({ items: await stores.getByName(accountId).listReadReceipts(receiptId) }),
+    );
+  }
+
   const publicId = PUBLIC_LINK_PATH.exec(pathname)?.[1];
   if (publicId)
     return respond(
@@ -144,6 +162,7 @@ export async function handleExplainersApi(
         db,
         store: stores.getByName(accountId),
         accountId,
+        authenticateAppSession: () => accounts.authenticateAppSession(request),
       }),
     );
 

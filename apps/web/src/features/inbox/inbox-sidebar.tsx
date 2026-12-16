@@ -20,6 +20,11 @@ import {
   ExplainerPublicationConsentInboxRow,
   useExplainerPublicationConsent,
 } from "../explainers/explainer-publication-consent.tsx";
+import {
+  InboxExplainerPublicRequests,
+  WorkspaceOrDeleteRequest,
+} from "../explainers/explainer-request-card.tsx";
+import { useOwnerExplainers } from "../explainers/owner-explainers.tsx";
 import { terminalLink } from "../terminals/terminal-links.ts";
 import { useFocusedTerminal } from "../workbench/focused-terminal.ts";
 import { waitingEntries } from "../workbench/pane-status.ts";
@@ -98,12 +103,14 @@ export function InboxBadge({
   workspaceItems?: readonly WorkspaceInboxItem[];
 }) {
   // Uses the same count definition as the Pane's "N more waiting" indicator (pane-status.ts), plus Bot and Workspace Needs you items.
+  const requestCount = useOwnerExplainers()?.replica?.publicRequests.length ?? 0;
   const workbench = useWorkbench();
   const publishConsent = useExplainerPublicationConsent(workbench.client);
   const botAttentionCount = botTasks.filter((task) => task.inboxGroup === "attention").length;
   const count =
     waitingEntries(state.inbox?.entries ?? []).length +
     botAttentionCount +
+    requestCount +
     workspaceItems.length +
     Number(publishConsent !== undefined) +
     (state.inbox?.approvals?.filter(({ state }) => state === "pending").length ?? 0);
@@ -138,6 +145,7 @@ export function InboxPanel({
   onReveal: () => void;
 }) {
   const client = useWorkbench();
+  const requestCount = useOwnerExplainers()?.replica?.publicRequests.length ?? 0;
   const { markTaskRead } = useBotInboxActions();
   const focused = useFocusedTerminal();
   const peeked = useTerminalPeek()?.active;
@@ -174,6 +182,7 @@ export function InboxPanel({
     ((!inbox?.fallback && (inbox?.entries.length ?? 0) > 0) ||
       botTasks.length > 0 ||
       approvals.length > 0 ||
+      requestCount > 0 ||
       publishConsent !== undefined ||
       hasWorkspaceInbox);
   const now = useNow(hasInboxItems);
@@ -231,7 +240,8 @@ export function InboxPanel({
         !disconnected &&
         botTasks.length === 0 &&
         !hasWorkspaceInbox &&
-        !publishConsent && (
+        !publishConsent &&
+        requestCount === 0 && (
           <p aria-live="polite" className="m-0 px-2 text-body-sm text-fg-subtle">
             Loading Inbox…
           </p>
@@ -241,6 +251,7 @@ export function InboxPanel({
         botTasks.length === 0 &&
         !hasWorkspaceInbox &&
         approvals.length === 0 &&
+        requestCount === 0 &&
         !publishConsent &&
         sections.every(({ rows }) => rows.length === 0) &&
         !later && (
@@ -252,7 +263,10 @@ export function InboxPanel({
         const groupBotRows = botTasks.filter((task) => task.inboxGroup === section.group);
         const leadingCount =
           section.group === "attention"
-            ? workspaceItems.length + approvals.length + Number(publishConsent !== undefined)
+            ? workspaceItems.length +
+              approvals.length +
+              requestCount +
+              Number(publishConsent !== undefined)
             : section.group === "done"
               ? workspaceNotifications.length
               : 0;
@@ -266,13 +280,18 @@ export function InboxPanel({
                   pending={publishConsent}
                 />
               )}
-              {approvals.map((approval) => (
-                <OperationApprovalCard
-                  key={approval.id}
-                  approval={approval}
-                  onDecision={(decision) => decideOperationApproval(client, approval, decision)}
-                />
-              ))}
+              <InboxExplainerPublicRequests />
+              {approvals.map((approval) =>
+                approval.explainer && approval.state === "pending" ? (
+                  <WorkspaceOrDeleteRequest key={approval.id} approval={approval} />
+                ) : (
+                  <OperationApprovalCard
+                    key={approval.id}
+                    approval={approval}
+                    onDecision={(decision) => decideOperationApproval(client, approval, decision)}
+                  />
+                ),
+              )}
               {workspaceApi && workspaceItems.length > 0 && (
                 <WorkspaceInboxNeedsYouRows api={workspaceApi} items={workspaceItems} now={now} />
               )}

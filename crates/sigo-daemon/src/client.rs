@@ -191,6 +191,28 @@ impl LocalDaemonClient {
             .map_err(map_rpc_error)
     }
 
+    pub async fn native_explainer(
+        &self,
+        request: &sigo_protocol::conversations::v1::NativeExplainerServiceExecuteRequest,
+        timeout: Duration,
+    ) -> Result<
+        sigo_protocol::conversations::v1::NativeExplainerServiceExecuteResponse,
+        LocalClientError,
+    > {
+        let options = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(
+                sigo_protocol::METHOD_NATIVE_EXPLAINER_EXECUTE,
+                request,
+                options,
+            )
+            .await
+            .map_err(map_rpc_error)
+    }
+
     /// Queries `EnvironmentService/Status` (returns cached status from daemon).
     pub async fn status(&self, timeout: Duration) -> Result<StatusResponse, LocalClientError> {
         let opts = RpcCallOptions {

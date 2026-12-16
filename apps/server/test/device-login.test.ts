@@ -139,6 +139,37 @@ describe("设备码登录", () => {
     assert.equal((await poll(service, code.device_code)).body.error, "invalid_grant");
   });
 
+  test("a device-code bearer remains ineligible for public review with an app Origin", async () => {
+    service = await startService({
+      bindings: {
+        SIGO_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ORIGIN: "https://pages.sigo.sh",
+      },
+    });
+    const owner = await createTestAccount(await service.d1());
+    const code = (await (await requestCode(service)).json()) as DeviceCode;
+    await review(service, owner, code.user_code);
+    assert.equal((await decide(service, owner, "approve", code.user_code)).status, 200);
+    const issued = await poll(service, code.device_code);
+    assert.equal(issued.status, 200);
+    const draft = await webRequest(service, owner, "/v1/explainers", {
+      title: "Public request test",
+      html: "<p>Review</p>",
+      sourceNote: "Source.",
+    });
+    assert.equal(draft.status, 201);
+    const { id } = (await draft.json()) as { id: string };
+    const attempted = await webRequest(
+      service,
+      { ...owner, sessionToken: String(issued.body.access_token) },
+      `/v1/explainers/${id}/public-link`,
+      { action: "review", author: false },
+    );
+    assert.equal(attempted.status, 403);
+    assert.deepEqual(await attempted.json(), { code: "APP_SESSION_REQUIRED" });
+  });
+
   test("Web 拒绝后轮询得到 access_denied，之后设备码失效", async () => {
     service = await startService();
     const account = await createTestAccount(await service.d1());
