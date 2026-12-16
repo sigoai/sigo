@@ -18,6 +18,7 @@ import {
   resolveToolBin,
 } from "./diagnostic-runner.mjs";
 import { git } from "./git.mjs";
+import { rustAffected } from "./rust-affected.mjs";
 import {
   loadWorkspaceGraph,
   ownerPackageForFile,
@@ -26,6 +27,7 @@ import {
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SIGO_DESIGN_CLI = join(REPO_ROOT, "tooling/design/src/cli.ts");
+const RUST_CHECK = fileURLToPath(new URL("rust-check.mjs", import.meta.url));
 const LINTABLE_FILE = /\.[cm]?[jt]sx?$/;
 
 const SHARED_CONFIG_INPUT =
@@ -148,6 +150,15 @@ export function detectDesignImpact(cwd, files) {
   return { mode: "boards", boards: expandImportingBoards(cwd, boards) };
 }
 
+function detectRustImpact(cwd, files) {
+  try {
+    return rustAffected({ cwd, files });
+  } catch {
+    // The full Rust gate reports the missing cargo or broken manifest with its remedy.
+    return { all: true, crates: [], reasons: {} };
+  }
+}
+
 export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   const { baseRef: resolvedRef, mergeBase, files } = changedFilesSinceBase(cwd, baseRef);
   const graph = loadWorkspaceGraph(cwd, mergeBase);
@@ -175,6 +186,7 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   const design = detectDesignImpact(cwd, files);
   const boardLead = detectBoardLead(cwd, files);
   const conformance = { boards: detectConformanceBoards(cwd, files, design) };
+  const rust = detectRustImpact(cwd, files);
 
   return {
     baseRef: resolvedRef,
@@ -190,6 +202,7 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
     design,
     boardLead,
     conformance,
+    rust,
     graph,
   };
 }
@@ -328,6 +341,19 @@ export function buildAffectedSteps(cwd, plan) {
   const designStep = buildDesignStep(cwd, plan.design, plan.graph);
   if (designStep) steps.push(designStep);
 
+  // 6. Rust checks: the whole gate, or the crate-level checks of the affected crates
+  if (plan.rust.all || plan.rust.crates.length > 0) {
+    steps.push({
+      name: "rust:check",
+      command: process.execPath,
+      args: [
+        RUST_CHECK,
+        ...(plan.rust.all ? [] : plan.rust.crates.flatMap((name) => ["-p", name])),
+      ],
+      notices: /^(?:\[(?:WARNING|SKIP)\]| {2}Install:) /,
+    });
+  }
+
   return steps;
 }
 
@@ -373,6 +399,10 @@ function summarizeScope(plan) {
       `${plan.design.boards.length} design board${plan.design.boards.length === 1 ? "" : "s"}`,
     );
   }
+  if (plan.rust.all) parts.push("all crates");
+  else if (plan.rust.crates.length > 0) {
+    parts.push(`${plan.rust.crates.length} crate${plan.rust.crates.length === 1 ? "" : "s"}`);
+  }
   return parts.length > 0 ? parts.join(", ") : `${plan.changedFiles.length} changed file(s)`;
 }
 
@@ -403,6 +433,7 @@ export async function runCheckAffected(argv = [], { cwd = process.cwd(), out, er
             design: plan.design,
             boardLead: plan.boardLead,
             conformance: plan.conformance,
+            rust: plan.rust,
           },
           null,
           2,
@@ -439,6 +470,7 @@ export async function runCheckAffected(argv = [], { cwd = process.cwd(), out, er
     rootScripts: plan.graph.rootScripts,
     gatesPassed: result.ok,
   });
+  for (const notice of result.notices) writeOut(`${notice}\n`);
   if (report) (result.ok ? writeOut : writeErr)(report);
   return emitDiagnosticResult(result, {
     name: "check:affected",
