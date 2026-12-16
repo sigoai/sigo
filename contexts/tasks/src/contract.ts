@@ -3,6 +3,7 @@ export * from "./contract/task-labels.ts";
 export * from "./contract/task-context.ts";
 export * from "./contract/deleted-tasks.ts";
 export * from "./contract/task-disposition.ts";
+export * from "./contract/task-bulk.ts";
 
 export {
   TASK_DUE_SOON_DAYS,
@@ -144,3 +145,10 @@ export {
   taskLabelNameKey,
   type TaskLabelReference,
 } from "./domain/task-labels.ts";
+
+export {
+  TASK_WRITE_REASON_LIMIT,
+  taskWriteAttributionSchema,
+  type TaskWriteAttribution,
+} from "./domain/task-write-attribution.ts";
+export { mergeTaskLabelActivity, type TaskActivityEvent } from "./domain/task-activity.ts";

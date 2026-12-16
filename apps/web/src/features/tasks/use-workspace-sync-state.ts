@@ -10,6 +10,7 @@ import {
   type CreateTaskResult,
   RESTORE_TASK_MUTATION,
   UNDO_TASK_DISPOSITION_MUTATION,
+  UNDO_TASK_BULK_MUTATION,
   UNDO_TASK_LABELS_MUTATION,
   createTaskResultSchema,
   taskParentRecoveryNotice,
@@ -149,6 +150,7 @@ export function useWorkspaceSyncState({
       rejection.type === UNDO_TASK_LABELS_MUTATION && rejection.code === "CONFLICT";
     const copy =
       labelUndoConflict ||
+      rejection.type === UNDO_TASK_BULK_MUTATION ||
       (rejection.type === UNDO_TASK_DISPOSITION_MUTATION && rejection.code === "CONFLICT")
         ? { message: "Could not undo", detail: rejection.reason }
         : (formatTaskMoveRejection(rejection) ?? {

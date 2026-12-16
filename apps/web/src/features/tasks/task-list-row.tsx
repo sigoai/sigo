@@ -34,6 +34,8 @@ import {
   TaskStatusPicker,
 } from "./task-pickers.tsx";
 import { TaskProjectLabel } from "./task-project-picker.tsx";
+import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
+import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 // Single virtualized Task row matching DeskTaskList (Decision 0072, 0073, 0124, SIGO-653).
 // Displays priority, identifier (or muted `KEY-...` while pending), status glyph, title,
@@ -59,6 +61,7 @@ export interface TaskListRowProps {
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
   readonly memberNameById: ReadonlyMap<string, string>;
   readonly selected: boolean;
+  readonly selection?: (TaskSelectionToggle & { readonly visible: boolean }) | undefined;
   readonly canMutate: boolean;
   readonly activePicker: ActiveRowPickerKind | null;
   readonly labels?: WorkspaceTaskLabels;
@@ -84,6 +87,7 @@ export function TaskListRow({
   onOpenProject,
   memberNameById,
   selected,
+  selection,
   canMutate,
   activePicker,
   labels,
@@ -108,6 +112,7 @@ export function TaskListRow({
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const depth = hierarchy?.depth ?? 0;
   const indent = Math.min(depth, 3) * 6;
+  const gutter = selection ? 7 : 0;
   const parent = hierarchy?.parent;
   const prefix = parent ? `${parent.title} ` : "";
   const level = depth > 0 ? `, level ${String(depth + 1)}` : "";
@@ -126,15 +131,40 @@ export function TaskListRow({
       data-task-id={task.id}
       data-depth={depth}
       data-selected={selected ? "true" : undefined}
+      data-bulk-selected={selection?.checked === true ? "true" : undefined}
       onMouseEnter={onSelectRow}
+      onClickCapture={(event) => {
+        if (
+          !selection ||
+          !event.shiftKey ||
+          !(event.target instanceof Element) ||
+          !event.currentTarget.contains(event.target) ||
+          event.target.closest("button, [role=button], [role=checkbox]")
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        onSelectRow();
+        selection.toggle(true);
+      }}
       style={
-        indent ? { paddingInlineStart: `calc(var(--spacing) * ${String(7 + indent)})` } : undefined
+        indent || gutter
+          ? { paddingInlineStart: `calc(var(--spacing) * ${String(7 + indent + gutter)})` }
+          : undefined
       }
       className={cn(
         "group relative flex h-9 items-center gap-2.5 rounded-row pr-3 pl-7 text-fg",
-        selected ? "bg-fill-selected" : "hover:bg-fill-hover",
+        selected || selection?.checked === true ? "bg-fill-selected" : "hover:bg-fill-hover",
       )}
     >
+      {selection && (
+        <TaskSelectionCheckbox
+          label={`Select ${task.identifier ?? task.title}`}
+          selection={selection}
+          visible={selection.visible}
+          onFocus={onSelectRow}
+        />
+      )}
       {hierarchy?.expanded !== undefined && (
         <button
           type="button"
@@ -142,7 +172,7 @@ export function TaskListRow({
           aria-expanded={hierarchy.expanded}
           onClick={hierarchy.onToggle}
           className="absolute grid size-7 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-          style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent)})` }}
+          style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent + gutter)})` }}
         >
           <ChevronRight
             aria-hidden="true"

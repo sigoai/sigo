@@ -265,6 +265,62 @@ describe("TaskListView", () => {
     sessions.length = 0;
   });
 
+  it("toggles rows and groups separately from the active row", async () => {
+    const { session } = await createSeededSession({
+      tasks: [
+        makeTask({ id: "first", title: "First Task" }),
+        makeTask({ id: "second", title: "Second Task", number: 2, identifier: "PAY-2" }),
+        makeTask({ id: "third", title: "Third Task", number: 3, identifier: "PAY-3" }),
+      ],
+    });
+    sessions.push(session);
+    const onOpenTask = vi.fn();
+    renderList({ session, onOpenTask });
+    const first = await screen.findByRole("link", { name: /First Task/ });
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: "x" });
+    const bar = screen.getByRole("toolbar", { name: "Selected Tasks" });
+    expect(bar).toHaveTextContent("1 selected");
+    const group = screen.getByRole("checkbox", { name: /Select all in/ });
+    expect(group).toHaveAttribute("aria-checked", "mixed");
+    fireEvent.click(screen.getByRole("link", { name: /Third Task/ }), { shiftKey: true });
+    expect(onOpenTask).not.toHaveBeenCalled();
+    expect(bar).toHaveTextContent("3 selected");
+    fireEvent.click(group);
+    expect(bar).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select PAY-2" }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "p" });
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("toolbar", { name: "Selected Tasks" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select PAY-2" }));
+    expect(screen.getByRole("toolbar", { name: "Selected Tasks" })).toHaveTextContent("1 selected");
+    await userEvent.click(screen.getByRole("radio", { name: "My tasks" }));
+    expect(screen.queryByRole("toolbar", { name: "Selected Tasks" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "All tasks" }));
+    expect(screen.getByRole("checkbox", { name: "Select PAY-2" })).not.toBeChecked();
+  });
+
+  it("explains the bulk limit without executing a selection shortcut on one row", async () => {
+    const tasks = Array.from({ length: 501 }, (_, index) =>
+      makeTask({ id: `task-${String(index)}`, title: `Task ${String(index)}` }),
+    );
+    const { session } = await createSeededSession({ tasks });
+    sessions.push(session);
+    renderList({ session });
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Select all in/ }));
+    const bar = screen.getByRole("toolbar", { name: "Selected Tasks" });
+    expect(bar).toHaveTextContent("501 selected");
+    expect(bar).toHaveAccessibleDescription("You can change or delete up to 500 Tasks at once.");
+    fireEvent.keyDown(document.body, { key: "s" });
+    fireEvent.keyDown(document.body, { key: "Backspace", metaKey: true });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(bar).toHaveTextContent("501 selected");
+  });
+
   it("opens the shared label picker with L and ignores the Enter that confirms IME text", async () => {
     const tasks = [
       makeTask({ id: "labels", title: "Verify checkout", labelIds: ["bug", "checkout", "safari"] }),

@@ -10,6 +10,7 @@ import {
 } from "../contract/task-disposition.ts";
 import { isStatusCategoryClosed } from "../domain/statuses.ts";
 import { readOwnedStatusWrite } from "./task-status-writes.ts";
+import { applyUndoableTaskBatch } from "./task-store-bulk.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { readStatusById, readStoredTask } from "./task-store-schema.ts";
 
@@ -93,6 +94,7 @@ export function handleUpdateManyTasks(
   if (new Set(input.ids).size !== input.ids.length) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Each Task can appear only once.");
   }
+  if (input.undoable) return applyUndoableTaskBatch(ctx, input);
   if (input.closeDescendantsOf) assertCloseDescendants(ctx, input, input.closeDescendantsOf);
   return { tasks: input.ids.map((id) => applyTaskUpdate(ctx, { ...input.patch, id })) };
 }

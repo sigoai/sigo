@@ -181,12 +181,15 @@ describe("Task SQLite v3 upgrade", () => {
         expect(objects.filter((name) => name.startsWith("task_items"))).toEqual([]);
         expect(
           store.get(`
-            SELECT note, previous_owner_name, next_owner_name FROM task_events WHERE id = 'event-1'
+            SELECT note, previous_owner_name, next_owner_name, via, reason
+            FROM task_events WHERE id = 'event-1'
           `),
         ).toEqual({
           note: "Original event",
           previous_owner_name: preview ? null : "Ada",
           next_owner_name: preview ? null : "Mina",
+          via: null,
+          reason: null,
         });
         expect(store.all("SELECT body FROM task_comments")).toEqual(
           preview ? [{ body: "Original comment" }] : [],
@@ -344,7 +347,13 @@ describe("createTasksWorkspaceModule", () => {
         accountId: "member-1",
         mutationId: "m-upd-status",
         type: UPDATE_TASK_MUTATION,
-        payload: { id: "task-1", statusId: "status_in_progress", dueDate: "2026-12-25" },
+        payload: {
+          id: "task-1",
+          statusId: "status_in_progress",
+          dueDate: "2026-12-25",
+          via: "Codex",
+          reason: "A WebKit test now reproduces it.",
+        },
       });
       const parsedAfterStatus = updateTaskResultSchema.parse(afterStatus.result);
       expect(parsedAfterStatus.task.priority).toBe("urgent");
@@ -383,6 +392,14 @@ describe("createTasksWorkspaceModule", () => {
         payload: { taskId: "task-1" },
       });
       const { events } = listTaskEventsResultSchema.parse(eventsRaw);
+      for (const event of events.slice(2, 4)) {
+        expect(event).toMatchObject({
+          actorAccountId: "member-1",
+          via: "Codex",
+          reason: "A WebKit test now reproduces it.",
+        });
+      }
+      expect(events[0]).not.toHaveProperty("via");
       expect(
         events.map((e) => ({
           kind: e.kind,
