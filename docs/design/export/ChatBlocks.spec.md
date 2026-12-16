@@ -3,7 +3,7 @@
 # Component · ChatBlocks chat message blocks (ChatBlocks)
 
 - Source: [ChatBlocks.dc.html](../ChatBlocks.dc.html)
-- Source hash: `sha256:583f8650e49145ef`
+- Source hash: `sha256:22b426e599af6a12`
 - Page title: Component · Chat message blocks
 - Group: Shared components
 - Preview size: 640 × 580
@@ -66,7 +66,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-ground`, `--syntax-`
+`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-idle`, `--surface-card`, `--surface-ground`, `--syntax-`
 
 ## Structure
 
@@ -145,35 +145,29 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “Adding the failed state to”
     - code “ToolRow”
     - “, starting with”
-  - div role=“note”
-    - svg
-    - “Interrupted”
-    - “12:44”
+  - div role=“note” “Stopped”
   - “Use danger for the dot, not the attention colour”
   - div role=“note”
-    - svg
-    - “API error · Overloaded”
-    - “· Retrying in 8s, attempt 2 of 10”
-    - “12:45”
+    - “API error”
+    - “·”
+    - “Overloaded”
+    - “·”
+    - “Retrying in 8s, attempt 2 of 10”
   - div role=“note”
-    - svg
     - “/model”
-    - “· Set model to Opus 5.5”
-    - “12:46”
+    - “·”
+    - “Set model to Opus 5.5”
   - div role=“note”
-    - svg
     - “Stop hook”
-    - “· pnpm format · Formatted 2 files”
-    - “12:47”
+    - “·”
+    - “pnpm format”
+    - “·”
+    - “Formatted 2 files”
   - div role=“note”
-    - svg
     - “Message blocked by a hook”
-    - “· The message names a secrets file”
-    - “12:48”
-  - div role=“note”
-    - svg
-    - “/cost”
-    - “12:49”
+    - “·”
+    - “The message names a secrets file”
+  - div role=“note” “/cost”
   - pre “Total duration (API): 6m 12s Total duration (wall): 41m 3s Total code changes: 212 lines added, 38 lines removed”
 - if `{{isSubagent}}`
   - p “Splitting the audit across two subagents.”
@@ -197,6 +191,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “6 tools · 1m 12s”
     - each `{{nested}}` as `n`
       - “{{n.label}}”
+      - if `{{n.hasWhat}}` “{{n.what}}”
       - “{{n.summary}}”
     - button type=“button” “3 more tools”
     - “Result”
@@ -228,18 +223,16 @@ Only semantic elements, control flow (if / each) and component references are ke
     - code “ToolRow”
     - “.”
   - button aria-expanded=“false” type=“button”
-    - svg
-    - svg
-    - “Edit”
+    - “Edited”
     - “apps/web/src/ui/chat-thread.tsx”
     - “+4”
     - “−2”
+    - svg
   - section aria-label=“Review finished”
     - div role=“note”
-      - svg
       - “Review finished”
-      - “· in the background, 1m 12s”
-      - “12:48”
+      - “·”
+      - “in the background, 1m 12s”
     - p “Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.”
   - p “Review confirms the gap I'm fixing. Interrupted comes next.”
 - if `{{isTurn}}`
@@ -371,22 +364,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Adding the failed state to”
 - “ToolRow”
 - “, starting with”
-- “12:44”
+- “Stopped”
 - “Use danger for the dot, not the attention colour”
-- “API error · Overloaded”
-- “· Retrying in 8s, attempt 2 of 10”
-- “12:45”
+- “API error”
+- “·”
+- “Overloaded”
+- “Retrying in 8s, attempt 2 of 10”
 - “/model”
-- “· Set model to Opus 5.5”
-- “12:46”
+- “Set model to Opus 5.5”
 - “Stop hook”
-- “· pnpm format · Formatted 2 files”
-- “12:47”
+- “pnpm format”
+- “Formatted 2 files”
 - “Message blocked by a hook”
-- “· The message names a secrets file”
-- “12:48”
+- “The message names a secrets file”
 - “/cost”
-- “12:49”
 - “Total duration (API): 6m 12s Total duration (wall): 41m 3s Total code changes: 212 lines added, 38 lines removed”
 - “Splitting the audit across two subagents.”
 - “Subagent Explore, running”
@@ -413,12 +404,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Finished at 12:48 ·”
 - “Result below”
 - “Meanwhile, the failed state goes into”
-- “Edit”
+- “Edited”
 - “apps/web/src/ui/chat-thread.tsx”
 - “+4”
 - “−2”
 - “Review finished”
-- “· in the background, 1m 12s”
+- “in the background, 1m 12s”
 - “Review confirms the gap I'm fixing. Interrupted comes next.”
 - “Find why tool rows lose their status after a reload, and fix it.”
 - “09:42”

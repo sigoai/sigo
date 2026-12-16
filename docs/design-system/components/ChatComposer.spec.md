@@ -31,15 +31,15 @@ None. The iOS composer is part of `IOSChat`.
 
 ## States
 
-- `state`: idle / typing / mention / image / command / skill / usage
+- `state`: idle / plus / typing / mention / image / command / skill / usage
 
-`idle` is the one-line capsule with the placeholder `Message claude; sending takes control`. `typing` grows to three lines. `mention` shows the file picker for `@chat-`. `image` holds two pasted images, one still uploading, plus a file chip. Send stays available while uploading; the message goes once uploads finish, and the caption says so.
+`idle` is the one-line capsule with the placeholder `Message claude; sending takes control`. `plus` opens the `+` menu above the box: Attach image… and Reference a file, in the look of the composer's own menus (decision 0151). `typing` grows to three lines. `mention` shows the file picker for `@chat-`. `image` holds two pasted images, one still uploading, plus a file chip. Send stays available while uploading; the message goes once uploads finish, and the caption says so.
 
 ## Props mapping
 
-| Board   | Code               | Notes                                                                                                                                                                                                                        |
-| ------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state` | derived from draft | `typing` when the draft wraps, `mention` while an `@` query is open, `image` when images are attached, `command` while a `/` menu is open, `skill` while a Codex `$` menu is open, `usage` while the usage ring's card shows |
+| Board   | Code               | Notes                                                                                                                                                                                                                                                           |
+| ------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state` | derived from draft | `plus` while the `+` menu is open, `typing` when the draft wraps, `mention` while an `@` query is open, `image` when images are attached, `command` while a `/` menu is open, `skill` while a Codex `$` menu is open, `usage` while the usage ring's card shows |
 
 Code also takes `onSend`, the file search used by the picker, and the image upload flow from [ADR-0027](../../adr/0027-terminal-image-paste.md).
 

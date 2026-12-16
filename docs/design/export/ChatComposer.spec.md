@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:a66e22363075bdf3`
+- Source hash: `sha256:4540df53104bd8a9`
 - Page title: Component · Chat composer
 - Group: Shared components
 - Preview size: 640 × 380
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | idle / typing / mention / image / command / skill / usage | "idle" |
+| `state` | enum | idle / plus / typing / mention / image / command / skill / usage | "idle" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -34,6 +34,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=command / skill | web | not-started | 0 |
 | state=usage | desktop | implemented | 0 |
 | state=usage | web | implemented | 0 |
+| state=plus | desktop | not-started | 0 |
+| state=plus | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatComposer` into `docs/design/export/ChatComposer/`, 2×, not committed):
 
@@ -53,6 +55,8 @@ State screenshots (run `pnpm design:render ChatComposer` into `docs/design/expor
 | state=skill | light | `ChatComposer/state-skill.light.png` |
 | state=usage | dark | `ChatComposer/state-usage.dark.png` |
 | state=usage | light | `ChatComposer/state-usage.light.png` |
+| state=plus | dark | `ChatComposer/state-plus.dark.png` |
+| state=plus | light | `ChatComposer/state-plus.light.png` |
 
 ## Shared components
 
@@ -75,6 +79,15 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{f.rest}}”
         - “{{f.dir}}”
   - “↑↓ Select · ⏎ Insert · esc Close”
+- if `{{isPlus}}`
+  - div role=“menu” aria-label=“Add image or file”
+    - div role=“menuitem”
+      - svg
+      - “Attach image…”
+    - div role=“menuitem”
+      - svg
+      - “Reference a file”
+      - “@”
 - if `{{hasMenu}}`
   - div role=“listbox” aria-label=“{{menu.label}}”
     - each `{{menu.items}}` as `c`
@@ -99,7 +112,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - svg role=“img” aria-label=“Pasted image 2”
     - button aria-label=“Remove image 2” type=“button”
       - svg
-- button aria-label=“Add image or file” type=“button”
+- button aria-label=“Add image or file” aria-expanded=“{{plusOpen}}” type=“button”
   - svg
 - if `{{isIdle}}`
   - label
@@ -140,6 +153,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Files matching chat-”
 - “chat-”
 - “↑↓ Select · ⏎ Insert · esc Close”
+- “Add image or file”
+- “Attach image…”
+- “Reference a file”
+- “@”
 - “Opens in Terminal”
 - “Usage”
 - “Updated 2 min ago”
@@ -147,7 +164,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pasted image 1, uploading”
 - “Pasted image 2”
 - “Remove image 2”
-- “Add image or file”
 - “Message {{agentName}}”
 - “Keep the failed dot in danger.”
 - “Interrupted rows use the hollow idle ring, and both say why at the end of the summary.”

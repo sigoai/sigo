@@ -15,12 +15,15 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- One tool call in the Chat stream (decisions 0030, 0088, 0098, 0119). Collapsed: one quiet line, words first with no chevron or kind icon before them (decision 0148), 14/20 in fg-subtle; a spinner after the words while it runs, a failed call names itself in danger, the chevron last; a running row carries the shimmer, and a closed edit keeps a six-line diff under it. Expanded: the body starts under the words -->
+<!-- One tool call in the Chat stream (decisions 0030, 0088, 0098, 0119). Collapsed: one quiet line, words first with no chevron or kind icon before them (decision 0148), 14/20 in fg-subtle; a spinner after the words while it runs, the chevron last. A call reads in the past tense once it settles (Ran, Read, Edited, Searched) and in the -ing form while it runs, a command naming itself in mono after its verb; a failed call keeps its words quiet and shows only its outcome in danger (decision 0151); a running row carries the shimmer, and a closed edit keeps a six-line diff under it. Expanded: the body starts under the words -->
 <div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
   <div style="display: flex; flex-direction: column; gap: 4px">
     <button type="button" aria-expanded="{{expandedAttr}}" style="{{s.row}}">
       <span style="{{s.label}}">{{label}}</span>
-      <span style="{{s.summary}}">{{summary}}</span>
+      <sc-if value="{{hasWhat}}" hint-placeholder-val="{{ false }}"><span style="{{s.what}}">{{what}}</span></sc-if>
+      <sc-if value="{{hasSummary}}" hint-placeholder-val="{{ true }}"><span style="{{s.summary}}">{{summary}}</span></sc-if>
+      <sc-if value="{{hasFail}}" hint-placeholder-val="{{ false }}"><span style="flex: none; color: var(--danger)">{{fail}}</span></sc-if>
+      <sc-if value="{{hasTail}}" hint-placeholder-val="{{ false }}"><span style="{{s.summary}}">{{tail}}</span></sc-if>
       <sc-if value="{{hasCounts}}" hint-placeholder-val="{{ false }}">
         <span style="flex: none; display: flex; gap: 6px; font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+4</span><span style="color: var(--fg-diff-removed)">−2</span></span>
       </sc-if>
@@ -94,17 +97,19 @@ class Component extends DCLogic {
     };
     const P = (t) => [T(t, 'plain')];
 
-    const labels = { command: 'pnpm check', file: 'Read', edit: 'Edit', search: 'Search', thinking: status === 'running' ? 'Thinking…' : 'Thinking · 12s', other: 'WebFetch' };
+    // Past tense once the call settles, the -ing form while it runs (decision 0151); other tools keep their own name
+    const verb = (doing, done) => (status === 'running' ? doing : done);
+    const labels = { command: verb('Running', 'Ran'), file: verb('Reading', 'Read'), edit: verb('Editing', 'Edited'), search: verb('Searching', 'Searched'), thinking: verb('Thinking…', 'Thought for 12s'), other: 'WebFetch' };
     const summaries = {
-      command: { done: 'lint ✓ · types ✓ · boundaries ✓ · 412 passed', running: 'Running · 14 s', failed: 'Exit 1 · 3 tests failed', interrupted: 'Interrupted' },
-      file: { done: 'apps/web/src/ui/chat-thread.tsx · 212 lines', running: 'apps/web/src/ui/chat-thread.tsx', failed: 'apps/web/src/ui/chat-tool.tsx · File not found', interrupted: 'apps/web/src/ui/chat-thread.tsx · Interrupted' },
-      edit: { done: 'apps/web/src/ui/chat-thread.tsx', running: 'apps/web/src/ui/chat-thread.tsx', failed: 'apps/web/src/ui/chat-thread.tsx · Text to replace not found', interrupted: 'apps/web/src/ui/chat-thread.tsx · Interrupted' },
-      search: { done: '"ChatTool" in apps/web · 7 matches in 3 files', running: '"ChatTool" in apps/web', failed: '"ChatTool(" · Invalid pattern', interrupted: '"ChatTool" in apps/web · Interrupted' },
+      command: { done: 'lint ✓ · types ✓ · boundaries ✓ · 412 passed', running: '14 s', failed: '', interrupted: 'Interrupted' },
+      file: { done: 'apps/web/src/ui/chat-thread.tsx · 212 lines', running: 'apps/web/src/ui/chat-thread.tsx', failed: 'apps/web/src/ui/chat-tool.tsx ·', interrupted: 'apps/web/src/ui/chat-thread.tsx · Interrupted' },
+      edit: { done: 'apps/web/src/ui/chat-thread.tsx', running: 'apps/web/src/ui/chat-thread.tsx', failed: 'apps/web/src/ui/chat-thread.tsx ·', interrupted: 'apps/web/src/ui/chat-thread.tsx · Interrupted' },
+      search: { done: '"ChatTool" in apps/web · 7 matches in 3 files', running: '"ChatTool" in apps/web', failed: '"ChatTool(" ·', interrupted: '"ChatTool" in apps/web · Interrupted' },
       thinking: { done: '', running: '', failed: '', interrupted: '' },
-      other: { done: 'code.claude.com/docs/en/hooks · 200 · 18 KB', running: 'code.claude.com/docs/en/hooks', failed: 'code.claude.com/docs/en/hooks · Timed out after 30 s', interrupted: 'code.claude.com/docs/en/hooks · Interrupted' }
+      other: { done: 'code.claude.com/docs/en/hooks · 200 · 18 KB', running: 'code.claude.com/docs/en/hooks', failed: 'code.claude.com/docs/en/hooks ·', interrupted: 'code.claude.com/docs/en/hooks · Interrupted' }
     };
-    // Status sits on the kind icon (decision 0098): running swaps it for a spinner, failed tints it danger, done and
-    // interrupted keep it plain; the summary already ends with the result or the reason.
+    // Only the outcome of a failed call is danger, then what it adds (decision 0151)
+    const fails = { command: ['Exit 1', '· 3 tests failed'], file: ['File not found', ''], edit: ['Text to replace not found', ''], search: ['Invalid pattern', ''], thinking: ['', ''], other: ['Timed out after 30 s', ''] };
     const running = status === 'running';
     const shimmer = ' background: linear-gradient(90deg, var(--fg-muted) 30%, var(--fg) 50%, var(--fg-muted) 70%); -webkit-background-clip: text; background-clip: text; color: transparent;';
 
@@ -180,7 +185,7 @@ class Component extends DCLogic {
       ];
       footRest = '200 · 18 KB · 1.2 s';
     }
-    if (status === 'failed' && kind !== 'command') { footLead = 'Failed'; footRest = ' · ' + summaries[kind].failed.split(' · ').pop(); action = ''; }
+    if (status === 'failed' && kind !== 'command') { footLead = 'Failed'; footRest = ' · ' + fails[kind][0]; action = ''; }
     if (status === 'interrupted' && kind !== 'command') { footLead = 'Interrupted'; footRest = ''; action = ''; }
 
     const statusText = { running: 'Running', done: 'Done', failed: 'Failed', interrupted: 'Interrupted' }[status];
@@ -188,7 +193,9 @@ class Component extends DCLogic {
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       expanded, expandedAttr: expanded ? 'true' : 'false',
       isCommand: !running && kind === 'command', isFile: !running && kind === 'file', isEdit: !running && kind === 'edit', isSearch: !running && kind === 'search', isThinking: !running && kind === 'thinking', isOther: !running && kind === 'other',
-      isRunning: running, label: labels[kind], summary: summaries[kind][status], statusText,
+      isRunning: running, label: labels[kind], summary: summaries[kind][status], hasSummary: summaries[kind][status] !== '', statusText,
+      what: 'pnpm check', hasWhat: kind === 'command',
+      hasFail: status === 'failed' && kind !== 'thinking', fail: fails[kind][0], tail: fails[kind][1], hasTail: status === 'failed' && fails[kind][1] !== '',
       hasCounts: kind === 'edit' && status === 'done',
       hasPreview: kind === 'edit' && status === 'done' && !expanded,
       preview: lines.slice(1, 7),
@@ -203,7 +210,8 @@ class Component extends DCLogic {
         row: 'width: 100%; height: 20px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; line-height: 20px; text-align: left; color: ' + (expanded ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
         chevron: 'flex: none;' + (expanded ? ' transform: rotate(90deg);' : ''),
         // Running: label and summary carry the shimmer; boards draw its still frame, the band on the middle of the text (decision 0119)
-        label: 'flex: none;' + (running ? shimmer : status === 'failed' ? ' color: var(--danger);' : '') + (kind === 'command' ? ' font-family: ' + mono + ';' : ''),
+        label: 'flex: none;' + (running ? shimmer : ''),
+        what: 'flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-family: ' + mono + ';' + (running ? shimmer : ''),
         summary: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (running ? shimmer : ''),
         more: 'width: 100%; height: 26px; margin-top: 6px; padding: 0 12px 0 58px; border: 0; box-shadow: inset 0 1px 0 var(--line-hair); background: transparent; color: var(--fg-subtle); font: inherit; font-family: var(--font-sans); font-size: 11px; text-align: left;',
         srOnly: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);',

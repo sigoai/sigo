@@ -91,44 +91,26 @@ body{margin:0}
       </section>
     </div>
     <div style="{{s.bubble}}">Keep going with the tool rows</div>
-    <div style="display: flex; flex-direction: column; gap: 2px">
+    <!-- Notices (decision 0151, after the Claude app): one plain line each, 14/20 in fg-muted with fg-subtle separators, no icon and no time in the row; only a failure's name is danger. Hovering a notice shows its time after the words, caption in fg-subtle -->
+    <div style="display: flex; flex-direction: column; gap: 6px">
       <p style="margin: 0">Adding the failed state to <code style="{{s.code}}">ToolRow</code>, starting with</p>
-      <div role="note" style="{{s.notice}}">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6"></circle><rect x="5.75" y="5.75" width="4.5" height="4.5" rx="1" fill="currentColor" stroke="none"></rect></svg>
-        <span style="flex: 1">Interrupted</span><span>12:44</span>
-      </div>
+      <div role="note" style="{{s.notice}}"><span>Stopped</span></div>
     </div>
     <div style="{{s.bubble}}">Use danger for the dot, not the attention colour</div>
-    <div style="display: flex; flex-direction: column; gap: 2px">
-      <div role="note" style="{{s.notice}}">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--danger)"><path d="M8 2l6.5 11.5h-13z"></path><path d="M8 6.5v3M8 11.6v.1"></path></svg>
-        <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: var(--fg-muted)">API error · Overloaded</span> · Retrying in 8s, attempt 2 of 10</span><span>12:45</span>
-      </div>
-      <div role="note" style="{{s.notice}}">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M10.5 2.5l-5 11"></path></svg>
-        <span style="flex: 1"><span style="font-family: var(--font-mono); color: var(--fg-muted)">/model</span> · Set model to Opus 5.5</span><span>12:46</span>
-      </div>
-    </div>
-    <!-- A hook's output is its own quiet row; a hook that blocks the message says so and why -->
-    <div style="display: flex; flex-direction: column; gap: 2px">
-      <div role="note" style="{{s.notice}}">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M9 1.5L3.5 9h4l-1 5.5L12.5 7h-4z"></path></svg>
-        <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: var(--fg-muted)">Stop hook</span> · pnpm format · Formatted 2 files</span><span>12:47</span>
-      </div>
-      <div role="note" style="{{s.notice}}">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none; color: var(--danger)"><circle cx="8" cy="8" r="6"></circle><path d="M3.8 12.2l8.4-8.4"></path></svg>
-        <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: var(--fg-muted)">Message blocked by a hook</span> · The message names a secrets file</span><span>12:48</span>
-      </div>
-    </div>
-    <!-- A slash command's output shows in full under its row; past 8 lines it folds, and the fold says how many lines it holds -->
-    <div style="display: flex; flex-direction: column; gap: 2px">
-      <div role="note" style="{{s.notice}}">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M10.5 2.5l-5 11"></path></svg>
-        <span style="flex: 1; font-family: var(--font-mono); color: var(--fg-muted)">/cost</span><span>12:49</span>
-      </div>
-      <pre style="{{s.output}}">Total duration (API):  6m 12s
+    <!-- Notices in a row sit 6px apart; a retried error keeps only its latest attempt (decision 0150) -->
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <div role="note" style="{{s.notice}}"><span style="{{s.noticeFailed}}">API error</span><span style="{{s.sep}}">·</span><span>Overloaded</span><span style="{{s.sep}}">·</span><span>Retrying in 8s, attempt 2 of 10</span></div>
+      <div role="note" style="{{s.notice}}"><span style="{{s.noticeName}}">/model</span><span style="{{s.sep}}">·</span><span>Set model to Opus 5.5</span></div>
+      <!-- A hook's output is its own line; a hook that blocks the message says so and why -->
+      <div role="note" style="{{s.notice}}"><span>Stop hook</span><span style="{{s.sep}}">·</span><span style="{{s.noticeName}}">pnpm format</span><span style="{{s.sep}}">·</span><span>Formatted 2 files</span></div>
+      <div role="note" style="{{s.notice}}"><span style="{{s.noticeFailed}}">Message blocked by a hook</span><span style="{{s.sep}}">·</span><span>The message names a secrets file</span></div>
+      <!-- A slash command's output shows in full under its line, aligned with it; past 8 lines it folds, and the fold says how many lines it holds -->
+      <div>
+        <div role="note" style="{{s.notice}}"><span style="{{s.noticeName}}">/cost</span></div>
+        <pre style="{{s.noticeOutput}}">Total duration (API):  6m 12s
 Total duration (wall): 41m 3s
 Total code changes:    212 lines added, 38 lines removed</pre>
+      </div>
     </div>
   </sc-if>
 
@@ -159,6 +141,7 @@ Total code changes:    212 lines added, 38 lines removed</pre>
           <sc-for list="{{nested}}" as="n" hint-placeholder-count="3">
             <div style="height: 24px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted)">
               <span style="{{n.labelStyle}}">{{n.label}}</span>
+              <sc-if value="{{n.hasWhat}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-family: var(--font-mono); font-size: 13px; color: var(--fg-muted)">{{n.what}}</span></sc-if>
               <span style="{{s.ellipsis}}">{{n.summary}}</span>
             </div>
           </sc-for>
@@ -198,18 +181,14 @@ Total code changes:    212 lines added, 38 lines removed</pre>
       </section>
     </div>
     <p style="margin: 0">Meanwhile, the failed state goes into <code style="{{s.code}}">ToolRow</code>.</p>
-    <button type="button" aria-expanded="false" style="{{s.row}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M10.5 2.5l3 3L6 13H3v-3z"></path><path d="M9 4l3 3"></path></svg>
-          <span style="flex: none; color: var(--fg-muted)">Edit</span>
-          <span style="{{s.ellipsis}}">apps/web/src/ui/chat-thread.tsx</span>
-          <span style="flex: none; display: flex; gap: 6px; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+4</span><span style="color: var(--fg-diff-removed)">−2</span></span>
-        </button>
+    <button type="button" aria-expanded="false" style="{{s.line}}">
+      <span style="flex: none">Edited</span>
+      <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">apps/web/src/ui/chat-thread.tsx</span>
+      <span style="flex: none; display: flex; gap: 6px; font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+4</span><span style="color: var(--fg-diff-removed)">−2</span></span>
+      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg>
+    </button>
     <section id="review-result" aria-label="Review finished" style="display: flex; flex-direction: column; gap: 2px">
-      <div role="note" style="{{s.notice}}">
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--status-done)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6"></circle><path d="M5.5 8.2l1.8 1.8 3.2-3.6"></path></svg>
-        <span style="flex: 1; min-width: 0"><span style="color: var(--fg-muted)">Review finished</span> · in the background, 1m 12s</span><span>12:48</span>
-      </div>
+      <div role="note" style="{{s.notice}}"><span>Review finished</span><span style="{{s.sep}}">·</span><span>in the background, 1m 12s</span></div>
       <p style="{{s.resultPreview}}">Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.</p>
     </section>
     <p style="margin: 0">Review confirms the gap I'm fixing. Interrupted comes next.</p>
@@ -348,9 +327,10 @@ class Component extends DCLogic {
         { verb: 'Ran', what: 'pnpm vitest run claude-transcript', result: 'Tests  44 passed (44)' }
       ].map((c) => ({ failed: '', ...c, whatStyle: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle);' + (c.verb === 'Ran' ? ' font-family: var(--font-mono); font-size: 13px;' : '') })),
       nested: [
-        { label: 'Read', summary: 'apps/web/src/ui/chat-thread.tsx · 212 lines', labelStyle: 'flex: none; color: var(--fg-muted);' },
-        { label: 'Read', summary: 'docs/design/ChatThread.dc.html · 102 lines', labelStyle: 'flex: none; color: var(--fg-muted);' },
-        { label: 'rg -n requestMode apps/web', summary: '9 matches', labelStyle: 'flex: none; color: var(--fg-muted); font-family: var(--font-mono);' }
+        // Settled calls in the past tense, a command in mono after its verb (decision 0151)
+        { label: 'Read', what: '', hasWhat: false, summary: 'apps/web/src/ui/chat-thread.tsx · 212 lines', labelStyle: 'flex: none; color: var(--fg-muted);' },
+        { label: 'Read', what: '', hasWhat: false, summary: 'docs/design/ChatThread.dc.html · 102 lines', labelStyle: 'flex: none; color: var(--fg-muted);' },
+        { label: 'Ran', what: 'rg -n requestMode apps/web', hasWhat: true, summary: '9 matches', labelStyle: 'flex: none; color: var(--fg-muted);' }
       ],
       s: {
         actions: 'display: flex; align-items: center; gap: 2px; font-size: 11px; line-height: 16px; color: var(--fg-subtle);',
@@ -364,13 +344,19 @@ class Component extends DCLogic {
         // A group line and a call's row (decision 0148): a quiet line of the reply, 14/20 in fg-subtle, its chevron after the words
         line: 'width: 100%; height: 20px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; line-height: 20px; text-align: left; color: var(--fg-subtle);',
         thought: 'margin: 0; padding-left: 12px; box-shadow: inset 1px 0 0 var(--line); font-size: 13px; line-height: 20px; color: var(--fg-subtle);',
-        output: 'margin: 0 0 0 29px; padding: 8px 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg-muted); white-space: pre-wrap;',
-        notice: 'min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 12px; color: var(--fg-subtle);',
+        output: 'margin: 0; padding: 8px 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg-muted); white-space: pre-wrap;',
+        // A notice (decision 0151): a plain line of the reply, 14/20 in fg-muted, wrapping when long
+        notice: 'display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; font-size: 14px; line-height: 20px; color: var(--fg-muted);',
+        sep: 'color: var(--fg-subtle);',
+        noticeFailed: 'color: var(--danger);',
+        noticeName: 'font-family: var(--font-mono); font-size: 13px;',
+        noticeOutput: 'margin: 6px 0 0; padding: 8px 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg-muted); white-space: pre-wrap;',
         group: 'border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair);',
         groupHead: 'width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; border: 0; background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
         row: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
         groupLine: 'margin: 0; padding: 0 10px 6px 47px; font-size: 11px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-        resultPreview: 'margin: 0 8px 0 29px; font-size: 12px; line-height: 18px; color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;',
+        // Under its notice, flush with the words (decision 0151)
+        resultPreview: 'margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;',
         reply: 'margin: 2px 8px 4px 47px; padding-left: 12px; box-shadow: inset 1px 0 0 var(--line-hair); font-size: 12px; line-height: 18px; color: var(--fg-muted);',
         ellipsis: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle);'
       }

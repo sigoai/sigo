@@ -1944,6 +1944,28 @@
       "fixture": "gallery:chat-thread"
     },
     {
+      "board": "ChatComposer",
+      "state": {
+        "state": "plus"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "state": "plus"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "ChatAgentSettings",
       "state": {
         "state": "claude|modelMenu|effortMenu|working|codex|codexModelMenu|codexEffortMenu|permissionsMenu"

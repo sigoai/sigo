@@ -3,7 +3,7 @@
 # Component · ChatToolRow chat tool row (ChatToolRow)
 
 - Source: [ChatToolRow.dc.html](../ChatToolRow.dc.html)
-- Source hash: `sha256:7e2ce8807b89547a`
+- Source hash: `sha256:01bad4cc4a081d1b`
 - Page title: Component · Chat tool row
 - Group: Shared components
 - Preview size: 640 × 360
@@ -84,7 +84,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - button aria-expanded=“{{expandedAttr}}” type=“button”
   - “{{label}}”
-  - “{{summary}}”
+  - if `{{hasWhat}}` “{{what}}”
+  - if `{{hasSummary}}` “{{summary}}”
+  - if `{{hasFail}}` “{{fail}}”
+  - if `{{hasTail}}` “{{tail}}”
   - if `{{hasCounts}}`
     - “+4”
     - “−2”
@@ -126,30 +129,39 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “pnpm check”
+- “Running”
+- “Ran”
+- “Reading”
 - “Read”
-- “Edit”
-- “Search”
+- “Editing”
+- “Edited”
+- “Searching”
+- “Searched”
 - “Thinking…”
-- “Thinking · 12s”
+- “Thought for 12s”
 - “WebFetch”
 - “lint ✓ · types ✓ · boundaries ✓ · 412 passed”
-- “Running · 14 s”
-- “Exit 1 · 3 tests failed”
 - “Interrupted”
 - “apps/web/src/ui/chat-thread.tsx · 212 lines”
-- “apps/web/src/ui/chat-tool.tsx · File not found”
+- “apps/web/src/ui/chat-tool.tsx ·”
 - “apps/web/src/ui/chat-thread.tsx · Interrupted”
-- “apps/web/src/ui/chat-thread.tsx · Text to replace not found”
+- “apps/web/src/ui/chat-thread.tsx ·”
 - “"ChatTool" in apps/web · 7 matches in 3 files”
 - “"ChatTool" in apps/web”
-- “"ChatTool(" · Invalid pattern”
+- “"ChatTool(" ·”
 - “"ChatTool" in apps/web · Interrupted”
 - “code.claude.com/docs/en/hooks · 200 · 18 KB”
-- “code.claude.com/docs/en/hooks · Timed out after 30 s”
+- “code.claude.com/docs/en/hooks ·”
 - “code.claude.com/docs/en/hooks · Interrupted”
+- “Exit 1”
+- “· 3 tests failed”
+- “File not found”
+- “Text to replace not found”
+- “Invalid pattern”
+- “Timed out after 30 s”
 - “Tool output”
 - “Command output”
+- “pnpm check”
 - “FAIL”
 - “apps/web/src/ui/chat-thread.test.tsx ›”
 - “> vitest run”
@@ -157,7 +169,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “keeps interrupted rows collapsed”
 - “reads status to screen readers”
 - “Tests 3 failed \| 409 passed (412)”
-- “Exit 1”
 - “· 21 s”
 - “Show all 64 lines”
 - “> eslint . && tsc -b && pnpm boundaries”
@@ -171,7 +182,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Show all 412 lines”
 - “No output yet”
 - “Stopped before it finished”
-- “Running”
 - “· 14 s”
 - “File excerpt”
 - “ChevronRight”

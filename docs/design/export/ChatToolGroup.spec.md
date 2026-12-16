@@ -3,7 +3,7 @@
 # Component · ChatToolGroup chat tool group (ChatToolGroup)
 
 - Source: [ChatToolGroup.dc.html](../ChatToolGroup.dc.html)
-- Source hash: `sha256:2967a02bed73dcd6`
+- Source hash: `sha256:bc79a944cf685f41`
 - Page title: Component · Chat tool group
 - Group: Shared components
 - Preview size: 640 × 360
@@ -58,7 +58,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - button aria-expanded=“{{expandedAttr}}” type=“button”
   - “{{label}}”
   - if `{{isRunning}}` “{{current}}”
-  - if `{{isFailed}}` “· 1 failed”
+  - if `{{isFailed}}` “(1 failed)”
   - if `{{isRunning}}`
     - svg
   - svg
@@ -67,7 +67,10 @@ Only semantic elements, control flow (if / each) and component references are ke
   - div role=“group” aria-label=“{{label}}”
     - each `{{rows}}` as `r`
       - “{{r.label}}”
-      - “{{r.summary}}”
+      - if `{{r.hasWhat}}` “{{r.what}}”
+      - if `{{r.hasSummary}}` “{{r.summary}}”
+      - if `{{r.hasFail}}` “{{r.fail}}”
+      - if `{{r.hasTail}}` “{{r.tail}}”
       - if `{{r.isSpin}}`
         - svg
 
@@ -75,17 +78,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “· 1 failed”
+- “(1 failed)”
 
 ### Script (default data and state-switched copy)
 
 - “Ran 2 commands, read 1 file”
 - “Ran 3 commands, read 1 file”
+- “Running”
 - “python3 - <<'PY'”
-- “Exit 1 · KeyError: data-grid”
+- “Ran”
+- “Exit 1”
+- “· KeyError: data-grid”
 - “<main><header><nav>…”
 - “ls -la docs/design/”
-- “Thinking”
+- “Thought for 3s”
 - “Read”
 - “docs/design/admin-sync.dc.html · 412 lines”
 - “grep -l "owner" *.dc.html”

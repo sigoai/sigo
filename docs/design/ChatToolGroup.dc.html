@@ -16,14 +16,14 @@ body{margin:0}
 </style>
 </helmet>
 <!-- Two or more tool calls in a row fold into one line (decision 0101), live and finished alike: what ran, counted by kind,
-     then the call running now, or how many failed. Decision 0148: words first, 14/20 in fg-subtle, no leading chevron or icon; a spinner after the words while a call runs, then the chevron; the running call carries the shimmer (decision 0119). Open, the calls
+     then the call running now, or how many failed or stopped, as "(1 failed)" in danger (decision 0150). Decision 0148: words first, 14/20 in fg-subtle, no leading chevron or icon; a spinner after the words while a call runs, then the chevron; the running call carries the shimmer (decision 0119). Open, the calls
      list underneath as ordinary tool lines -->
 <div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
   <div style="display: flex; flex-direction: column; gap: 4px">
     <button type="button" aria-expanded="{{expandedAttr}}" style="{{s.row}}">
       <span style="{{s.label}}">{{label}}</span>
       <sc-if value="{{isRunning}}" hint-placeholder-val="{{ false }}"><span style="{{s.current}}">{{current}}</span></sc-if>
-      <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}"><span style="{{s.failed}}">· 1 failed</span></sc-if>
+      <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}"><span style="{{s.failed}}">(1 failed)</span></sc-if>
       <sc-if value="{{isRunning}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round"></path></svg></sc-if>
       <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.chevron}}"><path d="M6 4l4 4-4 4"></path></svg>
       <span style="{{s.srOnly}}">{{statusText}}</span>
@@ -34,8 +34,11 @@ body{margin:0}
       <div role="group" aria-label="{{label}}" style="margin-left: 12px; display: flex; flex-direction: column; gap: 4px">
         <sc-for list="{{rows}}" as="r" hint-placeholder-count="4">
           <div style="{{s.child}}">
-            <span style="{{r.labelStyle}}">{{r.label}}</span>
-            <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.summary}}</span>
+            <span style="flex: none">{{r.label}}</span>
+            <sc-if value="{{r.hasWhat}}" hint-placeholder-val="{{ false }}"><span style="{{r.whatStyle}}">{{r.what}}</span></sc-if>
+            <sc-if value="{{r.hasSummary}}" hint-placeholder-val="{{ true }}"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.summary}}</span></sc-if>
+            <sc-if value="{{r.hasFail}}" hint-placeholder-val="{{ false }}"><span style="flex: none; color: var(--danger)">{{r.fail}}</span></sc-if>
+            <sc-if value="{{r.hasTail}}" hint-placeholder-val="{{ false }}"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.tail}}</span></sc-if>
             <sc-if value="{{r.isSpin}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round"></path></svg></sc-if>
           </div>
         </sc-for>
@@ -55,25 +58,27 @@ class Component extends DCLogic {
     const failed = state === 'failed';
     // Counted by kind in a fixed order; thinking is never counted. While live, the line counts only what finished.
     const label = running ? 'Ran 2 commands, read 1 file' : 'Ran 3 commands, read 1 file';
-    const row = (kind, text, summary, o) => {
+    // A call reads in the past tense once it settles and in the -ing form while it runs; a command names itself in mono after
+    // its verb. Only a failure's outcome is danger, the call's own words stay quiet (decision 0151)
+    const row = (verb, what, summary, o) => {
       o = o || {};
       return {
         isSpin: !!o.spin,
-        label: text, summary,
-        // A failed call names itself in danger (decision 0148)
-        labelStyle: 'flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;' + (o.failed ? ' color: var(--danger);' : '') + (kind === 'cmd' ? ' ' + mono : '')
+        label: verb, what, hasWhat: what !== '', summary, hasSummary: summary !== '',
+        whatStyle: 'flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; ' + mono,
+        hasFail: !!o.fail, fail: o.fail || '', tail: o.tail || '', hasTail: !!o.tail
       };
     };
     const last = running
-      ? row('cmd', "python3 - <<'PY'", '', { spin: true })
+      ? row('Running', "python3 - <<'PY'", '', { spin: true })
       : failed
-        ? row('cmd', "python3 - <<'PY'", 'Exit 1 · KeyError: data-grid', { failed: true })
-        : row('cmd', "python3 - <<'PY'", '<main><header><nav>…');
+        ? row('Ran', "python3 - <<'PY'", '', { fail: 'Exit 1', tail: '· KeyError: data-grid' })
+        : row('Ran', "python3 - <<'PY'", '<main><header><nav>…');
     const rows = [
-      row('cmd', 'ls -la docs/design/', '1370: "title": "Leads · user menu"'),
-      row('think', 'Thinking', ''),
-      row('file', 'Read', 'docs/design/admin-sync.dc.html · 412 lines'),
-      row('cmd', 'grep -l "owner" *.dc.html', 'admin-sync.dc.html'),
+      row('Ran', 'ls -la docs/design/', '1370: "title": "Leads · user menu"'),
+      row('Thought for 3s', '', ''),
+      row('Read', '', 'docs/design/admin-sync.dc.html · 412 lines'),
+      row('Ran', 'grep -l "owner" *.dc.html', 'admin-sync.dc.html'),
       last
     ];
     return {
