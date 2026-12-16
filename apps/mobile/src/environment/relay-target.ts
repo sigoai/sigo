@@ -3,6 +3,7 @@ import {
   CONVERSATIONS_CHANNEL_PATH,
   MAX_CONVERSATIONS_MESSAGE_BYTES,
 } from "@sigo/conversations/contract";
+import { createDaemonRpcSession } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract";
@@ -28,7 +29,12 @@ import {
 } from "@sigo/terminals/contract";
 
 import { mobileAccess } from "../security/access-scopes.ts";
-import { EnvironmentError, type EnvironmentConnection, type StreamChannel } from "./connection.ts";
+import {
+  EnvironmentError,
+  type EnvironmentConnection,
+  type RpcEnvironmentConnection,
+  type StreamChannel,
+} from "./connection.ts";
 import { AccessRefused, ApprovalPending, type WaitingApproval } from "./join.ts";
 export const lightEnvironment = valueTopic(ENVIRONMENT_STREAM_PATH, {});
 const routes = {
@@ -54,7 +60,7 @@ export interface PendingApproval {
 export interface Target {
   readonly service: URL;
   readonly environmentId: string;
-  readonly connection: EnvironmentConnection;
+  readonly connection: RpcEnvironmentConnection;
   readonly lifetime: AbortSignal;
   pin?: string;
   certificate?: ChannelKeyCertificate;
@@ -125,9 +131,19 @@ export function makeTarget(
     string,
     { definition: ChannelTopic<unknown>; references: number }
   >();
-  const connection: EnvironmentConnection = {
+  const session = createDaemonRpcSession({
+    open: (options, signal) => run(signal, (active) => manager.openRawStream(id, options, active)),
+    isGateError: (error) =>
+      error instanceof AccessRefused ||
+      error instanceof ApprovalPending ||
+      error instanceof EnvironmentUpdateRequired ||
+      error instanceof ChannelCertificateRejected,
+    signal: access.signal,
+  });
+  const connection: RpcEnvironmentConnection = {
     id,
     access,
+    rpc: session.rpc,
     async post(path, body, signal, beforeSend) {
       const lifetime = new AbortController();
       const scope = AbortSignal.any([signal, lifetime.signal]);

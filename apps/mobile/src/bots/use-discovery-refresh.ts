@@ -3,15 +3,11 @@ import { claimDiscoveryRefresh, useModelAccessMutations } from "@sigo/model-acce
 import { useEffect } from "react";
 import { AppState } from "react-native";
 
-import { createMobileBotTransport } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 
 function useDetect(service: URL, environmentId: string) {
   const connection = relayConnectionFor(service, environmentId);
-  const { mutate } = useModelAccessMutations(
-    connection.id,
-    createMobileBotTransport(connection),
-  ).detectClis;
+  const { mutate } = useModelAccessMutations(connection.id, connection.rpc).detectClis;
   return { key: connection.id, mutate };
 }
 

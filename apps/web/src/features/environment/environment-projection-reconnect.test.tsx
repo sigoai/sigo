@@ -1,3 +1,4 @@
+import { createDaemonRpcSession } from "@sigo/daemon-protocol";
 import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -20,6 +21,14 @@ import {
   useEnvironmentTabLabels,
   useEnvironmentTerminal,
 } from "./environment-terminal-store.ts";
+
+/** Client for fixtures whose subject never issues a typed RPC. */
+const noRpc = createDaemonRpcSession({
+  open() {
+    throw new Error("Unexpected RPC.");
+  },
+  isGateError: () => false,
+}).rpc;
 
 function makeSnapshotEvent(
   revision: number,
@@ -187,6 +196,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         retry: 0,
         fetch: mockFetch,
       }),
+      rpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };
@@ -250,6 +260,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         timeout: false,
         fetch: mockFetch,
       }),
+      rpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };
@@ -580,6 +591,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         timeout: false,
         fetch: mockFetch,
       }),
+      rpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };

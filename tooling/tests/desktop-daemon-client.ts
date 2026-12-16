@@ -2,10 +2,6 @@ import type { Page } from "@playwright/test";
 
 import type { BotApiTransport } from "../../contexts/bots/src/client.ts";
 import { callProtoBotRoute } from "../../contexts/bots/src/client/proto-bots.ts";
-import {
-  callProtoModelAccessRoute,
-  PROTO_MODEL_ACCESS_PATHS,
-} from "../../contexts/model-access/src/client/proto-model-access.ts";
 import { getProtoInbox } from "../../contexts/terminals/src/client/proto-inbox.ts";
 import type { InboxEntry, TerminalReference } from "../../contexts/terminals/src/contract.ts";
 import { connectProtoLocalDaemon, type ProtoLocalDaemonClient } from "./proto-backend/index.ts";
@@ -56,14 +52,13 @@ export function readLocalInboxEntry(
   });
 }
 
-/** Bot and Model access unary calls as the Local owner. */
+/** Bot unary calls as the Local owner. */
 export function localBotTransport(stateDirectory: string): BotApiTransport {
   return {
     postJson(path, body, signal = AbortSignal.timeout(15_000)) {
-      const call = PROTO_MODEL_ACCESS_PATHS.has(path)
-        ? callProtoModelAccessRoute
-        : callProtoBotRoute;
-      return withLocalDaemon(stateDirectory, ({ rpc }) => call(rpc, path, body, signal));
+      return withLocalDaemon(stateDirectory, ({ rpc }) =>
+        callProtoBotRoute(rpc, path, body, signal),
+      );
     },
     openStream() {
       throw new Error("The fixture uses unary Bot requests.");

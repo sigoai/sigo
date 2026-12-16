@@ -313,7 +313,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       );
 
       const webhookHmacSecret = "whsec_migration_hmac_secret_9900";
-      const createdRoutine = await createRoutine(localComp.routineTransport, {
+      const createdRoutine = await createRoutine(localComp.rpc, {
         botId: localBotId,
         name: "Sentry Webhook",
         trigger: {
@@ -443,7 +443,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
         "canceled",
       );
 
-      const destRoutines = await listRoutines(cloudComp.routineTransport, { botId: localBotId });
+      const destRoutines = await listRoutines(cloudComp.rpc, { botId: localBotId });
       expect(destRoutines.routines.some((r) => r.name === "Sentry Webhook")).toBe(true);
 
       // Atomically repoint the Webhook route in real Miniflare Relay WITHOUT changing external URL.
@@ -495,7 +495,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
         },
       });
       expect(sealedEnvelope.ciphertext).not.toContain("PAY-404");
-      const ingested = await ingestSealedWebhook(cloudComp.routineTransport, {
+      const ingested = await ingestSealedWebhook(cloudComp.rpc, {
         delivery: {
           deliveryId: randomUUID(),
           routeId: repointTarget.routeId,

@@ -1,39 +1,44 @@
 import {
-  createDaemonRpcClient,
   ModelAccessService,
   type DaemonRpcClient,
+  type MessageInit,
+  type ProtoMessage,
+  type ProtoMethodSpec,
 } from "@sigo/daemon-protocol";
-import { openLocalSession, type Carrier } from "@sigo/secure-channel";
 
-import { ModelAccessRequestError, type ModelAccessApiTransport } from "../client.ts";
 import {
-  MODEL_ACCESS_API_PATHS,
-  clearQuotaRequestSchema,
-  clearQuotaResponseSchema,
-  connectCustomEndpointRequestSchema,
-  connectCustomEndpointResponseSchema,
-  connectModelCredentialRequestSchema,
-  connectModelCredentialResponseSchema,
+  codingCliChoiceSchema,
   credentialBalanceResultSchema,
-  detectCliAgentsResponseSchema,
-  disconnectModelCredentialRequestSchema,
   disconnectModelCredentialResponseSchema,
-  discoverCustomModelsRequestSchema,
   discoverCustomModelsResponseSchema,
-  getCredentialBalanceRequestSchema,
-  getQuotaResponseSchema,
-  modelAccessOverviewRequestSchema,
-  modelAccessOverviewResponseSchema,
-  recheckModelCredentialRequestSchema,
-  recheckModelCredentialResponseSchema,
-  replaceModelCredentialRequestSchema,
-  replaceModelCredentialResponseSchema,
-  reportQuotaRequestSchema,
-  reportQuotaResponseSchema,
-  startCodingPlanSignInRequestSchema,
+  providerProbeErrorCodeSchema,
   startCodingPlanSignInResponseSchema,
-  updateModelSlotsRequestSchema,
-  updateModelSlotsResponseSchema,
+  type ClearQuotaRequest,
+  type ClearQuotaResponse,
+  type ConnectCustomEndpointRequest,
+  type ConnectCustomEndpointResponse,
+  type ConnectModelCredentialRequest,
+  type ConnectModelCredentialResponse,
+  type CredentialBalanceResult,
+  type DetectCliAgentsResponse,
+  type DisconnectModelCredentialRequest,
+  type DisconnectModelCredentialResponse,
+  type DiscoverCustomModelsRequest,
+  type DiscoverCustomModelsResponse,
+  type GetCredentialBalanceRequest,
+  type GetQuotaResponse,
+  type ModelAccessOverviewRequest,
+  type ModelAccessOverviewResponse,
+  type RecheckModelCredentialRequest,
+  type RecheckModelCredentialResponse,
+  type ReplaceModelCredentialRequest,
+  type ReplaceModelCredentialResponse,
+  type ReportQuotaRequest,
+  type ReportQuotaResponse,
+  type StartCodingPlanSignInRequest,
+  type StartCodingPlanSignInResponse,
+  type UpdateModelSlotsRequest,
+  type UpdateModelSlotsResponse,
 } from "../contract.ts";
 import {
   decodeProtoCoalescedEvent,
@@ -46,291 +51,312 @@ import {
   decodeProtoSlotConfig,
   encodeProtoSlotTarget,
 } from "./proto-model-access-codec.ts";
-import {
-  mapProtoModelAccessErrorToHttpReply,
-  mapProtoModelAccessRpcError,
-  type ProtoModelAccessHttpReply,
-} from "./proto-model-access-errors.ts";
+import { mapProtoModelAccessRpcError } from "./proto-model-access-errors.ts";
 
-export {
-  mapProtoModelAccessErrorToHttpReply,
-  ModelAccessRequestError,
-  type ProtoModelAccessHttpReply,
-};
+const methods = ModelAccessService.method;
 
-/** All 14 Model Access routes served by `sigo.model_access.v1.ModelAccessService` in `sigo-runtime`. */
-export const PROTO_MODEL_ACCESS_PATHS: ReadonlySet<string> = new Set(
-  Object.values(MODEL_ACCESS_API_PATHS),
-);
-
-/** Invoke a `ModelAccessService` Protobuf RPC corresponding to a `/api/models/*` contract route. */
-export async function callProtoModelAccessRoute(
+/** Run one unary RPC, surfacing domain failures as `ModelAccessRequestError`. */
+async function call<I extends ProtoMessage, O extends ProtoMessage>(
   rpc: DaemonRpcClient,
-  path: string,
-  body: Record<string, unknown>,
-  signal?: AbortSignal,
-): Promise<unknown> {
-  const callOptions = signal ? { signal } : undefined;
+  method: ProtoMethodSpec<I, O, "unary">,
+  input: MessageInit<I>,
+  signal: AbortSignal | undefined,
+): Promise<O> {
   try {
-    if (path === MODEL_ACCESS_API_PATHS.overview) {
-      const req = modelAccessOverviewRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.getOverview,
-        { botId: req.botId ?? "" },
-        callOptions,
-      );
-      return modelAccessOverviewResponseSchema.parse({
-        environmentId: resp.environmentId,
-        credentials: resp.credentials.map(decodeProtoCredential),
-        detectedClis: resp.detectedClis.map(decodeProtoDetectedCli),
-        codingPlans: resp.codingPlans.map(decodeProtoCodingPlanReadiness),
-        ...(resp.codingPlanChoices.length > 0 && {
-          codingPlanChoices: resp.codingPlanChoices.map(decodeProtoCodingPlanChoices),
-        }),
-        ...(resp.botModel && { botModel: decodeProtoSlotConfig(resp.botModel) }),
-        botModels: resp.botModels.map(decodeProtoSlotConfig),
-        ...(resp.readiness && { readiness: decodeProtoReadiness(resp.readiness) }),
-        quotaWindows: resp.quotaWindows.map(decodeProtoQuotaWindow),
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.detectCli) {
-      const resp = await rpc.unary(ModelAccessService.method.detectCliAgents, {}, callOptions);
-      return detectCliAgentsResponseSchema.parse({
-        detectedClis: resp.detectedClis.map(decodeProtoDetectedCli),
-        recommendedCodingCli: resp.recommendedCodingCli,
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.updateSlots) {
-      const req = updateModelSlotsRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.updateSlots,
-        {
-          botId: req.botId,
-          ...(req.brain && { brain: encodeProtoSlotTarget(req.brain) }),
-          ...(req.routineCheap && { routineCheap: encodeProtoSlotTarget(req.routineCheap) }),
-        },
-        callOptions,
-      );
-      if (!resp.slots || !resp.readiness) throw new Error("Missing slots or readiness.");
-      return updateModelSlotsResponseSchema.parse({
-        slots: decodeProtoSlotConfig(resp.slots),
-        readiness: decodeProtoReadiness(resp.readiness),
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.connectCredential) {
-      const req = connectModelCredentialRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.connectCredential,
-        {
-          provider: req.provider,
-          apiKey: req.apiKey,
-          modelId: req.modelId ?? "",
-          botId: req.botId ?? "",
-        },
-        callOptions,
-      );
-      if (!resp.credential) throw new Error("Missing connected credential.");
-      return connectModelCredentialResponseSchema.parse({
-        credential: decodeProtoCredential(resp.credential),
-        ...(resp.slots && { slots: decodeProtoSlotConfig(resp.slots) }),
-        ...(resp.readiness && { readiness: decodeProtoReadiness(resp.readiness) }),
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.discoverCustomModels) {
-      const req = discoverCustomModelsRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.discoverCustomModels,
-        {
-          baseUrl: req.baseUrl,
-          protocol: req.protocol,
-          apiKey: req.apiKey ?? "",
-        },
-        callOptions,
-      );
-      return discoverCustomModelsResponseSchema.parse({
-        normalizedBaseUrl: resp.normalizedBaseUrl,
-        models: [...resp.models],
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.connectCustomEndpoint) {
-      const req = connectCustomEndpointRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.connectCustomEndpoint,
-        {
-          baseUrl: req.baseUrl,
-          protocol: req.protocol,
-          apiKey: req.apiKey ?? "",
-          modelId: req.modelId,
-          botId: req.botId ?? "",
-        },
-        callOptions,
-      );
-      if (!resp.credential) throw new Error("Missing connected custom endpoint.");
-      return connectCustomEndpointResponseSchema.parse({
-        credential: decodeProtoCredential(resp.credential),
-        ...(resp.slots && { slots: decodeProtoSlotConfig(resp.slots) }),
-        ...(resp.readiness && { readiness: decodeProtoReadiness(resp.readiness) }),
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.replaceCredential) {
-      const req = replaceModelCredentialRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.replaceCredential,
-        {
-          credentialId: req.credentialId,
-          apiKey: req.apiKey,
-          modelId: req.modelId ?? "",
-        },
-        callOptions,
-      );
-      if (!resp.credential) throw new Error("Missing replaced credential.");
-      return replaceModelCredentialResponseSchema.parse({
-        credential: decodeProtoCredential(resp.credential),
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.recheckCredential) {
-      const req = recheckModelCredentialRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.recheckCredential,
-        { credentialId: req.credentialId },
-        callOptions,
-      );
-      if (!resp.credential) throw new Error("Missing rechecked credential.");
-      return recheckModelCredentialResponseSchema.parse({
-        credential: decodeProtoCredential(resp.credential),
-        ok: resp.ok,
-        ...(resp.errorCode.length > 0 && { errorCode: resp.errorCode }),
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.disconnectCredential) {
-      const req = disconnectModelCredentialRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.disconnectCredential,
-        {
-          credentialId: req.credentialId,
-          ...(req.replacement && { replacement: encodeProtoSlotTarget(req.replacement) }),
-        },
-        callOptions,
-      );
-      return disconnectModelCredentialResponseSchema.parse({
-        deleted: resp.deleted,
-        credentialId: resp.credentialId,
-        updatedBotIds: [...resp.updatedBotIds],
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.getCredentialBalance) {
-      const req = getCredentialBalanceRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.getCredentialBalance,
-        { credentialId: req.credentialId },
-        callOptions,
-      );
-      return credentialBalanceResultSchema.parse({
-        credentialId: resp.credentialId,
-        provider: resp.provider,
-        status: resp.status,
-        ...(resp.hasAmount && { amount: resp.amount }),
-        ...(resp.currency.length > 0 && { currency: resp.currency }),
-        ...(resp.formatted.length > 0 && { formatted: resp.formatted }),
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.getQuota) {
-      const resp = await rpc.unary(ModelAccessService.method.getQuota, {}, callOptions);
-      return getQuotaResponseSchema.parse({
-        windows: resp.windows.map(decodeProtoQuotaWindow),
-        queuedEvents: resp.queuedEvents.map(decodeProtoCoalescedEvent),
-        nextWakeAt: resp.hasNextWakeAt ? resp.nextWakeAt : null,
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.reportQuota) {
-      const req = reportQuotaRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.reportQuota,
-        {
-          subscriptionKey: req.subscriptionKey,
-          hasResetsAt: req.resetsAt !== undefined,
-          resetsAt: req.resetsAt ?? 0,
-          reason: req.reason,
-          affectedBotIds: req.affectedBotIds ? [...req.affectedBotIds] : [],
-        },
-        callOptions,
-      );
-      if (!resp.window) throw new Error("Missing quota window.");
-      return reportQuotaResponseSchema.parse({
-        window: decodeProtoQuotaWindow(resp.window),
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.clearQuota) {
-      const req = clearQuotaRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.clearQuota,
-        { subscriptionKey: req.subscriptionKey },
-        callOptions,
-      );
-      if (!resp.window) throw new Error("Missing cleared quota window.");
-      return clearQuotaResponseSchema.parse({
-        window: decodeProtoQuotaWindow(resp.window),
-        flushedBatches: resp.flushedBatches,
-      });
-    }
-
-    if (path === MODEL_ACCESS_API_PATHS.signIn) {
-      const req = startCodingPlanSignInRequestSchema.parse(body);
-      const resp = await rpc.unary(
-        ModelAccessService.method.startCodingPlanSignIn,
-        { codingPlan: req.codingPlan },
-        callOptions,
-      );
-      if (!resp.terminal) throw new Error("Missing sign-in terminal reference.");
-      return startCodingPlanSignInResponseSchema.parse({
-        terminal: {
-          coreId: resp.terminal.coreId,
-          address: resp.terminal.address,
-        },
-        command: resp.command,
-      });
-    }
+    return await rpc.unary(method, input, signal && { signal });
   } catch (error) {
-    mapProtoModelAccessRpcError(error);
+    return mapProtoModelAccessRpcError(error);
   }
-
-  throw new Error(`Unsupported proto Model Access route: ${path}`);
 }
 
-/**
- * Create a `ModelAccessApiTransport` routing all 14 `/api/models/*` paths over
- * `ModelAccessService` Protobuf RPCs.
- */
-export function createProtoModelAccessTransport(
-  openCarrier: (signal?: AbortSignal) => Carrier | Promise<Carrier>,
-  fallback: ModelAccessApiTransport,
-): ModelAccessApiTransport {
+/** Unwrap a message field the Host daemon always sets on success. */
+function required<T>(value: T | undefined, field: string): T {
+  if (value === undefined) throw new Error(`Model Access response omitted ${field}.`);
+  return value;
+}
+
+/** Fetch environment/Bot model credentials (metadata only), detected CLIs, slots, and quota windows. */
+export async function getModelAccessOverview(
+  rpc: DaemonRpcClient,
+  request: ModelAccessOverviewRequest = {},
+  signal?: AbortSignal,
+): Promise<ModelAccessOverviewResponse> {
+  const resp = await call(rpc, methods.getOverview, { botId: request.botId ?? "" }, signal);
   return {
-    async postJson(path, body, signal) {
-      if (!PROTO_MODEL_ACCESS_PATHS.has(path)) {
-        return fallback.postJson(path, body, signal);
-      }
-      const carrier = await openCarrier(signal);
-      const session = await openLocalSession(carrier, "initiator");
-      const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-      try {
-        return await callProtoModelAccessRoute(rpc, path, body, signal);
-      } finally {
-        rpc.dispose();
-        session.close();
-      }
-    },
+    environmentId: resp.environmentId,
+    credentials: resp.credentials.map(decodeProtoCredential),
+    detectedClis: resp.detectedClis.map(decodeProtoDetectedCli),
+    codingPlans: resp.codingPlans.map(decodeProtoCodingPlanReadiness),
+    ...(resp.codingPlanChoices.length > 0 && {
+      codingPlanChoices: resp.codingPlanChoices.map(decodeProtoCodingPlanChoices),
+    }),
+    ...(resp.botModel && { botModel: decodeProtoSlotConfig(resp.botModel) }),
+    botModels: resp.botModels.map(decodeProtoSlotConfig),
+    ...(resp.readiness && { readiness: decodeProtoReadiness(resp.readiness) }),
+    quotaWindows: resp.quotaWindows.map(decodeProtoQuotaWindow),
   };
+}
+
+/** Trigger live detection of locally installed coding CLI agents (`claude`, `codex`, `antigravity`/`agy`). */
+export async function detectCliAgents(
+  rpc: DaemonRpcClient,
+  signal?: AbortSignal,
+): Promise<DetectCliAgentsResponse> {
+  const resp = await call(rpc, methods.detectCliAgents, {}, signal);
+  return {
+    detectedClis: resp.detectedClis.map(decodeProtoDetectedCli),
+    recommendedCodingCli: codingCliChoiceSchema.parse(resp.recommendedCodingCli),
+  };
+}
+
+/** Verify an API key against its provider before saving, optionally switching a Bot to its model. */
+export async function connectModelCredential(
+  rpc: DaemonRpcClient,
+  request: ConnectModelCredentialRequest,
+  signal?: AbortSignal,
+): Promise<ConnectModelCredentialResponse> {
+  const resp = await call(
+    rpc,
+    methods.connectCredential,
+    {
+      provider: request.provider,
+      apiKey: request.apiKey.trim(),
+      modelId: request.modelId?.trim() ?? "",
+      botId: request.botId ?? "",
+    },
+    signal,
+  );
+  return {
+    credential: decodeProtoCredential(required(resp.credential, "credential")),
+    ...(resp.slots && { slots: decodeProtoSlotConfig(resp.slots) }),
+    ...(resp.readiness && { readiness: decodeProtoReadiness(resp.readiness) }),
+  };
+}
+
+// Custom endpoint (SIGO-806)
+
+/** Discover live model IDs from a custom OpenAI- or Anthropic-compatible HTTPS endpoint. */
+export async function discoverCustomModels(
+  rpc: DaemonRpcClient,
+  request: DiscoverCustomModelsRequest,
+  signal?: AbortSignal,
+): Promise<DiscoverCustomModelsResponse> {
+  const resp = await call(
+    rpc,
+    methods.discoverCustomModels,
+    {
+      baseUrl: request.baseUrl.trim(),
+      protocol: request.protocol,
+      apiKey: request.apiKey?.trim() ?? "",
+    },
+    signal,
+  );
+  return discoverCustomModelsResponseSchema.parse({
+    normalizedBaseUrl: resp.normalizedBaseUrl,
+    models: resp.models,
+  });
+}
+
+/** Verify tool-call capability on a custom HTTPS endpoint before saving and optionally switching a Bot. */
+export async function connectCustomEndpoint(
+  rpc: DaemonRpcClient,
+  request: ConnectCustomEndpointRequest,
+  signal?: AbortSignal,
+): Promise<ConnectCustomEndpointResponse> {
+  const resp = await call(
+    rpc,
+    methods.connectCustomEndpoint,
+    {
+      baseUrl: request.baseUrl.trim(),
+      protocol: request.protocol,
+      apiKey: request.apiKey?.trim() ?? "",
+      modelId: request.modelId.trim(),
+      botId: request.botId ?? "",
+    },
+    signal,
+  );
+  return {
+    credential: decodeProtoCredential(required(resp.credential, "credential")),
+    ...(resp.slots && { slots: decodeProtoSlotConfig(resp.slots) }),
+    ...(resp.readiness && { readiness: decodeProtoReadiness(resp.readiness) }),
+  };
+}
+
+// ---- Credential management (SIGO-805) ----
+
+/** Verify a replacement API key against its provider and swap it atomically on success. */
+export async function replaceModelCredential(
+  rpc: DaemonRpcClient,
+  request: ReplaceModelCredentialRequest,
+  signal?: AbortSignal,
+): Promise<ReplaceModelCredentialResponse> {
+  const resp = await call(
+    rpc,
+    methods.replaceCredential,
+    {
+      credentialId: request.credentialId,
+      apiKey: request.apiKey.trim(),
+      modelId: request.modelId?.trim() ?? "",
+    },
+    signal,
+  );
+  return { credential: decodeProtoCredential(required(resp.credential, "credential")) };
+}
+
+/** Re-probe a stored credential and return its refreshed status and check time. */
+export async function recheckModelCredential(
+  rpc: DaemonRpcClient,
+  request: RecheckModelCredentialRequest,
+  signal?: AbortSignal,
+): Promise<RecheckModelCredentialResponse> {
+  const resp = await call(
+    rpc,
+    methods.recheckCredential,
+    { credentialId: request.credentialId },
+    signal,
+  );
+  return {
+    credential: decodeProtoCredential(required(resp.credential, "credential")),
+    ok: resp.ok,
+    ...(resp.errorCode.length > 0 && {
+      errorCode: providerProbeErrorCodeSchema.parse(resp.errorCode),
+    }),
+  };
+}
+
+/** Disconnect a stored credential, optionally switching affected Bots to `replacement` atomically. */
+export async function disconnectModelCredential(
+  rpc: DaemonRpcClient,
+  request: DisconnectModelCredentialRequest,
+  signal?: AbortSignal,
+): Promise<DisconnectModelCredentialResponse> {
+  const resp = await call(
+    rpc,
+    methods.disconnectCredential,
+    {
+      credentialId: request.credentialId,
+      ...(request.replacement && { replacement: encodeProtoSlotTarget(request.replacement) }),
+    },
+    signal,
+  );
+  return disconnectModelCredentialResponseSchema.parse({
+    deleted: resp.deleted,
+    credentialId: resp.credentialId,
+    updatedBotIds: resp.updatedBotIds,
+  });
+}
+
+/** Fetch live on-demand balance for OpenRouter, DeepSeek, or Kimi (never persisted). */
+export async function getCredentialBalance(
+  rpc: DaemonRpcClient,
+  request: GetCredentialBalanceRequest,
+  signal?: AbortSignal,
+): Promise<CredentialBalanceResult> {
+  const resp = await call(
+    rpc,
+    methods.getCredentialBalance,
+    { credentialId: request.credentialId },
+    signal,
+  );
+  return credentialBalanceResultSchema.parse({
+    credentialId: resp.credentialId,
+    provider: resp.provider,
+    status: resp.status,
+    ...(resp.hasAmount && { amount: resp.amount }),
+    ...(resp.currency.length > 0 && { currency: resp.currency }),
+    ...(resp.formatted.length > 0 && { formatted: resp.formatted }),
+  });
+}
+
+/** Update environment default or per-Bot `ModelSlotConfig`. */
+export async function updateModelSlots(
+  rpc: DaemonRpcClient,
+  request: UpdateModelSlotsRequest,
+  signal?: AbortSignal,
+): Promise<UpdateModelSlotsResponse> {
+  const resp = await call(
+    rpc,
+    methods.updateSlots,
+    {
+      botId: request.botId,
+      ...(request.brain && { brain: encodeProtoSlotTarget(request.brain) }),
+      ...(request.routineCheap && { routineCheap: encodeProtoSlotTarget(request.routineCheap) }),
+    },
+    signal,
+  );
+  return {
+    slots: decodeProtoSlotConfig(required(resp.slots, "slots")),
+    readiness: decodeProtoReadiness(required(resp.readiness, "readiness")),
+  };
+}
+
+/** Inspect active environment-scoped `QuotaWindowState`s and coalesced event queues. */
+export async function getQuotaStatus(
+  rpc: DaemonRpcClient,
+  signal?: AbortSignal,
+): Promise<GetQuotaResponse> {
+  const resp = await call(rpc, methods.getQuota, {}, signal);
+  return {
+    windows: resp.windows.map(decodeProtoQuotaWindow),
+    queuedEvents: resp.queuedEvents.map(decodeProtoCoalescedEvent),
+    nextWakeAt: resp.hasNextWakeAt ? resp.nextWakeAt : null,
+  };
+}
+
+/** Report a subscription quota exhaustion window on the environment. */
+export async function reportQuotaWindow(
+  rpc: DaemonRpcClient,
+  request: ReportQuotaRequest,
+  signal?: AbortSignal,
+): Promise<ReportQuotaResponse> {
+  const resp = await call(
+    rpc,
+    methods.reportQuota,
+    {
+      subscriptionKey: request.subscriptionKey.trim(),
+      hasResetsAt: request.resetsAt !== undefined,
+      resetsAt: request.resetsAt ?? 0,
+      reason: request.reason.trim(),
+      affectedBotIds: request.affectedBotIds ? [...request.affectedBotIds] : [],
+    },
+    signal,
+  );
+  return { window: decodeProtoQuotaWindow(required(resp.window, "window")) };
+}
+
+/** Clear an exhausted subscription quota window and flush coalesced resume batches immediately. */
+export async function clearQuotaWindow(
+  rpc: DaemonRpcClient,
+  request: ClearQuotaRequest,
+  signal?: AbortSignal,
+): Promise<ClearQuotaResponse> {
+  const resp = await call(
+    rpc,
+    methods.clearQuota,
+    { subscriptionKey: request.subscriptionKey.trim() },
+    signal,
+  );
+  return {
+    window: decodeProtoQuotaWindow(required(resp.window, "window")),
+    flushedBatches: resp.flushedBatches,
+  };
+}
+
+/** Open a terminal on the environment that runs the coding plan's own login command (ADR-0057). */
+export async function startCodingPlanSignIn(
+  rpc: DaemonRpcClient,
+  request: StartCodingPlanSignInRequest,
+  signal?: AbortSignal,
+): Promise<StartCodingPlanSignInResponse> {
+  const resp = await call(
+    rpc,
+    methods.startCodingPlanSignIn,
+    { codingPlan: request.codingPlan },
+    signal,
+  );
+  const terminal = required(resp.terminal, "terminal");
+  return startCodingPlanSignInResponseSchema.parse({
+    terminal: { coreId: terminal.coreId, address: terminal.address },
+    command: resp.command,
+  });
 }

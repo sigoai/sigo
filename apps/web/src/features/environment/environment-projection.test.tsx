@@ -1,3 +1,4 @@
+import { createDaemonRpcSession } from "@sigo/daemon-protocol";
 import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
 import type { ChannelState } from "@sigo/relay/channel-client";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -17,6 +18,14 @@ import {
   useEnvironmentProjection,
 } from "./environment-projection.ts";
 import { RemoteAccessRefused } from "./remote-refusal.ts";
+/** Client for fixtures whose subject never issues a typed RPC. */
+const noRpc = createDaemonRpcSession({
+  open() {
+    throw new Error("Unexpected RPC.");
+  },
+  isGateError: () => false,
+}).rpc;
+
 function makeSnapshotEvent(
   revision: number,
   generation: number,
@@ -153,6 +162,7 @@ function makeRelayClient(
       timeout: false,
       fetch: mockFetch,
     }),
+    rpc: noRpc,
     connection: {
       relay: account.relay,
       environment: async () => environment,
@@ -241,6 +251,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         timeout: false,
         fetch: mockFetch,
       }),
+      rpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };
@@ -389,6 +400,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         timeout: false,
         fetch: mockFetch,
       }),
+      rpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };

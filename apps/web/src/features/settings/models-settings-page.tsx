@@ -26,7 +26,6 @@ import { useState } from "react";
 import { toast } from "../../ui/index.ts";
 import { AddProviderDialog } from "../bots/add-provider/index.ts";
 import { useAccountBots } from "../bots/bots-api.ts";
-import { createWebModelAccessTransport } from "../bots/model-access-api.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
@@ -183,7 +182,7 @@ export function ModelsSettingsPage() {
         return {
           environmentId: computer.environmentId,
           queryKey: environmentKey(client.target),
-          transport: createWebModelAccessTransport(client),
+          rpc: client.rpc,
         };
       }),
     );
@@ -198,10 +197,8 @@ export function ModelsSettingsPage() {
       readonly environmentId: string;
       readonly codingPlan: CliSubscriptionKind;
     }) => {
-      const transport = createWebModelAccessTransport(
-        computerClient(workbench, input.environmentId),
-      );
-      const started = await startCodingPlanSignIn(transport, { codingPlan: input.codingPlan });
+      const { rpc } = computerClient(workbench, input.environmentId);
+      const started = await startCodingPlanSignIn(rpc, { codingPlan: input.codingPlan });
       return { environmentId: input.environmentId, terminal: started.terminal };
     },
     onSuccess: ({ environmentId, terminal }) => {

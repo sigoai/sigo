@@ -45,33 +45,6 @@ export type RepositoryConditionMetric = (typeof REPOSITORY_CONDITION_METRICS)[nu
 export const ROUTINE_PROPOSAL_ACTIONS = ["create", "update", "toggle", "delete"] as const;
 export type RoutineProposalAction = (typeof ROUTINE_PROPOSAL_ACTIONS)[number];
 
-/** Host daemon HTTP API paths for `@sigo/routines` (POST-only per ADR-0014). */
-export const ROUTINE_API_PATHS: {
-  readonly list: "/api/routines";
-  readonly get: "/api/routines/get";
-  readonly create: "/api/routines/create";
-  readonly update: "/api/routines/update";
-  readonly toggle: "/api/routines/toggle";
-  readonly remove: "/api/routines/delete";
-  readonly runNow: "/api/routines/run-now";
-  readonly checkConditions: "/api/routines/check-conditions";
-  readonly ingestWebhook: "/api/routines/webhook/ingest";
-  readonly setMute: "/api/routines/notifications/mute";
-  readonly claimProposalUrl: "/api/routines/proposals/claim-url";
-} = {
-  list: "/api/routines",
-  get: "/api/routines/get",
-  create: "/api/routines/create",
-  update: "/api/routines/update",
-  toggle: "/api/routines/toggle",
-  remove: "/api/routines/delete",
-  runNow: "/api/routines/run-now",
-  checkConditions: "/api/routines/check-conditions",
-  ingestWebhook: "/api/routines/webhook/ingest",
-  setMute: "/api/routines/notifications/mute",
-  claimProposalUrl: "/api/routines/proposals/claim-url",
-};
-
 export const botIdPattern: RegExp = /^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$/;
 export const routineIdPattern: RegExp = /^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$/;
 export const uuidPattern: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

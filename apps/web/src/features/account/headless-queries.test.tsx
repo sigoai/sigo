@@ -21,6 +21,7 @@ import {
   useProvisionCloudEnvironment,
 } from "@sigo/cloud-environments/headless";
 import { connectorsQueryOptions, useBotConnectors } from "@sigo/connectors/headless";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import {
   modelAccessOverviewQueryOptions,
   useModelAccessMutations,
@@ -73,9 +74,14 @@ describe("Bot settings public queries", () => {
     {
       name: "connectors",
       read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
-        client.fetchQuery(connectorsQueryOptions(key, { postJson }, bot)),
+        client.fetchQuery(connectorsQueryOptions(key, createFakeRpcClient(postJson), bot)),
       useWrite(postJson: () => Promise<unknown>) {
-        const { mutateAsync } = useBotConnectors(environment, { postJson }, bot, false).removeMcp;
+        const { mutateAsync } = useBotConnectors(
+          environment,
+          createFakeRpcClient(postJson),
+          bot,
+          false,
+        ).removeMcp;
         return () => mutateAsync("conn-1");
       },
       response: { removed: true, connectionId: "conn-1" },
@@ -84,9 +90,14 @@ describe("Bot settings public queries", () => {
     {
       name: "routines",
       read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
-        client.fetchQuery(routinesQueryOptions(key, { postJson }, bot)),
+        client.fetchQuery(routinesQueryOptions(key, createFakeRpcClient(postJson), bot)),
       useWrite(postJson: () => Promise<unknown>) {
-        const { mutateAsync } = useBotRoutines(environment, { postJson }, bot, false).remove;
+        const { mutateAsync } = useBotRoutines(
+          environment,
+          createFakeRpcClient(postJson),
+          bot,
+          false,
+        ).remove;
         return () => mutateAsync({ routineId: "routine-1" });
       },
       response: { deleted: true, routineId: "routine-1" },
@@ -95,11 +106,12 @@ describe("Bot settings public queries", () => {
     {
       name: "model access",
       read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
-        client.fetchQuery(modelAccessOverviewQueryOptions(key, { postJson }, bot)),
+        client.fetchQuery(modelAccessOverviewQueryOptions(key, createFakeRpcClient(postJson), bot)),
       useWrite(postJson: () => Promise<unknown>) {
-        const { mutateAsync } = useModelAccessMutations(environment, {
-          postJson,
-        }).disconnectCredential;
+        const { mutateAsync } = useModelAccessMutations(
+          environment,
+          createFakeRpcClient(postJson),
+        ).disconnectCredential;
         return () => mutateAsync({ credentialId: "credential-1" });
       },
       response: { deleted: true, credentialId: "credential-1", updatedBotIds: [] },
@@ -108,6 +120,7 @@ describe("Bot settings public queries", () => {
         credentials: [],
         detectedClis: [],
         codingPlans: [],
+        botModels: [],
         quotaWindows: [],
       },
     },

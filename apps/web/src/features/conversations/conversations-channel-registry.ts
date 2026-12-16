@@ -12,11 +12,8 @@ import { createLoopbackChannelCarrier } from "@sigo/relay/channel-client";
 
 import { pageOrigin } from "../account/page-location.ts";
 import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
-import {
-  ensureLocalProtocolReady,
-  environmentKey,
-  type EnvironmentClient,
-} from "../environment/environment-api.ts";
+import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
+import { ensureLocalProtocolReady } from "../environment/local-protocol.ts";
 import { RemoteAccessRefused } from "../environment/remote-access.ts";
 import { openEnvironmentStreamTransport } from "../environment/stream-channel-transports.ts";
 import { clearWebEnvironment, webAccess } from "../security/access-scopes.ts";

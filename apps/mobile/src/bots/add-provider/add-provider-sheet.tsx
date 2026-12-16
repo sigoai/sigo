@@ -25,7 +25,6 @@ import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { createMobileBotTransport } from "../../environment-api.ts";
 import { relayConnectionFor } from "../../environment/relay.ts";
 import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
 import { Icon, Sheet, SheetScrollView, type SheetController } from "../../ui/index.ts";
@@ -282,7 +281,7 @@ export interface AddProviderSheetProps {
 /**
  * Stateful mobile `Add provider` sheet (`IOSAddProvider`, ADR-0070 / Decision 0132).
  * Driven by `@sigo/model-access/headless` and sends keys exclusively through the device's
- * E2E encrypted Relay channel (`createMobileBotTransport`) to the target computer.
+ * E2E encrypted Relay channel  to the target computer.
  */
 export function AddProviderSheet({
   controller,
@@ -303,8 +302,7 @@ export function AddProviderSheet({
   onManageCredential,
 }: AddProviderSheetProps) {
   const connection = relayConnectionFor(service, environmentId);
-  const transport = createMobileBotTransport(connection);
-  const mutations = useModelAccessMutations(connection.id, transport);
+  const mutations = useModelAccessMutations(connection.id, connection.rpc);
 
   function closeSheet() {
     controller.cancel();
@@ -346,7 +344,7 @@ export function AddProviderSheet({
   const balanceQuery = useQuery(
     credentialBalanceQueryOptions(
       connection.id,
-      transport,
+      connection.rpc,
       flow.balanceTarget.credentialId,
       flow.balanceTarget.enabled,
     ),

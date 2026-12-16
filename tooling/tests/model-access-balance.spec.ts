@@ -16,10 +16,10 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { BOT_API_PATHS } from "../../contexts/bots/src/contract.ts";
-import { MODEL_ACCESS_API_PATHS } from "../../contexts/model-access/src/contract.ts";
 import { startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { MODEL_ACCESS_TEST_PATHS } from "./proto-backend/model-access.ts";
 
 // SIGO-848: black-box verification of all 14 Model Access routes, live provider balance queries
 // against fake OpenRouter/DeepSeek endpoints (parity matrix section 8 gap), custom endpoint
@@ -197,7 +197,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
         .object({ credential: z.object({ id: z.string(), keyLast4: z.string() }) })
         .parse(
           await (
-            await owner(MODEL_ACCESS_API_PATHS.connectCredential, {
+            await owner(MODEL_ACCESS_TEST_PATHS.connectCredential, {
               provider: "openrouter",
               apiKey: openRouterKey,
             })
@@ -209,7 +209,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
         .object({ credential: z.object({ id: z.string(), keyLast4: z.string() }) })
         .parse(
           await (
-            await owner(MODEL_ACCESS_API_PATHS.connectCredential, {
+            await owner(MODEL_ACCESS_TEST_PATHS.connectCredential, {
               provider: "deepseek",
               apiKey: deepSeekKey,
             })
@@ -219,7 +219,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
 
       const anthConnect = z.object({ credential: z.object({ id: z.string() }) }).parse(
         await (
-          await owner(MODEL_ACCESS_API_PATHS.connectCredential, {
+          await owner(MODEL_ACCESS_TEST_PATHS.connectCredential, {
             provider: "anthropic",
             apiKey: anthropicKey,
           })
@@ -227,7 +227,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
       );
 
       // 2. Query credentials/balance against fake OpenRouter (USD), DeepSeek (CNY), and Anthropic (unsupported).
-      const orBalanceRes = await owner(MODEL_ACCESS_API_PATHS.getCredentialBalance, {
+      const orBalanceRes = await owner(MODEL_ACCESS_TEST_PATHS.getCredentialBalance, {
         credentialId: orConnect.credential.id,
       });
       expect(orBalanceRes.status).toBe(200);
@@ -245,7 +245,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
         fakeOpenRouter.requests.some((r) => r.method === "GET" && r.url.endsWith("/credits")),
       ).toBe(true);
 
-      const dsBalanceRes = await owner(MODEL_ACCESS_API_PATHS.getCredentialBalance, {
+      const dsBalanceRes = await owner(MODEL_ACCESS_TEST_PATHS.getCredentialBalance, {
         credentialId: dsConnect.credential.id,
       });
       expect(dsBalanceRes.status).toBe(200);
@@ -261,7 +261,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
         fakeDeepSeek.requests.some((r) => r.method === "GET" && r.url.endsWith("/user/balance")),
       ).toBe(true);
 
-      const anthBalanceRes = await owner(MODEL_ACCESS_API_PATHS.getCredentialBalance, {
+      const anthBalanceRes = await owner(MODEL_ACCESS_TEST_PATHS.getCredentialBalance, {
         credentialId: anthConnect.credential.id,
       });
       expect(anthBalanceRes.status).toBe(200);
@@ -272,13 +272,13 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
       });
 
       // Unknown credential returns 404 credential_not_found.
-      const missingBalance = await owner(MODEL_ACCESS_API_PATHS.getCredentialBalance, {
+      const missingBalance = await owner(MODEL_ACCESS_TEST_PATHS.getCredentialBalance, {
         credentialId: "cred_missing_9999",
       });
       expect(missingBalance.status).toBe(404);
 
       // 3. Discover custom models + reject plain HTTP + connect keyless custom HTTPS endpoint.
-      const plainHttp = await owner(MODEL_ACCESS_API_PATHS.connectCustomEndpoint, {
+      const plainHttp = await owner(MODEL_ACCESS_TEST_PATHS.connectCustomEndpoint, {
         baseUrl: "http://api.example.com/v1",
         protocol: "openai-completions",
         modelId: "gpt-4o-mini",
@@ -286,7 +286,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
       expect(plainHttp.status).toBe(400);
 
       const customUrl = `${fakeCustomHttps.baseUrl}/v1`;
-      const discoveredRes = await owner(MODEL_ACCESS_API_PATHS.discoverCustomModels, {
+      const discoveredRes = await owner(MODEL_ACCESS_TEST_PATHS.discoverCustomModels, {
         baseUrl: customUrl,
         protocol: "openai-completions",
       });
@@ -296,7 +296,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
         models: ["qwen2.5-coder:32b", "llama3.3:70b"],
       });
 
-      const customConnectRes = await owner(MODEL_ACCESS_API_PATHS.connectCustomEndpoint, {
+      const customConnectRes = await owner(MODEL_ACCESS_TEST_PATHS.connectCustomEndpoint, {
         baseUrl: customUrl,
         protocol: "openai-completions",
         modelId: "llama3.3:70b",
@@ -305,14 +305,14 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
 
       // 4. Quota report -> get -> clear lifecycle.
       const resetsAt = Date.now() + 30 * 60_000;
-      const repRes = await owner(MODEL_ACCESS_API_PATHS.reportQuota, {
+      const repRes = await owner(MODEL_ACCESS_TEST_PATHS.reportQuota, {
         subscriptionKey: "cli:codex",
         resetsAt,
         reason: "5-hour usage limit reached",
       });
       expect(repRes.status).toBe(200);
 
-      const quotaRes = await owner(MODEL_ACCESS_API_PATHS.getQuota, {});
+      const quotaRes = await owner(MODEL_ACCESS_TEST_PATHS.getQuota, {});
       expect(quotaRes.status).toBe(200);
       const quotaJson = z
         .object({
@@ -325,7 +325,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
       );
       expect(quotaJson.nextWakeAt).toBe(resetsAt);
 
-      const clearRes = await owner(MODEL_ACCESS_API_PATHS.clearQuota, {
+      const clearRes = await owner(MODEL_ACCESS_TEST_PATHS.clearQuota, {
         subscriptionKey: "cli:codex",
       });
       expect(clearRes.status).toBe(200);
@@ -402,10 +402,10 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
       expect(botRes.status).toBe(200);
       const { bot } = z.object({ bot: z.object({ id: z.string() }) }).parse(await botRes.json());
 
-      const detectBefore = await owner(MODEL_ACCESS_API_PATHS.detectCli, {});
+      const detectBefore = await owner(MODEL_ACCESS_TEST_PATHS.detectCli, {});
       expect(detectBefore.status).toBe(200);
 
-      const slotsRes = await owner(MODEL_ACCESS_API_PATHS.updateSlots, {
+      const slotsRes = await owner(MODEL_ACCESS_TEST_PATHS.updateSlots, {
         botId: bot.id,
         brain: {
           mode: "subscription_cli",
@@ -421,7 +421,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
       expect(slotsJson.readiness.state).toBe("sign_in_required");
 
       // Launch sign-in terminal -> executes fake `codex login`.
-      const signInRes = await owner(MODEL_ACCESS_API_PATHS.signIn, { codingPlan: "codex" });
+      const signInRes = await owner(MODEL_ACCESS_TEST_PATHS.signIn, { codingPlan: "codex" });
       expect(signInRes.status).toBe(200);
       const signInJson = z
         .object({
@@ -445,7 +445,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
             const overview = z
               .object({ readiness: z.object({ state: z.string() }) })
               .parse(
-                await (await owner(MODEL_ACCESS_API_PATHS.overview, { botId: bot.id })).json(),
+                await (await owner(MODEL_ACCESS_TEST_PATHS.overview, { botId: bot.id })).json(),
               );
             return overview.readiness.state;
           },

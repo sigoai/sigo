@@ -1,3 +1,4 @@
+import { createDaemonRpcSession } from "@sigo/daemon-protocol";
 import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
 import type { LayoutNode } from "@sigo/layout/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -23,6 +24,14 @@ import { CanvasStage } from "./canvas-stage.ts";
 import { resolveWorkbench, WorkbenchContext } from "./workbench-context.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 import { PaneActions, WorkbenchTabPanel } from "./workbench-tab-panel.tsx";
+
+/** Client for fixtures whose subject never issues a typed RPC. */
+const noRpc = createDaemonRpcSession({
+  open() {
+    throw new Error("Unexpected RPC.");
+  },
+  isGateError: () => false,
+}).rpc;
 
 function createMockRenderer(): TerminalRenderer {
   return {
@@ -129,6 +138,7 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
 
     const client: EnvironmentClient = {
       target: baseWorkbench.client.target,
+      rpc: noRpc,
       connection: baseWorkbench.client.connection,
       channel: baseWorkbench.client.channel,
       api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
@@ -401,6 +411,7 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
     if (!baseWorkbench) throw new Error("Expected local workbench fixture");
     const client: EnvironmentClient = {
       target: baseWorkbench.client.target,
+      rpc: noRpc,
       connection: baseWorkbench.client.connection,
       channel: baseWorkbench.client.channel,
       api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),

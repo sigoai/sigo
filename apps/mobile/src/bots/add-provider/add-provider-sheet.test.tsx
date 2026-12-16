@@ -94,13 +94,7 @@ vi.mock("../../ui/index.ts", async () => {
 });
 
 vi.mock("../../environment/relay.ts", () => ({
-  relayConnectionFor: () => ({ id: "env-key" }),
-}));
-
-vi.mock("../../environment-api.ts", () => ({
-  createMobileBotTransport: () => ({
-    postJson: (path: string, body: Record<string, unknown>) => transport.postJson(path, body),
-  }),
+  relayConnectionFor: () => ({ id: "env-key", rpc: transport.rpc }),
 }));
 
 const { AddProviderSheet } = await import("./add-provider-sheet.tsx");
@@ -272,9 +266,7 @@ describe("mobile AddProviderSheet (IOSAddProvider, SIGO-808)", () => {
     });
     await flush();
 
-    const connectCall = transport.postRequests.filter(
-      (r) => r.path === "/api/models/credentials/connect",
-    )[1];
+    const connectCall = transport.postRequests.filter((r) => r.method === "ConnectCredential")[1];
     expect(connectCall?.body as unknown as ConnectModelCredentialRequest).toEqual({
       provider: "anthropic",
       apiKey: "sk-ant-api03-valid-4f2a",
@@ -300,9 +292,7 @@ describe("mobile AddProviderSheet (IOSAddProvider, SIGO-808)", () => {
     await act(async () => opusOption?.props.onPress());
     await flush();
 
-    expect(
-      transport.postRequests.find((r) => r.path === "/api/models/slots/update")?.body,
-    ).toMatchObject({
+    expect(transport.postRequests.find((r) => r.method === "UpdateSlots")?.body).toMatchObject({
       botId: "bot_iris",
       brain: {
         mode: "byok_api",

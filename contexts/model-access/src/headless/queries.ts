@@ -1,3 +1,4 @@
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { queryKeys } from "@sigo/state/react";
 import {
   useMutation,
@@ -19,7 +20,6 @@ import {
   replaceModelCredential,
   startCodingPlanSignIn,
   updateModelSlots,
-  type ModelAccessApiTransport,
 } from "../client.ts";
 import type {
   CliSubscriptionKind,
@@ -44,13 +44,13 @@ function balanceKey(key: string, credentialId: string) {
 
 export function modelAccessOverviewQueryOptions(
   key: string,
-  transport: ModelAccessApiTransport,
+  rpc: DaemonRpcClient,
   botId: string | undefined,
   enabled = true,
 ): UseQueryOptions<ModelAccessOverviewResponse> {
   return {
     queryKey: overviewKey(key, botId),
-    queryFn: ({ signal }) => getModelAccessOverview(transport, botId ? { botId } : {}, signal),
+    queryFn: ({ signal }) => getModelAccessOverview(rpc, botId ? { botId } : {}, signal),
     enabled,
     staleTime: 10_000,
   };
@@ -59,13 +59,13 @@ export function modelAccessOverviewQueryOptions(
 /** Live on-demand balance query for OpenRouter, DeepSeek, or Kimi credentials (never persisted). */
 export function credentialBalanceQueryOptions(
   key: string,
-  transport: ModelAccessApiTransport,
+  rpc: DaemonRpcClient,
   credentialId: string,
   enabled = true,
 ): UseQueryOptions<CredentialBalanceResult> {
   return {
     queryKey: balanceKey(key, credentialId),
-    queryFn: ({ signal }) => getCredentialBalance(transport, { credentialId }, signal),
+    queryFn: ({ signal }) => getCredentialBalance(rpc, { credentialId }, signal),
     enabled,
     staleTime: 30_000,
     retry: false,
@@ -109,10 +109,7 @@ export interface ModelAccessMutations {
   readonly signIn: Mutation<typeof startCodingPlanSignIn, CliSubscriptionKind>;
 }
 
-export function useModelAccessMutations(
-  key: string,
-  transport: ModelAccessApiTransport,
-): ModelAccessMutations {
+export function useModelAccessMutations(key: string, rpc: DaemonRpcClient): ModelAccessMutations {
   const queryClient = useQueryClient();
   const policy = {
     mutationKey: queryKeys.environment(key, "model-access"),
@@ -130,54 +127,50 @@ export function useModelAccessMutations(
 
   const detectClis = useMutation({
     ...policy,
-    mutationFn: () => detectCliAgents(transport),
+    mutationFn: () => detectCliAgents(rpc),
     onSuccess: invalidate,
   });
 
   const connectCredential = useMutation({
     ...policy,
-    mutationFn: (request: ConnectModelCredentialRequest) =>
-      connectModelCredential(transport, request),
+    mutationFn: (request: ConnectModelCredentialRequest) => connectModelCredential(rpc, request),
     onSuccess: invalidateAll,
   });
 
   const replaceCredential = useMutation({
     ...policy,
-    mutationFn: (request: ReplaceModelCredentialRequest) =>
-      replaceModelCredential(transport, request),
+    mutationFn: (request: ReplaceModelCredentialRequest) => replaceModelCredential(rpc, request),
     onSuccess: invalidateAll,
   });
 
   const recheckCredential = useMutation({
     ...policy,
-    mutationFn: (request: RecheckModelCredentialRequest) =>
-      recheckModelCredential(transport, request),
+    mutationFn: (request: RecheckModelCredentialRequest) => recheckModelCredential(rpc, request),
     onSuccess: invalidateAll,
   });
 
   const disconnectCredential = useMutation({
     ...policy,
     mutationFn: (request: DisconnectModelCredentialRequest) =>
-      disconnectModelCredential(transport, request),
+      disconnectModelCredential(rpc, request),
     onSuccess: invalidateAll,
   });
 
   // Custom endpoint (SIGO-806)
   const discoverCustomModelsMutation = useMutation({
     ...policy,
-    mutationFn: (request: DiscoverCustomModelsRequest) => discoverCustomModels(transport, request),
+    mutationFn: (request: DiscoverCustomModelsRequest) => discoverCustomModels(rpc, request),
   });
 
   const connectCustomEndpointMutation = useMutation({
     ...policy,
-    mutationFn: (request: ConnectCustomEndpointRequest) =>
-      connectCustomEndpoint(transport, request),
+    mutationFn: (request: ConnectCustomEndpointRequest) => connectCustomEndpoint(rpc, request),
     onSuccess: invalidate,
   });
 
   const updateSlots = useMutation({
     ...policy,
-    mutationFn: (request: UpdateModelSlotsRequest) => updateModelSlots(transport, request),
+    mutationFn: (request: UpdateModelSlotsRequest) => updateModelSlots(rpc, request),
     onSuccess({ slots }) {
       return queryClient.invalidateQueries({
         queryKey: overviewKey(key, slots.botId),
@@ -188,14 +181,13 @@ export function useModelAccessMutations(
 
   const clearQuota = useMutation({
     ...policy,
-    mutationFn: (subscriptionKey: string) => clearQuotaWindow(transport, { subscriptionKey }),
+    mutationFn: (subscriptionKey: string) => clearQuotaWindow(rpc, { subscriptionKey }),
     onSuccess: invalidate,
   });
 
   const signIn = useMutation({
     ...policy,
-    mutationFn: (codingPlan: CliSubscriptionKind) =>
-      startCodingPlanSignIn(transport, { codingPlan }),
+    mutationFn: (codingPlan: CliSubscriptionKind) => startCodingPlanSignIn(rpc, { codingPlan }),
   });
 
   return {

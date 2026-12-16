@@ -27,35 +27,6 @@ export type ConnectionGrantLevel = (typeof CONNECTION_GRANT_LEVELS)[number];
 export const CONNECTOR_EFFECT_CLASSES = ["read", "own_write", "external_send"] as const;
 export type ConnectorEffectClass = (typeof CONNECTOR_EFFECT_CLASSES)[number];
 
-/** Host daemon HTTP API paths for `@sigo/connectors` (ADR-0014 / ADR-0031). */
-export const CONNECTOR_API_PATHS: {
-  readonly list: "/api/connectors/list";
-  readonly oauthStart: "/api/connectors/oauth/start";
-  readonly oauthComplete: "/api/connectors/oauth/complete";
-  readonly tokenConnect: "/api/connectors/token/connect";
-  readonly disconnect: "/api/connectors/disconnect";
-  readonly setGrant: "/api/connectors/grants/set";
-  readonly mcpInspect: "/api/connectors/mcp/inspect";
-  readonly mcpSave: "/api/connectors/mcp/save";
-  readonly mcpRefresh: "/api/connectors/mcp/refresh";
-  readonly mcpApproveDrift: "/api/connectors/mcp/approve-drift";
-  readonly mcpRemove: "/api/connectors/mcp/remove";
-  readonly execute: "/api/connectors/execute";
-} = {
-  list: "/api/connectors/list",
-  oauthStart: "/api/connectors/oauth/start",
-  oauthComplete: "/api/connectors/oauth/complete",
-  tokenConnect: "/api/connectors/token/connect",
-  disconnect: "/api/connectors/disconnect",
-  setGrant: "/api/connectors/grants/set",
-  mcpInspect: "/api/connectors/mcp/inspect",
-  mcpSave: "/api/connectors/mcp/save",
-  mcpRefresh: "/api/connectors/mcp/refresh",
-  mcpApproveDrift: "/api/connectors/mcp/approve-drift",
-  mcpRemove: "/api/connectors/mcp/remove",
-  execute: "/api/connectors/execute",
-};
-
 /** Tool declared by a first-party Connector manifest with a fixed `EffectClass`. */
 export interface ConnectorToolManifest {
   readonly name: string;

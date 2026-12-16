@@ -1,6 +1,6 @@
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { useQueries } from "@tanstack/react-query";
 
-import type { ModelAccessApiTransport } from "../client.ts";
 import {
   getModelProvider,
   type CredentialBalanceResult,
@@ -12,7 +12,7 @@ import { credentialBalanceQueryOptions, modelAccessOverviewQueryOptions } from "
 export interface ComputerModelsTarget {
   readonly environmentId: string;
   readonly queryKey: string;
-  readonly transport: ModelAccessApiTransport;
+  readonly rpc: DaemonRpcClient;
 }
 
 export interface ComputerModelsQueryResult {
@@ -31,7 +31,7 @@ export function useComputerModelsOverviews(
 ): ComputerModelsQueryResult {
   const overviewQueries = useQueries({
     queries: onlineTargets.map((target) =>
-      modelAccessOverviewQueryOptions(target.queryKey, target.transport, undefined, true),
+      modelAccessOverviewQueryOptions(target.queryKey, target.rpc, undefined, true),
     ),
   });
 
@@ -63,7 +63,7 @@ export function useComputerModelsOverviews(
 
   const balanceQueries = useQueries({
     queries: balanceTargets.map(({ target, credential }) =>
-      credentialBalanceQueryOptions(target.queryKey, target.transport, credential.id, true),
+      credentialBalanceQueryOptions(target.queryKey, target.rpc, credential.id, true),
     ),
   });
 

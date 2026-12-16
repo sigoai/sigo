@@ -20,22 +20,14 @@ import type {
 import { z } from "zod";
 
 import {
-  approveMcpDriftResponseSchema,
-  completeConnectorOAuthResponseSchema,
-  connectConnectorTokenResponseSchema,
   connectionGrantSchema,
   connectionViewSchema,
   connectorManifestSchema,
-  disconnectConnectorResponseSchema,
   executeConnectorToolResponseSchema,
   inspectMcpServerResponseSchema,
-  listConnectorsResponseSchema,
   mcpFrozenManifestSchema,
   mcpManifestDiffSchema,
-  refreshMcpServerResponseSchema,
   removeMcpServerResponseSchema,
-  saveMcpServerResponseSchema,
-  setConnectionGrantResponseSchema,
   startConnectorOAuthResponseSchema,
   type ApproveMcpDriftResponse,
   type CompleteConnectorOAuthResponse,
@@ -171,12 +163,12 @@ export function decodeProtoConnectionGrant(proto: ProtoConnectionGrant): Connect
 export function decodeProtoListConnectorsResponse(
   proto: ProtoListConnectorsResponse,
 ): ListConnectorsResponse {
-  return listConnectorsResponseSchema.parse({
+  return {
     environmentId: proto.environmentId,
     catalog: proto.catalog.map(decodeProtoConnectorManifest),
     connections: proto.connections.map(decodeProtoConnectionView),
     grants: proto.grants.map(decodeProtoConnectionGrant),
-  });
+  };
 }
 
 export function decodeProtoStartOAuthResponse(
@@ -194,40 +186,40 @@ export function decodeProtoCompleteOAuthResponse(
   proto: ProtoCompleteConnectorOAuthResponse,
 ): CompleteConnectorOAuthResponse {
   if (!proto.connection) throw new Error("CompleteConnectorOAuthResponse omitted connection.");
-  return completeConnectorOAuthResponseSchema.parse({
+  return {
     connection: decodeProtoConnectionView(proto.connection),
     ...(proto.grant !== undefined && { grant: decodeProtoConnectionGrant(proto.grant) }),
     updatedExisting: proto.updatedExisting,
-  });
+  };
 }
 
 export function decodeProtoConnectTokenResponse(
   proto: ProtoConnectConnectorTokenResponse,
 ): ConnectConnectorTokenResponse {
   if (!proto.connection) throw new Error("ConnectConnectorTokenResponse omitted connection.");
-  return connectConnectorTokenResponseSchema.parse({
+  return {
     connection: decodeProtoConnectionView(proto.connection),
     ...(proto.grant !== undefined && { grant: decodeProtoConnectionGrant(proto.grant) }),
     updatedExisting: proto.updatedExisting,
-  });
+  };
 }
 
 export function decodeProtoDisconnectResponse(
   proto: ProtoDisconnectConnectorResponse,
 ): DisconnectConnectorResponse {
   if (!proto.connection) throw new Error("DisconnectConnectorResponse omitted connection.");
-  return disconnectConnectorResponseSchema.parse({
+  return {
     connection: decodeProtoConnectionView(proto.connection),
-  });
+  };
 }
 
 export function decodeProtoSetGrantResponse(
   proto: ProtoSetConnectionGrantResponse,
 ): SetConnectionGrantResponse {
   if (!proto.grant) throw new Error("SetConnectionGrantResponse omitted grant.");
-  return setConnectionGrantResponseSchema.parse({
+  return {
     grant: decodeProtoConnectionGrant(proto.grant),
-  });
+  };
 }
 
 export function decodeProtoInspectMcpResponse(
@@ -254,11 +246,11 @@ export function decodeProtoSaveMcpResponse(
   if (!proto.connection || !proto.manifest) {
     throw new Error("SaveMcpServerResponse omitted connection or manifest.");
   }
-  return saveMcpServerResponseSchema.parse({
+  return {
     connection: decodeProtoConnectionView(proto.connection),
     manifest: decodeProtoMcpManifest(proto.manifest),
     ...(proto.grant !== undefined && { grant: decodeProtoConnectionGrant(proto.grant) }),
-  });
+  };
 }
 
 export function decodeProtoRefreshMcpResponse(
@@ -267,11 +259,11 @@ export function decodeProtoRefreshMcpResponse(
   if (!proto.connection || !proto.manifest || !proto.diff) {
     throw new Error("RefreshMcpServerResponse omitted connection, manifest, or diff.");
   }
-  return refreshMcpServerResponseSchema.parse({
+  return {
     connection: decodeProtoConnectionView(proto.connection),
     manifest: decodeProtoMcpManifest(proto.manifest),
     diff: decodeProtoMcpDiff(proto.diff),
-  });
+  };
 }
 
 export function decodeProtoApproveMcpDriftResponse(
@@ -280,10 +272,10 @@ export function decodeProtoApproveMcpDriftResponse(
   if (!proto.connection || !proto.manifest) {
     throw new Error("ApproveMcpDriftResponse omitted connection or manifest.");
   }
-  return approveMcpDriftResponseSchema.parse({
+  return {
     connection: decodeProtoConnectionView(proto.connection),
     manifest: decodeProtoMcpManifest(proto.manifest),
-  });
+  };
 }
 
 export function decodeProtoRemoveMcpResponse(

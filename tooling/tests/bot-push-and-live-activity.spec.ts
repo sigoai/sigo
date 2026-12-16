@@ -241,19 +241,19 @@ test.describe("Bot DecisionCard and Routine hit push alerts + iOS Live Activity 
       expect(pendingCard).toBeTruthy();
 
       // 2. Create a Routine and fire it twice (first pushes, second suppressed by cooldown).
-      const routine = await createRoutine(comp.routineTransport, {
+      const routine = await createRoutine(comp.rpc, {
         botId,
         name: "Nightly Billing Audit",
         trigger: { kind: "schedule", scheduleKind: "interval", intervalMs: 3_600_000 },
         instructions: "Check billing anomalies.",
         cooldownMs: 300_000,
       });
-      const runFirst = await runRoutineNow(comp.routineTransport, {
+      const runFirst = await runRoutineNow(comp.rpc, {
         routineId: routine.routine.id,
         triggerSummary: "Scheduled check",
       });
       expect(runFirst.executed).toBe(true);
-      const runSecond = await runRoutineNow(comp.routineTransport, {
+      const runSecond = await runRoutineNow(comp.rpc, {
         routineId: routine.routine.id,
         triggerSummary: "Cooldown check",
       });
@@ -316,7 +316,7 @@ test.describe("Bot DecisionCard and Routine hit push alerts + iOS Live Activity 
       }
 
       // Muting the Bot withdraws previously delivered active alerts ("handled").
-      await setBotRoutineMute(comp.routineTransport, { botId, muted: true });
+      await setBotRoutineMute(comp.rpc, { botId, muted: true });
       await expect
         .poll(() => pushedAlerts.map(decryptPush).some((d) => d.state === "handled"), {
           timeout: 15_000,

@@ -1,3 +1,5 @@
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import type {
   CodingPlanReadiness,
   ConnectCustomEndpointResponse,
@@ -62,7 +64,7 @@ export function createDefaultCredential(): ModelCredentialSummary {
 }
 
 export interface AddProviderTransportHarness {
-  readonly postRequests: Array<{ path: string; body: Record<string, unknown> }>;
+  readonly postRequests: Array<{ method: string; body: Record<string, unknown> }>;
   nextConnectResult: MockResult<ConnectModelCredentialResponse>;
   nextReplaceResult: MockResult<ReplaceModelCredentialResponse>;
   nextRecheckResult: MockResult<RecheckModelCredentialResponse>;
@@ -71,11 +73,11 @@ export interface AddProviderTransportHarness {
   nextCustomDiscoverResult: MockResult<DiscoverCustomModelsResponse>;
   nextCustomConnectResult: MockResult<ConnectCustomEndpointResponse>;
   reset(): void;
-  postJson(path: string, body: Record<string, unknown>): Promise<unknown>;
+  readonly rpc: DaemonRpcClient;
 }
 
 export function createAddProviderTransportHarness(): AddProviderTransportHarness {
-  const postRequests: Array<{ path: string; body: Record<string, unknown> }> = [];
+  const postRequests: Array<{ method: string; body: Record<string, unknown> }> = [];
   const harness: AddProviderTransportHarness = {
     postRequests,
     nextConnectResult: { ok: false, error: new Error("uninitialized") },
@@ -179,36 +181,36 @@ export function createAddProviderTransportHarness(): AddProviderTransportHarness
         },
       };
     },
-    async postJson(path, body) {
-      postRequests.push({ path, body });
-      if (path === "/api/models/credentials/connect") {
+    rpc: createFakeRpcClient(({ method, input: body }) => {
+      postRequests.push({ method, body });
+      if (method === "ConnectCredential") {
         if (!harness.nextConnectResult.ok) throw harness.nextConnectResult.error;
         return harness.nextConnectResult.response;
       }
-      if (path === "/api/models/credentials/replace") {
+      if (method === "ReplaceCredential") {
         if (!harness.nextReplaceResult.ok) throw harness.nextReplaceResult.error;
         return harness.nextReplaceResult.response;
       }
-      if (path === "/api/models/credentials/recheck") {
+      if (method === "RecheckCredential") {
         if (!harness.nextRecheckResult.ok) throw harness.nextRecheckResult.error;
         return harness.nextRecheckResult.response;
       }
-      if (path === "/api/models/credentials/disconnect") {
+      if (method === "DisconnectCredential") {
         if (!harness.nextDisconnectResult.ok) throw harness.nextDisconnectResult.error;
         return harness.nextDisconnectResult.response;
       }
-      if (path === "/api/models/credentials/balance") {
+      if (method === "GetCredentialBalance") {
         return harness.nextBalanceResult;
       }
-      if (path === "/api/models/custom/models") {
+      if (method === "DiscoverCustomModels") {
         if (!harness.nextCustomDiscoverResult.ok) throw harness.nextCustomDiscoverResult.error;
         return harness.nextCustomDiscoverResult.response;
       }
-      if (path === "/api/models/credentials/connect-custom") {
+      if (method === "ConnectCustomEndpoint") {
         if (!harness.nextCustomConnectResult.ok) throw harness.nextCustomConnectResult.error;
         return harness.nextCustomConnectResult.response;
       }
-      if (path === "/api/models/slots/update") {
+      if (method === "UpdateSlots") {
         return {
           slots: {
             botId: String(body["botId"] ?? "bot_iris"),
@@ -219,14 +221,14 @@ export function createAddProviderTransportHarness(): AddProviderTransportHarness
           readiness: { state: "ready", fix: null, checkedAt: 2 },
         };
       }
-      if (path === "/api/models/sign-in") {
+      if (method === "StartCodingPlanSignIn") {
         return {
           terminal: { coreId: "core_1", address: "t-sign-in" },
           command: "claude auth login",
         };
       }
       return {};
-    },
+    }),
   };
   harness.reset();
   return harness;
