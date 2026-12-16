@@ -368,6 +368,7 @@ struct SessionInner {
     state: Mutex<SessionState>,
     write_notify: Notify,
     closer: CarrierCloser,
+    // Publish with `send_replace`: `send` drops the value while nobody is subscribed.
     auth_tx: watch::Sender<Option<Result<(), MuxError>>>,
     closed_tx: watch::Sender<Option<MuxError>>,
     reply: Vec<u8>,
@@ -388,9 +389,9 @@ impl SessionInner {
         };
         if should_notify {
             if self.auth_tx.borrow().is_none() {
-                let _ = self.auth_tx.send(Some(Err(err.clone())));
+                self.auth_tx.send_replace(Some(Err(err.clone())));
             }
-            let _ = self.closed_tx.send(Some(err.clone()));
+            self.closed_tx.send_replace(Some(err.clone()));
             self.closer.close(err.to_string());
             self.write_notify.notify_waiters();
         }
@@ -400,7 +401,7 @@ impl SessionInner {
         let mut state = self.state.lock().expect("session lock poisoned");
         if !state.authenticated {
             state.authenticated = true;
-            let _ = self.auth_tx.send(Some(Ok(())));
+            self.auth_tx.send_replace(Some(Ok(())));
         }
     }
 }
@@ -846,7 +847,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
             }
             state.pending_auth = false;
             state.authenticated = true;
-            let _ = inner.auth_tx.send(Some(Ok(())));
+            inner.auth_tx.send_replace(Some(Ok(())));
             return Ok(());
         }
 
@@ -1299,3 +1300,6 @@ impl MuxStream {
 pub fn handshake_to_mux(err: HandshakeError) -> MuxError {
     MuxError::Transport(err)
 }
+
+#[cfg(test)]
+mod prop_tests;
