@@ -84,6 +84,8 @@ test("reviews and turns off an isolated public Explainer", async ({ page, browse
     await expect(publicButton).toBeVisible();
     const panel = page.getByRole("dialog", { name: "Share" });
     if (!(await panel.isVisible())) await publicButton.click();
+    await expect(panel.getByRole("switch", { name: "Public link" })).toBeInViewport();
+    await expect(panel.getByRole("button", { name: "Public link options" })).toBeInViewport();
     await capture(page, "DeskExplainerShare", "public");
     const href = await panel.locator("[title^='https://pages.sigo.sh/e/']").getAttribute("title");
     expect(href).toBeTruthy();
@@ -117,6 +119,8 @@ test("reviews and turns off an isolated public Explainer", async ({ page, browse
     await reader.setViewportSize({ width: 390, height: 844 });
     await expect(reader.getByRole("contentinfo")).toBeInViewport();
     await capture(reader, "WebExplainerPublicPhone", "published");
+    await page.bringToFront();
+    if (!(await panel.isVisible())) await publicButton.click();
     await panel.getByRole("switch", { name: "Public link" }).click();
     await capture(page, "DeskExplainerShare", "turn-off");
     await panel.getByRole("button", { name: "Turn off", exact: true }).click();
