@@ -9,6 +9,7 @@ import { queryKeys } from "@sigo/state/react";
 import {
   searchWorkspaceTaskLabels,
   taskLabelsCollectionDescriptor,
+  taskLabelGroupsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
 } from "@sigo/tasks/client";
@@ -62,31 +63,39 @@ export function useTaskLabelPaletteSource({
     (replica) => replica.getCollection(taskLabelsCollectionDescriptor),
     EMPTY,
   );
+  const groups = useCollectionRows(
+    session,
+    (replica) => replica.getCollection(taskLabelGroupsCollectionDescriptor),
+    EMPTY,
+  );
   const workspaceId = bridge?.workspace.id;
   const workspaceName = bridge?.workspace.name;
   const localItems = useMemo(() => {
     if (workspaceId === undefined || workspaceName === undefined || labels.length === 0)
       return EMPTY;
     const counts = countOpenTaskLabels(tasks, statuses, buildTaskLabelIndex(labels));
-    return labels.flatMap((label) =>
-      isCanonicalTaskLabel(label) && label.archivedAt === null
-        ? [
-            taskLabelPaletteItem({
-              workspaceId,
-              workspaceName,
-              labelId: label.id,
-              name: label.name,
-              color: label.color,
-              openCount: counts.get(label.id) ?? 0,
-            }),
-          ]
-        : [],
-    );
-  }, [labels, statuses, tasks, workspaceId, workspaceName]);
+    const groupNames = new Map(groups.map(({ id, name }) => [id, name]));
+    return labels.flatMap((label) => {
+      if (!isCanonicalTaskLabel(label) || label.archivedAt !== null) return [];
+      const groupName = label.groupId === null ? undefined : groupNames.get(label.groupId);
+      return [
+        taskLabelPaletteItem({
+          workspaceId,
+          workspaceName,
+          labelId: label.id,
+          name: label.name,
+          color: label.color,
+          ...(groupName !== undefined && { groupName }),
+          openCount: counts.get(label.id) ?? 0,
+        }),
+      ];
+    });
+  }, [groups, labels, statuses, tasks, workspaceId, workspaceName]);
   const localReady =
     session !== null &&
     isWorkspaceSyncCollectionReady(session.getCollection(tasksCollectionDescriptor)) &&
-    isWorkspaceSyncCollectionReady(session.getCollection(taskLabelsCollectionDescriptor));
+    isWorkspaceSyncCollectionReady(session.getCollection(taskLabelsCollectionDescriptor)) &&
+    isWorkspaceSyncCollectionReady(session.getCollection(taskLabelGroupsCollectionDescriptor));
   const transport = useAccountTransport();
   const workspaces = useCachedWorkspaceList();
   const authorization =

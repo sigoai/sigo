@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { TASK_LABEL_NAME_LIMIT } from "./task-labels.ts";
+import {
+  TASK_LABEL_NAME_LIMIT,
+  updateTaskLabelInputSchema,
+  type UpdateTaskLabelInput,
+} from "./task-labels.ts";
 
 export const TASK_LABEL_GROUPS_COLLECTION = "task_label_groups";
 export const EDIT_TASK_LABEL_GROUPS_MUTATION = "taskLabelGroups.edit";
@@ -34,7 +38,12 @@ export const editTaskLabelGroupsInputSchema: z.ZodType<
   | { kind: "create"; id: string; name: string; selection: "one" | "many" }
   | { kind: "rename"; id: string; name: string }
   | { kind: "selection"; id: string; selection: "one" | "many" }
-  | { kind: "move"; labelId: string; groupId: string | null }
+  | {
+      kind: "move";
+      labelId: string;
+      groupId: string | null;
+      labelEdit?: UpdateTaskLabelInput | undefined;
+    }
   | { kind: "delete"; id: string }
   | { kind: "starter"; groupId: string; labelIds: [string, string, string] }
   | { kind: "undo"; operationId: string }
@@ -42,7 +51,12 @@ export const editTaskLabelGroupsInputSchema: z.ZodType<
   z.strictObject({ kind: z.literal("create"), id, name, selection }),
   z.strictObject({ kind: z.literal("rename"), id, name }),
   z.strictObject({ kind: z.literal("selection"), id, selection }),
-  z.strictObject({ kind: z.literal("move"), labelId: id, groupId: id.nullable() }),
+  z.strictObject({
+    kind: z.literal("move"),
+    labelId: id,
+    groupId: id.nullable(),
+    labelEdit: updateTaskLabelInputSchema.optional(),
+  }),
   z.strictObject({ kind: z.literal("delete"), id }),
   z.strictObject({ kind: z.literal("starter"), groupId: id, labelIds: z.tuple([id, id, id]) }),
   z.strictObject({ kind: z.literal("undo"), operationId: id }),

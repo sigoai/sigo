@@ -1,5 +1,14 @@
 {
+  "groups": [
+    { "id": "area", "nameKey": "area", "selection": "one" },
+    { "id": "type", "nameKey": "type", "selection": "one" },
+    { "id": "multi", "nameKey": "several", "selection": "many" }
+  ],
   "labels": [
+    { "id": "b", "nameKey": "bug", "groupId": "type", "mergedIntoId": null, "deletedAt": null },
+    { "id": "f", "nameKey": "feature", "groupId": "type", "mergedIntoId": null, "deletedAt": null },
+    { "id": "y", "nameKey": "yellow", "groupId": "area", "mergedIntoId": null, "deletedAt": null },
+    { "id": "m", "nameKey": "acme", "groupId": "multi", "mergedIntoId": null, "deletedAt": null },
     { "id": "z", "nameKey": "zebra", "mergedIntoId": null, "deletedAt": null },
     { "id": "a", "nameKey": "apple", "mergedIntoId": null, "deletedAt": null },
     { "id": "alias", "nameKey": "apples", "mergedIntoId": "a", "deletedAt": null },
@@ -16,6 +25,7 @@
     { "id": "cycle-b", "nameKey": "cycle b", "mergedIntoId": "cycle-a", "deletedAt": null }
   ],
   "cases": [
+    { "labelIds": ["f", "old-alias", "y", "m", "b"], "resolvedIds": ["y", "b", "f", "m", "a"] },
     {
       "labelIds": ["z", "old-alias", "a", "alias", "a", "deleted", "missing"],
       "resolvedIds": ["a", "z"]

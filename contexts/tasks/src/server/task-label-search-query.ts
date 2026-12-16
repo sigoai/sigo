@@ -6,7 +6,7 @@ import { isCanonicalTaskLabel } from "../contract/task-labels.ts";
 import { buildTaskLabelIndex } from "../domain/task-label-filter.ts";
 import { taskLabelSearchQuerySchema, type WorkspaceLabelSearchHit } from "../task-label-search.ts";
 import { TASK_SEARCH_RESULT_LIMIT } from "../task-search.ts";
-import { readTaskLabels } from "./task-label-records.ts";
+import { readTaskLabelGroups, readTaskLabels } from "./task-label-records.ts";
 
 const countRowSchema = z.object({ labelId: z.string(), count: z.number().int().nonnegative() });
 
@@ -30,15 +30,19 @@ export function handleSearchTaskLabelsQuery(
   if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid label search.");
   const query = prepareQuery(parsed.data);
   const labels = readTaskLabels(ctx.store);
+  const groups = new Map(readTaskLabelGroups(ctx.store).map(({ id, name }) => [id, name]));
   const matches: WorkspaceLabelSearchHit[] = [];
   for (const label of labels) {
     if (!isCanonicalTaskLabel(label) || label.archivedAt !== null) continue;
-    const match = matchText(query, label.name);
+    const groupName = label.groupId === null ? undefined : groups.get(label.groupId);
+    const match =
+      matchText(query, label.name) ?? (groupName ? matchText(query, groupName) : undefined);
     if (match)
       matches.push({
         labelId: label.id,
         name: label.name,
         color: label.color,
+        ...(groupName !== undefined && { groupName }),
         openCount: 0,
         tier: match.tier,
         score: match.score,

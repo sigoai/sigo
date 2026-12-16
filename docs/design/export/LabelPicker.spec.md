@@ -27,17 +27,21 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=groups / search-group / restore / selection | desktop | not-started | 0 |
-| state=merge | desktop | partial | 1 |
-| state=groups / search-group / restore / selection | web | not-started | 0 |
-| state=merge | web | partial | 1 |
-| state=open / search / create / create-new / empty / full | web | partial | 1 |
-| state=open / search / create / create-new / empty / full | desktop | partial | 1 |
+| state=empty / groups / search-group | desktop | partial | 0 |
+| state=restore / selection | desktop | not-started | 0 |
+| state=merge | desktop | partial | 0 |
+| state=empty / groups / search-group | web | partial | 0 |
+| state=restore / selection | web | not-started | 0 |
+| state=merge | web | partial | 0 |
+| state=open / search / create / create-new / full | web | partial | 0 |
+| state=open / search / create / create-new / full | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export/LabelPicker/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
+| state=empty | dark | `LabelPicker/state-empty.dark.png` |
+| state=empty | light | `LabelPicker/state-empty.light.png` |
 | state=groups | dark | `LabelPicker/state-groups.dark.png` |
 | state=groups | light | `LabelPicker/state-groups.light.png` |
 | state=search-group | dark | `LabelPicker/state-search-group.dark.png` |
@@ -56,8 +60,6 @@ State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export
 | state=create | light | `LabelPicker/state-create.light.png` |
 | state=create-new | dark | `LabelPicker/state-create-new.dark.png` |
 | state=create-new | light | `LabelPicker/state-create-new.light.png` |
-| state=empty | dark | `LabelPicker/state-empty.dark.png` |
-| state=empty | light | `LabelPicker/state-empty.light.png` |
 | state=full | dark | `LabelPicker/state-full.dark.png` |
 | state=full | light | `LabelPicker/state-full.light.png` |
 

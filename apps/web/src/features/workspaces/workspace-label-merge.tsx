@@ -2,12 +2,13 @@ import { mergeTaskLabelOptimistically, undoTaskLabelMergeOptimistically } from "
 import {
   areTaskLabelNamesSimilar,
   compareTaskLabels,
+  type TaskLabelGroupRow,
   type TaskLabelRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { WorkspaceSyncMutationRejectedError } from "@sigo/workspaces/headless";
 import { Ellipsis } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import {
   Button,
@@ -116,6 +117,8 @@ function rejectionMessage(error: unknown): string {
 export function WorkspaceLabelActions({
   label,
   activeLabels,
+  groups,
+  menuItems,
   taskCount,
   onRename,
   onColor,
@@ -123,6 +126,8 @@ export function WorkspaceLabelActions({
 }: {
   readonly label: TaskLabelRow;
   readonly activeLabels: readonly TaskLabelRow[];
+  readonly groups: ReadonlyMap<string, TaskLabelGroupRow>;
+  readonly menuItems: ReactNode;
   readonly taskCount: number;
   readonly onRename: () => void;
   readonly onColor: () => void;
@@ -162,6 +167,7 @@ export function WorkspaceLabelActions({
         >
           <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>
           <DropdownMenuItem onSelect={onColor}>Change color</DropdownMenuItem>
+          {menuItems}
           <DropdownMenuItem
             disabled={activeLabels.length < 2}
             onSelect={() => {
@@ -193,6 +199,7 @@ export function WorkspaceLabelActions({
         {mergeOpen && (
           <TaskLabelPicker
             labels={candidates}
+            groups={groups}
             assigned={[]}
             mergePreview={{ name: label.name, taskCount }}
             getSuggestions={() =>

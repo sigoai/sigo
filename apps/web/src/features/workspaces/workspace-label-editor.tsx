@@ -3,6 +3,7 @@ import {
   updateTaskLabelInputSchema,
   type TaskLabelColor,
   type TaskLabelRow,
+  type TaskLabelGroupRow,
 } from "@sigo/tasks/contract";
 import { useId, useState } from "react";
 
@@ -14,6 +15,7 @@ export interface LabelFields {
   readonly name: string;
   readonly description: string;
   readonly color: TaskLabelColor;
+  readonly groupId: string | null;
 }
 
 export function labelColorName(color: TaskLabelColor) {
@@ -61,6 +63,7 @@ export function LabelColorPalette({
 export function WorkspaceLabelEditor({
   initial,
   creating,
+  groups,
   focusDescription,
   findDuplicate,
   onCancel,
@@ -69,6 +72,7 @@ export function WorkspaceLabelEditor({
 }: {
   readonly initial: LabelFields;
   readonly creating: boolean;
+  readonly groups: readonly TaskLabelGroupRow[];
   readonly focusDescription: boolean;
   readonly findDuplicate: (name: string) => TaskLabelRow | undefined;
   readonly onMerge?: ((target: TaskLabelRow) => void) | undefined;
@@ -79,11 +83,17 @@ export function WorkspaceLabelEditor({
     name: initial.name,
     description: initial.description,
     color: initial.color,
+    groupId: initial.groupId,
   }));
   const helperId = useId();
   const nameErrorId = useId();
   const duplicate = findDuplicate(fields.name);
-  const invalid = !updateTaskLabelInputSchema.safeParse({ id: "draft", ...fields }).success;
+  const invalid = !updateTaskLabelInputSchema.safeParse({
+    id: "draft",
+    name: fields.name,
+    description: fields.description,
+    color: fields.color,
+  }).success;
   return (
     <form
       aria-label={creating ? "New label" : "Edit label"}
@@ -133,6 +143,21 @@ export function WorkspaceLabelEditor({
           )}
         </div>
       )}
+      <label className="flex items-center gap-2 text-label font-medium text-fg-muted">
+        Group
+        <select
+          className="h-7 min-w-24 rounded-row border border-line-control bg-fill-regular px-2 text-label text-fg"
+          value={fields.groupId === null ? "" : fields.groupId}
+          onChange={(event) => setFields({ ...fields, groupId: event.currentTarget.value || null })}
+        >
+          <option value="">No group</option>
+          {groups.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className="flex flex-col gap-1.5 text-label font-medium text-fg-muted">
         When to use it
         <Textarea

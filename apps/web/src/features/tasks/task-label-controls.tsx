@@ -1,17 +1,20 @@
 import {
   createTaskLabelOptimistically,
+  editTaskLabelGroupsOptimistically,
+  taskLabelGroupsCollectionDescriptor,
   taskLabelsCollectionDescriptor,
   tasksCollectionDescriptor,
 } from "@sigo/tasks/client";
 import {
   resolveTaskLabel,
   resolveTaskLabels,
+  type TaskLabelGroupRow,
   type TaskLabelRow,
   type TaskRow,
 } from "@sigo/tasks/contract";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
 import { Plus, Tag } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import {
   cn,
@@ -32,6 +35,8 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 export interface WorkspaceTaskLabels {
   readonly isReady?: boolean;
   readonly vocabulary: readonly TaskLabelRow[];
+  readonly groups: ReadonlyMap<string, TaskLabelGroupRow>;
+  readonly addStarterLabels: () => void;
   readonly byId: ReadonlyMap<string, TaskLabelRow>;
   suggest(context: TaskLabelSuggestionContext): readonly string[];
   readonly recent: () => readonly string[];
@@ -44,6 +49,11 @@ export function useWorkspaceTaskLabels(): WorkspaceTaskLabels {
   const { session, currentAccountId, workspaceKey, workspace, serviceOrigin, recordWorkspaceUndo } =
     useWorkspaceTasksSession();
   const { items, isReady } = useWorkspaceSyncCollection(session, taskLabelsCollectionDescriptor);
+  const { items: groupRows, isReady: groupsReady } = useWorkspaceSyncCollection(
+    session,
+    taskLabelGroupsCollectionDescriptor,
+  );
+  const groups = useMemo(() => new Map(groupRows.map((group) => [group.id, group])), [groupRows]);
 
   const recent = taskLabelRecentStore(serviceOrigin, workspace.id, currentAccountId);
   const byId = new Map(items.map((label) => [label.id, label]));
@@ -54,7 +64,7 @@ export function useWorkspaceTaskLabels(): WorkspaceTaskLabels {
     recent: () =>
       recent.read().flatMap((id) => {
         const label = resolveTaskLabel(id, byId);
-        return label ? [label.id] : [];
+        return label?.archivedAt === null ? [label.id] : [];
       }),
     recordRecent: recent.record,
     create(name) {
@@ -67,7 +77,15 @@ export function useWorkspaceTaskLabels(): WorkspaceTaskLabels {
       });
       return handle.id;
     },
-    isReady,
+    isReady: isReady && groupsReady,
+    groups,
+    addStarterLabels() {
+      void editTaskLabelGroupsOptimistically(session, { kind: "starter" }, currentAccountId).catch(
+        () => {
+          // Workspace sync reports the rejected addition.
+        },
+      );
+    },
     vocabulary: items,
     byId,
     startEdit(task) {
@@ -109,7 +127,7 @@ export function TaskLabelControls({
     // Radix can keep the popover mounted during a fast close and reopen.
     if (open && canMutate) inputRef.current?.focus();
   }, [open, canMutate]);
-  const assigned = resolveTaskLabels(task.labelIds, labels.byId);
+  const assigned = resolveTaskLabels(task.labelIds, labels.byId, labels.groups);
   const isRow = mode === "row";
   const isWide = mode === "wide";
   const shown = isRow ? assigned.slice(0, 2) : assigned;
@@ -226,6 +244,8 @@ export function TaskLabelControls({
         {open && (
           <TaskLabelPicker
             labels={labels.vocabulary}
+            groups={labels.groups}
+            onAddStarterLabels={labels.addStarterLabels}
             assigned={assigned}
             getSuggestions={() =>
               labels.suggest({

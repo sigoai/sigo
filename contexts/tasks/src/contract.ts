@@ -140,6 +140,7 @@ export {
 
 export {
   areTaskLabelNamesSimilar,
+  compareGroupedTaskLabels,
   compareTaskLabels,
   resolveTaskLabel,
   resolveTaskLabels,
@@ -161,8 +162,10 @@ export {
   countOpenTaskLabels,
   normalizeTaskLabelFilter,
   taskLabelMembership,
+  taskLabelFilterOptionKey,
   type TaskLabelFilter,
   type TaskLabelFilterOption,
+  type TaskLabelGroupFilterOption,
   type TaskLabelIndex,
   type TaskLabelMatchMode,
 } from "./domain/task-label-filter.ts";

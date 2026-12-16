@@ -1,14 +1,17 @@
 import {
   WORKSPACE_TASK_LABEL_LIMIT_MESSAGE,
-  compareTaskLabels,
+  compareGroupedTaskLabels,
+  isCanonicalTaskLabel,
+  STARTER_TASK_LABELS,
   leastUsedTaskLabelColor,
   taskLabelNameKey,
+  type TaskLabelGroupRow,
   type TaskLabelRow,
 } from "@sigo/tasks/contract";
-import { Check, Plus, X } from "lucide-react";
+import { Check, Plus, Tag, X } from "lucide-react";
 import { Fragment, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
-import { cn } from "../../ui/index.ts";
+import { Button, Kbd, cn } from "../../ui/index.ts";
 import { TaskLabelDot } from "./task-label-chip.tsx";
 import { taskLabelPickerOptions } from "./task-label-picker-options.ts";
 import { isTaskComposingKey } from "./task-undo-stack.ts";
@@ -21,7 +24,9 @@ const ROW_CLASS =
 
 export function TaskLabelPicker({
   labels,
+  groups,
   assigned,
+  onAddStarterLabels,
   inputRef,
   getSuggestions,
   getRecent,
@@ -31,6 +36,8 @@ export function TaskLabelPicker({
   onEscape,
 }: {
   readonly labels: readonly TaskLabelRow[];
+  readonly groups: ReadonlyMap<string, TaskLabelGroupRow>;
+  readonly onAddStarterLabels?: (() => void) | undefined;
   readonly assigned: readonly TaskLabelRow[];
   readonly inputRef: RefObject<HTMLInputElement | null>;
   readonly getSuggestions?: (() => readonly string[]) | undefined;
@@ -48,7 +55,9 @@ export function TaskLabelPicker({
   const [{ suggested, recent, openingOrder }] = useState(() => ({
     suggested: getSuggestions?.() ?? [],
     recent: getRecent?.() ?? [],
-    openingOrder: [...labels].sort(compareTaskLabels).map(({ id }) => id),
+    openingOrder: [...labels]
+      .sort((a, b) => compareGroupedTaskLabels(a, b, groups))
+      .map(({ id }) => id),
   }));
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -59,10 +68,19 @@ export function TaskLabelPicker({
     showCreate: canCreate,
     atCapacity,
     invalidName,
-  } = taskLabelPickerOptions(labels, openingAssignments, query, suggested, recent, openingOrder);
+  } = taskLabelPickerOptions(
+    labels,
+    groups,
+    openingAssignments,
+    query,
+    suggested,
+    recent,
+    openingOrder,
+  );
   const showCreate = !mergePreview && canCreate;
   const assignmentIds = new Set(assigned.map(({ id }) => id));
   const createDisabled = atCapacity || invalidName;
+  const empty = !mergePreview && !query && !labels.some(isCanonicalTaskLabel);
   const keys = options.map(({ label }) => LABEL_OPTION_PREFIX + label.id);
   if (showCreate && !createDisabled) keys.push(CREATE_OPTION);
   const defaultOption = query.trim()
@@ -139,7 +157,7 @@ export function TaskLabelPicker({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={focusedKey ? optionId(focusedKey) : undefined}
-          aria-describedby={descriptionId}
+          aria-describedby={empty ? undefined : descriptionId}
           placeholder={prompt}
           className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body-lg text-fg-on-popover outline-none placeholder:text-fg-subtle"
           value={query}
@@ -155,7 +173,7 @@ export function TaskLabelPicker({
             composing.current = false;
           }}
         />
-        {query && (
+        {query ? (
           <button
             type="button"
             aria-label="Clear search"
@@ -164,25 +182,54 @@ export function TaskLabelPicker({
           >
             <X aria-hidden="true" className="size-2.5" />
           </button>
-        )}
+        ) : !mergePreview ? (
+          <Kbd aria-hidden="true">L</Kbd>
+        ) : null}
       </div>
       <div
         id={listId}
         role="listbox"
         aria-label="Task labels"
         aria-multiselectable={!mergePreview}
-        className={cn("max-h-84 overflow-y-auto p-1", mergePreview && !query.trim() && "h-84")}
+        className={cn(
+          "max-h-84 overflow-y-auto",
+          !empty && "p-1",
+          mergePreview && !query.trim() && "h-84",
+        )}
       >
-        {options.map(({ label, match, section }, index) => {
+        {options.map(({ label, match, section, group }, index) => {
           const key = LABEL_OPTION_PREFIX + label.id;
           const checked = assignmentIds.has(label.id);
+          const previous = options[index - 1];
           const heading =
-            section && section !== "Assigned" && section !== options[index - 1]?.section;
+            section &&
+            section !== "Assigned" &&
+            (section !== previous?.section ||
+              (section === "Group" && group?.id !== previous?.group?.id));
+          const single = group?.selection === "one";
+          const replaced =
+            single && !checked && focusedKey === key
+              ? assigned.filter((current) => current.groupId === group.id).map(({ name }) => name)
+              : [];
+          const trail =
+            replaced.length > 0
+              ? "Replaces " + new Intl.ListFormat("en").format(replaced)
+              : match === "similar"
+                ? "Similar name"
+                : section !== "Group"
+                  ? group?.name
+                  : undefined;
           return (
             <Fragment key={label.id}>
               {heading && (
-                <div role="presentation" className="px-2.5 pt-2 pb-1 text-label text-fg-subtle">
-                  {section}
+                <div
+                  role="presentation"
+                  className="flex justify-between px-2.5 pt-2 pb-1 text-label text-fg-subtle"
+                >
+                  <span className="font-semibold">
+                    {section === "Group" ? group?.name : section}
+                  </span>
+                  {section === "Group" && single && <span>One per Task</span>}
                 </div>
               )}
               <button
@@ -191,10 +238,20 @@ export function TaskLabelPicker({
                 tabIndex={-1}
                 id={optionId(key)}
                 aria-selected={mergePreview ? undefined : checked}
+                aria-label={
+                  group
+                    ? [
+                        label.name,
+                        group.name,
+                        ...(single ? ["one per Task"] : []),
+                        ...(replaced.length > 0 ? [trail] : []),
+                      ].join(", ")
+                    : undefined
+                }
                 className={cn(
                   ROW_CLASS,
                   "cursor-pointer hover:bg-fill-hover",
-                  focusedKey === key && "bg-fill-hover",
+                  focusedKey === key && (mergePreview ? "bg-fill-selected" : "bg-fill-hover"),
                 )}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => choose(key)}
@@ -203,11 +260,17 @@ export function TaskLabelPicker({
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "grid size-4 flex-none place-items-center rounded-inner",
-                      checked ? "bg-fill-primary text-fg-on-primary" : "border border-line-control",
+                      "grid size-4 flex-none place-items-center border border-line-control",
+                      single ? "rounded-capsule" : "rounded-inner",
+                      checked && "border-fill-primary bg-fill-primary text-fg-on-primary",
                     )}
                   >
-                    {checked && <Check className="size-2.5" />}
+                    {checked &&
+                      (single ? (
+                        <span className="size-1.5 rounded-capsule bg-surface-popover" />
+                      ) : (
+                        <Check className="size-2.5" />
+                      ))}
                   </span>
                 )}
                 <TaskLabelDot color={label.color} />
@@ -224,8 +287,15 @@ export function TaskLabelPicker({
                     {descriptionMatch(label.description, name)}
                   </span>
                 )}
-                {match === "similar" && (
-                  <span className="ml-auto flex-none text-label text-fg-subtle">Similar name</span>
+                {trail && (
+                  <span
+                    className={cn(
+                      "ml-auto min-w-0 truncate text-label text-fg-subtle",
+                      match === "group" && "text-accent",
+                    )}
+                  >
+                    {trail}
+                  </span>
                 )}
               </button>
             </Fragment>
@@ -261,25 +331,54 @@ export function TaskLabelPicker({
             : "A label name can have up to 50 characters."}
         </p>
       )}
-      {!mergePreview && !query && labels.length === 0 && (
-        <div className="px-3.5 py-3 text-label text-fg-muted">
-          <p className="m-0 font-semibold text-fg-on-popover">No labels yet</p>
-          <p className="m-0">Type a name to create one.</p>
+      {empty && (
+        <div className="flex flex-col items-start gap-3 px-3.5 py-4 text-label text-fg-muted">
+          <div className="flex flex-col gap-1">
+            <p className="m-0 text-body font-semibold text-fg-on-popover">No labels yet</p>
+            <p className="m-0 leading-4.5">
+              Type a name to create one, or start with a Type group. A Task can have one of these.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {STARTER_TASK_LABELS.map(({ name, color }) => (
+              <span
+                key={name}
+                className="inline-flex h-6 items-center gap-1.5 rounded-capsule px-2.5 ring-1 ring-line-control"
+              >
+                <TaskLabelDot color={color} />
+                {name}
+              </span>
+            ))}
+          </div>
+          <Button
+            type="button"
+            size="small"
+            variant="accent"
+            className="h-7.5 rounded-capsule px-3.5"
+            onClick={() => {
+              onAddStarterLabels?.();
+              inputRef.current?.focus();
+            }}
+          >
+            Add starter labels
+          </Button>
         </div>
       )}
-      <div
-        id={descriptionId}
-        className="flex h-12 flex-none items-center border-t border-line px-3.5 text-label leading-4 text-fg-muted"
-      >
-        <span className="line-clamp-2">
-          {mergePreview && activeLabel && (
-            <span className="text-fg-on-popover">
-              {`${mergePreview.taskCount} ${mergePreview.taskCount === 1 ? "Task" : "Tasks"} with ${mergePreview.name} will show ${activeLabel.name}. `}
-            </span>
-          )}
-          {activeLabel?.description || (mergePreview && activeLabel ? "No description" : null)}
-        </span>
-      </div>
+      {!empty && (
+        <div
+          id={descriptionId}
+          className="flex h-12 flex-none items-center border-t border-line px-3.5 text-label leading-4 text-fg-muted"
+        >
+          <span className="line-clamp-2">
+            {mergePreview && activeLabel && (
+              <span className="text-fg-on-popover">
+                {`${mergePreview.taskCount} ${mergePreview.taskCount === 1 ? "Task" : "Tasks"} with ${mergePreview.name} will show ${activeLabel.name}. `}
+              </span>
+            )}
+            {activeLabel?.description || (mergePreview && activeLabel ? "No description" : null)}
+          </span>
+        </div>
+      )}
       {!mergePreview && manageLabels && (
         <div className="border-t border-line px-2 py-1">
           <button
@@ -293,6 +392,7 @@ export function TaskLabelPicker({
               manageLabels();
             }}
           >
+            <Tag aria-hidden="true" className="size-4 flex-none" />
             Manage labels…
           </button>
         </div>

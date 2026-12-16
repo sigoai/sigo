@@ -8,7 +8,11 @@ async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
   try {
     const mutate = (type: string, payload: Record<string, unknown>) =>
       fixture.client.mutate({ type, payload, mutationId: crypto.randomUUID() });
-    await mutate("taskLabels.create", { id: "bug", name: "Bug", description: "A defect." });
+    await mutate("taskLabelGroups.edit", {
+      kind: "starter",
+      groupId: "type",
+      labelIds: ["bug", "feature", "improvement"],
+    });
     await mutate("taskLabels.create", { id: "bugs", name: "Bugs" });
     await mutate("taskLabels.create", { id: "checkout", name: "Checkout" });
     await mutate("tasks.create", { id: "a", title: "Source only", labelIds: ["bugs"] });
@@ -25,10 +29,16 @@ async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
     const notice = settings.locator('[data-slot="task-toast"]');
 
     await row("Bugs").getByRole("button", { name: "Actions for Bugs" }).click();
+    await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
+      "Rename",
+      "Change color",
+      "Move to group",
+      "Merge into…",
+    ]);
     await page.getByRole("menuitem", { name: "Merge into…" }).click();
     const picker = page.getByRole("dialog", { name: "Merge Bugs into" });
     const input = picker.getByRole("combobox");
-    const suggested = picker.getByRole("option", { name: "Bug", exact: true });
+    const suggested = picker.getByRole("option", { name: /^Bug, Type/ });
     await expect(input).toBeFocused();
     await expect(picker.getByText("Suggested", { exact: true })).toBeVisible();
     await expect(input).toHaveAttribute(
@@ -96,7 +106,7 @@ async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
     await sourceTask.focus();
     await page.keyboard.press("l");
     const assignmentPicker = page.getByRole("dialog", { name: "Labels" });
-    await expect(assignmentPicker.getByRole("option", { name: "Bug", exact: true })).toBeVisible();
+    await expect(assignmentPicker.getByRole("option", { name: /^Bug, Type/ })).toBeVisible();
     await expect(assignmentPicker.getByRole("option", { name: "Bugs", exact: true })).toBeVisible();
   } finally {
     await fixture.dispose();

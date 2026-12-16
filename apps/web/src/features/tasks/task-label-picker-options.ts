@@ -2,20 +2,24 @@ import {
   TASK_LABEL_NAME_LIMIT,
   WORKSPACE_TASK_LABEL_LIMIT,
   areTaskLabelNamesSimilar,
+  compareGroupedTaskLabels,
   compareTaskLabels,
   isCanonicalTaskLabel,
   taskLabelNameKey,
   type TaskLabelRow,
+  type TaskLabelGroupRow,
 } from "@sigo/tasks/contract";
 
 export interface TaskLabelOption {
   readonly label: TaskLabelRow;
-  readonly section?: "Assigned" | "Suggested" | "Recent" | "Other labels";
-  readonly match: "name" | "description" | "similar" | null;
+  readonly section?: "Assigned" | "Suggested" | "Recent" | "Group" | "Other labels";
+  readonly group: TaskLabelGroupRow | undefined;
+  readonly match: "name" | "group" | "description" | "similar" | null;
 }
 
 export function taskLabelPickerOptions(
   labels: readonly TaskLabelRow[],
+  groups: ReadonlyMap<string, TaskLabelGroupRow>,
   openingAssignments: ReadonlySet<string>,
   query: string,
   suggested: readonly string[],
@@ -31,7 +35,11 @@ export function taskLabelPickerOptions(
   const name = query.trim();
   const key = taskLabelNameKey(name);
   const canonical = labels.filter(isCanonicalTaskLabel);
-  const active = canonical.filter(({ archivedAt }) => archivedAt === null).sort(compareTaskLabels);
+  const active = canonical
+    .filter(({ archivedAt }) => archivedAt === null)
+    .sort((a, b) => compareGroupedTaskLabels(a, b, groups));
+  const groupOf = (label: TaskLabelRow) =>
+    label.groupId === null ? undefined : groups.get(label.groupId);
   const options: TaskLabelOption[] = [];
   if (!key) {
     const remaining = new Map(active.map((label) => [label.id, label]));
@@ -39,7 +47,7 @@ export function taskLabelPickerOptions(
       for (const id of ids) {
         const label = remaining.get(id);
         if (!label) continue;
-        options.push({ label, match: null, ...(section && { section }) });
+        options.push({ label, group: groupOf(label), match: null, ...(section && { section }) });
         remaining.delete(id);
       }
     }
@@ -49,18 +57,26 @@ export function taskLabelPickerOptions(
     );
     append(suggested, "Suggested");
     append(recent, "Recent");
-    append(openingOrder, "Other labels");
-    append(remaining.keys(), "Other labels");
+    const browseOrder = [...new Set([...openingOrder, ...remaining.keys()])];
+    for (const group of [...groups.values()].sort(compareTaskLabels)) {
+      append(
+        browseOrder.filter((id) => remaining.get(id)?.groupId === group.id),
+        "Group",
+      );
+    }
+    append(browseOrder, "Other labels");
   } else {
     for (const label of active) {
-      if (label.nameKey.includes(key)) options.push({ label, match: "name" });
+      const group = groupOf(label);
+      if (label.nameKey.includes(key)) options.push({ label, group, match: "name" });
+      else if (group?.nameKey.includes(key)) options.push({ label, group, match: "group" });
       else if (taskLabelNameKey(label.description).includes(key)) {
-        options.push({ label, match: "description" });
+        options.push({ label, group, match: "description" });
       } else if (areTaskLabelNamesSimilar(label.name, name)) {
-        options.push({ label, match: "similar" });
+        options.push({ label, group, match: "similar" });
       }
     }
-    const rank = { name: 0, description: 1, similar: 2 };
+    const rank = { name: 0, group: 1, description: 2, similar: 3 };
     options.sort(
       (a, b) =>
         Number(openingAssignments.has(b.label.id)) - Number(openingAssignments.has(a.label.id)) ||
