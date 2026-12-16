@@ -285,6 +285,7 @@ pub fn coding_plan_readiness(
                 model_id: coding_plan.to_owned(),
                 credential_id: String::new(),
                 cli_kind: coding_plan.to_owned(),
+                effort: String::new(),
             };
             let synthetic = ModelSlotConfig {
                 bot_id: coding_plan.to_owned(),

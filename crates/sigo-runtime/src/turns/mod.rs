@@ -389,6 +389,7 @@ impl TurnEngine {
                 model_id: default_model_id_for_cli(cli_kind).to_owned(),
                 credential_id: String::new(),
                 cli_kind: cli_kind.to_owned(),
+                effort: String::new(),
             };
             let synthetic = sigo_protocol::model_access::v1::ModelSlotConfig {
                 bot_id: bot_id.to_owned(),

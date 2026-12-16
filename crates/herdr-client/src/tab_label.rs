@@ -56,10 +56,22 @@ fn strip_leading_or_prefixed_spinner(title: &str) -> String {
     title.to_owned()
 }
 
+/// Codex blinks `[ ! ]` and `[ . ]` before `Action Required` every second while waiting on the user.
+fn strip_codex_attention_prefix(title: &str) -> &str {
+    if let Some(rest) = title
+        .strip_prefix("[ ! ] ")
+        .or_else(|| title.strip_prefix("[ . ] "))
+        && rest.starts_with("Action Required")
+    {
+        return rest;
+    }
+    title
+}
+
 /// Strip leading, prefixed, and trailing agent spinner frames (braille dots, Claude Code stars,
-/// and half-circles) while preserving bare spinner-only titles.
+/// and half-circles) and Codex's blinking attention mark, while preserving bare spinner-only titles.
 pub fn shown_title(title: &str) -> String {
-    let after_leading = strip_leading_or_prefixed_spinner(title);
+    let after_leading = strip_leading_or_prefixed_spinner(strip_codex_attention_prefix(title));
     let trimmed = after_leading.trim_end_matches(|c: char| c.is_whitespace() || is_spinner_char(c));
     let trailed = &after_leading[trimmed.len()..];
     if !trimmed.is_empty()
@@ -207,6 +219,12 @@ mod tests {
         assert_eq!(shown_title("CC ✻ Building"), "CC Building");
         assert_eq!(shown_title("Running checks ◐"), "Running checks");
         assert_eq!(shown_title("⠋⠙⠹"), "⠋⠙⠹");
+        assert_eq!(shown_title("[ ! ] Action Required"), "Action Required");
+        assert_eq!(
+            shown_title("[ . ] Action Required - Bash"),
+            "Action Required - Bash"
+        );
+        assert_eq!(shown_title("[ ! ] Keep unrelated"), "[ ! ] Keep unrelated");
 
         let terms = vec![TabLabelTerminal {
             address: "t1".into(),

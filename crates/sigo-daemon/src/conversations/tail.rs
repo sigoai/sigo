@@ -303,6 +303,7 @@ mod tests {
                     at: None,
                     usage: None,
                     continues: false,
+                    ask: None,
                 })),
             }],
             branch,

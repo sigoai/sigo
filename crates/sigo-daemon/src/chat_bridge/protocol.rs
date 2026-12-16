@@ -944,6 +944,7 @@ pub fn entry_from_json(val: &Value) -> Option<ConversationEntry> {
                 at,
                 usage,
                 continues: obj.get("continues").and_then(Value::as_bool) == Some(true),
+                ask: None,
             })
         }
         "thinking" => conversation_entry::Kind::Thinking(ThinkingEntry {
@@ -990,6 +991,7 @@ pub fn entry_from_json(val: &Value) -> Option<ConversationEntry> {
                                 .get("description")
                                 .and_then(Value::as_str)
                                 .map(ToOwned::to_owned),
+                            keys: Vec::new(),
                         })
                     })
                     .collect();
@@ -1001,6 +1003,10 @@ pub fn entry_from_json(val: &Value) -> Option<ConversationEntry> {
                     question: a.get("question")?.as_str()?.to_owned(),
                     options,
                     several: a.get("several").and_then(Value::as_bool) == Some(true),
+                    questions: Vec::new(),
+                    start: Vec::new(),
+                    next: Vec::new(),
+                    submit: Vec::new(),
                 })
             });
             conversation_entry::Kind::ToolCall(ToolCallEntry {
@@ -1170,6 +1176,8 @@ pub fn entry_from_json(val: &Value) -> Option<ConversationEntry> {
                 added: obj.get("added").and_then(Value::as_u64).map(|v| v as u32),
                 removed: obj.get("removed").and_then(Value::as_u64).map(|v| v as u32),
                 at,
+                files: Vec::new(),
+                has_files: false,
             })
         }
         "plan" => {

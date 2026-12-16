@@ -1559,7 +1559,7 @@ impl InboxService {
                     ));
                 }
             }
-            InboxQuickReplyInputKind::Unspecified => {
+            InboxQuickReplyInputKind::Keys | InboxQuickReplyInputKind::Unspecified => {
                 return Err(Trailer::error(
                     StatusCode::InvalidArgument,
                     DOMAIN_CODE_INVALID_REQUEST,
@@ -1708,7 +1708,9 @@ impl InboxService {
                     )
                     .await
                     .map(|_| ()),
-                InboxQuickReplyInputKind::Unspecified => unreachable!(),
+                InboxQuickReplyInputKind::Keys | InboxQuickReplyInputKind::Unspecified => {
+                    unreachable!()
+                }
             }
         };
 

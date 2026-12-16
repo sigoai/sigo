@@ -14,6 +14,7 @@ import {
   ProtoAgentPreset,
   ProtoMovePaneZone,
   RenameIntentSchema,
+  RenamePaneIntentSchema,
   ReorderSpacesIntentSchema,
   ResizeSplitIntentSchema,
   ShellLaunchSchema,
@@ -225,6 +226,16 @@ export function encodeProtoLayoutIntent(
         value: createProto(RenameIntentSchema, {
           spaceId: intent.spaceId,
           ...(intent.tabId !== undefined && { tabId: intent.tabId }),
+          name: intent.name,
+        }),
+      };
+    case "rename-pane":
+      return {
+        case: "renamePane",
+        value: createProto(RenamePaneIntentSchema, {
+          spaceId: intent.spaceId,
+          tabId: intent.tabId,
+          paneId: intent.paneId,
           name: intent.name,
         }),
       };

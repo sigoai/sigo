@@ -274,6 +274,7 @@ async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
                     model_id: "gpt-5-codex".to_owned(),
                     credential_id: String::new(),
                     cli_kind: "codex".to_owned(),
+                    effort: String::new(),
                 }),
                 routine_cheap: None,
             },

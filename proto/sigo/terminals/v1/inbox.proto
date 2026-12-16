@@ -152,11 +152,13 @@ enum InboxQuickReplyInputKind {
   INBOX_QUICK_REPLY_INPUT_KIND_UNSPECIFIED = 0;
   INBOX_QUICK_REPLY_INPUT_KIND_KEY = 1;
   INBOX_QUICK_REPLY_INPUT_KIND_TEXT = 2;
+  INBOX_QUICK_REPLY_INPUT_KIND_KEYS = 3;
 }
 
 message InboxQuickReplyInput {
   InboxQuickReplyInputKind kind = 1;
   string value = 2;
+  repeated string keys = 3;
 }
 
 message InboxAgentSummary {

@@ -83,6 +83,12 @@ message SetConfig {
   string value = 3;
 }
 
+message AnswerQuestion {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  string entry = 2;
+  repeated string keys = 3;
+}
+
 message ChannelRequest {
   uint64 id = 1 [jstype = JS_NUMBER];
   oneof payload {
@@ -96,6 +102,7 @@ message ChannelRequest {
     StopTurn stop = 9;
     ListCommands commands = 10;
     SetConfig set_config = 11;
+    AnswerQuestion answer = 12;
   }
 }
 
@@ -119,6 +126,7 @@ message MessageEntry {
   optional string at = 4;
   optional ConversationUsage usage = 5;
   bool continues = 6;
+  optional ConversationAsk ask = 7;
 }
 
 message ThinkingEntry {
@@ -147,6 +155,14 @@ message ToolInputPair {
 message AskOption {
   string label = 1;
   optional string description = 2;
+  repeated string keys = 3;
+}
+
+message AskQuestion {
+  optional string header = 1;
+  string question = 2;
+  repeated AskOption options = 3;
+  bool multiple = 4;
 }
 
 message ConversationAsk {
@@ -154,6 +170,10 @@ message ConversationAsk {
   string question = 2;
   repeated AskOption options = 3;
   bool several = 4;
+  repeated AskQuestion questions = 5;
+  repeated string start = 6;
+  repeated string next = 7;
+  repeated string submit = 8;
 }
 
 message ToolCallEntry {
@@ -246,6 +266,20 @@ message PermissionOption {
   string text = 2;
 }
 
+enum PermissionFileChange {
+  PERMISSION_FILE_CHANGE_UNSPECIFIED = 0;
+  PERMISSION_FILE_CHANGE_ADD = 1;
+  PERMISSION_FILE_CHANGE_UPDATE = 2;
+  PERMISSION_FILE_CHANGE_DELETE = 3;
+}
+
+message PermissionFile {
+  string path = 1;
+  PermissionFileChange change = 2;
+  optional string move_to = 3;
+  repeated string lines = 4;
+}
+
 message PermissionEntry {
   string id = 1;
   string tool_use_id = 2;
@@ -258,6 +292,8 @@ message PermissionEntry {
   optional uint32 added = 9;
   optional uint32 removed = 10;
   optional string at = 11;
+  repeated PermissionFile files = 12;
+  bool has_files = 13;
 }
 
 enum PlanTaskStatus {
@@ -380,6 +416,15 @@ enum ConfigFailureReason {
   CONFIG_FAILURE_REASON_NOT_OPEN = 3;
   CONFIG_FAILURE_REASON_FAILED = 4;
   CONFIG_FAILURE_REASON_UNKNOWN = 5;
+}
+
+enum AnswerFailureReason {
+  ANSWER_FAILURE_REASON_UNSPECIFIED = 0;
+  ANSWER_FAILURE_REASON_STALE = 1;
+  ANSWER_FAILURE_REASON_FORBIDDEN = 2;
+  ANSWER_FAILURE_REASON_UNAVAILABLE = 3;
+  ANSWER_FAILURE_REASON_NOT_OPEN = 4;
+  ANSWER_FAILURE_REASON_UNKNOWN = 5;
 }
 
 message ConversationCommand {
@@ -512,6 +557,15 @@ message ConfigFailedEvent {
   ConfigFailureReason reason = 2;
 }
 
+message AnsweredEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+}
+
+message AnswerFailedEvent {
+  uint64 seq = 1 [jstype = JS_NUMBER];
+  AnswerFailureReason reason = 2;
+}
+
 message ChannelResponse {
   uint64 id = 1 [jstype = JS_NUMBER];
   oneof payload {
@@ -535,5 +589,7 @@ message ChannelResponse {
     ConfigEvent config = 19;
     ConfigSetEvent config_set = 20;
     ConfigFailedEvent config_failed = 21;
+    AnsweredEvent answered = 22;
+    AnswerFailedEvent answer_failed = 23;
   }
 }

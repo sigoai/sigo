@@ -19,14 +19,17 @@ use super::projects::{
     can_restore_project, create_workspace_project_from_payload, matching_workspace_projects,
     sort_workspace_projects, task_project_progress, update_fields_from_payload,
 };
+use super::sort_key::{
+    LEGACY_TASK_MOVE_MESSAGE, UpgradedOutboxMutation, upgrade_workspace_outbox_mutation,
+};
 use super::types::{
-    CREATE_TASK_MUTATION, CacheInfo, DOCUMENTS_COLLECTION, MutationOutcome, OutboxEntry,
-    PROJECTS_COLLECTION, REPLICA_DATABASE_FILE, ReplicaChange, ReplicaEntity, ReplicaMutation,
-    TASK_COMMENTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskFilters,
-    TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow, UPDATE_TASK_MUTATION,
-    WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceReplicaScope, WorkspaceSyncMetadata,
-    effective_task_project_id, format_task_identifier, optimistic_task_comments,
-    optimistic_task_rows, queued_documents, select_task_rows,
+    CREATE_TASK_MUTATION, CacheInfo, DOCUMENTS_COLLECTION, MOVE_TASK_MUTATION, MutationOutcome,
+    OutboxEntry, PROJECTS_COLLECTION, REPLICA_DATABASE_FILE, ReplicaChange, ReplicaEntity,
+    ReplicaMutation, TASK_COMMENTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskComment, TaskFilters, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow,
+    UPDATE_TASK_MUTATION, WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceReplicaScope,
+    WorkspaceSyncMetadata, effective_task_project_id, format_task_identifier,
+    optimistic_task_comments, optimistic_task_rows, queued_documents, select_task_rows,
 };
 
 fn invalid_data(msg: String) -> StoreError {
@@ -138,6 +141,20 @@ const MIG_5_STAGE_SNAPSHOTS: Migration = Migration {
     ",
 };
 
+const MIG_6_REFRESH_ORDERED_TASK_SNAPSHOT: Migration = Migration {
+    version: 6,
+    name: "refresh_ordered_task_snapshot",
+    sql: "
+        ALTER TABLE replica_outbox ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+        UPDATE replica_entities
+        SET data = json_set(data, '$.sortKey',
+          CASE WHEN json_extract(data, '$.parentTaskId') IS NOT NULL
+            THEN printf('a%020dV', COALESCE(json_extract(data, '$.number'), 0)) END)
+        WHERE collection = 'tasks' AND json_extract(data, '$.sortKey') IS NULL;
+        UPDATE replica_sync SET needs_content_snapshot = 1;
+    ",
+};
+
 pub const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
@@ -146,6 +163,7 @@ pub const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
         MIG_3_QUEUE_MUTATIONS,
         MIG_4_REFRESH_CONTENT_SNAPSHOT,
         MIG_5_STAGE_SNAPSHOTS,
+        MIG_6_REFRESH_ORDERED_TASK_SNAPSHOT,
     ],
 };
 
@@ -290,6 +308,7 @@ impl WorkspaceReplicaStore {
         let store = SqliteStore::open(&db_path, Some(&REPLICA_SCHEMA_PLAN), config)?;
         store.write(|conn| {
             conn.execute_batch("PRAGMA secure_delete = ON;")?;
+            upgrade_task_outbox_tx(conn)?;
             Ok(())
         })?;
         Ok(Self { store })
@@ -861,10 +880,7 @@ impl WorkspaceReplicaStore {
                         let res = entry.result.as_ref()?;
                         let confirmed_num = res.pointer("/task/number").and_then(Value::as_i64)?;
                         if confirmed_num == target_num {
-                            entry
-                                .mutation
-                                .payload
-                                .get("id")
+                            res.pointer("/task/id")
                                 .and_then(Value::as_str)
                                 .map(ToOwned::to_owned)
                         } else {
@@ -876,7 +892,28 @@ impl WorkspaceReplicaStore {
                 return Ok(Err(ReadContentError::TaskNotFound));
             };
 
+            let needs_tree = overlay.iter().any(|entry| {
+                entry.mutation.mutation_type == MOVE_TASK_MUTATION
+                    || (entry.mutation.mutation_type == CREATE_TASK_MUTATION
+                        && entry
+                            .mutation
+                            .payload
+                            .get("parentTaskId")
+                            .and_then(Value::as_str)
+                            .is_some())
+            });
+            let tree: Option<HashMap<String, TaskRow>> = if needs_tree {
+                let all_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
+                let projected = optimistic_task_rows(all_tasks, &statuses, &overlay, &account_id);
+                Some(projected.into_iter().map(|t| (t.id.clone(), t)).collect())
+            } else {
+                None
+            };
+
             let project_one = |id: &str, current: Option<TaskRow>| -> Option<TaskRow> {
+                if let Some(ref map) = tree {
+                    return map.get(id).cloned();
+                }
                 let matching: Vec<OutboxEntry> = overlay
                     .iter()
                     .filter(|entry| {
@@ -974,12 +1011,13 @@ impl WorkspaceReplicaStore {
             };
             let queued = queued_documents(&overlay, workspace.role);
             let mut documents: HashMap<String, WorkspaceDocumentListItem> = HashMap::new();
-            for doc in queued.into_values() {
-                let item = WorkspaceDocumentListItem::from(doc);
-                documents.insert(item.id.clone(), item);
+            for item in queued.into_values() {
+                if item.deleted_at.is_none() {
+                    documents.insert(item.id.clone(), item);
+                }
             }
             let mut stmt = conn.prepare(
-                "SELECT json_remove(data, '$.markdown') AS data
+                "SELECT data
                  FROM replica_entities
                  WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
             )?;
@@ -989,9 +1027,15 @@ impl WorkspaceReplicaStore {
                 })?;
             for raw in rows {
                 let text = raw?;
-                let item: WorkspaceDocumentListItem = serde_json::from_str(&text)
-                    .map_err(|err| invalid_data(format!("invalid document list item: {err}")))?;
-                documents.insert(item.id.clone(), item);
+                let item: WorkspaceDocumentListItem =
+                    serde_json::from_str::<WorkspaceDocumentListItem>(&text)
+                        .map_err(|err| invalid_data(format!("invalid document list item: {err}")))?
+                        .with_defaults();
+                if item.deleted_at.is_none() {
+                    documents.insert(item.id.clone(), item);
+                } else {
+                    documents.remove(&item.id);
+                }
             }
             Ok(Ok(DocumentListSnapshot {
                 workspace,
@@ -1034,10 +1078,11 @@ impl WorkspaceReplicaStore {
                     |r| r.get(0),
                 )
                 .optional()?;
-            let document = match raw {
+            let meta = match raw {
                 Some(text) => Some(
-                    serde_json::from_str::<WorkspaceDocument>(&text)
-                        .map_err(|err| invalid_data(format!("invalid document row: {err}")))?,
+                    serde_json::from_str::<WorkspaceDocumentListItem>(&text)
+                        .map_err(|err| invalid_data(format!("invalid document row: {err}")))?
+                        .with_defaults(),
                 ),
                 None => {
                     let overlay = if workspace.role == WorkspaceRole::Guest {
@@ -1048,12 +1093,15 @@ impl WorkspaceReplicaStore {
                     queued_documents(&overlay, workspace.role).remove(&document_id)
                 }
             };
-            let Some(document) = document else {
+            let Some(meta) = meta else {
                 return Ok(Err(ReadContentError::DocumentNotFound));
             };
+            if meta.deleted_at.is_some() {
+                return Ok(Err(ReadContentError::DocumentNotFound));
+            }
             Ok(Ok(DocumentViewSnapshot {
                 workspace,
-                document,
+                document: WorkspaceDocument::from_empty_content(meta),
                 cache,
             }))
         })
@@ -1859,6 +1907,48 @@ fn parse_outbox_row(row: &rusqlite::Row<'_>) -> Result<OutboxEntry, StoreError> 
     })
 }
 
+fn upgrade_task_outbox_tx(conn: &Connection) -> Result<(), StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT position, mutation FROM replica_outbox
+         WHERE finished_at IS NULL AND json_extract(mutation, '$.type') = 'tasks.update'",
+    )?;
+    let pending: Vec<(i64, String)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let archived_result = serde_json::to_string(LEGACY_TASK_MOVE_MESSAGE)
+        .map_err(|err| invalid_data(format!("serialize legacy task move message: {err}")))?;
+    let now = now_unix_ms();
+    for (position, raw_mutation) in pending {
+        let Ok(mutation) = serde_json::from_str::<ReplicaMutation>(&raw_mutation) else {
+            continue;
+        };
+        match upgrade_workspace_outbox_mutation(&mutation) {
+            UpgradedOutboxMutation::Keep => {}
+            UpgradedOutboxMutation::Replace(upgraded) => {
+                let encoded = serde_json::to_string(&upgraded)
+                    .map_err(|err| invalid_data(format!("serialize upgraded mutation: {err}")))?;
+                conn.execute(
+                    "UPDATE replica_outbox SET mutation = ?1 WHERE position = ?2",
+                    params![encoded, position],
+                )?;
+            }
+            UpgradedOutboxMutation::Archive => {
+                conn.execute(
+                    "UPDATE replica_outbox
+                     SET error_code = 'usage', result = ?1, finished_at = ?2, archived = 1
+                     WHERE position = ?3",
+                    params![archived_result, now, position],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn read_mutation_overlay(
     conn: &Connection,
     scope_id: &str,
@@ -1875,7 +1965,9 @@ fn read_mutation_overlay(
     let mut rows = stmt.query(params![scope_id, workspace_id, seq])?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
-        out.push(parse_outbox_row(row)?);
+        if let Ok(entry) = parse_outbox_row(row) {
+            out.push(entry);
+        }
     }
     Ok(out)
 }
@@ -1926,7 +2018,7 @@ fn prune_mutations_tx(conn: &Connection, scope_id: &str) -> Result<(), StoreErro
     let cutoff = now_unix_ms() - 24 * 60 * 60 * 1000;
     conn.execute(
         "DELETE FROM replica_outbox AS item
-         WHERE scope_id = ?1 AND finished_at < ?2
+         WHERE scope_id = ?1 AND finished_at < ?2 AND archived = 0
            AND (error_code IS NOT NULL OR ack_seq <= (
              SELECT seq FROM replica_sync
              WHERE scope_id = item.scope_id AND workspace_id = item.workspace_id
@@ -2447,15 +2539,13 @@ mod tests {
         assert_eq!(offline_item.title, "Offline draft");
         assert_eq!(offline_item.parent_id.as_deref(), Some(synced_id.as_str()));
 
-        // View returns markdown for synced document and empty markdown for queued document.
+        // View returns empty content locally (metadata-only replica, ADR-0069; live content is fetched online).
         let synced_view = store
             .read_document_view(&scope, "ws-han", &synced_id)
             .unwrap()
             .unwrap();
-        assert_eq!(
-            synced_view.document.markdown,
-            "## Recovery\n\nStart with a backup."
-        );
+        assert_eq!(synced_view.document.title, "Field guide");
+        assert_eq!(synced_view.document.markdown, "");
 
         let offline_view = store
             .read_document_view(&scope, "ws-han", &offline_id)
@@ -2728,13 +2818,14 @@ mod tests {
         let restored_list = store.read_project_list(&scope, "ws-pay").unwrap().unwrap();
         assert_eq!(restored_list.projects.len(), 2);
 
-        // Downgrade DB to v3 and reopen: migration 4 invalidates checkpoint while preserving offline view.
+        // Downgrade DB to v3 and reopen: migration 4..6 invalidate checkpoint while preserving offline view.
         store.close();
         {
             let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
             conn.execute_batch(
                 "DELETE FROM replica_entities WHERE collection = 'project_events';
                  ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
+                 ALTER TABLE replica_outbox DROP COLUMN archived;
                  DROP TABLE IF EXISTS replica_snapshot_staging;
                  DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;",
             )
@@ -2753,6 +2844,361 @@ mod tests {
         );
 
         upgraded.close();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() {
+        use crate::workspace_replica::sort_key::create_document_id_at;
+        use crate::workspace_replica::types::{
+            CREATE_DOCUMENT_MUTATION, create_workspace_document_list_item,
+        };
+
+        let dir = temp_state_dir("docs-v4");
+        let store = WorkspaceReplicaStore::open(&dir).expect("open store");
+        let scope = WorkspaceReplicaScope {
+            service: "https://api.example.test".to_owned(),
+            account_id: "acct-1".to_owned(),
+            receipt_id: Some("rcpt-1".to_owned()),
+        };
+        let ws = Workspace {
+            id: "019b0000-0000-7000-8000-000000000001".to_owned(),
+            name: "Payments".to_owned(),
+            key: "PAY".to_owned(),
+            color: "tile-1".to_owned(),
+            version: 1,
+            role: WorkspaceRole::Owner,
+            member_count: 2,
+            members_can_invite: true,
+            can_invite: true,
+            created_at: 100,
+            updated_at: 100,
+        };
+        store.save_catalog(&scope, vec![ws.clone()]).unwrap();
+
+        let active_id = create_document_id_at(1_765_700_000_000);
+        let deleted_id = create_document_id_at(1_765_700_000_001);
+        let active_meta = create_workspace_document_list_item(
+            active_id.clone(),
+            "Checkout runbook".to_owned(),
+            None,
+            None,
+            None,
+            None,
+            1_000,
+            Some("acct-1".to_owned()),
+        );
+        let mut deleted_meta = create_workspace_document_list_item(
+            deleted_id.clone(),
+            "Old runbook".to_owned(),
+            None,
+            None,
+            None,
+            None,
+            1_000,
+            Some("acct-1".to_owned()),
+        );
+        deleted_meta.deleted_at = Some(2_000);
+
+        let active_entity = parse_replica_entity(
+            DOCUMENTS_COLLECTION,
+            serde_json::to_value(&active_meta).unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(!active_entity.data_json.contains("\"markdown\""));
+        let deleted_entity = parse_replica_entity(
+            DOCUMENTS_COLLECTION,
+            serde_json::to_value(&deleted_meta).unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+
+        store
+            .apply_snapshot(
+                &scope,
+                &ws.id,
+                1,
+                vec![active_entity, deleted_entity],
+                WorkspaceSyncMetadata {
+                    key: ws.key.clone(),
+                    role: ws.role,
+                },
+            )
+            .unwrap();
+
+        let listed = store.read_document_list(&scope, &ws.id).unwrap().unwrap();
+        assert_eq!(listed.documents.len(), 1);
+        assert_eq!(listed.documents[0].id, active_id);
+        assert_eq!(listed.documents[0].short_id, active_meta.short_id);
+
+        let viewed = store
+            .read_document_view(&scope, &ws.id, &active_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(viewed.document.id, active_id);
+        assert_eq!(viewed.document.markdown, "");
+        assert_eq!(viewed.document.plain_text, "");
+        assert_eq!(viewed.document.revision_number, 0);
+
+        assert_eq!(
+            store
+                .read_document_view(&scope, &ws.id, &deleted_id)
+                .unwrap(),
+            Err(ReadContentError::DocumentNotFound)
+        );
+
+        // Offline document.create projects into document_list and document_view.
+        let offline_id = create_document_id_at(1_765_700_000_050);
+        assert_eq!(
+            store
+                .enqueue(
+                    &scope,
+                    &ws.id,
+                    ReplicaMutation {
+                        mutation_id: Uuid::new_v4().to_string(),
+                        mutation_type: CREATE_DOCUMENT_MUTATION.to_owned(),
+                        payload: json!({ "id": offline_id, "title": "Offline draft" }),
+                    },
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+        let listed_after = store.read_document_list(&scope, &ws.id).unwrap().unwrap();
+        assert!(
+            listed_after
+                .documents
+                .iter()
+                .any(|d| d.id == offline_id && d.title == "Offline draft")
+        );
+
+        store.close();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn subtasks_move_optimistic_tree_and_legacy_outbox_migration() {
+        let dir = temp_state_dir("subtasks-upgrade");
+        let store = WorkspaceReplicaStore::open(&dir).expect("open store");
+        let scope = WorkspaceReplicaScope {
+            service: "https://api.example.test".to_owned(),
+            account_id: "acct_owner".to_owned(),
+            receipt_id: Some("rcpt_1".to_owned()),
+        };
+        let ws = Workspace {
+            id: "019b0000-0000-7000-8000-000000000002".to_owned(),
+            name: "Payments".to_owned(),
+            key: "PAY".to_owned(),
+            color: "tile-1".to_owned(),
+            version: 1,
+            role: WorkspaceRole::Owner,
+            member_count: 1,
+            members_can_invite: true,
+            can_invite: true,
+            created_at: 100,
+            updated_at: 100,
+        };
+        store.save_catalog(&scope, vec![ws.clone()]).unwrap();
+
+        let make_task_json = |id: &str, num: i64, parent: Option<&str>, project: Option<&str>| {
+            json!({
+                "id": id,
+                "number": num,
+                "identifier": format!("PAY-{num}"),
+                "title": id,
+                "statusId": "status_planned",
+                "priority": "none",
+                "ownerId": null,
+                "dueDate": null,
+                "descriptionMarkdown": "",
+                "descriptionSource": "client",
+                "projectId": project,
+                "parentTaskId": parent,
+                "createdBy": "acct_owner",
+                "createdAt": 100,
+                "updatedAt": 100,
+                "deletedAt": null,
+                "deletedBy": null
+            })
+        };
+
+        let entities: Vec<ReplicaEntity> = [
+            make_task_json("parent", 1, None, Some("proj_1")),
+            make_task_json("first", 2, Some("parent"), Some("proj_1")),
+            make_task_json("second", 3, Some("parent"), Some("proj_1")),
+            make_task_json("third", 4, Some("parent"), Some("proj_1")),
+        ]
+        .into_iter()
+        .map(|v| parse_replica_entity(TASKS_COLLECTION, v).unwrap().unwrap())
+        .collect();
+
+        store
+            .apply_snapshot(
+                &scope,
+                &ws.id,
+                5,
+                entities,
+                WorkspaceSyncMetadata {
+                    key: ws.key.clone(),
+                    role: ws.role,
+                },
+            )
+            .unwrap();
+
+        // Simulate legacy v5 database without sortKey and with legacy tasks.update(parentTaskId) outbox entries.
+        let converted_id = Uuid::new_v4().to_string();
+        let unsafe_id = Uuid::new_v4().to_string();
+        let scope_id = scope.scope_key();
+        store.close();
+        {
+            let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
+            conn.execute_batch(
+                "UPDATE replica_entities SET data = json_remove(data, '$.sortKey') WHERE collection = 'tasks';
+                 ALTER TABLE replica_outbox DROP COLUMN archived;
+                 DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 6;",
+            )
+            .unwrap();
+            let now = now_unix_ms();
+            conn.execute(
+                "INSERT INTO replica_outbox (scope_id, workspace_id, mutation_id, mutation, queued_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    scope_id,
+                    ws.id,
+                    converted_id,
+                    serde_json::to_string(&json!({
+                        "mutationId": converted_id,
+                        "type": "tasks.update",
+                        "payload": { "id": "third", "parentTaskId": null }
+                    }))
+                    .unwrap(),
+                    now,
+                ],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO replica_outbox (scope_id, workspace_id, mutation_id, mutation, queued_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    scope_id,
+                    ws.id,
+                    unsafe_id,
+                    serde_json::to_string(&json!({
+                        "mutationId": unsafe_id,
+                        "type": "tasks.update",
+                        "payload": { "id": "first", "parentTaskId": null, "title": "Keep this title" }
+                    }))
+                    .unwrap(),
+                    now,
+                ],
+            )
+            .unwrap();
+        }
+
+        // Reopen triggers MIG_6 (backfills sortKey + sets needs_content_snapshot) and upgrades outbox.
+        let upgraded = WorkspaceReplicaStore::open(&dir).expect("reopen upgraded store");
+        assert_eq!(upgraded.checkpoint(&scope, &ws.id).unwrap(), None);
+
+        // Pending lossless parent edit was converted to tasks.move and projects cleanly in read_task_view!
+        let next = upgraded
+            .next_mutation(&scope)
+            .unwrap()
+            .expect("pending mutation");
+        assert_eq!(next.mutation.mutation_id, converted_id);
+        assert_eq!(next.mutation.mutation_type, MOVE_TASK_MUTATION);
+
+        let third_view = upgraded
+            .read_task_view(&scope, &ws.id, None, Some("third"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(third_view.task.parent_task_id, None);
+        assert_eq!(third_view.task.sort_key, None);
+
+        // First & second got provisional sortKey from MIG_6.
+        let first_view = upgraded
+            .read_task_view(&scope, &ws.id, None, Some("first"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            first_view.task.sort_key.as_deref(),
+            Some("a00000000000000000002V")
+        );
+
+        // Offline tasks.move reparenting "third" back under "parent" before "second" shows up in read_task_view!
+        assert_eq!(
+            upgraded
+                .enqueue(
+                    &scope,
+                    &ws.id,
+                    ReplicaMutation {
+                        mutation_id: Uuid::new_v4().to_string(),
+                        mutation_type: MOVE_TASK_MUTATION.to_owned(),
+                        payload: json!({
+                            "ids": ["third"],
+                            "parentTaskId": "parent",
+                            "beforeTaskId": "second"
+                        }),
+                    },
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+        let moved_view = upgraded
+            .read_task_view(&scope, &ws.id, None, Some("third"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(moved_view.task.parent_task_id.as_deref(), Some("parent"));
+        assert!(moved_view.task.sort_key.is_some());
+        assert_eq!(moved_view.task.project_id.as_deref(), Some("proj_1"));
+
+        // Child tasks.create inherits parent's projectId and computes a sortKey.
+        let child_id = Uuid::new_v4().to_string();
+        assert_eq!(
+            upgraded
+                .enqueue(
+                    &scope,
+                    &ws.id,
+                    ReplicaMutation {
+                        mutation_id: Uuid::new_v4().to_string(),
+                        mutation_type: CREATE_TASK_MUTATION.to_owned(),
+                        payload: json!({
+                            "id": child_id,
+                            "title": "Subtask child",
+                            "parentTaskId": "parent"
+                        }),
+                    },
+                )
+                .unwrap(),
+            EnqueueResult::Ok
+        );
+        let child_view = upgraded
+            .read_task_view(&scope, &ws.id, None, Some(&child_id))
+            .unwrap()
+            .unwrap();
+        assert_eq!(child_view.task.project_id.as_deref(), Some("proj_1"));
+        assert!(child_view.task.sort_key.is_some());
+
+        // Unsafe multi-field edit was archived and survives prune_mutations_tx.
+        upgraded.close();
+        {
+            let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
+            conn.execute(
+                "UPDATE replica_outbox SET finished_at = 1 WHERE mutation_id = ?1",
+                params![unsafe_id],
+            )
+            .unwrap();
+            prune_mutations_tx(&conn, &scope_id).unwrap();
+            let (result, archived): (String, i64) = conn
+                .query_row(
+                    "SELECT result, archived FROM replica_outbox WHERE mutation_id = ?1",
+                    params![unsafe_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(archived, 1);
+            assert!(result.contains("reapply"));
+        }
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -141,6 +141,7 @@ impl From<StoredSlotTarget> for ModelSlotTarget {
             model_id: target.model_id,
             credential_id: target.credential_id.unwrap_or_default(),
             cli_kind: target.cli_kind.unwrap_or_default(),
+            effort: String::new(),
         }
     }
 }

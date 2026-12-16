@@ -494,6 +494,7 @@ fn parse_codex_item(
                         at,
                         usage: None,
                         continues: false,
+                        ask: None,
                     })),
                 }])
             }
@@ -514,6 +515,7 @@ fn parse_codex_item(
                         at,
                         usage: None,
                         continues: false,
+                        ask: None,
                     })),
                 }])
             }
@@ -829,6 +831,7 @@ fn parse_codex_item(
                 at,
                 usage: None,
                 continues: false,
+                ask: None,
             })),
         }]),
         _ => CodexItemParse::Unknown,
@@ -899,6 +902,8 @@ pub fn codex_permission_entry(
             added: None,
             removed: None,
             at: Some(format_unix_ms_iso(at_ms)),
+            files: Vec::new(),
+            has_files: false,
         })),
     })
 }
@@ -1047,6 +1052,7 @@ pub async fn start_codex_feed(
                                 at: Some(now_iso_utc()),
                                 usage: None,
                                 continues: false,
+                                ask: None,
                             })),
                         }]));
 

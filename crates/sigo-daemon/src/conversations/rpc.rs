@@ -1176,6 +1176,17 @@ async fn run_channel_coordinator(
                                     });
                                 });
                             }
+                            channel_request::Payload::Answer(answer_req) => {
+                                let _ = out_tx.send(ChannelResponse {
+                                    id,
+                                    payload: Some(channel_response::Payload::Unsupported(
+                                        sigo_protocol::conversations::v1::UnsupportedEvent {
+                                            has_seq: true,
+                                            seq: answer_req.seq,
+                                        },
+                                    )),
+                                });
+                            }
                         }
                     }
                     None => break,

@@ -346,6 +346,7 @@ impl BridgeState {
                                 at: Some(now_iso_utc()),
                                 usage: None,
                                 continues: false,
+                                ask: None,
                             })),
                         });
                         self.streaming = Some(StreamKind::User);
@@ -387,6 +388,7 @@ impl BridgeState {
                                     at: Some(now_iso_utc()),
                                     usage: None,
                                     continues,
+                                    ask: None,
                                 })),
                             },
                             StreamKind::Thinking => ConversationEntry {
@@ -511,6 +513,8 @@ impl BridgeState {
                         added,
                         removed,
                         at: Some(now_iso_utc()),
+                        files: Vec::new(),
+                        has_files: false,
                     })),
                 });
                 let mut prompt_text = format!("\n{question}\n");
@@ -617,6 +621,7 @@ impl BridgeState {
                     at: Some(now_iso_utc()),
                     usage: None,
                     continues: false,
+                    ask: None,
                 })),
             });
         }
@@ -716,6 +721,7 @@ impl BridgeState {
                         at: Some(now_iso_utc()),
                         usage: None,
                         continues: false,
+                        ask: None,
                     })),
                 });
                 self.write(&format!("\n{message}"));

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1722,19 +1722,51 @@ impl TerminalStreamManager {
             is_output: bool,
         }
 
-        let (out_tx, mut out_rx) = mpsc::unbounded_channel::<OutboundFrame>();
+        #[derive(Clone)]
+        struct ChannelOutboundTx {
+            tx: mpsc::UnboundedSender<OutboundFrame>,
+            backlog: Arc<ChannelBacklog>,
+        }
 
-        let send_record = |rec: &DownstreamRecord,
-                           scratch: &mut Vec<u8>,
-                           tx: &mpsc::UnboundedSender<OutboundFrame>| {
-            scratch.clear();
-            if encode_downstream_into(rec, scratch).is_ok() {
-                let _ = tx.send(OutboundFrame {
-                    bytes: scratch.clone(),
-                    is_output: false,
-                });
+        impl ChannelOutboundTx {
+            fn send(
+                &self,
+                frame: OutboundFrame,
+            ) -> Result<usize, mpsc::error::SendError<OutboundFrame>> {
+                let len = frame.bytes.len();
+                let pending = self.backlog.add(len);
+                if let Err(err) = self.tx.send(frame) {
+                    self.backlog.sub(len);
+                    return Err(err);
+                }
+                Ok(pending)
             }
+
+            fn peak_pending_bytes(&self) -> usize {
+                self.backlog.peak()
+            }
+        }
+
+        let (raw_out_tx, mut out_rx) = mpsc::unbounded_channel::<OutboundFrame>();
+        let backlog = Arc::new(ChannelBacklog::new());
+        let out_tx = ChannelOutboundTx {
+            tx: raw_out_tx,
+            backlog: Arc::clone(&backlog),
         };
+
+        let send_record =
+            |rec: &DownstreamRecord, scratch: &mut Vec<u8>, tx: &ChannelOutboundTx| -> usize {
+                scratch.clear();
+                if encode_downstream_into(rec, scratch).is_ok() {
+                    tx.send(OutboundFrame {
+                        bytes: scratch.clone(),
+                        is_output: false,
+                    })
+                    .unwrap_or(0)
+                } else {
+                    0
+                }
+            };
 
         // Send initial `0x41 hello` (revision 7, maxRecordBytes = 65600).
         let mut encode_scratch = Vec::with_capacity(128);
@@ -1753,11 +1785,13 @@ impl TerminalStreamManager {
         let budget_bps = Arc::new(AtomicU64::new(0));
         let writer_stream = Arc::clone(&stream);
         let writer_budget = Arc::clone(&budget_bps);
+        let writer_backlog = Arc::clone(&backlog);
         let writer_task = tokio::spawn(async move {
             let mut last_bps: u64 = 0;
             let mut tokens: f64 = 0.0;
             let mut last_refill = Instant::now();
             while let Some(frame) = out_rx.recv().await {
+                let frame_len = frame.bytes.len();
                 if frame.is_output && !frame.bytes.is_empty() {
                     let bps = writer_budget.load(Ordering::Relaxed);
                     if bps > 0 {
@@ -1771,7 +1805,7 @@ impl TerminalStreamManager {
                             tokens = (tokens + elapsed * bps as f64).min(bps as f64);
                             last_refill = now;
                         }
-                        tokens -= frame.bytes.len() as f64;
+                        tokens -= frame_len as f64;
                         if tokens < 0.0 {
                             let wait_secs = (-tokens) / (bps as f64);
                             tokio::time::sleep(Duration::from_secs_f64(wait_secs.min(10.0))).await;
@@ -1780,7 +1814,9 @@ impl TerminalStreamManager {
                         last_bps = 0;
                     }
                 }
-                if writer_stream.send(frame.bytes).await.is_err() {
+                let res = writer_stream.send(frame.bytes).await;
+                writer_backlog.sub(frame_len);
+                if res.is_err() {
                     break;
                 }
             }
@@ -1790,7 +1826,7 @@ impl TerminalStreamManager {
             mount_id: u32,
             viewer_id: u64,
             control: Arc<TerminalControlGroup>,
-            out_tx: mpsc::UnboundedSender<OutboundFrame>,
+            out_tx: ChannelOutboundTx,
         }
 
         impl MountLandingCallbacks for MountCallbacksImpl {
@@ -1870,9 +1906,11 @@ impl TerminalStreamManager {
         let mut decoder = RecordDecoder::upstream();
 
         let mut revoked_access = false;
+        let mut close_reason: Option<ChannelEndReason> = None;
         loop {
             if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
                 revoked_access = true;
+                close_reason = Some(ChannelEndReason::AccessRevoked);
                 send_record(
                     &DownstreamRecord::End {
                         reason: ChannelEndReason::AccessRevoked,
@@ -1890,6 +1928,7 @@ impl TerminalStreamManager {
                     revoked = rx.wait_for(|&v| v) => {
                         if revoked.is_ok() {
                             revoked_access = true;
+                            close_reason = Some(ChannelEndReason::AccessRevoked);
                             send_record(
                                 &DownstreamRecord::End {
                                     reason: ChannelEndReason::AccessRevoked,
@@ -1919,6 +1958,7 @@ impl TerminalStreamManager {
             let parsed = match decoder.push(&chunk) {
                 Ok(records) => records,
                 Err(_) => {
+                    close_reason = Some(ChannelEndReason::ProtocolError);
                     send_record(
                         &DownstreamRecord::End {
                             reason: ChannelEndReason::ProtocolError,
@@ -1944,6 +1984,7 @@ impl TerminalStreamManager {
                         mode,
                     } => {
                         if mounts.contains_key(&mount_id) {
+                            close_reason = Some(ChannelEndReason::ProtocolError);
                             send_record(
                                 &DownstreamRecord::End {
                                     reason: ChannelEndReason::ProtocolError,
@@ -2437,6 +2478,16 @@ impl TerminalStreamManager {
                         rows,
                         resume,
                     } => {
+                        let started_at = if resume {
+                            tracing::info!(
+                                mount_id,
+                                take_id,
+                                "Terminal reconnect take queued (mount {mount_id}, take {take_id})."
+                            );
+                            Some(Instant::now())
+                        } else {
+                            None
+                        };
                         let Some(m) = mounts.get(&mount_id) else {
                             send_record(
                                 &DownstreamRecord::Unmounted {
@@ -2465,7 +2516,19 @@ impl TerminalStreamManager {
                                 take_id,
                                 TakeResult::Unavailable,
                             );
-                            send_record(&reply, &mut encode_scratch, &out_tx);
+                            let pending = send_record(&reply, &mut encode_scratch, &out_tx);
+                            if let Some(started) = started_at {
+                                let elapsed_ms = started.elapsed().as_millis();
+                                let take_label = take_result_label(TakeResult::Unavailable);
+                                tracing::info!(
+                                    mount_id,
+                                    take_id,
+                                    take = take_label,
+                                    processing_ms = elapsed_ms,
+                                    pending_bytes = pending,
+                                    "Terminal reconnect take replied (mount {mount_id}, take {take_id}, {take_label}, processing ms {elapsed_ms}, pending bytes {pending})."
+                                );
+                            }
                             continue;
                         }
                         let (take_result, broadcast_change) = self
@@ -2488,7 +2551,19 @@ impl TerminalStreamManager {
                             take_id,
                             take_result,
                         );
-                        send_record(&reply, &mut encode_scratch, &out_tx);
+                        let pending = send_record(&reply, &mut encode_scratch, &out_tx);
+                        if let Some(started) = started_at {
+                            let elapsed_ms = started.elapsed().as_millis();
+                            let take_label = take_result_label(take_result);
+                            tracing::info!(
+                                mount_id,
+                                take_id,
+                                take = take_label,
+                                processing_ms = elapsed_ms,
+                                pending_bytes = pending,
+                                "Terminal reconnect take replied (mount {mount_id}, take {take_id}, {take_label}, processing ms {elapsed_ms}, pending bytes {pending})."
+                            );
+                        }
                         if broadcast_change {
                             m.control.broadcast_control(Some(m.viewer_id), true);
                         }
@@ -2861,6 +2936,19 @@ impl TerminalStreamManager {
             if protocol_error {
                 break;
             }
+        }
+
+        // Log channel close diagnostics matching TS DataChannel.#finish (d4364cff).
+        if !mounts.is_empty() || close_reason.is_some() {
+            let reason_label = channel_end_reason_label(close_reason);
+            let mount_count = mounts.len();
+            let peak_pending_bytes = out_tx.peak_pending_bytes();
+            tracing::info!(
+                reason = reason_label,
+                mounts = mount_count,
+                peak_pending_bytes,
+                "Terminal channel closed ({reason_label}, mounts {mount_count}, peak pending bytes {peak_pending_bytes})."
+            );
         }
 
         // Clean up all mounts when the client stream closes.
@@ -3706,4 +3794,133 @@ async fn git_checkout_root(cwd: &str) -> Option<String> {
     let text = String::from_utf8(out.stdout).ok()?;
     let trimmed = text.trim_end_matches(&['\n', '\r'][..]);
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+struct ChannelBacklog {
+    pending: AtomicUsize,
+    peak: AtomicUsize,
+}
+
+impl ChannelBacklog {
+    fn new() -> Self {
+        Self {
+            pending: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+        }
+    }
+
+    fn add(&self, bytes: usize) -> usize {
+        let next = self
+            .pending
+            .fetch_add(bytes, Ordering::Relaxed)
+            .saturating_add(bytes);
+        self.peak.fetch_max(next, Ordering::Relaxed);
+        next
+    }
+
+    fn sub(&self, bytes: usize) {
+        let mut cur = self.pending.load(Ordering::Relaxed);
+        while let Err(next) = self.pending.compare_exchange_weak(
+            cur,
+            cur.saturating_sub(bytes),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            cur = next;
+        }
+    }
+
+    fn peak(&self) -> usize {
+        self.peak.load(Ordering::Relaxed)
+    }
+}
+
+fn take_result_label(result: TakeResult) -> &'static str {
+    match result {
+        TakeResult::None => "none",
+        TakeResult::Taken => "taken",
+        TakeResult::Conflict => "conflict",
+        TakeResult::Unavailable => "unavailable",
+    }
+}
+
+fn channel_end_reason_label(reason: Option<ChannelEndReason>) -> &'static str {
+    match reason {
+        None => "peer_closed",
+        Some(ChannelEndReason::SessionEnded) => "session_ended",
+        Some(ChannelEndReason::AccessRevoked) => "access_revoked",
+        Some(ChannelEndReason::CoreChanged) => "core_changed",
+        Some(ChannelEndReason::Shutdown) => "shutdown",
+        Some(ChannelEndReason::ProtocolError) => "protocol_error",
+        Some(ChannelEndReason::Backlog) => "backlog",
+    }
+}
+
+#[cfg(test)]
+mod diagnostics_tests {
+    use sigo_records::records::{
+        ChannelEndReason, RecordDecoder, TakeResult, UpstreamRecord, encode_upstream,
+    };
+
+    use super::{ChannelBacklog, channel_end_reason_label, take_result_label};
+
+    #[test]
+    fn channel_backlog_tracks_pending_and_peak_bytes() {
+        let backlog = ChannelBacklog::new();
+        assert_eq!(backlog.peak(), 0);
+        assert_eq!(backlog.add(512), 512);
+        assert_eq!(backlog.add(1024), 1536);
+        assert_eq!(backlog.peak(), 1536);
+        backlog.sub(1024);
+        assert_eq!(backlog.add(256), 768);
+        assert_eq!(backlog.peak(), 1536);
+        backlog.sub(2000);
+        assert_eq!(backlog.add(10), 10);
+        assert_eq!(backlog.peak(), 1536);
+    }
+
+    #[test]
+    fn reconnect_take_high_half_random_u32_id_roundtrips() {
+        let take_id = 0x8000_1234u32;
+        let encoded = encode_upstream(&UpstreamRecord::Take {
+            mount_id: 7,
+            take_id,
+            cols: 120,
+            rows: 40,
+            resume: true,
+        })
+        .expect("encode high-half reconnect take");
+        let mut decoder = RecordDecoder::upstream();
+        let records = decoder.push(&encoded).expect("decode reconnect take");
+        assert_eq!(
+            records,
+            vec![UpstreamRecord::Take {
+                mount_id: 7,
+                take_id,
+                cols: 120,
+                rows: 40,
+                resume: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn diagnostic_labels_match_wire_names() {
+        assert_eq!(take_result_label(TakeResult::Taken), "taken");
+        assert_eq!(take_result_label(TakeResult::Conflict), "conflict");
+        assert_eq!(take_result_label(TakeResult::Unavailable), "unavailable");
+        assert_eq!(channel_end_reason_label(None), "peer_closed");
+        assert_eq!(
+            channel_end_reason_label(Some(ChannelEndReason::AccessRevoked)),
+            "access_revoked"
+        );
+        assert_eq!(
+            channel_end_reason_label(Some(ChannelEndReason::ProtocolError)),
+            "protocol_error"
+        );
+        assert_eq!(
+            channel_end_reason_label(Some(ChannelEndReason::Backlog)),
+            "backlog"
+        );
+    }
 }

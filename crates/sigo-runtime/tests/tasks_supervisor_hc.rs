@@ -370,6 +370,7 @@ sys.exit(0)
                 card_id: question_card_id.clone(),
                 text: "Safari only please".to_owned(),
                 operation_id: "op_reply_1".to_owned(),
+                device_label: String::new(),
             },
             Default::default(),
         )

@@ -14,6 +14,8 @@ use uuid::Uuid;
 #[derive(Clone)]
 struct MockDoc {
     id: String,
+    short_id: String,
+    sort_key: String,
     title: String,
     parent_id: Option<String>,
     project_id: Option<String>,
@@ -26,9 +28,19 @@ impl MockDoc {
     fn to_list_json(&self) -> Value {
         json!({
             "id": self.id,
-            "title": self.title,
+            "shortId": self.short_id,
             "parentId": self.parent_id,
+            "sortKey": self.sort_key,
             "projectId": self.project_id,
+            "title": self.title,
+            "icon": null,
+            "createdBy": null,
+            "lastEditedBy": null,
+            "lastEditedAt": self.updated_at,
+            "deletedAt": null,
+            "deletedBy": null,
+            "deletedByName": null,
+            "deleteRootId": null,
             "createdAt": self.created_at,
             "updatedAt": self.updated_at,
         })
@@ -37,12 +49,26 @@ impl MockDoc {
     fn to_full_json(&self) -> Value {
         json!({
             "id": self.id,
-            "title": self.title,
+            "shortId": self.short_id,
             "parentId": self.parent_id,
+            "sortKey": self.sort_key,
             "projectId": self.project_id,
+            "title": self.title,
+            "icon": null,
+            "createdBy": null,
+            "lastEditedBy": null,
+            "lastEditedAt": self.updated_at,
+            "deletedAt": null,
+            "deletedBy": null,
+            "deletedByName": null,
+            "deleteRootId": null,
             "createdAt": self.created_at,
             "updatedAt": self.updated_at,
             "markdown": self.markdown,
+            "plainText": self.markdown,
+            "blockCount": 0,
+            "wordCount": 0,
+            "revisionNumber": 1,
         })
     }
 }
@@ -265,8 +291,17 @@ fn handle_mock_request(
                 .pointer("/json/payload/parentId")
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned);
+            let sort_key = body
+                .pointer("/json/payload/sortKey")
+                .and_then(Value::as_str)
+                .unwrap_or("aV")
+                .to_owned();
+            let compact: String = id.chars().filter(|&c| c != '-').collect();
+            let short_id = compact[compact.len().saturating_sub(12)..].to_ascii_lowercase();
             let doc = MockDoc {
                 id: id.clone(),
+                short_id,
+                sort_key,
                 title,
                 parent_id,
                 project_id: None,
@@ -274,7 +309,7 @@ fn handle_mock_request(
                 updated_at: 1_700_000_000_500,
                 markdown: String::new(),
             };
-            let doc_json = doc.to_full_json();
+            let doc_json = doc.to_list_json();
             guard.documents.insert(id, doc);
             return (
                 200,
@@ -426,7 +461,14 @@ fn document_cli_full_lifecycle_json_cjk_web_and_conflict() {
     assert_eq!(created_json["document"]["title"], "中文操作手册");
     assert!(created_json["document"]["parentId"].is_null());
     assert!(created_json["document"]["projectId"].is_null());
+    assert!(created_json["document"]["markdown"].is_null());
     let doc_id = created_json["id"].as_str().unwrap().to_owned();
+    let doc_short_id = created_json["document"]["shortId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(Uuid::parse_str(&doc_id).unwrap().get_version_num(), 7);
+    assert_eq!(doc_short_id.len(), 12);
 
     let child = run(
         &[
@@ -528,10 +570,12 @@ fn document_cli_full_lifecycle_json_cjk_web_and_conflict() {
             params.get("workspaces").map(String::as_str),
             Some("ws-han-1")
         );
+        let expected_doc_ref = format!("document-{doc_short_id}");
         assert_eq!(
-            params.get("page").map(String::as_str),
-            Some(doc_id.as_str())
+            params.get("document").map(String::as_str),
+            Some(expected_doc_ref.as_str())
         );
+        assert!(!params.contains_key("page"));
         assert_eq!(
             params.get("service").map(String::as_str),
             Some(origin.as_str())
@@ -595,6 +639,8 @@ fn document_edit_editor_strips_sigo_token_and_uses_0600_temp_file() {
         doc_id.clone(),
         MockDoc {
             id: doc_id.clone(),
+            short_id: doc_id.replace('-', "")[20..32].to_ascii_lowercase(),
+            sort_key: "aV".to_owned(),
             title: "Runbook".to_owned(),
             parent_id: None,
             project_id: None,

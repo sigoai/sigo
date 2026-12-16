@@ -375,6 +375,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
         model_id: "gpt-5-codex".to_owned(),
         credential_id: String::new(),
         cli_kind: "codex".to_owned(),
+        effort: String::new(),
     };
     let disconnected: DisconnectCredentialResponse = rpc
         .unary(

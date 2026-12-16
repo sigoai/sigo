@@ -15,6 +15,10 @@ use super::projects::{
     CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, RESTORE_PROJECT_MUTATION,
     UPDATE_PROJECT_MUTATION, WorkspaceProject, is_strict_uuid, validate_project_mutation,
 };
+use super::sort_key::{
+    MoveTaskPositionInput, document_short_id_from_id, generate_trailing_sort_key,
+    order_task_insertion, preview_task_move, task_siblings,
+};
 
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
 
@@ -26,9 +30,11 @@ pub const PROJECTS_COLLECTION: &str = "projects";
 pub const PROJECT_EVENTS_COLLECTION: &str = "project_events";
 
 pub const CREATE_TASK_MUTATION: &str = "tasks.create";
+pub const MOVE_TASK_MUTATION: &str = "tasks.move";
 pub const UPDATE_TASK_MUTATION: &str = "tasks.update";
 pub const COMMENT_TASK_MUTATION: &str = "tasks.comment";
 pub const CREATE_DOCUMENT_MUTATION: &str = "documents.create";
+pub const GET_DOCUMENT_QUERY: &str = "documents.get";
 pub const DEFAULT_NEW_TASK_STATUS_ID: &str = "status_planned";
 
 /// 7 days in milliseconds (matches `WORKSPACE_MUTATION_RETENTION_MS`).
@@ -320,6 +326,8 @@ pub struct TaskRow {
     pub description_source: String,
     pub project_id: Option<String>,
     pub parent_task_id: Option<String>,
+    #[serde(default)]
+    pub sort_key: Option<String>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -346,6 +354,8 @@ pub struct TaskListRow {
     pub description_source: String,
     pub project_id: Option<String>,
     pub parent_task_id: Option<String>,
+    #[serde(default)]
+    pub sort_key: Option<String>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -367,6 +377,7 @@ impl From<TaskRow> for TaskListRow {
             description_source: task.description_source,
             project_id: task.project_id,
             parent_task_id: task.parent_task_id,
+            sort_key: task.sort_key,
             created_by: task.created_by,
             created_at: task.created_at,
             updated_at: task.updated_at,
@@ -423,64 +434,195 @@ impl StoredProjectProjection {
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDocumentListItem {
     pub id: String,
-    pub title: String,
+    #[serde(default)]
+    pub short_id: String,
     pub parent_id: Option<String>,
     #[serde(default)]
+    pub sort_key: String,
+    #[serde(default)]
     pub project_id: Option<String>,
+    pub title: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub created_by: Option<String>,
+    #[serde(default)]
+    pub last_edited_by: Option<String>,
+    #[serde(default)]
+    pub last_edited_at: Option<i64>,
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
+    #[serde(default)]
+    pub deleted_by: Option<String>,
+    #[serde(default)]
+    pub deleted_by_name: Option<String>,
+    #[serde(default)]
+    pub delete_root_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+impl WorkspaceDocumentListItem {
+    /// Ensures `short_id` and `sort_key` are populated when deserialized from a legacy row.
+    pub fn with_defaults(mut self) -> Self {
+        if self.short_id.is_empty()
+            && let Some(short) = document_short_id_from_id(&self.id)
+        {
+            self.short_id = short;
+        }
+        if self.sort_key.is_empty() {
+            self.sort_key = generate_trailing_sort_key(None);
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDocument {
     pub id: String,
-    pub title: String,
+    #[serde(default)]
+    pub short_id: String,
     pub parent_id: Option<String>,
     #[serde(default)]
+    pub sort_key: String,
+    #[serde(default)]
     pub project_id: Option<String>,
+    pub title: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub created_by: Option<String>,
+    #[serde(default)]
+    pub last_edited_by: Option<String>,
+    #[serde(default)]
+    pub last_edited_at: Option<i64>,
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
+    #[serde(default)]
+    pub deleted_by: Option<String>,
+    #[serde(default)]
+    pub deleted_by_name: Option<String>,
+    #[serde(default)]
+    pub delete_root_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
     pub markdown: String,
+    #[serde(default)]
+    pub plain_text: String,
+    #[serde(default)]
+    pub block_count: i64,
+    #[serde(default)]
+    pub word_count: i64,
+    #[serde(default)]
+    pub revision_number: i64,
+}
+
+impl WorkspaceDocument {
+    /// Wraps metadata-only replica row with empty content fields for offline/fallback reads.
+    pub fn from_empty_content(item: WorkspaceDocumentListItem) -> Self {
+        Self {
+            id: item.id,
+            short_id: item.short_id,
+            parent_id: item.parent_id,
+            sort_key: item.sort_key,
+            project_id: item.project_id,
+            title: item.title,
+            icon: item.icon,
+            created_by: item.created_by,
+            last_edited_by: item.last_edited_by,
+            last_edited_at: item.last_edited_at,
+            deleted_at: item.deleted_at,
+            deleted_by: item.deleted_by,
+            deleted_by_name: item.deleted_by_name,
+            delete_root_id: item.delete_root_id,
+            created_at: item.created_at,
+            updated_at: item.updated_at,
+            markdown: String::new(),
+            plain_text: String::new(),
+            block_count: 0,
+            word_count: 0,
+            revision_number: 0,
+        }
+    }
+
+    pub fn with_defaults(mut self) -> Self {
+        if self.short_id.is_empty()
+            && let Some(short) = document_short_id_from_id(&self.id)
+        {
+            self.short_id = short;
+        }
+        if self.sort_key.is_empty() {
+            self.sort_key = generate_trailing_sort_key(None);
+        }
+        self
+    }
 }
 
 impl From<WorkspaceDocument> for WorkspaceDocumentListItem {
     fn from(doc: WorkspaceDocument) -> Self {
         Self {
             id: doc.id,
-            title: doc.title,
+            short_id: doc.short_id,
             parent_id: doc.parent_id,
+            sort_key: doc.sort_key,
             project_id: doc.project_id,
+            title: doc.title,
+            icon: doc.icon,
+            created_by: doc.created_by,
+            last_edited_by: doc.last_edited_by,
+            last_edited_at: doc.last_edited_at,
+            deleted_at: doc.deleted_at,
+            deleted_by: doc.deleted_by,
+            deleted_by_name: doc.deleted_by_name,
+            delete_root_id: doc.delete_root_id,
             created_at: doc.created_at,
             updated_at: doc.updated_at,
         }
     }
 }
 
-pub fn create_workspace_document(
+#[allow(clippy::too_many_arguments)]
+pub fn create_workspace_document_list_item(
     id: String,
     title: String,
     parent_id: Option<String>,
     project_id: Option<String>,
+    sort_key: Option<String>,
+    icon: Option<String>,
     now: i64,
-) -> WorkspaceDocument {
-    WorkspaceDocument {
+    actor_account_id: Option<String>,
+) -> WorkspaceDocumentListItem {
+    let short_id = document_short_id_from_id(&id).unwrap_or_default();
+    let sort_key = sort_key
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| generate_trailing_sort_key(None));
+    WorkspaceDocumentListItem {
         id,
-        title,
+        short_id,
         parent_id,
+        sort_key,
         project_id,
+        title,
+        icon,
+        created_by: actor_account_id.clone(),
+        last_edited_by: actor_account_id,
+        last_edited_at: Some(now),
+        deleted_at: None,
+        deleted_by: None,
+        deleted_by_name: None,
+        delete_root_id: None,
         created_at: now,
         updated_at: now,
-        markdown: String::new(),
     }
 }
 
-/// Builds the optimistic Document map from pending and recently-confirmed `documents.create`
-/// outbox entries (matching `queuedDocuments` in `workspace-replica-documents.ts`).
+/// Builds the optimistic metadata-only Document map from pending and recently-confirmed
+/// `documents.create` outbox entries (matching `queuedDocuments` in `workspace-replica-documents.ts`).
 pub fn queued_documents(
     entries: &[OutboxEntry],
     role: WorkspaceRole,
-) -> HashMap<String, WorkspaceDocument> {
+) -> HashMap<String, WorkspaceDocumentListItem> {
     let mut documents = HashMap::new();
     if role == WorkspaceRole::Guest {
         return documents;
@@ -497,9 +639,10 @@ pub fn queued_documents(
         };
         if let Some(ref result) = entry.result
             && let Some(doc_val) = result.get("document")
-            && let Ok(confirmed) = serde_json::from_value::<WorkspaceDocument>(doc_val.clone())
+            && let Ok(confirmed) =
+                serde_json::from_value::<WorkspaceDocumentListItem>(doc_val.clone())
         {
-            documents.insert(id.to_owned(), confirmed);
+            documents.insert(id.to_owned(), confirmed.with_defaults());
             continue;
         }
         let title = obj
@@ -516,9 +659,27 @@ pub fn queued_documents(
             .get("projectId")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
+        let sort_key = obj
+            .get("sortKey")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        let icon = obj
+            .get("icon")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
         documents.insert(
             id.to_owned(),
-            create_workspace_document(id.to_owned(), title, parent_id, project_id, entry.queued_at),
+            create_workspace_document_list_item(
+                id.to_owned(),
+                title,
+                parent_id,
+                project_id,
+                sort_key,
+                icon,
+                entry.queued_at,
+                None,
+            ),
         );
     }
     documents
@@ -642,8 +803,10 @@ pub fn parse_replica_entity(
             }))
         }
         DOCUMENTS_COLLECTION => {
-            let doc: WorkspaceDocument = serde_json::from_value(value)
-                .map_err(|err| format!("invalid document row: {err}"))?;
+            let doc: WorkspaceDocumentListItem =
+                serde_json::from_value::<WorkspaceDocumentListItem>(value)
+                    .map_err(|err| format!("invalid document row: {err}"))?
+                    .with_defaults();
             if uuid::Uuid::parse_str(&doc.id).is_err() {
                 return Err("invalid document id".to_owned());
             }
@@ -705,8 +868,17 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Strin
             validate_id_field(obj, "id")?;
             validate_title_field(obj, "title", true)?;
             validate_optional_task_fields(obj)?;
+            if let Some(val) = obj.get("beforeTaskId") {
+                let s = val
+                    .as_str()
+                    .ok_or_else(|| "beforeTaskId must be a string".to_owned())?;
+                if s.is_empty() || s.len() > 64 {
+                    return Err("invalid beforeTaskId".to_owned());
+                }
+            }
             Ok(())
         }
+        MOVE_TASK_MUTATION => validate_move_task_payload(obj),
         UPDATE_TASK_MUTATION => {
             validate_id_field(obj, "id")?;
             validate_title_field(obj, "title", false)?;
@@ -733,11 +905,30 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Strin
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .ok_or_else(|| "title is required".to_owned())?;
-            if title.is_empty() || title.chars().count() > 256 {
-                return Err("title must be 1..=256 characters".to_owned());
+            if title.chars().count() > 256 {
+                return Err("title must be at most 256 characters".to_owned());
             }
             validate_uuid_field(obj, "parentId", false)?;
             validate_uuid_field(obj, "projectId", false)?;
+            if let Some(val) = obj.get("sortKey") {
+                let s = val
+                    .as_str()
+                    .ok_or_else(|| "sortKey must be a string".to_owned())?;
+                if s.is_empty() || s.chars().count() > 256 {
+                    return Err("sortKey must be 1..=256 characters".to_owned());
+                }
+            }
+            if let Some(val) = obj.get("icon")
+                && !val.is_null()
+            {
+                let s = val
+                    .as_str()
+                    .map(str::trim)
+                    .ok_or_else(|| "icon must be a string or null".to_owned())?;
+                if s.is_empty() || s.chars().count() > 64 {
+                    return Err("icon must be 1..=64 characters".to_owned());
+                }
+            }
             Ok(())
         }
         CREATE_PROJECT_MUTATION
@@ -810,6 +1001,64 @@ fn validate_title_field(
     }
 }
 
+fn validate_move_task_payload(obj: &serde_json::Map<String, Value>) -> Result<(), String> {
+    if obj.contains_key("undoOperationId") {
+        if obj.len() != 1 {
+            return Err("unexpected fields in tasks.move undo payload".to_owned());
+        }
+        let op = obj
+            .get("undoOperationId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "undoOperationId must be a string".to_owned())?;
+        if op.is_empty() {
+            return Err("undoOperationId must not be empty".to_owned());
+        }
+        return Ok(());
+    }
+    for key in obj.keys() {
+        if !matches!(
+            key.as_str(),
+            "ids" | "parentTaskId" | "beforeTaskId" | "keepPositionInParent"
+        ) {
+            return Err(format!("unexpected field in tasks.move: {key}"));
+        }
+    }
+    let ids = obj
+        .get("ids")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "tasks.move requires ids array".to_owned())?;
+    if ids.is_empty() {
+        return Err("tasks.move ids must not be empty".to_owned());
+    }
+    for id in ids {
+        let s = id
+            .as_str()
+            .ok_or_else(|| "tasks.move id must be a string".to_owned())?;
+        if s.is_empty() || s.len() > 64 {
+            return Err("invalid tasks.move id".to_owned());
+        }
+    }
+    match obj.get("parentTaskId") {
+        Some(Value::Null) => {}
+        Some(Value::String(s)) if !s.is_empty() && s.len() <= 64 => {}
+        _ => return Err("tasks.move requires valid parentTaskId or null".to_owned()),
+    }
+    if let Some(val) = obj.get("beforeTaskId") {
+        let s = val
+            .as_str()
+            .ok_or_else(|| "beforeTaskId must be a string".to_owned())?;
+        if s.is_empty() || s.len() > 64 {
+            return Err("invalid beforeTaskId".to_owned());
+        }
+    }
+    if let Some(val) = obj.get("keepPositionInParent")
+        && val != &Value::Bool(true)
+    {
+        return Err("keepPositionInParent must be true".to_owned());
+    }
+    Ok(())
+}
+
 fn validate_optional_task_fields(obj: &serde_json::Map<String, Value>) -> Result<(), String> {
     if let Some(val) = obj.get("statusId") {
         let s = val
@@ -870,6 +1119,44 @@ pub fn optimistic_task_rows(
 
     for entry in entries {
         let mutation = &entry.mutation;
+        if mutation.mutation_type == MOVE_TASK_MUTATION {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct MoveTaskResult {
+                #[allow(dead_code)]
+                operation_id: String,
+                tasks: Vec<TaskRow>,
+            }
+            if let Some(ref result) = entry.result
+                && let Ok(confirmed) = serde_json::from_value::<MoveTaskResult>(result.clone())
+            {
+                for task in confirmed.tasks {
+                    rows.insert(task.id.clone(), task);
+                }
+            } else if let Ok(mv) =
+                serde_json::from_value::<MoveTaskPositionInput>(mutation.payload.clone())
+            {
+                let snapshot: Vec<TaskRow> = rows.values().cloned().collect();
+                let patches = preview_task_move(&snapshot, &mv, entry.queued_at);
+                for (id, patch) in patches {
+                    if let Some(task) = rows.get_mut(&id) {
+                        if let Some(parent_task_id) = patch.parent_task_id {
+                            task.parent_task_id = parent_task_id;
+                        }
+                        if let Some(sort_key) = patch.sort_key {
+                            task.sort_key = sort_key;
+                        }
+                        if let Some(project_id) = patch.project_id {
+                            task.project_id = project_id;
+                        }
+                        if let Some(updated_at) = patch.updated_at {
+                            task.updated_at = updated_at;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         if mutation.mutation_type != CREATE_TASK_MUTATION
             && mutation.mutation_type != UPDATE_TASK_MUTATION
         {
@@ -923,14 +1210,28 @@ pub fn optimistic_task_rows(
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned();
-                let project_id = obj
-                    .get("projectId")
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
                 let parent_task_id = obj
                     .get("parentTaskId")
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned);
+                let before_task_id = obj.get("beforeTaskId").and_then(Value::as_str);
+                let sort_key = match parent_task_id.as_deref() {
+                    None => None,
+                    Some(pid) => {
+                        let empty = HashSet::new();
+                        let sibs = task_siblings(rows.values(), pid, &empty);
+                        order_task_insertion(&sibs, 1, before_task_id)
+                            .or_else(|| order_task_insertion(&sibs, 1, None))
+                            .and_then(|mut keys| keys.pop())
+                    }
+                };
+                let project_id = match parent_task_id.as_deref() {
+                    None => obj
+                        .get("projectId")
+                        .and_then(Value::as_str)
+                        .map(ToOwned::to_owned),
+                    Some(pid) => rows.get(pid).and_then(|parent| parent.project_id.clone()),
+                };
                 rows.insert(
                     id.to_owned(),
                     TaskRow {
@@ -946,6 +1247,7 @@ pub fn optimistic_task_rows(
                         description_source,
                         project_id,
                         parent_task_id,
+                        sort_key,
                         created_by: account_id.to_owned(),
                         created_at: entry.queued_at,
                         updated_at: entry.queued_at,
@@ -978,13 +1280,6 @@ pub fn optimistic_task_rows(
             }
             if let Some(proj_val) = obj.get("projectId") {
                 current.project_id = proj_val.as_str().map(ToOwned::to_owned);
-            }
-            if let Some(parent_val) = obj.get("parentTaskId") {
-                let next_parent = parent_val.as_str().map(ToOwned::to_owned);
-                if next_parent.is_some() && next_parent != current.parent_task_id {
-                    current.project_id = None;
-                }
-                current.parent_task_id = next_parent;
             }
             current.updated_at = entry.queued_at;
         }
@@ -1314,6 +1609,8 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
         deleted_at: task.deleted_at.unwrap_or(0),
         has_deleted_by: task.deleted_by.is_some(),
         deleted_by: task.deleted_by.clone().unwrap_or_default(),
+        has_sort_key: task.sort_key.is_some(),
+        sort_key: task.sort_key.clone().unwrap_or_default(),
     }
 }
 
@@ -1331,6 +1628,7 @@ pub fn task_from_proto(entry: TaskEntry) -> TaskRow {
         description_source: entry.description_source,
         project_id: entry.has_project_id.then_some(entry.project_id),
         parent_task_id: entry.has_parent_task_id.then_some(entry.parent_task_id),
+        sort_key: entry.has_sort_key.then_some(entry.sort_key),
         created_by: entry.created_by,
         created_at: entry.created_at,
         updated_at: entry.updated_at,
@@ -1402,18 +1700,47 @@ pub fn document_list_item_to_proto(item: &WorkspaceDocumentListItem) -> Document
         project_id: item.project_id.clone().unwrap_or_default(),
         created_at: item.created_at,
         updated_at: item.updated_at,
+        short_id: item.short_id.clone(),
+        sort_key: item.sort_key.clone(),
+        has_icon: item.icon.is_some(),
+        icon: item.icon.clone().unwrap_or_default(),
+        has_created_by: item.created_by.is_some(),
+        created_by: item.created_by.clone().unwrap_or_default(),
+        has_last_edited_by: item.last_edited_by.is_some(),
+        last_edited_by: item.last_edited_by.clone().unwrap_or_default(),
+        has_last_edited_at: item.last_edited_at.is_some(),
+        last_edited_at: item.last_edited_at.unwrap_or(0),
+        has_deleted_at: item.deleted_at.is_some(),
+        deleted_at: item.deleted_at.unwrap_or(0),
+        has_deleted_by: item.deleted_by.is_some(),
+        deleted_by: item.deleted_by.clone().unwrap_or_default(),
+        has_deleted_by_name: item.deleted_by_name.is_some(),
+        deleted_by_name: item.deleted_by_name.clone().unwrap_or_default(),
+        has_delete_root_id: item.delete_root_id.is_some(),
+        delete_root_id: item.delete_root_id.clone().unwrap_or_default(),
     }
 }
 
 pub fn document_list_item_from_proto(entry: DocumentListItemEntry) -> WorkspaceDocumentListItem {
     WorkspaceDocumentListItem {
         id: entry.id,
-        title: entry.title,
+        short_id: entry.short_id,
         parent_id: entry.has_parent_id.then_some(entry.parent_id),
+        sort_key: entry.sort_key,
         project_id: entry.has_project_id.then_some(entry.project_id),
+        title: entry.title,
+        icon: entry.has_icon.then_some(entry.icon),
+        created_by: entry.has_created_by.then_some(entry.created_by),
+        last_edited_by: entry.has_last_edited_by.then_some(entry.last_edited_by),
+        last_edited_at: entry.has_last_edited_at.then_some(entry.last_edited_at),
+        deleted_at: entry.has_deleted_at.then_some(entry.deleted_at),
+        deleted_by: entry.has_deleted_by.then_some(entry.deleted_by),
+        deleted_by_name: entry.has_deleted_by_name.then_some(entry.deleted_by_name),
+        delete_root_id: entry.has_delete_root_id.then_some(entry.delete_root_id),
         created_at: entry.created_at,
         updated_at: entry.updated_at,
     }
+    .with_defaults()
 }
 
 pub fn document_to_proto(doc: &WorkspaceDocument) -> DocumentEntry {
@@ -1427,17 +1754,54 @@ pub fn document_to_proto(doc: &WorkspaceDocument) -> DocumentEntry {
         created_at: doc.created_at,
         updated_at: doc.updated_at,
         markdown: doc.markdown.clone(),
+        short_id: doc.short_id.clone(),
+        sort_key: doc.sort_key.clone(),
+        has_icon: doc.icon.is_some(),
+        icon: doc.icon.clone().unwrap_or_default(),
+        has_created_by: doc.created_by.is_some(),
+        created_by: doc.created_by.clone().unwrap_or_default(),
+        has_last_edited_by: doc.last_edited_by.is_some(),
+        last_edited_by: doc.last_edited_by.clone().unwrap_or_default(),
+        has_last_edited_at: doc.last_edited_at.is_some(),
+        last_edited_at: doc.last_edited_at.unwrap_or(0),
+        has_deleted_at: doc.deleted_at.is_some(),
+        deleted_at: doc.deleted_at.unwrap_or(0),
+        has_deleted_by: doc.deleted_by.is_some(),
+        deleted_by: doc.deleted_by.clone().unwrap_or_default(),
+        has_deleted_by_name: doc.deleted_by_name.is_some(),
+        deleted_by_name: doc.deleted_by_name.clone().unwrap_or_default(),
+        has_delete_root_id: doc.delete_root_id.is_some(),
+        delete_root_id: doc.delete_root_id.clone().unwrap_or_default(),
+        plain_text: doc.plain_text.clone(),
+        block_count: doc.block_count,
+        word_count: doc.word_count,
+        revision_number: doc.revision_number,
     }
 }
 
 pub fn document_from_proto(entry: DocumentEntry) -> WorkspaceDocument {
     WorkspaceDocument {
         id: entry.id,
-        title: entry.title,
+        short_id: entry.short_id,
         parent_id: entry.has_parent_id.then_some(entry.parent_id),
+        sort_key: entry.sort_key,
         project_id: entry.has_project_id.then_some(entry.project_id),
+        title: entry.title,
+        icon: entry.has_icon.then_some(entry.icon),
+        created_by: entry.has_created_by.then_some(entry.created_by),
+        last_edited_by: entry.has_last_edited_by.then_some(entry.last_edited_by),
+        last_edited_at: entry.has_last_edited_at.then_some(entry.last_edited_at),
+        deleted_at: entry.has_deleted_at.then_some(entry.deleted_at),
+        deleted_by: entry.has_deleted_by.then_some(entry.deleted_by),
+        deleted_by_name: entry.has_deleted_by_name.then_some(entry.deleted_by_name),
+        delete_root_id: entry.has_delete_root_id.then_some(entry.delete_root_id),
         created_at: entry.created_at,
         updated_at: entry.updated_at,
         markdown: entry.markdown,
+        plain_text: entry.plain_text,
+        block_count: entry.block_count,
+        word_count: entry.word_count,
+        revision_number: entry.revision_number,
     }
+    .with_defaults()
 }

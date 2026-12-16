@@ -1745,55 +1745,10 @@ pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
     }
 }
 
-fn is_spinner_char(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{2800}'..='\u{28ff}' | '·' | '✢' | '✳' | '✶' | '✻' | '✽' | '\u{25d0}'..='\u{25d3}'
-    )
-}
-
-fn strip_leading_or_prefixed_spinner(title: &str) -> String {
-    let rest = title.trim_start_matches(|ch: char| ch.is_whitespace() || is_spinner_char(ch));
-    let led = &title[..title.len() - rest.len()];
-    if !rest.is_empty()
-        && led.chars().any(is_spinner_char)
-        && led.chars().last().is_some_and(char::is_whitespace)
-    {
-        return rest.to_owned();
-    }
-    let mut parts = title.split(' ');
-    if let (Some(prefix), Some(frame)) = (parts.next(), parts.next())
-        && !prefix.is_empty()
-        && prefix.chars().count() <= 3
-        && !prefix.chars().all(is_spinner_char)
-        && !frame.is_empty()
-        && frame.chars().all(is_spinner_char)
-    {
-        let tail_joined = parts.collect::<Vec<_>>().join(" ");
-        let tail = tail_joined.trim_start();
-        return if tail.is_empty() {
-            prefix.to_owned()
-        } else {
-            format!("{prefix} {tail}")
-        };
-    }
-    title.to_owned()
-}
-
-/// Strips leading, prefixed, and trailing agent spinner frames while preserving bare spinner-only titles
-/// (matches `contexts/environment/src/shown-title.ts`).
+/// Strips leading, prefixed, and trailing agent spinner frames and Codex's blinking attention mark
+/// while preserving bare spinner-only titles (matches `contexts/environment/src/shown-title.ts`).
 pub fn shown_title(title: &str) -> String {
-    let after_leading = strip_leading_or_prefixed_spinner(title);
-    let trimmed =
-        after_leading.trim_end_matches(|ch: char| ch.is_whitespace() || is_spinner_char(ch));
-    let trailed = &after_leading[trimmed.len()..];
-    if !trimmed.is_empty()
-        && trailed.chars().any(is_spinner_char)
-        && trailed.chars().next().is_some_and(char::is_whitespace)
-    {
-        return trimmed.to_owned();
-    }
-    after_leading
+    herdr_client::tab_label::shown_title(title)
 }
 
 fn executable_name(word: &str) -> String {
@@ -2366,6 +2321,9 @@ mod tests {
         assert_eq!(shown_title("CC ⠋ Running"), "CC Running");
         assert_eq!(shown_title("Build ✻"), "Build");
         assert_eq!(shown_title("⠋"), "⠋");
+        assert_eq!(shown_title("[ ! ] Action Required"), "Action Required");
+        assert_eq!(shown_title("[ . ] Action Required"), "Action Required");
+        assert_eq!(shown_title("[ ! ] Other"), "[ ! ] Other");
     }
 
     #[test]

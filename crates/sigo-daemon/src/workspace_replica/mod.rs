@@ -6,6 +6,7 @@
 
 pub mod projects;
 pub mod sender;
+pub mod sort_key;
 pub mod store;
 pub mod sync;
 pub mod types;
@@ -28,22 +29,25 @@ use sigo_protocol::{
     DOMAIN_CODE_SYNC_PENDING, DOMAIN_CODE_USAGE,
 };
 use sigo_service_client::pat::parse_personal_access_token;
+use sigo_service_client::workspaces::WorkspaceQueryInput;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::open_query_only_existing;
 use tokio::sync::{Notify, watch};
 
 use self::projects::{project_progress_to_proto, project_to_proto};
 use self::sender::run_workspace_outbox;
+use self::store::now_unix_ms;
 pub use self::store::{
     EnqueueResult, ReadContentError, SyncResult, WorkspaceReplicaStore,
     forget_stopped_workspace_replica, pending_services_if_exists,
 };
 use self::sync::{PullOutcome, ReplicaCredential, pull_workspace_replica, sync_workspace_replica};
 use self::types::{
-    CREATE_DOCUMENT_MUTATION, MutationOutcome, ReplicaMutation, TaskFilters, TaskPriority,
-    WorkspaceReplicaScope, cache_to_proto, comment_to_proto, document_list_item_to_proto,
-    document_to_proto, project_context_to_proto, status_to_proto, task_to_proto,
-    validate_replica_mutation, workspace_scope_key, workspace_to_proto,
+    CREATE_DOCUMENT_MUTATION, CacheInfo, GET_DOCUMENT_QUERY, MutationOutcome, ReplicaMutation,
+    TaskFilters, TaskPriority, WorkspaceDocument, WorkspaceReplicaScope, cache_to_proto,
+    comment_to_proto, document_list_item_to_proto, document_to_proto, project_context_to_proto,
+    status_to_proto, task_to_proto, validate_replica_mutation, workspace_scope_key,
+    workspace_to_proto,
 };
 
 const DEFAULT_IDLE_TIMEOUT_MS: u64 = 15_000;
@@ -1137,7 +1141,30 @@ impl WorkspaceReplicaManager {
         let read = store
             .read_document_view(&credential.scope, &req.workspace_id, &req.document_id)
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(map_read_content_error)?;
+        let mut snapshot = read.map_err(map_read_content_error)?;
+        // Replica stores metadata-only Documents (ADR-0069); fetch live content when online
+        // and fall back to local metadata with empty content on offline/transient failures.
+        if let Ok(origin) = ServiceOrigin::parse(&credential.scope.service)
+            && let Ok(client) = ServiceClient::with_timeout(origin, self.inner.service_deadline)
+            && let Ok(output) = client
+                .query_workspace(
+                    &credential.bearer,
+                    &req.workspace_id,
+                    &WorkspaceQueryInput {
+                        query_type: GET_DOCUMENT_QUERY.to_owned(),
+                        payload: serde_json::Value::String(req.document_id.clone()),
+                    },
+                )
+                .await
+            && !output.result.is_null()
+            && let Ok(live_doc) = serde_json::from_value::<WorkspaceDocument>(output.result)
+        {
+            snapshot.document = live_doc.with_defaults();
+            snapshot.cache = CacheInfo {
+                synced_at: now_unix_ms(),
+                age_ms: 0,
+            };
+        }
         Ok(GetDocumentResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             document: Some(document_to_proto(&snapshot.document)),

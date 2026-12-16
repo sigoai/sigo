@@ -246,6 +246,7 @@ message ReplyDecisionCardRequest {
   string card_id = 2;
   string text = 3;
   string operation_id = 4;
+  string device_label = 5;
 }
 
 message ReplyDecisionCardResponse {

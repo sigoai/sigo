@@ -200,6 +200,13 @@ message MovePaneIntent {
   MovePaneTarget target = 5;
 }
 
+message RenamePaneIntent {
+  string space_id = 1;
+  string tab_id = 2;
+  string pane_id = 3;
+  string name = 4;
+}
+
 message EditLayoutRequest {
   string core_id = 1;
   uint64 version = 2 [jstype = JS_NUMBER];
@@ -214,6 +221,7 @@ message EditLayoutRequest {
     ResizeSplitIntent resize_split = 10;
     ReorderSpacesIntent reorder_spaces = 11;
     MovePaneIntent move_pane = 12;
+    RenamePaneIntent rename_pane = 13;
   }
 }
 

@@ -7,6 +7,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+use sigo_daemon::workspace_replica::sort_key::{
+    create_document_id, document_link_reference, find_linked_document, generate_trailing_sort_key,
+};
 use sigo_daemon::workspace_replica::types::{
     CREATE_DOCUMENT_MUTATION, CacheInfo, ReplicaMutation, WorkspaceDocument,
     WorkspaceDocumentListItem, validate_replica_mutation,
@@ -77,7 +80,7 @@ struct DocumentCreateRecord<'a> {
     mutation_id: &'a str,
     queued: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    document: Option<&'a WorkspaceDocument>,
+    document: Option<&'a WorkspaceDocumentListItem>,
 }
 
 #[derive(Serialize)]
@@ -125,7 +128,11 @@ fn choose_document<'a>(
     documents: &'a [WorkspaceDocumentListItem],
     selector: &str,
 ) -> Result<&'a WorkspaceDocumentListItem, CliError> {
-    if let Some(exact) = documents.iter().find(|entry| entry.id == selector) {
+    if let Some(exact) = documents
+        .iter()
+        .find(|entry| entry.id == selector)
+        .or_else(|| find_linked_document(documents, selector))
+    {
         return Ok(exact);
     }
     let title = selector.trim().to_lowercase();
@@ -379,7 +386,7 @@ async fn view_async(
     let state_dir = cli_state_dir();
     let workspace = selected_workspace(&state_dir, workspace_flag, output.is_json()).await?;
     let list = list_documents(&state_dir, &workspace.id).await?;
-    let id = match selector {
+    let chosen = match selector {
         None => {
             let options: Vec<PickerOption> = list
                 .documents
@@ -390,21 +397,33 @@ async fn view_async(
                     hint: Some(entry.id.clone()),
                 })
                 .collect();
-            choose_reference("Document", &options, next)?
+            let picked = choose_reference("Document", &options, next)?;
+            choose_document(&list.documents, &picked)?.clone()
         }
-        Some(raw) => choose_document(&list.documents, raw)?.id.clone(),
+        Some(raw) => choose_document(&list.documents, raw)?.clone(),
     };
+
+    if web {
+        let link_ref = document_link_reference(&chosen.title, &chosen.short_id);
+        return open_workspace_web(
+            &state_dir,
+            &workspace.id,
+            Some(("document", link_ref.as_str())),
+            output,
+        )
+        .await;
+    }
 
     let result = match workspace_request(
         &state_dir,
         WorkspaceOperation::DocumentView {
             workspace_id: workspace.id,
-            document_id: id,
+            document_id: chosen.id,
         },
     )
     .await?
     {
-        WorkspaceReply::DocumentView(data) => data,
+        WorkspaceReply::DocumentView(data) => *data,
         _ => {
             return Err(CliError::new(
                 ErrorCode::Failed,
@@ -413,16 +432,6 @@ async fn view_async(
             ));
         }
     };
-
-    if web {
-        return open_workspace_web(
-            &state_dir,
-            &result.workspace.id,
-            Some(("page", result.document.id.as_str())),
-            output,
-        )
-        .await;
-    }
 
     let markdown = if std::io::stdout().is_terminal() {
         sanitize_terminal_markdown(&result.document.markdown)
@@ -473,18 +482,59 @@ async fn create_async(
         ));
     }
 
+    let existing = list_documents(&state_dir, &workspace.id).await.ok();
     let parent_id = match opts.parent.as_deref() {
         None => None,
         Some(parent_selector) => {
-            let list = list_documents(&state_dir, &workspace.id).await?;
-            Some(
-                choose_document(&list.documents, parent_selector)?
-                    .id
-                    .clone(),
-            )
+            let list = match existing.as_ref() {
+                Some(cached) => cached.documents.as_slice(),
+                None => {
+                    let fetched = list_documents(&state_dir, &workspace.id).await?;
+                    return create_with_parent_id(
+                        &state_dir,
+                        workspace,
+                        &title,
+                        &opts,
+                        Some(
+                            choose_document(&fetched.documents, parent_selector)?
+                                .id
+                                .clone(),
+                        ),
+                        &fetched.documents,
+                        output,
+                    )
+                    .await;
+                }
+            };
+            Some(choose_document(list, parent_selector)?.id.clone())
         }
     };
 
+    let existing_docs = existing
+        .as_ref()
+        .map(|list| list.documents.as_slice())
+        .unwrap_or(&[]);
+    create_with_parent_id(
+        &state_dir,
+        workspace,
+        &title,
+        &opts,
+        parent_id,
+        existing_docs,
+        output,
+    )
+    .await
+}
+
+async fn create_with_parent_id(
+    state_dir: &Path,
+    workspace: Workspace,
+    title: &str,
+    opts: &DocumentCreateOptions,
+    parent_id: Option<String>,
+    existing_docs: &[WorkspaceDocumentListItem],
+    output: &mut OutputWriter<'_>,
+) -> Result<(), CliError> {
     let trimmed_title = title.trim();
     if trimmed_title.is_empty() || trimmed_title.chars().count() > 256 {
         return Err(CliError::new(
@@ -494,11 +544,23 @@ async fn create_async(
         ));
     }
 
-    let id = Uuid::new_v4().to_string();
+    let mut max_sort_key: Option<&str> = None;
+    for sibling in existing_docs {
+        if sibling.deleted_at.is_none()
+            && sibling.parent_id == parent_id
+            && max_sort_key.is_none_or(|cur| sibling.sort_key.as_str() > cur)
+        {
+            max_sort_key = Some(sibling.sort_key.as_str());
+        }
+    }
+
+    let id = create_document_id();
+    let sort_key = generate_trailing_sort_key(max_sort_key);
     let mutation_id = Uuid::new_v4().to_string();
     let mut payload = Map::new();
     payload.insert("id".to_owned(), Value::String(id.clone()));
     payload.insert("title".to_owned(), Value::String(trimmed_title.to_owned()));
+    payload.insert("sortKey".to_owned(), Value::String(sort_key));
     if let Some(pid) = parent_id {
         payload.insert("parentId".to_owned(), Value::String(pid));
     }
@@ -517,7 +579,7 @@ async fn create_async(
     }
 
     let reply = workspace_request(
-        &state_dir,
+        state_dir,
         WorkspaceOperation::Mutate {
             workspace_id: workspace.id,
             mutation,
@@ -571,10 +633,11 @@ async fn create_async(
                     request_id: Some(mutation_id),
                 });
             }
-            let document: WorkspaceDocument = result
+            let document: WorkspaceDocumentListItem = result
                 .get("document")
                 .cloned()
-                .and_then(|v| serde_json::from_value(v).ok())
+                .and_then(|v| serde_json::from_value::<WorkspaceDocumentListItem>(v).ok())
+                .map(WorkspaceDocumentListItem::with_defaults)
                 .ok_or_else(|| {
                     CliError::new(
                         ErrorCode::Failed,
@@ -785,18 +848,20 @@ mod tests {
     use super::*;
 
     fn sample_doc(id: &str, title: &str) -> WorkspaceDocumentListItem {
-        WorkspaceDocumentListItem {
-            id: id.to_owned(),
-            title: title.to_owned(),
-            parent_id: None,
-            project_id: None,
-            created_at: 1_700_000_000_000,
-            updated_at: 1_700_000_000_000,
-        }
+        sigo_daemon::workspace_replica::types::create_workspace_document_list_item(
+            id.to_owned(),
+            title.to_owned(),
+            None,
+            None,
+            None,
+            None,
+            1_700_000_000_000,
+            None,
+        )
     }
 
     #[test]
-    fn choose_document_matches_exact_id_and_unique_case_insensitive_title() {
+    fn choose_document_matches_exact_id_link_ref_and_unique_case_insensitive_title() {
         let docs = vec![
             sample_doc("11111111-1111-4111-8111-111111111111", "Field guide"),
             sample_doc("22222222-2222-4222-8222-222222222222", "Duplicate"),
@@ -809,6 +874,16 @@ mod tests {
                 .unwrap()
                 .title,
             "Field guide"
+        );
+        assert_eq!(
+            choose_document(&docs, "field-guide-111111111111")
+                .unwrap()
+                .id,
+            "11111111-1111-4111-8111-111111111111"
+        );
+        assert_eq!(
+            choose_document(&docs, "111111111111").unwrap().id,
+            "11111111-1111-4111-8111-111111111111"
         );
         assert_eq!(
             choose_document(&docs, "  FIELD GUIDE ").unwrap().id,

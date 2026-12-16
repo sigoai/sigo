@@ -285,6 +285,7 @@ impl ModelAccessServiceState {
             bot_models,
             readiness,
             quota_windows,
+            coding_plan_choices: Vec::new(),
         })
     }
 
@@ -466,6 +467,7 @@ impl ModelAccessServiceState {
                     model_id: probe.model_id,
                     credential_id: saved.id.clone(),
                     cli_kind: String::new(),
+                    effort: String::new(),
                 };
                 let routine = state
                     .store
@@ -591,6 +593,7 @@ impl ModelAccessServiceState {
                     model_id: model_id_owned,
                     credential_id: saved.id.clone(),
                     cli_kind: String::new(),
+                    effort: String::new(),
                 };
                 let routine = state
                     .store

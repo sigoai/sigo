@@ -75,6 +75,8 @@ message TaskEntry {
   int64 deleted_at = 23 [jstype = JS_NUMBER];
   bool has_deleted_by = 24;
   string deleted_by = 25;
+  bool has_sort_key = 26;
+  string sort_key = 27;
 }
 
 message TaskCommentEntry {
@@ -180,6 +182,24 @@ message DocumentListItemEntry {
   string project_id = 6;
   int64 created_at = 7 [jstype = JS_NUMBER];
   int64 updated_at = 8 [jstype = JS_NUMBER];
+  string short_id = 9;
+  string sort_key = 10;
+  bool has_icon = 11;
+  string icon = 12;
+  bool has_created_by = 13;
+  string created_by = 14;
+  bool has_last_edited_by = 15;
+  string last_edited_by = 16;
+  bool has_last_edited_at = 17;
+  int64 last_edited_at = 18 [jstype = JS_NUMBER];
+  bool has_deleted_at = 19;
+  int64 deleted_at = 20 [jstype = JS_NUMBER];
+  bool has_deleted_by = 21;
+  string deleted_by = 22;
+  bool has_deleted_by_name = 23;
+  string deleted_by_name = 24;
+  bool has_delete_root_id = 25;
+  string delete_root_id = 26;
 }
 
 message DocumentEntry {
@@ -192,6 +212,28 @@ message DocumentEntry {
   int64 created_at = 7 [jstype = JS_NUMBER];
   int64 updated_at = 8 [jstype = JS_NUMBER];
   string markdown = 9;
+  string short_id = 10;
+  string sort_key = 11;
+  bool has_icon = 12;
+  string icon = 13;
+  bool has_created_by = 14;
+  string created_by = 15;
+  bool has_last_edited_by = 16;
+  string last_edited_by = 17;
+  bool has_last_edited_at = 18;
+  int64 last_edited_at = 19 [jstype = JS_NUMBER];
+  bool has_deleted_at = 20;
+  int64 deleted_at = 21 [jstype = JS_NUMBER];
+  bool has_deleted_by = 22;
+  string deleted_by = 23;
+  bool has_deleted_by_name = 24;
+  string deleted_by_name = 25;
+  bool has_delete_root_id = 26;
+  string delete_root_id = 27;
+  string plain_text = 28;
+  int64 block_count = 29 [jstype = JS_NUMBER];
+  int64 word_count = 30 [jstype = JS_NUMBER];
+  int64 revision_number = 31 [jstype = JS_NUMBER];
 }
 
 message ListDocumentsRequest {

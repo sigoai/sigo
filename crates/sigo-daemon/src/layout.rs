@@ -2284,5 +2284,23 @@ fn parse_proto_intent(
                 closing: None,
             })
         }
+        edit_layout_request::Intent::RenamePane(rp) => {
+            validate_id(&rp.space_id, "space_id")?;
+            validate_id(&rp.tab_id, "tab_id")?;
+            validate_id(&rp.pane_id, "pane_id")?;
+            let trimmed = rp.name.trim().to_owned();
+            if trimmed.chars().count() > MAX_NAME_LEN {
+                return Err(invalid_req("Rename name exceeds 100 characters."));
+            }
+            Ok(ParsedIntent::Standard {
+                intent: LayoutIntent::RenamePane {
+                    space_id: rp.space_id,
+                    tab_id: rp.tab_id,
+                    pane_id: rp.pane_id,
+                    name: trimmed,
+                },
+                closing: None,
+            })
+        }
     }
 }

@@ -418,6 +418,7 @@ fn parse_queued_attachment(
                 at,
                 usage: None,
                 continues: false,
+                ask: None,
             })),
         }],
         branch: None,
@@ -532,6 +533,7 @@ fn parse_ask_input(input: &Map<String, Value>) -> Option<ConversationAsk> {
         options.push(AskOption {
             label: truncate_chars(label, 512),
             description,
+            keys: Vec::new(),
         });
     }
     let header = first
@@ -548,6 +550,10 @@ fn parse_ask_input(input: &Map<String, Value>) -> Option<ConversationAsk> {
         question: truncate_chars(question, 4096),
         options,
         several: questions.len() > 1 || multi_select,
+        questions: Vec::new(),
+        start: Vec::new(),
+        next: Vec::new(),
+        submit: Vec::new(),
     })
 }
 
@@ -1133,6 +1139,7 @@ pub fn parse_claude_line(line: &str, parent: Option<&str>) -> TranscriptLineResu
                         at: at.clone(),
                         usage: None,
                         continues: false,
+                        ask: None,
                     })),
                 });
             }
@@ -1556,6 +1563,7 @@ pub async fn start_claude_feed(
                                 at: Some(now_iso_utc()),
                                 usage: None,
                                 continues: false,
+                                ask: None,
                             })),
                         }]));
 

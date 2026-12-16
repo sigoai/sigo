@@ -10,7 +10,7 @@ use tokio::sync::{Notify, watch};
 
 use super::store::{WorkspaceReplicaStore, now_unix_ms};
 use super::sync::ReplicaCredential;
-use super::types::{MutationOutcome, WORKSPACE_MUTATION_RETENTION_MS};
+use super::types::{MOVE_TASK_MUTATION, MutationOutcome, WORKSPACE_MUTATION_RETENTION_MS};
 
 const MUTATE_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const INITIAL_RETRY_MS: u64 = 250;
@@ -51,7 +51,8 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
             }
             let detail = if code_str == "GUEST_READ_ONLY" {
                 Some("Guests can only view this Workspace.".to_owned())
-            } else if mutation_type.starts_with("projects.") {
+            } else if mutation_type.starts_with("projects.") || mutation_type == MOVE_TASK_MUTATION
+            {
                 message
                     .as_deref()
                     .map(|m| m.chars().take(512).collect::<String>())

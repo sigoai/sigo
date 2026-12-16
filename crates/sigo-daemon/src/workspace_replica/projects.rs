@@ -1026,8 +1026,9 @@ fn is_combining_mark(ch: char) -> bool {
     )
 }
 
-/// Builds the canonical URL/CLI link reference matching `projectLinkReference` in `project-links.ts`.
-pub fn project_link_reference(name: &str, short_id: &str) -> String {
+/// Builds a canonical `<slug>-<shortId>` link reference with `fallback` when the slug is empty
+/// or the combined string is UUID-shaped.
+pub(crate) fn slugify_link_reference(name: &str, short_id: &str, fallback: &str) -> String {
     let mut slug = String::new();
     let mut prev_hyphen = true;
     for ch in name.chars() {
@@ -1043,16 +1044,22 @@ pub fn project_link_reference(name: &str, short_id: &str) -> String {
         }
     }
     let slug = slug.trim_matches('-');
+    let short_lower = short_id.to_ascii_lowercase();
     let reference = if slug.is_empty() {
-        format!("project-{short_id}")
+        format!("{fallback}-{short_lower}")
     } else {
-        format!("{slug}-{short_id}")
+        format!("{slug}-{short_lower}")
     };
     if is_strict_uuid(&reference) {
-        format!("project-{reference}")
+        format!("{fallback}-{reference}")
     } else {
         reference
     }
+}
+
+/// Builds the canonical URL/CLI link reference matching `projectLinkReference` in `project-links.ts`.
+pub fn project_link_reference(name: &str, short_id: &str) -> String {
+    slugify_link_reference(name, short_id, "project")
 }
 
 pub fn find_linked_project<'a>(
@@ -1406,6 +1413,7 @@ mod tests {
             description_source: "client".to_owned(),
             project_id: Some(pid.to_owned()),
             parent_task_id: None,
+            sort_key: None,
             created_by: "acct_1".to_owned(),
             created_at: 1,
             updated_at: 1,

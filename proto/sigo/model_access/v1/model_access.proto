@@ -54,6 +54,7 @@ message ModelSlotTarget {
   string model_id = 3;
   string credential_id = 4;
   string cli_kind = 5;
+  string effort = 6;
 }
 
 message ModelSlotConfig {
@@ -88,6 +89,26 @@ message CodingPlanReadiness {
   string coding_plan = 1;
   string display_name = 2;
   ModelReadiness readiness = 3;
+}
+
+message CodingPlanChoice {
+  string value = 1;
+  string name = 2;
+  string description = 3;
+}
+
+message CodingPlanModelChoice {
+  string value = 1;
+  string name = 2;
+  string description = 3;
+  bool has_efforts = 4;
+  repeated CodingPlanChoice efforts = 5;
+}
+
+message CodingPlanChoices {
+  string coding_plan = 1;
+  repeated CodingPlanModelChoice models = 2;
+  repeated CodingPlanChoice efforts = 3;
 }
 
 message QuotaWindowState {
@@ -139,6 +160,7 @@ message GetOverviewResponse {
   repeated ModelSlotConfig bot_models = 6;
   ModelReadiness readiness = 7;
   repeated QuotaWindowState quota_windows = 8;
+  repeated CodingPlanChoices coding_plan_choices = 9;
 }
 
 message DetectCliAgentsRequest {}

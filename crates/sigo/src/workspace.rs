@@ -159,7 +159,7 @@ pub enum WorkspaceReply {
     TaskList(TaskListData),
     TaskView(Box<TaskViewData>),
     DocumentList(DocumentListData),
-    DocumentView(DocumentViewData),
+    DocumentView(Box<DocumentViewData>),
     ProjectList(ProjectListData),
     ProjectView(Box<ProjectViewData>),
     Mutation(MutationData),
@@ -574,11 +574,11 @@ async fn call_daemon_replica(
                 .document
                 .map(document_from_proto)
                 .ok_or_else(|| LocalClientError::Rpc("missing document".to_owned()))?;
-            Ok(WorkspaceReply::DocumentView(DocumentViewData {
+            Ok(WorkspaceReply::DocumentView(Box::new(DocumentViewData {
                 workspace,
                 document,
                 cache: resp.cache.map(cache_from_proto),
-            }))
+            })))
         }
         WorkspaceOperation::ProjectList { workspace_id } => {
             let resp = client
@@ -1079,11 +1079,11 @@ async fn read_workspace_http(
                         "sigo workspace list",
                     )
                 })?;
-            Ok(WorkspaceReply::DocumentView(DocumentViewData {
+            Ok(WorkspaceReply::DocumentView(Box::new(DocumentViewData {
                 workspace,
-                document,
+                document: document.with_defaults(),
                 cache: None,
-            }))
+            })))
         }
         WorkspaceOperation::ProjectList { .. } => {
             let pulled = client

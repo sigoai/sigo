@@ -320,6 +320,13 @@ pub enum LayoutIntent {
         name: String,
     },
     #[serde(rename_all = "camelCase")]
+    RenamePane {
+        space_id: String,
+        tab_id: String,
+        pane_id: String,
+        name: String,
+    },
+    #[serde(rename_all = "camelCase")]
     MoveTab {
         space_id: String,
         tab_id: String,
@@ -953,6 +960,20 @@ fn apply_non_create_intent_in_place(doc: &mut Value, intent: &LayoutIntent) -> E
             }
             obj.insert("name".into(), Value::String(name.clone()));
             EditState::Updated
+        }
+        LayoutIntent::RenamePane {
+            space_id,
+            tab_id,
+            pane_id,
+            name,
+        } => {
+            let Some(tab) = find_tab_mut(doc, space_id, tab_id) else {
+                return EditState::Obsolete;
+            };
+            let Some(root) = tab.as_object_mut().and_then(|o| o.get_mut("root")) else {
+                return EditState::Obsolete;
+            };
+            rename_pane_node(root, pane_id, name).unwrap_or(EditState::Obsolete)
         }
         LayoutIntent::CloseTab {
             space_id, tab_id, ..
@@ -2012,4 +2033,270 @@ pub fn layout_shows_terminal(doc: &Value, address: &str) -> bool {
         collect_space_terminals(space, &mut terminals);
     }
     terminals.iter().any(|t| t == address)
+}
+
+fn is_terminal_pane_node(node: &Value) -> bool {
+    let Some(obj) = node.as_object() else {
+        return false;
+    };
+    obj.get("type").and_then(Value::as_str) == Some("block")
+        && obj
+            .get("content")
+            .and_then(Value::as_object)
+            .and_then(|c| c.get("terminal"))
+            .and_then(Value::as_str)
+            .is_some()
+}
+
+fn is_file_pane_node(node: &Value) -> bool {
+    let Some(obj) = node.as_object() else {
+        return false;
+    };
+    obj.get("type").and_then(Value::as_str) == Some("block")
+        && obj
+            .get("content")
+            .and_then(Value::as_object)
+            .and_then(|c| c.get("file"))
+            .and_then(Value::as_object)
+            .and_then(|f| f.get("path"))
+            .and_then(Value::as_str)
+            .is_some()
+}
+
+fn rename_pane_node(node: &mut Value, pane_id: &str, name: &str) -> Option<EditState> {
+    if node_id(node) == Some(pane_id) {
+        if !is_terminal_pane_node(node) || is_file_pane_node(node) {
+            return Some(EditState::Obsolete);
+        }
+        let obj = node.as_object_mut()?;
+        if !name.is_empty() {
+            if obj.get("title").and_then(Value::as_str) == Some(name) {
+                return Some(EditState::Noop);
+            }
+            obj.insert("title".into(), Value::String(name.to_owned()));
+            return Some(EditState::Updated);
+        }
+        if !obj.contains_key("title") {
+            return Some(EditState::Noop);
+        }
+        obj.shift_remove("title");
+        return Some(EditState::Updated);
+    }
+    let node_type = node
+        .as_object()
+        .and_then(|o| o.get("type"))
+        .and_then(Value::as_str);
+    if !matches!(node_type, Some("row" | "column")) {
+        return None;
+    }
+    let children = node
+        .as_object_mut()
+        .and_then(|o| o.get_mut("children"))
+        .and_then(Value::as_array_mut)?;
+    for child in children {
+        if let Some(state) = rename_pane_node(child, pane_id, name) {
+            return Some(state);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod rename_pane_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn seed_doc() -> Value {
+        json!({
+            "spaces": [{
+                "id": "space",
+                "name": "Space name",
+                "tabs": [{
+                    "id": "tab",
+                    "name": "Tab name",
+                    "root": {
+                        "id": "split",
+                        "type": "column",
+                        "future": "keep",
+                        "children": [
+                            {
+                                "type": "block",
+                                "id": "pane",
+                                "content": { "terminal": "t1", "future": "keep" },
+                                "size": { "weight": 2, "future": "keep" },
+                                "future": ["keep"]
+                            },
+                            {
+                                "type": "block",
+                                "id": "other-pane",
+                                "content": { "terminal": "t1", "future": "keep" },
+                                "size": { "weight": 2, "future": "keep" },
+                                "future": ["keep"]
+                            },
+                            {
+                                "type": "block",
+                                "id": "file",
+                                "content": { "file": { "path": "/notes" } }
+                            },
+                            {
+                                "type": "future",
+                                "id": "future",
+                                "content": { "terminal": "t2" }
+                            },
+                            {
+                                "type": "block",
+                                "id": "mixed",
+                                "content": { "terminal": "t3", "file": { "path": "/notes" } }
+                            }
+                        ]
+                    },
+                    "future": "keep"
+                }],
+                "future": "keep"
+            }],
+            "future": "keep"
+        })
+    }
+
+    #[test]
+    fn renames_pane_title_preserves_unknown_fields_and_clears_when_empty() {
+        let doc = seed_doc();
+        let renamed_title = "Debug review";
+        let res = edit_layout_document(
+            1,
+            Some(&doc),
+            1,
+            &LayoutIntent::RenamePane {
+                space_id: "space".into(),
+                tab_id: "tab".into(),
+                pane_id: "pane".into(),
+                name: renamed_title.into(),
+            },
+            None,
+        );
+        assert_eq!(
+            res.outcome,
+            LayoutEditOutcome::Settled {
+                obsolete: false,
+                created_tab_id: None,
+                created_pane_id: None,
+                focused_pane_id: None,
+            }
+        );
+        let after = res.after.expect("updated doc");
+        assert_eq!(
+            after["spaces"][0]["tabs"][0]["root"]["children"][0]["title"],
+            renamed_title
+        );
+        assert_eq!(
+            after["spaces"][0]["tabs"][0]["root"]["children"][0]["future"],
+            json!(["keep"])
+        );
+        assert_eq!(after["future"], "keep");
+
+        // Same name is a no-op without producing a write.
+        let noop = edit_layout_document(
+            2,
+            Some(&after),
+            2,
+            &LayoutIntent::RenamePane {
+                space_id: "space".into(),
+                tab_id: "tab".into(),
+                pane_id: "pane".into(),
+                name: renamed_title.into(),
+            },
+            None,
+        );
+        assert_eq!(noop.after, None);
+        assert_eq!(
+            noop.outcome,
+            LayoutEditOutcome::Settled {
+                obsolete: false,
+                created_tab_id: None,
+                created_pane_id: None,
+                focused_pane_id: None,
+            }
+        );
+
+        // Empty name deletes `title` cleanly.
+        let cleared = edit_layout_document(
+            2,
+            Some(&after),
+            2,
+            &LayoutIntent::RenamePane {
+                space_id: "space".into(),
+                tab_id: "tab".into(),
+                pane_id: "pane".into(),
+                name: String::new(),
+            },
+            None,
+        );
+        let cleared_doc = cleared.after.expect("cleared doc");
+        assert_eq!(cleared_doc, doc);
+
+        // Clearing again is a no-op.
+        let cleared_noop = edit_layout_document(
+            3,
+            Some(&cleared_doc),
+            3,
+            &LayoutIntent::RenamePane {
+                space_id: "space".into(),
+                tab_id: "tab".into(),
+                pane_id: "pane".into(),
+                name: String::new(),
+            },
+            None,
+        );
+        assert_eq!(cleared_noop.after, None);
+    }
+
+    #[test]
+    fn settles_missing_and_non_terminal_targets_as_obsolete_without_writing() {
+        let doc = seed_doc();
+        for pane_id in ["missing", "file", "split", "future", "mixed"] {
+            let res = edit_layout_document(
+                3,
+                Some(&doc),
+                3,
+                &LayoutIntent::RenamePane {
+                    space_id: "space".into(),
+                    tab_id: "tab".into(),
+                    pane_id: pane_id.into(),
+                    name: "No write".into(),
+                },
+                None,
+            );
+            assert_eq!(
+                res.outcome,
+                LayoutEditOutcome::Settled {
+                    obsolete: true,
+                    created_tab_id: None,
+                    created_pane_id: None,
+                    focused_pane_id: None,
+                },
+                "expected obsolete for pane_id={pane_id}"
+            );
+            assert_eq!(res.after, None, "expected no write for pane_id={pane_id}");
+        }
+    }
+
+    #[test]
+    fn detects_version_conflict_on_rename_pane() {
+        let doc = seed_doc();
+        let res = edit_layout_document(
+            2,
+            Some(&doc),
+            1,
+            &LayoutIntent::RenamePane {
+                space_id: "space".into(),
+                tab_id: "tab".into(),
+                pane_id: "pane".into(),
+                name: "Title".into(),
+            },
+            None,
+        );
+        assert_eq!(res.outcome, LayoutEditOutcome::Conflict);
+        assert_eq!(res.after, None);
+    }
 }
