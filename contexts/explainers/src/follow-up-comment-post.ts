@@ -1,6 +1,9 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 
-import type { ExplainerCommentAnswerAttribution } from "./comment-contract.ts";
+import {
+  MAX_EXPLAINER_COMMENT_LENGTH,
+  type ExplainerCommentAnswerAttribution,
+} from "./comment-contract.ts";
 import type { FollowUpCommentQuote } from "./follow-up-comment-contract.ts";
 import { signedFollowUpSchema, type FollowUp, type FollowUpResult } from "./follow-up-contract.ts";
 import {
@@ -38,6 +41,15 @@ export async function deterministicCommentReplyId(
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
+export function boundCommentReplyText(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= MAX_EXPLAINER_COMMENT_LENGTH) return trimmed;
+  let cut = MAX_EXPLAINER_COMMENT_LENGTH - 1;
+  const lastCode = trimmed.charCodeAt(cut - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) cut -= 1;
+  return `${trimmed.slice(0, cut).trimEnd()}\u2026`;
+}
+
 export async function prepareCommentPost(
   db: SqliteExecutor,
   id: string,
@@ -66,7 +78,7 @@ export async function prepareCommentPost(
     ok: true,
     value: {
       quote,
-      answer: receipt.answer,
+      answer: boundCommentReplyText(receipt.answer),
       replyId,
       answeredBy,
       receipt,

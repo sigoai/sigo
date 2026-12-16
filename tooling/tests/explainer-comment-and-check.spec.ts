@@ -45,11 +45,15 @@ async function saveThemedShots(page: Page, baseName: string) {
 }
 
 function initSourceRepo(repo: string, env: NodeJS.ProcessEnv) {
+  const remote = `${repo}-origin.git`;
+  mkdirSync(remote, { recursive: true });
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main"], { cwd: remote, env });
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "attach.rs"), "pub fn resize_terminal() {}\n");
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: repo, env, encoding: "utf8" });
   git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", remote);
   git("add", "src/attach.rs");
   git(
     "-c",
@@ -60,6 +64,8 @@ function initSourceRepo(repo: string, env: NodeJS.ProcessEnv) {
     "-qm",
     "Initial source file",
   );
+  git("push", "-q", "-u", "origin", "main");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
 }
 
 function writeSigo922ClaudeFixture(params: {
@@ -125,9 +131,14 @@ def handle_bundle(bundle_path):
 if "interactive" not in sys.argv:
     osc("working")
     time.sleep(0.3)
-    files = glob.glob(state + "/explainer-follow-ups/*.json")
-    assert len(files) >= 1
-    handle_bundle(sorted(files)[-1])
+    arg_text = " ".join(sys.argv[1:])
+    match = re.search(r"(/[^\\s]+/explainer-follow-ups/[0-9a-f-]+\\.json)", arg_text)
+    if match:
+        handle_bundle(match.group(1))
+    else:
+        files = glob.glob(state + "/explainer-follow-ups/*.json")
+        assert len(files) >= 1
+        handle_bundle(sorted(files)[-1])
     osc("done")
     sys.exit(0)
 
@@ -504,7 +515,21 @@ test("delivers merged comments with prompt-injection isolation, private answers,
         await expect(rail.getByRole("button", { name: "Resolve" })).toHaveCount(2);
         await saveThemedShots(page, "comment-addressed-and-posted");
 
-        // 8. Show v2, confirm no code-check ran automatically, then click Check against current code -> Checked on <date>.
+        // 8. End the original interactive conversation so code-check exercises launch_new_agent(),
+        // show v2, confirm no code-check ran automatically, then click Check against current code
+        // -> Checked on <date> with exact repo HEAD persisted as checkedCommit.
+        const interactivePid = Number(readFileSync(join(temp, "claude-ready"), "utf8").trim());
+        try {
+          process.kill(interactivePid, "SIGTERM");
+        } catch {
+          // Process already exited.
+        }
+        const initialHead = execFileSync("git", ["rev-parse", "HEAD"], {
+          cwd: repo,
+          env: to,
+          encoding: "utf8",
+        }).trim();
+
         await page.getByRole("button", { name: "Show", exact: true }).click();
         const followUpsBeforeCheck = followUpListSchema.parse(
           await (
@@ -527,6 +552,7 @@ test("delivers merged comments with prompt-injection isolation, private answers,
           ).json(),
         );
         expect(typeof v2AfterCheck.checkedAt).toBe("number");
+        expect(v2AfterCheck.checkedCommit).toBe(initialHead);
         await page.getByRole("button", { name: /Checked on / }).click();
         await expect(
           page.getByRole("dialog", { name: "Source files" }).getByText(/Checked on /),
@@ -534,7 +560,8 @@ test("delivers merged comments with prompt-injection isolation, private answers,
         await saveThemedShots(page, "code-check-verified");
         await page.keyboard.press("Escape");
 
-        // 9. Modify src/attach.rs on main, click Check against current code -> agent publishes v3!
+        // 9. Modify src/attach.rs on origin/main -> header reverts from Checked on <date>
+        // to "1 source file changed", then Check against current code publishes v3!
         writeFileSync(
           join(repo, "src", "attach.rs"),
           "pub fn resize_terminal() { adaptive_debounce(); }\n",
@@ -553,8 +580,12 @@ test("delivers merged comments with prompt-injection isolation, private answers,
           ],
           { cwd: repo, env: to },
         );
+        execFileSync("git", ["push", "-q", "origin", "main"], { cwd: repo, env: to });
 
-        await page.getByRole("button", { name: /Checked on |source file/ }).click();
+        await page.reload();
+        const changedBtn = page.getByRole("button", { name: "1 source file changed" });
+        await expect(changedBtn).toBeVisible({ timeout: 25_000 });
+        await changedBtn.click();
         const checkBtn2 = page.getByRole("button", { name: "Check against current code" });
         await expect(checkBtn2).toBeEnabled({ timeout: 20_000 });
         await checkBtn2.click();

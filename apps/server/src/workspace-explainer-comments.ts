@@ -1,12 +1,20 @@
 import {
   explainerCommentAnswerAttributionSchema,
+  MAX_EXPLAINER_COMMENT_LENGTH,
   selectionAnchorSchema,
+  type ExplainerCommentAnswerAttribution,
   type ExplainerCommentCommand,
   type ExplainerCommentThread,
 } from "@sigo/explainers/contract";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
-import type { WorkspaceSystemTxContext } from "@sigo/workspaces/server";
+import type { WorkspaceStoreKernel, WorkspaceSystemTxContext } from "@sigo/workspaces/server";
 import { z } from "zod";
+
+import {
+  emitWorkspaceExplainerDiscussionChange,
+  readWorkspaceExplainerEntries,
+  type WorkspaceExplainerEntry,
+} from "./workspace-explainer-sharing.ts";
 
 export const workspaceExplainerCommentV4Migration = `
   ALTER TABLE wsx_explainer_comment_threads ADD COLUMN addressed_in_version INTEGER;
@@ -127,6 +135,7 @@ export function mutateWorkspaceExplainerComments(
   explainerOwnerId: string,
   actor: { accountId: string; name: string | null },
   command: ExplainerCommentCommand,
+  internalAnsweredBy?: ExplainerCommentAnswerAttribution,
 ): WorkspaceExplainerCommentResult {
   if (command.kind === "resolve") {
     const row = thread(tx, entryId, command.threadId);
@@ -142,14 +151,19 @@ export function mutateWorkspaceExplainerComments(
     return "updated";
   }
 
-  if (command.kind === "reply" && command.answeredBy && actor.accountId !== explainerOwnerId) {
+  if (internalAnsweredBy && (command.kind !== "reply" || actor.accountId !== explainerOwnerId)) {
     return "forbidden";
+  }
+
+  const text = command.text.trim();
+  if (!text || text.length > MAX_EXPLAINER_COMMENT_LENGTH) {
+    return "conflict";
   }
 
   const threadId = command.kind === "create" ? command.id : command.threadId;
   const row = thread(tx, entryId, threadId);
   const anchor = command.kind === "create" ? JSON.stringify(command.anchor) : null;
-  const answeredBy = command.kind === "reply" ? (command.answeredBy ?? null) : null;
+  const answeredBy = command.kind === "reply" ? (internalAnsweredBy ?? null) : null;
   const prior = tx.get(
     "SELECT author_id, thread_id, text, answered_by FROM wsx_explainer_comment_messages WHERE entry_id = ? AND id = ?",
     entryId,
@@ -171,7 +185,7 @@ export function mutateWorkspaceExplainerComments(
     return sameTarget &&
       message.author_id === actor.accountId &&
       message.thread_id === threadId &&
-      message.text === command.text &&
+      message.text === text &&
       (message.answered_by ?? null) === answeredBy
       ? "unchanged"
       : "conflict";
@@ -195,7 +209,7 @@ export function mutateWorkspaceExplainerComments(
     threadId,
     actor.accountId,
     actor.name ?? "Workspace member",
-    command.text,
+    text,
     now,
     answeredBy,
   );
@@ -228,4 +242,73 @@ export function markWorkspaceExplainerCommentsAddressed(
     updated = true;
   }
   return updated;
+}
+
+export interface WorkspaceExplainerCommentAccess {
+  workspaceId: string;
+  entryId: string;
+  accountId: string;
+  rosterVersion: number;
+  write?: {
+    authorId: string;
+    command: ExplainerCommentCommand;
+    answeredBy?: ExplainerCommentAnswerAttribution;
+  };
+}
+
+function discussionOwner(store: SqliteExecutor, entry: WorkspaceExplainerEntry): string {
+  if (entry.copyState !== "retained") return entry.authorId;
+  const owner = store.get("SELECT account_id AS id FROM ws_roster WHERE role = 'owner' LIMIT 1");
+  return z.object({ id: z.string() }).parse(owner).id;
+}
+
+export async function accessWorkspaceExplainerComments(
+  kernel: WorkspaceStoreKernel,
+  store: SqliteExecutor,
+  { entryId, accountId, write }: WorkspaceExplainerCommentAccess,
+): Promise<
+  WorkspaceExplainerCommentResult | ReturnType<typeof readWorkspaceExplainerComments> | null
+> {
+  if (!write) {
+    const [entry] = readWorkspaceExplainerEntries(store, entryId);
+    return entry &&
+      kernel.getMemberRole(accountId) &&
+      (entry.copyState === "retained" || kernel.getMemberRole(entry.authorId))
+      ? readWorkspaceExplainerComments(store, entryId, accountId, discussionOwner(store, entry))
+      : null;
+  }
+  const { authorId, command, answeredBy } = write;
+  let result: WorkspaceExplainerCommentResult = "missing";
+  await kernel.writeSystemContent((context) => {
+    const [entry] = readWorkspaceExplainerEntries(context.tx, entryId);
+    const actor = kernel.getMemberInfo(accountId);
+    if (
+      !entry ||
+      entry.authorId !== authorId ||
+      !actor ||
+      (entry.copyState !== "retained" && !kernel.getMemberRole(authorId)) ||
+      entry.copyState === "pending" ||
+      (entry.copyState === "retained" &&
+        command.kind === "create" &&
+        command.version !== entry.version)
+    )
+      return;
+    if (
+      answeredBy &&
+      (command.kind !== "reply" || entry.copyState || accountId !== entry.authorId)
+    ) {
+      result = "forbidden";
+      return;
+    }
+    result = mutateWorkspaceExplainerComments(
+      context,
+      entryId,
+      discussionOwner(context.tx, entry),
+      actor,
+      command,
+      answeredBy,
+    );
+    if (result === "updated") emitWorkspaceExplainerDiscussionChange(context, entry);
+  });
+  return result;
 }

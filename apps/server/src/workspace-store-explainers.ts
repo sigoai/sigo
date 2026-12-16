@@ -4,7 +4,11 @@ import type { SqliteStore } from "@sigo/sqlite-store";
 import type { WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { DurableObject } from "cloudflare:workers";
 
-import { markWorkspaceExplainerCommentsAddressed } from "./workspace-explainer-comments.ts";
+import {
+  accessWorkspaceExplainerComments,
+  markWorkspaceExplainerCommentsAddressed,
+  type WorkspaceExplainerCommentAccess,
+} from "./workspace-explainer-comments.ts";
 import {
   changeRetainedExplainer,
   readRetainedExplainerObject,
@@ -13,11 +17,9 @@ import {
   searchRetainedExplainers,
 } from "./workspace-explainer-copies.ts";
 import {
-  accessWorkspaceExplainerComments,
   emitWorkspaceExplainerDiscussionChange,
   projectWorkspaceExplainerShare,
   readWorkspaceExplainerEntries,
-  type WorkspaceExplainerCommentAccess,
 } from "./workspace-explainer-sharing.ts";
 import type { WorkspaceStoreBindings } from "./workspace-store-wiring.ts";
 
@@ -127,7 +129,13 @@ export abstract class WorkspaceStoreWithExplainers extends DurableObject<Workspa
     let updated = false;
     await this.kernel.writeSystemContent((context) => {
       const [entry] = readWorkspaceExplainerEntries(context.tx, input.entryId);
-      if (!entry || entry.authorId !== input.authorId || entry.copyState) return;
+      if (
+        !entry ||
+        entry.authorId !== input.authorId ||
+        entry.copyState ||
+        !this.kernel.getMemberRole(input.authorId)
+      )
+        return;
       updated = markWorkspaceExplainerCommentsAddressed(
         context.tx,
         input.entryId,

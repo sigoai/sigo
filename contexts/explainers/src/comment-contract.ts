@@ -15,13 +15,7 @@ export const explainerCommentAnswerAttributionSchema: z.ZodType<
 
 export type ExplainerCommentCommand =
   | { kind: "create"; id: string; version: number; anchor: SelectionAnchor; text: string }
-  | {
-      kind: "reply";
-      id: string;
-      threadId: string;
-      text: string;
-      answeredBy?: ExplainerCommentAnswerAttribution | undefined;
-    }
+  | { kind: "reply"; id: string; threadId: string; text: string }
   | { kind: "resolve"; threadId: string };
 
 export const explainerCommentCommandSchema: z.ZodType<ExplainerCommentCommand> =
@@ -38,7 +32,6 @@ export const explainerCommentCommandSchema: z.ZodType<ExplainerCommentCommand> =
       id: z.uuid(),
       threadId: z.uuid(),
       text: commentText,
-      answeredBy: explainerCommentAnswerAttributionSchema.optional(),
     }),
     z.strictObject({ kind: z.literal("resolve"), threadId: z.uuid() }),
   ]);

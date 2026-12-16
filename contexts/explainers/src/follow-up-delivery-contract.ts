@@ -56,13 +56,13 @@ export type FollowUpOutcome = FollowUpClaim &
     | { state: "revision"; version: number }
   );
 export const followUpOutcomeSchema: z.ZodType<FollowUpOutcome> = z.discriminatedUnion("state", [
-  z.object({
+  z.strictObject({
     ...claimFields,
     state: z.literal("active"),
     terminal: followUpTerminalSchema,
     responder: followUpResponderSchema.optional(),
   }),
-  z.object({
+  z.strictObject({
     ...claimFields,
     state: z.literal("answered"),
     answer: followUpAnswerSchema,
@@ -70,15 +70,15 @@ export const followUpOutcomeSchema: z.ZodType<FollowUpOutcome> = z.discriminated
     checked: z.boolean().optional(),
     checkedCommit: explainerCommitSchema.optional(),
   }),
-  z.object({
+  z.strictObject({
     ...claimFields,
     state: z.literal("needs-you"),
     question: followUpAnswerSchema,
     choices: followUpChoicesSchema.optional(),
     responder: followUpResponderSchema.optional(),
   }),
-  z.object({ ...claimFields, state: z.literal("failed"), failure: followUpFailureSchema }),
-  z.object({ ...claimFields, state: z.literal("revision"), version: claimFields.revision }),
+  z.strictObject({ ...claimFields, state: z.literal("failed"), failure: followUpFailureSchema }),
+  z.strictObject({ ...claimFields, state: z.literal("revision"), version: claimFields.revision }),
 ]);
 
 export interface FollowUpDeliveryScope {

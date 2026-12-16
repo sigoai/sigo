@@ -682,6 +682,7 @@ async fn launch_new_agent(
     launching.responder = Some(FollowUpResponder::NewAgent);
     launching.original_conversation_id = None;
     launching.original_agent = None;
+    launching.source = Some(source.clone());
     launching.outcome = None;
     launching.reported = false;
     if !ledger::save(&ledger::open(&state.state_dir)?, scope, prior, &launching)? {

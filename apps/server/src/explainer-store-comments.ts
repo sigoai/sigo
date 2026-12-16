@@ -59,8 +59,8 @@ export async function deliverFollowUpCommentReply(
         id: request.replyId,
         threadId: request.threadId,
         text: request.text,
-        answeredBy: request.answeredBy,
       },
+      answeredBy: request.answeredBy,
     },
   });
   if (!result || typeof result !== "string") return "missing";

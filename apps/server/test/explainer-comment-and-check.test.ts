@@ -179,9 +179,9 @@ it("enforces owner-only comment-to-agent handoff, private answers, explicit post
       answeredBy: "claude-code",
     }),
   });
-  expect(forgedAttribution.status).toBe(403);
+  expect(forgedAttribution.status).toBe(400);
 
-  const commentQuotes: FollowUpCommentQuote[] = [
+  const commentQuotes: [FollowUpCommentQuote, FollowUpCommentQuote] = [
     {
       workspaceId,
       entryId,
@@ -320,6 +320,22 @@ it("enforces owner-only comment-to-agent handoff, private answers, explicit post
       .status,
   ).toBe(404);
 
+  // Public comment API must reject client-supplied answeredBy (no spoofing agent attribution).
+  for (const token of [owner.sessionToken, mei.sessionToken]) {
+    const spoofed = await service.fetch(commentsPath, {
+      method: "POST",
+      headers: { ...authHeader(token), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "reply",
+        id: randomUUID(),
+        threadId: threadMei,
+        text: "Spoofed agent reply",
+        answeredBy: "claude-code",
+      }),
+    });
+    expect(spoofed.status).toBe(400);
+  }
+
   // Non-owner cannot call post-comment.
   const postPath = `${base}/${id}/follow-ups/${followUpId}/post-comment`;
   expect(
@@ -388,6 +404,71 @@ it("enforces owner-only comment-to-agent handoff, private answers, explicit post
       })
     ).status,
   ).toBe(200);
+
+  // Posting an 8000-char follow-up answer truncates safely to MAX_EXPLAINER_COMMENT_LENGTH
+  // so GET /comments never breaks explainerCommentsSchema parsing.
+  const longFollowUpId = randomUUID();
+  const longIntent: FollowUpIntent = {
+    id,
+    followUpId: longFollowUpId,
+    version: 1,
+    revision: 1,
+    environmentId: env.id,
+    htmlDigest: await followUpHash(htmlV1),
+    sourceNoteDigest: await followUpHash(sourceNote),
+    anchor: anchor2,
+    question: "Give a very detailed answer for Sam's comment.",
+    commentQuotes: [secondQuote],
+  };
+  expect(
+    (
+      await service.fetch(`${base}/${id}/follow-ups`, {
+        method: "POST",
+        headers: { ...authHeader(owner.sessionToken), "Content-Type": "application/json" },
+        body: JSON.stringify(signer.sign(owner.accountId, longIntent)),
+      })
+    ).status,
+  ).toBe(201);
+  const longAttempt = randomUUID();
+  expect(
+    (
+      await delivery("claim", {
+        id,
+        followUpId: longFollowUpId,
+        revision: 1,
+        attempt: longAttempt,
+      })
+    ).status,
+  ).toBe(200);
+  const longAnswer = "A".repeat(8000);
+  expect(
+    (
+      await delivery("outcome", {
+        id,
+        followUpId: longFollowUpId,
+        revision: 1,
+        attempt: longAttempt,
+        state: "answered",
+        answer: longAnswer,
+        responder: "new-agent",
+      })
+    ).status,
+  ).toBe(200);
+  const longPosted = await service.fetch(
+    `${base}/${id}/follow-ups/${longFollowUpId}/post-comment`,
+    {
+      method: "POST",
+      headers: { ...authHeader(owner.sessionToken), "Content-Type": "application/json" },
+      body: JSON.stringify({ threadId: threadSam }),
+    },
+  );
+  expect(longPosted.status).toBe(200);
+  const commentsAfterLongPost = explainerCommentsSchema.parse(
+    await (await service.fetch(commentsPath, { headers: authHeader(mei.sessionToken) })).json(),
+  );
+  const samLongReply = commentsAfterLongPost.items.find((t) => t.id === threadSam)?.messages[1];
+  expect(samLongReply?.text.length).toBe(4000);
+  expect(samLongReply?.text.endsWith("\u2026")).toBe(true);
 
   const commentsAfterRevision = explainerCommentsSchema.parse(
     await (await service.fetch(commentsPath, { headers: authHeader(mei.sessionToken) })).json(),
@@ -561,6 +642,22 @@ it("records verified checkedAt/checkedCommit only from owner-triggered code-chec
       })
     ).status,
   ).toBe(200);
+  // Delivery outcome rejects snake_case checked_commit via strict schema.
+  expect(
+    (
+      await delivery("outcome", {
+        id,
+        followUpId: checkFollowUpId,
+        revision: 1,
+        attempt: checkAttempt,
+        state: "answered",
+        answer: "Snake case should fail.",
+        checked: true,
+        checked_commit: headCommit,
+      })
+    ).status,
+  ).toBe(400);
+
   expect(
     (
       await delivery("outcome", {

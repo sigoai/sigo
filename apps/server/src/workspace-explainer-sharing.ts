@@ -1,7 +1,4 @@
-import {
-  EXPLAINER_SHARE_COLLECTION,
-  type ExplainerCommentCommand,
-} from "@sigo/explainers/contract";
+import { EXPLAINER_SHARE_COLLECTION } from "@sigo/explainers/contract";
 import {
   explainerSearchTerms,
   type ExplainerShareProjection,
@@ -18,11 +15,8 @@ import {
 import { z } from "zod";
 
 import {
-  mutateWorkspaceExplainerComments,
-  readWorkspaceExplainerComments,
   workspaceExplainerCommentTables,
   workspaceExplainerCommentV4Migration,
-  type WorkspaceExplainerCommentResult,
 } from "./workspace-explainer-comments.ts";
 
 const collection = EXPLAINER_SHARE_COLLECTION;
@@ -352,61 +346,4 @@ export async function projectWorkspaceExplainerShare(
   await kernel.writeSystemContent((context) =>
     applyWorkspaceExplainerProjection(context, authorId, projection),
   );
-}
-
-export interface WorkspaceExplainerCommentAccess {
-  workspaceId: string;
-  entryId: string;
-  accountId: string;
-  rosterVersion: number;
-  write?: { authorId: string; command: ExplainerCommentCommand };
-}
-
-function discussionOwner(store: SqliteExecutor, entry: WorkspaceExplainerEntry): string {
-  if (entry.copyState !== "retained") return entry.authorId;
-  const owner = store.get("SELECT account_id AS id FROM ws_roster WHERE role = 'owner' LIMIT 1");
-  return z.object({ id: z.string() }).parse(owner).id;
-}
-
-export async function accessWorkspaceExplainerComments(
-  kernel: WorkspaceStoreKernel,
-  store: SqliteExecutor,
-  { entryId, accountId, write }: WorkspaceExplainerCommentAccess,
-): Promise<
-  WorkspaceExplainerCommentResult | ReturnType<typeof readWorkspaceExplainerComments> | null
-> {
-  if (!write) {
-    const [entry] = readWorkspaceExplainerEntries(store, entryId);
-    return entry &&
-      kernel.getMemberRole(accountId) &&
-      (entry.copyState === "retained" || kernel.getMemberRole(entry.authorId))
-      ? readWorkspaceExplainerComments(store, entryId, accountId, discussionOwner(store, entry))
-      : null;
-  }
-  const { authorId, command } = write;
-  let result: WorkspaceExplainerCommentResult = "missing";
-  await kernel.writeSystemContent((context) => {
-    const [entry] = readWorkspaceExplainerEntries(context.tx, entryId);
-    const actor = kernel.getMemberInfo(accountId);
-    if (
-      !entry ||
-      entry.authorId !== authorId ||
-      !actor ||
-      (entry.copyState !== "retained" && !kernel.getMemberRole(authorId)) ||
-      entry.copyState === "pending" ||
-      (entry.copyState === "retained" &&
-        command.kind === "create" &&
-        command.version !== entry.version)
-    )
-      return;
-    result = mutateWorkspaceExplainerComments(
-      context,
-      entryId,
-      discussionOwner(context.tx, entry),
-      actor,
-      command,
-    );
-    if (result === "updated") emitWorkspaceExplainerDiscussionChange(context, entry);
-  });
-  return result;
 }

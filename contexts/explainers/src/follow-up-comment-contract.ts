@@ -100,16 +100,7 @@ export function buildCodeCheckAnchor(title: string): SelectionAnchor {
 }
 
 export function buildCommentFollowUpPrompt(quotes: readonly FollowUpCommentQuote[]): string {
-  const names = Array.from(new Set(quotes.map((item) => item.authorName.trim()).filter(Boolean)));
-  if (names.length === 0) {
-    return "Answer the quoted comment and update the page if it does not already cover this.";
-  }
-  if (names.length === 1) {
-    return `Answer ${names[0]}'s quoted comment and update the page if it does not already cover this.`;
-  }
-  const formatted =
-    names.length === 2
-      ? `${names[0]} and ${names[1]}`
-      : `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
-  return `Answer the quoted comments from ${formatted} and update the page if needed.`;
+  return quotes.length > 1
+    ? "Check the quoted comments against the Explainer and current code, and answer or publish an updated version if needed."
+    : "Check the quoted comment against the Explainer and current code, and answer or publish an updated version if needed.";
 }

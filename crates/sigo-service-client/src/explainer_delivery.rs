@@ -131,7 +131,11 @@ pub enum FollowUpOutcome {
         responder: Option<FollowUpResponder>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         checked: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            rename = "checkedCommit",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
         checked_commit: Option<String>,
     },
     #[serde(rename = "needs-you")]
@@ -267,5 +271,34 @@ impl ServiceClient {
                 message: None,
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answered_outcome_serializes_checked_commit_in_camel_case() {
+        let outcome = FollowUpOutcome::Answered {
+            answer: "Still matches current code.".into(),
+            responder: Some(FollowUpResponder::NewAgent),
+            checked: true,
+            checked_commit: Some("0123456789abcdef0123456789abcdef01234567".into()),
+        };
+        let value = serde_json::to_value(&outcome).expect("serialize FollowUpOutcome::Answered");
+        assert_eq!(value["state"], "answered");
+        assert_eq!(value["checked"], true);
+        assert_eq!(
+            value["checkedCommit"],
+            "0123456789abcdef0123456789abcdef01234567"
+        );
+        assert!(
+            value.get("checked_commit").is_none(),
+            "checked_commit must serialize as camelCase checkedCommit"
+        );
+        let round_trip: FollowUpOutcome =
+            serde_json::from_value(value).expect("deserialize FollowUpOutcome::Answered");
+        assert_eq!(round_trip, outcome);
     }
 }
