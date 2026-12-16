@@ -10,12 +10,14 @@ import {
   DrawerEdgeHost,
   FlashList,
   FormScrollView,
+  Input,
   LineTabs,
   PullRefreshControl,
   Row,
   Screen,
   Sheet,
   SheetFlashList,
+  SheetFooter,
   SheetHeader,
   SheetScrollView,
   SwipeActions,
@@ -29,14 +31,29 @@ import type { GalleryEntry } from "../gallery-types.ts";
 
 const LIST_ITEMS = Array.from({ length: 30 }, (_, index) => `Terminal ${index + 1}`);
 
-function SheetDemo({ size }: { size: "content" | "large" }) {
+function SheetDemo({
+  size,
+  withFooter = false,
+}: {
+  size: "content" | "large";
+  withFooter?: boolean;
+}) {
   const sheet = useSheet();
+  const title = withFooter
+    ? "Open sheet with footer"
+    : size === "large"
+      ? "Open long-list sheet"
+      : "Open content sheet";
   return (
     <>
       <Button variant="secondary" onPress={() => void sheet.present()}>
-        {size === "large" ? "Open long-list sheet" : "Open content sheet"}
+        {title}
       </Button>
-      <Sheet controller={sheet} size={size} testID={`gallery-sheet-${size}`}>
+      <Sheet
+        controller={sheet}
+        size={size}
+        testID={`gallery-sheet-${withFooter ? "footer" : size}`}
+      >
         <SheetHeader title={size === "large" ? "All terminals" : "Add computer"} close />
         {size === "large" ? (
           <SheetFlashList
@@ -50,6 +67,14 @@ function SheetDemo({ size }: { size: "content" | "large" }) {
             </Text>
             <Button onPress={() => sheet.cancel()}>Got it</Button>
           </SheetScrollView>
+        )}
+        {withFooter && (
+          <SheetFooter>
+            <View className="flex-row items-center gap-2 border-t border-line-hair bg-surface-card p-4">
+              <Input className="flex-1" accessibilityLabel="Note" placeholder="Write a note" />
+              <Button onPress={sheet.cancel}>Done</Button>
+            </View>
+          </SheetFooter>
         )}
       </Sheet>
     </>
@@ -117,6 +142,15 @@ export const infraEntries: readonly GalleryEntry[] = [
     states: [
       { label: "size=content", render: () => <SheetDemo size="content" /> },
       { label: "size=large", render: () => <SheetDemo size="large" /> },
+    ],
+  },
+  {
+    component: "SheetFooter",
+    states: [
+      {
+        label: "Keyboard-aware footer",
+        render: () => <SheetDemo size="large" withFooter />,
+      },
     ],
   },
   {
