@@ -471,10 +471,12 @@ describe("Task local query engine", () => {
       { ...label, id: "bugs", mergedIntoId: "bug" },
       { ...label, id: "safari" },
     ]);
-    const labeled = tasks.map((task, index) => ({
-      ...task,
-      labelIds: index % 4 === 0 ? ["bug", "bugs", "safari"] : index % 4 === 1 ? ["bugs"] : [],
-    }));
+    const labeled: TaskRow[] = [];
+    for (const [index, task] of tasks.entries()) {
+      const labelIds =
+        index % 4 === 0 ? ["bug", "bugs", "safari"] : index % 4 === 1 ? ["bugs"] : [];
+      labeled.push({ ...task, labelIds });
+    }
     const labelOptions = {
       tasks: labeled,
       labelIndex,
