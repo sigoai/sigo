@@ -167,12 +167,18 @@ fn apply_pending_tx(
     Ok(())
 }
 
-fn check_integrity(conn: &Connection) -> Result<(), String> {
-    let status: String = conn
-        .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
-        .map_err(|err| err.to_string())?;
+#[derive(Debug, thiserror::Error)]
+enum IntegrityError {
+    #[error(transparent)]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("quick_check returned: {0}")]
+    CheckFailed(String),
+}
+
+fn check_integrity(conn: &Connection) -> Result<(), IntegrityError> {
+    let status: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
     if status != "ok" {
-        return Err(format!("quick_check returned: {status}"));
+        return Err(IntegrityError::CheckFailed(status));
     }
     Ok(())
 }
@@ -228,11 +234,11 @@ pub fn rehearse_and_apply(
             detail: err.to_string(),
         });
     }
-    if let Err(detail) = check_integrity(&copy_conn) {
+    if let Err(err) = check_integrity(&copy_conn) {
         return Err(StoreError::MigrationRehearsalFailed {
             namespace: plan.namespace.to_owned(),
             path: db_path.to_path_buf(),
-            detail,
+            detail: err.to_string(),
         });
     }
     drop(copy_conn);
