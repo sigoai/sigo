@@ -4,17 +4,22 @@ import { join } from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
 import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
-import { inboxEntryIdentity, inboxEntrySchema } from "../../contexts/terminals/src/contract.ts";
+import { inboxEntryIdentity } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, seedSinglePaneSpace, startCore, type FixtureAgent } from "./core-fixture.ts";
+import {
+  findLocalTerminal,
+  readLocalInboxEntry,
+  terminalPagePath,
+} from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { runSigoCapture } from "./host-daemon-fixture.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
-// SIGO-162: One Environment service per computer (ADR-0014). The desktop window connects to Host daemon in the utility process via `sigo-local://`
-// and main-process loopback forwarding, while the local browser connects to the same Host daemon via its loopback page:
+// SIGO-162: One Environment service per computer (ADR-0014). The desktop window reaches Host daemon through the main process's
+// Unix socket, while the local browser connects to the same Host daemon via its loopback page:
 // a single arbiter handles Take control, Observing, and Inbox marks. On unexpected Host daemon exit, the host restarts it with backoff and the page reconnects to the same terminal without reloading.
-// Assert external outcomes: UI text on both sides, probe keys, and `/api/inbox` read by each side over its own transport.
+// Assert external outcomes: UI text on both sides, probe keys, and the Inbox read over each side's own transport.
 
 test.setTimeout(120_000);
 
@@ -34,19 +39,9 @@ async function hostDaemonPids(stateDir: string): Promise<number[]> {
   return holder?.host === "desktop" ? [holder.pid] : [];
 }
 
-/** Read whether the probe entry in `/api/inbox` is marked read via each page's own transport (protocol for desktop, same-origin loopback for browser). */
-function probeRead(page: Page) {
-  return page.evaluate(async () => {
-    const response = await fetch("/api/inbox", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    const inbox = (await response.json()) as {
-      entries: { reference: { address: string }; mark: { read: boolean } }[];
-    };
-    return inbox.entries.find(({ reference }) => reference.address === "t7")?.mark.read;
-  });
+/** Read whether the probe entry is marked read, as Desktop sees it over the Unix socket. */
+async function probeRead(stateDirectory: string) {
+  return (await readLocalInboxEntry(stateDirectory))?.mark.read;
 }
 
 /** Open the probe terminal page, focus the screen, and type text (first input takes control). */
@@ -79,22 +74,12 @@ async function startProbeCore(root: string) {
 }
 
 /** Path to the probe terminal page inside the desktop window (local environment id + fixture core id). */
-async function probePath(page: Page) {
+async function probePath(stateDirectory: string) {
   let path: string | undefined;
   await expect(async () => {
-    const directory = (await page.evaluate(async () => {
-      const response = await fetch("/api/terminals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      return response.json();
-    })) as { environmentId: string; cores: { coreId: string; terminals: { address: string }[] }[] };
-    const core = directory.cores.find(({ terminals }) =>
-      terminals.some(({ address }) => address === "t7"),
-    );
-    expect(core).toBeDefined();
-    path = `/computers/${directory.environmentId}/terminals/${core!.coreId}/t7`;
+    const terminal = await findLocalTerminal(stateDirectory);
+    expect(terminal).toBeDefined();
+    path = terminalPagePath(terminal!);
   }).toPass({ timeout: 20_000 });
   return path!;
 }
@@ -117,7 +102,7 @@ test("desktop and local browser share one Host daemon for control arbitration an
   try {
     app = await launchDesktop(root);
     const desktop = await app.firstWindow({ timeout: 10_000 });
-    const path = await probePath(desktop);
+    const path = await probePath(join(root, "state"));
 
     // Local browser: ask `sigo open --print --json` for a single-use Local workbench link.
     const opened = JSON.parse(
@@ -149,13 +134,13 @@ test("desktop and local browser share one Host daemon for control arbitration an
       };
       return inbox.entries.find(({ reference }) => reference.address === "t7")?.mark.read;
     };
-    await expect.poll(() => probeRead(desktop), { timeout: 15_000 }).toBe(false);
+    await expect.poll(() => probeRead(join(root, "state")), { timeout: 15_000 }).toBe(false);
     await expect.poll(loopbackProbeRead, { timeout: 15_000 }).toBe(false);
     const markResponse = await loopbackOwner("/api/inbox/mark", {
-      mark: { action: "read", entry: await desktopInboxIdentity(desktop) },
+      mark: { action: "read", entry: await probeInboxIdentity(join(root, "state")) },
     });
     expect(markResponse.status).toBe(200);
-    await expect.poll(() => probeRead(desktop), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => probeRead(join(root, "state")), { timeout: 15_000 }).toBe(true);
     expect(await loopbackProbeRead()).toBe(true);
 
     // Type from each side once: Take control is arbitrated inside the same Host daemon.
@@ -191,19 +176,11 @@ test("desktop and local browser share one Host daemon for control arbitration an
   }
 });
 
-/** Probe Inbox entry identity read by desktop over protocol (needed by the mark endpoint). */
-async function desktopInboxIdentity(page: Page) {
-  const entry = await page.evaluate(async () => {
-    const response = await fetch("/api/inbox", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    const inbox = (await response.json()) as { entries: { reference: { address: string } }[] };
-    return inbox.entries.find(({ reference }) => reference.address === "t7");
-  });
-  if (!entry) throw new Error("Probe terminal not found in desktop Inbox.");
-  return inboxEntryIdentity(inboxEntrySchema.parse(entry));
+/** Probe Inbox entry identity (needed by the mark endpoint). */
+async function probeInboxIdentity(stateDirectory: string) {
+  const entry = await readLocalInboxEntry(stateDirectory);
+  if (!entry) throw new Error("Probe terminal not found in the Inbox.");
+  return inboxEntryIdentity(entry);
 }
 
 test("killing Host daemon briefly disconnects then auto-reconnects to the same terminal without reloading the page, preserving layout and drafts @desktop", async () => {
@@ -217,7 +194,7 @@ test("killing Host daemon briefly disconnects then auto-reconnects to the same t
   try {
     app = await launchDesktop(root);
     const desktop = await app.firstWindow({ timeout: 10_000 });
-    const path = await probePath(desktop);
+    const path = await probePath(join(root, "state"));
     await typeInto(desktop, path, "1");
     await expect
       .poll(async () => (await core.probe()).keys, { timeout: 15_000 })

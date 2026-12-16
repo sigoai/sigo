@@ -728,12 +728,13 @@ test("Desktop update restart hides connection notices through exit and restores 
       .poll(
         () =>
           window.evaluate(async () => {
-            const response = await fetch("/api/companion", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: "{}",
-            });
-            return response.ok;
+            const { daemon } = Reflect.get(globalThis, "desktopWorkbench") as {
+              daemon: { status(): Promise<{ daemon?: { pid: number } }> };
+            };
+            return daemon.status().then(
+              (status) => Boolean(status.daemon?.pid),
+              () => false,
+            );
           }),
         { timeout: 15_000 },
       )

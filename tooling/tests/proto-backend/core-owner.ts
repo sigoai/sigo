@@ -1,5 +1,5 @@
-import { dispatchProtoOwnerRoute } from "../../../apps/desktop/src/proto-core-routes.ts";
-import { DesktopUnixDaemonConnection } from "../../../apps/desktop/src/unix-daemon-connection.ts";
+import { callProtoAccessOrCatalogRoute } from "../../../contexts/environment/src/client/proto-access.ts";
+import { callProtoCoreManagementRoute } from "../../../contexts/environment/src/client/proto-core.ts";
 import {
   ACCOUNT_LINK_PATH,
   ACCOUNT_LINK_STATUS_PATH,
@@ -10,6 +10,7 @@ import {
   HOST_DAEMON_STATUS_PATH,
   LOCAL_ENVIRONMENT_PATH,
 } from "../../../contexts/environment/src/contract.ts";
+import { connectProtoLocalDaemon } from "./local-client.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
 
 const CORE_OWNER_ROUTES = [
@@ -30,22 +31,16 @@ const CORE_OWNER_ROUTES = [
 export function registerProtoCoreOwnerRoutes(registry: ProtoBackendRegistry): void {
   for (const routePath of CORE_OWNER_ROUTES) {
     registry.registerLocalOwnerRoute(routePath, async (context, body) => {
-      const connection = new DesktopUnixDaemonConnection({
-        stateDirectory: context.stateDirectory,
-        appVersion: "0.1.0",
-      });
+      const { session, close } = await connectProtoLocalDaemon(context.stateDirectory);
       try {
         const signal = context.signal ?? AbortSignal.timeout(10_000);
-        const encoded =
-          body === undefined ? undefined : new TextEncoder().encode(JSON.stringify(body));
-        return await dispatchProtoOwnerRoute(connection, {
-          method: "POST",
-          path: routePath,
-          ...(encoded && { body: encoded }),
-          signal,
-        });
+        const reply =
+          (await callProtoCoreManagementRoute(session, routePath, body ?? {}, signal)) ??
+          (await callProtoAccessOrCatalogRoute(session, routePath, body ?? {}, signal));
+        if (!reply) throw new Error(`No typed RPC serves ${routePath}.`);
+        return Response.json(reply.body ?? {}, { status: reply.status });
       } finally {
-        connection.close();
+        close();
       }
     });
   }

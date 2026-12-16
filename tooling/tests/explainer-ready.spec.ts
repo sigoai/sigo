@@ -5,8 +5,6 @@ import { join } from "node:path";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { z } from "zod";
 
-import { HostDaemonClient } from "../../apps/desktop/src/host-daemon-client.ts";
-import { HostDaemonEnvironment } from "../../apps/desktop/src/host-daemon-environment.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
@@ -15,6 +13,7 @@ import type { PublishExplainer } from "../../contexts/explainers/src/contract.ts
 import { signInAs, startAccountSite, startLocalService } from "./account-fixture.ts";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { answerQuitDialog, launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
@@ -255,7 +254,6 @@ test("opens and pins a ready Explainer without disturbing the Desktop PTY @deskt
   const core = await startCore(join(root, "core"), "desktop-ready", socket);
   const github = fakeGitHub();
   const stateDirectory = join(root, "state");
-  const client = new HostDaemonClient({ stateDirectory });
   let site: Awaited<ReturnType<typeof startAccountSite>> | undefined;
   let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
   try {
@@ -272,18 +270,10 @@ test("opens and pins a ready Explainer without disturbing the Desktop PTY @deskt
     await window.goto(new URL("/?settings=account", window.url()).href);
     await signInDesktop(app, window, service, github, "keyboard");
     await expect(window.getByRole("region", { name: "Account" })).toContainText("Ada Lovelace");
-    const session = client.session();
-    const daemon = new HostDaemonEnvironment(session);
-    const { id: environmentId } = await daemon.local();
-    const directory = await session.fetch({
-      path: "/api/terminals",
-      method: "GET",
-      signal: AbortSignal.timeout(10_000),
-    });
-    const { cores } = z
-      .object({ cores: z.array(z.object({ coreId: z.string() })) })
-      .parse(await directory.json());
-    const coreId = cores[0]?.coreId;
+    const { environmentId, targets } = await withLocalDaemon(stateDirectory, (client) =>
+      client.listCatalog({ deadlineMs: 10_000 }),
+    );
+    const coreId = targets[0]?.id;
     if (!coreId) throw new Error("The isolated terminal core did not register.");
     await expect
       .poll(async () => {
@@ -364,7 +354,6 @@ test("opens and pins a ready Explainer without disturbing the Desktop PTY @deskt
     await expect(input).toBeFocused();
     await unchanged();
   } finally {
-    client.close();
     await cleanUp(
       async () => {
         if (app) {

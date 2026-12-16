@@ -1,23 +1,19 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { expect, test, type ElectronApplication } from "@playwright/test";
 
-import { HostDaemonClient } from "../../apps/desktop/src/host-daemon-client.ts";
 import { HostDaemonEnvironment } from "../../apps/desktop/src/host-daemon-environment.ts";
+import { DesktopUnixDaemonConnection } from "../../apps/desktop/src/unix-daemon-connection.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import {
-  createBot,
-  getBot,
-  sendBotMessage,
-  type BotApiTransport,
-} from "../../contexts/bots/src/client.ts";
+import { createBot, getBot, sendBotMessage } from "../../contexts/bots/src/client.ts";
 import { botReplyText } from "../../contexts/bots/src/contract.ts";
 import { detectCliAgents, updateModelSlots } from "../../contexts/model-access/src/client.ts";
 import { codingPlanTarget } from "../../contexts/model-access/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { localBotTransport } from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import {
   createDevice,
@@ -57,31 +53,6 @@ printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"
   return { started, complete: () => writeFileSync(finish, "") };
 }
 
-function desktopBots(page: Page): BotApiTransport {
-  return {
-    async postJson(path, body) {
-      return page.evaluate(
-        async ({ path, body }) => {
-          const response = await fetch(path, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          });
-          if (!response.ok)
-            throw new Error(
-              `Desktop Bot request failed (${response.status}): ${await response.text()}`,
-            );
-          return response.json() as Promise<unknown>;
-        },
-        { path, body },
-      );
-    },
-    openStream() {
-      throw new Error("The fixture uses unary Bot requests.");
-    },
-  };
-}
-
 test("paired phone keeps its live terminal and an active Bot finishes after Desktop quits @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1" || !process.env.SIGO_TEST_HC,
@@ -94,6 +65,7 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let site: AccountSite | undefined;
   let app: ElectronApplication | undefined;
+  let connection: DesktopUnixDaemonConnection | undefined;
   let daemon: ReturnType<typeof runHostDaemon> | undefined;
   let phoneSession: TestEnvironmentChannel | undefined;
   let records: RecordsChannel | undefined;
@@ -111,14 +83,15 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
     };
 
     app = await launchDesktop(root, service.origin, { env });
-    const legacy = new HostDaemonEnvironment(new HostDaemonClient({ stateDirectory }).session());
+    connection = new DesktopUnixDaemonConnection({ stateDirectory, appVersion: "0.1.0" });
+    const environment = new HostDaemonEnvironment(connection);
     await expect(async () => {
-      await legacy.local();
+      await environment.local();
     }).toPass({ timeout: 15_000 });
-    const { id: environmentId } = await legacy.local();
+    const { id: environmentId } = await environment.local();
     const account = await createTestAccount(await service.d1());
     const headers = { Authorization: `Bearer ${account.sessionToken}` };
-    await legacy.link(service.origin, account.sessionToken);
+    await environment.link(service.origin, account.sessionToken);
     let pin: string | undefined;
     await expect(async () => {
       const response = await service.fetch("/v1/account/environments", { headers });
@@ -179,23 +152,18 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
 
     let coreId: string | undefined;
     await expect(async () => {
-      const connection = await openTestChannel(target, device);
+      const opened = await openTestChannel(target, device);
       try {
-        expect(connection.status.status).toBe("trusted");
-        const directory = await environmentRequest(
-          target,
-          "/api/terminals",
-          {},
-          connection.session,
-        );
+        expect(opened.status.status).toBe("trusted");
+        const directory = await environmentRequest(target, "/api/terminals", {}, opened.session);
         expect(directory.status).toBe(200);
         coreId = terminalDirectorySchema
           .parse(directory.body)
           .cores.find(({ terminals }) => terminals.some(({ address }) => address === "t7"))?.coreId;
         expect(coreId).toBeDefined();
-        phoneSession = connection.session;
+        phoneSession = opened.session;
       } finally {
-        if (phoneSession !== connection.session) connection.session.close();
+        if (phoneSession !== opened.session) opened.session.close();
       }
     }).toPass({ timeout: 20_000 });
     if (!phoneSession || !coreId) throw new Error("Missing trusted phone channel or terminal.");
@@ -210,7 +178,7 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
     const desktopKeys = original.keys + Buffer.from(desktopInput).toString("hex");
     await expect.poll(readProbe).toMatchObject({ pid: original.pid, keys: desktopKeys });
 
-    const bots = desktopBots(desktop);
+    const bots = localBotTransport(stateDirectory);
     await detectCliAgents(bots);
     const { bot } = await createBot(bots, {
       name: "Managed Bot",
@@ -285,26 +253,9 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
       }),
       contentType: "application/json",
     });
-    const owner = new HostDaemonClient({ stateDirectory }).session();
     await expect
       .poll(async () => {
-        const detail = await getBot(
-          {
-            ...bots,
-            async postJson(path, body) {
-              const response = await owner.fetch({
-                method: "POST",
-                path,
-                contentType: "application/json",
-                body: Buffer.from(JSON.stringify(body)),
-                signal: AbortSignal.timeout(5_000),
-              });
-              if (!response.ok) throw new Error(`Bot detail failed (${response.status}).`);
-              return response.json();
-            },
-          },
-          bot.id,
-        );
+        const detail = await getBot(bots, bot.id);
         return detail.items.some(
           (item) =>
             item.kind === "assistant_message" &&
@@ -317,6 +268,7 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
       model.complete,
       () => records?.close(),
       () => phoneSession?.close(),
+      () => connection?.close(),
       () => app?.close(),
       () => daemon?.stop(),
       () => core?.stop(),

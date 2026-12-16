@@ -4,11 +4,6 @@ import { join } from "node:path";
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
 import {
-  accountLinkStatusSchema,
-  coreLogSchema,
-  corePowerReplySchema,
-  coreSelectReplySchema,
-  coreStateSchema,
   hostDaemonStatusSchema,
   localEnvironmentSchema,
 } from "../../contexts/environment/src/contract.ts";
@@ -19,7 +14,19 @@ import {
   TerminalRecordReader,
   type DownstreamRecord,
 } from "../../contexts/terminals/src/contract.ts";
+import {
+  CoreManagementService,
+  CorePowerEventKind,
+  CorePowerState,
+  CoreSelectOutcome,
+  StatusCode,
+} from "../../packages/daemon-protocol/src/index.ts";
 import { startCore } from "./core-fixture.ts";
+import {
+  findLocalTerminal,
+  requestWorkbenchApi,
+  withLocalDaemon,
+} from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
 import { isProtoTestBackend } from "./proto-backend/switch.ts";
@@ -30,7 +37,7 @@ import { startRustDesktopContract } from "./workbench-contract/desktop.ts";
 // 1. Desktop connects directly to the Rust daemon over its Unix domain socket without spawning an
 //    in-process Electron utility Host daemon.
 // 2. Renderer completes `hello`, `status`, and `diagnostics` over main's shared Unix socket mux
-//    bridge, and `sigo-local://workbench/api/companion` reports the live Rust daemon PID.
+//    bridge, and `sigo-local://workbench/api/*` is refused.
 // 3. Long `SIGO_STATE_DIR` paths exceeding `sun_path` limits use the short private fallback socket.
 // 4. Restarting the Rust daemon triggers silent auto-reconnect with zero renderer disconnect events.
 // 5. The `workbench-contract` Desktop adapter drives the Rust binary over the Unix socket.
@@ -145,18 +152,11 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
       const hello = await bridge.daemon.hello();
       const status = await bridge.daemon.status();
       const diagnostics = await bridge.daemon.diagnostics();
-      const companionReply = await fetch("/api/companion", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
       return {
         protocol: bridge.daemon.protocol,
         hello,
         status,
         diagnostics,
-        companionStatus: companionReply.status,
-        companionBody: (await companionReply.json()) as unknown,
       };
     });
 
@@ -167,8 +167,7 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
     expect(initial.status.workbenchOrigin).toBe(firstOrigin);
     expect(initial.status.linkState).toBe("not_linked");
     expect(initial.diagnostics.daemon?.pid).toBe(firstPid);
-    expect(initial.companionStatus).toBe(200);
-    expect(hostDaemonStatusSchema.parse(initial.companionBody).pid).toBe(firstPid);
+    expect(await requestWorkbenchApi(window, "/api/companion")).toEqual({ status: 404, body: "" });
 
     // Restart the Rust daemon on the same state directory: Desktop reconnects silently.
     await daemon.stop();
@@ -278,23 +277,9 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
       expect(companion.status).toBe(200);
       expect(hostDaemonStatusSchema.parse(companion.body).pid).toBeGreaterThan(0);
 
-      const hello = await client.request("/api/protocol/hello");
-      expect(hello.status).toBe(200);
-
       const localEnv = await client.request("/api/environment");
       expect(localEnv.status).toBe(200);
-      expect((localEnv.body as { id?: string }).id).toBe(env.environmentId);
-
-      for (const removed of ["/api/onboarding", "/api/onboarding/complete"]) {
-        const reply = await client.request(removed);
-        expect({ status: reply.status, body: reply.body }).toEqual({
-          status: 404,
-          body: { error: "not_found" },
-        });
-      }
-
-      const oversized = await client.requestText("/api/companion", "x".repeat(70 * 1024));
-      expect(oversized.status).toBe(413);
+      expect(localEnvironmentSchema.parse(localEnv.body).id).toBe(env.environmentId);
     } finally {
       await env.stop();
     }
@@ -351,69 +336,53 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
         ),
       );
 
-      const post = (path: string, body: unknown = {}) =>
-        window.evaluate(
-          async ({ targetPath, payload }) => {
-            const response = await fetch(targetPath, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
-            return { status: response.status, body: (await response.json()) as unknown };
-          },
-          { targetPath: path, payload: body },
+      expect(await requestWorkbenchApi(window, "/api/core")).toEqual({ status: 404, body: "" });
+
+      const core = CoreManagementService.method;
+      const options = { deadlineMs: 10_000 };
+      await withLocalDaemon(stateDir, async ({ rpc }) => {
+        const localEnv = await rpc.unary(core.getLocalEnvironment, {}, options);
+        expect(localEnv.id.length).toBeGreaterThan(0);
+
+        const link = await rpc.unary(core.getAccountLinkStatus, {}, options);
+        expect(link.linked).toBeUndefined();
+        expect(link.login).toBeUndefined();
+
+        const initial = await rpc.unary(core.getCoreState, {}, options);
+        expect(initial.current?.source?.kind).toBe("scanned");
+        expect(initial.current?.state).toBe("reachable");
+        expect(initial.candidates.map((candidate) => candidate.socket)).toEqual(
+          expect.arrayContaining([coreA.socketPath, coreB.socketPath]),
         );
 
-      const envReply = await post("/api/environment");
-      expect(envReply.status).toBe(200);
-      const localEnv = localEnvironmentSchema.parse(envReply.body);
-      expect(localEnv.id.length).toBeGreaterThan(0);
+        const selected = await rpc.unary(core.selectCore, { socket: coreB.socketPath }, options);
+        expect(selected.outcome).toBe(CoreSelectOutcome.SELECTED);
+        await expect(
+          rpc.unary(core.selectCore, { socket: "relative.sock" }, options),
+        ).rejects.toMatchObject({ status: StatusCode.INVALID_ARGUMENT });
 
-      const linkReply = await post("/api/account/link/status");
-      expect(linkReply.status).toBe(200);
-      expect(accountLinkStatusSchema.parse(linkReply.body)).toEqual({ linked: null, login: null });
+        const suspended = await rpc.unary(
+          core.reportCorePower,
+          { event: CorePowerEventKind.SUSPEND, atMs: Date.now() },
+          options,
+        );
+        expect(suspended.state).toBe(CorePowerState.SUSPENDED);
+        const resumed = await rpc.unary(
+          core.reportCorePower,
+          { event: CorePowerEventKind.RESUME, atMs: Date.now() },
+          options,
+        );
+        expect(resumed.state).toBe(CorePowerState.PROBING);
 
-      const initialCoreReply = await post("/api/core");
-      expect(initialCoreReply.status).toBe(200);
-      const initialCore = coreStateSchema.parse(initialCoreReply.body);
-      expect(initialCore.current.source.kind).toBe("scanned");
-      expect(initialCore.current.state).toBe("reachable");
-      expect(initialCore.candidates.map((c) => c.socket)).toEqual(
-        expect.arrayContaining([coreA.socketPath, coreB.socketPath]),
-      );
-
-      const selectReply = await post("/api/core/select", { socket: coreB.socketPath });
-      expect(selectReply.status).toBe(200);
-      expect(coreSelectReplySchema.parse(selectReply.body)).toEqual({ outcome: "selected" });
-
-      const invalidSelect = await post("/api/core/select", { socket: "relative.sock" });
-      expect(invalidSelect.status).toBe(400);
-      expect(invalidSelect.body).toEqual({ error: "invalid_request" });
-
-      const powerSuspend = await post("/api/core/power", { event: "suspend", at: Date.now() });
-      expect(powerSuspend.status).toBe(200);
-      expect(corePowerReplySchema.parse(powerSuspend.body)).toEqual({
-        ok: true,
-        state: "suspended",
+        const { entries } = await rpc.unary(core.getCoreLog, {}, options);
+        expect(
+          entries.some(
+            (entry) => entry.kind === "selected" && entry.detail.includes("core-b.sock"),
+          ),
+        ).toBe(true);
+        expect(entries.some((entry) => entry.code === "power_suspend")).toBe(true);
+        expect(entries.some((entry) => entry.code === "power_resume")).toBe(true);
       });
-
-      const powerResume = await post("/api/core/power", { event: "resume", at: Date.now() });
-      expect(powerResume.status).toBe(200);
-      expect(corePowerReplySchema.parse(powerResume.body)).toEqual({
-        ok: true,
-        state: "probing",
-      });
-
-      const logReply = await post("/api/core/log");
-      expect(logReply.status).toBe(200);
-      const logEntries = coreLogSchema.parse(logReply.body).entries;
-      expect(
-        logEntries.some(
-          (entry) => entry.kind === "selected" && entry.detail.includes("core-b.sock"),
-        ),
-      ).toBe(true);
-      expect(logEntries.some((entry) => entry.code === "power_suspend")).toBe(true);
-      expect(logEntries.some((entry) => entry.code === "power_resume")).toBe(true);
 
       // Restart Rust daemon: saved core-b selection persists across restarts.
       await daemon.stop();
@@ -422,15 +391,20 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
 
       await expect
         .poll(
-          async () => {
-            const reply = await post("/api/core");
-            if (reply.status !== 200) return undefined;
-            const parsed = coreStateSchema.parse(reply.body);
-            return `${parsed.current.source.kind}:${parsed.current.source.sockets.join(",")}`;
-          },
+          () =>
+            withLocalDaemon(stateDir, async ({ rpc }) => {
+              const { current } = await rpc.unary(core.getCoreState, {}, options);
+              return `${current?.source?.kind}:${current?.source?.sockets.join(",")}`;
+            }),
           { timeout: 15_000 },
         )
         .toBe(`selected:${coreB.socketPath}`);
+
+      // Settings reads the same core state through the renderer's own channel.
+      await window.goto("sigo-local://workbench/?settings=general");
+      await expect(window.getByRole("region", { name: "Local core" })).toContainText(
+        "Connected to core-b",
+      );
     } finally {
       await coreA.stop();
       await coreB.stop();
@@ -477,26 +451,9 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
         ),
       );
 
-      // Resolve environmentId & coreId via Desktop's Unix-socket-backed `/api/terminals`.
-      const directory = (await window.evaluate(async () => {
-        const res = await fetch("/api/terminals", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        });
-        if (!res.ok) throw new Error(`terminals failed: ${res.status}`);
-        return res.json();
-      })) as {
-        environmentId: string;
-        cores: { coreId: string; terminals: { address: string }[] }[];
-      };
-      const targetCore = directory.cores.find((c) => c.terminals.some((t) => t.address === "t7"));
-      expect(targetCore).toBeDefined();
-      const reference = {
-        environmentId: directory.environmentId,
-        coreId: targetCore!.coreId,
-        address: "t7",
-      };
+      // Resolve environmentId & coreId from the daemon's catalog over its Unix socket.
+      const reference = await findLocalTerminal(stateDir);
+      if (!reference) throw new Error("The probe terminal is missing from the catalog.");
 
       const mountBytes = Array.from(
         encodeTerminalRecords([

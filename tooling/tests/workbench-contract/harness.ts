@@ -15,7 +15,7 @@ export interface WireReply {
 
 /**
  * Delivers a workbench request to the Environment on the authenticated transport.
- * Desktop protocol is in-process `Request -> Response`, loopback is local HTTP (session in Cookie), and Relay uses the Secure channel.
+ * Desktop uses typed RPCs over the Unix socket, loopback adds local HTTP (session in Cookie), and Relay uses the Secure channel.
  */
 export interface WorkbenchWire {
   post(path: string, body: string, signal: AbortSignal): Promise<WireReply>;
@@ -103,6 +103,8 @@ export interface WorkbenchTransport {
    * they pass while still divergent and report an unexpected pass once fixed as a reminder to remove the annotation.
    */
   deviations: Partial<Record<ContractCaseId, string>>;
+  /** Cases that test something this transport does not have: case id -> reason. They are skipped with it. */
+  notApplicable?: Partial<Record<ContractCaseId, string>>;
   start(context: TransportContext): Promise<ContractEnvironment>;
 }
 

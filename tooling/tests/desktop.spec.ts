@@ -9,6 +9,7 @@ import { expect, test, type Locator } from "@playwright/test";
 
 import { installApiProbe } from "./api-probe.ts";
 import { layoutRpc } from "./core-fixture.ts";
+import { requestWorkbenchApi } from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey } from "./desktop-keyboard.ts";
 
@@ -94,6 +95,9 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         "service",
         "deviceName",
         "titleBar",
+        "windowControls",
+        // Host daemon hello, status, and diagnostics over the main process's Unix socket (ADR-0072).
+        "daemon",
         "shortcuts",
         // Terminal data channel (ADR-0028, SIGO-289): needs a direct port or loopback address to Host daemon; data bypasses the main process.
         "terminalRecords",
@@ -118,7 +122,6 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         "computerService",
         "addDeviceLogin",
         "onHostDaemonChange",
-        "processLog",
         "loginItem",
         "onLoginItemChange",
         "updates",
@@ -250,16 +253,8 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
     await expect(terminal()).toBeVisible();
     await expect(desktopPeek).toHaveCount(0);
 
-    expect(
-      await page.evaluate(async () => {
-        const reply = await fetch("/api/layout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ coreId: "x".repeat(4096) }),
-        });
-        return reply.status;
-      }),
-    ).toBe(413);
+    // The workbench protocol has no HTTP API: every `/api/*` path is refused.
+    expect(await requestWorkbenchApi(page, "/api/layout")).toEqual({ status: 404, body: "" });
 
     // New Space entry moved to sidebar `+` (SIGO-101): first write two Tabs into core's layout.
     const tabOf = (id: string, name: string) => ({

@@ -590,6 +590,8 @@ export function defineWorkbenchContract(transport: WorkbenchTransport): void {
         if (contract.multiClient && transport.multiClient !== true)
           test.skip(true, transport.multiClient);
         if (contract.fixtureOnly) test.skip(!!hc, contract.fixtureOnly);
+        const inapplicable = transport.notApplicable?.[contract.id];
+        if (inapplicable) test.skip(true, inapplicable);
         const deviation = transport.deviations[contract.id];
         if (deviation) {
           test.info().annotations.push({ type: "偏差", description: deviation });

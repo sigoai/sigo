@@ -8,6 +8,7 @@ import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { captureScreen, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { findLocalTerminal, terminalPagePath } from "./desktop-daemon-client.ts";
 import { launchDesktop, trayStatus } from "./desktop-fixture.ts";
 import { runHostDaemon, runHostDaemonToExit, runLogin, runStatus } from "./host-daemon-fixture.ts";
 
@@ -77,23 +78,13 @@ async function expectOnline(page: Page) {
   await expect(row).toContainText(/Online · \d+ ms/, { timeout: 20_000 });
 }
 
-/** Read directory from the desktop window via protocol and build the probe terminal path (local environment id + core id). */
-async function probePath(window: Page) {
+/** Build the probe terminal path from the shared Host daemon's catalog (local environment id + core id). */
+async function probePath(stateDirectory: string) {
   let path: string | undefined;
   await expect(async () => {
-    const directory = (await window.evaluate(async () => {
-      const response = await fetch("/api/terminals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      return response.json();
-    })) as { environmentId: string; cores: { coreId: string; terminals: { address: string }[] }[] };
-    const found = directory.cores.find(({ terminals }) =>
-      terminals.some(({ address }) => address === "t7"),
-    );
-    expect(found).toBeDefined();
-    path = `/computers/${directory.environmentId}/terminals/${found!.coreId}/t7`;
+    const terminal = await findLocalTerminal(stateDirectory);
+    expect(terminal).toBeDefined();
+    path = terminalPagePath(terminal!);
   }).toPass({ timeout: 20_000 });
   return path!;
 }
@@ -129,7 +120,7 @@ test("CLI Host daemon running first: desktop connects to it, then takes over hos
   // workbench opens the probe terminal through it and input reaches the probe.
   app = await launchDesktop(root, site.service.origin);
   const window = await app.firstWindow({ timeout: 10_000 });
-  const path = await probePath(window);
+  const path = await probePath(join(root, "state"));
   expect(await utilityForks(app)).toBe(0);
   await window.evaluate((target) => {
     history.pushState(null, "", target);
