@@ -8,13 +8,15 @@ import { Button, buttonVariants, cn } from "../../ui/index.ts";
 import { useOptionalWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { workspaceExplainersLink } from "../workspaces/workspaces-links.ts";
 import { useExplainerAccess } from "./explainer-availability.ts";
-import { ExplainerContentFrame } from "./explainer-content-frame.tsx";
+import { DiscussionButton } from "./explainer-discussion.tsx";
 import { readExplainerMatch } from "./explainer-links.ts";
+import { useExplainerComments } from "./use-explainer-comments.ts";
 import {
   useLiveExplainerSharing,
   useRemoveSharedExplainer,
   useSharedExplainer,
 } from "./use-explainer-sharing.ts";
+import { WorkspaceExplainerDiscussion } from "./workspace-explainer-discussion.tsx";
 import { WorkspaceExplainerList } from "./workspace-explainer-list.tsx";
 
 export function WorkspaceExplainerView({
@@ -78,6 +80,19 @@ function WorkspaceExplainerReader({
     latest.isSuccess && latest.fetchStatus !== "paused" && !remove.isSuccess ? latest.data : null;
   const page =
     available && (previousVersion ? earlier.isSuccess && earlier.data : (shown ?? available));
+  const [railOpen, setRailOpen] = useState(false);
+  const comments = useExplainerComments(
+    access,
+    page
+      ? {
+          workspaceId: workspace.id,
+          entryId,
+          name: workspace.name,
+        }
+      : undefined,
+    page ? page.version : undefined,
+  );
+  if (railOpen && !page) setRailOpen(false);
   if (available && !shown) setShown(available);
   if (!available && shown) setShown(undefined);
   return (
@@ -124,6 +139,14 @@ function WorkspaceExplainerReader({
               <Building2 className="size-3.5" aria-hidden="true" />
               {workspace.name}
             </span>
+            {comments.authorized && (
+              <DiscussionButton
+                count={comments.items.length}
+                open={railOpen}
+                toggle={() => setRailOpen(!railOpen)}
+                label="comments"
+              />
+            )}
             {workspace.role === "owner" && (
               <Button type="button" size="small" variant="ghost" onClick={() => setConfirm(true)}>
                 Remove sharing
@@ -158,9 +181,12 @@ function WorkspaceExplainerReader({
         </div>
       )}
       {page ? (
-        <ExplainerContentFrame
-          html={page.html}
-          version={page.version}
+        <WorkspaceExplainerDiscussion
+          page={page}
+          comments={comments}
+          workspaceName={workspace.name}
+          railOpen={railOpen}
+          closeRail={() => setRailOpen(false)}
           searchMatch={match?.version === page.version ? match.text : undefined}
         />
       ) : (

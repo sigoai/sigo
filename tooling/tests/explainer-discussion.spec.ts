@@ -5,6 +5,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import type { TestService } from "../../apps/server/test/service.ts";
+import { addWorkspaceMember, seedWorkspaces } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startAccountSite, startAccountWebHost } from "./account-fixture.ts";
 import { seedSinglePaneSpace } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
@@ -274,5 +276,129 @@ test("a Trusted device can queue for an offline Computer and reopen the saved qu
     );
   } finally {
     await web.dispose();
+  }
+});
+
+async function publish(
+  service: TestService,
+  token: string,
+  payload: { title: string; html: string; id?: string },
+) {
+  const response = await service.fetch("/v1/explainers", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, sourceNote: "Based on the server retry contract." }),
+  });
+  expect(response.status).toBe(201);
+  return z.object({ id: z.uuid() }).parse(await response.json());
+}
+
+async function captureCommentState(page: Page, view: string) {
+  if (!process.env.SIGO_DESIGN_SHOTS) return;
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect(page.locator("html")).toHaveClass(
+      theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b).*$/,
+    );
+    await recordDesignShot(page, { board: "DeskExplainerDiscussion", state: { view }, theme });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
+test("shares discussion live with a Guest and retains the quote after the selection is removed", async ({
+  browser,
+  page,
+}) => {
+  const site = await startAccountSite({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const guestContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 2,
+  });
+  const guestPage = await guestContext.newPage();
+  try {
+    const { service, entry } = site;
+    const d1 = await service.d1();
+    const [author, guest] = await Promise.all([createTestAccount(d1), createTestAccount(d1)]);
+    const workspaceId = crypto.randomUUID();
+    await seedWorkspaces(d1, author, [{ id: workspaceId, name: "Payments", key: "PAY" }]);
+    await addWorkspaceMember(d1, workspaceId, guest, { role: "guest" });
+    const first = await publish(service, author.sessionToken, {
+      title: "Payment retry",
+      html: "<h1>Payment retry</h1><p>Requests use a <strong>deduplication</strong> key.</p>",
+    });
+    const auth = {
+      Authorization: `Bearer ${author.sessionToken}`,
+      "Content-Type": "application/json",
+    };
+    const sharePath = `/v1/explainers/${first.id}/share`;
+    const share = await service.fetch(sharePath, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ workspaceId }),
+    });
+    expect(share.status).toBe(200);
+    await signInAs(page, service, author.sessionToken);
+    await signInAs(guestPage, service, guest.sessionToken);
+    const ownerUrl = new URL(entry);
+    ownerUrl.searchParams.set("explainers", first.id);
+    const guestUrl = new URL(entry);
+    guestUrl.searchParams.set("workspaces", workspaceId);
+    guestUrl.searchParams.set("tab", "explainers");
+    await Promise.all([page.goto(ownerUrl.href), guestPage.goto(guestUrl.href)]);
+    await guestPage.getByRole("link", { name: /Payment retry/ }).click();
+    await expect(guestPage.getByRole("button", { name: "Discussion, 0 comments" })).toBeVisible();
+    await page.getByRole("button", { name: "Discussion, 0 threads" }).click();
+    await page.getByRole("tab", { name: "Comments 0" }).click();
+    const frame = guestPage.locator('iframe[title="Explainer content"]');
+    const bounds = await frame.boundingBox();
+    await guestPage
+      .frameLocator('iframe[title="Explainer content"]')
+      .getByText("deduplication")
+      .dblclick();
+    const tools = guestPage.getByRole("toolbar", { name: "Selection" });
+    await expect(tools.getByRole("button", { name: "Ask" })).toHaveCount(0);
+    await captureCommentState(guestPage, "select-guest");
+    await tools.getByRole("button", { name: "Comment" }).click();
+    const composer = guestPage.getByRole("form", { name: "Write a comment" });
+    await expect(composer.getByText("Payments can read this")).toBeVisible();
+    await composer.getByRole("textbox", { name: "Comment" }).fill("Do retries reuse the same key?");
+    await captureCommentState(guestPage, "comment");
+    expect(await frame.boundingBox()).toEqual(bounds);
+    await expect(guestPage.getByRole("complementary", { name: "Discussion" })).toHaveCount(0);
+    await composer.getByRole("button", { name: "Post comment" }).click();
+    const ownerRail = page.getByRole("complementary", { name: "Discussion" });
+    await expect(ownerRail.getByText("Do retries reuse the same key?")).toBeVisible();
+    await captureCommentState(page, "comments");
+    await ownerRail.getByRole("textbox", { name: "Reply" }).fill("Yes, during the retry window.");
+    await ownerRail.getByRole("button", { name: "Send reply" }).click();
+    await guestPage.getByRole("button", { name: "Discussion, 1 comment" }).click();
+    const guestRail = guestPage.getByRole("complementary", { name: "Discussion" });
+    await expect(guestRail.getByRole("tab", { name: /Follow-ups/ })).toHaveCount(0);
+    await expect(guestRail.getByText("Yes, during the retry window.")).toBeVisible();
+    await captureCommentState(guestPage, "comment-thread");
+    await publish(service, author.sessionToken, {
+      id: first.id,
+      title: "Payment retry",
+      html: "<h1>New retry policy</h1>",
+    });
+    await guestPage.getByRole("button", { name: /v2 is ready/ }).click();
+    await expect(guestRail.getByText("From v1")).toBeVisible();
+    await expect(guestRail.getByText("deduplication")).toHaveCSS(
+      "text-decoration-line",
+      "line-through",
+    );
+    await guestRail.getByRole("button", { name: "Resolve" }).click();
+    await expect(ownerRail.getByText("1 resolved")).toBeVisible();
+    const unshare = await service.fetch(sharePath, {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ workspaceId: null }),
+    });
+    expect(unshare.status).toBe(200);
+    await expect(guestPage.getByRole("heading", { name: "No longer shared" })).toBeVisible();
+    await expect(guestRail).toHaveCount(0);
+  } finally {
+    await guestContext.close();
+    await site.dispose();
   }
 });

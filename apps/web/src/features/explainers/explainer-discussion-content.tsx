@@ -1,18 +1,24 @@
 import type { ExplainerVersion } from "@sigo/explainers/contract";
+import { useState } from "react";
 
-import { Button } from "../../ui/index.ts";
+import { Button, Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
+import { ExplainerCommentComposer, ExplainerCommentThreads } from "./explainer-comments.tsx";
 import { ExplainerContentFrame } from "./explainer-content-frame.tsx";
 import {
   ComputerPicker,
-  DiscussionRail,
+  DiscussionRailShell,
+  FollowUpThreads,
   FollowUpComposer,
   SelectionOverlay,
 } from "./explainer-discussion.tsx";
+import { locateExplainerComments, type useExplainerComments } from "./use-explainer-comments.ts";
 import type { useExplainerDiscussion } from "./use-explainer-discussion.ts";
 
 export function ExplainerDiscussionContent({
   displayed,
   discussion,
+  comments,
+  workspaceName,
   inactive,
   searchMatch,
 }: {
@@ -20,9 +26,34 @@ export function ExplainerDiscussionContent({
   inactive: boolean;
   searchMatch?: string | undefined;
   discussion: ReturnType<typeof useExplainerDiscussion>;
+  comments: ReturnType<typeof useExplainerComments>;
+  workspaceName: string | undefined;
 }) {
+  const [selected, setSelected] = useState("Follow-ups");
+  const shared = Boolean(comments.authorized && workspaceName);
+  const active = shared ? selected : "Follow-ups";
+  const commentMarks = locateExplainerComments(comments.items, discussion.model, displayed.version);
+  const rect = comments.draft?.rect ?? discussion.rect;
+  const tabs = shared ? (
+    <TabsList aria-label="Discussion" size="sm">
+      <TabsTrigger value="Follow-ups">Follow-ups {discussion.items.length}</TabsTrigger>
+      <TabsTrigger value="Comments">Comments {comments.items.length}</TabsTrigger>
+    </TabsList>
+  ) : undefined;
+
+  function dismiss() {
+    discussion.dismiss();
+    comments.dismiss();
+  }
+
   return (
-    <div className={inactive ? "hidden" : "flex min-h-0 flex-1"}>
+    <Tabs
+      value={active}
+      onValueChange={setSelected}
+      className={
+        inactive ? "hidden" : "min-h-0 flex-1 gap-0 data-[orientation=horizontal]:flex-row"
+      }
+    >
       <div className={inactive ? "hidden" : "relative flex min-h-0 min-w-0 flex-1"}>
         <ExplainerContentFrame
           html={displayed.html}
@@ -30,85 +61,114 @@ export function ExplainerDiscussionContent({
           inactive={inactive}
           searchMatch={searchMatch}
           {...discussion.frame}
-          {...(discussion.locations && { marks: discussion.locations })}
+          onMove={(rect) => {
+            discussion.frame.onMove(rect);
+            comments.move(rect);
+          }}
+          marks={[...(discussion.locations ?? []), ...(commentMarks?.values() ?? [])]}
         />
-        {discussion.rect && discussion.anchor && (
+        {rect && (discussion.anchor || comments.draft) && (
           <SelectionOverlay
-            rect={discussion.rect}
-            composing={Boolean(discussion.activeDraft)}
+            rect={rect}
+            composing={Boolean(discussion.activeDraft || comments.draft)}
             ask={discussion.startAsk}
-            dismiss={discussion.dismiss}
+            {...(shared && {
+              comment: () => {
+                if (discussion.anchor) comments.start(discussion.anchor, rect);
+              },
+            })}
+            dismiss={dismiss}
             copy={() => {
               if (discussion.anchor)
                 void navigator.clipboard.writeText(discussion.anchor.quote).catch(() => undefined);
             }}
           >
-            <FollowUpComposer
-              computers={discussion.directory}
-              computer={discussion.target}
-              choose={discussion.choose}
-              trust={discussion.trust}
-              pending={discussion.mutation.isPending}
-              error={discussion.mutation.isError}
-              send={discussion.send}
-            />
+            {comments.draft && workspaceName ? (
+              <ExplainerCommentComposer
+                key={comments.draft.id}
+                workspaceName={workspaceName}
+                onSubmit={(text) => comments.create(text, discussion.dismiss)}
+                pending={comments.mutation.isPending}
+                failed={comments.mutation.isError}
+              />
+            ) : (
+              <FollowUpComposer
+                computers={discussion.directory}
+                computer={discussion.target}
+                choose={discussion.choose}
+                trust={discussion.trust}
+                pending={discussion.mutation.isPending}
+                error={discussion.mutation.isError}
+                send={discussion.send}
+              />
+            )}
           </SelectionOverlay>
         )}
       </div>
       {discussion.open && (
-        <DiscussionRail
-          items={discussion.items}
-          computers={discussion.directory}
-          marks={discussion.marks}
-          close={discussion.close}
-          withdraw={(item) => discussion.mutation.mutate({ kind: "withdraw", item })}
-          failed={discussion.failed || (!discussion.activeDraft && discussion.mutation.isError)}
-          pending={discussion.pending || discussion.mutation.isPending}
-          renderRetarget={(item) =>
-            discussion.retargeting?.followUpId === item.followUpId ? (
-              <div className="flex w-full flex-wrap items-center gap-1">
-                <ComputerPicker
-                  computers={discussion.directory.filter(({ id }) => id !== item.environmentId)}
-                  selected={discussion.target?.id ?? ""}
-                  onSelect={discussion.choose}
-                />
-                <Button
-                  type="button"
-                  size="small"
-                  variant="secondary"
-                  onClick={discussion.retarget}
-                  disabled={discussion.trust !== "trusted" || discussion.mutation.isPending}
-                >
-                  Change
-                </Button>
-                <Button
-                  type="button"
-                  size="small"
-                  variant="ghost"
-                  onClick={discussion.cancelRetarget}
-                >
-                  Cancel
-                </Button>
-                {discussion.target && discussion.trust === "untrusted" && (
-                  <p role="status" className="m-0">
-                    This device is not trusted by {discussion.target.name}.
-                  </p>
-                )}
-              </div>
-            ) : (
-              <Button
-                type="button"
-                size="small"
-                variant="ghost"
-                onClick={() => discussion.startRetarget(item)}
-                disabled={discussion.mutation.isPending}
-              >
-                Change computer
-              </Button>
-            )
-          }
-        />
+        <DiscussionRailShell title={active} tabs={tabs} close={discussion.close}>
+          {active === "Comments" && workspaceName ? (
+            <ExplainerCommentThreads
+              workspaceName={workspaceName}
+              comments={comments}
+              marks={commentMarks}
+              version={displayed.version}
+            />
+          ) : (
+            <FollowUpThreads
+              items={discussion.items}
+              computers={discussion.directory}
+              marks={discussion.marks}
+              withdraw={(item) => discussion.mutation.mutate({ kind: "withdraw", item })}
+              failed={discussion.failed || (!discussion.activeDraft && discussion.mutation.isError)}
+              pending={discussion.pending || discussion.mutation.isPending}
+              renderRetarget={(item) =>
+                discussion.retargeting?.followUpId === item.followUpId ? (
+                  <div className="flex w-full flex-wrap items-center gap-1">
+                    <ComputerPicker
+                      computers={discussion.directory.filter(({ id }) => id !== item.environmentId)}
+                      selected={discussion.target?.id ?? ""}
+                      onSelect={discussion.choose}
+                    />
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="secondary"
+                      onClick={discussion.retarget}
+                      disabled={discussion.trust !== "trusted" || discussion.mutation.isPending}
+                    >
+                      Change
+                    </Button>
+                    <Button
+                      type="button"
+                      size="small"
+                      variant="ghost"
+                      onClick={discussion.cancelRetarget}
+                    >
+                      Cancel
+                    </Button>
+                    {discussion.target && discussion.trust === "untrusted" && (
+                      <p role="status" className="m-0">
+                        This device is not trusted by {discussion.target.name}.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    size="small"
+                    variant="ghost"
+                    onClick={() => discussion.startRetarget(item)}
+                    disabled={discussion.mutation.isPending}
+                  >
+                    Change computer
+                  </Button>
+                )
+              }
+            />
+          )}
+        </DiscussionRailShell>
       )}
-    </div>
+    </Tabs>
   );
 }

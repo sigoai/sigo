@@ -201,3 +201,82 @@ it("shares the live version with Workspace members and Guests until the Workspac
   expect((await signedIn(guest, currentPath)).status).toBe(404);
   expect(await guestSearch("Owner")).toEqual({ hits: [] });
 });
+
+it("lets Guests discuss a shared selection and restricts resolution and revoked reads", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const d1 = await service.d1();
+  const [owner, author, guest] = await Promise.all([
+    createTestAccount(d1),
+    createTestAccount(d1),
+    createTestAccount(d1),
+  ]);
+  await seedWorkspaces(d1, owner, [{ id: workspaceId, name: "Payments", key: "PAY" }]);
+  await addWorkspaceMember(d1, workspaceId, author);
+  await addWorkspaceMember(d1, workspaceId, guest, { role: "guest" });
+  const id = await publish(author, "Payment design");
+  const share = await signedIn(author, `/${id}/share`, { workspaceId });
+  const { entryId } = z.object({ entryId: z.uuid() }).parse(await share.json());
+  const path = `/shared/${workspaceId}/${entryId}/comments`;
+  const threadId = randomUUID();
+  const comment = {
+    kind: "create",
+    id: threadId,
+    version: 1,
+    anchor: {
+      kind: "text",
+      path: "h1:nth-of-type(1)",
+      start: 0,
+      end: 7,
+      quote: "Payment",
+      prefix: "",
+      suffix: " design",
+      uniqueAtCapture: true,
+    },
+    text: "How does a retry work?",
+  };
+  const before = await workspaceClient(guest).pull({ sinceSeq: 0 });
+  expect((await signedIn(guest, path, comment)).status).toBe(204);
+  expect((await signedIn(guest, path, comment)).status).toBe(204);
+  expect((await signedIn(guest, path, { ...comment, text: "A conflicting retry" })).status).toBe(
+    409,
+  );
+  const delta = await workspaceClient(guest).pull({ sinceSeq: before.seq });
+  expect(delta).toMatchObject({ mode: "delta", changes: [{ entityId: entryId }] });
+  expect(JSON.stringify(delta)).not.toContain(comment.text);
+  expect(await (await signedIn(owner, path)).json()).toMatchObject({
+    items: [
+      { id: threadId, version: 1, anchor: comment.anchor, resolvedAt: null, canResolve: false },
+    ],
+  });
+  expect(
+    (
+      await signedIn(guest, path, {
+        kind: "reply",
+        id: randomUUID(),
+        threadId,
+        text: "I can reproduce this.",
+      })
+    ).status,
+  ).toBe(204);
+  expect((await signedIn(owner, path, { kind: "resolve", threadId })).status).toBe(403);
+  await publish(author, "A replacement", id);
+  expect(await (await signedIn(author, path)).json()).toMatchObject({
+    items: [
+      {
+        version: 1,
+        anchor: { quote: "Payment" },
+        resolvedAt: null,
+        canResolve: true,
+        messages: [{ text: comment.text }, { text: "I can reproduce this." }],
+      },
+    ],
+  });
+  expect((await signedIn(author, path, { kind: "resolve", threadId })).status).toBe(204);
+  expect(await (await signedIn(guest, path)).json()).toMatchObject({
+    items: [{ resolvedAt: expect.any(Number) }],
+  });
+  expect((await service.fetch(base + path)).status).toBe(401);
+  await signedIn(author, `/${id}/share`, { workspaceId: null });
+  expect((await signedIn(guest, path)).status).toBe(404);
+  expect((await signedIn(guest, path, comment)).status).toBe(404);
+});

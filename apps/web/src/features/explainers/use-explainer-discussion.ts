@@ -115,6 +115,7 @@ export function useExplainerDiscussion(
     locations: marks ? [...marks.values()] : undefined,
     rect: anchor ? activeSelection?.rect : undefined,
     anchor,
+    model,
     activeDraft,
     startAsk,
     send,

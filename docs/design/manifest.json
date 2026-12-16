@@ -10096,11 +10096,11 @@
       "exceptions": [
         {
           "state": {
-            "view": "select-guest|comment|ask-about-comment|answer-for-comment|comments|comment-thread"
+            "view": "ask-about-comment|answer-for-comment|comment-thread"
           },
-          "what": "Workspace comments and comment-to-agent flow",
-          "reason": "The queue serves private owner follow-ups. Workspace discussion and Guest controls arrive with Explainer comments.",
-          "ticket": "SIGO-910"
+          "what": "Comment-to-agent handoff and addressed-version labels",
+          "reason": "Workspace discussion supports posting, replies, and resolution. Converting a comment to a follow-up, posting the answer back, and recording the addressed version ship together.",
+          "ticket": "SIGO-922"
         },
         {
           "state": {
@@ -10142,11 +10142,11 @@
       "exceptions": [
         {
           "state": {
-            "view": "select-guest|comment|ask-about-comment|answer-for-comment|comments|comment-thread"
+            "view": "ask-about-comment|answer-for-comment|comment-thread"
           },
-          "what": "Workspace comments and comment-to-agent flow",
-          "reason": "The queue serves private owner follow-ups. Workspace discussion and Guest controls arrive with Explainer comments.",
-          "ticket": "SIGO-910"
+          "what": "Comment-to-agent handoff and addressed-version labels",
+          "reason": "Workspace discussion supports posting, replies, and resolution. Converting a comment to a follow-up, posting the answer back, and recording the addressed version ship together.",
+          "ticket": "SIGO-922"
         },
         {
           "state": {

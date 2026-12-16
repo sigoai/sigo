@@ -76,12 +76,14 @@ export const EXPLAINER_SHARE_COLLECTION = "explainerShares";
 export type ExplainerShareReplicaRow = {
   id: string;
   version: number;
+  discussionRevision?: number | undefined;
   projectId: string | null;
 };
 
 export const explainerShareReplicaSchema: z.ZodType<ExplainerShareReplicaRow> = z.object({
   id: z.uuid(),
   version: z.number().int().positive(),
+  discussionRevision: z.number().int().positive().optional(),
   projectId: z.uuid().nullable(),
 });
 
