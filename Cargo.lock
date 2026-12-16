@@ -2313,6 +2313,7 @@ dependencies = [
  "aws-lc-rs",
  "flate2",
  "hex",
+ "proptest",
  "serde",
  "serde_json",
  "sigo-types",

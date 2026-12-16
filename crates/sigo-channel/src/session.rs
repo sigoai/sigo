@@ -369,6 +369,7 @@ struct SessionInner {
     state: Mutex<SessionState>,
     write_notify: Notify,
     closer: CarrierCloser,
+    // Publish with `send_replace`: `send` drops the value while nobody is subscribed.
     auth_tx: watch::Sender<Option<Result<(), MuxError>>>,
     closed_tx: watch::Sender<Option<MuxError>>,
     reply: Vec<u8>,
@@ -389,9 +390,9 @@ impl SessionInner {
         };
         if should_notify {
             if self.auth_tx.borrow().is_none() {
-                let _ = self.auth_tx.send(Some(Err(err.clone())));
+                self.auth_tx.send_replace(Some(Err(err.clone())));
             }
-            let _ = self.closed_tx.send(Some(err.clone()));
+            self.closed_tx.send_replace(Some(err.clone()));
             self.closer.close(err.to_string());
             self.write_notify.notify_waiters();
         }
@@ -401,7 +402,7 @@ impl SessionInner {
         let mut state = self.state.lock_unpoisoned();
         if !state.authenticated {
             state.authenticated = true;
-            let _ = self.auth_tx.send(Some(Ok(())));
+            self.auth_tx.send_replace(Some(Ok(())));
         }
     }
 }
@@ -847,7 +848,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
             }
             state.pending_auth = false;
             state.authenticated = true;
-            let _ = inner.auth_tx.send(Some(Ok(())));
+            inner.auth_tx.send_replace(Some(Ok(())));
             return Ok(());
         }
 
@@ -1231,9 +1232,14 @@ impl MuxStream {
                 stream.incoming = None;
                 let credit_frame = stream.grant_credit_frame(true);
                 state.release(reserved);
-                state.enqueue_control(credit_frame)?;
+                let queued = state.enqueue_control(credit_frame);
                 state.try_retire(self.id);
                 drop(state);
+                if let Err(err) = queued {
+                    // Without this credit the peer could never send on the stream again.
+                    self.session.fail(err.clone());
+                    return Err(err);
+                }
                 self.session.write_notify.notify_one();
                 return Ok(Some(result));
             }
@@ -1300,3 +1306,6 @@ impl MuxStream {
 pub fn handshake_to_mux(err: HandshakeError) -> MuxError {
     MuxError::Transport(err)
 }
+
+#[cfg(test)]
+mod prop_tests;
