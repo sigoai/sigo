@@ -16,6 +16,7 @@ pub use manifest::{
 };
 pub use time::{format_rfc3339_utc, now_unix_secs, parse_rfc3339_utc};
 
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use thiserror::Error;
 
 /// Errors produced during release manifest signing, verification, archive packing, or extraction.
@@ -71,4 +72,33 @@ pub enum ReleaseError {
 
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl IntoDomainError for ReleaseError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = match &self {
+            Self::InvalidVersion(_) => (ErrorKind::InvalidArgument, "release_version_invalid"),
+            Self::InvalidKey(_) => (ErrorKind::InvalidArgument, "release_key_invalid"),
+            Self::InvalidTimestamp(_) | Self::InvalidManifest(_) => {
+                (ErrorKind::InvalidArgument, "release_manifest_invalid")
+            }
+            Self::InvalidEnvelope | Self::InvalidSignature => {
+                (ErrorKind::InvalidArgument, "release_signature_invalid")
+            }
+            Self::ManifestExpired { .. } => {
+                (ErrorKind::FailedPrecondition, "release_manifest_expired")
+            }
+            Self::DowngradeRejected { .. } => {
+                (ErrorKind::FailedPrecondition, "release_downgrade_rejected")
+            }
+            Self::TargetNotFound { .. } => (ErrorKind::NotFound, "release_target_not_found"),
+            Self::ArchiveSizeMismatch { .. }
+            | Self::ArchiveDigestMismatch { .. }
+            | Self::UnsafeArchiveEntry(_)
+            | Self::ArchiveLimitExceeded(_)
+            | Self::IncompleteArchive(_) => (ErrorKind::InvalidArgument, "release_archive_invalid"),
+            Self::Io(_) => (ErrorKind::Internal, "internal_error"),
+        };
+        DomainError::new(kind, code, self.to_string())
+    }
 }

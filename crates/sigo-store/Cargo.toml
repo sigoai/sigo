@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 rusqlite = { workspace = true, features = ["backup"] }
 serde = { workspace = true, features = ["derive"] }
+sigo-types.workspace = true
 thiserror.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 

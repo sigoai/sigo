@@ -2364,6 +2364,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sigo-types",
  "tar",
  "thiserror",
 ]
@@ -2423,6 +2424,7 @@ dependencies = [
  "libc",
  "rusqlite",
  "serde",
+ "sigo-types",
  "thiserror",
  "uuid",
 ]
@@ -2440,6 +2442,17 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
+]
+
+[[package]]
+name = "sigo-types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sigo-types",
+ "thiserror",
+ "zeroize",
 ]
 
 [[package]]

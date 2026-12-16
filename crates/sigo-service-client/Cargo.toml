@@ -17,7 +17,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 # `ws_tls_connector` always supplies its own webpki-roots 1.x store. The public
 # `rustls-tls-webpki-roots` feature would add a second CA bundle crate (webpki-roots 0.26), so
 # enable only the underlying rustls connector.
