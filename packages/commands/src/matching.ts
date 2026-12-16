@@ -42,7 +42,23 @@ const TIER_RANK: Readonly<Record<MatchTier, number>> = {
 };
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-const DELIMITER_CODES = new Set("-_.:,;#@()[]".split("").map((char) => char.charCodeAt(0)));
+
+const CHAR_WHITE = 0;
+const CHAR_PATH = 1;
+const CHAR_DELIMITER = 2;
+const CHAR_LOWER = 3;
+const CHAR_UPPER = 4;
+const CHAR_DIGIT = 5;
+const CHAR_LETTER = 6;
+
+const ASCII_CLASS = new Uint8Array(128).fill(CHAR_LETTER);
+for (const code of [32, 9, 10, 13]) ASCII_CLASS[code] = CHAR_WHITE;
+ASCII_CLASS[47] = CHAR_PATH;
+ASCII_CLASS[92] = CHAR_PATH;
+for (const char of "-_.:,;#@()[]") ASCII_CLASS[char.charCodeAt(0)] = CHAR_DELIMITER;
+for (let code = 97; code <= 122; code += 1) ASCII_CLASS[code] = CHAR_LOWER;
+for (let code = 65; code <= 90; code += 1) ASCII_CLASS[code] = CHAR_UPPER;
+for (let code = 48; code <= 57; code += 1) ASCII_CLASS[code] = CHAR_DIGIT;
 
 /** Ascending order of tiers: exact first, fuzzy last. */
 export function compareMatchTiers(a: MatchTier, b: MatchTier): number {
@@ -75,6 +91,7 @@ export function matchText(query: string | PreparedQuery, text: string): MatchRes
   if (lower === normalized) return contiguous("exact", text, 0, normalized.length);
   if (lower.startsWith(normalized)) return contiguous("prefix", text, 0, normalized.length);
   if (cjk) return matchSubstring(normalized, text, lower);
+  if (needle.length === 1) return matchSingleChar(needle, text, lower);
 
   if (!isSubsequence(needle, lower)) return null;
   const boundaries = boundaryBonuses(text);
@@ -84,17 +101,36 @@ export function matchText(query: string | PreparedQuery, text: string): MatchRes
   return alignFuzzy(needle, lower, boundaries);
 }
 
+/** Fast path for single-code-unit needles: avoids boundary table allocation and DP matrix setup. */
+function matchSingleChar(needle: string, text: string, lower: string): MatchResult | null {
+  const first = lower.indexOf(needle);
+  if (first < 0) return null;
+  for (let index = first; index >= 0; index = lower.indexOf(needle, index + 1)) {
+    const bonus = bonusAt(text, index);
+    if (bonus > 0) {
+      return {
+        tier: "word-initial",
+        score: SCORE_MATCH + bonus * BONUS_FIRST_CHAR_MULTIPLIER,
+        positions: [index],
+      };
+    }
+  }
+  return { tier: "fuzzy", score: SCORE_MATCH, positions: [first] };
+}
+
 /** Best match across an item's title and search terms; the title wins ties so highlights stay on the visible label. */
 export function matchItem(query: string | PreparedQuery, item: MatchableItem): ItemMatch | null {
   const prepared = typeof query === "string" ? prepareQuery(query) : query;
   let best: ItemMatch | null = null;
   const title = matchText(prepared, item.title);
   if (title) best = { ...title, field: "title" };
-  const terms = item.searchTerms ?? [];
-  for (let index = 0; index < terms.length; index += 1) {
-    const result = matchText(prepared, terms[index] ?? "");
-    if (result && (best === null || isBetter(result, best)))
-      best = { ...result, field: { term: index } };
+  const terms = item.searchTerms;
+  if (terms && terms.length > 0) {
+    for (let index = 0; index < terms.length; index += 1) {
+      const result = matchText(prepared, terms[index] ?? "");
+      if (result && (best === null || isBetter(result, best)))
+        best = { ...result, field: { term: index } };
+    }
   }
   return best;
 }
@@ -105,7 +141,8 @@ function isBetter(candidate: MatchResult, current: MatchResult): boolean {
 }
 
 function contiguous(tier: MatchTier, text: string, start: number, length: number): MatchResult {
-  const positions = Array.from({ length }, (_, index) => start + index);
+  const positions: number[] = [];
+  for (let index = 0; index < length; index += 1) positions.push(start + index);
   return { tier, score: scorePositions(positions, text), positions };
 }
 
@@ -113,7 +150,8 @@ function matchSubstring(needle: string, text: string, lower: string): MatchResul
   const start = lower.indexOf(needle);
   if (start < 0) return null;
   const tier = bonusAt(text, start) > 0 ? "word-initial" : "fuzzy";
-  const positions = Array.from({ length: needle.length }, (_, index) => start + index);
+  const positions: number[] = [];
+  for (let index = 0; index < needle.length; index += 1) positions.push(start + index);
   return { tier, score: scorePositions(positions, text), positions };
 }
 
@@ -131,18 +169,29 @@ function lowerPreservingLength(text: string): string {
 
 function isSubsequence(needle: string, haystack: string): boolean {
   let from = 0;
-  for (const char of needle) {
-    const found = haystack.indexOf(char, from);
+  for (let index = 0; index < needle.length; index += 1) {
+    const code = needle.charCodeAt(index);
+    let found = -1;
+    for (let cursor = from; cursor < haystack.length; cursor += 1) {
+      if (haystack.charCodeAt(cursor) === code) {
+        found = cursor;
+        break;
+      }
+    }
     if (found < 0) return false;
-    from = found + char.length;
+    from = found + 1;
   }
   return true;
 }
 
+let bonusBuffer = new Int8Array(256);
+
 /** Bonus for a hit at each index: positive at word starts (after whitespace, delimiters, path separators, camelCase). */
 function boundaryBonuses(text: string): Int8Array {
-  const bonuses = new Int8Array(text.length);
-  for (let index = 0; index < text.length; index += 1) bonuses[index] = bonusAt(text, index);
+  const length = text.length;
+  if (bonusBuffer.length < length) bonusBuffer = new Int8Array(length);
+  const bonuses = bonusBuffer;
+  for (let index = 0; index < length; index += 1) bonuses[index] = bonusAt(text, index);
   return bonuses;
 }
 
@@ -159,23 +208,10 @@ function bonusAt(text: string, index: number): number {
   return 0;
 }
 
-const CHAR_WHITE = 0;
-const CHAR_PATH = 1;
-const CHAR_DELIMITER = 2;
-const CHAR_LOWER = 3;
-const CHAR_UPPER = 4;
-const CHAR_DIGIT = 5;
-const CHAR_LETTER = 6;
-
 /** Character class by UTF-16 code unit; non-ASCII letters (including CJK) are plain word characters. */
 function classOf(code: number): number {
-  if (code === 32 || code === 9 || code === 10 || code === 13 || code === 0x3000) return CHAR_WHITE;
-  if (code === 47 || code === 92) return CHAR_PATH;
-  if (DELIMITER_CODES.has(code)) return CHAR_DELIMITER;
-  if (code >= 97 && code <= 122) return CHAR_LOWER;
-  if (code >= 65 && code <= 90) return CHAR_UPPER;
-  if (code >= 48 && code <= 57) return CHAR_DIGIT;
-  return CHAR_LETTER;
+  if (code < 128) return ASCII_CLASS[code]!;
+  return code === 0x3000 ? CHAR_WHITE : CHAR_LETTER;
 }
 
 /**
