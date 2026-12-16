@@ -91,6 +91,9 @@ importers:
       '@sigo/accounts':
         specifier: workspace:*
         version: link:../../contexts/accounts
+      '@sigo/bots':
+        specifier: workspace:*
+        version: link:../../contexts/bots
       '@sigo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
@@ -121,6 +124,9 @@ importers:
       '@sigo/keymap':
         specifier: workspace:*
         version: link:../../packages/keymap
+      '@sigo/model-access':
+        specifier: workspace:*
+        version: link:../../contexts/model-access
       '@sigo/notifications':
         specifier: workspace:*
         version: link:../../contexts/notifications
@@ -1312,6 +1318,12 @@ importers:
       '@sigo/bot-tooling':
         specifier: workspace:*
         version: link:../../packages/bot-tooling
+      '@sigo/daemon-protocol':
+        specifier: workspace:*
+        version: link:../../packages/daemon-protocol
+      '@sigo/secure-channel':
+        specifier: workspace:*
+        version: link:../../packages/secure-channel
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store

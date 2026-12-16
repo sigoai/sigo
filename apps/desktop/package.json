@@ -16,6 +16,7 @@
   "dependencies": {
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
+    "@sigo/bots": "workspace:*",
     "@sigo/brand": "workspace:*",
     "@sigo/cloud-environments": "workspace:*",
     "@sigo/collab": "workspace:*",
@@ -26,6 +27,7 @@
     "@sigo/explainers": "workspace:*",
     "@sigo/files": "workspace:*",
     "@sigo/keymap": "workspace:*",
+    "@sigo/model-access": "workspace:*",
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/secure-channel": "workspace:*",

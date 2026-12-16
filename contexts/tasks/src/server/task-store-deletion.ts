@@ -12,6 +12,7 @@ import {
   type RestoreTaskResult,
   type TaskComment,
 } from "../contract.ts";
+import { invalidateTaskLabelWrites } from "./task-label-writes.ts";
 import {
   readTaskDeletionSnapshot,
   recordTaskParentRecovery,
@@ -36,7 +37,7 @@ function recordDeletionLifecycle(
   taskId: string,
   kind: "deleted" | "restored",
 ): void {
-  recordTaskEvent(ctx.tx, {
+  recordTaskEvent(ctx, {
     taskId,
     kind,
     actorAccountId: ctx.actorAccountId,
@@ -116,6 +117,7 @@ export function handleDeleteTask(
       ctx.now,
       id,
     );
+    invalidateTaskLabelWrites(ctx, id);
     recordDeletionLifecycle(ctx, id, "deleted");
     ctx.emitChange({ collection: TASKS_COLLECTION, op: "delete", entityId: id, payload: null });
   }

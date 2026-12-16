@@ -163,6 +163,13 @@ export const channelPortInputSchema = z.discriminatedUnion("kind", [
       .max(64 * 1024 * 1024),
   }),
   z.object({
+    kind: z.literal("proto-stream"),
+    id,
+    priority: prioritySchema,
+    compressible: z.boolean().optional(),
+    metadata: z.array(z.number().int().min(0).max(255)).max(4096).optional(),
+  }),
+  z.object({
     kind: z.literal("local-carrier"),
     id,
     request: id,

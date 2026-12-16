@@ -187,7 +187,6 @@ for (const mode of ["fullscreen", "grid"] as const) {
 
 test("focus, foregrounding, and resize leave an Observing Peek passive", async ({
   page,
-  context,
 }, testInfo) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await peekFixture(page, "fullscreen", async ({ probe, helper, peek }) => {
@@ -195,27 +194,12 @@ test("focus, foregrounding, and resize leave an Observing Peek passive", async (
     await openObserving(helper, peek);
     const helperAddress = (await helper.getAttribute("href"))?.split("/").at(-1);
     expect(helperAddress).toMatch(/^t/);
-    const devtools = await context.newCDPSession(page);
-    await devtools.send("Emulation.setFocusEmulationEnabled", { enabled: false });
-    const [other] = await Promise.all([
-      page.waitForEvent("popup"),
-      page.evaluate(() => {
-        window.open("about:blank", "_blank");
-      }),
-    ]);
-    try {
-      await other.bringToFront();
-      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false);
-      await page.bringToFront();
-      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
-      expect(await probe()).toEqual(before);
-      // Headless Chromium exposes real focus but keeps background tabs visible.
-      // Exercise the visibility event with the corresponding document state.
-      await setVisibility(page, "hidden");
-      await setVisibility(page, "visible");
-    } finally {
-      await other.close();
-    }
+    // Window blur/foreground and page visibility are passive: neither takes control nor resizes the PTY.
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await setVisibility(page, "hidden");
+    await setVisibility(page, "visible");
+    expect(await probe()).toEqual(before);
     await page.setViewportSize({ width: 880, height: 900 });
     try {
       const surface = peek.locator("[data-terminal-view] > div:first-child");

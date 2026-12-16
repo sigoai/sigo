@@ -1,237 +1,17 @@
-import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/client";
-import {
-  DEFAULT_TASK_STATUSES,
-  TASKS_COLLECTION,
-  TASK_STATUSES_COLLECTION,
-  type TaskRow,
-} from "@sigo/tasks/contract";
-import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
-import {
-  openWorkspaceSyncSession,
-  type WorkspaceMutationRejection,
-  type WorkspaceSyncSession,
-} from "@sigo/workspaces/headless";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { tasksCollectionDescriptor } from "@sigo/tasks/client";
+import type { TaskRow } from "@sigo/tasks/contract";
+import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { TaskListView } from "./task-list-view.tsx";
-import { WorkspaceNewTaskButton, WorkspaceOfflineStatus } from "./workspace-task-bar-controls.tsx";
-import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
-
-const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
-
-const WORKSPACE: Workspace = {
-  id: "ws-pay",
-  name: "Payments",
-  key: "PAY",
-  color: "tile-1",
-  role: "owner",
-  memberCount: 3,
-  membersCanInvite: true,
-  canInvite: true,
-  version: 1,
-  createdAt: NOW - 86_400_000,
-  updatedAt: NOW - 86_400_000,
-};
-
-const MEMBERS: readonly WorkspaceMember[] = [
-  {
-    accountId: "acc-zio",
-    name: "Zio",
-    role: "owner",
-    joinedAt: NOW - 86_400_000,
-    via: "created",
-    you: true,
-  },
-  {
-    accountId: "acc-mei",
-    name: "Mei",
-    role: "member",
-    joinedAt: NOW - 50_000,
-    via: "invitation",
-    you: false,
-  },
-  {
-    accountId: "acc-sam",
-    name: "Sam Guest",
-    role: "guest",
-    joinedAt: NOW - 40_000,
-    via: "link",
-    you: false,
-  },
-];
-
-function makeTask(
-  overrides: Partial<TaskRow> & { readonly id: string; readonly title: string },
-): TaskRow {
-  return {
-    number: 1,
-    identifier: "PAY-1",
-    statusId: "status_planned",
-    priority: "none",
-    ownerId: null,
-    dueDate: null,
-    descriptionMarkdown: "",
-    descriptionSource: "client",
-    projectId: null,
-    parentTaskId: null,
-    sortKey: null,
-    createdBy: "acc-zio",
-    createdAt: NOW - 3_600_000,
-    updatedAt: NOW - 600_000,
-    deletedAt: null,
-    deletedBy: null,
-    ...overrides,
-  };
-}
-
-async function createSeededSession(options: {
-  readonly tasks: readonly TaskRow[];
-  readonly role?: WorkspaceRole;
-}): Promise<{
-  readonly session: WorkspaceSyncSession;
-  readonly emitRejection: (rejection: WorkspaceMutationRejection) => void;
-}> {
-  const rejectionListeners = new Set<(rejection: WorkspaceMutationRejection) => void>();
-  const session = openWorkspaceSyncSession({
-    workspaceId: WORKSPACE.id,
-    serviceOrigin: "https://api.sigo.sh",
-    getToken: () => "test-token",
-    collections: TASK_SYNC_COLLECTIONS,
-    indexedDB: null,
-    broadcastChannel: null,
-    autoReconnect: false,
-    connectWebSocket: () => new Promise(() => undefined),
-    storage: {
-      loadInitialState: async () => ({
-        seq: 5,
-        workspaceKey: WORKSPACE.key,
-        role: options.role ?? "owner",
-        collections: {
-          [TASK_STATUSES_COLLECTION]: DEFAULT_TASK_STATUSES,
-          [TASKS_COLLECTION]: options.tasks,
-        },
-      }),
-      saveSnapshot: async () => undefined,
-      saveDelta: async () => undefined,
-      clear: async () => undefined,
-    },
-    outbox: {
-      enqueue: async (input) => {
-        const rawPayload =
-          input.payload && typeof input.payload === "object"
-            ? (input.payload as Record<string, unknown>)
-            : {};
-        const taskId = typeof rawPayload["id"] === "string" ? rawPayload["id"] : "t-1";
-        if (input.type === "tasks.delete") {
-          return {
-            mutationId: input.mutationId,
-            seq: 6,
-            deduplicated: false,
-            changes: [
-              {
-                seq: 6,
-                collection: TASKS_COLLECTION,
-                entityId: taskId,
-                op: "delete",
-                payload: null,
-                actorAccountId: "acc-zio",
-                createdAt: NOW,
-              },
-            ],
-            result: {
-              deleted: true,
-              deletedAt: NOW,
-              restoreDeadline: NOW + 30 * 86_400_000,
-            },
-          };
-        }
-        const existing =
-          session.getCollection(tasksCollectionDescriptor).get(taskId) ??
-          options.tasks.find((task) => task.id === taskId) ??
-          makeTask({ id: taskId, title: "Updated" });
-        return {
-          mutationId: input.mutationId,
-          seq: 6,
-          deduplicated: false,
-          changes: [
-            {
-              seq: 6,
-              collection: TASKS_COLLECTION,
-              entityId: taskId,
-              op: "upsert",
-              payload: existing,
-              actorAccountId: "acc-zio",
-              createdAt: NOW,
-            },
-          ],
-          result: {
-            task: existing,
-          },
-        };
-      },
-      pendingCount: () => 0,
-    },
-  });
-  await session.localReady;
-
-  const originalOnRejected = session.onMutationRejected.bind(session);
-  const patchedSession: WorkspaceSyncSession = {
-    ...session,
-    onMutationRejected: (listener) => {
-      rejectionListeners.add(listener);
-      const unsub = originalOnRejected(listener);
-      return () => {
-        rejectionListeners.delete(listener);
-        unsub();
-      };
-    },
-  };
-
-  return {
-    session: patchedSession,
-    emitRejection: (rejection) => {
-      for (const listener of rejectionListeners) listener(rejection);
-    },
-  };
-}
-
-function renderList(options: {
-  readonly session: WorkspaceSyncSession;
-  readonly role?: WorkspaceRole;
-  readonly onOpenTask?: (task: TaskRow) => void;
-  readonly initialFirstLoad?: boolean;
-  readonly initialProgress?: { loaded: number; total: number } | null;
-  readonly initialOffline?: boolean;
-  readonly initialPendingCount?: number;
-}) {
-  const workspace: Workspace = {
-    ...WORKSPACE,
-    role: options.role ?? "owner",
-    canInvite: (options.role ?? "owner") !== "guest",
-  };
-  return render(
-    <WorkspaceTasksSyncProvider
-      workspace={workspace}
-      members={MEMBERS}
-      currentAccountId="acc-zio"
-      sessionOverride={options.session}
-      {...(options.initialFirstLoad !== undefined && {
-        initialFirstLoad: options.initialFirstLoad,
-      })}
-      {...(options.initialProgress !== undefined && { initialProgress: options.initialProgress })}
-      {...(options.initialOffline !== undefined && { initialOffline: options.initialOffline })}
-      {...(options.initialPendingCount !== undefined && {
-        initialPendingCount: options.initialPendingCount,
-      })}
-    >
-      <WorkspaceOfflineStatus />
-      <WorkspaceNewTaskButton />
-      <TaskListView onOpenTask={options.onOpenTask ?? vi.fn()} now={NOW} />
-    </WorkspaceTasksSyncProvider>,
-  );
-}
+import {
+  createSeededSession,
+  makeLabel,
+  makeTask,
+  NOW,
+  renderList,
+} from "./task-list-test-fixture.tsx";
 
 describe("TaskListView", () => {
   const sessions: WorkspaceSyncSession[] = [];
@@ -240,6 +20,215 @@ describe("TaskListView", () => {
     cleanup();
     for (const session of sessions) session.close();
     sessions.length = 0;
+  });
+
+  async function openLabelFilter(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "Filter" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Labels" }));
+    return within(await screen.findByRole("dialog", { name: "Filter by label" }));
+  }
+
+  it("lets a Guest filter offline by independent modes and shows closed-only matches", async () => {
+    const { session } = await createSeededSession({
+      labels: ["Bug", "Safari", "Unused"].map((name) => makeLabel(name.toLowerCase(), name)),
+      tasks: [
+        makeTask({ id: "open", title: "Open Bug", labelIds: ["bug", "safari"] }),
+        makeTask({ id: "b", title: "Closed Bug", statusId: "status_accepted", labelIds: ["bug"] }),
+        makeTask({ id: "empty", title: "Needs classification" }),
+      ],
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+    renderList({ session, role: "guest", initialOffline: true });
+
+    const options = await openLabelFilter(user);
+    expect(options.getAllByRole("option")[0]).toHaveAccessibleName("No labels, 1 open Task");
+    expect(options.getByRole("option", { name: "Unused, 0 open Tasks" })).toBeVisible();
+    await user.click(options.getByRole("option", { name: "Bug, 1 open Task" }));
+    await user.click(options.getByRole("radio", { name: "none of" }));
+    await user.click(options.getByRole("option", { name: "Bug, any of, 1 open Task" }));
+    expect(options.getByRole("radio", { name: "none of, 1 label" })).toBeChecked();
+    await user.click(options.getByRole("radio", { name: "any of" }));
+    await user.click(options.getByRole("option", { name: "Bug, none of, 1 open Task" }));
+    expect(options.getByRole("radio", { name: "any of, 1 label" })).toBeChecked();
+    await user.click(options.getByRole("radio", { name: "none of" }));
+    await user.click(options.getByRole("option", { name: "Safari, 1 open Task" }));
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("button", { name: "Labels any of Bug, none of Safari" })).toBeVisible();
+    expect(screen.queryByText("Open Bug")).toBeNull();
+    expect(screen.getByText("Closed Bug")).toBeVisible();
+    expect(
+      screen.getByText("No open Tasks match these filters. These are completed or canceled."),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Clear the Labels filter" }));
+    expect(screen.getByText("Needs classification")).toBeVisible();
+  });
+
+  it("keeps a Project's saved matching modes when its Task list remounts", async () => {
+    const projectId = "p";
+    const { session } = await createSeededSession({
+      labels: [makeLabel("bug", "Bug"), makeLabel("checkout", "Checkout")],
+      tasks: [
+        makeTask({ id: "a", title: "Project fix", projectId, labelIds: ["bug", "checkout"] }),
+        makeTask({ id: "b", title: "Project other", projectId, labelIds: ["bug"] }),
+        makeTask({ id: "outside", title: "Outside the Project", labelIds: ["bug", "checkout"] }),
+      ],
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+    const first = renderList({ session, fixedProjectId: projectId });
+    const options = await openLabelFilter(user);
+    await user.click(options.getByRole("radio", { name: "all of" }));
+    await user.click(options.getByRole("option", { name: "Bug, 2 open Tasks" }));
+    await user.click(options.getByRole("option", { name: "Checkout, 1 open Task" }));
+    await user.keyboard("{Escape}");
+    first.unmount();
+
+    renderList({ session, fixedProjectId: projectId });
+    expect(await screen.findByRole("button", { name: "Labels all of Bug Checkout" })).toBeVisible();
+    expect(screen.getByText("Project fix")).toBeVisible();
+    expect(screen.queryByText("Project other")).toBeNull();
+    expect(screen.queryByText("Outside the Project")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear the Labels filter" }));
+    expect(screen.getByText("Project other")).toBeVisible();
+  });
+
+  it("toggles rows and groups separately from the active row", async () => {
+    const { session } = await createSeededSession({
+      tasks: [
+        makeTask({ id: "first", title: "First Task" }),
+        makeTask({ id: "second", title: "Second Task", number: 2, identifier: "PAY-2" }),
+        makeTask({ id: "third", title: "Third Task", number: 3, identifier: "PAY-3" }),
+      ],
+    });
+    sessions.push(session);
+    const onOpenTask = vi.fn();
+    renderList({ session, onOpenTask });
+    const first = await screen.findByRole("link", { name: /First Task/ });
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: "x" });
+    const bar = screen.getByRole("toolbar", { name: "Selected Tasks" });
+    expect(bar).toHaveTextContent("1 selected");
+    const group = screen.getByRole("checkbox", { name: /Select all in/ });
+    expect(group).toHaveAttribute("aria-checked", "mixed");
+    fireEvent.click(screen.getByRole("link", { name: /Third Task/ }), { shiftKey: true });
+    expect(onOpenTask).not.toHaveBeenCalled();
+    expect(bar).toHaveTextContent("3 selected");
+    fireEvent.click(group);
+    expect(bar).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select PAY-2" }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "p" });
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("toolbar", { name: "Selected Tasks" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select PAY-2" }));
+    expect(screen.getByRole("toolbar", { name: "Selected Tasks" })).toHaveTextContent("1 selected");
+    await userEvent.click(screen.getByRole("radio", { name: "My tasks" }));
+    expect(screen.queryByRole("toolbar", { name: "Selected Tasks" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "All tasks" }));
+    expect(screen.getByRole("checkbox", { name: "Select PAY-2" })).not.toBeChecked();
+  });
+
+  it("explains the bulk limit without executing a selection shortcut on one row", async () => {
+    const tasks = Array.from({ length: 501 }, (_, index) =>
+      makeTask({ id: `task-${String(index)}`, title: `Task ${String(index)}` }),
+    );
+    const { session } = await createSeededSession({ tasks });
+    sessions.push(session);
+    renderList({ session });
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Select all in/ }));
+    const bar = screen.getByRole("toolbar", { name: "Selected Tasks" });
+    expect(bar).toHaveTextContent("501 selected");
+    expect(bar).toHaveAccessibleDescription("You can change or delete up to 500 Tasks at once.");
+    fireEvent.keyDown(document.body, { key: "s" });
+    fireEvent.keyDown(document.body, { key: "Backspace", metaKey: true });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(bar).toHaveTextContent("501 selected");
+  });
+
+  it("opens the shared label picker with L and ignores the Enter that confirms IME text", async () => {
+    const tasks = [
+      makeTask({ id: "labels", title: "Verify checkout", labelIds: ["bug", "checkout", "safari"] }),
+    ];
+    const labels = [
+      makeLabel("bug", "Bug"),
+      makeLabel("checkout", "Checkout"),
+      makeLabel(
+        "refund",
+        "Refund",
+        "Money can be returned to a card or sent by bank transfer when the customer requests it",
+      ),
+      makeLabel("safari", "Safari"),
+    ];
+    const { session } = await createSeededSession({ tasks, labels });
+    sessions.push(session);
+    renderList({ session });
+
+    const overflow = screen.getByRole("button", { name: "+1" });
+    expect(overflow.closest("a")).toBeNull();
+    fireEvent.focus(overflow);
+
+    fireEvent.keyDown(window, { key: "l" });
+    const search = await screen.findByRole("combobox", { name: "Search or create a label" });
+    const refund = screen.getByRole("option", { name: "Refund" });
+    expect(search).toHaveAttribute("aria-activedescendant", refund.id);
+
+    fireEvent.change(search, { target: { value: "ＣＵＳＴＯＭＥＲ" } });
+    expect(screen.getByRole("option", { name: /Refund.*customer/ })).toBeVisible();
+    expect(
+      screen.getByText(/Money can be returned to a card or sent by bank transfer/),
+    ).toBeVisible();
+    fireEvent.change(search, { target: { value: "Refunds" } });
+    expect(screen.getByRole("option", { name: /Refund\s*Similar name/ })).toHaveAttribute(
+      "id",
+      refund.id,
+    );
+    expect(screen.getByRole("option", { name: 'Create "Refunds"' })).toBeVisible();
+
+    fireEvent.compositionStart(search);
+    fireEvent.change(search, { target: { value: "返金" } });
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229, isComposing: true });
+    fireEvent.compositionEnd(search);
+    expect(search).toHaveValue("返金");
+    expect(session.getCollection(tasksCollectionDescriptor).get("labels")?.labelIds).toEqual([
+      "bug",
+      "checkout",
+      "safari",
+    ]);
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    await waitFor(() => expect(search).not.toBeInTheDocument());
+  });
+
+  it("keeps creation visible and disabled at the 500-label limit", async () => {
+    const { session } = await createSeededSession({
+      tasks: [makeTask({ id: "full", title: "Workspace at capacity" })],
+      labels: Array.from({ length: 500 }, (_, index) =>
+        makeLabel(String(index), "Existing " + String(index)),
+      ),
+    });
+    sessions.push(session);
+    renderList({ session });
+    fireEvent.keyDown(window, { key: "l" });
+    const search = await screen.findByRole("combobox", { name: "Search or create a label" });
+    fireEvent.change(search, { target: { value: "A new label" } });
+    expect(screen.getByRole("option", { name: 'Create "A new label"' })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(
+      screen.getByText(
+        "This Workspace has 500 labels, the most it can have. Merge or delete some first.",
+      ),
+    ).toBeVisible();
+    expect(search).not.toHaveAttribute("aria-activedescendant");
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(search).toHaveValue("A new label");
   });
 
   it("groups by Started, Unstarted, Backlog, folds Completed and Canceled, and sorts by priority", async () => {
@@ -344,6 +333,45 @@ describe("TaskListView", () => {
     expect(rowTitles.indexOf("Pending local task")).toBeLessThan(rowTitles.indexOf("Planned low"));
   });
 
+  it("opens matching closed Tasks when a filter leaves no open Tasks", async () => {
+    const { session } = await createSeededSession({
+      tasks: [
+        makeTask({ id: "open", number: 1, title: "Open task", priority: "low" }),
+        makeTask({
+          id: "done",
+          number: 2,
+          title: "Accepted task",
+          statusId: "status_accepted",
+          priority: "high",
+        }),
+        makeTask({
+          id: "cancel",
+          number: 3,
+          title: "Canceled task",
+          statusId: "status_canceled",
+          priority: "low",
+        }),
+      ],
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+    renderList({ session });
+
+    await user.click(screen.getByRole("button", { name: "Priority" }));
+    await user.click(screen.getByRole("menuitem", { name: "High" }));
+    await user.keyboard("{Escape}");
+
+    expect(
+      screen.getByText("No open Tasks match these filters. These are completed or canceled."),
+    ).toBeVisible();
+    const completed = screen.getByRole("button", { name: /Completed\s*1/ });
+    expect(completed).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: /Accepted task/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Canceled\s*1/ })).toBeNull();
+    await user.click(completed);
+    expect(screen.queryByRole("link", { name: /Accepted task/ })).toBeNull();
+  });
+
   it("switches between My tasks and All tasks and applies Status, Priority, Owner, and Due date filters", async () => {
     const tasks: TaskRow[] = [
       makeTask({
@@ -388,11 +416,132 @@ describe("TaskListView", () => {
     expect(screen.getByText("Mei planned task")).toBeVisible();
 
     // Clear filter and filter by Due date -> Overdue.
-    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(
+      within(screen.getByRole("toolbar", { name: "Filters" })).getByRole("button", {
+        name: "Priority Low",
+      }),
+    ).toHaveAttribute("aria-haspopup", "menu");
+    await user.click(screen.getByRole("button", { name: "Clear the Priority filter" }));
     await user.click(screen.getByRole("button", { name: "Due date" }));
     await user.click(screen.getByRole("menuitem", { name: "Overdue" }));
     expect(screen.getByText("My urgent task")).toBeVisible();
     expect(screen.queryByText("Mei planned task")).toBeNull();
+  });
+
+  it("groups repeated Tasks by label and counts hidden closed Tasks once", async () => {
+    const { session } = await createSeededSession({
+      labels: [makeLabel("bug", "Bug"), makeLabel("copy", "Copy")],
+      tasks: [
+        makeTask({ id: "both", title: "Update copy", labelIds: ["bug", "copy"] }),
+        makeTask({ id: "bare", title: "New task" }),
+        makeTask({
+          id: "done",
+          title: "Completed copy",
+          statusId: "status_accepted",
+          labelIds: ["bug", "copy"],
+        }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Label$/ }));
+    await user.keyboard("{Escape}");
+    expect(screen.getAllByRole("link", { name: /Update copy/ })).toHaveLength(2);
+    expect(screen.getByText("2 open")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /No labels\s*1/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Completed copy/ })).toBeNull();
+    expect(screen.getByText(/1 completed or canceled Task/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show completed" }));
+    expect(screen.getAllByRole("link", { name: /Completed copy/ })).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
+  });
+
+  it("previews bulk labels on each grouped occurrence and counts each selected Task once", async () => {
+    const { session } = await createSeededSession({
+      labels: ["Bug", "Copy", "Follow-up"].map((name) => makeLabel(name.toLowerCase(), name)),
+      tasks: [
+        makeTask({ id: "t-1", title: "Duplicate occurrence", labelIds: ["bug", "copy"] }),
+        makeTask({ id: "second", number: 2, identifier: "PAY-2", title: "Other Task" }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Label$/ }));
+    await user.keyboard("{Escape}");
+    const occurrences = screen.getAllByRole("link", { name: /Duplicate occurrence/ });
+    expect(occurrences).toHaveLength(2);
+    occurrences[1]?.focus();
+    await user.keyboard("x");
+    const bar = screen.getByRole("toolbar", { name: "Selected Tasks" });
+    expect(bar).toHaveTextContent("1 selected");
+    for (const checkbox of screen.getAllByRole("checkbox", { name: "Select PAY-1" })) {
+      expect(checkbox).toBeChecked();
+    }
+    screen.getByRole("link", { name: /Other Task/ }).focus();
+    await user.keyboard("xl");
+    const picker = within(screen.getByRole("dialog", { name: "Labels on 2 Tasks" }));
+    await user.click(picker.getByRole("option", { name: /Follow-up.*on 0 of 2 Tasks/ }));
+    expect(picker.getByRole("option", { name: /Follow-up.*on 2 of 2 Tasks/ })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Follow-up" })).toHaveLength(3);
+    expect(screen.queryByRole("heading", { name: /Follow-up/ })).not.toBeInTheDocument();
+    expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.labelIds).toEqual([
+      "bug",
+      "copy",
+    ]);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
+  });
+
+  it("moves a Kanban card with the keyboard and offers one Undo", async () => {
+    const { session } = await createSeededSession({
+      labels: [makeLabel("bug", "Bug"), makeLabel("copy", "Copy")],
+      tasks: [makeTask({ id: "t-1", title: "Improve error", labelIds: ["bug"] })],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Kanban" }));
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Label$/ }));
+    const move = screen.getByRole("button", { name: "Move Improve error to another label column" });
+    move.focus();
+    await user.keyboard("{Enter}");
+    const swap = screen.getByRole("menuitem", { name: "Swap Bug for Copy" });
+    swap.focus();
+    await user.keyboard("{Enter}");
+    expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.labelIds).toEqual(["copy"]);
+    await user.click(screen.getByRole("button", { name: /^Undo/ }));
+    expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.labelIds).toEqual(["bug"]);
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
+  });
+
+  it("keeps closed Kanban columns independently available by keyboard", async () => {
+    const { session } = await createSeededSession({
+      tasks: [
+        makeTask({ id: "done", title: "Accepted task", statusId: "status_accepted" }),
+        makeTask({ id: "canceled", title: "Canceled task", statusId: "status_canceled" }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Kanban" }));
+
+    const accepted = screen.getByRole("button", { name: /Accepted\s*1\s*Task/ });
+    const canceled = screen.getByRole("button", { name: /Canceled\s*1\s*Task/ });
+    expect(accepted).toHaveAttribute("aria-expanded", "false");
+    accepted.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("link", { name: /Accepted task/ })).toBeVisible();
+    expect(canceled).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link", { name: /Canceled task/ })).toBeNull();
   });
 
   it("supports keyboard S/P/A/Shift+D edits, Undo toast, and Cmd+Z revert without spinners", async () => {

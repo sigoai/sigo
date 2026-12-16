@@ -134,7 +134,7 @@ async function expectLocalWorkbenchReady(page: Page) {
   await expect(sidebar.getByRole("button", { name: "Spaces" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Tab bar" })).toBeVisible();
   await expect(
-    sidebar.locator('[data-slot="computer-spaces"] [data-slot="status-dot"][title="Online"]'),
+    sidebar.locator('[data-slot="computer-spaces"][data-status="online"]'),
   ).toBeVisible();
 }
 

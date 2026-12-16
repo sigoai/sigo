@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { installApiProbe } from "./api-probe.ts";
 import {
   CMD_DOWN,
   CMD_UP,
@@ -147,10 +148,8 @@ test("本机页面键盘访问快捷键设置和命令面板", async ({ page }) 
     await query.press("Escape");
     await expect(collapsedTrigger).toBeFocused();
 
-    // Reject the Local owner capability check before opening the Secure channel.
-    await page.route("**/api/protocol/hello", (route) =>
-      route.fulfill({ status: 403, json: { error: "local_unauthorized" } }),
-    );
+    // Clear the local owner session cookie so the Secure channel rejects with local_unauthorized.
+    await page.context().clearCookies();
     await page.goto(url.href);
     await expect(page.getByText("Reopen local workbench")).toBeAttached();
     await expect(heading).toBeVisible();
@@ -278,13 +277,6 @@ test("真实 core：新建 Space 的同源回复丢失后显示错误且不自�
   let started = false;
   const output = process.env.SIGO_EVIDENCE_DIR ?? root;
   mkdirSync(output, { recursive: true });
-  const records: {
-    path: string;
-    body: unknown;
-    status?: number;
-    receipt?: unknown;
-    injected: boolean;
-  }[] = [];
   const list = () =>
     (JSON.parse(core("ls", "--all", "--json")) as { terminals: { address: string }[] }).terminals
       .map(({ address }) => address)
@@ -300,42 +292,31 @@ test("真实 core：新建 Space 的同源回复丢失后显示错误且不自�
       shell: get(shell),
       document: (await layoutRpc(socket, "doc.get")).result,
     };
+    const apiProbe = await installApiProbe(page, { recordResponses: true });
     local = await startLocalEnvironment({ root, coreSocket: socket });
     await local.signIn(page);
     await page.goto(local.href);
     const sidebar = page.getByRole("complementary", { name: "Sidebar" });
     const create = sidebar.getByRole("button", { name: "New Space on this computer" });
     await expect(create).toBeVisible();
-    let injected = false;
-    await page.route("**/api/layout/edit", async (route) => {
-      const raw = route.request().postData() ?? "";
-      const parsed = JSON.parse(raw) as { coreId?: unknown; version?: unknown; intent?: unknown };
-      const intent = parsed.intent;
-      const match =
-        !!intent &&
-        typeof intent === "object" &&
-        "kind" in intent &&
-        intent.kind === "create-terminal";
-      if (!match) return route.continue();
-      const record: (typeof records)[number] = {
-        path: "/api/layout/edit",
-        body: { coreId: parsed.coreId, version: parsed.version, intent },
-        injected: false,
-      };
-      records.push(record);
-      writeFileSync(join(output, "web-route-events.json"), JSON.stringify(records, null, 2));
-      if (injected) return route.fulfill({ status: 403, json: { error: "control_denied" } });
-      injected = true;
-      const response = await route.fetch();
-      record.status = response.status();
-      record.receipt = await response.json();
-      record.injected = true;
-      writeFileSync(join(output, "web-route-events.json"), JSON.stringify(records, null, 2));
-      // Drop only the reply delivered to the page after the server actually completes the request.
-      await route.abort("failed");
-    });
+    const createRecords = async () =>
+      (await apiProbe.requests("/api/layout/edit")).filter(({ body }) => {
+        if (!body || typeof body !== "object" || !("intent" in body)) return false;
+        const intent = (body as { intent?: unknown }).intent;
+        return (
+          !!intent &&
+          typeof intent === "object" &&
+          "kind" in intent &&
+          intent.kind === "create-terminal"
+        );
+      });
+    // Drop only the reply delivered to the page after the server actually completes the request.
+    await apiProbe.lose("/api/layout/edit", '"create-terminal"');
     await create.click();
-    await expect.poll(() => records.filter((record) => record.injected).length).toBe(1);
+    await expect.poll(async () => (await createRecords()).length).toBe(1);
+    await expect.poll(async () => (await createRecords())[0]?.status).toBe(200);
+    const firstRecords = await createRecords();
+    writeFileSync(join(output, "web-route-events.json"), JSON.stringify(firstRecords, null, 2));
     // Write evidence before product assertions so request, server receipt, and real core state are preserved even if the toast is missing.
     const afterAddresses = list();
     const added = afterAddresses.filter((address) => !before.addresses.includes(address));
@@ -347,16 +328,16 @@ test("真实 core：新建 Space 的同源回复丢失后显示错误且不自�
     };
     writeFileSync(
       join(output, "web-lost-reply-snapshot.json"),
-      JSON.stringify({ before, after, records }, null, 2),
+      JSON.stringify({ before, after, records: firstRecords }, null, 2),
     );
-    expect(records[0]).toMatchObject({ status: 200, injected: true });
+    expect(firstRecords[0]).toMatchObject({ status: 200 });
     expect(added).toHaveLength(1);
     expect(after.shell.pid).toBe(before.shell.pid);
     await expect(
       page.getByText("Could not confirm whether the Space was created. Check the sidebar first."),
     ).toBeVisible();
     await page.waitForTimeout(2_000);
-    expect(records).toHaveLength(1);
+    expect(await createRecords()).toHaveLength(1);
     expect(list()).toEqual(afterAddresses);
     if (!added[0]) throw new Error("新终端地址缺失");
     expect(get(added[0]).pid).toBe(after.added[0]?.pid);
@@ -365,20 +346,27 @@ test("真实 core：新建 Space 的同源回复丢失后显示错误且不自�
     await expect(
       page.getByText("Could not confirm whether the Space was created. Check the sidebar first."),
     ).toHaveCount(0);
+    await apiProbe.reject(
+      "/api/layout/edit",
+      403,
+      { error: "control_denied" },
+      '"create-terminal"',
+    );
     await create.click();
-    await expect.poll(() => records.length).toBe(2);
+    await expect.poll(async () => (await createRecords()).length).toBe(2);
     await expect(
       page.getByText("Could not confirm whether the Space was created. Check the sidebar first."),
     ).toBeVisible();
     await expect(
       page.getByText("Space was not created: this computer does not allow creating terminals."),
     ).toHaveCount(0);
-    const firstIntent = (records[0]?.body as { intent: { id: string } }).intent;
-    const secondIntent = (records[1]?.body as { intent: { id: string } }).intent;
+    const allRecords = await createRecords();
+    const firstIntent = (allRecords[0]?.body as { intent: { id: string } }).intent;
+    const secondIntent = (allRecords[1]?.body as { intent: { id: string } }).intent;
     expect(secondIntent.id).toBe(firstIntent.id);
     expect(list()).toEqual(afterAddresses);
     expect(get(added[0]).pid).toBe(after.added[0]?.pid);
-    console.log("真实 core 丢回复样本", JSON.stringify({ before, after, records }));
+    console.log("真实 core 丢回复样本", JSON.stringify({ before, after, records: allRecords }));
   } finally {
     try {
       await local?.dispose();
@@ -399,7 +387,6 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
   const { core, start, stop } = isolatedCore(root, socket);
   let local: LocalEnvironment | undefined;
   let started = false;
-  let release: (() => void) | undefined;
   try {
     const { shell } = start();
     started = true;
@@ -409,24 +396,30 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
         .map(({ address }) => address)
         .sort();
     const before = list();
+    const apiProbe = await installApiProbe(page, {
+      rejectResponses: [
+        {
+          path: "/api/layout/edit",
+          match: '"create-terminal"',
+          status: 403,
+          value: { error: "control_denied" },
+          hold: true,
+        },
+      ],
+    });
     local = await startLocalEnvironment({ root, coreSocket: socket });
     await local.signIn(page);
     await page.goto(local.href);
-    let requests = 0;
-    await page.route("**/api/layout/edit", async (route) => {
-      const body = route.request().postData() ?? "";
-      if (!body.includes('"create-terminal"')) return route.continue();
-      requests += 1;
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      await route.fulfill({ status: 403, json: { error: "control_denied" } });
-    });
+    const createRequests = async () =>
+      (await apiProbe.requests("/api/layout/edit")).filter(({ body }) =>
+        JSON.stringify(body).includes('"create-terminal"'),
+      ).length;
     await page
       .getByRole("complementary", { name: "Sidebar" })
       .getByRole("button", { name: "New Space on this computer" })
       .click();
-    await expect.poll(() => requests).toBe(1);
+    await expect.poll(createRequests).toBe(1);
+    await expect.poll(() => apiProbe.held()).toBe(1);
     await page.evaluate(() => {
       const original = Response.prototype.clone;
       Response.prototype.clone = function () {
@@ -444,7 +437,7 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
         return copy;
       };
     });
-    release?.();
+    await apiProbe.release();
     await expect
       .poll(() => page.evaluate(() => Reflect.get(window, "spaceFailureWaiting")))
       .toBe(true);
@@ -454,7 +447,7 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
       .evaluate((button) => {
         if (button instanceof HTMLButtonElement) button.click();
       });
-    expect(requests).toBe(1);
+    expect(await createRequests()).toBe(1);
     await page.getByRole("button", { name: "New terminal" }).click();
     const dialog = page.getByRole("dialog", { name: "New terminal" });
     await expect(dialog).toBeVisible();
@@ -467,10 +460,9 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
     ).toBeVisible();
     await page.locator("[data-sonner-toast]").getByRole("button", { name: "Close toast" }).click();
     await expect(dialog).toBeVisible();
-    expect(requests).toBe(1);
+    expect(await createRequests()).toBe(1);
     expect(list()).toEqual(before);
   } finally {
-    release?.();
     await page
       .evaluate(() => {
         const done: unknown = Reflect.get(window, "releaseSpaceFailure");

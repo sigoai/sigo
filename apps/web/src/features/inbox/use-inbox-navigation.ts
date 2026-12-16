@@ -11,6 +11,7 @@ import type { MouseEvent } from "react";
 
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { computerClient } from "../environment/environment-api.ts";
+import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
 import { environmentQuery } from "../environment/use-environment.ts";
 import { computerSpaces } from "../workbench/computer-spaces.ts";
 import { layoutQuery, type LayoutView } from "../workbench/layout-api.ts";
@@ -211,6 +212,7 @@ export function useOpenWorkbenchTerminal() {
     }
 
     async function resolve(signal: AbortSignal, retry: boolean) {
+      if (retry) await reconnectEnvironmentProjection(client, { force: true });
       const access =
         retry || !here
           ? await cache.fetchQuery(freshDirectory)

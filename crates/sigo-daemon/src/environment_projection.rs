@@ -220,7 +220,13 @@ impl ProjectionHubState {
 
         let mut cores = Vec::new();
         let mut machines = Vec::new();
-        for host in self.hosts.values() {
+        let mut ordered_hosts: Vec<&HostProjectionState> = self.hosts.values().collect();
+        ordered_hosts.sort_by(|a, b| {
+            a.core_name
+                .cmp(&b.core_name)
+                .then_with(|| a.core_id.cmp(&b.core_id))
+        });
+        for host in ordered_hosts {
             let host_freshness = if host.freshness == DirectoryFreshness::Unspecified {
                 DirectoryFreshness::Fresh
             } else {
@@ -257,7 +263,7 @@ impl ProjectionHubState {
             incarnation: Some(self.incarnation.clone()),
             directory: Some(EnvironmentDirectory {
                 environment_id: environment_id.to_owned(),
-                name: "This computer".to_owned(),
+                name: crate::account_link::resolve_environment_name(),
                 freshness: overall_freshness as i32,
                 core_status: Some(local_core.clone()),
                 cores,
@@ -1005,17 +1011,7 @@ impl EnvironmentProjectionHub {
         environment_id: String,
         mut shutdown: watch::Receiver<bool>,
     ) {
-        let core_name = session
-            .core_name()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                socket_path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_owned()
-            });
+        let core_name = crate::terminal_directory::core_display_name(&socket_path);
         let core_name_opt = (!core_name.is_empty()).then(|| core_name.clone());
         let mut is_resync = false;
         while session.is_open() && !*shutdown.borrow() {
@@ -1451,9 +1447,11 @@ impl EnvironmentProjectionHub {
             }
         }
 
-        // Prefer event payload for `Created` (zero extra RPCs); otherwise backfill via `terminal.get`
+        // Prefer event payload for `Created` only when it carries `labels` (zero extra RPCs);
+        // otherwise backfill via `terminal.get` so labels such as `sigo.scratch` are preserved
         // (NEVER `terminal.list`, preserving zero steady-state full-catalog reads).
         let (fetched, raw_terminal) = if matches!(event_type, CoreEventType::Created)
+            && data.get("labels").is_some()
             && let Ok(mut parsed) = serde_json::from_value::<CoreTerminal>(data)
         {
             let mut raw = parsed.clone();

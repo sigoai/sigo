@@ -1396,7 +1396,7 @@ impl TerminalStreamManager {
 
         ListCatalogResponse {
             environment_id,
-            name: "This computer".to_owned(),
+            name: crate::account_link::resolve_environment_name(),
             targets,
         }
     }

@@ -17,10 +17,13 @@ export function indexLiveTaskChildren(
   return children;
 }
 
-function liveSubtree(children: ReadonlyMap<string, readonly TaskRow[]>, root: TaskRow): TaskRow[] {
+function liveSubtree(
+  children: ReadonlyMap<string, readonly TaskRow[]>,
+  roots: readonly TaskRow[],
+): TaskRow[] {
   const subtree: TaskRow[] = [];
   const seen = new Set<string>();
-  const pending = [root];
+  const pending = [...roots];
   for (const task of pending) {
     if (seen.has(task.id)) continue;
     seen.add(task.id);
@@ -30,9 +33,9 @@ function liveSubtree(children: ReadonlyMap<string, readonly TaskRow[]>, root: Ta
   return subtree;
 }
 
-/** Returns the root and its live descendants as seen in the local replica. */
-export function taskDeletionRows(rows: Iterable<TaskRow>, root: TaskRow): TaskRow[] {
-  return liveSubtree(indexLiveTaskChildren(rows), root);
+/** Returns the selected Tasks and their live descendants as seen in the local replica. */
+export function taskDeletionRows(rows: Iterable<TaskRow>, ...roots: TaskRow[]): TaskRow[] {
+  return liveSubtree(indexLiveTaskChildren(rows), roots);
 }
 
 export function selectTaskDisposition(
@@ -44,7 +47,7 @@ export function selectTaskDisposition(
   const parentCategory = categories.get(parent.statusId);
   const openDescendants: TaskRow[] = [];
   let completedCount = 0;
-  for (const descendant of liveSubtree(children, parent).slice(1)) {
+  for (const descendant of liveSubtree(children, [parent]).slice(1)) {
     const category = categories.get(descendant.statusId);
     if (category === "completed") completedCount += 1;
     else if (category !== "canceled") openDescendants.push(descendant);

@@ -10,6 +10,7 @@ import {
   createDaemonRpcServer,
   DaemonRpcError,
   EnvironmentService,
+  ModelAccessService,
   OWNER_ONLY_DOMAIN_CODE,
   StatusCode,
   type DaemonRpcServer,
@@ -199,6 +200,26 @@ describe("Desktop proto CoreManagementService routes and UnixHostDaemon adoption
           appVersion: "1.0.0",
         };
       });
+      rpc.handleUnary(ModelAccessService.method.detectCliAgents, () => {
+        guardOwner();
+        return {
+          detectedClis: [
+            {
+              id: "codex",
+              binary: "codex",
+              displayName: "Codex CLI",
+              detected: true,
+              status: "ready",
+              executablePath: "/usr/local/bin/codex",
+              version: "1.0.0",
+              brainAdapterKind: "codex-app-server",
+              codingRunCommand: "codex exec",
+              updatedAt: 1_700_000_000_000,
+            },
+          ],
+          recommendedCodingCli: "codex",
+        };
+      });
     };
 
     const server = createServer((socket) => {
@@ -295,6 +316,13 @@ describe("Desktop proto CoreManagementService routes and UnixHostDaemon adoption
     const companionRes = await post("/api/companion");
     expect(companionRes.status).toBe(200);
     expect(hostDaemonStatusSchema.parse(await companionRes.json()).pid).toBe(7777);
+
+    const detectCliRes = await post("/api/models/cli/detect");
+    expect(detectCliRes.status).toBe(200);
+    expect(await detectCliRes.json()).toMatchObject({
+      recommendedCodingCli: "codex",
+      detectedClis: [{ id: "codex", detected: true, status: "ready" }],
+    });
 
     const oversized = await serveWorkbenchApi(
       new Request("sigo-local://workbench/api/companion", {

@@ -111,3 +111,50 @@ export function TaskListEmptyState({
     </section>
   );
 }
+
+export function WorkspaceTaskListEmptyState({
+  workspaceName,
+  solo,
+  onNewTask,
+}: {
+  readonly workspaceName: string;
+  readonly solo: boolean;
+  readonly onNewTask?: (() => void) | undefined;
+}) {
+  const emptyHint = solo
+    ? "Only you can see this Workspace. Capture the work and delegate it to your Bots. Invite people when you want to share it."
+    : "Capture the work for this Workspace and assign Task owners to track progress.";
+  return (
+    <section
+      aria-label="No Tasks"
+      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3.5 px-10 pb-24 text-center"
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true" className="size-10 text-fg-subtle">
+        <circle
+          cx="8"
+          cy="8"
+          r="6.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="0.6"
+          strokeDasharray="1.4 1.1"
+        />
+      </svg>
+      <div className="flex max-w-100 flex-col gap-1.5">
+        <h2 className="m-0 text-title-lg font-semibold text-fg">No Tasks in {workspaceName} yet</h2>
+        <p className="m-0 text-body text-fg-muted">{emptyHint}</p>
+      </div>
+      {onNewTask && (
+        <div className="flex gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onNewTask}
+            className="h-8.5 cursor-pointer rounded-capsule border-0 bg-accent px-4 text-body font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
+          >
+            New Task
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

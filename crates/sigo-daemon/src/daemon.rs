@@ -585,6 +585,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         managed = options.managed,
         "Host daemon started"
     );
+    tracing::info!("Listening at {}", owner_info.origin);
     StartOutcome::Started(Box::new(RunningDaemon {
         origin: owner_info.origin,
         workbench_url,

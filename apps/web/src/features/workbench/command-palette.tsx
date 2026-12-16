@@ -263,6 +263,9 @@ export function CommandPalette({
   }
 
   function closeActions() {
+    // Move focus back to the palette search input before unmounting the floating panel so follow-up
+    // chords (like Cmd+K) do not land on document.body while waiting for an animation frame.
+    inputRef.current?.focus();
     search.showActions("");
     focusSearch();
   }
@@ -405,7 +408,7 @@ export function CommandPalette({
               switching={quickSwitch.switching}
               spacesHint={spacesHint}
               actionsOpen={!!actionTarget}
-              hasSelection={!!selectedResult}
+              selectedItem={selectedResult?.item}
               alternate={alternate}
               escape={escapeHint({ query, stack: search.stack, actionsOpen: !!actionTarget })}
               onKeyboardShortcuts={() =>

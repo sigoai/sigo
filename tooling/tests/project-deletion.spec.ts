@@ -17,6 +17,7 @@ import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 
 const mod = process.platform === "darwin" ? "Meta" : "Control";
+const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 test.use({
   viewport: { width: 1440, height: 900 },
   deviceScaleFactor: process.env.SIGO_DESIGN_SHOTS ? 2 : 1,
@@ -179,7 +180,7 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       await expect(
         page.getByRole("heading", { name: "No Projects in Payments yet" }),
       ).toBeVisible();
-      await page.keyboard.press(`${mod}+k`);
+      await page.keyboard.press(OPEN_PALETTE);
       const palette = page.getByRole("dialog", { name: "Command palette" });
       await palette.getByRole("combobox").fill("Payments v2");
       await expect(palette.getByRole("option", { name: /^Payments v2(?:\s|$)/ })).toHaveCount(0);

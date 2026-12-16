@@ -208,9 +208,19 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
           await input.fill("scratch-main-pane");
           await expect(palette.getByRole("option", { name: /scratch-main-pane/ })).toBeVisible();
 
-          // Fuzzy matching may still surface Commands (for example `t8` in "Select tab 8"), but never a terminal row.
+          // Fuzzy matching may surface Commands (e.g. `t8` in "Select tab 8") or an unrelated regular terminal
+          // whose computer hostname happens to contain the address letters (e.g. `sat12-...-58...`), but never
+          // the Scratch terminal itself.
           await input.fill(scratchAddress);
-          await expect(palette.locator('[data-kind="terminal"]')).toHaveCount(0);
+          const matchingTerminals = palette.locator('[data-kind="terminal"]');
+          await expect(
+            matchingTerminals.filter({
+              hasText: new RegExp(`(?:\\b${scratchAddress}\\b|SIGO_SCRATCH_UNIQUE_605)`),
+            }),
+          ).toHaveCount(0);
+          for (const text of await matchingTerminals.allTextContents()) {
+            expect(text).toContain("scratch-main-pane");
+          }
 
           await input.fill("SIGO_SCRATCH_UNIQUE_605");
           await expect(palette.getByText("No results found")).toBeVisible();

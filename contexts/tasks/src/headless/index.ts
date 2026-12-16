@@ -3,6 +3,7 @@ import {
   type UseWorkspaceSyncCollectionResult,
   type WorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
+import { useMemo } from "react";
 
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "../client.ts";
 import {
@@ -11,10 +12,12 @@ import {
   type QueryTasksResult,
   type TaskListPresentationOptions,
   type TaskListFilters,
+  type TaskLabelIndex,
   type TaskListScope,
   type TaskRow,
   type TaskStatusRow,
 } from "../contract.ts";
+import { buildTaskListRows } from "../domain/task-list-rows.ts";
 
 export {
   TASK_SYNC_COLLECTIONS,
@@ -69,6 +72,8 @@ export interface UseFilteredWorkspaceTasksOptions {
   readonly scope?: TaskListScope | undefined;
   readonly currentAccountId?: string | null | undefined;
   readonly filters?: TaskListFilters | undefined;
+  readonly labelIndex?: TaskLabelIndex | undefined;
+  readonly countLabelOptions?: boolean | undefined;
   readonly search?: string | undefined;
   readonly list?: TaskListPresentationOptions | undefined;
   readonly now?: number | undefined;
@@ -89,23 +94,58 @@ export function useFilteredWorkspaceTasks(
   session: WorkspaceSyncSession,
   options: UseFilteredWorkspaceTasksOptions = {},
 ): UseFilteredWorkspaceTasksResult {
-  const tasks = useWorkspaceTasks(session);
-  const statuses = useWorkspaceTaskStatuses(session);
-  const queried = queryTasks({
-    tasks: tasks.items,
-    statuses: statuses.items,
-    scope: options.scope,
-    currentAccountId: options.currentAccountId,
-    filters: options.filters,
-    search: options.search,
-    list: options.list,
-    now: options.now,
-    includeEmptyOpenGroups: options.includeEmptyOpenGroups,
-  });
-  return {
-    ...queried,
-    tasks: tasks.items,
-    statuses: statuses.items,
-    isReady: tasks.isReady && statuses.isReady,
-  };
+  const { items: tasks, isReady: tasksReady } = useWorkspaceTasks(session);
+  const { items: statuses, isReady: statusesReady } = useWorkspaceTaskStatuses(session);
+  const {
+    scope,
+    currentAccountId,
+    filters,
+    labelIndex,
+    countLabelOptions,
+    search,
+    list,
+    now,
+    includeEmptyOpenGroups,
+  } = options;
+  const hideSubTasks = list?.subTasks === "hidden";
+  const queried = useMemo(
+    () =>
+      queryTasks({
+        tasks,
+        statuses,
+        scope,
+        currentAccountId,
+        filters,
+        labelIndex,
+        countLabelOptions,
+        search,
+        list: hideSubTasks ? { subTasks: "hidden" } : undefined,
+        now,
+        includeEmptyOpenGroups,
+      }),
+    [
+      tasks,
+      statuses,
+      scope,
+      currentAccountId,
+      filters,
+      labelIndex,
+      countLabelOptions,
+      search,
+      hideSubTasks,
+      now,
+      includeEmptyOpenGroups,
+    ],
+  );
+  const groups = useMemo(
+    () =>
+      list && !hideSubTasks
+        ? queried.groups.map((group) => ({
+            ...group,
+            listRows: buildTaskListRows(group.tasks, list),
+          }))
+        : queried.groups,
+    [queried.groups, list, hideSubTasks],
+  );
+  return { ...queried, groups, tasks, statuses, isReady: tasksReady && statusesReady };
 }

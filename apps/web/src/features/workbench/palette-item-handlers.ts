@@ -3,7 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { botLink } from "../bots/bot-links.ts";
 import { useOpenWorkbenchTerminal } from "../inbox/use-inbox-navigation.ts";
 import { settingsLink, settingsSectionSchema } from "../settings/settings-links.ts";
-import { taskLink, workspaceResourceLink, workspacesLink } from "../workspaces/workspaces-links.ts";
+import {
+  taskLink,
+  workspaceLabelTasksLink,
+  workspaceResourceLink,
+  workspacesLink,
+} from "../workspaces/workspaces-links.ts";
 import { useComputerFilter } from "./computer-filter-preference.ts";
 import { usePaletteFavorites } from "./palette-favorites.ts";
 import { useSplitBeside } from "./pane-requests.ts";
@@ -52,6 +57,10 @@ export function usePaletteItemHandlers({
     openBot: (ref) => {
       closeForNavigation();
       void navigate(botLink(ref.environmentId, ref.botId));
+    },
+    openLabelTasks: (ref) => {
+      closeForNavigation();
+      void navigate(workspaceLabelTasksLink(ref.workspaceId, ref.labelId));
     },
     openTask: (ref) => {
       const key = routeKey(ref.taskId);

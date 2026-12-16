@@ -351,16 +351,12 @@ test.describe("桌面汇总账号下的电脑", () => {
     await input.press("a");
     await expect.poll(async () => (await readProbe(localSocket)).keys).toBe("61");
     expect((await readProbe(socket)).keys).toBe("7265");
-    const remoteStatus = page
-      .locator('[data-slot="computer-spaces"]')
-      .filter({
-        hasText: "beta",
-      })
-      .locator('[data-slot="status-dot"]')
-      .first();
+    const remoteStatus = page.locator('[data-slot="computer-spaces"]').filter({
+      hasText: "beta",
+    });
     await hostDaemon?.stop();
     // The retained remote scene can still open until the browser sees the disconnect.
-    await expect(remoteStatus).toHaveAttribute("title", "Offline", {
+    await expect(remoteStatus).toHaveAttribute("data-status", "offline", {
       timeout: 45_000,
     });
     await page.goForward();
@@ -376,7 +372,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     expect(await page.evaluate(() => history.length)).toBe(count);
     hostDaemon = runHostDaemon(remote.env);
     await hostDaemon.origin;
-    await expect(remoteStatus).toHaveAttribute("title", "Online", {
+    await expect(remoteStatus).toHaveAttribute("data-status", "online", {
       timeout: 45_000,
     });
     await failure
@@ -547,19 +543,15 @@ test.describe("桌面汇总账号下的电脑", () => {
       await expect(breadcrumb).toHaveAttribute("aria-label", "alpha tabs");
       await expect(row("alpha-agent")).toHaveAttribute("aria-current", "true");
       await expect(input).toBeFocused();
-      const remoteDot = page
-        .locator('[data-slot="computer-spaces"]')
-        .filter({
-          hasText: "beta",
-        })
-        .locator('[data-slot="status-dot"]')
-        .first();
-      await expect(remoteDot).toHaveAttribute("title", "Offline", {
+      const remoteStatus = page.locator('[data-slot="computer-spaces"]').filter({
+        hasText: "beta",
+      });
+      await expect(remoteStatus).toHaveAttribute("data-status", "offline", {
         timeout: 45_000,
       });
       hostDaemon = runHostDaemon(remote.env);
       await hostDaemon.origin;
-      await expect(remoteDot).toHaveAttribute("title", "Online", {
+      await expect(remoteStatus).toHaveAttribute("data-status", "online", {
         timeout: 45_000,
       });
       const selectionFrames = await page.evaluateHandle(() => {

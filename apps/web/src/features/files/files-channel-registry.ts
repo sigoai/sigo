@@ -1,21 +1,13 @@
 import {
-  createFilesChannelClient,
   FilesClientError,
   type FilesChannelClient,
   type FilesChannelStoreState,
 } from "@sigo/files/client";
-import {
-  FILES_CHANNEL_PATH,
-  MAX_FILES_FRAME_BYTES,
-  type FilesChannelEndReason,
-} from "@sigo/files/contract";
+import type { FilesChannelEndReason } from "@sigo/files/contract";
 import { createStore } from "@sigo/state";
 
-import { pageOrigin } from "../account/page-location.ts";
-import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { RemoteAccessRefused } from "../environment/remote-access.ts";
-import { openEnvironmentStreamTransport } from "../environment/stream-channel-transports.ts";
 import { clearWebEnvironment, webAccess } from "../security/access-scopes.ts";
 
 const clients = new Map<string, FilesChannelClient>();
@@ -35,7 +27,8 @@ function attachDocumentVisibility(key: string, client: FilesChannelClient): void
   });
 }
 
-function createLazyProtoLocalFilesClient(
+function createLazyProtoFilesClient(
+  envClient: EnvironmentClient,
   onEnd: (reason: FilesChannelEndReason) => void,
 ): FilesChannelClient {
   const store = createStore<FilesChannelStoreState>(() => ({
@@ -55,46 +48,36 @@ function createLazyProtoLocalFilesClient(
       return Promise.reject(new FilesClientError("disconnected", "Files channel client disposed."));
     }
     if (!loaded) {
-      loaded = Promise.all([
-        import("@sigo/files/proto"),
-        import("@sigo/secure-channel"),
-        import("@sigo/relay/channel-client"),
-      ]).then(
-        ([
-          { createProtoFilesChannelClient },
-          { openLocalSession },
-          { createLoopbackChannelCarrier },
-        ]) => {
-          const client = createProtoFilesChannelClient({
-            connect: (signal) =>
-              openLocalSession(
-                createLoopbackChannelCarrier(new URL(pageOrigin()), signal),
-                "initiator",
-              ),
-            closeSessionOnDispose: true,
-            onEnd,
-          });
-          if (disposed) {
-            client.dispose();
-            throw new FilesClientError("disconnected", "Files channel client disposed.");
+      loaded = import("@sigo/files/proto").then(({ createProtoFilesChannelClient }) => {
+        const client = createProtoFilesChannelClient({
+          connect: async (signal) => {
+            signal.throwIfAborted();
+            const channel = await envClient.channel();
+            signal.throwIfAborted();
+            return channel.protoSession();
+          },
+          onEnd,
+        });
+        if (disposed) {
+          client.dispose();
+          throw new FilesClientError("disconnected", "Files channel client disposed.");
+        }
+        inner = client;
+        if (!desiredVisible) client.setVisible?.(false);
+        for (const [root, paths] of pendingOpenFiles) {
+          for (const path of paths) {
+            client.trackOpenFile?.(root, path);
           }
-          inner = client;
-          if (!desiredVisible) client.setVisible?.(false);
-          for (const [root, paths] of pendingOpenFiles) {
-            for (const path of paths) {
-              client.trackOpenFile?.(root, path);
-            }
-          }
-          pendingOpenFiles.clear();
-          const sync = (): void => {
-            const next = client.store?.getState() ?? client.getState();
-            store.setState({ ...store.getState(), ...next });
-          };
-          sync();
-          unsubInner = client.subscribe(sync);
-          return client;
-        },
-      );
+        }
+        pendingOpenFiles.clear();
+        const sync = (): void => {
+          const next = client.store?.getState() ?? client.getState();
+          store.setState({ ...store.getState(), ...next });
+        };
+        sync();
+        unsubInner = client.subscribe(sync);
+        return client;
+      });
     }
     return loaded;
   }
@@ -181,21 +164,7 @@ export function getFilesChannelClient(envClient: EnvironmentClient): FilesChanne
       visibilityCleanups.delete(key);
     }
   };
-  const isHttpLoopback = envClient.target.via === "local" && /^https?:/i.test(pageOrigin());
-  const created =
-    envClient.target.via === "local" && (!readDesktopBridge() || isHttpLoopback)
-      ? createLazyProtoLocalFilesClient(onEnd)
-      : createFilesChannelClient({
-          connect: (events) =>
-            openEnvironmentStreamTransport(
-              envClient,
-              FILES_CHANNEL_PATH,
-              MAX_FILES_FRAME_BYTES,
-              "bulk",
-              events,
-            ),
-          onEnd,
-        });
+  const created = createLazyProtoFilesClient(envClient, onEnd);
   clients.set(key, created);
   if (envClient.access?.signal.aborted) created.dispose();
   else {

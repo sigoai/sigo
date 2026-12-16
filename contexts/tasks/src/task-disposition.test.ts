@@ -272,3 +272,50 @@ it("shows open descendants of hidden closed rows, in order and without cycling",
     fixture.close();
   }
 });
+
+it("restores each bulk field and rejects the whole Undo after an ABA edit", async () => {
+  const fixture = await startTaskStore();
+  try {
+    const first = await fixture.create("first", { priority: "low", ownerId: "owner" });
+    const second = await fixture.create("second", { statusId: "status_backlog" });
+    const patch = { statusId: "status_in_progress", priority: "high", ownerId: "other-member" };
+    const update = () =>
+      fixture.mutate("tasks.updateMany", {
+        ids: [first.id, second.id],
+        patch,
+        undoable: true,
+        via: "Codex",
+      });
+    const undo = (operationId: string, actor = "owner") =>
+      fixture.mutate("tasks.undoBulk", { operationId }, crypto.randomUUID(), actor);
+    const bulk = await update();
+    await expect(undo(bulk.mutationId, "other-member")).rejects.toMatchObject({ code: "CONFLICT" });
+    await fixture.mutate(UPDATE_TASK_MUTATION, { id: first.id, title: "New title", ...patch });
+    await undo(bulk.mutationId);
+    expect(await fixture.tasks()).toMatchObject([
+      {
+        id: first.id,
+        title: "New title",
+        priority: "low",
+        ownerId: "owner",
+        statusId: "status_planned",
+      },
+      { id: second.id, priority: "none", ownerId: null, statusId: "status_backlog" },
+    ]);
+    await expect(undo(bulk.mutationId)).rejects.toMatchObject({ code: "CONFLICT" });
+
+    const next = await update();
+    for (const priority of ["urgent", "high"]) {
+      await fixture.mutate(
+        UPDATE_TASK_MUTATION,
+        { id: second.id, priority },
+        crypto.randomUUID(),
+        "other-member",
+      );
+    }
+    await expect(undo(next.mutationId)).rejects.toThrow("Leen changed priority on PAY-2");
+    expect(await fixture.tasks()).toMatchObject([patch, patch]);
+  } finally {
+    fixture.close();
+  }
+});

@@ -225,6 +225,7 @@ export interface WorkspaceTasksContextValue {
   readonly isFirstLoad: boolean;
   readonly loadProgress: WorkspaceSyncProgress | null;
   readonly toastNotice: TaskToastNotice | null;
+  readonly onManageLabels?: (() => void) | undefined;
   readonly newTaskOpen: boolean;
   readonly newTaskInitialTitle: string | undefined;
   readonly newTaskInitialProjectId: string | undefined;
@@ -254,7 +255,7 @@ export interface WorkspaceTasksContextValue {
     label: string,
     undo: () => void,
     detail?: string,
-  ) => void;
+  ) => () => void;
   readonly showInfoToast: (message: string) => void;
   readonly dismissToast: () => void;
   readonly getAuthToken: () => Promise<string>;
@@ -292,6 +293,8 @@ export function updateCollabPendingCounts(
 }
 
 export interface WorkspaceTasksSyncProviderProps {
+  readonly linkedLabelId?: string | undefined;
+  readonly onManageLabels?: (() => void) | undefined;
   readonly workspace: Workspace | undefined;
   readonly members: readonly WorkspaceMember[];
   readonly currentAccountId?: string | null | undefined;

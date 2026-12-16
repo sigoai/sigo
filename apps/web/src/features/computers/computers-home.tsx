@@ -47,6 +47,7 @@ function SignedInHome({ service }: { service: URL }) {
             resource={linkedWorkspaceResource(search)}
             tab={search.tab}
             sharedExplainer={search.sharedExplainer}
+            taskLabel={search.taskLabel}
           />
           <StandaloneProjectCommandPalette />
         </BrowserAccountServiceContext>

@@ -297,16 +297,14 @@ impl SqliteStore {
         &self.inner.path
     }
 
-    /// Executes a write closure sequentially on the dedicated writer thread.
-    pub fn write<R, F>(&self, f: F) -> Result<R, StoreError>
-    where
-        R: Send + 'static,
-        F: FnOnce(&mut Connection) -> Result<R, StoreError> + Send + 'static,
-    {
-        let (reply_tx, reply_rx) = mpsc::sync_channel::<Result<R, StoreError>>(1);
+    fn run_writer_erased(
+        &self,
+        f: Box<dyn FnOnce(&mut Connection) + Send + 'static>,
+    ) -> Result<(), StoreError> {
+        let (done_tx, done_rx) = mpsc::sync_channel::<()>(1);
         let task: WriterTask = Box::new(move |conn| {
-            let result = f(conn);
-            let _ = reply_tx.send(result);
+            f(conn);
+            let _ = done_tx.send(());
         });
         {
             let guard = self.inner.writer_tx.lock().expect("writer tx lock");
@@ -316,7 +314,25 @@ impl SqliteStore {
             tx.send(WriterCommand::Run(task))
                 .map_err(|_| StoreError::WriterClosed)?;
         }
-        reply_rx.recv().map_err(|_| StoreError::WriterClosed)?
+        done_rx.recv().map_err(|_| StoreError::WriterClosed)
+    }
+
+    /// Executes a write closure sequentially on the dedicated writer thread.
+    pub fn write<R, F>(&self, f: F) -> Result<R, StoreError>
+    where
+        R: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<R, StoreError> + Send + 'static,
+    {
+        let slot: Arc<Mutex<Option<Result<R, StoreError>>>> = Arc::new(Mutex::new(None));
+        let slot_writer = Arc::clone(&slot);
+        self.run_writer_erased(Box::new(move |conn| {
+            let result = f(conn);
+            *slot_writer.lock().expect("writer result lock") = Some(result);
+        }))?;
+        slot.lock()
+            .expect("writer result lock")
+            .take()
+            .unwrap_or(Err(StoreError::WriterClosed))
     }
 
     /// Executes a read-only closure on a pooled `PRAGMA query_only = ON` connection.

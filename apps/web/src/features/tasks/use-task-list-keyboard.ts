@@ -1,9 +1,10 @@
 import { useEffect, useEffectEvent } from "react";
 
-import type { VirtualListItem } from "./task-list-items.ts";
+import { taskOccurrence, type VirtualListItem } from "./task-list-items.ts";
 import type { ActiveRowPickerKind } from "./task-list-row.tsx";
 import type { TaskLayout } from "./task-list-toolbar.tsx";
 import { isEditableShortcutTarget, isTaskComposingKey } from "./task-undo-stack.ts";
+import type { TaskListRowOrder } from "./use-task-list-rows.ts";
 
 interface UseTaskListKeyboardOptions {
   readonly canMutate: boolean;
@@ -11,8 +12,9 @@ interface UseTaskListKeyboardOptions {
   readonly layout: TaskLayout;
   readonly projectId: string | undefined;
   readonly flatItems: readonly VirtualListItem[];
-  readonly visibleTaskIds: readonly string[];
+  readonly getRowOrder: () => TaskListRowOrder;
   readonly activeTaskId: string | null;
+  readonly activeRowId: string | null;
   readonly onOpenTask: (task: import("@sigo/tasks/contract").TaskRow) => void;
   readonly openNewTask: (task?: undefined, projectId?: string) => void;
   readonly deleteTask: (task: import("@sigo/tasks/contract").TaskRow) => void;
@@ -20,6 +22,7 @@ interface UseTaskListKeyboardOptions {
   readonly setActivePicker: (
     picker: { readonly taskId: string; readonly kind: ActiveRowPickerKind } | null,
   ) => void;
+  readonly onSelectionShortcut: (event: KeyboardEvent, activeTaskId: string | null) => boolean;
   readonly scrollToTask: (taskId: string) => void;
 }
 
@@ -30,14 +33,16 @@ export function useTaskListKeyboard({
   layout,
   projectId,
   flatItems,
-  visibleTaskIds,
+  getRowOrder,
   activeTaskId,
+  activeRowId,
   onOpenTask,
   openNewTask,
   deleteTask,
   setSelectedTaskId,
   setActivePicker,
   scrollToTask,
+  onSelectionShortcut,
 }: UseTaskListKeyboardOptions) {
   const handleWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (isTaskComposingKey(event) || event.defaultPrevented) return;
@@ -60,13 +65,18 @@ export function useTaskListKeyboard({
     }
 
     if (layout === "kanban") return;
+    if (canMutate && onSelectionShortcut(event, activeRowId)) {
+      event.preventDefault();
+      return;
+    }
 
     // List navigation (`ArrowDown`/`J`, `ArrowUp`/`K`, `Enter`).
     if (!hasModifier && !event.shiftKey && (key === "ArrowDown" || lower === "j")) {
-      if (visibleTaskIds.length === 0) return;
+      const { visibleOccurrences } = getRowOrder();
+      if (visibleOccurrences.length === 0) return;
       event.preventDefault();
-      const currentIdx = activeTaskId ? visibleTaskIds.indexOf(activeTaskId) : -1;
-      const nextId = visibleTaskIds[Math.min(visibleTaskIds.length - 1, currentIdx + 1)];
+      const currentIdx = activeTaskId ? visibleOccurrences.indexOf(activeTaskId) : -1;
+      const nextId = visibleOccurrences[Math.min(visibleOccurrences.length - 1, currentIdx + 1)];
       if (nextId) {
         setSelectedTaskId(nextId);
         scrollToTask(nextId);
@@ -75,10 +85,11 @@ export function useTaskListKeyboard({
     }
 
     if (!hasModifier && !event.shiftKey && (key === "ArrowUp" || lower === "k")) {
-      if (visibleTaskIds.length === 0) return;
+      const { visibleOccurrences } = getRowOrder();
+      if (visibleOccurrences.length === 0) return;
       event.preventDefault();
-      const currentIdx = activeTaskId ? visibleTaskIds.indexOf(activeTaskId) : 0;
-      const prevId = visibleTaskIds[Math.max(0, currentIdx - 1)];
+      const currentIdx = activeTaskId ? visibleOccurrences.indexOf(activeTaskId) : 0;
+      const prevId = visibleOccurrences[Math.max(0, currentIdx - 1)];
       if (prevId) {
         setSelectedTaskId(prevId);
         scrollToTask(prevId);
@@ -92,7 +103,7 @@ export function useTaskListKeyboard({
       }
       const task = flatItems.find(
         (item): item is Extract<VirtualListItem, { kind: "task" }> =>
-          item.kind === "task" && item.task.id === activeTaskId,
+          item.kind === "task" && taskOccurrence(item) === activeTaskId,
       )?.task;
       if (task) {
         event.preventDefault();
@@ -102,6 +113,14 @@ export function useTaskListKeyboard({
     }
 
     if (!canMutate || !activeTaskId) return;
+
+    if (!hasModifier && !event.shiftKey && lower === "l") {
+      event.preventDefault();
+      setSelectedTaskId(activeTaskId);
+      scrollToTask(activeTaskId);
+      setActivePicker({ taskId: activeTaskId, kind: "labels" });
+      return;
+    }
 
     // Single-key row property shortcuts (`S`, `P`, `A`, `Shift D`) and Delete (`Meta+Backspace`).
     if (!hasModifier && !event.shiftKey && lower === "s") {
@@ -140,7 +159,7 @@ export function useTaskListKeyboard({
     ) {
       const task = flatItems.find(
         (item): item is Extract<VirtualListItem, { kind: "task" }> =>
-          item.kind === "task" && item.task.id === activeTaskId,
+          item.kind === "task" && taskOccurrence(item) === activeTaskId,
       )?.task;
       if (task) {
         event.preventDefault();

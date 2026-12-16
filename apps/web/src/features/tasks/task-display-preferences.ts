@@ -1,17 +1,50 @@
 import { createPersistedStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
-import type { SubTaskDisplayMode } from "@sigo/tasks/contract";
+import {
+  EMPTY_TASK_LABEL_FILTER,
+  type SubTaskDisplayMode,
+  type TaskLabelFilter,
+  type TaskLabelGroupRow,
+} from "@sigo/tasks/contract";
+import { useCallback, useMemo } from "react";
 import { z } from "zod";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
+
+const labelId = z.string().min(1).max(64);
+const labelOptionsSchema = z
+  .array(z.union([labelId, z.null(), z.object({ groupId: labelId })]))
+  .max(551);
+const labelFilterSchema = z.object({
+  any: labelOptionsSchema,
+  all: labelOptionsSchema,
+  none: labelOptionsSchema,
+});
+
+const groupingSchema = z.union([
+  z.enum(["status", "project", "label"]),
+  z.templateLiteral(["label-group:", z.string().min(1).max(64)]),
+]);
+
+const defaultGrouping = { grouping: "status" as const, showCompleted: false };
 
 const taskDisplay = createPersistedStore({
   key: { name: "sigo:task-display:v1", medium: "localStorage", retention: "device" },
   schema: z.object({
     subTasks: z.enum(["nested", "flat", "hidden"]),
     collapsedTaskIds: z.array(z.string()),
+    groupingByView: z
+      .record(
+        z.string(),
+        z.object({
+          grouping: groupingSchema,
+          showCompleted: z.boolean(),
+        }),
+      )
+      .default({}),
+    labelFilters: z.record(z.string(), labelFilterSchema).default({}),
   }),
-  defaultValue: { subTasks: "nested", collapsedTaskIds: [] },
+  defaultValue: { subTasks: "nested", collapsedTaskIds: [], labelFilters: {}, groupingByView: {} },
   storage: localPreferenceStorage,
   register: true,
 });
@@ -21,7 +54,8 @@ export function useTaskDisplayPreferences() {
   const collapsedTaskIds = useStore(taskDisplay, (state) => state.collapsedTaskIds);
   return {
     subTasks,
-    collapsedTaskIds: new Set(collapsedTaskIds),
+    // Stable identity keeps the collection query from reprojecting 10,000 Tasks on toolbar renders.
+    collapsedTaskIds: useMemo(() => new Set(collapsedTaskIds), [collapsedTaskIds]),
     setSubTasks: (subTasks: SubTaskDisplayMode) => {
       taskDisplay.update((current) => ({ ...current, subTasks }));
     },
@@ -36,5 +70,74 @@ export function useTaskDisplayPreferences() {
         };
       });
     },
+  };
+}
+
+export function useSavedTaskLabelFilter(
+  accountId: string | null | undefined,
+  workspaceId: string,
+  projectId: string | undefined,
+) {
+  const key = JSON.stringify([accountId, workspaceId, projectId]);
+  const value = useStore(
+    taskDisplay,
+    (state) => state.labelFilters[key] ?? EMPTY_TASK_LABEL_FILTER,
+  );
+  // The filter normalization effect subscribes to this setter for the current storage key.
+  const setValue = useCallback(
+    (filter: TaskLabelFilter) => {
+      taskDisplay.update((current) => {
+        const previous = current.labelFilters[key] ?? EMPTY_TASK_LABEL_FILTER;
+        if (JSON.stringify(previous) === JSON.stringify(filter)) return current;
+        const labelFilters = { ...current.labelFilters };
+        if (filter.any.length + filter.all.length + filter.none.length === 0)
+          delete labelFilters[key];
+        else
+          labelFilters[key] = {
+            any: [...filter.any],
+            all: [...filter.all],
+            none: [...filter.none],
+          };
+        return { ...current, labelFilters };
+      });
+    },
+    [key],
+  );
+  return { value, setValue };
+}
+
+export function useTaskGrouping(
+  accountId: string | null,
+  workspaceId: string,
+  projectId: string | undefined,
+  groups: ReadonlyMap<string, TaskLabelGroupRow>,
+) {
+  const key = JSON.stringify([accountId, workspaceId, projectId]);
+  const value = useStore(taskDisplay, (state) => state.groupingByView[key] ?? defaultGrouping);
+  function save(change: Partial<typeof value>) {
+    taskDisplay.update((current) => ({
+      ...current,
+      groupingByView: {
+        ...current.groupingByView,
+        [key]: { ...(current.groupingByView[key] ?? defaultGrouping), ...change },
+      },
+    }));
+  }
+  const storedGrouping = value.grouping;
+  const groupId = storedGrouping.startsWith("label-group:")
+    ? storedGrouping.slice("label-group:".length)
+    : undefined;
+  const labelGroup = groupId === undefined ? undefined : groups.get(groupId);
+  const grouping = groupId !== undefined && !labelGroup ? "status" : storedGrouping;
+  const availableLabelGroups = [...groups.values()].sort((left, right) =>
+    left.name.localeCompare(right.name),
+  );
+  return {
+    grouping,
+    labelGroup,
+    groupByLabel: grouping === "label" || labelGroup !== undefined,
+    availableLabelGroups,
+    showCompleted: value.showCompleted,
+    saveGrouping: save,
   };
 }

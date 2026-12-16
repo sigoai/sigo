@@ -210,8 +210,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await window.goto(new URL("/", window.url()).href);
     await showAllDesktopComputers(window);
     const tokyo = group(spaces, 1);
-    const dot = tokyo.locator('[data-slot="status-dot"]').first();
-    await expect(dot).toHaveAttribute("title", "Online", {
+    await expect(tokyo).toHaveAttribute("data-status", "online", {
       timeout: 45_000,
     });
 
@@ -229,7 +228,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     const desktopDevice = listedDevice();
     expect(desktopDevice).toBeDefined();
     expect((await runDevicesAsync(remote.env, "revoke", desktopDevice!)).code).toBe(0);
-    await expect(dot).toHaveAttribute("title", "Unable to access", {
+    await expect(tokyo).toHaveAttribute("data-status", "refused", {
       timeout: 45_000,
     });
     const refused = tokyo.locator('[data-slot="computer-refused"]');
@@ -241,14 +240,14 @@ test.describe("桌面汇总账号下的电脑", () => {
     // That computer restores this device: after rejection, the header stops polling on its own and stays "Unable to access" (does not auto-recover on the 10s poll)...
     expect((await runDevicesAsync(remote.env, "restore", desktopDevice!)).code).toBe(0);
     await window.waitForTimeout(12_000);
-    await expect(dot).toHaveAttribute("title", "Unable to access");
+    await expect(tokyo).toHaveAttribute("data-status", "refused");
     // ...clicking "Retry" re-reads the directory, reconnects, and returns to Online.
     await refused
       .getByRole("button", {
         name: "Retry",
       })
       .click();
-    await expect(dot).toHaveAttribute("title", "Online", {
+    await expect(tokyo).toHaveAttribute("data-status", "online", {
       timeout: 30_000,
     });
     await expect(refused).toHaveCount(0);
@@ -291,13 +290,9 @@ test.describe("桌面汇总账号下的电脑", () => {
     await window.goto(new URL("/", window.url()).href);
     await showAllDesktopComputers(window);
     const tokyo = group(spaces, 1);
-    await expect(tokyo.locator('[data-slot="status-dot"]').first()).toHaveAttribute(
-      "title",
-      "Online",
-      {
-        timeout: 45_000,
-      },
-    );
+    await expect(tokyo).toHaveAttribute("data-status", "online", {
+      timeout: 45_000,
+    });
     await expect(spaceRow(tokyo, "beta")).toBeVisible({
       timeout: 30_000,
     });
@@ -469,13 +464,9 @@ test.describe("桌面汇总账号下的电脑", () => {
     if (!pending) throw new Error("Missing matching remote approval.");
     const approved = await runDevicesAsync(remote.env, "approve", pending);
     expect(approved.code, approved.output).toBe(0);
-    await expect(tokyo.locator('[data-slot="status-dot"]').first()).toHaveAttribute(
-      "title",
-      "Online",
-      {
-        timeout: 45_000,
-      },
-    );
+    await expect(tokyo).toHaveAttribute("data-status", "online", {
+      timeout: 45_000,
+    });
     await expect(create(tokyo)).toBeVisible({
       timeout: 30_000,
     });

@@ -74,6 +74,9 @@ function mapLayoutRpcErrorToReply(error: unknown): ChannelRead {
     if (domainCode === CONTROL_DENIED_DOMAIN_CODE || status === StatusCode.PERMISSION_DENIED) {
       return layoutJsonReply(403, { error: domainCode || CONTROL_DENIED_DOMAIN_CODE });
     }
+    if (status === StatusCode.UNAUTHENTICATED) {
+      return layoutJsonReply(401, { error: domainCode || "session_required" });
+    }
     if (domainCode === OUTCOME_UNKNOWN_DOMAIN_CODE || status === StatusCode.DEADLINE_EXCEEDED) {
       return layoutJsonReply(504, { error: OUTCOME_UNKNOWN_DOMAIN_CODE, outcomeUnknown: true });
     }

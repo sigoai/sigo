@@ -27,6 +27,9 @@ test("desktop and browser resolve the same Local owner client and route Environm
     followInbox: () => () => {},
     approvalStatus: () => ({ state: { status: "live" } }),
     cancelApproval: async () => {},
+    protoSession() {
+      throw new Error("Unexpected session.");
+    },
     probe() {},
     detach() {},
     retire() {},

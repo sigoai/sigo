@@ -183,7 +183,9 @@ export async function reconnectEnvironmentProjection(
       .post(CORE_POWER_PATH, { json: { event: "resume", at: Date.now() } })
       .catch(() => undefined);
   }
-  store?.reconnect(options);
+  // Explicit retries clear the retained error state immediately so an in-flight open can present while the new stream connects.
+  if (options.force) store?.retry();
+  else store?.reconnect(options);
 }
 
 export function probeEnvironmentProjection(client: EnvironmentClient): void {

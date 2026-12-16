@@ -293,6 +293,15 @@ fn completes_computers_tasks_local_and_remote_agents_from_cache() {
     let (code, stdout, stderr) =
         run_complete(&state, service, &["zsh", "task", "view", "PAY-500"], &[]);
     assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(0), "", ""));
+    for prefix in ["PAY-4", "PA", "Reconcile"] {
+        let (code, stdout, stderr) =
+            run_complete(&state, service, &["zsh", "task", "view", prefix], &[]);
+        assert_eq!(
+            (code, stdout.as_str(), stderr.as_str()),
+            (Some(0), "PAY-499\tReconcile invoices 499\n", ""),
+            "prefix {prefix}"
+        );
+    }
 
     // 3. Local agent fish + delimiter percent-encoding
     let (code, stdout, stderr) =
@@ -372,6 +381,9 @@ fn rejects_insecure_permissions_and_revoked_receipts() {
     }
     let (code, stdout, stderr) =
         run_complete(&state, service, &["bash", "computer", "view", "Build"], &[]);
+    assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(0), "", ""));
+    let (code, stdout, stderr) =
+        run_complete(&state, service, &["zsh", "task", "view", "PAY-499"], &[]);
     assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(0), "", ""));
 
     // Group/world-readable cache dir rejects even local agents

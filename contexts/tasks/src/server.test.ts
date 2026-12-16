@@ -156,9 +156,9 @@ describe("Task SQLite v3 upgrade", () => {
         const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
         kernel.ensureMigrated();
 
-        expect(listAppliedMigrations(store, "tasks").map(({ version }) => version)).toEqual([
-          1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
-        ]);
+        expect(listAppliedMigrations(store, "tasks").map(({ version }) => version)).toEqual(
+          TASKS_DO_MIGRATIONS.migrations.map(({ version }) => version),
+        );
         const migrated = store.all("SELECT * FROM tasks");
         expect(migrated).toEqual(originalTasks.map((task) => expect.objectContaining(task)));
         expect(migrated).toMatchObject([
@@ -170,17 +170,26 @@ describe("Task SQLite v3 upgrade", () => {
             "task_deleted_number_idx",
             "task_owner_idx",
             "task_deleted_at_idx",
+            "task_labels_live_name_idx",
+            "task_label_assignments_by_label_idx",
+            "task_label_assignment_writes",
+            "task_label_undo_operations",
+            "task_label_undo_targets",
           ]),
         );
+        expect(store.all("SELECT * FROM task_label_assignments")).toEqual([]);
         expect(objects.filter((name) => name.startsWith("task_items"))).toEqual([]);
         expect(
           store.get(`
-            SELECT note, previous_owner_name, next_owner_name FROM task_events WHERE id = 'event-1'
+            SELECT note, previous_owner_name, next_owner_name, via, reason
+            FROM task_events WHERE id = 'event-1'
           `),
         ).toEqual({
           note: "Original event",
           previous_owner_name: preview ? null : "Ada",
           next_owner_name: preview ? null : "Mina",
+          via: null,
+          reason: null,
         });
         expect(store.all("SELECT body FROM task_comments")).toEqual(
           preview ? [{ body: "Original comment" }] : [],
@@ -340,7 +349,13 @@ describe("createTasksWorkspaceModule", () => {
         accountId: "member-1",
         mutationId: "m-upd-status",
         type: UPDATE_TASK_MUTATION,
-        payload: { id: "task-1", statusId: "status_in_progress", dueDate: "2026-12-25" },
+        payload: {
+          id: "task-1",
+          statusId: "status_in_progress",
+          dueDate: "2026-12-25",
+          via: "Codex",
+          reason: "A WebKit test now reproduces it.",
+        },
       });
       const parsedAfterStatus = updateTaskResultSchema.parse(afterStatus.result);
       expect(parsedAfterStatus.task.priority).toBe("urgent");
@@ -379,6 +394,14 @@ describe("createTasksWorkspaceModule", () => {
         payload: { taskId: "task-1" },
       });
       const { events } = listTaskEventsResultSchema.parse(eventsRaw);
+      for (const event of events.slice(2, 4)) {
+        expect(event).toMatchObject({
+          actorAccountId: "member-1",
+          via: "Codex",
+          reason: "A WebKit test now reproduces it.",
+        });
+      }
+      expect(events[0]).not.toHaveProperty("via");
       expect(
         events.map((e) => ({
           kind: e.kind,

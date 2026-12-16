@@ -1,7 +1,14 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { TASKS_COLLECTION } from "../contract.ts";
+import { taskBulkMigration } from "./task-bulk-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
+import {
+  taskLabelsSql,
+  taskLabelUndoSql,
+  taskLabelGroupsSql,
+  taskLabelRestoreUndoSql,
+} from "./task-label-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
@@ -232,5 +239,36 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
           ON task_description_conversions (source_task_id);
       `,
     },
+    { version: 13, name: "task_labels_and_assignments", sql: taskLabelsSql },
+    {
+      version: 14,
+      name: "record_task_write_attribution",
+      sql: `
+        ALTER TABLE task_events ADD COLUMN via TEXT;
+        ALTER TABLE task_events ADD COLUMN reason TEXT;
+      `,
+    },
+    taskBulkMigration,
+    { version: 16, name: "task_label_undo", sql: taskLabelUndoSql },
+    { version: 17, name: "task_label_groups", sql: taskLabelGroupsSql },
+    {
+      version: 18,
+      name: "task_label_merge_undo",
+      sql: `
+        ALTER TABLE task_labels ADD COLUMN merge_operation_id TEXT;
+        ALTER TABLE task_labels ADD COLUMN merge_actor_id TEXT;
+      `,
+    },
+    {
+      version: 19,
+      name: "task_label_lifecycle",
+      sql: `
+        ALTER TABLE task_labels ADD COLUMN lifecycle_operation_id TEXT;
+        ALTER TABLE task_labels ADD COLUMN lifecycle_actor_id TEXT;
+        ALTER TABLE task_labels ADD COLUMN deleted_by_name TEXT;
+        CREATE INDEX task_labels_deleted_idx ON task_labels (deleted_at) WHERE deleted_at IS NOT NULL;
+      `,
+    },
+    { version: 20, name: "task_label_restore_undo", sql: taskLabelRestoreUndoSql },
   ],
 };

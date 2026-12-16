@@ -25,6 +25,7 @@ import {
   TaskPriorityIcon,
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
+import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
@@ -33,13 +34,15 @@ import {
   TaskStatusPicker,
 } from "./task-pickers.tsx";
 import { TaskProjectLabel } from "./task-project-picker.tsx";
+import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
+import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 // Single virtualized Task row matching DeskTaskList (Decision 0072, 0073, 0124, SIGO-653).
 // Displays priority, identifier (or muted `KEY-...` while pending), status glyph, title,
 // due date (only within 7 days or overdue), owner avatar, and updated relative time.
 // For Guests, every property renders as plain text with zero pickers, hover affordances, or disabled controls.
 
-export type ActiveRowPickerKind = "status" | "priority" | "owner" | "dueDate";
+export type ActiveRowPickerKind = "status" | "priority" | "owner" | "dueDate" | "labels";
 
 export interface TaskListRowProps {
   readonly task: TaskRow;
@@ -58,8 +61,11 @@ export interface TaskListRowProps {
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
   readonly memberNameById: ReadonlyMap<string, string>;
   readonly selected: boolean;
+  readonly selection?: (TaskSelectionToggle & { readonly visible: boolean }) | undefined;
   readonly canMutate: boolean;
   readonly activePicker: ActiveRowPickerKind | null;
+  readonly labels?: WorkspaceTaskLabels;
+  readonly excludedLabelId?: string | undefined;
   readonly onActivePickerChange: (picker: ActiveRowPickerKind | null) => void;
   readonly onSelectRow: () => void;
   readonly onOpenTask: () => void;
@@ -82,8 +88,11 @@ export function TaskListRow({
   onOpenProject,
   memberNameById,
   selected,
+  selection,
   canMutate,
   activePicker,
+  labels,
+  excludedLabelId,
   onActivePickerChange,
   onSelectRow,
   onOpenTask,
@@ -105,6 +114,7 @@ export function TaskListRow({
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const depth = hierarchy?.depth ?? 0;
   const indent = Math.min(depth, 3) * 6;
+  const gutter = selection ? 7 : 0;
   const parent = hierarchy?.parent;
   const prefix = parent ? `${parent.title} ` : "";
   const level = depth > 0 ? `, level ${String(depth + 1)}` : "";
@@ -123,15 +133,40 @@ export function TaskListRow({
       data-task-id={task.id}
       data-depth={depth}
       data-selected={selected ? "true" : undefined}
+      data-bulk-selected={selection?.checked === true ? "true" : undefined}
       onMouseEnter={onSelectRow}
+      onClickCapture={(event) => {
+        if (
+          !selection ||
+          !event.shiftKey ||
+          !(event.target instanceof Element) ||
+          !event.currentTarget.contains(event.target) ||
+          event.target.closest("button, [role=button], [role=checkbox]")
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        onSelectRow();
+        selection.toggle(true);
+      }}
       style={
-        indent ? { paddingInlineStart: `calc(var(--spacing) * ${String(7 + indent)})` } : undefined
+        indent || gutter
+          ? { paddingInlineStart: `calc(var(--spacing) * ${String(7 + indent + gutter)})` }
+          : undefined
       }
       className={cn(
         "group relative flex h-9 items-center gap-2.5 rounded-row pr-3 pl-7 text-fg",
-        selected ? "bg-fill-selected" : "hover:bg-fill-hover",
+        selected || selection?.checked === true ? "bg-fill-selected" : "hover:bg-fill-hover",
       )}
     >
+      {selection && (
+        <TaskSelectionCheckbox
+          label={`Select ${task.identifier ?? task.title}`}
+          selection={selection}
+          visible={selection.visible}
+          onFocus={onSelectRow}
+        />
+      )}
       {hierarchy?.expanded !== undefined && (
         <button
           type="button"
@@ -139,7 +174,7 @@ export function TaskListRow({
           aria-expanded={hierarchy.expanded}
           onClick={hierarchy.onToggle}
           className="absolute grid size-7 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-          style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent)})` }}
+          style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent + gutter)})` }}
         >
           <ChevronRight
             aria-hidden="true"
@@ -222,7 +257,7 @@ export function TaskListRow({
           onSelectRow();
           onOpenTask();
         }}
-        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-body-lg text-fg no-underline outline-none focus-visible:underline"
+        className="flex min-h-6 min-w-6 flex-1 items-center gap-1.5 overflow-hidden text-body-lg text-fg no-underline outline-none focus-visible:underline"
       >
         {parent && (
           <>
@@ -236,10 +271,14 @@ export function TaskListRow({
         <span className="min-w-0 truncate">{task.title}</span>
       </a>
 
-      <SubTaskProgressChip progress={hierarchy?.progress} largeTarget />
+      <SubTaskProgressChip
+        progress={hierarchy?.progress}
+        appearance="plain"
+        readOnly={!canMutate}
+      />
 
-      {/* Due date badge (shown only within 7 days or overdue; picker still opens via Shift+D) */}
-      {canMutate ? (
+      {/* The keyboard shortcut mounts a picker even when the row has no due date badge. */}
+      {canMutate && (showDue || activePicker === "dueDate") ? (
         <TaskDueDatePicker
           value={task.dueDate}
           now={now}
@@ -258,7 +297,7 @@ export function TaskListRow({
                   onSelectRow();
                 }}
                 className={cn(
-                  "inline-flex h-5 flex-none cursor-pointer items-center gap-1 rounded-capsule border-0 bg-transparent px-1.5 text-label ring-1 ring-line-hair outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
+                  "inline-flex h-5 flex-none cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-1 text-label outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
                   dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
                 )}
               >
@@ -271,11 +310,13 @@ export function TaskListRow({
             )
           }
         />
+      ) : canMutate ? (
+        <span aria-hidden="true" className="size-0 flex-none" />
       ) : showDue ? (
         <span
           title="Due date"
           className={cn(
-            "inline-flex h-5 flex-none items-center gap-1 rounded-capsule px-1.5 text-label ring-1 ring-line-hair",
+            "inline-flex h-5 flex-none items-center gap-1 px-1 text-label",
             dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
           )}
         >
@@ -298,6 +339,18 @@ export function TaskListRow({
             <TaskProjectLabel project={project} />
           </span>
         ))}
+
+      {labels && (
+        <TaskLabelControls
+          task={task}
+          labels={labels}
+          mode="row"
+          excludedLabelId={excludedLabelId}
+          canMutate={canMutate}
+          open={activePicker === "labels"}
+          onOpenChange={(open) => onActivePickerChange(open ? "labels" : null)}
+        />
+      )}
 
       {/* Owner avatar */}
       {canMutate ? (

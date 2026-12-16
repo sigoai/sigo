@@ -6,6 +6,8 @@ import type {
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
+import type { TaskLabelSection } from "./task-label-grouping.ts";
+
 export type VirtualListItem =
   | {
       readonly kind: "open-header";
@@ -20,8 +22,41 @@ export type VirtualListItem =
       readonly kind: "project-header";
       readonly project: WorkspaceProject | undefined;
       readonly count: number;
+      readonly taskIds: readonly string[];
     }
-  | ({ readonly kind: "task" } & TaskListPresentationRow);
+  | {
+      readonly kind: "label-header";
+      readonly section: TaskLabelSection;
+      readonly taskIds: readonly string[];
+    }
+  | ({
+      readonly kind: "task";
+      readonly section?: TaskLabelSection;
+      readonly occurrence?: string;
+    } & TaskListPresentationRow);
+
+export function flattenLabelSections(sections: readonly TaskLabelSection[]): VirtualListItem[] {
+  const items: VirtualListItem[] = [];
+  for (const section of sections) {
+    items.push({ kind: "label-header", section, taskIds: section.tasks.map(({ id }) => id) });
+    const labelId = section.label?.id ?? "";
+    const prefix = `${labelId.length}:${labelId}`;
+    for (const task of section.tasks) {
+      items.push({ kind: "task", task, depth: 0, section, occurrence: prefix + task.id });
+    }
+  }
+  return items;
+}
+
+export function taskOccurrence(item: Extract<VirtualListItem, { kind: "task" }>): string {
+  return item.occurrence ?? item.task.id;
+}
+
+export function virtualItemKey(item: VirtualListItem, index: number): string {
+  if (item.kind === "task") return "task-" + taskOccurrence(item);
+  if (item.kind === "label-header") return "label-" + (item.section.label?.id ?? "");
+  return item.kind + "-" + String(index);
+}
 
 export function flattenGroups(
   groups: readonly TaskCategoryGroup[],
@@ -41,43 +76,55 @@ export function flattenGroups(
 export function flattenProjects(
   groups: readonly TaskCategoryGroup[],
   projects: ReadonlyMap<string, WorkspaceProject>,
+  expandedClosed?: ReadonlySet<TaskStatusCategory>,
 ): VirtualListItem[] {
-  const grouped = new Map<string | null, { count: number; rows: TaskListPresentationRow[] }>();
+  const grouped = new Map<string | null, { ids: string[]; rows: TaskListPresentationRow[] }>();
   function projectBucket(task: TaskRow) {
     const id = task.projectId !== null && projects.has(task.projectId) ? task.projectId : null;
     const existing = grouped.get(id);
     if (existing) return existing;
-    const bucket = { count: 0, rows: [] as TaskListPresentationRow[] };
+    const bucket = { ids: [], rows: [] as TaskListPresentationRow[] };
     grouped.set(id, bucket);
     return bucket;
   }
   for (const group of groups) {
-    for (const task of group.tasks) projectBucket(task).count += 1;
+    if (group.isClosed && expandedClosed) continue;
+    for (const task of group.tasks) projectBucket(task).ids.push(task.id);
     for (const row of group.listRows ?? []) projectBucket(row.task).rows.push(row);
   }
   const items: VirtualListItem[] = [];
   for (const [id, project] of [...projects, [null, undefined]] as const) {
     const bucket = grouped.get(id);
     if (!bucket) continue;
-    items.push({ kind: "project-header", project, count: bucket.count });
+    items.push({ kind: "project-header", project, count: bucket.ids.length, taskIds: bucket.ids });
     for (const row of bucket.rows) items.push({ kind: "task", ...row });
+  }
+  if (expandedClosed) {
+    items.push(
+      ...flattenGroups(
+        groups.filter((group) => group.isClosed),
+        expandedClosed,
+      ),
+    );
   }
   return items;
 }
 
 export function itemRowHeight(item: VirtualListItem | undefined): number {
   if (!item) return 36;
-  if (item.kind === "open-header" || item.kind === "project-header") return 42;
+  if (item.kind === "open-header" || item.kind === "project-header" || item.kind === "label-header")
+    return 42;
   if (item.kind === "closed-header") return 38;
   return 36;
 }
 
 export function buildFallbackVirtualRows(items: readonly VirtualListItem[], limit: number) {
-  const rows: { readonly key: number; readonly index: number; readonly start: number }[] = [];
+  const rows: { readonly key: string; readonly index: number; readonly start: number }[] = [];
   let offset = 0;
   const count = Math.min(items.length, limit);
   for (let index = 0; index < count; index += 1) {
-    rows.push({ key: index, index, start: offset });
+    const item = items[index];
+    if (item) rows.push({ key: virtualItemKey(item, index), index, start: offset });
     offset += itemRowHeight(items[index]);
   }
   return { rows, totalHeight: offset };

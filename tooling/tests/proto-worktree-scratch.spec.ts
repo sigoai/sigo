@@ -209,12 +209,9 @@ test("proto worktree, scratch, agent availability, and local agent limits work e
     await page.goto(local.href);
 
     const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-    await expect(
-      sidebar
-        .locator('[data-slot="space-row"]')
-        .filter({ hasText: "demo" })
-        .locator('[data-slot="space-branch"]'),
-    ).toHaveText("main", { timeout: 20_000 });
+    const demoRow = sidebar.locator('[data-slot="space-row"]').filter({ hasText: "demo" });
+    await expect(demoRow).toHaveAttribute("data-branch", "main", { timeout: 20_000 });
+    await expect(demoRow.locator('[data-slot="space-branch"]')).toHaveCount(0);
 
     // Open Create menu -> verifies proto `/api/layout/agent-availability` in real browser,
     // then choose "Open worktree..." -> verifies proto `/api/worktrees/catalog` and `/api/worktrees/enter`.
@@ -239,10 +236,13 @@ test("proto worktree, scratch, agent availability, and local agent limits work e
     };
     expect(afterLayout.value?.spaces?.some((sp) => sp.folder === idleWt)).toBe(true);
 
-    // Click Scratch toggle -> verifies proto `/api/scratch/summon` in real browser.
-    const scratchToggle = page.locator(".workbench-tabs [data-scratch-toggle]");
-    await expect(scratchToggle).toBeEnabled({ timeout: 10_000 });
-    await scratchToggle.click();
+    // Open Scratch from the tab Create menu -> verifies proto `/api/scratch/summon` in real browser.
+    const createButton = page.locator(".workbench-tabs").getByRole("button", { name: "Create" });
+    await expect(createButton).toBeEnabled({ timeout: 10_000 });
+    await createButton.click();
+    const openScratch = page.getByRole("menuitem", { name: "New Scratch Terminal" });
+    await expect(openScratch).toBeEnabled({ timeout: 10_000 });
+    await openScratch.click();
     const scratchSheet = page.locator("[data-scratch-sheet]");
     await expect(scratchSheet).toBeVisible({ timeout: 15_000 });
     await expect(scratchSheet).toHaveAttribute("data-scratch-address", /.+/);

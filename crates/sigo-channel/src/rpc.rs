@@ -589,6 +589,9 @@ pub type RpcHandlerFn = Arc<
         + Sync,
 >;
 
+type ErasedUnaryBytesHandler =
+    Arc<dyn Fn(Vec<u8>, RpcContext) -> BoxFuture<'static, Result<Vec<u8>, Trailer>> + Send + Sync>;
+
 /// Generic ADR-0072 RPC server running over a `MuxSession`.
 pub struct RpcServer {
     session: MuxSession,
@@ -618,35 +621,18 @@ impl RpcServer {
         F: Fn(Vec<u8>, RpcContext) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
     {
-        let handler = Arc::new(handler);
+        let handler: ErasedUnaryBytesHandler =
+            Arc::new(move |body, ctx| Box::pin(handler(body, ctx)));
+        self.handle_unary_bytes_erased(method.into(), handler);
+    }
+
+    fn handle_unary_bytes_erased(&self, method: String, handler: ErasedUnaryBytesHandler) {
         self.handle(
             method,
             Arc::new(move |req, resp, ctx| {
                 let handler = Arc::clone(&handler);
                 Box::pin(async move {
-                    let first = req
-                        .recv_bytes()
-                        .await
-                        .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?;
-                    let Some(body) = first else {
-                        return Err(Trailer::error(
-                            StatusCode::InvalidArgument,
-                            "",
-                            "Missing request message.",
-                        ));
-                    };
-                    if req
-                        .recv_bytes()
-                        .await
-                        .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?
-                        .is_some()
-                    {
-                        return Err(Trailer::error(
-                            StatusCode::InvalidArgument,
-                            "",
-                            "Expected a single request message.",
-                        ));
-                    }
+                    let body = read_single_unary_request(&req).await?;
                     let reply = handler(body, ctx.clone()).await?;
                     if !ctx.is_cancelled() {
                         resp.send_bytes(&reply)
@@ -701,6 +687,33 @@ impl RpcServer {
             }
         })
     }
+}
+
+async fn read_single_unary_request(req: &RpcRequestReader) -> Result<Vec<u8>, Trailer> {
+    let first = req
+        .recv_bytes()
+        .await
+        .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?;
+    let Some(body) = first else {
+        return Err(Trailer::error(
+            StatusCode::InvalidArgument,
+            "",
+            "Missing request message.",
+        ));
+    };
+    if req
+        .recv_bytes()
+        .await
+        .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?
+        .is_some()
+    {
+        return Err(Trailer::error(
+            StatusCode::InvalidArgument,
+            "",
+            "Expected a single request message.",
+        ));
+    }
+    Ok(body)
 }
 
 async fn send_trailer_and_close(stream: &MuxStream, trailer: &Trailer) {

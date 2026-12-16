@@ -57,12 +57,13 @@ function toLocalIsoDate(date: Date): string {
 }
 
 export interface TaskStatusPickerProps {
-  readonly value: string;
+  readonly value: string | undefined;
   readonly statuses: readonly TaskStatusRow[];
   readonly onChange: (statusId: string) => void;
   readonly open?: boolean | undefined;
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
   readonly readOnly?: boolean | undefined;
+  readonly side?: "top" | "bottom" | undefined;
   readonly align?: "start" | "center" | "end" | undefined;
   readonly trigger?: ReactNode | undefined;
   readonly className?: string | undefined;
@@ -76,6 +77,7 @@ export function TaskStatusPicker({
   onOpenChange,
   readOnly = false,
   align = "start",
+  side,
   trigger,
   className,
 }: TaskStatusPickerProps) {
@@ -108,7 +110,7 @@ export function TaskStatusPicker({
           </button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} aria-label="Change status" className="w-52">
+      <DropdownMenuContent side={side} align={align} aria-label="Change status" className="w-52">
         {statuses.map((status) => {
           const selected = status.id === value;
           return (
@@ -129,11 +131,12 @@ export function TaskStatusPicker({
 }
 
 export interface TaskPriorityPickerProps {
-  readonly value: TaskPriority;
+  readonly value: TaskPriority | undefined;
   readonly onChange: (priority: TaskPriority) => void;
   readonly open?: boolean | undefined;
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
   readonly readOnly?: boolean | undefined;
+  readonly side?: "top" | "bottom" | undefined;
   readonly align?: "start" | "center" | "end" | undefined;
   readonly trigger?: ReactNode | undefined;
   readonly chipLabelWhenNone?: string | undefined;
@@ -147,17 +150,19 @@ export function TaskPriorityPicker({
   onOpenChange,
   readOnly = false,
   align = "start",
+  side,
   trigger,
   chipLabelWhenNone = "Priority",
   className,
 }: TaskPriorityPickerProps) {
-  const displayLabel = value === "none" ? chipLabelWhenNone : TASK_PRIORITY_LABELS[value];
+  const displayLabel =
+    value === undefined || value === "none" ? chipLabelWhenNone : TASK_PRIORITY_LABELS[value];
 
   if (readOnly) {
     return (
       <span className={cn("inline-flex items-center gap-1.5 text-label text-fg", className)}>
-        <TaskPriorityIcon priority={value} size="sm" withRole={false} />
-        <span>{TASK_PRIORITY_LABELS[value]}</span>
+        <TaskPriorityIcon priority={value ?? "none"} size="sm" withRole={false} />
+        <span>{TASK_PRIORITY_LABELS[value ?? "none"]}</span>
       </span>
     );
   }
@@ -174,12 +179,12 @@ export function TaskPriorityPicker({
             aria-label={`Priority: ${displayLabel}`}
             className={cn(CHIP_TRIGGER_CLASS, className)}
           >
-            <TaskPriorityIcon priority={value} size="sm" withRole={false} />
+            <TaskPriorityIcon priority={value ?? "none"} size="sm" withRole={false} />
             <span>{displayLabel}</span>
           </button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} aria-label="Change priority" className="w-44">
+      <DropdownMenuContent side={side} align={align} aria-label="Change priority" className="w-44">
         {TASK_PRIORITIES.map((priority) => {
           const selected = priority === value;
           return (
@@ -201,12 +206,13 @@ export function TaskPriorityPicker({
 
 export interface TaskOwnerPickerProps {
   readonly labelKind?: "Owner" | "Lead";
-  readonly value: string | null;
+  readonly value: string | null | undefined;
   readonly members: readonly WorkspaceMember[];
   readonly onChange: (ownerId: string | null) => void;
   readonly open?: boolean | undefined;
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
   readonly readOnly?: boolean | undefined;
+  readonly side?: "top" | "bottom" | undefined;
   readonly align?: "start" | "center" | "end" | undefined;
   readonly trigger?: ReactNode | undefined;
   readonly className?: string | undefined;
@@ -221,6 +227,7 @@ export function TaskOwnerPicker({
   onOpenChange,
   readOnly = false,
   align = "start",
+  side,
   trigger,
   className,
 }: TaskOwnerPickerProps) {
@@ -255,6 +262,7 @@ export function TaskOwnerPicker({
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        side={side}
         align={align}
         aria-label={labelKind === "Lead" ? "Assign Project lead" : "Assign Task owner"}
         className="w-56"

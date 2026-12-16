@@ -1,0 +1,76 @@
+import type { TaskLabelColor, TaskLabelRow } from "@sigo/tasks/contract";
+
+import { cn } from "../../ui/index.ts";
+
+export function TaskLabelDot({
+  color,
+  archived = false,
+}: {
+  readonly color: TaskLabelColor;
+  readonly archived?: boolean;
+}) {
+  return (
+    <span
+      data-slot="task-label-dot"
+      aria-hidden="true"
+      className={cn(
+        "size-2 flex-none rounded-capsule",
+        archived ? "border border-current" : "bg-current",
+      )}
+      style={{ color: "var(--" + color + ")" }}
+    />
+  );
+}
+
+export const TASK_LABEL_CHIP_CLASS =
+  "inline-flex min-w-0 max-w-36 shrink items-center gap-1.5 rounded-capsule border border-line-control bg-transparent px-2 text-label text-fg-muted";
+
+export function TaskLabelChip({
+  label,
+  narrow = false,
+  open,
+  onClick,
+  showTooltip = true,
+}: {
+  readonly label: TaskLabelRow;
+  readonly narrow?: boolean;
+  readonly showTooltip?: boolean;
+  readonly open?: boolean;
+  readonly onClick?: (button: HTMLButtonElement) => void;
+}) {
+  const archived = label.archivedAt !== null;
+  const className = cn(
+    TASK_LABEL_CHIP_CLASS,
+    narrow ? "h-6.5" : "h-5",
+    archived && "text-fg-subtle",
+  );
+  const content = (
+    <>
+      <TaskLabelDot color={label.color} archived={archived} />
+      <span className="truncate">{label.name}</span>
+    </>
+  );
+  if (!onClick)
+    return (
+      <span className={className} title={showTooltip ? label.name : undefined}>
+        {content}
+        {archived && <span className="sr-only">, archived</span>}
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      className={cn(
+        className,
+        "cursor-pointer outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
+      )}
+      title={label.name}
+      aria-label={archived ? label.name + " (archived)" : label.name}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={(event) => onClick(event.currentTarget)}
+    >
+      {content}
+    </button>
+  );
+}

@@ -102,6 +102,17 @@ test("local workbench uses /computers/<id>, reload keeps Space, history preserve
     await local.signIn(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     const tunnel = await installApiProbe(page);
+    await page.addInitScript(() => {
+      const opened: string[] = [];
+      Reflect.set(window, "__mainSockets", opened);
+      const Native = window.WebSocket;
+      window.WebSocket = class extends Native {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          opened.push(String(url));
+        }
+      };
+    });
     await page.goto(local.href);
     const computer = new URL(local.href);
     // Local also opens with a real Environment ID, using the same URL structure as other Computers on an Account (no special local path segment).
@@ -136,6 +147,9 @@ test("local workbench uses /computers/<id>, reload keeps Space, history preserve
     // Silent reconnects in the same document also count as drops: record Computer attach calls (connect/grant, which local pages should never make), Inbox stream resubscribes, and Account session/grant requests;
     // none of them may increase across forward/back navigation.
     const reconnects = async () =>
+      (await page.evaluate(
+        () => (Reflect.get(window, "__mainSockets") as string[] | undefined)?.length ?? 0,
+      )) +
       (await tunnel.requests()).filter(({ path }) =>
         ["/api/grant", "/api/inbox/stream"].includes(path),
       ).length;

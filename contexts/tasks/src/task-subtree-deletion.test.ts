@@ -483,3 +483,39 @@ describe("batch creation", () => {
     },
   );
 });
+
+it("deletes overlapping selections once and rejects the whole Undo when a root was restored", async () => {
+  const h = await taskWorkspace();
+  await h.create("root");
+  await h.create("child", "root");
+  await h.create("other");
+  const ids = ["child", "root", "other"];
+  const erase = () =>
+    h.mutate("tasks.deleteMany", { ids, via: "Codex", reason: "Clear old Tasks" });
+  const undo = (operationId: string) =>
+    h.mutate("tasks.undoBulk", { operationId, via: "Codex", reason: "Restore selected Tasks" });
+  const first = await erase();
+  expect(first.result).toEqual({ deletedTaskIds: ["root", "child", "other"] });
+  expect(first.changes).toHaveLength(3);
+  const restored = await undo(first.mutationId);
+  expect(restored.changes.map(({ entityId }) => entityId)).toEqual(["root", "child", "other"]);
+  expect(await h.events("root")).toMatchObject({
+    events: expect.arrayContaining(
+      [
+        { kind: "deleted", actorAccountId: "owner", via: "Codex", reason: "Clear old Tasks" },
+        {
+          kind: "restored",
+          actorAccountId: "owner",
+          via: "Codex",
+          reason: "Restore selected Tasks",
+        },
+      ].map((event) => expect.objectContaining(event)),
+    ),
+  });
+  const second = await erase();
+  await h.mutate(RESTORE_TASK_MUTATION, { id: "other" });
+  await h.mutate(DELETE_TASK_MUTATION, { id: "other" });
+  await expect(undo(second.mutationId)).rejects.toThrow("Nothing was changed");
+  await expect(h.info("root")).resolves.toMatchObject({ deletedInfo: { taskId: "root" } });
+  await expect(h.info("child")).resolves.toMatchObject({ deletedInfo: { taskId: "child" } });
+});

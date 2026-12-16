@@ -39,6 +39,7 @@ export function createSocketMessageDispatcher(
   let recoveryDoc: Y.Doc | null = recovering ? new Y.Doc() : null;
   let recoverySyncedBase: Y.Doc | null = recovering ? new Y.Doc() : null;
   let serverHasAllLocal = false;
+  let sentToServerSV: Uint8Array | null = null;
   let syncSendFailed = false;
 
   const handleRecoverySync = (syncType: number, decoder: decoding.Decoder) => {
@@ -75,8 +76,10 @@ export function createSocketMessageDispatcher(
     if (syncType === syncProtocol.messageYjsSyncStep1) {
       const remoteSV = decoding.readVarUint8Array(decoder);
       const diffToServer = Y.encodeStateAsUpdate(activeDoc, remoteSV);
+      const snapshotSV = Y.encodeStateVector(activeDoc);
       if (diffToServer.byteLength <= 2) {
         serverHasAllLocal = true;
+        sentToServerSV = snapshotSV;
         return;
       }
       const encoder = encoding.createEncoder();
@@ -85,18 +88,36 @@ export function createSocketMessageDispatcher(
       encoding.writeVarUint8Array(encoder, diffToServer);
       if (host.sendPayload(encoding.toUint8Array(encoder))) {
         serverHasAllLocal = true;
+        sentToServerSV = snapshotSV;
       } else {
         syncSendFailed = true;
       }
       return;
     }
     if (syncType === syncProtocol.messageYjsSyncStep2) {
+      // Flush any local edits created between replying to SyncStep1 and receiving SyncStep2.
+      // Because live update forwarding is gated on `isSynced()`, dropping those edits would leave
+      // a permanent Yjs clock gap on the server and stall every collaborator in pendingStructs.
+      if (serverHasAllLocal && sentToServerSV) {
+        const gapDiff = Y.encodeStateAsUpdate(activeDoc, sentToServerSV);
+        if (gapDiff.byteLength > 2) {
+          const encoder = encoding.createEncoder();
+          encoding.writeVarUint(encoder, MESSAGE_SYNC);
+          syncProtocol.writeUpdate(encoder, gapDiff);
+          if (host.sendPayload(encoding.toUint8Array(encoder))) {
+            sentToServerSV = Y.encodeStateVector(activeDoc);
+          } else {
+            syncSendFailed = true;
+            serverHasAllLocal = false;
+          }
+        }
+      }
       const update = decoding.readVarUint8Array(decoder);
       if (update.byteLength > 0) {
         Y.applyUpdate(activeDoc, update, REMOTE_ORIGIN);
         Y.applyUpdate(syncedBaseDoc, update, REMOTE_ORIGIN);
       }
-      if (serverHasAllLocal) {
+      if (serverHasAllLocal && !syncSendFailed) {
         const currentBytes = Y.encodeStateAsUpdate(activeDoc);
         if (currentBytes.byteLength > 2) {
           Y.applyUpdate(syncedBaseDoc, currentBytes, REMOTE_ORIGIN);

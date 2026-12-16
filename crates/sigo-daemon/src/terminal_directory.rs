@@ -176,6 +176,29 @@ fn preview_replay_key(
     format!("{max_lines}:{pairs:?}")
 }
 
+/// Display name for a local core derived from its socket filename: `default.sock` displays as
+/// "Default core", matching `coreDisplayName` in `@sigo/environment/contract`.
+pub fn core_display_name(socket_path: &Path) -> String {
+    let raw = socket_path.to_string_lossy();
+    let filename = if let Some(pipe) = raw.strip_prefix("\\\\.\\pipe\\") {
+        let rest = pipe.strip_prefix("herdr-core-").unwrap_or(pipe);
+        rest.split_once('-').map_or(rest, |(_, tail)| tail)
+    } else {
+        socket_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+    };
+    let name = filename.strip_suffix(".sock").unwrap_or(filename);
+    if name.is_empty() {
+        raw.into_owned()
+    } else if name == "default" {
+        "Default core".to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
 /// Shared manager for terminal directory, rerun coalescing, finished screen reads,
 /// live previews, and Desktop screenshot staging.
 #[derive(Clone)]
@@ -254,17 +277,7 @@ impl TerminalDirectoryManager {
                 Err(_) => continue,
             };
 
-            let core_name = session
-                .core_name()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    socket_path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("")
-                        .to_owned()
-                });
+            let core_name = core_display_name(&socket_path);
 
             let mut local_terms = Vec::new();
             let mut machine_terms: HashMap<String, Vec<CoreTerminal>> = HashMap::new();
@@ -1707,9 +1720,13 @@ pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
                 Some(false)
             } else {
                 term.foreground.as_ref().map(|fg| {
-                    let fg_pid = u32::try_from(fg.pid).ok();
-                    fg_pid.is_some_and(|p| term.pid.is_some_and(|root_pid| p != root_pid))
-                        && program.key != "shell"
+                    if let (Some(root_pid), Ok(fg_pid)) = (term.pid, u32::try_from(fg.pid)) {
+                        fg_pid != root_pid
+                    } else if !fg.argv.is_empty() && !term.argv.is_empty() {
+                        fg.argv != term.argv
+                    } else {
+                        program.key != "shell"
+                    }
                 })
             };
             ProjectedTerminalScratch {

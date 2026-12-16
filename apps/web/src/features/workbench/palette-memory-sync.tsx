@@ -70,7 +70,7 @@ function useDestinations(selectedBotId: string | undefined): PaletteDestinations
   const { environmentId } = useWorkbench();
   const position = useDisplayedPosition(true);
   const search = useSearch({ strict: false });
-  const tasks = useTaskPaletteSource();
+  const tasks = useTaskPaletteSource(false);
   const workspaceList = useCachedWorkspaceList();
   const activeWorkspace = useActiveWorkspaceTasksBridge();
   const projects = useCollectionRows(

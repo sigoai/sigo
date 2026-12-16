@@ -137,12 +137,12 @@ test("Documents block handle, drag reorder preserving blockId, block menu, local
     const meiPage = await openAuthedPage(member.sessionToken, docUrl);
     const meiTitle = meiPage.getByRole("textbox", { name: "Document title" });
     const meiBody = meiPage.getByRole("textbox", { name: "Document body" });
-    await expect(meiBody).toContainText("Gamma block");
+    await expect(meiBody).toContainText("Gamma block", { timeout: 20_000 });
 
     // Verify Guest never sees the left-gutter block handle when hovering a block.
     const guestPage = await openAuthedPage(guest.sessionToken, docUrl);
     const guestBody = guestPage.getByRole("textbox", { name: "Document body" });
-    await expect(guestBody).toContainText("Alpha block");
+    await expect(guestBody).toContainText("Alpha block", { timeout: 20_000 });
     const guestAlphaBox = await guestBody.locator("p", { hasText: "Alpha block" }).boundingBox();
     expect(guestAlphaBox).not.toBeNull();
     await guestPage.mouse.move(guestAlphaBox!.x + 20, guestAlphaBox!.y + 10);

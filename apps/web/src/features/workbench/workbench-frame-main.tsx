@@ -148,6 +148,7 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
           resource={linkedWorkspaceResource(search)}
           tab={search.tab}
           sharedExplainer={search.sharedExplainer}
+          taskLabel={search.taskLabel}
         />
       )}
       {legacyEntry && <Outlet />}

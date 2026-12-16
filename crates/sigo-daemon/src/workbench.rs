@@ -144,7 +144,7 @@ pub async fn handle_get_catalog_for_caller(
 
     GetCatalogResponse {
         environment_id,
-        name: "This computer".to_owned(),
+        name: crate::account_link::resolve_environment_name(),
         targets,
     }
 }

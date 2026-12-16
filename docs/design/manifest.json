@@ -2693,6 +2693,50 @@
       "status": "partial"
     },
     {
+      "board": "DeskPalette",
+      "state": {
+        "view": "labels-mixed|labels-similar|labels-long|labels-empty"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "labels-mixed|labels-similar|labels-long|labels-empty"
+          },
+          "what": "The shared footer shows Keyboard shortcuts. The search field keeps the Computer scope control.",
+          "reason": "Keyboard shortcuts remain discoverable from the shared footer, and the Computer scope remains available when the results span Workspaces and Computers.",
+          "ticket": "SIGO-940"
+        }
+      ]
+    },
+    {
+      "board": "DeskPalette",
+      "state": {
+        "view": "labels-mixed|labels-similar|labels-long|labels-empty"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result",
+      "exceptions": [
+        {
+          "state": {
+            "view": "labels-mixed|labels-similar|labels-long|labels-empty"
+          },
+          "what": "The shared footer shows Keyboard shortcuts.",
+          "reason": "Keyboard shortcuts remain discoverable from the shared footer in every result state.",
+          "ticket": "SIGO-940"
+        }
+      ]
+    },
+    {
       "board": "DeskWorktrees",
       "state": {
         "mode": "new|open"
@@ -6163,7 +6207,17 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop"
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "project|project-menu"
+          },
+          "what": "The Task property area renders Status, Priority, Owner, Project, Due date, and Labels, followed by Created and Updated in the wide layout. The reference also includes Bot, Execution, Relations, and Links",
+          "reason": "This change restyles the available Task properties. Bot assignment, execution, and relations have separate implementation scope.",
+          "ticket": "SIGO-944"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -6177,7 +6231,17 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project"
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "exceptions": [
+        {
+          "state": {
+            "state": "project|project-menu"
+          },
+          "what": "The Task property area renders Status, Priority, Owner, Project, Due date, and Labels, followed by Created and Updated in the wide layout. The reference also includes Bot, Execution, Relations, and Links",
+          "reason": "This change restyles the available Task properties. Bot assignment, execution, and relations have separate implementation scope.",
+          "ticket": "SIGO-944"
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -6199,8 +6263,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
-          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Labels, Sub-tasks, Relations, and Comments are deferred past v1.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, Relations, and Comments are deferred past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -6225,8 +6289,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Labels, Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
-          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Labels, Sub-tasks, Relations, and Comments are deferred past v1.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Description history), Activity system events with collapse and Former member labels, Properties (Status, Priority, Owner, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Show description history, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Comments/Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, Relations, and Comments are deferred past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -6251,8 +6315,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Labels/Sub-tasks/Relations/Comments sections.",
-          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Labels, Sub-tasks, Relations, and Comments past v1.",
+          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations/Comments sections.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, Relations, and Comments past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -6277,8 +6341,8 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Labels/Sub-tasks/Relations/Comments sections on the surrounding detail frame are omitted.",
-          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Labels, Sub-tasks, Relations, and Comments past v1.",
+          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Sub-tasks/Relations/Comments sections on the surrounding detail frame are omitted.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, Relations, and Comments past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -6303,8 +6367,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Labels/Sub-tasks/Relations/Comments sections.",
-          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Labels, Sub-tasks, Relations, and Comments past v1.",
+          "what": "Deleted Task page, Owner cleared timeline/unassigned state, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations/Comments sections.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, Relations, and Comments past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -6329,8 +6393,8 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Labels/Sub-tasks/Relations/Comments sections on the surrounding detail frame are omitted.",
-          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Labels, Sub-tasks, Relations, and Comments past v1.",
+          "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Description history with restore; post-v1 Bot/Sub-tasks/Relations/Comments sections on the surrounding detail frame are omitted.",
+          "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, Relations, and Comments past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -6355,8 +6419,8 @@
             "platform": "desktop",
             "width": "narrow"
           },
-          "what": "Narrow Task detail folds Status, Priority, Owner, and Due date into interactive property chips (plain text for Guests) and omits post-v1 Labels, Sub-tasks, Relations, Bot delegation/runs/review cards, and Comments.",
-          "reason": "Decision 0124 and SIGO-647 defer Labels, Sub-tasks, Relations, Bot delegation/review cards, and Comments past v1.",
+          "what": "Narrow Task detail folds Status, Priority, Owner, and Due date into interactive property chips (plain text for Guests) and omits post-v1 Sub-tasks, Relations, Bot delegation/runs/review cards, and Comments.",
+          "reason": "Decision 0124 and SIGO-647 defer Sub-tasks, Relations, Bot delegation/review cards, and Comments past v1.",
           "ticket": "SIGO-647"
         }
       ]
@@ -6776,7 +6840,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added|agent-labels",
+        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added",
         "width": "wide|narrow",
         "platform": "desktop"
       },
@@ -6787,7 +6851,47 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added|agent-labels",
+        "state": "agent-labels",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-event-row.tsx#ActivityEventRow"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-attribution.spec.ts#shows Task Activity attribution and groups label changes in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "label-not-added",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-undo-toast.tsx#TaskUndoToast"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#reports a deleted label add after offline replay",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-not-added",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The acceptance Workspace uses the shared Task notice with a smaller Task list and generated Task numbers.",
+          "reason": "The fixture replays a real offline write to obtain the server-generated Task identifier and deleting Member.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused",
         "width": "wide|narrow",
         "platform": "web"
       },
@@ -6796,10 +6900,49 @@
       "status": "not-started"
     },
     {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "agent-labels",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-event-row.tsx#ActivityEventRow"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-attribution.spec.ts#shows Task Activity attribution and groups label changes",
+      "status": "partial"
+    },
+    {
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "project-filter|project-group",
+        "state": "project-filter",
+        "platform": "desktop",
+        "width": "wide|narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "project-filter"
+          },
+          "what": "The toolbar contains the existing Owner, Status, Priority, Due date, and Project filters. The reference includes Bot and Labels filters",
+          "reason": "This change updates the layout of existing filters. Bot and Labels filtering require their own features.",
+          "ticket": "SIGO-944"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "project-group",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -6813,7 +6956,32 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "project-filter|project-group",
+        "state": "project-filter",
+        "platform": "web",
+        "width": "wide|narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "exceptions": [
+        {
+          "state": {
+            "state": "project-filter"
+          },
+          "what": "The toolbar contains the existing Owner, Status, Priority, Due date, and Project filters. The reference includes Bot and Labels filters",
+          "reason": "This change updates the layout of existing filters. Bot and Labels filtering require their own features.",
+          "ticket": "SIGO-944"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "project-group",
         "platform": "web"
       },
       "platform": "web",
@@ -6839,13 +7007,11 @@
       "exceptions": [
         {
           "state": {
-            "tab": "tasks",
-            "state": "mine|all|empty",
-            "platform": "desktop"
+            "state": "mine|all"
           },
-          "what": "Task list v1 renders category-level group sections (Started, Unstarted, Backlog, folded Completed and Canceled) and omits Labels, Board view toggle, Display options, Bulk edit checkboxes, Bot filter/avatars, and sub-task indicators.",
-          "reason": "Decision 0124 and SIGO-647 scope v1 Task list to local-first list grouping, Status/Priority/Owner/Due date filters, and virtualized rows; Labels, Board, Display, Bulk edit, and sub-tasks are deferred past v1.",
-          "ticket": "SIGO-647"
+          "what": "Task lists omit selection, Bot controls, and blocker counts. The list uses the existing status category groups",
+          "reason": "Selection, Bot assignment, and blocker relations have separate implementation scope. The status grouping behavior stays consistent with existing saved Task data.",
+          "ticket": "SIGO-944"
         }
       ]
     },
@@ -6865,13 +7031,11 @@
       "exceptions": [
         {
           "state": {
-            "tab": "tasks",
-            "state": "mine|all|empty",
-            "platform": "web"
+            "state": "mine|all"
           },
-          "what": "Task list v1 renders category-level group sections (Started, Unstarted, Backlog, folded Completed and Canceled) and omits Labels, Board view toggle, Display options, Bulk edit checkboxes, Bot filter/avatars, and sub-task indicators.",
-          "reason": "Decision 0124 and SIGO-647 scope v1 Task list to local-first list grouping, Status/Priority/Owner/Due date filters, and virtualized rows; Labels, Board, Display, Bulk edit, and sub-tasks are deferred past v1.",
-          "ticket": "SIGO-647"
+          "what": "Task lists omit selection, Bot controls, and blocker counts. The list uses the existing status category groups",
+          "reason": "Selection, Bot assignment, and blocker relations have separate implementation scope. The status grouping behavior stays consistent with existing saved Task data.",
+          "ticket": "SIGO-944"
         }
       ]
     },
@@ -6879,7 +7043,32 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "members|switcher|switcherDeleted|board|display|bulk",
+        "state": "board",
+        "platform": "desktop",
+        "width": "wide|narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "board"
+          },
+          "what": "Kanban cards omit labels, Bot avatars, and blocker counts. Existing status editing uses a button beside the card link",
+          "reason": "Task labels, Bot assignment, and blocker relations are outside this layout change. Status changes remain available on each card alongside dragging.",
+          "ticket": "SIGO-944"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "members|switcher|switcherDeleted|display",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -6890,12 +7079,65 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "members|switcher|switcherDeleted|board|display|bulk",
+        "state": "bulk",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#bulk Task selection and Undo in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "board",
+        "platform": "web",
+        "width": "wide|narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
+      "exceptions": [
+        {
+          "state": {
+            "state": "board"
+          },
+          "what": "Kanban cards omit labels, Bot avatars, and blocker counts. Existing status editing uses a button beside the card link",
+          "reason": "Task labels, Bot assignment, and blocker relations are outside this layout change. Status changes remain available on each card alongside dragging.",
+          "ticket": "SIGO-944"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "members|switcher|switcherDeleted|display",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "bulk",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#bulk Task selection and Undo on the Web",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",
@@ -6963,13 +7205,11 @@
       "exceptions": [
         {
           "state": {
-            "tab": "tasks",
-            "state": "pending-number|offline-pending|undo-toast|guest|first-load",
-            "platform": "desktop"
+            "state": "pending-number|offline-pending|undo-toast|guest"
           },
-          "what": "v1 omits Labels, Board toggle, Display options, Bulk edit, and non-Tasks Workspace tabs while preserving pending-number muted key, offline pending count, Undo toast, Guest read-only suppression, and first-load progress bar.",
-          "reason": "Decision 0124 and SIGO-647 scope v1 to the Task list workbench and defer Labels, Board, Display, Bulk edit, and extra Workspace tabs.",
-          "ticket": "SIGO-647"
+          "what": "Task lists omit selection, Bot controls, and blocker counts",
+          "reason": "The boards depict selection, Bot assignment, and blocker relations outside the scope of the existing Task layout.",
+          "ticket": "SIGO-944"
         }
       ]
     },
@@ -6989,13 +7229,11 @@
       "exceptions": [
         {
           "state": {
-            "tab": "tasks",
-            "state": "pending-number|offline-pending|undo-toast|guest|first-load",
-            "platform": "web"
+            "state": "pending-number|offline-pending|undo-toast|guest"
           },
-          "what": "v1 omits Labels, Board toggle, Display options, Bulk edit, and non-Tasks Workspace tabs while preserving pending-number muted key, offline pending count, Undo toast, Guest read-only suppression, and first-load progress bar.",
-          "reason": "Decision 0124 and SIGO-647 scope v1 to the Task list workbench and defer Labels, Board, Display, Bulk edit, and extra Workspace tabs.",
-          "ticket": "SIGO-647"
+          "what": "Task lists omit selection, Bot controls, and blocker counts",
+          "reason": "The boards depict selection, Bot assignment, and blocker relations outside the scope of the existing Task layout.",
+          "ticket": "SIGO-944"
         }
       ]
     },
@@ -7099,7 +7337,47 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off|bulk-labels",
+        "state": "filter-any",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-label-grouping.spec.ts#groups Tasks by label and moves Kanban cards in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-display"
+          },
+          "what": "Grouping and Show completed use the shared Display dropdown, with group names in the same menu.",
+          "reason": "The menu uses the Task list's shared keyboard navigation. The conceptual Ordering and property controls are outside this slice.",
+          "ticket": "SIGO-938"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|label-not-added|labels-undo-refused|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty",
         "width": "wide|narrow",
         "platform": "desktop"
       },
@@ -7111,7 +7389,75 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off|bulk-labels",
+        "state": "filter-any",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-not-added",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-undo-toast.tsx#TaskUndoToast"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#reports a deleted label add after offline replay",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "tasks",
+            "state": "label-not-added",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The acceptance Workspace uses the shared Task notice with a smaller Task list and generated Task numbers.",
+          "reason": "The fixture replays a real offline write to obtain the server-generated Task identifier and deleting Member.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-label-grouping.spec.ts#groups Tasks by label and moves Kanban cards",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-display"
+          },
+          "what": "Grouping and Show completed use the shared Display dropdown, with group names in the same menu.",
+          "reason": "The menu uses the Task list's shared keyboard navigation. The conceptual Ordering and property controls are outside this slice.",
+          "ticket": "SIGO-938"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-undo-refused|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty",
         "width": "wide|narrow",
         "platform": "web"
       },
@@ -7293,21 +7639,49 @@
       "board": "DeskNewTask",
       "state": {
         "state": "suggested|no-suggestions|label-picker",
+        "width": "wide|narrow",
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#New Task labels, drafts, and local suggestions in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "suggested|no-suggestions|label-picker"
+          },
+          "what": "The shared New Task form retains its existing placement, Project control, and footer. The board also shows an overflow and GitHub Issue import control.",
+          "reason": "The labels feature adds the fixed row and picker to the existing capture flow. The rest of the New Task form remains governed by the capture flow scope.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskNewTask",
       "state": {
         "state": "suggested|no-suggestions|label-picker",
+        "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#New Task labels, drafts, and local suggestions",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "suggested|no-suggestions|label-picker"
+          },
+          "what": "The shared New Task form retains its existing placement, Project control, and footer. The board also shows an overflow and GitHub Issue import control.",
+          "reason": "The labels feature adds the fixed row and picker to the existing capture flow. The rest of the New Task form remains governed by the capture flow scope.",
+          "ticket": "SIGO-647"
+        }
+      ]
     },
     {
       "board": "DeskTaskSearch",
@@ -7420,22 +7794,260 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "active|filter|no-match|create|edit|name-taken|color|menu|move-to-group|merge|group-menu|new-group|archived|deleted|restore-name|empty|merged|label-archived|label-deleted|group-one|group-deleted|undo-refused",
+        "state": "active|filter|no-match|create|edit|color|menu",
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-settings.spec.ts#manages Task labels in Workspace settings in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "active|filter|no-match|create|edit|color",
+            "platform": "desktop"
+          },
+          "what": "Workspace settings uses the shared dialog frame and shows active labels.",
+          "reason": "The shared settings frame follows Workspace settings.",
+          "ticket": "SIGO-934"
+        },
+        {
+          "state": {
+            "state": "menu",
+            "platform": "desktop"
+          },
+          "what": "The row menu exposes label editing, group moves, merge, archive, and delete.",
+          "reason": "The shared menu and merge picker supply keyboard and focus behavior.",
+          "ticket": "SIGO-937"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "active|filter|no-match|create|edit|name-taken|color|menu|move-to-group|merge|group-menu|new-group|archived|deleted|restore-name|empty|merged|label-archived|label-deleted|group-one|group-deleted|undo-refused",
+        "state": "name-taken",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "name-taken",
+            "platform": "desktop"
+          },
+          "what": "The active Labels page uses the shared Workspace settings frame and compact controls.",
+          "reason": "The shared dialog owns sizing and navigation.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "empty|move-to-group|group-menu|new-group|group-one|group-deleted",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-groups.spec.ts#manages Task label groups and replaces exclusive labels in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "empty|move-to-group|group-menu|new-group|group-one|group-deleted",
+            "platform": "desktop"
+          },
+          "what": "Group settings uses the shared Workspace settings frame, menus, and form controls. The starter action sits below its preview and New label stays in the toolbar.",
+          "reason": "The Workspace settings frame owns navigation and sizing. Shared controls supply keyboard and focus behavior.",
+          "ticket": "SIGO-935"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "archived|deleted|restore-name|label-archived|label-deleted",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "archived|deleted|restore-name|label-archived|label-deleted",
+            "platform": "desktop"
+          },
+          "what": "Lifecycle views use the shared Workspace settings dialog and compact controls; the acceptance Workspace has a smaller label inventory.",
+          "reason": "The shared dialog owns sizing and navigation. The fixture keeps a minimal inventory to verify retention, restoration, and name conflicts.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "merge|merged|undo-refused",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "merge|merged|undo-refused",
+            "platform": "desktop"
+          },
+          "what": "The active Labels page uses the shared Workspace settings frame and compact controls.",
+          "reason": "The shared dialog owns sizing and navigation.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "active|filter|no-match|create|edit|color|menu",
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-settings.spec.ts#manages Task labels in Workspace settings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "active|filter|no-match|create|edit|color",
+            "platform": "web"
+          },
+          "what": "Workspace settings uses the shared dialog frame and shows active labels.",
+          "reason": "The shared settings frame follows Workspace settings.",
+          "ticket": "SIGO-934"
+        },
+        {
+          "state": {
+            "state": "menu",
+            "platform": "web"
+          },
+          "what": "The row menu exposes label editing, group moves, merge, archive, and delete.",
+          "reason": "The shared menu and merge picker supply keyboard and focus behavior.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "name-taken",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "name-taken",
+            "platform": "web"
+          },
+          "what": "The active Labels page uses the shared Workspace settings frame and compact controls.",
+          "reason": "The shared dialog owns sizing and navigation.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "empty|move-to-group|group-menu|new-group|group-one|group-deleted",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-groups.spec.ts#manages Task label groups and replaces exclusive labels",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "empty|move-to-group|group-menu|new-group|group-one|group-deleted",
+            "platform": "web"
+          },
+          "what": "Group settings uses the shared Workspace settings frame, menus, and form controls. The starter action sits below its preview and New label stays in the toolbar.",
+          "reason": "The Workspace settings frame owns navigation and sizing. Shared controls supply keyboard and focus behavior.",
+          "ticket": "SIGO-935"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "archived|deleted|restore-name|label-archived|label-deleted",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels",
+      "exceptions": [
+        {
+          "state": {
+            "state": "archived|deleted|restore-name|label-archived|label-deleted",
+            "platform": "web"
+          },
+          "what": "Lifecycle views use the shared Workspace settings dialog and compact controls; the acceptance Workspace has a smaller label inventory.",
+          "reason": "The shared dialog owns sizing and navigation. The fixture keeps a minimal inventory to verify retention, restoration, and name conflicts.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "merge|merged|undo-refused",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "merge|merged|undo-refused",
+            "platform": "web"
+          },
+          "what": "The active Labels page uses the shared Workspace settings frame and compact controls.",
+          "reason": "The shared dialog owns sizing and navigation.",
+          "ticket": "SIGO-937"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceGeneral",
@@ -7862,20 +8474,74 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "open|groups|search|search-group|create|create-new|restore|empty|full|selection|merge"
+        "state": "empty|groups|search-group"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-groups.spec.ts#manages Task label groups and replaces exclusive labels in Electron @desktop",
+      "status": "partial"
     },
     {
       "board": "LabelPicker",
       "state": {
-        "state": "open|groups|search|search-group|create|create-new|restore|empty|full|selection|merge"
+        "state": "restore"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels in Electron @desktop"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "merge"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "empty|groups|search-group"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-groups.spec.ts#manages Task label groups and replaces exclusive labels",
+      "status": "partial"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "restore"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "merge"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings",
+      "status": "partial"
     },
     {
       "board": "DeskProjectList",
@@ -10803,6 +11469,190 @@
         }
       ],
       "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-picker|labels-more-focus",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-row.tsx#TaskListRow"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-picker|labels-more-focus"
+          },
+          "what": "Editable rows show a Change labels button beside the label chips",
+          "reason": "DD0147 gives every editable row a direct picker control, including rows that have no label chip to activate.",
+          "ticket": "SIGO-940"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "bulk-labels|labels-changed-many",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#changes labels on selected Tasks and undoes once on the Web",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "labels|guest-labels",
+        "platform": "web",
+        "width": "wide|narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "label-picker",
+        "platform": "web",
+        "width": "wide"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-controls.tsx#TaskLabelControls"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "open|search|create|create-new|full"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "selection"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#changes labels on selected Tasks and undoes once on the Web",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-picker|labels-more-focus",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-row.tsx#TaskListRow"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-picker|labels-more-focus"
+          },
+          "what": "Editable rows show a Change labels button beside the label chips",
+          "reason": "DD0147 gives every editable row a direct picker control, including rows that have no label chip to activate.",
+          "ticket": "SIGO-940"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "bulk-labels|labels-changed-many",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#changes labels on selected Tasks and undoes once in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "labels",
+        "platform": "desktop",
+        "width": "wide|narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "label-picker",
+        "platform": "desktop",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-controls.tsx#TaskLabelControls"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "open|search|create|create-new|full"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "selection"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#changes labels on selected Tasks and undoes once in Electron @desktop",
+      "status": "partial"
     }
   ]
 }

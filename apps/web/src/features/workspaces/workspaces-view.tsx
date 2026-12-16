@@ -51,6 +51,7 @@ import {
   WorkspacesForeignProjectError,
 } from "./workspaces-foreign-state.tsx";
 import {
+  clearWorkspaceLabelTasksLink,
   closeTaskLink,
   closeWorkspacesLink,
   documentLink,
@@ -76,11 +77,12 @@ import { WorkspacesTasksSyncGate } from "./workspaces-tasks-sync-gate.tsx";
 // DeskWorkspaceNoAccess `removed` state without disclosing whether the member was removed or the Workspace was deleted.
 
 interface WorkspacesViewProps {
-  requested: string;
-  settings: WorkspaceSettingsPage | undefined;
-  resource?: WorkspaceBrowserResource | undefined;
-  tab?: "projects" | "documents" | "explainers" | undefined;
-  sharedExplainer?: string | undefined;
+  readonly requested: string;
+  readonly settings: WorkspaceSettingsPage | undefined;
+  readonly resource?: WorkspaceBrowserResource | undefined;
+  readonly tab?: "projects" | "documents" | "explainers" | undefined;
+  readonly sharedExplainer?: string | undefined;
+  readonly taskLabel?: string | undefined;
 }
 
 export function WorkspacesView(props: WorkspacesViewProps) {
@@ -95,7 +97,8 @@ function SignedInWorkspacesView({
   resource,
   tab,
   sharedExplainer,
-}: WorkspacesViewProps & { api: NonNullable<ReturnType<typeof useWorkspacesApi>> }) {
+  taskLabel,
+}: WorkspacesViewProps & { readonly api: NonNullable<ReturnType<typeof useWorkspacesApi>> }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { service } = useAccountScope();
@@ -368,6 +371,10 @@ function SignedInWorkspacesView({
           <WorkspaceTasksCardContent
             key={activeWorkspace.id}
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
+            linkedLabelId={activeWorkspace.id === requested ? taskLabel : undefined}
+            onClearLinkedLabel={
+              taskLabel ? () => void navigate(clearWorkspaceLabelTasksLink()) : undefined
+            }
             onOpenTask={(taskKey) => void navigate(taskLink(activeWorkspace.id, taskKey))}
             onOpenProject={(project) => void navigate(projectLink(activeWorkspace.id, project))}
             onCloseTask={() => void navigate(closeTaskLink())}
@@ -408,8 +415,10 @@ function SignedInWorkspacesView({
       workspace={activeWorkspace}
       members={members}
       taskCreationEnabled={activeTab === "Tasks"}
+      linkedLabelId={activeWorkspace?.id === requested ? taskLabel : undefined}
       api={api}
       queryClient={queryClient}
+      onManageLabels={() => void navigate(workspaceSettingsLink("labels"))}
       onRoleChanged={(nextRole) => {
         if (!activeWorkspace) return;
         setLiveRoleOverride({ workspaceId: activeWorkspace.id, role: nextRole });

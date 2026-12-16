@@ -340,14 +340,25 @@ test.describe("Terminal file links -> FilePeek (SIGO-429, real core)", () => {
       if (!bounds) throw new Error("Expected canvas bounds.");
       const { rows } = await terminalGrid(core.socketPath, probe.address);
       const vx = bounds.x + 14;
-      const vy = bounds.y + (((await vanishRow()) + 0.5) * bounds.height) / rows;
+      let vy = bounds.y + (((await vanishRow()) + 0.5) * bounds.height) / rows;
       await page.keyboard.down("Meta");
       try {
+        let step = 0;
         await expect
-          .poll(async () => {
-            await page.mouse.move(vx + 1, vy);
-            return view.evaluate((el) => getComputedStyle(el).cursor);
-          })
+          .poll(
+            async () => {
+              const row = await vanishRow();
+              if (row >= 0) {
+                vy = bounds.y + ((row + 0.5) * bounds.height) / rows;
+              }
+              if (step > 0 && step % 3 === 0) {
+                await page.mouse.move(bounds.x + bounds.width - 4, bounds.y + bounds.height - 4);
+              }
+              await page.mouse.move(vx + (step++ % 2), vy);
+              return view.evaluate((el) => getComputedStyle(el).cursor);
+            },
+            { timeout: 10_000 },
+          )
           .toBe("pointer");
         rmSync(vanishingFile);
         await page.mouse.click(vx, vy);

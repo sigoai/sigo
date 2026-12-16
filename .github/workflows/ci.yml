@@ -159,6 +159,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: .
+      - run: pnpm proto:gen
       - uses: ./.github/actions/setup-herdr-core
       - run: pnpm rust:check
       - name: Run herdr-client real-hc contract tests
@@ -325,6 +326,7 @@ jobs:
           playwright-cache: "false"
           playwright-image: "true"
       - uses: ./.github/actions/setup-playwright-image
+      - run: pnpm proto:gen
       - run: pnpm build:test --filter=@sigo/terminal-renderer... --filter=@sigo/terminal-view...
       - run: node tooling/check/run-ci-test-suite.mjs test-browser
   cli-binary:
@@ -346,10 +348,17 @@ jobs:
         with:
           playwright-cache: "false"
       - if: runner.os == 'Linux'
-        run: pnpm build:e2e
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
+          cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
+          mkdir -p target/release
+          cp target/x86_64-unknown-linux-musl/release/sigo target/release/sigo
       - if: runner.os == 'macOS'
         run: |
-          pnpm build:test --filter=@sigo/web...
+          pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
           pnpm build:cli
       - name: Enforce <= 15 MiB executable size budget
         run: node tooling/check/rust-size-budget.mjs

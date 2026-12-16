@@ -1,8 +1,14 @@
-import type { WorkspaceContentModule } from "@sigo/workspaces/server";
+import {
+  WorkspaceStoreError,
+  type WorkspaceContentModule,
+  type WorkspaceMutationContext,
+} from "@sigo/workspaces/server";
 
 import {
   COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
+  CREATE_TASK_LABEL_MUTATION,
+  UPDATE_TASK_LABEL_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
   DEFAULT_TASK_STATUSES,
   DELETE_TASK_MUTATION,
@@ -10,31 +16,65 @@ import {
   GET_TASK_CONTEXT_QUERY,
   LIST_PROJECT_TASK_COMPLETIONS_QUERY,
   LIST_TASK_EVENTS_QUERY,
+  MERGE_TASK_LABEL_MUTATION,
   MOVE_TASK_MUTATION,
   RESOLVE_TASK_BY_NUMBER_QUERY,
   SEARCH_TASKS_QUERY,
+  SEARCH_TASK_LABELS_QUERY,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
   TASK_COMMENTS_COLLECTION,
+  TASK_LABELS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   UPDATE_TASK_MUTATION,
+  UNDO_TASK_LABELS_MUTATION,
+  UNDO_TASK_LABEL_MERGE_MUTATION,
   formatOwnerClearedNote,
   taskCommentSchema,
   taskCompletionSchema,
+  updateTaskInputSchema,
+  type TaskLabelChanges,
+  type SkippedTaskLabel,
+  type UpdateTaskResult,
 } from "../contract.ts";
+import { DELETE_MANY_TASKS_MUTATION, UNDO_TASK_BULK_MUTATION } from "../contract/task-bulk.ts";
 import {
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
 } from "../contract/task-disposition.ts";
+import {
+  EDIT_TASK_LABEL_GROUPS_MUTATION,
+  TASK_LABEL_GROUPS_COLLECTION,
+} from "../contract/task-label-groups.ts";
+import {
+  ARCHIVE_TASK_LABEL_MUTATION,
+  DELETE_TASK_LABEL_MUTATION,
+  RESTORE_TASK_LABEL_MUTATION,
+  UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
+} from "../contract/task-label-lifecycle.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
+import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
+import {
+  handleArchiveTaskLabel,
+  handleDeleteTaskLabel,
+  handleRestoreTaskLabel,
+  handleUndoTaskLabelLifecycle,
+} from "./task-label-lifecycle.ts";
+import { handleMergeTaskLabel, handleUndoTaskLabelMerge } from "./task-label-merge.ts";
+import { purgeExpiredTaskLabels } from "./task-label-purge.ts";
+import { readTaskLabelGroups, readTaskLabels, taskLabelIdsSql } from "./task-label-records.ts";
+import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
+import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
+import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
+import { handleDeleteManyTasks, handleUndoTaskBulk } from "./task-store-bulk.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleUndoTaskDisposition, handleUpdateManyTasks } from "./task-store-disposition.ts";
 import { handleMoveTask } from "./task-store-move.ts";
-import { handleCreateTask, handleUpdateTask } from "./task-store-mutations.ts";
+import { applyTaskUpdate, handleCreateTask } from "./task-store-mutations.ts";
 import { purgeExpiredTaskBatches } from "./task-store-purge.ts";
 import {
   handleGetDeletedInfoQuery,
@@ -61,8 +101,31 @@ import {
   toStatusRow,
   toTaskRow,
 } from "./task-store-schema.ts";
+import { withTaskWriteAttribution } from "./task-write-attribution.ts";
 
 export { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
+
+function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): UpdateTaskResult {
+  const parsed = updateTaskInputSchema.safeParse(rawPayload);
+  if (!parsed.success) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid update task input.");
+  }
+  let labelChanges: TaskLabelChanges | undefined;
+  const skippedLabels: SkippedTaskLabel[] = [];
+  const task = applyTaskUpdate(ctx, parsed.data, {
+    onLabelChanges: parsed.data.labelOperationId
+      ? (changes) => {
+          labelChanges = changes;
+        }
+      : undefined,
+    skippedLabels,
+  });
+  return {
+    task,
+    ...(labelChanges && { labelChanges }),
+    ...(skippedLabels.length && { skippedLabels }),
+  };
+}
 
 // Full Task content module for `WorkspaceStore` (SIGO-652, ADR-0059, ADR-0060, Decision 0124).
 // Executes mutations inside single SQLite transactions, emits entity lifecycle events through the kernel hook bus,
@@ -73,17 +136,31 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
   return {
     name: "tasks",
     migrations: TASKS_DO_MIGRATIONS,
-    mutations: {
-      [CREATE_TASK_MUTATION]: handleCreateTask,
-      [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
-      [UPDATE_TASK_MUTATION]: handleUpdateTask,
-      [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
-      [UNDO_TASK_DISPOSITION_MUTATION]: handleUndoTaskDisposition,
-      [MOVE_TASK_MUTATION]: handleMoveTask,
-      [DELETE_TASK_MUTATION]: handleDeleteTask,
-      [RESTORE_TASK_MUTATION]: handleRestoreTask,
-      [COMMENT_TASK_MUTATION]: handleCommentTask,
-    },
+    mutations: Object.fromEntries(
+      Object.entries({
+        [CREATE_TASK_MUTATION]: handleCreateTask,
+        [ARCHIVE_TASK_LABEL_MUTATION]: handleArchiveTaskLabel,
+        [DELETE_TASK_LABEL_MUTATION]: handleDeleteTaskLabel,
+        [RESTORE_TASK_LABEL_MUTATION]: handleRestoreTaskLabel,
+        [UNDO_TASK_LABEL_LIFECYCLE_MUTATION]: handleUndoTaskLabelLifecycle,
+        [EDIT_TASK_LABEL_GROUPS_MUTATION]: handleEditTaskLabelGroups,
+        [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
+        [MERGE_TASK_LABEL_MUTATION]: handleMergeTaskLabel,
+        [UNDO_TASK_LABEL_MERGE_MUTATION]: handleUndoTaskLabelMerge,
+        [UPDATE_TASK_LABEL_MUTATION]: handleUpdateTaskLabel,
+        [UNDO_TASK_LABELS_MUTATION]: handleUndoTaskLabels,
+        [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
+        [UPDATE_TASK_MUTATION]: handleUpdateTask,
+        [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
+        [UNDO_TASK_DISPOSITION_MUTATION]: handleUndoTaskDisposition,
+        [DELETE_MANY_TASKS_MUTATION]: handleDeleteManyTasks,
+        [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
+        [MOVE_TASK_MUTATION]: handleMoveTask,
+        [DELETE_TASK_MUTATION]: handleDeleteTask,
+        [RESTORE_TASK_MUTATION]: handleRestoreTask,
+        [COMMENT_TASK_MUTATION]: handleCommentTask,
+      }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
+    ),
     queries: {
       [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
       [LIST_PROJECT_TASK_COMPLETIONS_QUERY]: handleProjectCompletionsQuery,
@@ -91,6 +168,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       [GET_TASK_CONTEXT_QUERY]: handleGetTaskContextQuery,
       [RESOLVE_TASK_BY_NUMBER_QUERY]: handleResolveByNumberQuery,
       [SEARCH_TASKS_QUERY]: handleSearchTasksQuery,
+      [SEARCH_TASK_LABELS_QUERY]: handleSearchTaskLabelsQuery,
     },
     bodyAdapters: [
       {
@@ -155,7 +233,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
          )
          SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
-                t.sort_key, t.delete_root_id, t.position_operation_id,
+                t.sort_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
          FROM tasks t
          LEFT JOIN task_statuses s ON s.id = t.status_id
@@ -167,6 +245,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       );
 
       return [
+        { collection: TASK_LABEL_GROUPS_COLLECTION, items: readTaskLabelGroups(tx) },
+        { collection: TASK_LABELS_COLLECTION, items: readTaskLabels(tx) },
         {
           collection: TASK_STATUSES_COLLECTION,
           items: statuses,
@@ -221,7 +301,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
               txCtx.now,
               row.id,
             );
-            recordTaskEvent(txCtx.tx, {
+            recordTaskEvent(txCtx, {
               taskId: row.id,
               kind: "owner_cleared",
               actorAccountId: null,
@@ -256,6 +336,9 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         emitTaskDescendants(ctx, task.id, null);
       }
     },
-    onAlarm: purgeExpiredTaskBatches,
+    async onAlarm(ctx) {
+      await purgeExpiredTaskLabels(ctx);
+      await purgeExpiredTaskBatches(ctx);
+    },
   };
 }

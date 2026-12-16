@@ -17,7 +17,7 @@ undocumented_unsafe_blocks = "warn"
 
 # Optimized for the resident Host daemon, CLI, and renderer wasm binary (ADR-0072).
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
@@ -27,12 +27,6 @@ strip = "symbols"
 opt-level = 3
 
 [profile.release.package.sigo-records]
-opt-level = 3
-
-[profile.release.package.aws-lc-rs]
-opt-level = 3
-
-[profile.release.package.aws-lc-sys]
 opt-level = 3
 
 [profile.release.package.sigo-terminal-renderer]

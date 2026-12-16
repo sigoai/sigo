@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 
@@ -7,6 +7,7 @@ import { expect, test, type ElectronApplication, type Page } from "@playwright/t
 import { createEnvironment, link } from "../../apps/server/test/environments.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { startCore } from "./core-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import {
   createDevice,
@@ -26,12 +27,15 @@ import { runDevices } from "./host-daemon-fixture.ts";
 let site: AccountSite | undefined;
 let root: string | undefined;
 let app: ElectronApplication | undefined;
+let core: Awaited<ReturnType<typeof startCore>> | undefined;
 
 test.afterEach(async () => {
   await app?.close();
   await site?.dispose();
+  await core?.stop();
   if (root) rmSync(root, { recursive: true, force: true });
   app = undefined;
+  core = undefined;
   site = undefined;
   root = undefined;
 });
@@ -59,6 +63,12 @@ test("desktop Account and devices: account and computers, new device notice, app
   test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "需要可运行 Electron 的图形会话。");
   test.setTimeout(120_000);
   root = mkdtempSync("/tmp/hbdv-");
+  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+  core = await startCore(
+    join(root, "core"),
+    "devices-probe",
+    join(root, "herdr-core", "default.sock"),
+  );
   const github = fakeGitHub();
   site = await startAccountSite({ github });
   const { service } = site;
@@ -217,6 +227,12 @@ test("desktop My computers: removes an offline computer after confirming; online
   );
   test.setTimeout(120_000);
   root = mkdtempSync("/tmp/hbdv-");
+  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+  core = await startCore(
+    join(root, "core"),
+    "devices-probe",
+    join(root, "herdr-core", "default.sock"),
+  );
   const github = fakeGitHub();
   site = await startAccountSite({ github });
   const { service } = site;

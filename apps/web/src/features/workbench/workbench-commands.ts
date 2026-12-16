@@ -27,7 +27,7 @@ import {
   type ShortcutId,
 } from "@sigo/keymap";
 import { OPEN_SPACE_COMMAND } from "@sigo/layout/contract";
-import { OPEN_TASK_COMMAND } from "@sigo/tasks/contract";
+import { OPEN_LABEL_TASKS_COMMAND, OPEN_TASK_COMMAND } from "@sigo/tasks/contract";
 import { OPEN_TERMINAL_COMMAND, OPEN_TERMINAL_RIGHT_PANE_COMMAND } from "@sigo/terminals/contract";
 import { OPEN_PROJECT_COMMAND, OPEN_WORKSPACE_COMMAND } from "@sigo/workspaces/contract";
 
@@ -61,6 +61,7 @@ export interface PaletteItemHandlers {
   readonly openTerminal: (ref: ItemRefOf<"terminal">, namedPane?: NamedPanePreference) => void;
   readonly openBot: (ref: ItemRefOf<"bot">) => void;
   /** Declines (`false`) when the Task's route is not known on this device. */
+  readonly openLabelTasks: (ref: ItemRefOf<"label">) => void;
   readonly openTask: (ref: ItemRefOf<"task">) => void | false;
   readonly taskOpenable: (ref: ItemRefOf<"task">) => boolean;
   readonly openBotConversation: (ref: ItemRefOf<"bot-conversation">) => void;
@@ -327,6 +328,15 @@ const ITEM_COMMANDS: readonly WorkbenchCommand[] = [
   openCommand(OPEN_BOT_CONVERSATION_COMMAND, "bot-conversation", (items, ref) =>
     items.openBotConversation(ref),
   ),
+  {
+    id: OPEN_LABEL_TASKS_COMMAND,
+    title: "Open filtered All tasks",
+    subject: "label",
+    defaultBindings: ENTER,
+    availability: (context) => (context.items ? available : PALETTE_ONLY),
+    run: (context, ref: ItemRefOf<"label">) =>
+      context.items ? context.items.openLabelTasks(ref) : false,
+  },
   openCommand(OPEN_WORKSPACE_COMMAND, "workspace", (items, ref) => items.openWorkspace(ref)),
   openCommand(OPEN_PROJECT_COMMAND, "project", (items, ref) => items.openProject(ref)),
   openCommand("open-explainer", "explainer", (items, ref) => items.openExplainer?.(ref)),
@@ -335,7 +345,7 @@ const ITEM_COMMANDS: readonly WorkbenchCommand[] = [
   openCommand(OPEN_SETTINGS_PAGE_COMMAND, "settings-page", (items, ref) =>
     items.openSettingsPage(ref),
   ),
-  ...ITEM_KINDS.filter((kind) => kind !== "explainer").map(favoriteCommand),
+  ...ITEM_KINDS.filter((kind) => kind !== "explainer" && kind !== "label").map(favoriteCommand),
 ];
 
 // Every id with a default binding entry is a Command; keymap only binds keys to these ids.

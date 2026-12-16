@@ -137,7 +137,7 @@ function recordBatchActivity(ctx: WorkspaceMutationContext, result: CreateManyTa
   }
 
   for (const [taskId, subTasks] of itemsByParent) {
-    recordTaskEvent(ctx.tx, {
+    recordTaskEvent(ctx, {
       taskId,
       kind: "sub_tasks_added",
       actorAccountId: ctx.actorAccountId,

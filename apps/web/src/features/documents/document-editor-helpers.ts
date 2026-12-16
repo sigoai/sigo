@@ -91,17 +91,39 @@ export function finalizeLocalTitleOverlay(
     collection.clearOptimistic(overlayKey);
     return;
   }
-  // Keep the local title visible until `BodySettled` advances `lastEditedAt`, then step aside cleanly.
+  // Keep the local title visible until the server row catches up with it, then step aside cleanly.
   collection.clearOptimistic(overlayKey);
-  collection.applyOptimisticPatch(overlayKey, documentId, { title: pendingOverlay.title }, [
-    { field: "lastEditedAt", op: "eq", value: pendingOverlay.baselineLastEditedAt },
-  ]);
+  const current = collection.get(documentId);
+  if (current?.title === pendingOverlay.title) return;
+  // Re-baseline on the current row because a create acknowledgement may have landed after the first edit.
+  let baselineLastEditedAt = current?.lastEditedAt ?? pendingOverlay.baselineLastEditedAt;
+  const applyOverlay = () =>
+    collection.applyOptimisticPatch(overlayKey, documentId, { title: pendingOverlay.title }, [
+      { field: "lastEditedAt", op: "eq", value: baselineLastEditedAt },
+    ]);
+  applyOverlay();
+  let checking = false;
   const unsubscribe = collection.subscribe(() => {
+    if (checking) return;
     const row = collection.get(documentId);
-    if (!row || row.lastEditedAt !== pendingOverlay.baselineLastEditedAt) {
+    if (!row || row.deletedAt !== null || row.lastEditedAt === baselineLastEditedAt) return;
+    // Re-evaluate against the synced row after clearing our overlay, since collection notifications
+    // also fire for unrelated rows and for a late create acknowledgement.
+    checking = true;
+    collection.clearOptimistic(overlayKey);
+    const synced = collection.get(documentId);
+    const caughtUp =
+      !synced ||
+      synced.deletedAt !== null ||
+      synced.title === pendingOverlay.title ||
+      (synced.title.trim().length > 0 && pendingOverlay.title.trim().length > 0);
+    if (caughtUp) {
       unsubscribe();
-      collection.clearOptimistic(overlayKey);
+    } else {
+      baselineLastEditedAt = synced.lastEditedAt;
+      applyOverlay();
     }
+    checking = false;
   });
 }
 

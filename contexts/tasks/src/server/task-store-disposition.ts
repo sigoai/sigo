@@ -8,8 +8,13 @@ import {
   type TaskBatchUpdateResult,
   type UpdateManyTasksInput,
 } from "../contract/task-disposition.ts";
+import { taskLabelOperationIdSchema, type SkippedTaskLabel } from "../contract/task-labels.ts";
 import { isStatusCategoryClosed } from "../domain/statuses.ts";
+import type { TaskLabelDiff } from "../domain/task-label-diff.ts";
+import { readTaskLabelGroups, readTaskLabels } from "./task-label-records.ts";
+import { handleCreateTaskLabel } from "./task-label-store.ts";
 import { readOwnedStatusWrite } from "./task-status-writes.ts";
+import { applyUndoableTaskBatch } from "./task-store-bulk.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { readStatusById, readStoredTask } from "./task-store-schema.ts";
 
@@ -93,8 +98,68 @@ export function handleUpdateManyTasks(
   if (new Set(input.ids).size !== input.ids.length) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Each Task can appear only once.");
   }
+  if (
+    input.labelEdits ||
+    input.createLabels ||
+    (input.undoable && (input.patch.addLabelIds || input.patch.removeLabelIds))
+  ) {
+    return applyUndoableLabelBatch(ctx, input);
+  }
+  if (input.undoable) return applyUndoableTaskBatch(ctx, input);
   if (input.closeDescendantsOf) assertCloseDescendants(ctx, input, input.closeDescendantsOf);
-  return { tasks: input.ids.map((id) => applyTaskUpdate(ctx, { ...input.patch, id })) };
+  const labelPlan =
+    input.patch.addLabelIds?.length || input.patch.removeLabelIds?.length
+      ? readBatchLabelPlan(ctx, [input.patch])
+      : undefined;
+  const skippedLabels: SkippedTaskLabel[] = [];
+  const tasks = input.ids.map((id) =>
+    applyTaskUpdate(ctx, { ...input.patch, id }, { batch: labelPlan, skippedLabels }),
+  );
+  return { tasks, ...(skippedLabels.length && { skippedLabels }) };
+}
+
+function readBatchLabelPlan(ctx: WorkspaceMutationContext, edits: readonly TaskLabelDiff[]) {
+  return {
+    edits,
+    labels: new Map(readTaskLabels(ctx.tx).map((label) => [label.id, label])),
+    groups: new Map(readTaskLabelGroups(ctx.tx).map((group) => [group.id, group])),
+  };
+}
+
+function applyUndoableLabelBatch(
+  ctx: WorkspaceMutationContext,
+  input: UpdateManyTasksInput,
+): TaskBatchUpdateResult {
+  const { addLabelIds, removeLabelIds, ...otherFields } = input.patch;
+  const operation = taskLabelOperationIdSchema.safeParse(ctx.mutationId);
+  if (
+    !input.undoable ||
+    Object.keys(otherFields).length > 0 ||
+    input.closeDescendantsOf ||
+    !operation.success
+  ) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid undoable label update.");
+  }
+  const edits = [...(input.labelEdits ?? []), { addLabelIds, removeLabelIds }];
+  if (edits.every((edit) => !edit.addLabelIds?.length && !edit.removeLabelIds?.length)) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Choose labels to change.");
+  }
+  for (const label of input.createLabels ?? []) handleCreateTaskLabel(ctx, label);
+  const plan = readBatchLabelPlan(ctx, edits);
+  const skippedLabels: SkippedTaskLabel[] = [];
+  const labelChanges: NonNullable<TaskBatchUpdateResult["labelChanges"]> = [];
+  const tasks = input.ids.map((id) =>
+    applyTaskUpdate(
+      ctx,
+      { id, labelOperationId: operation.data },
+      {
+        batch: plan,
+        skippedLabels,
+        onLabelChanges: (changes) => labelChanges.push({ id, ...changes }),
+      },
+    ),
+  );
+  return { tasks, labelChanges, ...(skippedLabels.length && { skippedLabels }) };
 }
 
 export function handleUndoTaskDisposition(

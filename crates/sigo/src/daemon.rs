@@ -88,7 +88,7 @@ struct OpenRecord<'a> {
 pub fn format_holder_detail(holder: &HolderRecord) -> String {
     let host_label = match holder.host.as_str() {
         "cli" => "CLI",
-        "desktop" => "Desktop",
+        "desktop" => "Desktop app",
         other => other,
     };
     let started = format_iso_utc_ms(holder.started_at);
