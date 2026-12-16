@@ -247,6 +247,7 @@ export function ExplainerReader({
               !offline && (
                 <EarlierExplainerVersion
                   version={chosen.version}
+                  publishedAt={chosen.publishedAt}
                   latest={version}
                   restoring={restoreVersion.isPending}
                   onBack={showLatest}
