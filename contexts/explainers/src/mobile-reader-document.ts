@@ -1,5 +1,5 @@
 import { PUBLIC_REVIEW_BRIDGE_HASH } from "./public-review-bridge.ts";
-import { MOBILE_EXPLAINER_READER_HASH } from "./reader-bridge.ts";
+import { EXPLAINER_READER_HASH, MOBILE_EXPLAINER_READER_HASH } from "./reader-bridge.ts";
 import { staticExplainerDocument } from "./reader-document.ts";
 
 const readerRelay = `(() => {
@@ -67,7 +67,11 @@ const readerRelay = `(() => {
 
 function wrapMobileDocument(document: string, fontScale: number, mode: "reader" | "review") {
   const size = Math.min(3, Math.max(1, fontScale)) * 100;
-  const hash = mode === "review" ? PUBLIC_REVIEW_BRIDGE_HASH : MOBILE_EXPLAINER_READER_HASH;
+  // A review with no findings uses the canonical reader document and its original bridge.
+  const scriptHashes =
+    mode === "review"
+      ? `'${EXPLAINER_READER_HASH}' '${PUBLIC_REVIEW_BRIDGE_HASH}'`
+      : `'${MOBILE_EXPLAINER_READER_HASH}'`;
   const order = new Map<number, number>();
   if (mode === "review") {
     for (const [index, match] of Array.from(
@@ -86,7 +90,7 @@ function wrapMobileDocument(document: string, fontScale: number, mode: "reader" 
     .replaceAll('"', "&quot;");
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self' about:; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; script-src 'nonce-sigo-reader' '${hash}'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src 'self' about:; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; script-src 'nonce-sigo-reader' ${scriptHashes}; base-uri 'none'; form-action 'none'">
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style>
 </head><body data-mode="${mode}" data-change-order="${JSON.stringify(Object.fromEntries(order)).replaceAll('"', "&quot;")}"><iframe title="Explainer content" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${source}"></iframe>
 <script nonce="sigo-reader">${readerRelay}</script></body></html>`;

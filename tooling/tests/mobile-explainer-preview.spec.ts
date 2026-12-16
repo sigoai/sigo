@@ -141,6 +141,42 @@ test("reports native reader selection with CJK text and ignores messages from un
   await expect.poll(() => events.length).toEqual(before);
 });
 
+test("reports the canonical public preview ready when the review has no findings", async ({
+  page,
+}) => {
+  const review = buildPublicReview(
+    {
+      id: "796f6949-67ba-4608-af78-a7d0947d7449",
+      title: "Fixture",
+      version: 1,
+      publishedAt: 1,
+      bytes: 0,
+      sourceNote: "",
+      html: "<main><h1>Fixture</h1><p>架構中的文字</p></main>",
+    },
+    null,
+    undefined,
+  );
+  expect(review.findings).toEqual([]);
+  const events: unknown[] = [];
+  await page.exposeFunction("recordReviewEvent", (encoded: string) =>
+    events.push(JSON.parse(encoded)),
+  );
+  await page.evaluate(() => {
+    Object.defineProperty(window, "webkit", {
+      value: {
+        messageHandlers: {
+          sigoReaderEvent: { postMessage: Reflect.get(window, "recordReviewEvent") },
+        },
+      },
+      configurable: true,
+    });
+  });
+  await page.setContent(mobileExplainerReviewDocument(review.html, 1));
+  await expect(page.frameLocator("iframe").getByText("架構中的文字")).toBeVisible();
+  await expect.poll(() => events).toEqual([{ kind: "explainer-review-ready" }]);
+});
+
 test("navigates immutable public review findings and version differences inside the isolated mobile frame", async ({
   page,
 }) => {
