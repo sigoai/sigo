@@ -145,6 +145,14 @@ async function verifyLifecycle(browser: Browser, platform: ProjectPlatform) {
       "Removed from 2 Tasks. Restore it within 30 days.",
     );
     await capture("label-deleted");
+    await expect
+      .poll(async () => {
+        const snapshot = await fixture.client.pull({ sinceSeq: 0 });
+        return snapshot.mode === "snapshot"
+          ? snapshot.collections?.find(({ collection }) => collection === "task_labels")?.items
+          : undefined;
+      })
+      .toContainEqual(expect.objectContaining({ id: "refunds", deletedAt: expect.any(Number) }));
     await mutate("taskLabels.create", { id: "name-taken", name: "Refunds" });
     await expect(labelRow()).toBeVisible();
     await settings.getByRole("button", { name: "Undo", exact: true }).click();
