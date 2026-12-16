@@ -1,6 +1,7 @@
 //! Resource capture runs only for an explicit publication. It parses static markup and never runs it.
 
 mod css;
+mod dom;
 mod http;
 mod integrity;
 
@@ -10,8 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 
 use base64::prelude::*;
-use html5ever::{ParseOpts, parse_document, tendril::TendrilSink};
-use scraper::{Html, HtmlTreeSink, Node, node::Text};
+use dom::{Document, Element, Node};
 use url::Url;
 
 pub const MAX_HTML_BYTES: usize = 16 * 1024 * 1024;
@@ -202,9 +202,7 @@ fn check_size(bytes: usize) -> Result<(), CaptureError> {
 
 pub async fn capture(html: &str, source: &impl ResourceSource) -> Result<String, CaptureError> {
     check_size(html.len())?;
-    let mut options = ParseOpts::default();
-    options.tree_builder.scripting_enabled = false;
-    let mut document = parse_document(HtmlTreeSink::new(Html::new_document()), options).one(html);
+    let mut document = Document::parse(html);
     let mut characters = BTreeSet::new();
     for node in document.tree.root().descendants() {
         match node.value() {
@@ -230,7 +228,7 @@ pub async fn capture(html: &str, source: &impl ResourceSource) -> Result<String,
             }
             let css = node
                 .children()
-                .filter_map(|node| node.value().as_text().map(|text| &**text))
+                .filter_map(|node| node.value().as_text())
                 .collect::<String>();
             Some((node.id(), css))
         })
@@ -248,7 +246,7 @@ pub async fn capture(html: &str, source: &impl ResourceSource) -> Result<String,
                     css_attribute(name.local.as_str())
                         || matches!(name.local.as_str(), "srcset" | "imagesrcset")
                 })
-                .map(|(name, value)| (name.clone(), value.to_string()))
+                .map(|(name, value)| (name.clone(), value.clone()))
                 .collect();
             (!matching.is_empty()).then(|| (node.id(), matching))
         })
@@ -300,7 +298,7 @@ pub async fn capture(html: &str, source: &impl ResourceSource) -> Result<String,
             items.push((
                 node.id(),
                 qualifier.clone(),
-                value.to_string(),
+                value.clone(),
                 kind,
                 element.attr("integrity").map(str::to_owned),
             ));
@@ -334,9 +332,7 @@ pub async fn capture(html: &str, source: &impl ResourceSource) -> Result<String,
                 }
             }
             if let Some(mut node) = document.tree.get_mut(*id) {
-                node.append(Node::Text(Text {
-                    text: css.as_str().into(),
-                }));
+                node.append(Node::Text(css));
             }
             changed = true;
         }
@@ -355,7 +351,7 @@ pub async fn capture(html: &str, source: &impl ResourceSource) -> Result<String,
                     element.attrs.iter_mut().find(|(name, _)| name == qualified)
             {
                 changed = true;
-                *value = next.as_str().into();
+                *value = next;
             }
         }
     }
@@ -387,9 +383,7 @@ pub async fn capture(html: &str, source: &impl ResourceSource) -> Result<String,
                     "rel" | "href" | "crossorigin" | "integrity"
                 )
             });
-            node.append(Node::Text(Text {
-                text: style.as_str().into(),
-            }));
+            node.append(Node::Text(style));
         }
     }
     for (id, qualifier, src, kind, sri) in &items {
@@ -404,13 +398,13 @@ pub async fn capture(html: &str, source: &impl ResourceSource) -> Result<String,
             && let Node::Element(element) = node.value()
             && let Some((_, value)) = element.attrs.iter_mut().find(|(name, _)| name == qualifier)
         {
-            *value = embedded.as_str().into();
+            *value = embedded;
         }
     }
     if !changed && items.is_empty() && stylesheets.is_empty() {
         return Ok(html.to_owned());
     }
-    let bundled = document.html();
+    let bundled = document.to_html();
     check_size(bundled.len())?;
     Ok(bundled)
 }
@@ -435,7 +429,7 @@ fn is_resource_attribute(tag: &str, name: &str) -> bool {
         )
 }
 
-fn html_resource_kind(element: &scraper::node::Element, name: &str) -> Option<Kind> {
+fn html_resource_kind(element: &Element, name: &str) -> Option<Kind> {
     match (element.name(), name) {
         ("script", "src" | "href") => Some(Kind::Script),
         ("audio" | "video" | "track" | "source", "src") => Some(Kind::Media),

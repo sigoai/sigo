@@ -8,13 +8,12 @@ publish.workspace = true
 
 [dependencies]
 base64 = "0.22"
-cssparser = "0.38"
+ego-tree = "0.11"
 html5ever = "0.40"
 reqwest = { version = "0.12", default-features = false, features = [
   "rustls-tls-webpki-roots-no-provider",
 ] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-scraper = { version = "0.29", default-features = false }
 sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["net", "time"] }
