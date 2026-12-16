@@ -121,6 +121,30 @@ it("reuses a file within the same conversation and scopes the mapping to the Acc
   expect(await send({ origin, fileKey, publishId })).toEqual(first);
   expect(await send({ origin, fileKey })).toEqual({ id: first.id, version: 2 });
 
+  const ownerHeaders = { Authorization: `Bearer ${owner.sessionToken}` };
+  const current = await service.fetch(base, { headers: ownerHeaders });
+  expect(await current.json()).toMatchObject({
+    items: [
+      {
+        id: first.id,
+        version: 2,
+        publicationTerminal: {
+          environmentId: origin.environmentId,
+          coreId: "core-1",
+          address: "t1",
+        },
+      },
+    ],
+  });
+  const restored = await service.fetch(`${base}/${first.id}/versions/1/restore`, {
+    method: "POST",
+    headers: { ...ownerHeaders, "Content-Type": "application/json" },
+    body: JSON.stringify({ latestVersion: 2 }),
+  });
+  expect(restored.status).toBe(201);
+  const restoredList = await service.fetch(base, { headers: ownerHeaders });
+  expect(await restoredList.text()).not.toContain("publicationTerminal");
+
   const differentFile = await send({ origin, fileKey: "c".repeat(64) });
   const differentConversation = await send({
     origin: { ...origin, conversation: { agent: "codex", id: "conversation-2" } },

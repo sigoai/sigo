@@ -24,11 +24,18 @@ export const EXPLAINER_COLLECTION = "explainers";
 export const EXPLAINER_RETENTION_MS: number = 30 * 24 * 60 * 60 * 1000;
 export const MAX_EXPLAINER_HTML_BYTES: number = 16 * 1024 * 1024;
 
+const publicationTerminalSchema = z.object({
+  environmentId: z.string().min(1).max(256),
+  coreId: z.string().min(1).max(256),
+  address: z.string().min(1).max(256),
+});
+
 export type ExplainerSummary = {
   id: string;
   title: string;
   version: number;
   thumbnail?: number | undefined;
+  publicationTerminal?: { environmentId: string; coreId: string; address: string } | undefined;
   createdAt: number;
   updatedAt: number;
   lastUsedAt?: number | undefined;
@@ -40,6 +47,7 @@ export const explainerSummarySchema: z.ZodType<ExplainerSummary, ExplainerSummar
   title: z.string(),
   version: z.number().int().positive(),
   thumbnail: z.union([z.literal(0), z.literal(1)]).optional(),
+  publicationTerminal: publicationTerminalSchema.optional(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
   lastUsedAt: z.number().int().nonnegative().optional(),

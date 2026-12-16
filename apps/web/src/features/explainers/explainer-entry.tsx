@@ -4,9 +4,11 @@ import { NotebookText } from "lucide-react";
 import { cn } from "../../ui/index.ts";
 import { useExplainerAccess } from "./explainer-availability.ts";
 import { explainerLink } from "./explainer-links.ts";
+import { useOwnerExplainers } from "./owner-explainers.tsx";
 
 export function ExplainerEntry({ sidebar = false }: { sidebar?: boolean }) {
   const { enabled } = useExplainerAccess();
+  const unread = (useOwnerExplainers()?.unread.size ?? 0) > 0;
   const active = useSearch({
     strict: false,
     select: (search) => "explainers" in search && typeof search.explainers === "string",
@@ -25,6 +27,17 @@ export function ExplainerEntry({ sidebar = false }: { sidebar?: boolean }) {
     >
       <NotebookText className={cn("size-4 flex-none", sidebar && "mx-px")} aria-hidden="true" />
       Explainers
+      {unread && (
+        <>
+          {/* oxlint-disable-next-line sigo/no-unread-dot -- DD0146 specifies a dot for Explainers outside Inbox rows. */}
+          <span
+            data-slot="explainer-unread"
+            aria-hidden="true"
+            className="ms-auto size-1.5 rounded-capsule bg-accent"
+          />
+          <span className="sr-only"> (unread)</span>
+        </>
+      )}
     </Link>
   );
 }

@@ -58,6 +58,11 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
   "move-tab": ["Move tab", "Current tab", "Requires a movable tab"],
   "resize-split": ["Resize pane", "Current pane", "Requires a resizable split"],
   "rename-tab": ["Rename tab", "Current tab", "Requires an editable tab"],
+  "open-ready-explainer": [
+    "Open ready Explainer",
+    "Current terminal",
+    "Requires a ready Explainer",
+  ],
   "terminal-search": ["Search terminal", "Current terminal", "Requires searchable terminal output"],
   "redraw-terminal": ["Redraw terminal", "Current terminal", "Requires input control"],
   "rename-pane": ["Rename pane", "Current pane", "Requires an editable terminal pane"],

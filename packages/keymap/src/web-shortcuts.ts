@@ -52,6 +52,7 @@ const webChords = {
   "toggle-files": ["Meta+Shift+KeyE", ""],
   "toggle-scratch": ["Ctrl+`", "Ctrl+`"],
   "next-attention": ["Meta+KeyJ", ""],
+  "open-ready-explainer": ["Meta+Shift+KeyX", "Ctrl+Shift+KeyX"],
   "terminal-search": ["Meta+KeyF", "Ctrl+Shift+KeyF"],
   "copy-terminal-id": ["Meta+.", "Ctrl+Shift+."],
   // Root search (ADR-0065). Firefox keeps Ctrl+Shift+K for its Web Console, so it gets no default there.
@@ -80,6 +81,7 @@ export function webShortcutChord(
     id === "toggle-files" ||
     id === "toggle-scratch" ||
     id === "next-attention" ||
+    id === "open-ready-explainer" ||
     id === "terminal-search"
   )
     return webChords[id][apple ? 0 : 1] || undefined;
@@ -146,6 +148,7 @@ export function matchWebShortcut(
       "toggle-right-panel",
       "toggle-files",
       "next-attention",
+      "open-ready-explainer",
       "terminal-search",
       "command-palette",
     ] as const

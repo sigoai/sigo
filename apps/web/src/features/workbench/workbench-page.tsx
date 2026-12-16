@@ -1,6 +1,5 @@
 import { createFilesTreeModel, type FilesTreeModel } from "@sigo/files/client";
 import { useStore } from "@sigo/state/react";
-import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useMatch, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -17,6 +16,9 @@ import { useNewDevices } from "../devices/use-devices.ts";
 import { computerClient } from "../environment/environment-api.ts";
 import { RelayTimingOverlay } from "../environment/relay-timing-overlay.tsx";
 import { useEnvironmentQuery } from "../environment/use-environment.ts";
+import { OpenReadyExplainer } from "../explainers/explainer-ready-card.tsx";
+import { OwnerExplainersProvider } from "../explainers/owner-explainers.tsx";
+import { WorkbenchExplainerOverlay } from "../explainers/workbench-explainer-overlay.tsx";
 import {
   isFilePanePinningEnabled,
   useRegisterFilePeekOpener,
@@ -45,6 +47,7 @@ import { defaultSpaceSelection } from "./space-selection.ts";
 import { useWindowScene, type WindowSceneTarget } from "./window-scene.ts";
 import { useSidebarCollapsed } from "./workbench-chrome.tsx";
 import { useWorkbench } from "./workbench-context.ts";
+import { useWorkbenchExplainerPeek } from "./workbench-explainer-peek.ts";
 import { frameChrome } from "./workbench-frame-chrome.tsx";
 import { openFilePaneAsWorkbenchPane } from "./workbench-frame-file-pane.ts";
 import { useFilePeek } from "./workbench-frame-file-peek-state.ts";
@@ -60,8 +63,8 @@ import {
   useSelectedSpace,
 } from "./workbench-frame-route.ts";
 import type { WorkbenchSearch } from "./workbench-links.ts";
-import { workbenchPosition } from "./workbench-position.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
+import { workbenchTerminalPeekActions } from "./workbench-terminal-peek-actions.ts";
 
 /**
  * Workbench outer frame: sidebar, shortcuts, and sidebar collapsed state. Switching computers (Inbox, Cmd+K, Cmd+J, history back/forward)
@@ -227,50 +230,25 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     },
   });
 
-  function openTerminalPeek(reference: TerminalReference): boolean {
-    const location = router.parseLocation(router.history.location);
-    const [, params, route] = router.getMatchedRoutes(location.pathname);
-    if (
-      reference.environmentId !== params.environmentId ||
-      route?.id !== "/computers/$environmentId"
-    )
-      return false;
-    if (terminalPeek && sameTerminalReference(terminalPeek, reference)) {
-      const sheet = stores.attachments.root?.querySelector<HTMLElement>(".terminal-peek");
-      const input = sheet?.querySelector<HTMLElement>(".terminal-viewport textarea:not(:disabled)");
-      (input ?? sheet)?.focus({ preventScroll: true });
-      return true;
-    }
-    const position = workbenchPosition(stores);
-    if (
-      !terminalPeek &&
-      focusedTerminal &&
-      position?.environmentId === reference.environmentId &&
-      focusedTerminal.environmentId === position.environmentId &&
-      focusedTerminal.coreId === position.coreId &&
-      focusedTerminal.paneId &&
-      focusedTerminal.paneId === position.paneId
-    ) {
-      terminalPeekFocus.rememberFocusTarget(focusedTerminal);
-    }
-    setPeekState({
-      target: { kind: "terminal", reference },
-      restoreFocus: true,
-      location: peekSceneKey(location),
-    });
-    return true;
-  }
-
-  function closeTerminalPeek(restoreFocus = true, expected?: TerminalReference): void {
-    setPeekState((current) =>
-      current.target?.kind === "terminal" &&
-      (!expected || sameTerminalReference(current.target.reference, expected))
-        ? { target: null, restoreFocus }
-        : current,
-    );
-  }
-
+  const { openTerminalPeek, closeTerminalPeek } = workbenchTerminalPeekActions({
+    router,
+    stores,
+    terminalPeek,
+    focusedTerminal,
+    terminalPeekFocus,
+    setPeekState,
+  });
   useReconcileTerminalPeek(chromeStore, peekState, terminalPeekVisible, routedPeekLocation);
+
+  const { explainerTarget, pinnedSide, openReadyExplainer, closeExplainer, pinExplainer } =
+    useWorkbenchExplainerPeek({
+      chromeStore,
+      peekState,
+      setPeekState,
+      routedPeekLocation,
+      shownEnvironmentId,
+      explainerScene: !search.explainers && !search.workspaces && !currentBot.page && !legacyEntry,
+    });
 
   // Mount another computer before its target scene is presented.
   const openingEnvironment =
@@ -352,69 +330,82 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   const requiredUpdate = useRequiredDesktopUpdate();
   // Render the same outer wrapper with or without a sidebar so the main area keeps its tree position and does not remount when the sidebar appears.
   return (
-    <TerminalPeekContext
-      value={{
-        active: terminalPeekVisible ? terminalPeek : null,
-        open: openTerminalPeek,
-        close: () => closeTerminalPeek(false),
-      }}
-    >
-      <ScratchEntryContext value={scratchEntryContextValue}>
-        <DeskShell
-          sidebar={sidebar}
-          sidebarCollapsed={sidebarCollapsed}
-          banner={requiredUpdate ? <DesktopRequiredUpdateBanner /> : undefined}
-          rightRail={filesRail}
-          rightRailProfile={rightRailProfile}
-          rightRailOpen={rightRailOpen}
-          onRightRailOpenChange={activeRightRail?.setOpen}
-          leftAnchor={leftAnchor}
-          rightAnchor={rightAnchor}
-        >
-          {(import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
-            computerClient(workbench, shownEnvironmentId).target.via === "relay" && (
-              <RelayTimingOverlay environmentId={shownEnvironmentId} />
-            )}
-          <WorkbenchFrameMain
-            mounted={mounted}
-            workbench={workbench}
-            request={request}
-            sceneState={state}
-            shownEnvironmentId={shownEnvironmentId}
-            environmentId={environmentId}
-            currentBot={currentBot}
-            selectedSpace={selectedSpace}
-            terminalPeekVisible={terminalPeekVisible}
-            terminalPeek={terminalPeek}
-            pinnedPeek={pinnedPeek}
-            directory={directory}
-            sidebarOpen={Boolean(sidebar)}
+    <OpenReadyExplainer value={openReadyExplainer}>
+      <TerminalPeekContext
+        value={{
+          active: terminalPeekVisible ? terminalPeek : null,
+          open: openTerminalPeek,
+          close: () => closeTerminalPeek(false),
+        }}
+      >
+        <ScratchEntryContext value={scratchEntryContextValue}>
+          <DeskShell
+            sidebar={sidebar}
+            sidebarCollapsed={sidebarCollapsed}
+            banner={requiredUpdate ? <DesktopRequiredUpdateBanner /> : undefined}
+            rightRail={filesRail}
+            rightRailProfile={rightRailProfile}
             rightRailOpen={rightRailOpen}
-            sidebarCollapsed={sidebarCollapsed}
-            scratch={scratch}
-            scratchVisible={scratchVisible}
-            scratchCoreLost={scratchCoreLost}
-            environment={environment}
-            legacyEntry={Boolean(legacyEntry)}
-            search={search}
-            windowScene={windowScene}
-            closeTerminalPeek={closeTerminalPeek}
-          />
-          <WorkbenchFilePeek
-            target={filePeekTarget}
-            peekState={peekState}
-            model={filesModel}
-            railOpen={rightRailOpen}
-            sidebarCollapsed={sidebarCollapsed}
-            directoryName={directory?.name}
-            filePanePinningEnabled={filePanePinningEnabled}
-            onOpenAsPane={openTargetAsFilePane}
-            onClose={() => closeFilePeek()}
-            setPeekState={setPeekState}
-          />
-        </DeskShell>
-      </ScratchEntryContext>
-    </TerminalPeekContext>
+            onRightRailOpenChange={activeRightRail?.setOpen}
+            leftAnchor={leftAnchor}
+            rightAnchor={rightAnchor}
+          >
+            {(import.meta.env.DEV || import.meta.env.VITE_SIGO_TEST_HOOKS === "1") &&
+              computerClient(workbench, shownEnvironmentId).target.via === "relay" && (
+                <RelayTimingOverlay environmentId={shownEnvironmentId} />
+              )}
+            <WorkbenchFrameMain
+              mounted={mounted}
+              workbench={workbench}
+              request={request}
+              sceneState={state}
+              shownEnvironmentId={shownEnvironmentId}
+              environmentId={environmentId}
+              currentBot={currentBot}
+              selectedSpace={selectedSpace}
+              terminalPeekVisible={terminalPeekVisible}
+              terminalPeek={terminalPeek}
+              pinnedPeek={pinnedPeek}
+              directory={directory}
+              sidebarOpen={Boolean(sidebar)}
+              rightRailOpen={rightRailOpen}
+              sidebarCollapsed={sidebarCollapsed}
+              scratch={scratch}
+              scratchVisible={scratchVisible}
+              scratchCoreLost={scratchCoreLost}
+              environment={environment}
+              legacyEntry={Boolean(legacyEntry)}
+              search={search}
+              windowScene={windowScene}
+              closeTerminalPeek={closeTerminalPeek}
+            />
+            {explainerTarget && (
+              <WorkbenchExplainerOverlay
+                key={explainerTarget.id}
+                id={explainerTarget.id}
+                pinnedSide={pinnedSide}
+                sidebarCollapsed={sidebarCollapsed}
+                railOpen={rightRailOpen}
+                onClose={closeExplainer}
+                onPin={pinExplainer}
+              />
+            )}
+            <WorkbenchFilePeek
+              target={filePeekTarget}
+              peekState={peekState}
+              model={filesModel}
+              railOpen={rightRailOpen}
+              sidebarCollapsed={sidebarCollapsed}
+              directoryName={directory?.name}
+              filePanePinningEnabled={filePanePinningEnabled}
+              onOpenAsPane={openTargetAsFilePane}
+              onClose={() => closeFilePeek()}
+              setPeekState={setPeekState}
+            />
+          </DeskShell>
+        </ScratchEntryContext>
+      </TerminalPeekContext>
+    </OpenReadyExplainer>
   );
 }
 
@@ -423,5 +414,9 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
  * Workbench identity comes from the outer WorkbenchContext; Settings is a modal overlaid on the workbench (`settings` in URL search).
  */
 export function WorkbenchPage(props: WorkbenchPageProps) {
-  return <WorkbenchFrame {...props} />;
+  return (
+    <OwnerExplainersProvider>
+      <WorkbenchFrame {...props} />
+    </OwnerExplainersProvider>
+  );
 }

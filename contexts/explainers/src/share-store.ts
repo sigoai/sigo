@@ -106,7 +106,15 @@ export function saveExplainerShare(
     share.projectId,
     generation,
   );
-  enqueueProjection(context, share, { ...summary, ...share, generation });
+  enqueueProjection(context, share, shareProjection(summary, share, generation));
+}
+
+function shareProjection(
+  { id, title, version, updatedAt }: ExplainerSummary,
+  share: ExplainerShare,
+  generation: number,
+): ShareProjectionPayload {
+  return { id, title, version, updatedAt, ...share, generation };
 }
 
 function shareGeneration(tx: SqliteExecutor, id: string): number {
@@ -117,11 +125,11 @@ function shareGeneration(tx: SqliteExecutor, id: string): number {
 export function refreshExplainerShare(context: SyncWriteContext, summary: ExplainerSummary): void {
   const share = readExplainerShare(context.tx, summary.id);
   if (share)
-    enqueueProjection(context, share, {
-      ...summary,
-      ...share,
-      generation: shareGeneration(context.tx, summary.id),
-    });
+    enqueueProjection(
+      context,
+      share,
+      shareProjection(summary, share, shareGeneration(context.tx, summary.id)),
+    );
 }
 
 export function stopExplainerShare(

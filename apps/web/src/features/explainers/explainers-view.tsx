@@ -3,13 +3,14 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { cn } from "../../ui/index.ts";
-import { useExplainerAccess } from "./explainer-availability.ts";
+import type { useExplainerAccess } from "./explainer-availability.ts";
 import { ExplainerDeleteDialog, ExplainerUndoNotice } from "./explainer-deletion.tsx";
 import { useExplainerDeletion } from "./explainer-lifecycle.ts";
 import { closeExplainerLink, EXPLAINER_LIST, explainerLink } from "./explainer-links.ts";
 import { ExplainerList } from "./explainer-list.tsx";
 import { ExplainerReader } from "./explainer-reader.tsx";
-import { useExplainerReplica } from "./use-explainer-replica.ts";
+import { OwnerExplainersProvider, useOwnerExplainers } from "./owner-explainers.tsx";
+import type { useExplainerReplica } from "./use-explainer-replica.ts";
 
 export function ExplainersView({
   requested,
@@ -18,7 +19,20 @@ export function ExplainersView({
   requested: string;
   standalone?: boolean;
 }) {
-  const access = useExplainerAccess();
+  const owner = useOwnerExplainers();
+  return owner ? (
+    <ExplainersRoute requested={requested} standalone={standalone} />
+  ) : (
+    <OwnerExplainersProvider>
+      <ExplainersRoute requested={requested} standalone={standalone} />
+    </OwnerExplainersProvider>
+  );
+}
+
+function ExplainersRoute({ requested, standalone }: { requested: string; standalone: boolean }) {
+  const owner = useOwnerExplainers();
+  if (!owner) return null;
+  const { access, replica } = owner;
   if (!access.enabled) {
     return (
       <section className="workbench-cover flex-1 items-center justify-center gap-2 text-fg-muted">
@@ -32,6 +46,7 @@ export function ExplainersView({
     <ExplainersContent
       key={JSON.stringify([access.origin, access.accountId])}
       access={access}
+      replica={replica}
       requested={requested}
       standalone={standalone}
     />
@@ -40,14 +55,15 @@ export function ExplainersView({
 
 function ExplainersContent({
   access,
+  replica,
   requested,
   standalone,
 }: {
   access: ReturnType<typeof useExplainerAccess>;
+  replica: ReturnType<typeof useExplainerReplica>;
   requested: string;
   standalone: boolean;
 }) {
-  const replica = useExplainerReplica(access);
   const navigate = useNavigate();
   const { remove, recover } = useExplainerDeletion(access);
   const [deleteTarget, setDeleteTarget] = useState<ExplainerSummary>();

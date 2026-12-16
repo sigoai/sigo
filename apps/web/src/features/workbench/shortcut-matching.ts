@@ -44,6 +44,7 @@ export function nativePasteChord(event: KeyboardEvent, configuration: ShortcutCo
 export function isTerminalViewportCommand(id: ShortcutId) {
   return (
     isTerminalViewShortcut(id) ||
+    id === "open-ready-explainer" ||
     id === "terminal-search" ||
     id === "redraw-terminal" ||
     id === "copy-terminal-id" ||

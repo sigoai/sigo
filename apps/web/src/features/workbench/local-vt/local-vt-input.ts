@@ -22,6 +22,7 @@ import type {
   TerminalControlSnapshot,
   ViewerConnection,
 } from "../terminal-session-types.ts";
+import { TERMINAL_TYPED } from "../terminal-typed.ts";
 import type { LocalChannel, LocalMount } from "./local-channel.ts";
 import type { LocalVtAttention } from "./local-vt-attention.ts";
 import { LocalVtPaste } from "./local-vt-paste.ts";
@@ -92,7 +93,7 @@ export class LocalVtInput {
       this.#ports.viewer.cancelClipboard?.();
     if (key) return this.#key(key, model, input.at);
     // Pasted text (already bracketed per DEC 2004) and IME-committed text: write raw UTF-8.
-    this.write(encoder.encode(input.data));
+    this.write(encoder.encode(input.data), undefined, kind === "text" || kind === "paste");
   };
 
   /** Pointer-derived input is not intentional input (GLOSSARY "takeover"): send only when holding control, encoded with the program's current reporting mode. */
@@ -154,6 +155,7 @@ export class LocalVtInput {
     this.write(
       legacy ? encoder.encode(legacy) : channel.keys.encode(key, modes),
       key.action === "release" ? undefined : at,
+      key.action !== "release" && !/^(?:Shift|Control|Alt|Meta)(?:Left|Right)?$/.test(key.code),
     );
   }
 
@@ -164,9 +166,10 @@ export class LocalVtInput {
       this.write(encoder.encode(focused ? "\x1b[I" : "\x1b[O"));
   }
 
-  write(bytes: Uint8Array, at?: number): void {
+  write(bytes: Uint8Array, at?: number, typed = false): void {
     const mount = this.#ports.mount();
     if (!bytes.byteLength || !mount) return;
+    if (typed) this.#ports.element.dispatchEvent(new Event(TERMINAL_TYPED, { bubbles: true }));
     if (this.#ports.reconnecting()) {
       mount.input(bytes);
       return;

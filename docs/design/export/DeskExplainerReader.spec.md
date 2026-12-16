@@ -33,8 +33,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=private / shared / member / light-page / ready / peek / pane / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 4 |
-| view=private / shared / member / light-page / ready / peek / pane / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | web | partial | 4 |
+| view=private / shared / member / light-page / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 3 |
+| view=ready / peek / pane | desktop | partial | 0 |
+| view=private / shared / member / light-page / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | web | partial | 3 |
+| view=ready / peek / pane | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskExplainerReader` into `docs/design/export/DeskExplainerReader/`, 2×, not committed):
 
@@ -48,12 +50,6 @@ State screenshots (run `pnpm design:render DeskExplainerReader` into `docs/desig
 | view=member | light | `DeskExplainerReader/view-member.light.png` |
 | view=light-page | dark | `DeskExplainerReader/view-light-page.dark.png` |
 | view=light-page | light | `DeskExplainerReader/view-light-page.light.png` |
-| view=ready | dark | `DeskExplainerReader/view-ready.dark.png` |
-| view=ready | light | `DeskExplainerReader/view-ready.light.png` |
-| view=peek | dark | `DeskExplainerReader/view-peek.dark.png` |
-| view=peek | light | `DeskExplainerReader/view-peek.light.png` |
-| view=pane | dark | `DeskExplainerReader/view-pane.dark.png` |
-| view=pane | light | `DeskExplainerReader/view-pane.light.png` |
 | view=new-version | dark | `DeskExplainerReader/view-new-version.dark.png` |
 | view=new-version | light | `DeskExplainerReader/view-new-version.light.png` |
 | view=differences | dark | `DeskExplainerReader/view-differences.dark.png` |
@@ -92,6 +88,12 @@ State screenshots (run `pnpm design:render DeskExplainerReader` into `docs/desig
 | view=offline-uncached | light | `DeskExplainerReader/view-offline-uncached.light.png` |
 | view=error | dark | `DeskExplainerReader/view-error.dark.png` |
 | view=error | light | `DeskExplainerReader/view-error.light.png` |
+| view=ready | dark | `DeskExplainerReader/view-ready.dark.png` |
+| view=ready | light | `DeskExplainerReader/view-ready.light.png` |
+| view=peek | dark | `DeskExplainerReader/view-peek.dark.png` |
+| view=peek | light | `DeskExplainerReader/view-peek.light.png` |
+| view=pane | dark | `DeskExplainerReader/view-pane.dark.png` |
+| view=pane | light | `DeskExplainerReader/view-pane.light.png` |
 
 ## Shared components
 

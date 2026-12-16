@@ -42,7 +42,7 @@ test("开发变量不合格时直接报错，不悄悄退回生产模式", () =>
 test("生产 CSP 不含 Vite 来源，也不放开内联脚本与 WebSocket", () => {
   const production = WORKBENCH_HEADERS["Content-Security-Policy"];
   expect(production).toBe(
-    "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=' 'sha256-r8ZpELWxYY/C9VyWCH0y3fEU40DHx5vtDvGvUSn7S3w='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'",
+    "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=' 'sha256-GZaDvQqe7HN8xDq72RijckVKlF3u0b+7aKQO+6k/F6w=' 'sha256-r8ZpELWxYY/C9VyWCH0y3fEU40DHx5vtDvGvUSn7S3w='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'",
   );
   for (const relaxed of ["127.0.0.1", "localhost", "ws:", "unsafe-inline", "connect-src"])
     expect(production).not.toContain(relaxed);

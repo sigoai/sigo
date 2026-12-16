@@ -79,3 +79,25 @@ export const MOBILE_EXPLAINER_READER_BRIDGE: string = readerBridge(true);
 export const MOBILE_EXPLAINER_READER_HASH = "sha256-bL1jxgybr1GxczsnpRssCv/rXtr8KUeUIJ3iRFRpiXY=";
 
 export const EXPLAINER_READER_HASH = "sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=";
+
+export const EXPLAINER_OVERLAY_BRIDGE: string =
+  EXPLAINER_READER_BRIDGE +
+  `
+(() => {
+  if (self === parent || self.origin !== "null") return;
+  // Keep the entire press in the frame, including key repeats and release.
+  let ownsEscape = false;
+  addEventListener("keydown", (event) => {
+    if (!event.isTrusted || event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+    if (!event.repeat) ownsEscape = true;
+    if (ownsEscape) event.preventDefault();
+  });
+  addEventListener("keyup", (event) => {
+    if (!event.isTrusted || event.key !== "Escape" || !ownsEscape) return;
+    ownsEscape = false;
+    event.preventDefault();
+    parent.postMessage({ kind: "explainer-escape" }, "*");
+  });
+})();`;
+
+export const EXPLAINER_OVERLAY_HASH = "sha256-GZaDvQqe7HN8xDq72RijckVKlF3u0b+7aKQO+6k/F6w=";
