@@ -30,7 +30,7 @@ export function ExplainerPublicationConsentCard({
       <div
         data-explainer-corner-preview
         aria-hidden={compact}
-        className={`grid min-h-16 place-items-center rounded-card bg-surface-canvas p-3 text-center ring-1 ring-line ${compact ? "invisible absolute" : ""}`}
+        className={`grid min-h-16 place-items-center rounded-card bg-surface-ground p-3 text-center ring-1 ring-line ${compact ? "invisible absolute" : ""}`}
       >
         <span className="line-clamp-3 font-semibold wrap-anywhere">{title}</span>
       </div>
