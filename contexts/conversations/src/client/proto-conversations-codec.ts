@@ -18,8 +18,8 @@ import {
   SetConfigSchema,
   StopTurnSchema,
   TopicCursorSchema,
-  type ProtoConversationsChannelRequest,
-  type ProtoConversationsChannelResponse,
+  type ChannelRequest as ProtoConversationsChannelRequest,
+  type ChannelResponse as ProtoConversationsChannelResponse,
 } from "@sigo/daemon-protocol";
 
 import { conversationsRequestSchema, type ConversationsResponse } from "../contract.ts";

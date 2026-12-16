@@ -15,8 +15,6 @@ import {
   type DiagnosticsResponse,
   type ListCatalogResponse,
   type StatusResponse,
-} from "../../../packages/daemon-protocol/src/gen/index.ts";
-import {
   createDaemonRpcClient,
   EnvironmentService,
   isDaemonRpcError,

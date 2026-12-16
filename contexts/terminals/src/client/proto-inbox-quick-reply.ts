@@ -4,11 +4,11 @@ import {
   InboxQuickReplyInputKind,
   InboxRequestStatus,
   InboxService,
-  type ProtoInboxAgentSummary,
-  type ProtoInboxHandlerInfo,
-  type ProtoInboxQuickReplyInput,
-  type ProtoPreviewInboxResponse,
-  type ProtoReplyInboxResponse,
+  type InboxAgentSummary,
+  type InboxHandlerInfo,
+  type InboxQuickReplyInput,
+  type PreviewInboxResponse,
+  type ReplyInboxResponse,
 } from "@sigo/daemon-protocol";
 import type { Session } from "@sigo/secure-channel";
 
@@ -55,7 +55,7 @@ function encodeProtoQuickReplyInput(input: QuickReplySend) {
   return { kind: InboxQuickReplyInputKind.KEYS, value: "", keys: [...input.keys] };
 }
 
-function decodeProtoAgentSummary(summary: ProtoInboxAgentSummary | undefined): InboxAgent | null {
+function decodeProtoAgentSummary(summary: InboxAgentSummary | undefined): InboxAgent | null {
   if (!summary) return null;
   return {
     state: mapAgentStateFromProto(summary.state),
@@ -65,7 +65,7 @@ function decodeProtoAgentSummary(summary: ProtoInboxAgentSummary | undefined): I
 }
 
 function decodeProtoQuickReplyInput(
-  input: ProtoInboxQuickReplyInput | undefined,
+  input: InboxQuickReplyInput | undefined,
 ): QuickReplyInput | null {
   if (!input) return null;
   if (input.kind === InboxQuickReplyInputKind.KEY && isQuickReplyKey(input.value)) {
@@ -77,7 +77,7 @@ function decodeProtoQuickReplyInput(
   return null;
 }
 
-function decodeProtoHandlerInfo(info: ProtoInboxHandlerInfo | undefined): InboxHandler | null {
+function decodeProtoHandlerInfo(info: InboxHandlerInfo | undefined): InboxHandler | null {
   if (!info || !info.holder) return null;
   const holder =
     info.holder.kind === InboxControlHolderKind.DEVICE
@@ -103,7 +103,7 @@ function decodeStaleStatus(status: InboxRequestStatus): StaleRequestStatus {
   }
 }
 
-export function decodeProtoInboxPreview(response: ProtoPreviewInboxResponse): InboxPreview {
+export function decodeProtoInboxPreview(response: PreviewInboxResponse): InboxPreview {
   if (response.status === InboxRequestStatus.CURRENT) {
     return inboxPreviewSchema.parse({
       status: "current",
@@ -118,7 +118,7 @@ export function decodeProtoInboxPreview(response: ProtoPreviewInboxResponse): In
   });
 }
 
-export function decodeProtoInboxReplyResult(response: ProtoReplyInboxResponse): InboxReplyResult {
+export function decodeProtoInboxReplyResult(response: ReplyInboxResponse): InboxReplyResult {
   if (response.status === InboxRequestStatus.SENT) {
     return inboxReplyResultSchema.parse({
       status: "sent",

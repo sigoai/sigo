@@ -16,8 +16,6 @@ import {
   CoreSourceKind,
   RelayHealthState,
   TerminalService,
-} from "../../packages/daemon-protocol/src/gen/index.ts";
-import {
   createDaemonRpcServer,
   decodeOpenHeader,
   EnvironmentService,

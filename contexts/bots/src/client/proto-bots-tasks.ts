@@ -1,12 +1,12 @@
 import {
   BotsService,
   type DaemonRpcClient,
-  type ProtoCorrectDelegatedAnswerResponse,
-  type ProtoCreateBotTaskResponse,
-  type ProtoGetBotInboxResponse,
-  type ProtoListBotTasksResponse,
-  type ProtoUpdateBotPolicyResponse,
-  type ProtoUpdateBotTaskResponse,
+  type CorrectDelegatedAnswerResponse as ProtoCorrectDelegatedAnswerResponse,
+  type CreateBotTaskResponse as ProtoCreateBotTaskResponse,
+  type GetBotInboxResponse,
+  type ListBotTasksResponse as ProtoListBotTasksResponse,
+  type UpdateBotPolicyResponse as ProtoUpdateBotPolicyResponse,
+  type UpdateBotTaskResponse as ProtoUpdateBotTaskResponse,
 } from "@sigo/daemon-protocol";
 
 import {
@@ -107,7 +107,7 @@ export function decodeProtoUpdateBotPolicyResponse(
   });
 }
 
-export function decodeProtoGetBotInboxResponse(proto: ProtoGetBotInboxResponse): BotInboxResponse {
+export function decodeProtoGetBotInboxResponse(proto: GetBotInboxResponse): BotInboxResponse {
   return botInboxResponseSchema.parse({
     environmentId: proto.environmentId,
     revision: proto.revision,

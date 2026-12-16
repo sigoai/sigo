@@ -10,18 +10,18 @@ import {
   FilesWatchEventKind,
   isDaemonRpcError,
   StatusCode,
-  type ProtoFilesAgentWrite,
-  type ProtoFilesChangeEntry,
-  type ProtoFilesChangesSnapshot,
-  type ProtoFilesDiffHunk,
-  type ProtoFilesDiffHunkLine,
-  type ProtoFilesDirEntry,
-  type ProtoFilesFileDiffMeta,
-  type ProtoFilesFileReadMeta,
-  type ProtoFilesRootInfo,
-  type ProtoFilesSearchEntry,
-  type ProtoFilesWatchFileChange,
-  type ProtoWatchEventFrame,
+  type FilesAgentWrite as ProtoFilesAgentWrite,
+  type FilesChangeEntry as ProtoFilesChangeEntry,
+  type FilesChangesSnapshot as ProtoFilesChangesSnapshot,
+  type FilesDiffHunk as ProtoFilesDiffHunk,
+  type FilesDiffHunkLine as ProtoFilesDiffHunkLine,
+  type FilesDirEntry as ProtoFilesDirEntry,
+  type FilesFileDiffMeta as ProtoFilesFileDiffMeta,
+  type FilesFileReadMeta as ProtoFilesFileReadMeta,
+  type FilesRootInfo as ProtoFilesRootInfo,
+  type FilesSearchEntry as ProtoFilesSearchEntry,
+  type FilesWatchFileChange as ProtoFilesWatchFileChange,
+  type WatchEventFrame,
 } from "@sigo/daemon-protocol";
 
 import {
@@ -192,7 +192,7 @@ function mapAgentWrite(raw: ProtoFilesAgentWrite): FilesAgentWrite {
   };
 }
 
-export function mapProtoWatchEvent(raw: ProtoWatchEventFrame): FilesWatchEvent {
+export function mapProtoWatchEvent(raw: WatchEventFrame): FilesWatchEvent {
   return {
     root: raw.root,
     seq: raw.seq,

@@ -5,8 +5,8 @@ import {
   decodeResponseFrame,
   InboxService,
   StatusCode,
-  type ProtoInboxDisplayEntry,
-  type ProtoInboxDisplaySnapshot,
+  type InboxDisplayEntry,
+  type InboxDisplaySnapshot,
 } from "@sigo/daemon-protocol";
 import {
   TopicUnavailable,
@@ -36,7 +36,7 @@ import {
 
 const encoder = new TextEncoder();
 
-function decodeProtoDisplayEntry(entry: ProtoInboxDisplayEntry) {
+function decodeProtoDisplayEntry(entry: InboxDisplayEntry) {
   const mark = entry.mark;
   return {
     reference: mapRefFromProto(entry.reference),
@@ -61,9 +61,7 @@ function decodeProtoDisplayEntry(entry: ProtoInboxDisplayEntry) {
   };
 }
 
-export function decodeProtoDisplaySnapshot(
-  snapshot: ProtoInboxDisplaySnapshot,
-): OfflineInboxSnapshot {
+export function decodeProtoDisplaySnapshot(snapshot: InboxDisplaySnapshot): OfflineInboxSnapshot {
   return cachedInboxSnapshotSchema.parse({
     savedAt: snapshot.savedAt,
     entries: snapshot.entries.map(decodeProtoDisplayEntry),
