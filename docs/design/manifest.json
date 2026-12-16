@@ -10206,10 +10206,10 @@
       "exceptions": [
         {
           "state": {
-            "view": "mine|older|card-menu"
+            "view": "mine|older|card-menu|recently-deleted"
           },
           "what": "Thumbnail and repository metadata",
-          "reason": "Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search.",
+          "reason": "Private summaries and recovery rows use the title fallback. Thumbnails and repository tools arrive with Explainer search.",
           "ticket": "SIGO-904"
         },
         {
@@ -10227,14 +10227,6 @@
           "what": "Shared collection",
           "reason": "Shared with me and the Workspace tab arrive with Workspace sharing.",
           "ticket": "SIGO-907"
-        },
-        {
-          "state": {
-            "view": "card-menu|after-delete|recently-deleted"
-          },
-          "what": "Deletion actions",
-          "reason": "Deletion, Undo, and Recently deleted arrive with version history and restore.",
-          "ticket": "SIGO-903"
         },
         {
           "state": {
@@ -10260,10 +10252,10 @@
       "exceptions": [
         {
           "state": {
-            "view": "mine|older|card-menu"
+            "view": "mine|older|card-menu|recently-deleted"
           },
           "what": "Thumbnail and repository metadata",
-          "reason": "Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search.",
+          "reason": "Private summaries and recovery rows use the title fallback. Thumbnails and repository tools arrive with Explainer search.",
           "ticket": "SIGO-904"
         },
         {
@@ -10281,14 +10273,6 @@
           "what": "Shared collection",
           "reason": "Shared with me and the Workspace tab arrive with Workspace sharing.",
           "ticket": "SIGO-907"
-        },
-        {
-          "state": {
-            "view": "card-menu|after-delete|recently-deleted"
-          },
-          "what": "Deletion actions",
-          "reason": "Deletion, Undo, and Recently deleted arrive with version history and restore.",
-          "ticket": "SIGO-903"
         },
         {
           "state": {
@@ -10314,11 +10298,11 @@
       "exceptions": [
         {
           "state": {
-            "view": "private|light-page|new-version|source-note|menu|offline"
+            "view": "private|light-page|new-version|source-note|menu|offline|earlier-version|history|history-limited|differences|delete-confirm|deleted"
           },
-          "what": "Reader actions",
-          "reason": "The private reader shows the current version and audience without version history or Share controls. More opens the private source note. The version notice offers Show.",
-          "ticket": "SIGO-942"
+          "what": "Controls and copy for shared and public audiences",
+          "reason": "These states support the private audience. Sharing controls, audience effects of deletion, and public history markers require Workspace sharing and public links.",
+          "ticket": "SIGO-907"
         },
         {
           "state": {
@@ -10335,14 +10319,6 @@
           "what": "Terminal entry points",
           "reason": "The terminal ready card, Peek, and pane arrive with the publishing notification.",
           "ticket": "SIGO-917"
-        },
-        {
-          "state": {
-            "view": "differences|history|history-limited|earlier-version|delete-confirm|deleted"
-          },
-          "what": "Version and deletion actions",
-          "reason": "Compare, history, restore, and deletion arrive in the version history slice.",
-          "ticket": "SIGO-903"
         },
         {
           "state": {
@@ -10376,11 +10352,11 @@
       "exceptions": [
         {
           "state": {
-            "view": "private|light-page|new-version|source-note|menu|offline"
+            "view": "private|light-page|new-version|source-note|menu|offline|earlier-version|history|history-limited|differences|delete-confirm|deleted"
           },
-          "what": "Reader actions",
-          "reason": "The private reader shows the current version and audience without version history or Share controls. More opens the private source note. The version notice offers Show.",
-          "ticket": "SIGO-942"
+          "what": "Controls and copy for shared and public audiences",
+          "reason": "These states support the private audience. Sharing controls, audience effects of deletion, and public history markers require Workspace sharing and public links.",
+          "ticket": "SIGO-907"
         },
         {
           "state": {
@@ -10397,14 +10373,6 @@
           "what": "Terminal entry points",
           "reason": "The terminal ready card, Peek, and pane arrive with the publishing notification.",
           "ticket": "SIGO-917"
-        },
-        {
-          "state": {
-            "view": "differences|history|history-limited|earlier-version|delete-confirm|deleted"
-          },
-          "what": "Version and deletion actions",
-          "reason": "Compare, history, restore, and deletion arrive in the version history slice.",
-          "ticket": "SIGO-903"
         },
         {
           "state": {

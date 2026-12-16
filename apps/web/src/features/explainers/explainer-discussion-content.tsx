@@ -13,16 +13,19 @@ import type { useExplainerDiscussion } from "./use-explainer-discussion.ts";
 export function ExplainerDiscussionContent({
   displayed,
   discussion,
+  inactive,
 }: {
   displayed: ExplainerVersion;
+  inactive: boolean;
   discussion: ReturnType<typeof useExplainerDiscussion>;
 }) {
   return (
-    <>
-      <div className="relative flex min-w-0 flex-1">
+    <div className={inactive ? "hidden" : "flex min-h-0 flex-1"}>
+      <div className={inactive ? "hidden" : "relative flex min-h-0 min-w-0 flex-1"}>
         <ExplainerContentFrame
           html={displayed.html}
           version={displayed.version}
+          inactive={inactive}
           {...discussion.frame}
           {...(discussion.locations && { marks: discussion.locations })}
         />
@@ -103,6 +106,6 @@ export function ExplainerDiscussionContent({
           }
         />
       )}
-    </>
+    </div>
   );
 }

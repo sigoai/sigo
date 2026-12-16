@@ -96,7 +96,7 @@ export class DesktopAccountCloud {
     if (!service) return undefined;
     if (
       !isAccountProxyPath(input.path) &&
-      !(input.method === "GET" && isExplainerProxyPath(input.path)) &&
+      !isExplainerProxyPath(input.path, input.method) &&
       !isExplainerFollowUpProxyPath(input.method, input.path)
     ) {
       throw new Error("Unsupported cloud API path.");

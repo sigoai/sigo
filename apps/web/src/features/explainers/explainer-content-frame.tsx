@@ -32,6 +32,9 @@ export interface ExplainerFrameSelection {
 export function ExplainerContentFrame({
   html,
   version,
+  source,
+  changeOrder,
+  inactive = false,
   marks,
   onPage,
   onSelection,
@@ -39,6 +42,9 @@ export function ExplainerContentFrame({
 }: {
   html: string;
   version: number;
+  source?: string;
+  changeOrder?: number;
+  inactive?: boolean;
   marks?: SelectionLocation[];
   onPage?: (model: { version: number; page: SelectionPage }) => void;
   onSelection?: (selection: ExplainerFrameSelection | undefined) => void;
@@ -90,16 +96,32 @@ export function ExplainerContentFrame({
       frame.current?.contentWindow?.postMessage({ kind: "explainer-marks", locations: marks }, "*");
   }, [document?.version, version, marks]);
 
-  if (!document) return null;
+  useEffect(() => {
+    if (changeOrder !== undefined)
+      frame.current?.contentWindow?.postMessage(
+        { kind: "explainer-change", order: changeOrder },
+        "*",
+      );
+  }, [changeOrder]);
+
+  if (!source && !document) return null;
   return (
     <iframe
-      key={document.version}
+      key={document?.version ?? version}
       ref={frame}
-      title="Explainer content"
+      title={inactive ? "Stored reading position" : "Explainer content"}
+      hidden={inactive}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      srcDoc={document.source}
-      className="min-h-0 w-full flex-1 border-0 bg-surface-ground"
+      srcDoc={source ?? document?.source}
+      onLoad={() => {
+        if (changeOrder !== undefined)
+          frame.current?.contentWindow?.postMessage(
+            { kind: "explainer-change", order: changeOrder },
+            "*",
+          );
+      }}
+      className={inactive ? "hidden" : "min-h-0 w-full flex-1 border-0 bg-surface-ground"}
     />
   );
 }

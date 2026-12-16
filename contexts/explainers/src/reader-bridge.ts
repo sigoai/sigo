@@ -16,6 +16,22 @@ export const EXPLAINER_READER_BRIDGE: string = `(() => {
       // An unsupported stylesheet does not affect the static document.
     }
   }
+  const changes = document.querySelectorAll("[data-sigo-change]");
+  if (changes.length) {
+    for (const mark of changes) {
+      const kind = mark.getAttribute("data-sigo-change-kind");
+      const color = document.querySelector(kind === "added" ? 'meta[name=sigo-diff-added]' : 'meta[name=sigo-diff-removed]')?.content;
+      mark.style.setProperty("background-color", color, "important");
+      mark.style.setProperty("color", "inherit", "important");
+      mark.style.setProperty("display", "block", "important");
+      mark.style.setProperty("text-decoration", kind === "added" ? "none" : "line-through", "important");
+    }
+    addEventListener("message", (event) => {
+      if (event.source !== parent || event.data?.kind !== "explainer-change" ||
+        !Number.isSafeInteger(event.data.order) || event.data.order < 1 || event.data.order > changes.length) return;
+      changes[event.data.order - 1]?.scrollIntoView({ block: "center" });
+    });
+  }
   const reportPosition = () => parent.postMessage({ kind: "explainer-position", y: scrollY }, "*");
   addEventListener("load", () => {
     document.fonts.ready.then(() => {
@@ -34,4 +50,4 @@ export const EXPLAINER_READER_BRIDGE: string = `(() => {
 ${EXPLAINER_SELECTION_BRIDGE}
 })();`;
 
-export const EXPLAINER_READER_HASH = "sha256-YK7AKqwXmUi/EdUaUiAAG14o92bUAikBh1wequ6n7jY=";
+export const EXPLAINER_READER_HASH = "sha256-3gqUFjO9iwixqRf365Pj1AafHq1PSbS112ZwawL8/dg=";

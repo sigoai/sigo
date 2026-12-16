@@ -4,7 +4,7 @@
 /*
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
-  Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval' 'sha256-YK7AKqwXmUi/EdUaUiAAG14o92bUAikBh1wequ6n7jY='; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'
+  Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval' 'sha256-3gqUFjO9iwixqRf365Pj1AafHq1PSbS112ZwawL8/dg='; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin

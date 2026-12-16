@@ -117,6 +117,10 @@ it("queues one signed question across retries and devices, then retargets and wi
     };
   }
   const path = `${base}/${id}/follow-ups`;
+  const list = () => service!.fetch(base, { headers: authorization(owner.sessionToken) });
+  const index = z.object({ items: z.array(z.object({ id: z.uuid(), lastUsedAt: z.number() })) });
+  const prior = index.parse(await (await list()).json()).items.find((item) => item.id === id);
+  expect(prior).toBeDefined();
   const payload = sign(intent);
   for (const tampered of [
     { ...payload, question: "Another question" },
@@ -157,4 +161,19 @@ it("queues one signed question across retries and devices, then retargets and wi
   expect(await withdrawn.json()).toMatchObject({ ...changed, status: "withdrawn" });
   const retry = await post(path, payload);
   expect(await retry.json()).toMatchObject({ ...changed, status: "withdrawn" });
+  const used = index.parse(await (await list()).json()).items.find((item) => item.id === id);
+  expect(used?.lastUsedAt).toBeGreaterThan(prior?.lastUsedAt ?? 0);
+  const deleted = await service.fetch(`${base}/${id}`, {
+    method: "DELETE",
+    headers: authorization(owner.sessionToken),
+  });
+  expect(deleted.status).toBe(200);
+  const { deletedAt } = z.object({ deletedAt: z.number() }).parse(await deleted.json());
+  expect((await service.fetch(path, { headers: authorization(owner.sessionToken) })).status).toBe(
+    404,
+  );
+  expect((await post(path, payload)).status).toBe(404);
+  expect((await post(`${base}/${id}/restore`, { deletedAt })).status).toBe(200);
+  const recovered = await service.fetch(path, { headers: authorization(owner.sessionToken) });
+  expect(await recovered.json()).toMatchObject({ items: [{ ...changed, status: "withdrawn" }] });
 });

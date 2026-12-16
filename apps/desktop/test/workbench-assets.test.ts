@@ -16,7 +16,7 @@ const SCRIPT = "console.log('asset')";
 const SECRET = "outside the build output";
 // Pages and static files (including worker scripts) allow loopback WebSocket: data channel workers connect directly when Host daemon is not managed by Desktop (SIGO-289).
 const CSP =
-  "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-YK7AKqwXmUi/EdUaUiAAG14o92bUAikBh1wequ6n7jY='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; connect-src 'self' ws://127.0.0.1:*;";
+  "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-3gqUFjO9iwixqRf365Pj1AafHq1PSbS112ZwawL8/dg='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; connect-src 'self' ws://127.0.0.1:*;";
 
 let root: string;
 let assets: WorkbenchAssets;

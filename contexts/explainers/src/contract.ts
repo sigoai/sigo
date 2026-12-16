@@ -9,6 +9,7 @@ import { z } from "zod";
 
 export const EXPLAINERS_PATH = "/v1/explainers";
 export const EXPLAINER_COLLECTION = "explainers";
+export const EXPLAINER_RETENTION_MS: number = 30 * 24 * 60 * 60 * 1000;
 export const MAX_EXPLAINER_HTML_BYTES: number = 16 * 1024 * 1024;
 
 export type ExplainerSummary = {
@@ -17,6 +18,8 @@ export type ExplainerSummary = {
   version: number;
   createdAt: number;
   updatedAt: number;
+  lastUsedAt?: number | undefined;
+  deletedAt?: number | null | undefined;
 };
 
 export const explainerSummarySchema: z.ZodType<ExplainerSummary, ExplainerSummary> = z.object({
@@ -25,6 +28,8 @@ export const explainerSummarySchema: z.ZodType<ExplainerSummary, ExplainerSummar
   version: z.number().int().positive(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
+  lastUsedAt: z.number().int().nonnegative().optional(),
+  deletedAt: z.number().int().nonnegative().nullable().optional(),
 });
 
 export interface PublishExplainer {
@@ -33,6 +38,7 @@ export interface PublishExplainer {
   title: string;
   html: string;
   sourceNote?: string | undefined;
+  reason?: string | undefined;
 }
 
 const publishSchema: z.ZodType<PublishExplainer, PublishExplainer> = z.object({
@@ -41,6 +47,7 @@ const publishSchema: z.ZodType<PublishExplainer, PublishExplainer> = z.object({
   title: z.string().trim().min(1).max(240),
   html: z.string().min(1),
   sourceNote: z.string().optional(),
+  reason: z.string().trim().min(1).max(500).optional(),
 });
 
 export interface ExplainerVersionKey {
@@ -72,8 +79,55 @@ export const explainerVersionSchema: z.ZodType<ExplainerVersion, ExplainerVersio
   sourceNote: z.string(),
 });
 
+export interface RecoverExplainer {
+  id: string;
+  deletedAt: number;
+}
+
+const recoverRouteSchema: z.ZodType<RecoverExplainer> = z.object({
+  id: z.uuid(),
+  deletedAt: z.number().int().nonnegative(),
+});
+
+const idRouteSchema: z.ZodType<{ id: string }> = z.object({ id: z.uuid() });
+
+export type ExplainerHistoryDays = 7 | 90 | null;
+
+export interface ExplainerHistory {
+  days: ExplainerHistoryDays;
+  hidden: number;
+  versions: { version: number; publishedAt: number; reason: string }[];
+}
+
+export const explainerHistorySchema: z.ZodType<ExplainerHistory> = z.object({
+  days: z.union([z.literal(7), z.literal(90), z.null()]),
+  hidden: z.number().int().nonnegative(),
+  versions: z.array(
+    z.object({
+      version: z.number().int().positive(),
+      publishedAt: z.number().int().nonnegative(),
+      reason: z.string(),
+    }),
+  ),
+});
+
+export interface RestoreExplainerVersion extends ExplainerVersionKey {
+  latestVersion: number;
+}
+
+const restoreVersionSchema: z.ZodType<
+  RestoreExplainerVersion,
+  { id: string; version: unknown; latestVersion: number }
+> = z.object({
+  id: z.uuid(),
+  version: z.coerce.number().int().positive(),
+  latestVersion: z.number().int().positive(),
+});
+
 export type ExplainerErrorCode =
   | "NOT_FOUND"
+  | "VERSION_CONFLICT"
+  | "DELETION_CONFLICT"
   | "PUBLISH_ID_CONFLICT"
   | "SOURCE_NOTE_REQUIRED"
   | "SOURCE_NOTE_TOO_LONG"
@@ -83,6 +137,8 @@ export type ExplainerErrorCode =
 
 const errors: Record<ExplainerErrorCode, { status: number; message: string }> = {
   NOT_FOUND: { status: 404, message: "Explainer not found" },
+  DELETION_CONFLICT: { status: 409, message: "The Explainer deletion changed" },
+  VERSION_CONFLICT: { status: 409, message: "The latest Explainer version changed" },
   PUBLISH_ID_CONFLICT: { status: 409, message: "This publish ID was used with different content" },
   SOURCE_NOTE_REQUIRED: { status: 400, message: "A source note is required" },
   SOURCE_NOTE_TOO_LONG: { status: 400, message: "The source note must be at most 4000 characters" },
@@ -119,6 +175,11 @@ export type ExplainersContract = {
   list: Procedure<Schema<unknown, unknown>, typeof explainerListSchema>;
   publish: Procedure<typeof publishSchema, typeof explainerVersionKeySchema>;
   version: Procedure<typeof versionRouteSchema, typeof explainerVersionSchema>;
+  open: Procedure<typeof idRouteSchema, typeof explainerSummarySchema>;
+  delete: Procedure<typeof idRouteSchema, typeof explainerSummarySchema>;
+  recover: Procedure<typeof recoverRouteSchema, typeof explainerSummarySchema>;
+  history: Procedure<typeof idRouteSchema, typeof explainerHistorySchema>;
+  restoreVersion: Procedure<typeof restoreVersionSchema, typeof explainerVersionKeySchema>;
 };
 
 const api = oc.errors(errors);
@@ -127,6 +188,26 @@ export const explainersContract: ExplainersContract = {
   publish: api
     .route({ method: "POST", path: "/", successStatus: 201 })
     .input(publishSchema)
+    .output(explainerVersionKeySchema),
+  open: api
+    .route({ method: "POST", path: "/{id}/open" })
+    .input(idRouteSchema)
+    .output(explainerSummarySchema),
+  delete: api
+    .route({ method: "DELETE", path: "/{id}" })
+    .input(idRouteSchema)
+    .output(explainerSummarySchema),
+  recover: api
+    .route({ method: "POST", path: "/{id}/restore" })
+    .input(recoverRouteSchema)
+    .output(explainerSummarySchema),
+  history: api
+    .route({ method: "GET", path: "/{id}/history" })
+    .input(idRouteSchema)
+    .output(explainerHistorySchema),
+  restoreVersion: api
+    .route({ method: "POST", path: "/{id}/versions/{version}/restore", successStatus: 201 })
+    .input(restoreVersionSchema)
     .output(explainerVersionKeySchema),
   version: api
     .route({ method: "GET", path: "/{id}/versions/{version}" })

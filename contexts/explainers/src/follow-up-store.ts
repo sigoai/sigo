@@ -1,6 +1,7 @@
-import type { NamespaceMigrationSet, SqliteStore } from "@sigo/sqlite-store";
+import type { NamespaceMigrationSet, SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
+import type { ExplainerVersion } from "./contract.ts";
 import {
   followUpSchema,
   signedFollowUpSchema,
@@ -10,7 +11,8 @@ import {
   type SignedFollowUp,
   type WithdrawFollowUp,
 } from "./follow-up-contract.ts";
-import { followUpQuestion, followUpSigningBytes, followUpHash } from "./follow-up-proof.ts";
+import { followUpHash, followUpQuestion } from "./follow-up-proof.ts";
+import type { ExplainerResult } from "./server.ts";
 
 export const followUpMigrations: NamespaceMigrationSet = {
   namespace: "explainer-follow-ups",
@@ -56,9 +58,9 @@ function publicFollowUp(row: Row): FollowUp {
 }
 
 export class FollowUpQueue {
-  private readonly db: SqliteStore;
+  private readonly db: SqliteExecutor;
 
-  constructor(db: SqliteStore) {
+  constructor(db: SqliteExecutor) {
     this.db = db;
   }
 
@@ -79,12 +81,12 @@ export class FollowUpQueue {
     return row ? rowSchema.parse(row) : undefined;
   }
 
-  async write(
-    accountId: string,
+  write(
     input: SignedFollowUp,
     retarget: boolean,
-  ): Promise<FollowUpResult<FollowUp>> {
-    const digest = await followUpHash(followUpSigningBytes(accountId, input));
+    digest: string,
+    now: number,
+  ): FollowUpResult<FollowUp> & { changed?: true } {
     const prior = this.read(input.id, input.followUpId);
     if (prior) {
       if (digest === (retarget ? prior.digest : prior.originalDigest))
@@ -104,7 +106,7 @@ export class FollowUpQueue {
         digest,
         input.followUpId,
       );
-      return { ok: true, value: publicFollowUp(updated) };
+      return { ok: true, value: publicFollowUp(updated), changed: true };
     }
     if (retarget) return { ok: false, code: "NOT_FOUND" };
     if (
@@ -124,7 +126,7 @@ export class FollowUpQueue {
       payload: JSON.stringify(input),
       originalDigest: digest,
       digest,
-      createdAt: Date.now(),
+      createdAt: now,
       status: "waiting",
     } as const;
     this.db.run(
@@ -137,7 +139,7 @@ export class FollowUpQueue {
       row.createdAt,
       row.status,
     );
-    return { ok: true, value: publicFollowUp(row) };
+    return { ok: true, value: publicFollowUp(row), changed: true };
   }
 
   withdraw(input: WithdrawFollowUp): FollowUpResult<FollowUp> {
@@ -152,4 +154,17 @@ export class FollowUpQueue {
       );
     return { ok: true, value: { ...item, status: "withdrawn" } };
   }
+}
+
+export async function verifyFollowUpSource(
+  input: SignedFollowUp,
+  version: ExplainerResult<ExplainerVersion>,
+): Promise<"NOT_FOUND" | "STORAGE_UNAVAILABLE" | "INVALID_FOLLOW_UP_PROOF" | undefined> {
+  if (!version.ok) return version.code === "STORAGE_UNAVAILABLE" ? version.code : "NOT_FOUND";
+  const [html, note] = await Promise.all([
+    followUpHash(version.value.html),
+    followUpHash(version.value.sourceNote),
+  ]);
+  if (input.htmlDigest !== html || input.sourceNoteDigest !== note)
+    return "INVALID_FOLLOW_UP_PROOF";
 }
