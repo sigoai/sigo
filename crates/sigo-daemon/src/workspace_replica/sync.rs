@@ -104,9 +104,9 @@ pub async fn pull_workspace_replica(
                             Ok(SyncResult::Ok) => staging_started = true,
                             Ok(SyncResult::Unavailable) => {
                                 staging_unavailable = true;
-                                return Err("workspace unavailable".to_owned());
+                                return Err("workspace unavailable".into());
                             }
-                            _ => return Err("staging failed".to_owned()),
+                            _ => return Err("staging failed".into()),
                         }
                     }
                     if let Some(entity) = parse_replica_entity(collection, item)? {
@@ -120,9 +120,9 @@ pub async fn pull_workspace_replica(
                                 Ok(SyncResult::Ok) => {}
                                 Ok(SyncResult::Unavailable) => {
                                     staging_unavailable = true;
-                                    return Err("workspace unavailable".to_owned());
+                                    return Err("workspace unavailable".into());
                                 }
-                                _ => return Err("stage chunk failed".to_owned()),
+                                _ => return Err("stage chunk failed".into()),
                             }
                         }
                     }

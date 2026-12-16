@@ -2282,6 +2282,7 @@ dependencies = [
  "prost",
  "serde",
  "serde_json",
+ "sigo-types",
  "thiserror",
  "tokio",
 ]
@@ -2418,6 +2419,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sigo-types",
  "thiserror",
  "tokio",
  "tokio-tungstenite",

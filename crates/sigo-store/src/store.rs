@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
+use sigo_types::sync::MutexExt;
 
 use crate::error::StoreError;
 use crate::migrations::{SchemaPlan, rehearse_and_apply};
@@ -122,59 +123,50 @@ impl ReaderPool {
         }
     }
 
-    fn checkout(&self) -> Result<Connection, StoreError> {
-        let mut guard = self.state.lock().expect("reader pool lock poisoned");
+    /// Takes an idle connection or opens a new one, blocking while every slot is in use.
+    fn checkout(&self) -> Result<(ReaderSlot<'_>, Connection), StoreError> {
+        let mut guard = self.state.lock_unpoisoned();
         loop {
             if let Some(conn) = guard.idle.pop() {
                 guard.checked_out += 1;
-                return Ok(conn);
+                return Ok((ReaderSlot { pool: self }, conn));
             }
             if guard.checked_out < self.max_size {
                 guard.checked_out += 1;
                 drop(guard);
-                match open_query_only_existing(&self.path, self.cache_size_kib, self.busy_timeout) {
-                    Ok(conn) => return Ok(conn),
-                    Err(err) => {
-                        let mut guard = self.state.lock().expect("reader pool lock poisoned");
-                        guard.checked_out = guard.checked_out.saturating_sub(1);
-                        self.available.notify_one();
-                        return Err(err);
-                    }
-                }
+                let slot = ReaderSlot { pool: self };
+                let conn =
+                    open_query_only_existing(&self.path, self.cache_size_kib, self.busy_timeout)?;
+                return Ok((slot, conn));
             }
             guard = self
                 .available
                 .wait(guard)
-                .expect("reader pool condvar poisoned");
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 
-    fn checkin(&self, conn: Connection) {
-        let mut guard = self.state.lock().expect("reader pool lock poisoned");
-        guard.checked_out = guard.checked_out.saturating_sub(1);
-        if guard.idle.len() < self.max_size {
-            guard.idle.push(conn);
+    fn checkin(&self, slot: ReaderSlot<'_>, conn: Connection) {
+        {
+            let mut guard = self.state.lock_unpoisoned();
+            if guard.idle.len() < self.max_size {
+                guard.idle.push(conn);
+            }
         }
-        self.available.notify_one();
+        drop(slot);
     }
 }
 
-struct ReaderGuard<'a> {
+/// One of the pool's `max_size` places. Dropping it, even on an error or unwind, frees the place.
+struct ReaderSlot<'a> {
     pool: &'a ReaderPool,
-    conn: Option<Connection>,
 }
 
-impl<'a> ReaderGuard<'a> {
-    fn conn(&self) -> &Connection {
-        self.conn.as_ref().expect("reader guard connection present")
-    }
-}
-
-impl Drop for ReaderGuard<'_> {
+impl Drop for ReaderSlot<'_> {
     fn drop(&mut self) {
-        if let Some(conn) = self.conn.take() {
-            self.pool.checkin(conn);
-        }
+        let mut guard = self.pool.state.lock_unpoisoned();
+        guard.checked_out = guard.checked_out.saturating_sub(1);
+        self.pool.available.notify_one();
     }
 }
 
@@ -187,15 +179,10 @@ struct StoreInner {
 
 impl Drop for StoreInner {
     fn drop(&mut self) {
-        if let Some(tx) = self.writer_tx.lock().expect("writer tx lock").take() {
+        if let Some(tx) = self.writer_tx.lock_unpoisoned().take() {
             let _ = tx.send(WriterCommand::Shutdown);
         }
-        if let Some(handle) = self
-            .writer_handle
-            .lock()
-            .expect("writer handle lock")
-            .take()
-        {
+        if let Some(handle) = self.writer_handle.lock_unpoisoned().take() {
             let _ = handle.join();
         }
     }
@@ -307,7 +294,7 @@ impl SqliteStore {
             let _ = done_tx.send(());
         });
         {
-            let guard = self.inner.writer_tx.lock().expect("writer tx lock");
+            let guard = self.inner.writer_tx.lock_unpoisoned();
             let Some(tx) = guard.as_ref() else {
                 return Err(StoreError::WriterClosed);
             };
@@ -327,10 +314,9 @@ impl SqliteStore {
         let slot_writer = Arc::clone(&slot);
         self.run_writer_erased(Box::new(move |conn| {
             let result = f(conn);
-            *slot_writer.lock().expect("writer result lock") = Some(result);
+            *slot_writer.lock_unpoisoned() = Some(result);
         }))?;
-        slot.lock()
-            .expect("writer result lock")
+        slot.lock_unpoisoned()
             .take()
             .unwrap_or(Err(StoreError::WriterClosed))
     }
@@ -340,25 +326,19 @@ impl SqliteStore {
     where
         F: FnOnce(&Connection) -> Result<R, StoreError>,
     {
-        let guard = ReaderGuard {
-            pool: &self.inner.readers,
-            conn: Some(self.inner.readers.checkout()?),
-        };
-        f(guard.conn())
+        let readers = &self.inner.readers;
+        let (slot, conn) = readers.checkout()?;
+        let result = f(&conn);
+        readers.checkin(slot, conn);
+        result
     }
 
     /// Shuts down the dedicated writer thread cleanly.
     pub fn close(&self) {
-        if let Some(tx) = self.inner.writer_tx.lock().expect("writer tx lock").take() {
+        if let Some(tx) = self.inner.writer_tx.lock_unpoisoned().take() {
             let _ = tx.send(WriterCommand::Shutdown);
         }
-        if let Some(handle) = self
-            .inner
-            .writer_handle
-            .lock()
-            .expect("writer handle lock")
-            .take()
-        {
+        if let Some(handle) = self.inner.writer_handle.lock_unpoisoned().take() {
             let _ = handle.join();
         }
     }

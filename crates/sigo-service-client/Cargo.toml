@@ -16,6 +16,7 @@ rustls = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"]
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
+sigo-types.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 # `ws_tls_connector` always supplies its own webpki-roots 1.x store. The public

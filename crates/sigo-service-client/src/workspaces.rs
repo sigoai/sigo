@@ -9,15 +9,16 @@ use futures_util::{SinkExt, StreamExt};
 use http::HeaderValue;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use thiserror::Error;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_tls_with_config};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::ServiceClient;
+use crate::connect_websocket;
 use crate::error::{ServiceError, ServiceResult};
-use crate::ws_tls_connector;
 
 pub const WORKSPACES_PATH: &str = "/v1/workspaces";
 pub const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";
@@ -146,17 +147,34 @@ pub enum StreamedPullHeader {
     },
 }
 
+/// Why a snapshot consumer stopped the stream.
+#[derive(Debug, Error)]
+#[error("{0}")]
+pub struct SnapshotItemError(String);
+
+impl From<String> for SnapshotItemError {
+    fn from(reason: String) -> Self {
+        Self(reason)
+    }
+}
+
+impl From<&str> for SnapshotItemError {
+    fn from(reason: &str) -> Self {
+        Self(reason.to_owned())
+    }
+}
+
 fn parse_streamed_pull_envelope<F>(
     bytes: &[u8],
     mut on_snapshot_item: F,
 ) -> ServiceResult<StreamedPullHeader>
 where
-    F: FnMut(&str, Value) -> Result<(), String>,
+    F: FnMut(&str, Value) -> Result<(), SnapshotItemError>,
 {
     use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 
     struct EnvelopeSeed<'a, F>(&'a mut F);
-    impl<'de, F: FnMut(&str, Value) -> Result<(), String>> DeserializeSeed<'de>
+    impl<'de, F: FnMut(&str, Value) -> Result<(), SnapshotItemError>> DeserializeSeed<'de>
         for EnvelopeSeed<'_, F>
     {
         type Value = StreamedPullHeader;
@@ -165,7 +183,9 @@ where
             deserializer: D,
         ) -> Result<Self::Value, D::Error> {
             struct EnvVisitor<'a, F>(&'a mut F);
-            impl<'de, F: FnMut(&str, Value) -> Result<(), String>> Visitor<'de> for EnvVisitor<'_, F> {
+            impl<'de, F: FnMut(&str, Value) -> Result<(), SnapshotItemError>> Visitor<'de>
+                for EnvVisitor<'_, F>
+            {
                 type Value = StreamedPullHeader;
                 fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                     f.write_str("oRPC pull response envelope")
@@ -187,14 +207,18 @@ where
     }
 
     struct PullSeed<'a, F>(&'a mut F);
-    impl<'de, F: FnMut(&str, Value) -> Result<(), String>> DeserializeSeed<'de> for PullSeed<'_, F> {
+    impl<'de, F: FnMut(&str, Value) -> Result<(), SnapshotItemError>> DeserializeSeed<'de>
+        for PullSeed<'_, F>
+    {
         type Value = StreamedPullHeader;
         fn deserialize<D: de::Deserializer<'de>>(
             self,
             deserializer: D,
         ) -> Result<Self::Value, D::Error> {
             struct PullVisitor<'a, F>(&'a mut F);
-            impl<'de, F: FnMut(&str, Value) -> Result<(), String>> Visitor<'de> for PullVisitor<'_, F> {
+            impl<'de, F: FnMut(&str, Value) -> Result<(), SnapshotItemError>> Visitor<'de>
+                for PullVisitor<'_, F>
+            {
                 type Value = StreamedPullHeader;
                 fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                     f.write_str("WorkspacePullOutput")
@@ -246,13 +270,15 @@ where
     }
 
     struct CollectionsSeqSeed<'a, F>(&'a mut F);
-    impl<'de, F: FnMut(&str, Value) -> Result<(), String>> DeserializeSeed<'de>
+    impl<'de, F: FnMut(&str, Value) -> Result<(), SnapshotItemError>> DeserializeSeed<'de>
         for CollectionsSeqSeed<'_, F>
     {
         type Value = ();
         fn deserialize<D: de::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
             struct SeqVisitor<'a, F>(&'a mut F);
-            impl<'de, F: FnMut(&str, Value) -> Result<(), String>> Visitor<'de> for SeqVisitor<'_, F> {
+            impl<'de, F: FnMut(&str, Value) -> Result<(), SnapshotItemError>> Visitor<'de>
+                for SeqVisitor<'_, F>
+            {
                 type Value = ();
                 fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                     f.write_str("snapshot collections array")
@@ -267,13 +293,15 @@ where
     }
 
     struct OneCollectionSeed<'a, F>(&'a mut F);
-    impl<'de, F: FnMut(&str, Value) -> Result<(), String>> DeserializeSeed<'de>
+    impl<'de, F: FnMut(&str, Value) -> Result<(), SnapshotItemError>> DeserializeSeed<'de>
         for OneCollectionSeed<'_, F>
     {
         type Value = ();
         fn deserialize<D: de::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
             struct ColVisitor<'a, F>(&'a mut F);
-            impl<'de, F: FnMut(&str, Value) -> Result<(), String>> Visitor<'de> for ColVisitor<'_, F> {
+            impl<'de, F: FnMut(&str, Value) -> Result<(), SnapshotItemError>> Visitor<'de>
+                for ColVisitor<'_, F>
+            {
                 type Value = ();
                 fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                     f.write_str("WorkspaceSnapshotCollection")
@@ -318,7 +346,7 @@ where
         collection: &'a str,
         callback: &'a mut F,
     }
-    impl<'de, F: FnMut(&str, Value) -> Result<(), String>> DeserializeSeed<'de>
+    impl<'de, F: FnMut(&str, Value) -> Result<(), SnapshotItemError>> DeserializeSeed<'de>
         for ItemsSeqSeed<'_, F>
     {
         type Value = ();
@@ -327,7 +355,9 @@ where
                 collection: &'a str,
                 callback: &'a mut F,
             }
-            impl<'de, F: FnMut(&str, Value) -> Result<(), String>> Visitor<'de> for ItemsVisitor<'_, F> {
+            impl<'de, F: FnMut(&str, Value) -> Result<(), SnapshotItemError>> Visitor<'de>
+                for ItemsVisitor<'_, F>
+            {
                 type Value = ();
                 fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                     f.write_str("snapshot items array")
@@ -716,7 +746,7 @@ impl ServiceClient {
         on_snapshot_item: F,
     ) -> ServiceResult<StreamedPullHeader>
     where
-        F: FnMut(&str, Value) -> Result<(), String>,
+        F: FnMut(&str, Value) -> Result<(), SnapshotItemError>,
     {
         let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/sync/rpc/pull"))?;
         let response = self
@@ -863,7 +893,7 @@ impl ServiceClient {
         );
 
         let (mut stream, response) =
-            connect_async_tls_with_config(request, None, false, Some(ws_tls_connector()))
+            connect_websocket(request, false)?
                 .await
                 .map_err(|err| match err {
                     tokio_tungstenite::tungstenite::Error::Http(resp) => {

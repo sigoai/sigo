@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use prost::Message;
+use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, watch};
 
 use crate::carrier::BoxFuture;
@@ -610,8 +611,7 @@ impl RpcServer {
     /// client-streaming, and bidi-streaming calls).
     pub fn handle(&self, method: impl Into<String>, handler: RpcHandlerFn) {
         self.handlers
-            .lock()
-            .expect("handlers lock poisoned")
+            .lock_unpoisoned()
             .insert(method.into(), handler);
     }
 
@@ -755,13 +755,7 @@ async fn dispatch_rpc_stream(
         }
     };
 
-    let handler = {
-        handlers
-            .lock()
-            .expect("handlers lock poisoned")
-            .get(&header.method)
-            .cloned()
-    };
+    let handler = { handlers.lock_unpoisoned().get(&header.method).cloned() };
 
     let Some(handler) = handler else {
         send_trailer_and_close(

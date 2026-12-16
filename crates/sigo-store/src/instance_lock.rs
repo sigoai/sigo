@@ -1,9 +1,10 @@
 use std::path::Path;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode as SqliteErrorCode, OpenFlags, params};
 use serde::{Deserialize, Serialize};
+use sigo_types::time::{Clock, SystemClock};
 use uuid::Uuid;
 
 use crate::error::StoreError;
@@ -158,7 +159,7 @@ fn try_acquire_once(lock_path: &Path, host: &str) -> Result<Step, StoreError> {
     }
 
     let attempt = Uuid::new_v4().to_string();
-    let started_at = now_unix_ms();
+    let started_at = SystemClock.now().0;
     let pid = std::process::id();
     let holder = HolderRecord {
         host: host.to_owned(),
@@ -245,13 +246,6 @@ fn is_busy(err: &rusqlite::Error) -> bool {
                 SqliteErrorCode::DatabaseBusy | SqliteErrorCode::DatabaseLocked
             )
     )
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 pub fn is_process_alive(pid: u32) -> bool {

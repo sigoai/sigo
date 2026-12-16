@@ -987,13 +987,13 @@ impl CoreSession {
                     });
                 }
             }
-            Err(CoreError::IdentityChanged(_)) => {
+            Err(err @ CoreError::IdentityChanged(_)) => {
                 let _ = self.inner.heartbeat_tx.send(HeartbeatEvent {
                     trigger,
                     outcome: HeartbeatOutcome::IdentityChanged,
                     duration,
                 });
-                self.terminate_with_error(probe_res.clone().unwrap_err());
+                self.terminate_with_error(err.clone());
             }
             Err(err) => {
                 let code = match err {
@@ -2029,7 +2029,8 @@ async fn run_driver(
         return;
     }
 
-    let mut read_scratch = [0u8; 8192];
+    // On the heap so the driver future stays below the large_futures limit.
+    let mut read_scratch = vec![0u8; 8192];
 
     loop {
         let interest = if state.outbound_buf.is_empty() {

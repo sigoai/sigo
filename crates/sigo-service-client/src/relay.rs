@@ -5,16 +5,17 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use http::HeaderValue;
+use thiserror::Error;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_tls_with_config};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+use crate::connect_websocket;
 use crate::error::{ServiceError, ServiceResult};
 use crate::origin::ServiceOrigin;
 use crate::signing::{EnvironmentSigner, host_daemon_challenge_message};
-use crate::ws_tls_connector;
 
 pub const RELAY_PROTOCOL_V2: &str = "sigo-v2";
 pub const RELAY_CHALLENGE: &str = "challenge ";
@@ -98,10 +99,9 @@ impl RelayHostConnection {
             HeaderValue::from_static(RELAY_PROTOCOL_V2),
         );
 
-        let (mut stream, response) =
-            connect_async_tls_with_config(request, None, true, Some(ws_tls_connector()))
-                .await
-                .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+        let (mut stream, response) = connect_websocket(request, true)?
+            .await
+            .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
 
         let negotiated = response
             .headers()
@@ -269,7 +269,7 @@ impl RelayDataSender {
         done_rx
             .await
             .map_err(|_| ServiceError::WebSocket("relay data channel closed".to_owned()))?
-            .map_err(ServiceError::WebSocket)
+            .map_err(|closed| ServiceError::WebSocket(closed.to_string()))
     }
 
     pub fn close(&self, reason: impl Into<String>) {
@@ -305,15 +305,20 @@ impl RelayDataCloser {
     }
 }
 
+/// Why a Relay data channel stopped: a Relay close reason or a transport failure.
+#[derive(Debug, Clone, Error)]
+#[error("{0}")]
+struct RelayClosed(String);
+
 struct OutboundDataFrame {
     bytes: Vec<u8>,
-    done: oneshot::Sender<Result<(), String>>,
+    done: oneshot::Sender<Result<(), RelayClosed>>,
 }
 
 /// Paired Relay v2 data channel implementing `paired`, `receipt <uuid>`, `received`,
 /// and the 16-frame / 256 KiB sliding window.
 pub struct RelayDataChannel {
-    paired_rx: watch::Receiver<Option<Result<(), String>>>,
+    paired_rx: watch::Receiver<Option<Result<(), RelayClosed>>>,
     sender: RelayDataSender,
     receiver: RelayDataReceiver,
     closer: RelayDataCloser,
@@ -370,10 +375,9 @@ impl RelayDataChannel {
     }
 
     async fn connect_request(request: http::Request<()>) -> ServiceResult<Self> {
-        let (stream, response) =
-            connect_async_tls_with_config(request, None, true, Some(ws_tls_connector()))
-                .await
-                .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
+        let (stream, response) = connect_websocket(request, true)?
+            .await
+            .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
         let negotiated = response
             .headers()
             .get("sec-websocket-protocol")
@@ -427,9 +431,12 @@ impl RelayDataChannel {
                 .wait_for(|v| v.is_some())
                 .await
                 .map_err(|_| ServiceError::WebSocket("relay data channel closed".to_owned()))?;
-            match val.as_ref().expect("paired state set") {
-                Ok(()) => Ok(()),
-                Err(msg) => Err(ServiceError::WebSocket(msg.clone())),
+            match val.as_ref() {
+                Some(Ok(())) => Ok(()),
+                Some(Err(closed)) => Err(ServiceError::WebSocket(closed.to_string())),
+                None => Err(ServiceError::WebSocket(
+                    "relay data channel closed".to_owned(),
+                )),
             }
         };
         match timeout {
@@ -454,7 +461,7 @@ impl RelayDataChannel {
 
 async fn run_data_pump(
     mut stream: WebSocketStream<MaybeTlsStream<TcpStream>>,
-    paired_tx: watch::Sender<Option<Result<(), String>>>,
+    paired_tx: watch::Sender<Option<Result<(), RelayClosed>>>,
     mut outbound_rx: mpsc::Receiver<OutboundDataFrame>,
     inbound_tx: mpsc::Sender<Vec<u8>>,
     mut close_rx: watch::Receiver<Option<String>>,
@@ -468,11 +475,10 @@ async fn run_data_pump(
     let fail_reason = loop {
         // Flush any pending outbound frame if the sliding window now has room.
         if paired
-            && let Some(ref frame) = pending_out
             && inflight.len() < RELAY_V2_WINDOW_FRAMES
-            && inflight_bytes + frame.bytes.len() <= RELAY_V2_WINDOW_BYTES
+            && let Some(frame) = pending_out
+                .take_if(|frame| inflight_bytes + frame.bytes.len() <= RELAY_V2_WINDOW_BYTES)
         {
-            let frame = pending_out.take().expect("pending_out present");
             let len = frame.bytes.len();
             match stream.send(Message::Binary(frame.bytes.into())).await {
                 Ok(()) => {
@@ -482,7 +488,7 @@ async fn run_data_pump(
                 }
                 Err(err) => {
                     let msg = err.to_string();
-                    let _ = frame.done.send(Err(msg.clone()));
+                    let _ = frame.done.send(Err(RelayClosed(msg.clone())));
                     break msg;
                 }
             }
@@ -526,7 +532,7 @@ async fn run_data_pump(
                         }
                         Err(err) => {
                             let msg = err.to_string();
-                            let _ = frame.done.send(Err(msg.clone()));
+                            let _ = frame.done.send(Err(RelayClosed(msg.clone())));
                             break msg;
                         }
                     }
@@ -606,10 +612,10 @@ async fn run_data_pump(
 
     let _ = stream.close(None).await;
     if !paired {
-        let _ = paired_tx.send(Some(Err(fail_reason.clone())));
+        let _ = paired_tx.send(Some(Err(RelayClosed(fail_reason.clone()))));
     }
     if let Some(pending) = pending_out {
-        let _ = pending.done.send(Err(fail_reason));
+        let _ = pending.done.send(Err(RelayClosed(fail_reason)));
     }
 }
 

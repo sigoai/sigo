@@ -1,10 +1,9 @@
 //! Environment links, channel-key rotation, link-status checks, bootstrap grants,
 //! and `Sigo-Environment` signed HTTP requests.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, ETAG, IF_MATCH};
 use serde::{Deserialize, Serialize};
+use sigo_types::time::{Clock, SystemClock};
 
 use crate::ServiceClient;
 use crate::error::{ServiceError, ServiceResult};
@@ -140,13 +139,6 @@ pub fn parse_etag(etag: &str) -> Option<String> {
         return None;
     }
     Some(inner.to_owned())
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 impl ServiceClient {
@@ -433,7 +425,7 @@ impl ServiceClient {
             method.as_str(),
             url.path(),
             &body,
-            now_unix_ms(),
+            SystemClock.now().0,
         )?;
         let mut req = self
             .http()

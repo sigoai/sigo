@@ -249,7 +249,8 @@ impl PushTransport {
                 body_str.as_deref(),
                 timeout,
             )
-            .await?;
+            .await
+            .map_err(|err| err.to_string())?;
         match &reply {
             GatewayHttpReply::Unsupported => {
                 self.mark_unsupported(&gateway.origin().ascii_serialization());
@@ -288,7 +289,8 @@ impl PushTransport {
                 body_str.as_deref(),
                 timeout,
             )
-            .await?;
+            .await
+            .map_err(|err| err.to_string())?;
         if matches!(reply, GatewayHttpReply::Unsupported) {
             self.mark_unsupported(&target.origin().ascii_serialization());
         }
@@ -522,7 +524,8 @@ impl PushTransport {
                 "send",
                 &body_str,
             )
-            .await?;
+            .await
+            .map_err(|err| err.to_string())?;
         Ok((resp, String::new(), false))
     }
 
