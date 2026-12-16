@@ -1,0 +1,14 @@
+//! Pure domain primitives shared by every Sigo crate (Layer 0a, ADR-0079 section 3).
+//!
+//! Only primitives that cross at least two workspace crates belong here. This crate performs no
+//! I/O and depends on no async runtime, SQLite, or Protobuf crate.
+
+#![forbid(unsafe_code)]
+
+pub mod error;
+pub mod id;
+pub mod secret;
+pub mod sync;
+#[cfg(feature = "test-support")]
+pub mod test_support;
+pub mod time;

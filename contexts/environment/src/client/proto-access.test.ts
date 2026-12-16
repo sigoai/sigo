@@ -12,6 +12,7 @@ import {
   OWNER_ONLY_DOMAIN_CODE,
   OwnerAccessService,
   StatusCode,
+  TerminalService,
   TicketState,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
@@ -89,6 +90,18 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
     await expect(
       redeemProtoChannelTicket(session, { ticket: VALID_TICKET }, AbortSignal.timeout(5_000)),
     ).rejects.toThrow(EnvironmentError);
+  });
+
+  it("maps an expired deadline to a retryable 504 reply", async () => {
+    const session = await openTestSession((server) => {
+      server.handleUnary(TerminalService.method.listCatalog, () => {
+        throw new DaemonRpcError(StatusCode.DEADLINE_EXCEEDED, "", "Expired.");
+      });
+    });
+    await expect(callProtoAccessOrCatalogRoute(session, "/api/terminals", {})).resolves.toEqual({
+      status: 504,
+      body: { error: "timeout" },
+    });
   });
 
   it("maps OwnerAccessService ticket issue, status (waiting/redeemed/expired), cancel, and ACL errors", async () => {

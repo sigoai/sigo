@@ -4,6 +4,7 @@ import {
   createDaemonRpcClient,
   EnvironmentService,
   isDaemonRpcError,
+  StatusCode,
   type DaemonRpcClient,
   type MessageInit,
   type ProtoMessage,
@@ -73,7 +74,7 @@ function isTerminalProtocolError(error: unknown): boolean {
     error instanceof EnvironmentUpdateRequired ||
     error instanceof EnvironmentHelloRefused ||
     error instanceof InvalidProtoHelloError ||
-    isDaemonRpcError(error)
+    (isDaemonRpcError(error) && error.status !== StatusCode.DEADLINE_EXCEEDED)
   );
 }
 
