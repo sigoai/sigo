@@ -5,10 +5,12 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { inspectWorkspaceStorageInPage } from "./workspace-task-acceptance-storage.ts";
 
 // Workspace Tasks v1 — End-to-end multi-user, offline, permission, collab, and 10,000-Task
 // performance budget acceptance suite (SIGO-656, ADR-0059, ADR-0060, Decision 0124).
@@ -16,7 +18,8 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 // multiple real Chromium browser contexts with zero retries.
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
-const EXTRA_PERFORMANCE_LABELS = process.env.SIGO_PERF_LABELS === "500" ? 498 : 0;
+// The two named benchmark labels are assignable. Their merged alias is not.
+const EXTRA_PERFORMANCE_LABELS = 498;
 const SHOT_DPR = process.env.SIGO_DESIGN_SHOTS ? 2 : 1;
 
 test.use({
@@ -39,67 +42,6 @@ async function openWorkspaceUrl(
   url.searchParams.set("workspaces", workspaceId);
   if (taskKey) url.searchParams.set("task", taskKey);
   await page.goto(url.href, { waitUntil: "domcontentloaded" });
-}
-
-async function inspectWorkspaceStorageInPage(
-  page: Page,
-  workspaceId: string,
-): Promise<{
-  readonly hasSyncDb: boolean;
-  readonly syncDbNames: readonly string[];
-  readonly collabDocCount: number;
-}> {
-  return page.evaluate(async (wsId) => {
-    const dbs = typeof indexedDB.databases === "function" ? await indexedDB.databases() : [];
-    const encodedWs = encodeURIComponent(wsId);
-    const syncDbNames = dbs
-      .map((d) => d.name ?? "")
-      .filter(
-        (name) =>
-          (name.startsWith("sigo-sync:v1:") && name.endsWith(`:workspace:${encodedWs}`)) ||
-          (name.startsWith("sigo-workspace-sync:v1:") && name.endsWith(`:${encodedWs}`)),
-      );
-
-    const collabDocCount = await new Promise<number>((resolve) => {
-      const req = indexedDB.open("sigo-collab-docs");
-      req.addEventListener("error", () => resolve(0));
-      req.addEventListener("upgradeneeded", () => {
-        // Do not create stores if DB did not exist; close and report 0.
-        req.transaction?.abort();
-        resolve(0);
-      });
-      req.addEventListener("success", () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains("documents")) {
-          db.close();
-          resolve(0);
-          return;
-        }
-        const tx = db.transaction("documents", "readonly");
-        const store = tx.objectStore("documents");
-        const getAllReq = store.getAll();
-        getAllReq.addEventListener("error", () => {
-          db.close();
-          resolve(0);
-        });
-        getAllReq.addEventListener("success", () => {
-          const rows = Array.isArray(getAllReq.result) ? getAllReq.result : [];
-          const count = rows.filter(
-            (row: unknown) =>
-              typeof row === "object" && row !== null && Reflect.get(row, "workspaceId") === wsId,
-          ).length;
-          db.close();
-          resolve(count);
-        });
-      });
-    });
-
-    return {
-      hasSyncDb: syncDbNames.length > 0,
-      syncDbNames,
-      collabDocCount,
-    };
-  }, workspaceId);
 }
 
 test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (SIGO-656)", () => {
@@ -304,18 +246,43 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       ).toBeVisible({ timeout: 15_000 });
       await expect(ownerPage).toHaveURL(/task=PAY-1/);
 
-      // 6. Member demoted to Guest while offline -> unsynced mutation rejected & rolled back with toast + UI switches immediately to read-only!
-      await memberContext.setOffline(true);
-      await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toBeVisible();
+      const ownerClient = createWorkspaceHttpClient({
+        serviceOrigin: service.origin.origin,
+        workspaceId: workspace.id,
+        getToken: () => owner.sessionToken,
+      });
+      await ownerClient.mutate({
+        type: "taskLabels.create",
+        mutationId: crypto.randomUUID(),
+        payload: { id: "acceptance-revoke", name: "Review access" },
+      });
 
       const memberTaskRow = memberPage
         .locator('[data-slot="task-row"]')
         .filter({ hasText: "Offline synced zero-dupe" });
+      const memberTask = memberTaskRow.getByRole("link", { name: /Offline synced zero-dupe/ });
+      const offlineBadge = memberPage.locator('[data-slot="workspace-offline-status"]');
+      const labelPicker = memberPage.getByRole("dialog", { name: "Labels", exact: true });
+      const labelOption = labelPicker.getByRole("option", { name: "Review access", exact: true });
+      const labelChip = memberTaskRow.getByRole("button", { name: "Review access", exact: true });
+      async function queueLabelWhileOffline() {
+        await memberTask.focus();
+        await memberPage.keyboard.press("l");
+        await expect(labelOption).toBeVisible();
+        await memberPage.context().setOffline(true);
+        await expect(offlineBadge).toBeVisible();
+        await labelOption.click();
+        await labelPicker.getByRole("combobox").press("Escape");
+        await expect(labelChip).toBeVisible();
+      }
+
+      // 6. Member demoted to Guest while offline -> unsynced mutation rejected & rolled back with toast + UI switches immediately to read-only!
+      await queueLabelWhileOffline();
       await memberTaskRow.hover();
       await memberPage.keyboard.press("p");
       await memberPage.getByRole("menuitem", { name: "Urgent" }).click();
       await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toContainText(
-        "Offline \u00B7 1 change pending",
+        "Offline \u00B7 2 changes pending",
       );
 
       // Owner demotes Mei from Member -> Guest on the server.
@@ -343,8 +310,24 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       await expect(memberPage.getByRole("button", { name: "Invite" })).toHaveCount(0);
       await expect(memberPage.getByRole("radio", { name: "My tasks" })).toHaveCount(0);
       await expect(memberPage.locator('[data-slot="task-row"] button')).toHaveCount(0);
-      // Verify priority rolled back (NOT Urgent).
       await expect(memberTaskRow.getByLabel("Priority: Urgent")).toHaveCount(0);
+      await expect(memberTaskRow.getByText("Review access", { exact: true })).toHaveCount(0);
+
+      const promoteRes = await service.fetch(
+        `/v1/workspaces/${workspace.id}/members/${mei.accountId}/role`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${owner.sessionToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ role: "member" }),
+        },
+      );
+      expect(promoteRes.status).toBe(200);
+      await expect(memberPage.getByRole("button", { name: "New Task" })).toBeVisible();
+      await queueLabelWhileOffline();
+      await expect(offlineBadge).toContainText("1 change pending");
 
       // 7. Member removed -> access fails immediately, WS closes, AND local IndexedDB replica + Yjs storage are deleted!
       const storageBeforeRemoval = await inspectWorkspaceStorageInPage(memberPage, workspace.id);
@@ -360,7 +343,8 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       );
       expect(removeRes.status).toBe(200);
 
-      // UI switches immediately to the removed no-access screen without reload.
+      await memberContext.setOffline(false);
+      // UI switches to the removed no-access screen without reload.
       await expect(memberPage.getByRole("button", { name: "Go to Inbox" })).toBeVisible({
         timeout: 10_000,
       });
@@ -373,6 +357,12 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           syncDbNames: [],
           collabDocCount: 0,
         });
+
+      await expect(
+        ownerPage
+          .locator('[data-slot="task-row"]', { hasText: "Offline synced zero-dupe" })
+          .getByText("Review access", { exact: true }),
+      ).toHaveCount(0);
 
       // Server access fails immediately with 404 (no existence leak).
       const postRemovalApi = await service.fetch(`/v1/workspaces/${workspace.id}`, {
@@ -389,7 +379,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
     }
   });
 
-  test("meets all 4 Decision 0124 performance budgets with 10,000 nested and top-level Tasks in Chromium (first load <= 2s + progress, cached first paint <= 100ms + zero skeleton, filter/group/search <= 50ms, remote edit <= 1s)", async ({
+  test("meets all 4 Decision 0124 performance budgets with 10,000 nested and top-level Tasks and 500 labels in Chromium (first load <= 2s + progress, cached first paint <= 100ms + zero skeleton, filter/group/search <= 50ms, remote edit <= 1s)", async ({
     browser,
   }) => {
     const root = mkdtempSync("/tmp/sigo-workspace-tasks-10k-");
@@ -760,6 +750,27 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       const remoteEditVisibleMs = Date.now() - remoteEditStart;
       expect.soft(remoteEditVisibleMs, "remote edit renders within 1 s").toBeLessThanOrEqual(1_000);
 
+      const newTask = ownerPage.getByRole("link", { name: /Live 10k remote sync verification/ });
+      await newTask.focus();
+      await ownerPage.keyboard.press("l");
+      const field = ownerPage
+        .getByRole("dialog", { name: "Labels", exact: true })
+        .getByRole("combobox");
+      await field.fill("Checkout");
+      const memberRow = memberPage.locator('[data-slot="task-row"]', {
+        hasText: "Live 10k remote sync verification",
+      });
+      const remoteLabelStartedAt = Date.now();
+      await field.press("Enter");
+      await expect(memberRow.getByRole("button", { name: "Checkout", exact: true })).toBeVisible({
+        timeout: 1_000,
+      });
+      const remoteLabelEditVisibleMs = Date.now() - remoteLabelStartedAt;
+      expect
+        .soft(remoteLabelEditVisibleMs, "remote label edit renders within 1 s")
+        .toBeLessThanOrEqual(1_000);
+      await field.press("Escape");
+
       // Capture DeskTaskList `first-load` design shot cleanly when SIGO_DESIGN_SHOTS is active.
       if (process.env.SIGO_DESIGN_SHOTS) {
         const shotContext = await browser.newContext({
@@ -818,8 +829,22 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
             groupSwitchMs: Math.round(groupSwitchMs * 10) / 10,
             searchMs: Math.round(searchMs * 10) / 10,
             remoteEditVisibleMs,
+            remoteLabelEditVisibleMs,
           }),
       );
+
+      await ownerPage.getByRole("button", { name: "Labels", exact: true }).click();
+      const filter = ownerPage.getByRole("dialog", { name: "Filter by label", exact: true });
+      const input = filter.getByRole("combobox");
+      for (let index = 0; index < 18; index += 1) await input.press("ArrowDown");
+      const activeId = await input.getAttribute("aria-activedescendant");
+      const activeOption = filter.getByRole("option").and(filter.locator(`[id="${activeId}"]`));
+      await expect(activeOption).toBeInViewport();
+      await expect(activeOption).toHaveAttribute("aria-posinset", "19");
+      await expect(activeOption).toHaveAttribute("aria-setsize", "501");
+      await input.press("Enter");
+      await expect(activeOption).toHaveAttribute("aria-selected", "true");
+      await input.press("Escape");
     } finally {
       await ownerContext?.close();
       await memberContext?.close();

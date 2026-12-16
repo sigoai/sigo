@@ -29,8 +29,8 @@ Manifest records (`docs/design/manifest.json`):
 | view=pane-commands | desktop | partial | 0 |
 | view=pane-name | web | partial | 1 |
 | view=pane-commands | web | partial | 0 |
-| view=labels-mixed / labels-similar / labels-long / labels-empty | desktop | partial | 0 |
-| view=labels-mixed / labels-similar / labels-long / labels-empty | web | partial | 0 |
+| view=labels-mixed / labels-similar / labels-long / labels-empty | desktop | partial | 1 |
+| view=labels-mixed / labels-similar / labels-long / labels-empty | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
 

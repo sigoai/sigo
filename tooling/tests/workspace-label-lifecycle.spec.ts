@@ -11,7 +11,12 @@ async function verifyLifecycle(browser: Browser, platform: ProjectPlatform) {
   const mutate = (type: string, payload: unknown) =>
     fixture.client.mutate({ type, payload, mutationId: crypto.randomUUID() });
   try {
-    await mutate("taskLabels.create", { id: "refund", name: "Refund" });
+    await mutate("taskLabels.create", {
+      id: "refund",
+      name: "Refund",
+      color: "label-green",
+      description: "Money going back to a customer, in part or in full.",
+    });
     await mutate("taskLabels.create", {
       id: "refunds",
       name: "Refunds",
@@ -25,7 +30,7 @@ async function verifyLifecycle(browser: Browser, platform: ProjectPlatform) {
     });
     await mutate("tasks.create", { id: "attach-label", title: "Other request" });
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).press("Enter");
     const linked = page.getByRole("link", { name: /Refund request/ });
     const other = page.getByRole("link", { name: /Other request/ });
     const picker = page.getByRole("dialog", { name: "Labels", exact: true });
@@ -68,6 +73,12 @@ async function verifyLifecycle(browser: Browser, platform: ProjectPlatform) {
     await settings.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(labelRow()).toHaveCount(0);
     await activeButton.click();
+    const captureRestore = Boolean(process.env.SIGO_DESIGN_SHOTS);
+    if (captureRestore) {
+      // The reference shows the optimistic archive date from November 12.
+      await page.context().setOffline(true);
+      await page.clock.setFixedTime(new Date(2026, 10, 12, 12));
+    }
     await action("Refunds", "Archive");
     await closeSettings();
     await expect(
@@ -77,7 +88,7 @@ async function verifyLifecycle(browser: Browser, platform: ProjectPlatform) {
     await page.getByRole("button", { name: "Labels", exact: true }).click();
     const filter = page.getByRole("dialog", { name: "Filter by label" });
     await expect(filter.getByText("Archived", { exact: true })).toBeVisible();
-    await filter.getByRole("option", { name: /^Refunds, archived/ }).click();
+    await filter.getByRole("option", { name: /^Refunds, .*archived$/ }).click();
     await expect(other).toBeHidden();
     await filter.getByRole("combobox").press("Escape");
     await page.getByRole("button", { name: "Clear the Labels filter" }).click();
@@ -88,7 +99,13 @@ async function verifyLifecycle(browser: Browser, platform: ProjectPlatform) {
     await search.fill("Refunds");
     const restore = picker.getByRole("option", { name: /^Restore "Refunds" Archived/ });
     await expect(restore).toBeVisible();
-    await captureProjectDesign(picker, platform, "LabelPicker", { state: "restore" });
+    if (captureRestore) {
+      await expect(restore).toContainText("Archived Nov 12");
+      await captureProjectDesign(picker, platform, "LabelPicker", { state: "restore" });
+      await page.clock.setSystemTime(new Date());
+      await page.context().setOffline(false);
+      await expect(page.locator('[data-slot="workspace-offline-status"]')).toHaveCount(0);
+    }
     const similar = picker.getByRole("option", { name: /^Refund Similar name/ });
     await expect(search).toHaveAttribute(
       "aria-activedescendant",

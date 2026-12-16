@@ -8,6 +8,7 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
+import { useMemo } from "react";
 
 import { useActiveWorkspaceTasksBridge } from "./active-workspace-tasks-bridge.ts";
 
@@ -16,6 +17,7 @@ import { useActiveWorkspaceTasksBridge } from "./active-workspace-tasks-bridge.t
 
 const EMPTY_TASKS: readonly TaskRow[] = [];
 const EMPTY_STATUSES: readonly TaskStatusRow[] = [];
+const EMPTY_PALETTE_ITEMS: readonly PaletteItem[] = [];
 const noop = () => () => undefined;
 
 /** Rows of one collection in an open Workspace replica, read synchronously; `empty` without a session. */
@@ -49,7 +51,7 @@ export interface TaskPaletteSource {
 }
 
 /** Task items from the open Workspace's replica; empty outside Workspaces. */
-export function useTaskPaletteSource(): TaskPaletteSource {
+export function useTaskPaletteSource(includeItems: boolean): TaskPaletteSource {
   const bridge = useActiveWorkspaceTasksBridge();
   const session = bridge?.session ?? null;
   const tasks = useCollectionRows(
@@ -58,39 +60,40 @@ export function useTaskPaletteSource(): TaskPaletteSource {
     EMPTY_TASKS,
   );
   const statuses = useCollectionRows(
-    session,
+    includeItems ? session : null,
     (open) => open.getCollection(taskStatusesCollectionDescriptor),
     EMPTY_STATUSES,
   );
-  if (!bridge)
-    return {
-      workspaceId: undefined,
-      items: [],
-      routeKey: () => undefined,
-      taskId: () => undefined,
-    };
-  const statusNames = new Map(
-    (statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES).map((status) => [
-      status.id,
-      status.name,
-    ]),
-  );
-  const byId = new Map(tasks.map((task) => [task.id, task]));
-  return {
-    workspaceId: bridge.workspace.id,
-    items: taskPaletteItems({
-      workspaceId: bridge.workspace.id,
-      workspaceName: bridge.workspace.name,
+  const workspaceId = bridge?.workspace.id;
+  const workspaceName = bridge?.workspace.name;
+  const items = useMemo(() => {
+    if (!includeItems || workspaceId === undefined || workspaceName === undefined) {
+      return EMPTY_PALETTE_ITEMS;
+    }
+    const statusNames = new Map(
+      (statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES).map((status) => [
+        status.id,
+        status.name,
+      ]),
+    );
+    return taskPaletteItems({
+      workspaceId,
+      workspaceName,
       tasks,
       statusName: (statusId) => statusNames.get(statusId),
-    }),
+    });
+  }, [includeItems, workspaceId, workspaceName, statuses, tasks]);
+  const collection = session?.getCollection(tasksCollectionDescriptor);
+  return {
+    workspaceId,
+    items,
     routeKey: (taskId) => {
-      const task = byId.get(taskId);
+      const task = collection?.get(taskId);
       return task ? (task.identifier ?? task.id) : undefined;
     },
     // Identifiers in links may differ in case (`pay-41`), as the Task view accepts.
     taskId: (routeKey) =>
-      byId.get(routeKey)?.id ??
+      collection?.get(routeKey)?.id ??
       tasks.find(({ identifier }) => identifier?.toUpperCase() === routeKey.toUpperCase())?.id,
   };
 }

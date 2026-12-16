@@ -255,6 +255,21 @@ async function verifySelectionLabels(browser: Browser, platform: ProjectPlatform
     const page = await fixture.openMember();
     await activate(page.getByRole("tab", { name: "Tasks", exact: true }));
     const list = page.getByRole("region", { name: "Task groups" });
+    if (process.env.SIGO_DESIGN_SHOTS) {
+      const sampleTask = list.getByRole("link", { name: /Remove the legacy coupon table/ });
+      const singlePicker = page.getByRole("dialog", { name: "Labels", exact: true });
+      const singleSearch = singlePicker.getByRole("combobox");
+      await sampleTask.focus();
+      await page.keyboard.press("l");
+      for (const name of ["Tech debt", "Copy", "Payouts", "Bug", "Safari"]) {
+        await singleSearch.fill(name);
+        await singleSearch.press("Enter");
+      }
+      await singleSearch.press("Escape");
+      const sampleNotice = page.locator('[data-slot="task-toast"]');
+      await activate(sampleNotice.getByRole("button", { name: /^Undo/ }));
+      await expect.poll(async () => (await readTask(fixture, originals[6])).labelIds).toEqual([]);
+    }
     await list.getByRole("link", { name: /Fix Safari pay click/ }).focus();
     await page.keyboard.press("x");
     for (const task of originals.slice(1)) {
@@ -354,6 +369,7 @@ async function verifySelectionLabels(browser: Browser, platform: ProjectPlatform
 }
 
 test("changes labels on selected Tasks and undoes once on the Web", async ({ browser }) => {
+  if (process.env.SIGO_DESIGN_SHOTS) test.setTimeout(90_000);
   await verifySelectionLabels(browser, "web");
 });
 
@@ -361,5 +377,6 @@ test("changes labels on selected Tasks and undoes once in Electron @desktop", as
   browser,
 }) => {
   test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
+  if (process.env.SIGO_DESIGN_SHOTS) test.setTimeout(90_000);
   await verifySelectionLabels(browser, "desktop");
 });

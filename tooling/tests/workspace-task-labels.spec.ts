@@ -232,10 +232,10 @@ async function verifyNewTaskLabels(browser: Browser, platform: ProjectPlatform) 
       },
     });
     const page = await fixture.openMember();
-    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).press("Enter");
     await expect(page.getByRole("link", { name: /Fix Safari pay button/ })).toBeVisible();
     const open = page.getByRole("button", { name: "New Task", exact: true });
-    await open.click();
+    await open.press("Enter");
     const dialog = page.getByRole("dialog", { name: "New Task", exact: true });
     const title = dialog.getByRole("textbox", { name: "Title", exact: true });
     const labels = dialog.getByRole("group", { name: "Labels", exact: true });
@@ -344,48 +344,77 @@ test("New Task labels, drafts, and local suggestions in Electron @desktop", asyn
 async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
   try {
-    for (const [id, name] of [
-      ["bug", "Bug"],
-      ["bugs", "Bugs"],
-      ["checkout", "Checkout"],
-      ["repro", "Needs reproduction on a physical iPhone or iPad"],
+    const mutate = (type: string, payload: Record<string, unknown>) =>
+      fixture.client.mutate({ mutationId: crypto.randomUUID(), type, payload });
+    await mutate("taskLabelGroups.edit", {
+      kind: "create",
+      id: "type",
+      name: "Type",
+      selection: "one",
+    });
+    await mutate("taskLabelGroups.edit", {
+      kind: "create",
+      id: "area",
+      name: "Area",
+      selection: "many",
+    });
+    for (const [id, name, color, groupId] of [
+      ["bug", "Bug", "label-red", "type"],
+      ["bugs", "Bugs", "label-yellow"],
+      ["checkout", "Checkout", "label-blue", "area"],
+      ["repro", "Needs reproduction on a physical iPhone or iPad", "label-red"],
     ]) {
-      await fixture.client.mutate({
-        mutationId: crypto.randomUUID(),
-        type: CREATE_TASK_LABEL_MUTATION,
-        payload: { id, name },
-      });
+      await mutate(CREATE_TASK_LABEL_MUTATION, { id, name, color, groupId });
     }
-    for (const [id, title, labelIds, statusId] of [
-      ["open", "Checkout retry", ["checkout", "bug"], "status_planned"],
-      ["closed", "Checkout docs", ["checkout"], "status_accepted"],
-      ["reproduce", "Retry checkout on iPhone", ["repro"], "status_planned"],
-      ["unlabeled", "Prepare release", [], "status_planned"],
+    const pastTasks = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, index) => ({
+        id: "past-" + String(index + from),
+        title: "Completed payments item " + String(index + from),
+        statusId: "status_accepted",
+      }));
+    await mutate("tasks.createMany", { tasks: pastTasks(1, 39) });
+    await mutate(CREATE_TASK_MUTATION, {
+      id: "a-safari",
+      title: "Safari checkout fixes",
+      labelIds: ["checkout", "bug"],
+      statusId: "status_in_progress",
+    });
+    await mutate("tasks.createMany", { tasks: pastTasks(41, 45) });
+    for (const [id, title, labelIds] of [
+      ["open", "Apple Pay on web checkout", ["checkout", "bug"]],
+      ["billing", "Billing incident", ["checkout", "bug"]],
+      ["reproduce", "Retry payment on iPhone", ["repro", "bug"]],
+      ["unlabeled", "Prepare release", []],
     ] as const) {
-      await fixture.client.mutate({
-        mutationId: crypto.randomUUID(),
-        type: CREATE_TASK_MUTATION,
-        payload: { id, title, labelIds: [...labelIds], statusId },
+      await mutate(CREATE_TASK_MUTATION, {
+        id,
+        title,
+        labelIds: [...labelIds],
+        statusId: "status_planned",
       });
     }
 
     const page = await fixture.openMember();
+    const openPalette = () => {
+      const trigger = page.getByRole("button", { name: "Jump to terminal or Space" });
+      return platform === "desktop" ? trigger.press("Enter") : trigger.click();
+    };
     const base = new URL(page.url());
     base.searchParams.delete("workspaces");
     base.searchParams.delete("tab");
     await page.goto(base.href);
-    await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
+    await openPalette();
     const palette = page.locator("[data-command-palette]");
     const search = palette.getByRole("combobox");
     await expect(search).toBeFocused({ timeout: 10_000 });
-    await search.fill("Bug");
+    await search.fill("bug");
     const labelRows = palette.locator('[data-kind="label"]');
     await expect(labelRows).toHaveCount(2);
-    await expect(labelRows.first()).toContainText("BugPayments1 open TaskLabel");
+    await expect(labelRows.first()).toContainText("BugPayments · Type4 open TasksLabel");
     await expect(labelRows.last()).toContainText("BugsPayments0 open TasksLabel");
     await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-similar" });
 
-    await search.fill("Needs reproduction");
+    await search.fill("needs reproduction");
     const fullName = "Needs reproduction on a physical iPhone or iPad";
     await expect(labelRows.first()).toHaveAccessibleName(new RegExp(fullName));
     await expect(labelRows.first().locator('[data-slot="palette-title"]')).toHaveAttribute(
@@ -398,10 +427,30 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     await expect(palette.getByText("No results found", { exact: true })).toBeVisible();
     await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-empty" });
 
-    await search.fill("Checkout");
+    await search.fill("checkout");
     await expect(labelRows).toHaveCount(1);
-    await expect(labelRows.first()).toContainText("CheckoutPayments1 open TaskLabel");
-    await expect(palette.getByRole("option", { name: /Checkout retry/ })).toBeVisible();
+    await expect(labelRows.first()).toContainText("CheckoutPayments · Area3 open TasksLabel");
+    await expect(palette.getByRole("option", { name: /Safari checkout fixes/ })).toBeVisible();
+
+    // The open Workspace supplies status names synchronously from its replica.
+    await search.press("Escape");
+    await search.press("Escape");
+    const localTasks = new URL(fixture.workspaceUrl(base.href));
+    localTasks.searchParams.set("tab", "tasks");
+    await page.goto(localTasks.href);
+    await expect(page.getByRole("link", { name: /Safari checkout fixes/ })).toBeVisible();
+    await openPalette();
+    await search.fill("checkout");
+    await expect(labelRows).toHaveCount(1);
+    await expect(labelRows.first()).toContainText("CheckoutPayments · Area3 open TasksLabel");
+    const taskRows = palette.locator('[data-kind="task"]');
+    await expect(taskRows).toHaveCount(2);
+    await expect(taskRows.nth(0)).toContainText(
+      /PAY-40 Safari checkout fixes.*Payments · In progress/,
+    );
+    await expect(taskRows.nth(1)).toContainText(
+      /PAY-46 Apple Pay on web checkout.*Payments · Planned/,
+    );
     for (let step = 0; step < 4; step += 1) {
       if ((await labelRows.first().getAttribute("aria-selected")) === "true") break;
       await search.press("ArrowDown");
@@ -417,7 +466,7 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     );
     const filter = page.getByRole("button", { name: "Labels any of Checkout" });
     await expect(filter).toBeVisible();
-    await expect(page.getByText("Checkout retry", { exact: true })).toBeVisible();
+    await expect(page.getByText("Safari checkout fixes", { exact: true })).toBeVisible();
     await expect(page.getByText("Prepare release", { exact: true })).toHaveCount(0);
     await filter.click();
     const labelPicker = page.getByRole("dialog", { name: "Filter by label" });
@@ -430,9 +479,9 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
       ["wide", "narrow"],
     );
     await page.keyboard.press("Escape");
-    const task = page.getByRole("link", { name: /Checkout retry/ });
+    const task = page.getByRole("link", { name: /Safari checkout fixes/ });
     await task.click();
-    await expect(page.getByRole("heading", { name: "Checkout retry" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Safari checkout fixes" })).toBeVisible();
     await page.goBack();
     await expect(filter).toBeVisible();
     await page.getByRole("button", { name: "Clear the Labels filter" }).click();

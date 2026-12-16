@@ -11,6 +11,32 @@ import {
   type VirtualListItem,
 } from "./task-list-items.ts";
 
+export interface TaskListRowOrder {
+  readonly visibleTaskIds: readonly string[];
+  readonly visibleOccurrences: readonly string[];
+  readonly idsByOccurrence: ReadonlyMap<string, string>;
+}
+
+const rowOrders = new WeakMap<readonly VirtualListItem[], TaskListRowOrder>();
+
+function taskListRowOrder(items: readonly VirtualListItem[]): TaskListRowOrder {
+  const existing = rowOrders.get(items);
+  if (existing) return existing;
+  const visibleTaskIds: string[] = [];
+  const visibleOccurrences: string[] = [];
+  const idsByOccurrence = new Map<string, string>();
+  for (const item of items) {
+    if (item.kind !== "task") continue;
+    visibleTaskIds.push(item.task.id);
+    const occurrence = taskOccurrence(item);
+    visibleOccurrences.push(occurrence);
+    idsByOccurrence.set(occurrence, item.task.id);
+  }
+  const order = { visibleTaskIds, visibleOccurrences, idsByOccurrence };
+  rowOrders.set(items, order);
+  return order;
+}
+
 export function useTaskListRows({
   groups,
   grouping,
@@ -32,42 +58,32 @@ export function useTaskListRows({
   readonly selectedTaskId: string | null;
   readonly members: readonly { readonly accountId: string; readonly name: string }[];
 }) {
-  const { flatItems, visibleTaskIds, visibleOccurrences, idsByOccurrence } = useMemo(() => {
+  const { flatItems, firstTask } = useMemo(() => {
     const flatItems: VirtualListItem[] = labelSections
       ? flattenLabelSections(labelSections)
       : grouping === "project" && !isProjectList
         ? flattenProjects(groups, projectsById, hasFilters ? expandedClosed : undefined)
         : flattenGroups(groups, expandedClosed);
-    const visibleTaskIds: string[] = [];
-    const visibleOccurrences: string[] = [];
-    const idsByOccurrence = new Map<string, string>();
-    for (const item of flatItems) {
-      if (item.kind !== "task") continue;
-      visibleTaskIds.push(item.task.id);
-      const occurrence = taskOccurrence(item);
-      visibleOccurrences.push(occurrence);
-      idsByOccurrence.set(occurrence, item.task.id);
-    }
-    return { flatItems, visibleTaskIds, visibleOccurrences, idsByOccurrence };
+    return { flatItems, firstTask: flatItems.find((item) => item.kind === "task") };
   }, [groups, grouping, labelSections, isProjectList, hasFilters, expandedClosed, projectsById]);
 
-  const activeTaskId =
-    selectedTaskId && idsByOccurrence.has(selectedTaskId)
-      ? selectedTaskId
-      : (visibleOccurrences[0] ?? null);
+  // Keyboard navigation and range selection need the full order. Rendering a fresh view only needs its first row.
+  const getRowOrder = () => taskListRowOrder(flatItems);
+  const selectedRowId = selectedTaskId
+    ? getRowOrder().idsByOccurrence.get(selectedTaskId)
+    : undefined;
+  const activeTaskId = selectedRowId
+    ? selectedTaskId
+    : firstTask
+      ? taskOccurrence(firstTask)
+      : null;
+  const activeRowId = selectedRowId ?? firstTask?.task.id ?? null;
   const memberNameById = new Map<string, string>();
   for (const member of members) {
     memberNameById.set(member.accountId, member.name);
   }
 
-  return {
-    flatItems,
-    visibleTaskIds,
-    visibleOccurrences,
-    activeTaskId,
-    idsByOccurrence,
-    memberNameById,
-  };
+  return { flatItems, getRowOrder, activeTaskId, activeRowId, memberNameById };
 }
 
 export type TaskListFiltersForHook = TaskListFilters;

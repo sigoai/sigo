@@ -325,6 +325,8 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   const matchesByTaskId = new Map<string, TaskSearchMatch>();
   const labelCounts = new Map<TaskLabelFilterOption, number>();
   const labelIndex = options.labelIndex;
+  // Most labeled Tasks have one label. Reuse its resolved membership across Tasks in this query.
+  const singleLabelMembership = new Map<string, ReadonlySet<TaskLabelFilterOption>>();
   const countLabelOptions = options.countLabelOptions ?? true;
   const selectedLabels =
     labelIndex && filters?.labels
@@ -368,7 +370,12 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     if (labelIndex) {
       const countLabels = countLabelOptions && !isStatusCategoryClosed(category);
       if (countLabels || matchesLabels) {
-        const membership = taskLabelMembership(task.labelIds, labelIndex);
+        const soleId = task.labelIds?.length === 1 ? task.labelIds[0] : undefined;
+        let membership = soleId === undefined ? undefined : singleLabelMembership.get(soleId);
+        if (membership === undefined) {
+          membership = taskLabelMembership(task.labelIds, labelIndex);
+          if (soleId !== undefined) singleLabelMembership.set(soleId, membership);
+        }
         if (countLabels) addTaskLabelCounts(labelCounts, membership);
         if (matchesLabels && !matchesLabels(membership)) continue;
       }

@@ -187,7 +187,7 @@ export function WorkspaceLabelActions({
         side="top"
         align="end"
         sideOffset={6}
-        className="w-80 max-w-[calc(100dvw-2rem)]"
+        className="task-label-picker-panel max-w-[calc(100dvw-2rem)]"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           input.current?.focus();

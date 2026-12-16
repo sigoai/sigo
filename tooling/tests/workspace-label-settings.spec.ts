@@ -28,7 +28,7 @@ async function verifyLabelSettings(browser: Browser, platform: ProjectPlatform) 
     await mutate("tasks.delete", { id: "deleted" });
 
     const member = await fixture.openMember();
-    await member.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await member.getByRole("tab", { name: "Tasks", exact: true }).press("Enter");
     const task = member.getByRole("link", { name: /Open checkout/ });
     await task.focus();
     await member.keyboard.press("l");

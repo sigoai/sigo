@@ -26,7 +26,7 @@ export function createInternalCollection(
   const listeners = new Set<() => void>();
 
   let writer: SyncWriter<Record<string, unknown>> | null = null;
-  let readyFlag = false;
+  let readyFlag = true;
   let cachedList: readonly Record<string, unknown>[] | null = null;
   let cancelBulkMirror: (() => void) | null = null;
 
@@ -77,36 +77,41 @@ export function createInternalCollection(
     return cachedList;
   }
 
-  const tanstack = createCollection<Record<string, unknown>, string>({
-    id: `sync:${scopeId}:${entry.name}`,
-    getKey: (item) => {
-      const knownKey = entry.readKey?.(item);
-      if (knownKey !== undefined) {
-        return knownKey;
-      }
-      const parsed = entry.parseEntry(stripVirtualProps(item));
-      if (!parsed) {
-        throw new Error(`Invalid row in collection "${entry.name}".`);
-      }
-      return parsed.id;
-    },
-    gcTime: 0,
-    startSync: true,
-    sync: {
-      sync: ({ begin, write, commit, markReady }) => {
-        writer = {
-          begin,
-          write: (message) => write(message),
-          commit: () => {
-            void commit();
-          },
-          markReady,
-        };
-        readyFlag = true;
-        markReady();
+  // Direct replica readers only need the maps. Create the TanStack mirror when a caller
+  // explicitly asks for it, and seed it with the state already available to those readers.
+  let tanstack: ReturnType<typeof createTanStackMirror> | undefined;
+  function createTanStackMirror() {
+    return createCollection<Record<string, unknown>, string>({
+      id: `sync:${scopeId}:${entry.name}`,
+      getKey: (item) => {
+        const knownKey = entry.readKey?.(item);
+        if (knownKey !== undefined) {
+          return knownKey;
+        }
+        const parsed = entry.parseEntry(stripVirtualProps(item));
+        if (!parsed) {
+          throw new Error(`Invalid row in collection "${entry.name}".`);
+        }
+        return parsed.id;
       },
-    },
-  });
+      gcTime: 0,
+      startSync: true,
+      sync: {
+        sync: ({ begin, write, commit, markReady }) => {
+          writer = {
+            begin,
+            write: (message) => write(message),
+            commit: () => {
+              void commit();
+            },
+            markReady,
+          };
+          if (effectiveRows.size > 0) flushTanStackSnapshot();
+          else markReady();
+        },
+      },
+    });
+  }
 
   function notifyListeners(): void {
     for (const listener of listeners) listener();
@@ -165,7 +170,7 @@ export function createInternalCollection(
         if (writer && !mirrorDeferred) {
           writer.write({ type: existed ? "update" : "insert", value: next });
         }
-        renderedKeys.add(id);
+        if (writer) renderedKeys.add(id);
       } else {
         effectiveRows.delete(id);
         if (existed) {
@@ -224,11 +229,6 @@ export function createInternalCollection(
 
     if (writer) {
       flushTanStackSnapshot();
-    } else {
-      renderedKeys.clear();
-      for (const id of effectiveRows.keys()) {
-        renderedKeys.add(id);
-      }
     }
     invalidateCachedList();
     notify();
@@ -324,7 +324,9 @@ export function createInternalCollection(
 
   return {
     entry,
-    tanstack,
+    get tanstack() {
+      return (tanstack ??= createTanStackMirror());
+    },
     syncedRows,
     effectiveRows,
     renderedKeys,

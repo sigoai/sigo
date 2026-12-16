@@ -1,6 +1,8 @@
 import type { TaskCategoryGroup, TaskRow } from "@sigo/tasks/contract";
 import { useState } from "react";
 
+import type { TaskListRowOrder } from "./use-task-list-rows.ts";
+
 export interface TaskSelectionToggle {
   readonly checked: boolean | "indeterminate";
   readonly toggle: (range: boolean) => void;
@@ -16,8 +18,7 @@ const emptySelection: Selection = { ids: new Set(), anchor: null };
 export function useTaskListSelection(
   enabled: boolean,
   groups: readonly TaskCategoryGroup[],
-  visibleIds: readonly string[],
-  visibleOccurrences: readonly string[] = visibleIds,
+  getRowOrder: () => TaskListRowOrder,
 ) {
   const [selection, setSelection] = useState(emptySelection);
   const tasks = new Map<string, TaskRow>();
@@ -45,18 +46,23 @@ export function useTaskListSelection(
   }
 
   function toggleRow(id: string, range: boolean, occurrence: string = id) {
-    const start =
-      range && selection.anchor !== null ? visibleOccurrences.indexOf(selection.anchor) : -1;
-    const end = visibleOccurrences.indexOf(occurrence);
-    const targets =
-      start >= 0 && end >= 0
-        ? visibleIds.slice(Math.min(start, end), Math.max(start, end) + 1)
-        : [id];
+    let targets: readonly string[] = [id];
+    if (range && selection.anchor !== null) {
+      const { visibleTaskIds, visibleOccurrences } = getRowOrder();
+      const start = visibleOccurrences.indexOf(selection.anchor);
+      const end = visibleOccurrences.indexOf(occurrence);
+      if (start >= 0 && end >= 0) {
+        targets = visibleTaskIds.slice(Math.min(start, end), Math.max(start, end) + 1);
+      }
+    }
     select(targets, !ids.has(id), occurrence);
   }
 
   function groupToggle(targets: readonly string[]): TaskSelectionToggle {
-    const count = targets.filter((id) => ids.has(id)).length;
+    let count = 0;
+    if (ids.size > 0) {
+      for (const id of targets) if (ids.has(id)) count += 1;
+    }
     const all = count > 0 && count === targets.length;
     return {
       checked: all || (count > 0 ? "indeterminate" : false),
