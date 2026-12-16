@@ -52,5 +52,6 @@ export {
 
 export {
   createTaskLabelOptimistically,
+  undoTaskLabelsOptimistically,
   type CreateTaskLabelOptimisticallyInput,
 } from "./client/task-label-mutations.ts";

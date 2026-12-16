@@ -156,9 +156,9 @@ describe("Task SQLite v3 upgrade", () => {
         const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
         kernel.ensureMigrated();
 
-        expect(listAppliedMigrations(store, "tasks").map(({ version }) => version)).toEqual([
-          1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15,
-        ]);
+        expect(listAppliedMigrations(store, "tasks").map(({ version }) => version)).toEqual(
+          TASKS_DO_MIGRATIONS.migrations.map(({ version }) => version),
+        );
         const migrated = store.all("SELECT * FROM tasks");
         expect(migrated).toEqual(originalTasks.map((task) => expect.objectContaining(task)));
         expect(migrated).toMatchObject([
@@ -172,6 +172,9 @@ describe("Task SQLite v3 upgrade", () => {
             "task_deleted_at_idx",
             "task_labels_live_name_idx",
             "task_label_assignments_by_label_idx",
+            "task_label_assignment_writes",
+            "task_label_undo_operations",
+            "task_label_undo_targets",
           ]),
         );
         expect(store.all("SELECT * FROM task_label_assignments")).toEqual([]);

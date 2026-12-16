@@ -29,3 +29,32 @@ export const taskLabelsSql: string = `
 
   CREATE INDEX task_label_assignments_by_label_idx ON task_label_assignments (label_id, task_id);
 `;
+
+export const taskLabelUndoSql: string = `
+  CREATE TABLE task_label_assignment_writes (
+    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    label_id TEXT NOT NULL REFERENCES task_labels(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL CHECK (scope IN ('raw', 'canonical')),
+    version INTEGER NOT NULL,
+    actor_id TEXT NOT NULL,
+    actor_name TEXT,
+    PRIMARY KEY (task_id, label_id, scope)
+  ) WITHOUT ROWID;
+
+  CREATE TABLE task_label_undo_operations (
+    actor_id TEXT NOT NULL,
+    operation_id TEXT NOT NULL,
+    undone INTEGER NOT NULL DEFAULT 0 CHECK (undone IN (0, 1)),
+    PRIMARY KEY (actor_id, operation_id)
+  ) WITHOUT ROWID;
+
+  CREATE TABLE task_label_undo_targets (
+    actor_id TEXT NOT NULL,
+    operation_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    scopes_json TEXT NOT NULL,
+    PRIMARY KEY (actor_id, operation_id, task_id),
+    FOREIGN KEY (actor_id, operation_id)
+      REFERENCES task_label_undo_operations (actor_id, operation_id) ON DELETE CASCADE
+  ) WITHOUT ROWID;
+`;
