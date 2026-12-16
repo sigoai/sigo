@@ -23,10 +23,9 @@ import {
   WorkspaceSyncMutationRejectedError,
   useWorkspaceSyncCollection,
 } from "@sigo/workspaces/headless";
-import { Plus, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
-import { Button, cn, Input } from "../../ui/index.ts";
+import { Button, cn } from "../../ui/index.ts";
 import {
   isTaskComposingKey,
   isEditableShortcutTarget,
@@ -47,6 +46,7 @@ import {
 } from "./workspace-label-group-notice.tsx";
 import { useWorkspaceLabelMerge } from "./workspace-label-merge.tsx";
 import { ROW_GRID, WorkspaceLabelSettingsRow } from "./workspace-label-settings-row.tsx";
+import { WorkspaceLabelSettingsToolbar } from "./workspace-label-settings-toolbar.tsx";
 
 type Editor = {
   readonly initial: LabelFields;
@@ -257,53 +257,14 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
           void runGroupEdit({ kind: "undo", operationId: groupNotice.operationId });
       }}
     >
-      <div className="flex items-center justify-end gap-2">
-        <div className="relative max-w-44 min-w-0 flex-1">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-fg-subtle"
-          />
-          <Input
-            type="search"
-            aria-label="Filter labels"
-            placeholder="Filter labels"
-            value={filter}
-            className="h-7 rounded-capsule bg-fill-regular pr-7 pl-8 text-label ring-0 [&::-webkit-search-cancel-button]:hidden"
-            onChange={(event) => setFilter(event.currentTarget.value)}
-          />
-          {filter && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="small"
-              iconOnly
-              aria-label="Clear filter"
-              className="absolute top-1 right-1 size-5 rounded-capsule"
-              onClick={() => setFilter("")}
-            >
-              <X aria-hidden="true" className="size-3" />
-            </Button>
-          )}
-        </div>
-        <Button
-          type="button"
-          variant="secondary"
-          size="small"
-          onClick={() => setGroupEditor({})}
-          disabled={groups.length >= TASK_LABEL_GROUP_LIMIT}
-        >
-          New group
-        </Button>
-        <Button
-          type="button"
-          variant="accent"
-          size="small"
-          onClick={() => startCreate()}
-          disabled={atCapacity}
-        >
-          <Plus aria-hidden="true" className="size-3" /> New label
-        </Button>
-      </div>
+      <WorkspaceLabelSettingsToolbar
+        filter={filter}
+        onFilterChange={setFilter}
+        canCreateGroup={groups.length < TASK_LABEL_GROUP_LIMIT}
+        canCreateLabel={!atCapacity}
+        onCreateGroup={() => setGroupEditor({})}
+        onCreateLabel={() => startCreate()}
+      />
       {atCapacity && (
         <p className="m-0 text-label text-fg-muted">{WORKSPACE_TASK_LABEL_LIMIT_MESSAGE}</p>
       )}
