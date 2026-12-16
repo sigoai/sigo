@@ -81,6 +81,7 @@ const searchRowSchema = z.object({
   title: z.string(),
   updatedAt: z.number(),
   body: z.string(),
+  thumbnail: z.number(),
 });
 
 function excerpt(
@@ -108,23 +109,31 @@ function excerpt(
   };
 }
 
-export function searchExplainers(tx: SqliteExecutor, query: string): ExplainerSearchResult {
+export function searchExplainers(
+  tx: SqliteExecutor,
+  query: string,
+  ids?: readonly string[],
+): ExplainerSearchResult {
   const tokens = [...new Set(normalizeTokens(query))].slice(0, 16);
-  if (tokens.length === 0) return { hits: [] };
+  if (tokens.length === 0 || ids?.length === 0) return { hits: [] };
   const expression = tokens.map((token) => `"${token}"*`).join(" ");
   const rows = tx.all(
-    `SELECT s.id, s.version, s.title, s.updated_at AS updatedAt, COALESCE(t.body, '') AS body
+    `SELECT s.id, s.version, s.title, s.updated_at AS updatedAt, COALESCE(t.body, '') AS body, COALESCE(p.desktop, 0) AS thumbnail
        FROM explainersearch_index
        JOIN explainer_summaries s ON s.id = explainersearch_index.id
        JOIN explainersearch_text t ON t.id = s.id
+       LEFT JOIN explainersearch_versions p ON p.id = s.id AND p.version = s.version
        WHERE explainersearch_index MATCH ? AND s.deleted_at IS NULL
+         AND (? IS NULL OR s.id IN (SELECT value FROM json_each(?)))
        ORDER BY bm25(explainersearch_index, 0, 5, 1), s.updated_at DESC, s.id
        LIMIT 30`,
     expression,
+    ids ? 1 : null,
+    ids ? JSON.stringify(ids) : null,
   );
   return {
     hits: rows.map((raw) => {
-      const { id, version, title, updatedAt, body } = searchRowSchema.parse(raw);
+      const { id, version, title, updatedAt, body, thumbnail } = searchRowSchema.parse(raw);
       const titleWords = normalizeTokens(title);
       const titleMatch = tokens.every((token) => titleWords.some((word) => word.startsWith(token)));
       const { match, before, after } = excerpt(titleMatch ? title : body, query, tokens);
@@ -133,6 +142,7 @@ export function searchExplainers(tx: SqliteExecutor, query: string): ExplainerSe
         version,
         title,
         updatedAt,
+        thumbnail,
         matchedIn: titleMatch ? "title" : "body",
         match,
         before,

@@ -1,4 +1,6 @@
-import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
+import type { NamespaceMigrationSet, SqliteExecutor } from "@sigo/sqlite-store";
+
+import { explainerSummarySchema, type ExplainerSummary } from "./contract.ts";
 
 export const explainerMigrations: NamespaceMigrationSet = {
   namespace: "explainer",
@@ -50,3 +52,11 @@ export const explainerMigrations: NamespaceMigrationSet = {
 
 export const summaryColumns =
   "id, title, version, created_at AS createdAt, updated_at AS updatedAt, COALESCE(last_used_at, created_at) AS lastUsedAt, deleted_at AS deletedAt, COALESCE((SELECT p.desktop FROM explainersearch_versions p WHERE p.id = explainer_summaries.id AND p.version = explainer_summaries.version), 0) AS thumbnail";
+
+export function readExplainerSummary(
+  sqlite: SqliteExecutor,
+  id: string,
+): ExplainerSummary | undefined {
+  const row = sqlite.get(`SELECT ${summaryColumns} FROM explainer_summaries WHERE id = ?`, id);
+  return row ? explainerSummarySchema.parse(row) : undefined;
+}

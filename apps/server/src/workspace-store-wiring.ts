@@ -15,6 +15,7 @@ import type { CollabRoom } from "./collab-room.ts";
 import { createCollabRoomsWorkspaceModule } from "./collab-rooms-module.ts";
 import type { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
+import { createWorkspaceExplainersModule } from "./workspace-explainer-sharing.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 // Wiring for the per-Workspace `WorkspaceStore` Durable Object (ADR-0059): shared headers, the hibernation-safe
@@ -57,6 +58,7 @@ export function defaultWorkspaceContentModules(
     createTasksWorkspaceModule(),
     createWorkspaceDocumentsModule(),
     createProjectsWorkspaceModule(),
+    createWorkspaceExplainersModule(),
     ...(env.COLLAB_ROOM
       ? [
           createCollabRoomsWorkspaceModule({

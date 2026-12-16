@@ -22,6 +22,8 @@ import { LimitNotice } from "../../ui/index.ts";
 import { useAccountScope } from "../account/account-transport.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { WorkspaceDocumentsView, WorkspaceNewDocumentButton } from "../documents/index.ts";
+import { useExplainerAccess } from "../explainers/explainer-availability.ts";
+import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import {
@@ -73,30 +75,17 @@ import { WorkspacesTasksSyncGate } from "./workspaces-tasks-sync-gate.tsx";
 // the inset card below it. When the currently open Workspace loses access (`NOT_FOUND`), the view switches to
 // DeskWorkspaceNoAccess `removed` state without disclosing whether the member was removed or the Workspace was deleted.
 
-export function WorkspacesView({
-  requested,
-  settings,
-  resource,
-  tab,
-}: {
+interface WorkspacesViewProps {
   requested: string;
-  /** Workspace settings page open over the view, if any. */
   settings: WorkspaceSettingsPage | undefined;
-  /** Linked Task, Document, or Design inside the requested Workspace, if any. */
   resource?: WorkspaceBrowserResource | undefined;
-  tab?: "projects" | "documents" | undefined;
-}) {
+  tab?: "projects" | "documents" | "explainers" | undefined;
+  sharedExplainer?: string | undefined;
+}
+
+export function WorkspacesView(props: WorkspacesViewProps) {
   const api = useWorkspacesApi();
-  if (!api) return null;
-  return (
-    <SignedInWorkspacesView
-      api={api}
-      requested={requested}
-      settings={settings}
-      resource={resource}
-      tab={tab}
-    />
-  );
+  return api ? <SignedInWorkspacesView api={api} {...props} /> : null;
 }
 
 function SignedInWorkspacesView({
@@ -105,17 +94,13 @@ function SignedInWorkspacesView({
   settings,
   resource,
   tab,
-}: {
-  api: NonNullable<ReturnType<typeof useWorkspacesApi>>;
-  requested: string;
-  settings: WorkspaceSettingsPage | undefined;
-  resource: WorkspaceBrowserResource | undefined;
-  tab: "projects" | "documents" | undefined;
-}) {
+  sharedExplainer,
+}: WorkspacesViewProps & { api: NonNullable<ReturnType<typeof useWorkspacesApi>> }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { service } = useAccountScope();
   const bridge = useDesktopBridge();
+  const explainers = useExplainerAccess();
   const workspaces = useWorkspaces(api);
   const deleted = useDeletedWorkspaces(api);
   const restore = useRestoreWorkspace(api);
@@ -245,7 +230,14 @@ function SignedInWorkspacesView({
   const projectReference = resource?.kind === "project" ? resource.id : undefined;
   const showDocuments = Boolean(linkedDocument || (!resource && tab === "documents"));
   const showProjects = Boolean(projectReference || (!resource && tab === "projects"));
-  const activeTab = showDocuments ? "Documents" : showProjects ? "Projects" : "Tasks";
+  const showExplainers = explainers.enabled && !resource && tab === "explainers";
+  const activeTab = showExplainers
+    ? "Explainers"
+    : showDocuments
+      ? "Documents"
+      : showProjects
+        ? "Projects"
+        : "Tasks";
   const members = membersQuery.data ?? [];
   const paused = workspaces.fetchStatus === "paused";
   const status: WorkspacesStatusKind | undefined = activeWorkspace
@@ -288,6 +280,7 @@ function SignedInWorkspacesView({
         {activeWorkspace && (
           <WorkspaceTabsPill
             workspaceName={activeWorkspace.name}
+            explainersEnabled={explainers.enabled}
             tab={activeTab}
             onTabChange={(next) => {
               setNewProjectWorkspace(null);
@@ -343,6 +336,13 @@ function SignedInWorkspacesView({
             retrying={workspaces.isFetching}
             onRetry={() => void workspaces.refetch()}
             onNewWorkspace={() => setCreating(true)}
+          />
+        )}
+        {activeWorkspace && showExplainers && (
+          <WorkspaceExplainerView
+            key={activeWorkspace.id}
+            workspace={activeWorkspace}
+            entryId={sharedExplainer}
           />
         )}
         {activeWorkspace && showDocuments && (

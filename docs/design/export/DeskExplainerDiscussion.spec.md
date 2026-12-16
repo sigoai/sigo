@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=select-text / select-diagram / select-guest / ask / ask-new-agent / ask-waiting / ask-untrusted / comment / ask-about-comment / peek-ask / follow-ups / answered / waiting / failed / answer-for-comment / original-removed / comments / comment-thread / empty | desktop | not-started | 0 |
-| view=select-text / select-diagram / select-guest / ask / ask-new-agent / ask-waiting / ask-untrusted / comment / ask-about-comment / peek-ask / follow-ups / answered / waiting / failed / answer-for-comment / original-removed / comments / comment-thread / empty | web | not-started | 0 |
+| view=select-text / select-diagram / select-guest / ask / ask-new-agent / ask-waiting / ask-untrusted / comment / ask-about-comment / peek-ask / follow-ups / answered / waiting / failed / answer-for-comment / original-removed / comments / comment-thread / empty | desktop | partial | 4 |
+| view=select-text / select-diagram / select-guest / ask / ask-new-agent / ask-waiting / ask-untrusted / comment / ask-about-comment / peek-ask / follow-ups / answered / waiting / failed / answer-for-comment / original-removed / comments / comment-thread / empty | web | partial | 4 |
 
 State screenshots (run `pnpm design:render DeskExplainerDiscussion` into `docs/design/export/DeskExplainerDiscussion/`, 2×, not committed):
 

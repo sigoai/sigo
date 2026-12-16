@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=mention-picker / mention-share / mention-preview / mention-private / mention-task / workspace-copy / copy-menu / no-longer-shared | desktop | not-started | 0 |
-| view=mention-picker / mention-share / mention-preview / mention-private / mention-task / workspace-copy / copy-menu / no-longer-shared | web | not-started | 0 |
+| view=mention-picker / mention-share / mention-preview / mention-private / mention-task / workspace-copy / copy-menu / no-longer-shared | desktop | partial | 3 |
+| view=mention-picker / mention-share / mention-preview / mention-private / mention-task / workspace-copy / copy-menu / no-longer-shared | web | partial | 3 |
 
 State screenshots (run `pnpm design:render DeskExplainerWorkspace` into `docs/design/export/DeskExplainerWorkspace/`, 2×, not committed):
 

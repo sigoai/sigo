@@ -8,6 +8,8 @@ export const explainerSearchInputSchema: z.ZodType<{ q: string }, { q: string }>
 
 export interface ExplainerSearchHit {
   id: string;
+  workspaceId?: string | undefined;
+  thumbnail?: number | undefined;
   version: number;
   title: string;
   updatedAt: number;
@@ -19,6 +21,8 @@ export interface ExplainerSearchHit {
 
 const searchHitSchema: z.ZodType<ExplainerSearchHit, ExplainerSearchHit> = z.object({
   id: z.uuid(),
+  workspaceId: z.string().min(1).max(256).optional(),
+  thumbnail: z.union([z.literal(0), z.literal(1)]).optional(),
   version: z.number().int().positive(),
   title: z.string(),
   updatedAt: z.number().int().nonnegative(),

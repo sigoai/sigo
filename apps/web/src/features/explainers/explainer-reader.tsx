@@ -4,14 +4,15 @@ import {
   type ExplainerVersion,
 } from "@sigo/explainers/contract";
 import { Link, useLocation } from "@tanstack/react-router";
-import { ChevronLeft, CloudOff, FileText, LockKeyhole } from "lucide-react";
+import { ChevronLeft, CloudOff, FileText } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { ExplainerComparison } from "./explainer-comparison.tsx";
-import { ExplainerContentFrame } from "./explainer-content-frame.tsx";
 import { explainerShortDate } from "./explainer-deletion.tsx";
+import { ExplainerDiscussionContent } from "./explainer-discussion-content.tsx";
+import { DiscussionButton } from "./explainer-discussion.tsx";
 import { EarlierExplainerVersion, ExplainerHistory } from "./explainer-history.tsx";
 import {
   reportExplainerOpened,
@@ -21,7 +22,9 @@ import {
 import { explainerLink } from "./explainer-links.ts";
 import { readExplainerMatch } from "./explainer-links.ts";
 import { ExplainerReaderActions } from "./explainer-reader-actions.tsx";
+import { ExplainerSharePopover } from "./explainer-share-popover.tsx";
 import { useExplainerBody } from "./use-explainer-body.ts";
+import { useExplainerDiscussion } from "./use-explainer-discussion.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
 
 function OpeningExplainer() {
@@ -96,6 +99,7 @@ export function ExplainerReader({
     !deleted && summary && result?.kind !== "denied" ? (chosen ?? selected ?? latest) : undefined;
   const ready =
     !chosen && latest && displayed && latest.version > displayed.version ? latest : undefined;
+  const discussion = useExplainerDiscussion(access, id, displayed);
   const offline =
     result?.kind === "offline" ||
     replica?.status === "disconnected" ||
@@ -204,10 +208,12 @@ export function ExplainerReader({
         )}
         {displayed && (
           <>
-            <span className="flex h-7.5 shrink-0 items-center gap-1.5 rounded-capsule bg-fill-regular px-3 text-body text-fg-muted">
-              <LockKeyhole className="size-3.5" aria-hidden="true" />
-              Only you
-            </span>
+            <DiscussionButton
+              count={discussion.items.length}
+              open={discussion.open}
+              toggle={discussion.toggle}
+            />
+            <ExplainerSharePopover id={id} access={access} />
             <ExplainerReaderActions
               sourceNote={displayed.sourceNote}
               onDelete={summary && !offline ? () => onDelete(summary) : undefined}
@@ -264,9 +270,9 @@ export function ExplainerReader({
                 />
               )
             )}
-            <ExplainerContentFrame
-              html={displayed.html}
-              version={displayed.version}
+            <ExplainerDiscussionContent
+              displayed={displayed}
+              discussion={discussion}
               inactive={comparing}
               searchMatch={match?.version === displayed.version ? match.text : undefined}
             />

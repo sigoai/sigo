@@ -41,7 +41,11 @@ function fixture(render?: ExplainerRenderer) {
         for (const key of thumbnails.keys()) if (key.startsWith(prefix)) thumbnails.delete(key);
       },
     },
-    { store, render },
+    {
+      store,
+      render,
+      projectShare: () => Promise.reject(new Error("No Workspace share in this fixture")),
+    },
   );
   let days: ExplainerHistoryDays = 7;
   const request = (path: string, method = "GET", input?: object) =>

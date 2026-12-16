@@ -6,7 +6,7 @@ import { relaySocketUrl } from "@sigo/relay/contract";
  */
 export const IMAGE_SOURCE = "img-src 'self' blob: data:";
 
-const BASE_POLICY = `default-src 'self'; ${IMAGE_SOURCE}; script-src 'self' 'wasm-unsafe-eval' 'sha256-WPeUFhWMfedsHYFcFr+IubjHLXCaIaNPk2LjCsD5axU='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'`;
+const BASE_POLICY = `default-src 'self'; ${IMAGE_SOURCE}; script-src 'self' 'wasm-unsafe-eval' 'sha256-Vb1wlgrAY8bp2G1hnjM3m86vLC7ap59/HAaPEnYtdJA='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'`;
 
 /**
  * Security headers included on every desktop workbench protocol (`sigo-local://workbench/`) response:

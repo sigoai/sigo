@@ -1,6 +1,8 @@
 import type { ExplainerSearchHit } from "@sigo/explainers/contract";
 import { z } from "zod";
 
+import { workspaceExplainersLink } from "../workspaces/workspaces-links.ts";
+
 export const EXPLAINER_LIST = "list";
 
 export const explainerSearchSchema = z.object({
@@ -48,7 +50,7 @@ export function explainerMatchLink(
   access: { origin?: string | undefined; accountId?: string | undefined },
 ) {
   return {
-    ...explainerLink(hit.id),
+    ...(hit.workspaceId ? workspaceExplainersLink(hit.workspaceId, hit.id) : explainerLink(hit.id)),
     state: (previous: object) => ({
       ...previous,
       explainerMatch:

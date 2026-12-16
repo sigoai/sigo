@@ -129,3 +129,6 @@ export async function handleExplainersRequest(
   const error = new ORPCError("NOT_FOUND");
   return Response.json(error.toJSON(), { status: error.status });
 }
+export { handleFollowUpRequest } from "./follow-up-api.ts";
+
+export type { ExplainerShareProjection } from "./share-store.ts";

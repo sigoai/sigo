@@ -240,3 +240,32 @@ export const explainersContract: ExplainersContract = {
 export function isExplainersPath(pathname: string): boolean {
   return pathname === EXPLAINERS_PATH || pathname.startsWith(EXPLAINERS_PATH + "/");
 }
+
+export {
+  selectionAnchorSchema,
+  selectionLocationSchema,
+  selectionPageSchema,
+  selectionRectSchema,
+  type SelectionAnchor,
+  type SelectionLocation,
+  type SelectionPage,
+  type SelectionRect,
+} from "./selection-contract.ts";
+export {
+  FOLLOW_UPS_PATH_PATTERN,
+  followUpListSchema,
+  followUpSchema,
+  type FollowUp,
+  type FollowUpIntent,
+  type FollowUpList,
+  type FollowUpResult,
+  type SignedFollowUp,
+  type WithdrawFollowUp,
+} from "./follow-up-contract.ts";
+export {
+  followUpHash,
+  followUpSigningBytes,
+  normalizeFollowUpSignature,
+} from "./follow-up-proof.ts";
+
+export * from "./share-contract.ts";

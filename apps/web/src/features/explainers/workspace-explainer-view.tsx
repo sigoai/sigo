@@ -1,0 +1,194 @@
+import { type SharedExplainerVersion } from "@sigo/explainers/contract";
+import type { Workspace } from "@sigo/workspaces/contract";
+import { Link, useLocation } from "@tanstack/react-router";
+import { Building2, ChevronLeft } from "lucide-react";
+import { useState } from "react";
+
+import { Button, buttonVariants, cn } from "../../ui/index.ts";
+import { useOptionalWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
+import { workspaceExplainersLink } from "../workspaces/workspaces-links.ts";
+import { useExplainerAccess } from "./explainer-availability.ts";
+import { ExplainerContentFrame } from "./explainer-content-frame.tsx";
+import { readExplainerMatch } from "./explainer-links.ts";
+import {
+  useLiveExplainerSharing,
+  useRemoveSharedExplainer,
+  useSharedExplainer,
+} from "./use-explainer-sharing.ts";
+import { WorkspaceExplainerList } from "./workspace-explainer-list.tsx";
+
+export function WorkspaceExplainerView({
+  workspace,
+  entryId,
+}: {
+  workspace: Workspace;
+  entryId: string | undefined;
+}) {
+  const access = useExplainerAccess();
+  const tasksSession = useOptionalWorkspaceTasksSession();
+  useLiveExplainerSharing(access, tasksSession?.session, workspace.id, entryId);
+  if (!access.enabled)
+    return (
+      <p role="status" className="p-4">
+        {access.pending ? "Loading Explainers" : "Explainers are unavailable"}
+      </p>
+    );
+  return entryId ? (
+    <WorkspaceExplainerReader
+      key={entryId}
+      access={access}
+      workspace={workspace}
+      entryId={entryId}
+    />
+  ) : (
+    <div className="@container min-h-0 flex-1 overflow-y-auto px-4 py-section-gap sm:px-explainer-grid-inset">
+      <WorkspaceExplainerList access={access} workspaceId={workspace.id} />
+    </div>
+  );
+}
+
+function WorkspaceExplainerReader({
+  access,
+  workspace,
+  entryId,
+}: {
+  access: ReturnType<typeof useExplainerAccess>;
+  workspace: Workspace;
+  entryId: string;
+}) {
+  const routeState = useLocation({ select: (location) => location.state });
+  const match = readExplainerMatch(routeState, entryId, access);
+  const latest = useSharedExplainer(access, workspace.id, entryId);
+  const remove = useRemoveSharedExplainer(access, workspace.id, entryId);
+  const [confirm, setConfirm] = useState(false);
+  const [shown, setShown] = useState<SharedExplainerVersion>();
+  const [previousSelection, setPreviousVersion] = useState<number | null>();
+  const previousVersion =
+    previousSelection === null
+      ? undefined
+      : (previousSelection ??
+        (match && latest.data && match.version < latest.data.version ? match.version : undefined));
+  const earlier = useSharedExplainer(
+    access,
+    workspace.id,
+    entryId,
+    previousVersion,
+    previousVersion !== undefined,
+  );
+  const available =
+    latest.isSuccess && latest.fetchStatus !== "paused" && !remove.isSuccess ? latest.data : null;
+  const page =
+    available && (previousVersion ? earlier.isSuccess && earlier.data : (shown ?? available));
+  if (available && !shown) setShown(available);
+  if (!available && shown) setShown(undefined);
+  return (
+    <section aria-label="Explainer reader" className="flex min-h-0 flex-1 flex-col">
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-3 py-2">
+        <Link
+          {...workspaceExplainersLink(workspace.id)}
+          aria-label="Back to Workspace Explainers"
+          className={cn(
+            buttonVariants({ size: "small", iconOnly: true, variant: "ghost" }),
+            "text-fg-muted no-underline",
+          )}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </Link>
+        {page && (
+          <>
+            <h1 className="m-0 min-w-0 flex-1 truncate text-body-lg font-semibold">{page.title}</h1>
+            {latest.data && latest.data.version > page.version && (
+              <Button
+                size="small"
+                variant="secondary"
+                onClick={() => {
+                  setShown(latest.data ?? undefined);
+                  setPreviousVersion(null);
+                }}
+              >
+                v{latest.data.version} is ready · Show
+              </Button>
+            )}
+            {page.version > 1 && (
+              <Button
+                size="small"
+                variant="ghost"
+                onClick={() => setPreviousVersion(page.version - 1)}
+              >
+                View v{page.version - 1}
+              </Button>
+            )}
+            <span className="text-body-sm text-fg-muted">
+              v{page.version} · By {page.authorName}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-capsule bg-fill-regular px-2.5 py-1 text-body-sm text-fg-muted">
+              <Building2 className="size-3.5" aria-hidden="true" />
+              {workspace.name}
+            </span>
+            {workspace.role === "owner" && (
+              <Button type="button" size="small" variant="ghost" onClick={() => setConfirm(true)}>
+                Remove sharing
+              </Button>
+            )}
+          </>
+        )}
+      </header>
+      {confirm && page && (
+        <div
+          role="group"
+          aria-label="Remove sharing"
+          className="flex flex-wrap items-center gap-2 bg-fill-faint p-3"
+        >
+          <span>
+            Remove this Explainer from {workspace.name}? Members will lose access. The author keeps
+            the original.
+          </span>
+          <Button type="button" size="small" variant="secondary" onClick={() => setConfirm(false)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="small"
+            variant="destructive"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate(undefined, { onSuccess: () => setConfirm(false) })}
+          >
+            Remove sharing
+          </Button>
+          {remove.isError && <p role="alert">Could not remove sharing.</p>}
+        </div>
+      )}
+      {page ? (
+        <ExplainerContentFrame
+          html={page.html}
+          version={page.version}
+          searchMatch={match?.version === page.version ? match.text : undefined}
+        />
+      ) : (
+        <div className="grid flex-1 place-content-center justify-items-center gap-2 p-8 text-center">
+          {latest.fetchStatus === "paused" ? (
+            <p role="status">Shared Explainers are unavailable offline.</p>
+          ) : latest.isPending || (previousVersion && earlier.isPending) ? (
+            <p role="status">Opening Explainer</p>
+          ) : latest.isError || (previousVersion && earlier.isError) ? (
+            <p role="alert">This page did not open.</p>
+          ) : available && previousVersion ? (
+            <p role="status">This version is unavailable.</p>
+          ) : (
+            <h1 className="m-0 text-body-xl font-semibold">No longer shared</h1>
+          )}
+          {available && previousVersion && (
+            <Button
+              type="button"
+              size="small"
+              variant="secondary"
+              onClick={() => setPreviousVersion(null)}
+            >
+              Back to latest version
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

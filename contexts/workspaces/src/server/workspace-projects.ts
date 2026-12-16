@@ -30,6 +30,7 @@ import type { WorkspaceContentModule } from "./workspace-store-kernel.ts";
 export {
   readActiveProject,
   readProject,
+  readProjects,
   writeProjectEvent,
   type ProjectWriteContext,
 } from "./workspace-project-rows.ts";

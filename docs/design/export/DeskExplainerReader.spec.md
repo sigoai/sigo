@@ -33,8 +33,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=private / shared / member / light-page / ready / peek / pane / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 5 |
-| view=private / shared / member / light-page / ready / peek / pane / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | web | partial | 5 |
+| view=private / shared / member / light-page / ready / peek / pane / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 4 |
+| view=private / shared / member / light-page / ready / peek / pane / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | web | partial | 4 |
 
 State screenshots (run `pnpm design:render DeskExplainerReader` into `docs/design/export/DeskExplainerReader/`, 2×, not committed):
 

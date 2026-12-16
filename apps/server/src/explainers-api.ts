@@ -13,10 +13,11 @@ import {
   EXPLAINER_SYNC_PATH,
   EXPLAINER_SYNC_PROTOCOL,
   EXPLAINERS_PATH,
+  FOLLOW_UPS_PATH_PATTERN,
   MAX_EXPLAINER_HTML_BYTES,
   type ExplainerHistoryDays,
 } from "@sigo/explainers/contract";
-import { handleExplainersRequest } from "@sigo/explainers/server";
+import { handleExplainersRequest, handleFollowUpRequest } from "@sigo/explainers/server";
 import { sql } from "drizzle-orm";
 
 import {
@@ -24,9 +25,11 @@ import {
   isAllowedAccountSyncOrigin,
   readWebSocketCredential,
 } from "./account-sync-auth.ts";
-import { readBoundedText } from "./cloud-api-support.ts";
+import { isActiveAccountLink, readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
+import { handleExplainerSharing, searchSharedExplainers } from "./explainer-sharing-api.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
+import type { WorkspaceStore } from "./workspace-store.ts";
 import { rateLimitedResponse } from "./workspaces-api-shared.ts";
 
 // Allow JSON escaping on the wire in addition to the HTML byte limit enforced by the contract.
@@ -45,6 +48,7 @@ export async function handleExplainersApi(
     accounts: AccountService;
     config: AccountServiceConfig;
     stores: DurableObjectNamespace<ExplainerStore>;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
     enabled: boolean;
   },
 ): Promise<Response> {
@@ -114,6 +118,37 @@ export async function handleExplainersApi(
   if (request.method === "GET" && pathname === EXPLAINER_AVAILABILITY_PATH)
     return respond(new Response(null, { status: 204 }));
 
+  const sharing = await handleExplainerSharing(request, {
+    db,
+    stores,
+    accountId,
+    workspaceStore: deps.workspaceStore,
+    historyDays,
+  });
+  if (sharing) return respond(sharing);
+
+  const store = stores.getByName(accountId);
+  if (FOLLOW_UPS_PATH_PATTERN.test(pathname)) {
+    let followUpRequest = request;
+    if (request.method === "POST") {
+      const body = await readBoundedText(request, 48 * 1024);
+      if (body === undefined)
+        return respond(Response.json({ code: "PAYLOAD_TOO_LARGE" }, { status: 413 }));
+      followUpRequest = new Request(request, { method: "POST", body });
+    }
+    return respond(
+      await handleFollowUpRequest(followUpRequest, {
+        list: (id) => store.listFollowUps(id),
+        async enqueue(input, retarget) {
+          if (!(await isActiveAccountLink(db, input.environmentId, accountId)))
+            return { ok: false, code: "COMPUTER_UNAVAILABLE" };
+          return store.enqueueFollowUp(input, retarget, await historyDays(accountId));
+        },
+        withdraw: (input) => store.withdrawFollowUp(input),
+      }),
+    );
+  }
+
   let boundedRequest = request;
   if (request.method === "POST") {
     const limit = pathname === EXPLAINERS_PATH ? MAX_JSON_PUBLICATION_BYTES : 4096;
@@ -131,7 +166,6 @@ export async function handleExplainersApi(
     }
     boundedRequest = new Request(request, { method: "POST", body: body || null });
   }
-  const store = stores.getByName(accountId);
   async function historyDays(id: string): Promise<ExplainerHistoryDays> {
     const { plan } = await getOrInitAccountPlan(db, id);
     return plan === "max" ? null : plan === "pro" ? 90 : 7;
@@ -139,7 +173,17 @@ export async function handleExplainersApi(
   return respond(
     await handleExplainersRequest(boundedRequest, {
       list: () => store.list(),
-      search: (query) => store.search(query),
+      async search(query) {
+        const [own, shared] = await Promise.all([
+          store.search(query),
+          searchSharedExplainers(
+            { db, stores, accountId, workspaceStore: deps.workspaceStore, historyDays },
+            query,
+          ),
+        ]);
+        if (!own.ok) return own;
+        return { ok: true, value: { hits: [...own.value.hits, ...shared].slice(0, 30) } };
+      },
       thumbnail: async (input) => store.thumbnail(input, await historyDays(accountId)),
       recordUse: (id) => store.recordUse(id),
       delete: (id) => store.delete(id),

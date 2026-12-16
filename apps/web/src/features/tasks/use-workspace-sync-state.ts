@@ -35,6 +35,7 @@ import {
   syncWorkspaceDocumentSearchMetadata,
 } from "../documents/document-search-registry.ts";
 import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
+import { explainerShareCollection } from "../explainers/explainer-share-replica.ts";
 import { canUseWebLease, getWebAccessLease, webAccess } from "../security/access-scopes.ts";
 import {
   clearWorkspaceTaskDrafts,
@@ -55,6 +56,7 @@ const workspaceSyncCollections = [
   ...TASK_SYNC_COLLECTIONS,
   ...DOCUMENT_SYNC_COLLECTIONS,
   ...WORKSPACE_CONTENT_SYNC_COLLECTIONS,
+  explainerShareCollection,
 ];
 
 interface UseWorkspaceSyncStateOptions {

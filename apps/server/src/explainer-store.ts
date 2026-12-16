@@ -2,11 +2,17 @@ import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler } from "@orpc/server/websocket";
 import {
   EXPLAINER_SYNC_PROTOCOL,
+  type FollowUp,
+  type FollowUpList,
+  type FollowUpResult,
+  type SignedFollowUp,
+  type WithdrawFollowUp,
   type ExplainerList,
   type ExplainerPublishReceipt,
   type ExplainerSearchResult,
   type ExplainerThumbnail,
   type ExplainerThumbnailInput,
+  type ExplainerShare,
   type ExplainerHistory,
   type ExplainerHistoryDays,
   type ExplainerSummary,
@@ -30,6 +36,13 @@ import { z } from "zod";
 import { createExplainerBrowserRenderer } from "./explainer-browser-renderer.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage, durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
+import type { WorkspaceStore } from "./workspace-store.ts";
+
+interface ExplainerStoreBindings {
+  EXPLAINER_CONTENT: R2Bucket;
+  EXPLAINER_BROWSER?: Parameters<typeof createExplainerBrowserRenderer>[0];
+  WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
+}
 
 function privateContent(bucket: R2Bucket): ExplainerContent {
   return {
@@ -62,25 +75,25 @@ function readAttachment(socket: WebSocket): Attachment | null {
   return parsed.success ? parsed.data : null;
 }
 
-interface ExplainerStoreEnv {
-  EXPLAINER_CONTENT: R2Bucket;
-  EXPLAINER_BROWSER?: Parameters<typeof createExplainerBrowserRenderer>[0];
-}
-
-export class ExplainerStore extends DurableObject<ExplainerStoreEnv> {
+export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
   private readonly kernel: ExplainerKernel;
   private readonly sockets: SyncSocketTransport<Attachment>;
   private readonly rpc = new RPCHandler(explainerSyncRouter, {
     plugins: [new HibernationPlugin()],
   });
 
-  constructor(ctx: DurableObjectState, env: ExplainerStoreEnv) {
+  constructor(ctx: DurableObjectState, env: ExplainerStoreBindings) {
     super(ctx, env);
     this.sockets = new SyncSocketTransport(ctx, readAttachment);
     this.kernel = new ExplainerKernel(privateContent(env.EXPLAINER_CONTENT), {
       render: env.EXPLAINER_BROWSER && createExplainerBrowserRenderer(env.EXPLAINER_BROWSER),
       store: openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage)),
       alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
+      projectShare: (projection) =>
+        env.WORKSPACE_STORE.getByName(projection.workspaceId).projectExplainerShare(
+          this.accountId(),
+          projection,
+        ),
       onBroadcastChanges: (changes) =>
         this.sockets.broadcast(changes.map((change) => ({ type: "delta", change }))),
     });
@@ -94,11 +107,73 @@ export class ExplainerStore extends DurableObject<ExplainerStoreEnv> {
     return this.kernel.search(query);
   }
 
+  searchShared(
+    query: string,
+    workspaceId: string,
+    entries: readonly { id: string; entryId: string }[],
+  ): Promise<ExplainerResult<ExplainerSearchResult>> {
+    return this.kernel.search(query, { workspaceId, entries });
+  }
+
+  async sharedThumbnail(
+    id: string,
+    workspaceId: string,
+    entryId: string,
+    input: Omit<ExplainerThumbnailInput, "id">,
+    days: ExplainerHistoryDays,
+  ): Promise<ExplainerThumbnail | null> {
+    if (!this.sharedSummary(id, workspaceId, entryId)) return null;
+    const result = await this.kernel.thumbnail({ ...input, id }, days);
+    return result.ok && this.sharedSummary(id, workspaceId, entryId) ? result.value : null;
+  }
+
   thumbnail(
     input: ExplainerThumbnailInput,
     days: ExplainerHistoryDays,
   ): Promise<ExplainerResult<ExplainerThumbnail>> {
     return this.kernel.thumbnail(input, days);
+  }
+
+  share(id: string) {
+    return this.kernel.sharing.share(id);
+  }
+
+  shareTargets() {
+    return this.kernel.sharing.targets();
+  }
+
+  updateShare(
+    id: string,
+    target: Pick<ExplainerShare, "workspaceId" | "projectId"> | null,
+    expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId">,
+  ) {
+    return this.kernel.sharing.update(id, target, expectedEntry);
+  }
+
+  sharedSummary(id: string, workspaceId: string, entryId: string) {
+    return this.kernel.sharing.summary(id, workspaceId, entryId);
+  }
+
+  async sharedVersion(
+    id: string,
+    workspaceId: string,
+    entryId: string,
+    days: ExplainerHistoryDays,
+    version?: number,
+  ) {
+    const summary = this.kernel.sharing.summary(id, workspaceId, entryId);
+    if (!summary) return null;
+    const content = await this.kernel.version({ id, version: version ?? summary.version }, days);
+    const latest = this.kernel.sharing.summary(id, workspaceId, entryId);
+    if (!latest) return null;
+    if (!content.ok) return content.code === "STORAGE_UNAVAILABLE" ? "unavailable" : null;
+    return {
+      html: content.value.html,
+      title: content.value.title,
+      version: content.value.version,
+      updatedAt: content.value.publishedAt,
+      latestVersion: latest.version,
+    };
   }
 
   async list(): Promise<ExplainerResult<ExplainerList>> {
@@ -142,6 +217,24 @@ export class ExplainerStore extends DurableObject<ExplainerStoreEnv> {
     const accountId = this.ctx.id.name;
     if (!accountId) throw new Error("ExplainerStore requires an Account name");
     return accountId;
+  }
+
+  async listFollowUps(id: string): Promise<FollowUpResult<FollowUpList>> {
+    return this.kernel.listFollowUps(id);
+  }
+
+  enqueueFollowUp(
+    input: SignedFollowUp,
+    retarget: boolean,
+    days: ExplainerHistoryDays,
+  ): Promise<FollowUpResult<FollowUp>> {
+    const accountId = this.ctx.id.name;
+    if (!accountId) throw new Error("ExplainerStore requires an Account name");
+    return this.kernel.enqueueFollowUp(accountId, input, retarget, days);
+  }
+
+  withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
+    return this.kernel.withdrawFollowUp(input);
   }
 
   async purge(): Promise<void> {

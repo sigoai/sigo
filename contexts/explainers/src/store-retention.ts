@@ -8,7 +8,10 @@ import {
   type ExplainerHistoryDays,
   type ExplainerHistory,
   type ExplainerSummary,
+  type ExplainerVersion,
+  type ExplainerVersionKey,
 } from "./contract.ts";
+import type { ExplainerResult } from "./server.ts";
 import type { ExplainerContent } from "./store.ts";
 
 const HOUR = 60 * 60 * 1000;
@@ -96,4 +99,47 @@ export function readExplainerHistory(
       reason: reason ?? (version === 1 ? "First publication" : "Published an update"),
     }));
   return { days, hidden: rows.length - versions.length, versions };
+}
+
+const versionRowSchema = z.object({
+  title: z.string(),
+  sourceNote: z.string(),
+  bytes: z.number(),
+  publishedAt: z.number(),
+  objectKey: z.string(),
+});
+
+export async function readExplainerVersion(
+  sqlite: SqliteStore,
+  content: ExplainerContent,
+  { id, version }: ExplainerVersionKey,
+  days: ExplainerHistoryDays,
+  currentSummary: () => ExplainerSummary | undefined,
+): Promise<ExplainerResult<ExplainerVersion>> {
+  const latest = currentSummary();
+  if (!latest || latest.deletedAt != null) return { ok: false, code: "NOT_FOUND" };
+  const stored = sqlite.get(
+    `SELECT title, source_note AS sourceNote, bytes, published_at AS publishedAt, object_key AS objectKey
+     FROM explainer_versions WHERE id = ? AND version = ?`,
+    id,
+    version,
+  );
+  if (!stored) return { ok: false, code: "NOT_FOUND" };
+  const { objectKey, ...metadata } = versionRowSchema.parse(stored);
+  if (!versionVisible({ version, ...metadata }, latest.version, days, Date.now()))
+    return { ok: false, code: "NOT_FOUND" };
+  try {
+    const html = await content.get(objectKey);
+    const current = currentSummary();
+    if (
+      !current ||
+      current.deletedAt != null ||
+      !versionVisible({ version, ...metadata }, current.version, days, Date.now())
+    )
+      return { ok: false, code: "NOT_FOUND" };
+    if (html !== undefined) return { ok: true, value: { id, version, html, ...metadata } };
+  } catch {
+    return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  }
+  return { ok: false, code: "STORAGE_UNAVAILABLE" };
 }

@@ -41,6 +41,7 @@ export function isExplainerProxyPath(
 ): boolean {
   if (method === "GET" && path === "/v1/explainers/availability") return true;
   if (method === "GET" && /^\/v1\/explainers\/search\?q=[^&#]+$/.test(path)) return true;
+  if (isExplainerSharingProxyPath(path, method)) return true;
   const match = /^\/v1\/explainers\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(.*)$/i.exec(path);
   if (!match) return false;
   const suffix = match[1];
@@ -61,4 +62,29 @@ export function isExplainerProxyPath(
     case "PUT":
       return false;
   }
+}
+
+export function isExplainerFollowUpProxyPath(method: string, path: string): boolean {
+  const collection = /^\/v1\/explainers\/[0-9a-f-]{36}\/follow-ups$/i.test(path);
+  if (method === "GET") return collection;
+  return (
+    method === "POST" &&
+    (collection ||
+      /^\/v1\/explainers\/[0-9a-f-]{36}\/follow-ups\/[0-9a-f-]{36}\/(retarget|withdraw)$/i.test(
+        path,
+      ))
+  );
+}
+
+function isExplainerSharingProxyPath(path: string, method: string): boolean {
+  const ownerShare = /^\/v1\/explainers\/[0-9a-f-]{36}\/share(?:\?projects=[a-z0-9%_-]+)?$/i;
+  const sharedEntry = /^\/v1\/explainers\/shared\/[a-z0-9%_-]+\/[0-9a-f-]{36}$/i;
+  if (method === "POST")
+    return (ownerShare.test(path) || sharedEntry.test(path)) && !path.includes("?");
+  if (method !== "GET") return false;
+  const sharedRead =
+    /^\/v1\/explainers\/shared(?:\/[a-z0-9%_-]+(?:\/[0-9a-f-]{36}(?:\?(?:version=[1-9][0-9]*(?:&thumbnail=(?:desktop|phone))?|known=[1-9][0-9]*))?)?)?$/i;
+  return (
+    path === "/v1/explainers/sharing-audiences" || ownerShare.test(path) || sharedRead.test(path)
+  );
 }

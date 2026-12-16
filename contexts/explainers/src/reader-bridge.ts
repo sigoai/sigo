@@ -1,4 +1,5 @@
 import { EXPLAINER_SEARCH_BRIDGE } from "./reader-search-bridge.ts";
+import { EXPLAINER_SELECTION_BRIDGE } from "./reader-selection-bridge.ts";
 
 // This program is the only script admitted by the static reader's CSP. Keep the byte-for-byte
 // hash in the Workbench response policies in sync with the source.
@@ -48,6 +49,7 @@ ${EXPLAINER_SEARCH_BRIDGE}
     event.preventDefault();
     parent.postMessage({ kind: "explainer-link", url: target.getAttribute("data-sigo-link") }, "*");
   });
+${EXPLAINER_SELECTION_BRIDGE}
 })();`;
 
-export const EXPLAINER_READER_HASH = "sha256-WPeUFhWMfedsHYFcFr+IubjHLXCaIaNPk2LjCsD5axU=";
+export const EXPLAINER_READER_HASH = "sha256-Vb1wlgrAY8bp2G1hnjM3m86vLC7ap59/HAaPEnYtdJA=";

@@ -27,6 +27,7 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
     project: _project,
     tab: _tab,
     explainers: _explainers,
+    sharedExplainer: _sharedExplainer,
     ...rest
   } = previous;
   return rest;
@@ -46,7 +47,8 @@ export const workspaceBrowserSearchSchema = z.object({
   task: workspaceSearchId,
   document: workspaceSearchId,
   project: workspaceSearchId,
-  tab: z.enum(["projects", "documents"]).optional().catch(undefined),
+  sharedExplainer: z.uuid().optional().catch(undefined),
+  tab: z.enum(["projects", "documents", "explainers"]).optional().catch(undefined),
   design: workspaceSearchId,
 });
 
@@ -147,7 +149,23 @@ export function documentsLink(workspaceId: string) {
   } as const;
 }
 
-export function workspaceTabLink(workspaceId: string, tab: "Tasks" | "Projects" | "Documents") {
+export function workspaceExplainersLink(workspaceId: string, sharedExplainer?: string) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceContent(previous),
+      workspaces: workspaceId,
+      tab: "explainers" as const,
+      ...(sharedExplainer && { sharedExplainer }),
+    }),
+  } as const;
+}
+
+export function workspaceTabLink(
+  workspaceId: string,
+  tab: "Tasks" | "Projects" | "Documents" | "Explainers",
+) {
+  if (tab === "Explainers") return workspaceExplainersLink(workspaceId);
   if (tab === "Projects") return projectsLink(workspaceId);
   if (tab === "Documents") return documentsLink(workspaceId);
   return workspacesLink(workspaceId);

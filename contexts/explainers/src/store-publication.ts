@@ -9,6 +9,7 @@ import {
   type ExplainerSummary,
 } from "./contract.ts";
 import type { ValidatedPublication, ExplainerResult } from "./server.ts";
+import { refreshExplainerShare } from "./share-store.ts";
 import { prepareExplainerPreview, thumbnailKey, type ExplainerRenderer } from "./store-preview.ts";
 import { replaceExplainerSearch } from "./store-search.ts";
 import type { ExplainerContent } from "./store.ts";
@@ -164,19 +165,21 @@ export async function commitExplainerPublication({
     for (const committed of [key, ...storedThumbnails.map((item) => item.key)]) {
       tx.run("DELETE FROM explainer_staged_content WHERE object_key = ?", committed);
     }
+    const summary = {
+      id,
+      title: input.title,
+      version,
+      createdAt,
+      updatedAt: now,
+      lastUsedAt: previous?.lastUsedAt ?? createdAt,
+      thumbnail: Number(hasDesktop),
+    };
+    refreshExplainerShare(context, summary);
     context.emitChange({
       collection: EXPLAINER_COLLECTION,
       op: "upsert",
       entityId: id,
-      payload: {
-        id,
-        title: input.title,
-        version,
-        createdAt,
-        updatedAt: now,
-        lastUsedAt: previous?.lastUsedAt ?? createdAt,
-        thumbnail: Number(hasDesktop),
-      },
+      payload: summary,
     });
   });
   return { ok: true, value: publishReceipt(id, version, preview.overflow) };

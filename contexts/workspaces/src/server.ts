@@ -115,6 +115,7 @@ export {
   persistProjectUpdate,
   readActiveProject,
   readProject,
+  readProjects,
   startProjectForTask,
   writeProjectEvent,
 } from "./server/workspace-projects.ts";

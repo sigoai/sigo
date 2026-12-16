@@ -10088,8 +10088,45 @@
         "view": "select-text|select-diagram|select-guest|ask|ask-new-agent|ask-waiting|ask-untrusted|comment|ask-about-comment|peek-ask|follow-ups|answered|waiting|failed|answer-for-comment|original-removed|comments|comment-thread|empty"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-discussion-content.tsx#ExplainerDiscussionContent"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "select-guest|comment|ask-about-comment|answer-for-comment|comments|comment-thread"
+          },
+          "what": "Workspace comments and comment-to-agent flow",
+          "reason": "The queue serves private owner follow-ups. Workspace discussion and Guest controls arrive with Explainer comments.",
+          "ticket": "SIGO-910"
+        },
+        {
+          "state": {
+            "view": "ask|ask-new-agent|ask-untrusted|ask-waiting"
+          },
+          "what": "Original conversation and agent labels",
+          "reason": "The reader identifies the selected Computer and the owner audience. Older and API-published pages have no original conversation or agent metadata.",
+          "ticket": "SIGO-914"
+        },
+        {
+          "state": {
+            "view": "peek-ask"
+          },
+          "what": "Terminal Peek entry",
+          "reason": "The private Account reader supports asking. Terminal publishing and the ready card provide the Peek entry.",
+          "ticket": "SIGO-917"
+        },
+        {
+          "state": {
+            "view": "follow-ups|answered|waiting|failed|original-removed"
+          },
+          "what": "Answered and in-progress conversations in the same rail",
+          "reason": "The queue shows private questions, destination, withdrawal, and the versioned quote. Agent status and answers arrive with follow-up delivery.",
+          "ticket": "SIGO-919"
+        }
+      ]
     },
     {
       "board": "DeskExplainerDiscussion",
@@ -10097,8 +10134,45 @@
         "view": "select-text|select-diagram|select-guest|ask|ask-new-agent|ask-waiting|ask-untrusted|comment|ask-about-comment|peek-ask|follow-ups|answered|waiting|failed|answer-for-comment|original-removed|comments|comment-thread|empty"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-discussion-content.tsx#ExplainerDiscussionContent"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainer-discussion.spec.ts#opens the selection and composer over the static frame, and only the discussion button opens the rail",
+      "exceptions": [
+        {
+          "state": {
+            "view": "select-guest|comment|ask-about-comment|answer-for-comment|comments|comment-thread"
+          },
+          "what": "Workspace comments and comment-to-agent flow",
+          "reason": "The queue serves private owner follow-ups. Workspace discussion and Guest controls arrive with Explainer comments.",
+          "ticket": "SIGO-910"
+        },
+        {
+          "state": {
+            "view": "ask|ask-new-agent|ask-untrusted|ask-waiting"
+          },
+          "what": "Original conversation and agent labels",
+          "reason": "The reader identifies the selected Computer and the owner audience. Older and API-published pages have no original conversation or agent metadata.",
+          "ticket": "SIGO-914"
+        },
+        {
+          "state": {
+            "view": "peek-ask"
+          },
+          "what": "Terminal Peek entry",
+          "reason": "The private Account reader supports asking. Terminal publishing and the ready card provide the Peek entry.",
+          "ticket": "SIGO-917"
+        },
+        {
+          "state": {
+            "view": "follow-ups|answered|waiting|failed|original-removed"
+          },
+          "what": "Answered and in-progress conversations in the same rail",
+          "reason": "The queue shows private questions, destination, withdrawal, and the versioned quote. Agent status and answers arrive with follow-up delivery.",
+          "ticket": "SIGO-919"
+        }
+      ]
     },
     {
       "board": "DeskExplainerWorkspace",
@@ -10106,8 +10180,37 @@
         "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|workspace-copy|copy-menu|no-longer-shared"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "no-longer-shared"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
+        },
+        {
+          "state": {
+            "view": "workspace-copy|copy-menu"
+          },
+          "what": "Workspace-owned copies",
+          "reason": "A Workspace keeps a copy when the author leaves in the follow-up for membership changes.",
+          "ticket": "SIGO-911"
+        },
+        {
+          "state": {
+            "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task"
+          },
+          "what": "Document and Task mentions",
+          "reason": "Explainer mentions arrive in their own ticket.",
+          "ticket": "SIGO-912"
+        }
+      ]
     },
     {
       "board": "DeskExplainerWorkspace",
@@ -10115,8 +10218,37 @@
         "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|workspace-copy|copy-menu|no-longer-shared"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#shares a live Explainer with Workspace members and revokes their open reader",
+      "exceptions": [
+        {
+          "state": {
+            "view": "no-longer-shared"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
+        },
+        {
+          "state": {
+            "view": "workspace-copy|copy-menu"
+          },
+          "what": "Workspace-owned copies",
+          "reason": "A Workspace keeps a copy when the author leaves in the follow-up for membership changes.",
+          "ticket": "SIGO-911"
+        },
+        {
+          "state": {
+            "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task"
+          },
+          "what": "Document and Task mentions",
+          "reason": "Explainer mentions arrive in their own ticket.",
+          "ticket": "SIGO-912"
+        }
+      ]
     },
     {
       "board": "DeskExplainerList",
@@ -10132,35 +10264,35 @@
       "exceptions": [
         {
           "state": {
-            "view": "mine|older|card-menu|recently-deleted"
+            "view": "search"
           },
-          "what": "Repository metadata and recovery thumbnails",
-          "reason": "Publication currently supplies no repository metadata. Recoverable entries display title placeholders until recovery restores access to their preview.",
+          "what": "Repository filter",
+          "reason": "The list searches titles and content. The publication contract does not supply repository metadata for filtering.",
+          "ticket": "SIGO-904"
+        },
+        {
+          "state": {
+            "view": "mine|older|card-menu|shared"
+          },
+          "what": "Thumbnail and repository metadata",
+          "reason": "Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search.",
           "ticket": "SIGO-904"
         },
         {
           "state": {
             "view": "empty"
           },
-          "what": "Shared collection entry and example illustration",
-          "reason": "The personal list shows Mine while sharing is unavailable. The empty state illustrates example pages with token-styled previews.",
+          "what": "Example illustration",
+          "reason": "The empty state illustrates example pages with token-styled previews.",
           "ticket": "SIGO-942"
         },
         {
           "state": {
-            "view": "shared|workspace"
+            "view": "workspace"
           },
-          "what": "Shared collection",
-          "reason": "Shared with me and the Workspace tab arrive with Workspace sharing.",
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
           "ticket": "SIGO-907"
-        },
-        {
-          "state": {
-            "view": "search"
-          },
-          "what": "Repository filter",
-          "reason": "The list searches titles and content. The publication contract does not supply repository metadata for filtering.",
-          "ticket": "SIGO-904"
         }
       ]
     },
@@ -10178,35 +10310,35 @@
       "exceptions": [
         {
           "state": {
-            "view": "mine|older|card-menu|recently-deleted"
+            "view": "search"
           },
-          "what": "Repository metadata and recovery thumbnails",
-          "reason": "Publication currently supplies no repository metadata. Recoverable entries display title placeholders until recovery restores access to their preview.",
+          "what": "Repository filter",
+          "reason": "The list searches titles and content. The publication contract does not supply repository metadata for filtering.",
+          "ticket": "SIGO-904"
+        },
+        {
+          "state": {
+            "view": "mine|older|card-menu|shared"
+          },
+          "what": "Thumbnail and repository metadata",
+          "reason": "Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search.",
           "ticket": "SIGO-904"
         },
         {
           "state": {
             "view": "empty"
           },
-          "what": "Shared collection entry and example illustration",
-          "reason": "The personal list shows Mine while sharing is unavailable. The empty state illustrates example pages with token-styled previews.",
+          "what": "Example illustration",
+          "reason": "The empty state illustrates example pages with token-styled previews.",
           "ticket": "SIGO-942"
         },
         {
           "state": {
-            "view": "shared|workspace"
+            "view": "workspace"
           },
-          "what": "Shared collection",
-          "reason": "Shared with me and the Workspace tab arrive with Workspace sharing.",
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
           "ticket": "SIGO-907"
-        },
-        {
-          "state": {
-            "view": "search"
-          },
-          "what": "Repository filter",
-          "reason": "The list searches titles and content. The publication contract does not supply repository metadata for filtering.",
-          "ticket": "SIGO-904"
         }
       ]
     },
@@ -10222,22 +10354,6 @@
       "status": "partial",
       "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
       "exceptions": [
-        {
-          "state": {
-            "view": "private|light-page|new-version|source-note|menu|offline|earlier-version|history|history-limited|differences|delete-confirm|deleted"
-          },
-          "what": "Controls and copy for shared and public audiences",
-          "reason": "These states support the private audience. Sharing controls, audience effects of deletion, and public history markers require Workspace sharing and public links.",
-          "ticket": "SIGO-907"
-        },
-        {
-          "state": {
-            "view": "shared|member"
-          },
-          "what": "Shared reader",
-          "reason": "Workspace audience and the Workspace header arrive with Workspace sharing.",
-          "ticket": "SIGO-907"
-        },
         {
           "state": {
             "view": "ready|peek|pane"
@@ -10261,6 +10377,14 @@
           "what": "Find in page",
           "reason": "Find in page follows the private reading slice.",
           "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "member"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
         }
       ]
     },
@@ -10276,22 +10400,6 @@
       "status": "partial",
       "fixture": "e2e:tooling/tests/explainers.spec.ts#publishes into the open list and keeps place when the reader shows a new version",
       "exceptions": [
-        {
-          "state": {
-            "view": "private|light-page|new-version|source-note|menu|offline|earlier-version|history|history-limited|differences|delete-confirm|deleted"
-          },
-          "what": "Controls and copy for shared and public audiences",
-          "reason": "These states support the private audience. Sharing controls, audience effects of deletion, and public history markers require Workspace sharing and public links.",
-          "ticket": "SIGO-907"
-        },
-        {
-          "state": {
-            "view": "shared|member"
-          },
-          "what": "Shared reader",
-          "reason": "Workspace audience and the Workspace header arrive with Workspace sharing.",
-          "ticket": "SIGO-907"
-        },
         {
           "state": {
             "view": "ready|peek|pane"
@@ -10315,6 +10423,14 @@
           "what": "Find in page",
           "reason": "Find in page follows the private reading slice.",
           "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "member"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
         }
       ]
     },
@@ -10342,8 +10458,21 @@
         "view": "private|choose-workspace|no-workspace|workspace|public|both|public-behind|copied|link-menu|stop-sharing|turn-off|reset|taken-down"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-share-popover.tsx#ExplainerSharePopover"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "public|both|public-behind|link-menu|turn-off|reset|taken-down"
+          },
+          "what": "Public link controls",
+          "reason": "The Share panel contains the Workspace row. Public link controls arrive with public link approval.",
+          "ticket": "SIGO-906"
+        }
+      ]
     },
     {
       "board": "DeskExplainerShare",
@@ -10351,8 +10480,21 @@
         "view": "private|choose-workspace|no-workspace|workspace|public|both|public-behind|copied|link-menu|stop-sharing|turn-off|reset|taken-down"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-share-popover.tsx#ExplainerSharePopover"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#shares a live Explainer with Workspace members and revokes their open reader",
+      "exceptions": [
+        {
+          "state": {
+            "view": "public|both|public-behind|link-menu|turn-off|reset|taken-down"
+          },
+          "what": "Public link controls",
+          "reason": "The Share panel contains the Workspace row. Public link controls arrive with public link approval.",
+          "ticket": "SIGO-906"
+        }
+      ]
     },
     {
       "board": "DeskExplainerPublicReview",

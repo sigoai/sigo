@@ -19,11 +19,36 @@ import {
   type ExplainerThumbnail,
   type ExplainerThumbnailInput,
 } from "./contract.ts";
+import type {
+  FollowUp,
+  FollowUpList,
+  FollowUpResult,
+  SignedFollowUp,
+  WithdrawFollowUp,
+} from "./follow-up-contract.ts";
+import { followUpHash, followUpSigningBytes, verifyFollowUpProof } from "./follow-up-proof.ts";
+import { followUpMigrations, FollowUpQueue, verifyFollowUpSource } from "./follow-up-store.ts";
 import type { ExplainerResult, ValidatedPublication } from "./server.ts";
-import { thumbnailKey, type ExplainerRenderer, encodeThumbnail } from "./store-preview.ts";
+import {
+  ExplainerSharing,
+  explainerSharingMigrations,
+  SHARE_PROJECTION_ALARM,
+  type ExplainerShareProjection,
+} from "./share-store.ts";
+import {
+  DELETED_CONTENT_ALARM,
+  markExplainerUsed,
+  recoverExplainer,
+  softDeleteExplainer,
+} from "./store-lifecycle.ts";
+import { readExplainerThumbnail, type ExplainerRenderer } from "./store-preview.ts";
 import { commitExplainerPublication, STAGED_CONTENT_ALARM } from "./store-publication.ts";
-import { purgeExpiredExplainers, readExplainerHistory, versionVisible } from "./store-retention.ts";
-import { explainerMigrations, summaryColumns } from "./store-schema.ts";
+import {
+  purgeExpiredExplainers,
+  readExplainerHistory,
+  readExplainerVersion,
+} from "./store-retention.ts";
+import { explainerMigrations, readExplainerSummary, summaryColumns } from "./store-schema.ts";
 import {
   backfillExplainerSearch,
   explainerSearchMigrations,
@@ -32,16 +57,7 @@ import {
 
 const HOUR = 60 * 60 * 1000;
 
-const DELETED_CONTENT_ALARM = "deleted-content";
 const SEARCH_BACKFILL_ALARM = "search-backfill";
-
-const versionRowSchema = z.object({
-  title: z.string(),
-  sourceNote: z.string(),
-  bytes: z.number(),
-  publishedAt: z.number(),
-  objectKey: z.string(),
-});
 
 const stagedRowSchema = z.object({ key: z.string() });
 export interface ExplainerContent {
@@ -59,22 +75,42 @@ export class ExplainerKernel {
   private readonly sqlite: SqliteStore;
   private readonly content: ExplainerContent;
   private readonly render: ExplainerRenderer | undefined;
+  readonly sharing: ExplainerSharing;
+  private readonly followUps: FollowUpQueue;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(
     content: ExplainerContent,
     options: Pick<SyncStoreOptions, "store" | "onBroadcastChanges" | "alarmScheduler"> & {
       render?: ExplainerRenderer | undefined;
+      projectShare: (projection: ExplainerShareProjection) => Promise<void>;
     },
   ) {
     this.content = content;
     this.render = options.render;
     this.sqlite = options.store;
+    this.followUps = new FollowUpQueue(this.sqlite);
     this.sync = new SyncStore({
       ...options,
-      migrations: [explainerMigrations, explainerSearchMigrations],
+      migrations: [
+        explainerMigrations,
+        followUpMigrations,
+        explainerSharingMigrations,
+        explainerSearchMigrations,
+      ],
       changeLogRetentionMs: EXPLAINER_RETENTION_MS,
       mutationRetentionMs: EXPLAINER_RETENTION_MS,
+    });
+    this.sharing = new ExplainerSharing({
+      sqlite: this.sqlite,
+      sync: this.sync,
+      current: (id) => {
+        if (this.isDeleting()) return undefined;
+        const summary = readExplainerSummary(this.sqlite, id);
+        return summary?.deletedAt == null ? summary : undefined;
+      },
+      exclusive: (operation) => this.exclusive(operation),
+      project: options.projectShare,
     });
   }
 
@@ -91,23 +127,42 @@ export class ExplainerKernel {
   ): ExplainerResultPromise<ExplainerPublishReceipt> {
     this.sync.ensureMigrated();
     if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
-    return commitExplainerPublication({
+    const result = await commitExplainerPublication({
       accountId,
       input,
       content: this.content,
       sqlite: this.sqlite,
       sync: this.sync,
-      getSummary: (id) => this.getSummary(id),
+      getSummary: (id) => readExplainerSummary(this.sqlite, id),
       render: this.render,
     });
+    if (result.ok) await this.sharing.flush();
+    return result;
   }
 
-  search(query: string): ExplainerResultPromise<ExplainerSearchResult> {
+  search(
+    query: string,
+    shared?: { workspaceId: string; entries: readonly { id: string; entryId: string }[] },
+  ): ExplainerResultPromise<ExplainerSearchResult> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
       await this.fillSearchIndex();
-      return { ok: true, value: searchExplainers(this.sqlite, query) };
+      const entries = shared?.entries.filter(({ id, entryId }) =>
+        this.sharing.summary(id, shared.workspaceId, entryId),
+      );
+      const result = searchExplainers(
+        this.sqlite,
+        query,
+        entries?.map(({ id }) => id),
+      );
+      if (!shared) return { ok: true, value: result };
+      const publicIds = new Map(entries?.map(({ id, entryId }) => [id, entryId]));
+      const hits = result.hits.flatMap((hit) => {
+        const id = publicIds.get(hit.id);
+        return id ? [{ ...hit, id, workspaceId: shared.workspaceId }] : [];
+      });
+      return { ok: true, value: { hits } };
     });
   }
 
@@ -121,46 +176,18 @@ export class ExplainerKernel {
     }
   }
 
-  async thumbnail(
-    { id, version, width }: ExplainerThumbnailInput,
+  thumbnail(
+    input: ExplainerThumbnailInput,
     days: ExplainerHistoryDays,
   ): ExplainerResultPromise<ExplainerThumbnail> {
     this.sync.ensureMigrated();
-    if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
-    const row = this.sqlite.get(
-      `SELECT v.object_key AS key, v.published_at AS publishedAt
-       FROM explainer_versions v JOIN explainersearch_versions p USING (id, version)
-       WHERE v.id = ? AND v.version = ? AND CASE ? WHEN 'phone' THEN p.phone ELSE p.desktop END = 1`,
-      id,
-      version,
-      width,
-    );
-    if (!row) return { ok: false, code: "NOT_FOUND" };
-    const { key, publishedAt } = z.object({ key: z.string(), publishedAt: z.number() }).parse(row);
-    const visible = () => {
-      const latest = this.getSummary(id);
-      return (
-        latest &&
-        latest.deletedAt == null &&
-        versionVisible({ version, publishedAt }, latest.version, days, Date.now())
-      );
-    };
-    if (!visible()) return { ok: false, code: "NOT_FOUND" };
-    try {
-      const bytes = await this.content.getThumbnail?.(thumbnailKey(key, width));
-      if (bytes && !this.isDeleting() && visible()) {
-        return { ok: true, value: { png: encodeThumbnail(bytes) } };
-      }
-      return { ok: false, code: "NOT_FOUND" };
-    } catch {
-      return { ok: false, code: "STORAGE_UNAVAILABLE" };
-    }
+    return readExplainerThumbnail(this.sqlite, this.content, input, days, () => this.isDeleting());
   }
 
   history(id: string, days: ExplainerHistoryDays): ExplainerResult<ExplainerHistory> {
     this.sync.ensureMigrated();
     if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
-    const latest = this.getSummary(id);
+    const latest = readExplainerSummary(this.sqlite, id);
     if (!latest || latest.deletedAt != null) return { ok: false, code: "NOT_FOUND" };
     return { ok: true, value: readExplainerHistory(this.sqlite, latest, days) };
   }
@@ -173,7 +200,10 @@ export class ExplainerKernel {
     return this.exclusive(async () => {
       const prior = await this.version({ id, version }, days);
       if (!prior.ok) return prior;
-      if (this.getSummary(id)?.version !== latestVersion || version >= latestVersion)
+      if (
+        readExplainerSummary(this.sqlite, id)?.version !== latestVersion ||
+        version >= latestVersion
+      )
         return { ok: false, code: "VERSION_CONFLICT" };
       return this.publishVersion(accountId, {
         id,
@@ -185,47 +215,14 @@ export class ExplainerKernel {
     });
   }
 
-  private getSummary(id: string): ExplainerSummary | undefined {
-    const row = this.sqlite.get(
-      `SELECT ${summaryColumns} FROM explainer_summaries WHERE id = ?`,
-      id,
-    );
-    return row ? explainerSummarySchema.parse(row) : undefined;
-  }
-
-  async version(
-    { id, version }: ExplainerVersionKey,
+  version(
+    key: ExplainerVersionKey,
     days: ExplainerHistoryDays,
   ): ExplainerResultPromise<ExplainerVersion> {
     this.sync.ensureMigrated();
-    if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
-    const latest = this.getSummary(id);
-    if (!latest || latest.deletedAt != null) return { ok: false, code: "NOT_FOUND" };
-    const stored = this.sqlite.get(
-      `SELECT title, source_note AS sourceNote, bytes, published_at AS publishedAt, object_key AS objectKey
-       FROM explainer_versions WHERE id = ? AND version = ?`,
-      id,
-      version,
+    return readExplainerVersion(this.sqlite, this.content, key, days, () =>
+      this.isDeleting() ? undefined : readExplainerSummary(this.sqlite, key.id),
     );
-    if (!stored) return { ok: false, code: "NOT_FOUND" };
-    const { objectKey, ...metadata } = versionRowSchema.parse(stored);
-    if (!versionVisible({ version, ...metadata }, latest.version, days, Date.now()))
-      return { ok: false, code: "NOT_FOUND" };
-    try {
-      const html = await this.content.get(objectKey);
-      const current = this.getSummary(id);
-      if (
-        this.isDeleting() ||
-        !current ||
-        current.deletedAt != null ||
-        !versionVisible({ version, ...metadata }, current.version, days, Date.now())
-      )
-        return { ok: false, code: "NOT_FOUND" };
-      if (html !== undefined) return { ok: true, value: { id, version, html, ...metadata } };
-    } catch {
-      return { ok: false, code: "STORAGE_UNAVAILABLE" };
-    }
-    return { ok: false, code: "STORAGE_UNAVAILABLE" };
   }
 
   list(): ExplainerResult<ExplainerList> {
@@ -240,6 +237,56 @@ export class ExplainerKernel {
           .parse(tx.get("SELECT COALESCE(SUM(bytes), 0) AS total FROM explainer_versions")).total,
       })),
     };
+  }
+
+  listFollowUps(id: string): FollowUpResult<FollowUpList> {
+    this.sync.ensureMigrated();
+    const summary = readExplainerSummary(this.sqlite, id);
+    if (this.isDeleting() || !summary || summary.deletedAt != null)
+      return { ok: false, code: "NOT_FOUND" };
+    return { ok: true, value: this.followUps.list(id) };
+  }
+
+  enqueueFollowUp(
+    accountId: string,
+    input: SignedFollowUp,
+    retarget: boolean,
+    days: ExplainerHistoryDays,
+  ): Promise<FollowUpResult<FollowUp>> {
+    return this.exclusive(async () => {
+      this.sync.ensureMigrated();
+      const summary = readExplainerSummary(this.sqlite, input.id);
+      if (this.isDeleting() || !summary || summary.deletedAt != null)
+        return { ok: false, code: "NOT_FOUND" };
+      if (!(await verifyFollowUpProof(accountId, input)))
+        return { ok: false, code: "INVALID_FOLLOW_UP_PROOF" };
+      if (!retarget) {
+        const error = await verifyFollowUpSource(input, await this.version(input, days));
+        if (error) return { ok: false, code: error };
+      }
+      const digest = await followUpHash(followUpSigningBytes(accountId, input));
+      const now = Date.now();
+      return this.sync.write(now, (system) => {
+        const { changed, ...result } = new FollowUpQueue(system.tx).write(
+          input,
+          retarget,
+          digest,
+          now,
+        );
+        if (changed) markExplainerUsed(system, summary, now);
+        return result;
+      });
+    });
+  }
+
+  withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
+    return this.exclusive(async () => {
+      this.sync.ensureMigrated();
+      const summary = readExplainerSummary(this.sqlite, input.id);
+      if (this.isDeleting() || !summary || summary.deletedAt != null)
+        return { ok: false, code: "NOT_FOUND" };
+      return this.followUps.withdraw(input);
+    });
   }
 
   subscribe(
@@ -274,20 +321,11 @@ export class ExplainerKernel {
   recordUse(id: string): ExplainerResultPromise<ExplainerSummary> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
-      const prior = this.getSummary(id);
+      const prior = readExplainerSummary(this.sqlite, id);
       if (this.isDeleting() || !prior || prior.deletedAt != null)
         return { ok: false, code: "NOT_FOUND" };
       const now = Date.now();
-      const value = { ...prior, lastUsedAt: now };
-      await this.sync.write(now, (system) => {
-        system.tx.run("UPDATE explainer_summaries SET last_used_at = ? WHERE id = ?", now, id);
-        system.emitChange({
-          collection: EXPLAINER_COLLECTION,
-          op: "upsert",
-          entityId: id,
-          payload: value,
-        });
-      });
+      const value = await this.sync.write(now, (system) => markExplainerUsed(system, prior, now));
       return { ok: true, value };
     });
   }
@@ -295,59 +333,23 @@ export class ExplainerKernel {
   delete(id: string): ExplainerResultPromise<ExplainerSummary> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
-      const prior = this.getSummary(id);
-      const now = Date.now();
-      if (
-        this.isDeleting() ||
-        !prior ||
-        (prior.deletedAt != null && prior.deletedAt <= now - EXPLAINER_RETENTION_MS)
-      )
-        return { ok: false, code: "NOT_FOUND" };
-      if (prior.deletedAt != null) return { ok: true, value: prior };
-      const value = { ...prior, deletedAt: now };
-      await this.sync.write(now, (system) => {
-        system.tx.run("UPDATE explainer_summaries SET deleted_at = ? WHERE id = ?", now, id);
-        if (!this.sync.hasAlarm(DELETED_CONTENT_ALARM, system.tx))
-          system.scheduleAlarm(DELETED_CONTENT_ALARM, now + EXPLAINER_RETENTION_MS);
-        system.emitChange({
-          collection: EXPLAINER_COLLECTION,
-          op: "upsert",
-          entityId: id,
-          payload: value,
-        });
-      });
-      return { ok: true, value };
+      const result = await softDeleteExplainer(
+        this.sync,
+        this.isDeleting() ? undefined : readExplainerSummary(this.sqlite, id),
+      );
+      if (result.ok) await this.sharing.flush();
+      return result;
     });
   }
 
-  recover({ id, deletedAt }: RecoverExplainer): ExplainerResultPromise<ExplainerSummary> {
+  recover(input: RecoverExplainer): ExplainerResultPromise<ExplainerSummary> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
-      const prior = this.getSummary(id);
-      const now = Date.now();
-      if (
-        this.isDeleting() ||
-        !prior ||
-        (prior.deletedAt != null && prior.deletedAt <= now - EXPLAINER_RETENTION_MS)
-      )
-        return { ok: false, code: "NOT_FOUND" };
-      if (prior.deletedAt == null) return { ok: true, value: prior };
-      if (prior.deletedAt !== deletedAt) return { ok: false, code: "DELETION_CONFLICT" };
-      const value = { ...prior, lastUsedAt: now, deletedAt: null };
-      await this.sync.write(now, (system) => {
-        system.tx.run(
-          "UPDATE explainer_summaries SET deleted_at = NULL, last_used_at = ? WHERE id = ?",
-          now,
-          id,
-        );
-        system.emitChange({
-          collection: EXPLAINER_COLLECTION,
-          op: "upsert",
-          entityId: id,
-          payload: value,
-        });
-      });
-      return { ok: true, value };
+      return recoverExplainer(
+        this.sync,
+        this.isDeleting() ? undefined : readExplainerSummary(this.sqlite, input.id),
+        input,
+      );
     });
   }
 
@@ -371,9 +373,12 @@ export class ExplainerKernel {
       const searchPending =
         due.some(({ owner }) => owner === SEARCH_BACKFILL_ALARM) &&
         (await backfillExplainerSearch(this.sqlite, (key) => this.content.get(key)));
+      const sharingPending =
+        due.some(({ owner }) => owner === SHARE_PROJECTION_ALARM) && (await this.sharing.flush());
       await this.sync.processAlarms(now, due, ({ owner }) => {
         if (owner === DELETED_CONTENT_ALARM) return nextDeletion;
         if (owner === SEARCH_BACKFILL_ALARM && searchPending) return now + HOUR;
+        return owner === SHARE_PROJECTION_ALARM && sharingPending ? now + 30_000 : undefined;
       });
     });
   }
@@ -383,12 +388,14 @@ export class ExplainerKernel {
       this.sync.ensureMigrated();
       if (!this.isDeleting()) this.sqlite.run("INSERT INTO explainer_lifecycle VALUES (1)");
       await this.cleanStagedContent();
+      await this.sharing.stopAll();
       await this.content.purgePrefix(`${accountId}/`);
       this.sqlite.transaction((tx) => {
         tx.run("DELETE FROM explainer_versions");
         tx.run("DELETE FROM explainer_summaries");
         this.sync.clearHistory(tx);
       });
+      await this.sharing.retryAfterPurge();
       await this.sync.syncDurableAlarm();
     });
   }

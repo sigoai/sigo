@@ -1,6 +1,7 @@
 import {
   EXPLAINER_SEARCH_PATH,
   EXPLAINERS_PATH,
+  sharedExplainersPath,
   explainerSearchResultSchema,
   explainerThumbnailSchema,
   type ExplainerSearchHit,
@@ -39,6 +40,7 @@ export function useExplainerSearch(access: ExplainerAccess, input: string, revis
     ),
     enabled: Boolean(access.enabled && query && query === settled && access.transport),
     gcTime: 0,
+    refetchInterval: (query) => (query.state.data?.some((hit) => hit.workspaceId) ? 5_000 : false),
     retry: false,
     queryFn: async ({ signal }) => {
       const { transport, lease } = access;
@@ -63,8 +65,10 @@ export function ExplainerThumbnail({
   item,
   access,
   compact = false,
+  workspaceId,
 }: {
-  item: ExplainerSummary;
+  item: Pick<ExplainerSummary, "id" | "title" | "version" | "thumbnail">;
+  workspaceId?: string | undefined;
   access: ExplainerAccess;
   compact?: boolean;
 }) {
@@ -89,6 +93,7 @@ export function ExplainerThumbnail({
       access.accountId,
       item.id,
       item.version,
+      workspaceId,
     ),
     enabled: Boolean(visible && access.enabled && item.thumbnail && access.transport),
     gcTime: 0,
@@ -97,7 +102,9 @@ export function ExplainerThumbnail({
     queryFn: async ({ signal }) => {
       const { transport, lease } = access;
       if (!transport || !lease || !canUseWebLease(lease)) return null;
-      const path = `${EXPLAINERS_PATH}/${item.id}/versions/${item.version}/thumbnail`;
+      const path = workspaceId
+        ? `${sharedExplainersPath(workspaceId, item.id)}?version=${item.version}&thumbnail=desktop`
+        : `${EXPLAINERS_PATH}/${item.id}/versions/${item.version}/thumbnail`;
       const response = await transport.fetch(
         new Request(new URL(path, transport.origin), { signal }),
       );
@@ -215,7 +222,8 @@ export function ExplainerSearchResults({
               className="flex min-h-15 items-center gap-4 rounded-row px-3 text-fg no-underline hover:bg-fill-hover"
             >
               <ExplainerThumbnail
-                item={item ?? { ...hit, createdAt: hit.updatedAt }}
+                item={item ?? hit}
+                workspaceId={hit.workspaceId}
                 access={access}
                 compact
               />

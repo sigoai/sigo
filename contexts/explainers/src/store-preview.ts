@@ -1,7 +1,18 @@
+import type { SqliteStore } from "@sigo/sqlite-store";
 import { parse, defaultTreeAdapter as tree, type DefaultTreeAdapterTypes } from "parse5";
+import { z } from "zod";
 
+import type { ExplainerHistoryDays } from "./contract.ts";
 import { staticExplainerDocument } from "./reader-document.ts";
-import type { ExplainerThumbnailWidth } from "./search-contract.ts";
+import type {
+  ExplainerThumbnailWidth,
+  ExplainerThumbnailInput,
+  ExplainerThumbnail,
+} from "./search-contract.ts";
+import type { ExplainerResult } from "./server.ts";
+import { versionVisible } from "./store-retention.ts";
+import { readExplainerSummary } from "./store-schema.ts";
+import type { ExplainerContent } from "./store.ts";
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
 const STATIC_BLOCKS =
@@ -84,4 +95,42 @@ export function encodeThumbnail(buffer: ArrayBuffer): string {
 
 export function extractExplainerText(html: string): string {
   return fallbackText(staticExplainerDocument(html, 0));
+}
+
+export async function readExplainerThumbnail(
+  sqlite: SqliteStore,
+  content: ExplainerContent,
+  { id, version, width }: ExplainerThumbnailInput,
+  days: ExplainerHistoryDays,
+  isDeleting: () => boolean,
+): Promise<ExplainerResult<ExplainerThumbnail>> {
+  if (isDeleting()) return { ok: false, code: "NOT_FOUND" };
+  const row = sqlite.get(
+    `SELECT v.object_key AS key, v.published_at AS publishedAt
+     FROM explainer_versions v JOIN explainersearch_versions p USING (id, version)
+     WHERE v.id = ? AND v.version = ? AND CASE ? WHEN 'phone' THEN p.phone ELSE p.desktop END = 1`,
+    id,
+    version,
+    width,
+  );
+  if (!row) return { ok: false, code: "NOT_FOUND" };
+  const { key, publishedAt } = z.object({ key: z.string(), publishedAt: z.number() }).parse(row);
+  const visible = () => {
+    const latest = readExplainerSummary(sqlite, id);
+    return (
+      latest &&
+      latest.deletedAt == null &&
+      versionVisible({ version, publishedAt }, latest.version, days, Date.now())
+    );
+  };
+  if (!visible()) return { ok: false, code: "NOT_FOUND" };
+  try {
+    const bytes = await content.getThumbnail?.(thumbnailKey(key, width));
+    if (bytes && !isDeleting() && visible()) {
+      return { ok: true, value: { png: encodeThumbnail(bytes) } };
+    }
+    return { ok: false, code: "NOT_FOUND" };
+  } catch {
+    return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  }
 }
