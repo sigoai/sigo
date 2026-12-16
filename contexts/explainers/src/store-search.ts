@@ -1,4 +1,5 @@
 import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
+import type { SyncStore } from "@sigo/sync-store";
 import { z } from "zod";
 
 import type { ExplainerSearchHit, ExplainerSearchResult } from "./search-contract.ts";
@@ -197,4 +198,20 @@ export async function backfillExplainerSearch(
     }
   }
   return retry || batch.length === 8;
+}
+
+export const SEARCH_BACKFILL_ALARM = "search-backfill";
+
+export async function fillExplainerSearchIndex(
+  sqlite: SqliteStore,
+  sync: SyncStore,
+  content: { get(key: string): Promise<string | undefined> },
+): Promise<void> {
+  const pending = await backfillExplainerSearch(sqlite, (key) => content.get(key));
+  if (pending && !sync.hasAlarm(SEARCH_BACKFILL_ALARM)) {
+    const now = Date.now();
+    await sync.write(now, (context) =>
+      context.scheduleAlarm(SEARCH_BACKFILL_ALARM, now + 60 * 60 * 1000),
+    );
+  }
 }

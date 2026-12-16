@@ -16,6 +16,7 @@ pub mod environment_projection;
 pub mod explainer_follow_ups;
 mod explainer_native;
 pub mod explainer_outbox;
+pub mod explainer_sources;
 pub mod files;
 pub mod handoff;
 pub mod health;

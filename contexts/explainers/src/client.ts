@@ -116,6 +116,7 @@ export {
   eraseExplainerBodies,
   readExplainerBody,
   retainExplainerBodies,
+  updateCachedSourceComparison,
   writeExplainerBody,
   type ExplainerCacheScope,
 } from "./body-cache.ts";

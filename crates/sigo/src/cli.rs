@@ -531,6 +531,12 @@ enum ExplainerCommand {
         /// Required note on what you relied on, ruled out, and were unsure about.
         #[arg(long)]
         source_note: Option<String>,
+        /// Repository-relative file the Explainer relies on. Repeat for each file.
+        #[arg(long = "source-file", value_name = "PATH")]
+        source_files: Vec<String>,
+        /// Full Git commit ID the agent read. Defaults to HEAD in the source checkout.
+        #[arg(long, requires = "source_files")]
+        source_commit: Option<String>,
         /// Title for the Explainer. Defaults to the file name without its extension.
         #[arg(long)]
         title: Option<String>,
@@ -957,6 +963,8 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             ExplainerCommand::Publish {
                 file,
                 source_note,
+                source_files,
+                source_commit,
                 title,
                 id,
             } => explainer::run_publish(
@@ -964,6 +972,10 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
                 source_note.as_deref(),
                 title.as_deref(),
                 id.as_deref(),
+                explainer::PublishSources {
+                    files: &source_files,
+                    commit: source_commit.as_deref(),
+                },
                 output,
             ),
         },

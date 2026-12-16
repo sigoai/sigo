@@ -10,6 +10,8 @@ import { workspaceExplainersLink } from "../workspaces/workspaces-links.ts";
 import { useExplainerAccess } from "./explainer-availability.ts";
 import { DiscussionButton } from "./explainer-discussion.tsx";
 import { readExplainerMatch } from "./explainer-links.ts";
+import { ExplainerSourcePopover, sourceCountLabel } from "./explainer-source-popover.tsx";
+import { useExplainerBody } from "./use-explainer-body.ts";
 import { useExplainerComments } from "./use-explainer-comments.ts";
 import {
   ExplainerCopyPending,
@@ -17,6 +19,7 @@ import {
   useRemoveSharedExplainer,
   useSharedExplainer,
 } from "./use-explainer-sharing.ts";
+import { useSharedSourceCount } from "./use-workspace-explainer-source-count.ts";
 import { WorkspaceExplainerCopyMenu } from "./workspace-explainer-copy-menu.tsx";
 import { WorkspaceExplainerDiscussion } from "./workspace-explainer-discussion.tsx";
 import { WorkspaceExplainerList } from "./workspace-explainer-list.tsx";
@@ -87,6 +90,13 @@ function WorkspaceExplainerReader({
       : previousVersion
         ? earlier.isSuccess && earlier.data
         : (shown ?? available));
+  const sourceCount = useSharedSourceCount(
+    access,
+    workspace.id,
+    entryId,
+    page && !page.formerMember ? page.version : undefined,
+  );
+  const changed = sourceCount.data === undefined ? page && page.sourceChanged : sourceCount.data;
   const [railOpen, setRailOpen] = useState(false);
   const comments = useExplainerComments(
     access,
@@ -162,6 +172,16 @@ function WorkspaceExplainerReader({
                 </span>
               </>
             )}
+            {page.ownerExplainerId ? (
+              <WorkspaceOwnerSources
+                key={page.version}
+                access={access}
+                ownerId={page.ownerExplainerId}
+                version={page.version}
+              />
+            ) : typeof changed === "number" ? (
+              <span className="text-body-sm text-fg-muted">{sourceCountLabel(changed)}</span>
+            ) : null}
             {comments.authorized && (
               <DiscussionButton
                 count={comments.items.length}
@@ -250,4 +270,19 @@ function WorkspaceExplainerReader({
       )}
     </section>
   );
+}
+
+function WorkspaceOwnerSources({
+  access,
+  ownerId,
+  version,
+}: {
+  access: ReturnType<typeof useExplainerAccess>;
+  ownerId: string;
+  version: number;
+}) {
+  const result = useExplainerBody(access, ownerId, version, true).data;
+  return result?.kind === "loaded" ? (
+    <ExplainerSourcePopover access={access} version={result.body} offline={result.cached} />
+  ) : null;
 }

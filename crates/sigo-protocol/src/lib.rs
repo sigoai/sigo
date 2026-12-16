@@ -406,6 +406,10 @@ pub const METHOD_FILES_READ_DIFF: &str = "/sigo.files.v1.FilesService/ReadDiff";
 pub const METHOD_FILES_SET_VISIBILITY: &str = "/sigo.files.v1.FilesService/SetVisibility";
 pub const METHOD_FILES_SET_OPEN_FILES: &str = "/sigo.files.v1.FilesService/SetOpenFiles";
 pub const METHOD_FILES_SEARCH: &str = "/sigo.files.v1.FilesService/Search";
+pub const METHOD_COMPARE_EXPLAINER_SOURCES: &str =
+    "/sigo.files.v1.SourceComparisonService/CompareSources";
+pub const METHOD_READ_EXPLAINER_SOURCE_DIFF: &str =
+    "/sigo.files.v1.SourceComparisonService/ReadSourceDiff";
 
 /// Fully qualified RPC method paths for `sigo.layout.v1.LayoutService`.
 pub const METHOD_LAYOUT_READ: &str = "/sigo.layout.v1.LayoutService/ReadLayout";

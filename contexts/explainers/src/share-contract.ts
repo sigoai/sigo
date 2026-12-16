@@ -20,6 +20,8 @@ export interface SharedExplainerSummary extends ExplainerShare {
 export interface SharedExplainerVersion extends SharedExplainerSummary {
   html: string;
   latestVersion: number;
+  sourceChanged?: number | undefined;
+  ownerExplainerId?: string | undefined;
 }
 
 export const explainerShareSchema: z.ZodType<ExplainerShare> = z.object({
@@ -66,6 +68,8 @@ export const sharedExplainerVersionSchema: z.ZodType<SharedExplainerVersion> = z
   formerMember: z.boolean().optional(),
   html: z.string(),
   latestVersion: z.number().int().positive(),
+  sourceChanged: z.number().int().nonnegative().optional(),
+  ownerExplainerId: z.uuid().optional(),
 });
 
 export function explainerSharePath(id: string): string {

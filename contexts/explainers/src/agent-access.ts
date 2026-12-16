@@ -32,6 +32,7 @@ interface Options {
   sync: SyncStore;
   current: (id: string) => ExplainerSummary | undefined;
   isDeleting: () => boolean;
+  sourceChanges: (key: ExplainerVersionKey, days: ExplainerHistoryDays) => number | null;
   exclusive: <T>(operation: () => Promise<T>) => Promise<T>;
   version: (
     key: ExplainerVersionKey,
@@ -123,7 +124,7 @@ export class ExplainerAgentAccess {
           provenance: {
             authorship: "ai",
             commit: origin?.repository?.commit ?? null,
-            changedFiles: null,
+            changedFiles: this.options.sourceChanges({ id, version }, days),
             guidance: EXPLAINER_AGENT_GUIDANCE,
           },
         },

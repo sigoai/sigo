@@ -45,6 +45,8 @@ use crate::files::{
 };
 use crate::rpc_server::DaemonRpcState;
 
+mod source_comparison;
+
 /// Tracks session IDs used on one `RpcServer` connection and detaches them on drop.
 struct ConnectionSessions {
     files: FilesManager,
@@ -166,6 +168,7 @@ pub fn register_files_handlers(
     state: Arc<DaemonRpcState>,
     caller: SessionCaller,
 ) {
+    source_comparison::register(server, Arc::clone(&state), caller.clone());
     // FilesService/FilesHello
     {
         let state = Arc::clone(&state);

@@ -122,10 +122,36 @@ pub async fn run_readonly_git_full(
     timeout: Duration,
     cancel: &mut watch::Receiver<bool>,
 ) -> GitRunOutcome {
+    run_local_git_full(args, cwd, stdin_bytes, max_stdout_bytes, timeout, cancel, false).await
+}
+
+pub(crate) async fn run_local_git_full(
+    args: &[&str],
+    cwd: &Path,
+    stdin_bytes: Option<&[u8]>,
+    max_stdout_bytes: usize,
+    timeout: Duration,
+    cancel: &mut watch::Receiver<bool>,
+    committed_data_only: bool,
+) -> GitRunOutcome {
     if *cancel.borrow() {
         return GitRunOutcome::Cancelled;
     }
     let mut cmd = Command::new("git");
+    if committed_data_only {
+        // Ignore inherited repository redirects and prevent lazy object fetches.
+        cmd.env_clear();
+        if let Some(path) = std::env::var_os("PATH") {
+            cmd.env("PATH", path);
+        }
+        cmd.env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_ATTR_NOSYSTEM", "1")
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", "")
+            .env("GIT_NO_REPLACE_OBJECTS", "1")
+            .env("GIT_LITERAL_PATHSPECS", "1")
+            .env("LC_ALL", "C");
+    }
     cmd.args(args)
         .current_dir(cwd)
         .env("GIT_OPTIONAL_LOCKS", "0")

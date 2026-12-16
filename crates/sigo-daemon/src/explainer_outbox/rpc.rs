@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use uuid::Uuid;
 
 use crate::access::SessionCaller;
 use crate::conversations::rpc::resolve_caller_context;
+use crate::explainer_sources::{read_source_origin, register_checkout};
 use crate::peer::PeerOrigin;
 use crate::rpc_server::DaemonRpcState;
 
@@ -59,7 +61,7 @@ pub fn register_explainer_outbox_handlers(
                 .ok_or_else(link_required)?;
             let assignment =
                 crate::explainer_follow_ups::assignment_for_caller(&state, peer).await?;
-            let mut input = publication(&state, peer, &scope, request).await;
+            let mut input = publication(&state, peer, &scope, request).await?;
             let bound_publish_id = if let Some(assignment) = assignment {
                 if input
                     .explainer_id
@@ -205,7 +207,8 @@ async fn publication(
     peer: &crate::peer::PeerCredentials,
     scope: &Scope,
     request: SubmitPublicationRequest,
-) -> Publication {
+) -> Result<Publication, Trailer> {
+    let repository = source_repository(state, &request).await?;
     let context = tokio::time::timeout(Duration::from_secs(3), resolve_caller_context(state, peer))
         .await
         .ok()
@@ -228,11 +231,7 @@ async fn publication(
             id: conversation.id,
         });
     let file_key = conversation.as_ref().and(request.file_key);
-    let repository = request
-        .repository_root
-        .zip(request.repository_commit)
-        .map(|(root, commit)| ExplainerRepository { root, commit });
-    Publication {
+    Ok(Publication {
         explainer_id: request.explainer_id,
         title: request.title,
         html: request.html,
@@ -244,7 +243,57 @@ async fn publication(
             repository,
         }),
         file_key,
+    })
+}
+
+async fn source_repository(
+    state: &DaemonRpcState,
+    request: &SubmitPublicationRequest,
+) -> Result<Option<ExplainerRepository>, Trailer> {
+    let Some((root, commit)) = request
+        .repository_root
+        .as_ref()
+        .zip(request.repository_commit.as_ref())
+    else {
+        return if request.source_files.is_empty() {
+            Ok(None)
+        } else {
+            Err(invalid())
+        };
+    };
+    if request.source_files.is_empty() {
+        return Ok(Some(ExplainerRepository {
+            root: root.clone(),
+            commit: commit.clone(),
+            identity: None,
+            source_files: Vec::new(),
+        }));
     }
+    let (_cancel, mut receiver) = tokio::sync::watch::channel(false);
+    let mapped = |error: crate::explainer_sources::SourceError| {
+        Trailer::error(
+            StatusCode::InvalidArgument,
+            "source_manifest_invalid",
+            error.to_string(),
+        )
+    };
+    let source = read_source_origin(
+        Path::new(root),
+        Some(commit),
+        &request.source_files,
+        &mut receiver,
+    )
+    .await
+    .map_err(mapped)?;
+    register_checkout(&state.state_dir, &source, &mut receiver)
+        .await
+        .map_err(mapped)?;
+    Ok(Some(ExplainerRepository {
+        root: source.root,
+        commit: source.commit,
+        identity: source.identity,
+        source_files: source.source_files,
+    }))
 }
 
 fn human_scope(

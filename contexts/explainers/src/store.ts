@@ -42,7 +42,7 @@ import {
   explainerSharingMigrations,
   type ExplainerShareProjection,
 } from "./share-store.ts";
-import { fillExplainerSearchIndex, processExplainerAlarms } from "./store-alarms.ts";
+import { processExplainerAlarms } from "./store-alarms.ts";
 import { markExplainerUsed, recoverExplainer, softDeleteExplainer } from "./store-lifecycle.ts";
 import { readExplainerThumbnail, type ExplainerRenderer } from "./store-preview.ts";
 import {
@@ -57,7 +57,12 @@ import {
   readExplainerSummaries,
   readExplainerSummary,
 } from "./store-schema.ts";
-import { explainerSearchMigrations, searchExplainers } from "./store-search.ts";
+import {
+  explainerSearchMigrations,
+  fillExplainerSearchIndex,
+  searchExplainers,
+} from "./store-search.ts";
+import { ExplainerSourceComparisons } from "./store-source-comparison.ts";
 import type { ExplainerWorkspaceCopyPort } from "./store-workspace-copy.ts";
 
 type ExplainerResultPromise<T> = Promise<ExplainerResult<T>>;
@@ -72,6 +77,7 @@ export class ExplainerKernel {
   readonly sharing: ExplainerSharing;
   readonly followUps: ExplainerFollowUps;
   readonly agentAccess: ExplainerAgentAccess;
+  readonly sourceComparisons: ExplainerSourceComparisons;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -102,14 +108,6 @@ export class ExplainerKernel {
       changeLogRetentionMs: EXPLAINER_RETENTION_MS,
       mutationRetentionMs: EXPLAINER_RETENTION_MS,
     });
-    this.agentAccess = new ExplainerAgentAccess({
-      sqlite: this.sqlite,
-      sync: this.sync,
-      current: (id) => this.current(id),
-      isDeleting: () => this.isDeleting(),
-      exclusive: (operation) => this.exclusive(operation),
-      version: (key, days) => this.version(key, days),
-    });
     this.followUps = new ExplainerFollowUps({
       sqlite: this.sqlite,
       sync: this.sync,
@@ -122,6 +120,20 @@ export class ExplainerKernel {
       sync: this.sync,
       bucket: options.publicBucket,
       read: (id, version) => this.version({ id, version }, null),
+    });
+    this.sourceComparisons = new ExplainerSourceComparisons(this.sqlite, {
+      current: (id) => this.current(id),
+      publicVersion: (id) => this.publicLinks.state(id)?.version,
+      ensureMigrated: () => this.sync.ensureMigrated(),
+    });
+    this.agentAccess = new ExplainerAgentAccess({
+      sqlite: this.sqlite,
+      sync: this.sync,
+      current: (id) => this.current(id),
+      isDeleting: () => this.isDeleting(),
+      exclusive: (operation) => this.exclusive(operation),
+      version: (key, days) => this.version(key, days),
+      sourceChanges: (key, days) => this.sourceComparisons.read(key, days)?.changes.length ?? null,
     });
     this.sharing = new ExplainerSharing({
       sqlite: this.sqlite,
@@ -136,14 +148,14 @@ export class ExplainerKernel {
   publish(
     accountId: string,
     input: ValidatedPublication,
-  ): ExplainerResultPromise<ExplainerPublishReceipt> {
+  ): Promise<ExplainerResult<ExplainerPublishReceipt>> {
     return this.exclusive(() => this.publishVersion(accountId, input));
   }
 
   private async publishVersion(
     accountId: string,
     input: ValidatedPublication,
-  ): ExplainerResultPromise<ExplainerPublishReceipt> {
+  ): Promise<ExplainerResult<ExplainerPublishReceipt>> {
     this.sync.ensureMigrated();
     if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
     const result = await commitExplainerPublication({
@@ -164,11 +176,11 @@ export class ExplainerKernel {
   search(
     query: string,
     shared?: { workspaceId: string; entries: readonly { id: string; entryId: string }[] },
-  ): ExplainerResultPromise<ExplainerSearchResult> {
+  ): Promise<ExplainerResult<ExplainerSearchResult>> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
-      await fillExplainerSearchIndex(this.sync, this.sqlite, this.content);
+      await fillExplainerSearchIndex(this.sqlite, this.sync, this.content);
       const entries = shared?.entries.filter(({ id, entryId }) =>
         this.sharing.summary(id, shared.workspaceId, entryId),
       );
@@ -190,7 +202,7 @@ export class ExplainerKernel {
   thumbnail(
     input: ExplainerThumbnailInput,
     days: ExplainerHistoryDays,
-  ): ExplainerResultPromise<ExplainerThumbnail> {
+  ): Promise<ExplainerResult<ExplainerThumbnail>> {
     this.sync.ensureMigrated();
     return readExplainerThumbnail(this.sqlite, this.content, input, days, () => this.isDeleting());
   }
@@ -210,7 +222,7 @@ export class ExplainerKernel {
     accountId: string,
     { id, version, latestVersion }: RestoreExplainerVersion,
     days: ExplainerHistoryDays,
-  ): ExplainerResultPromise<ExplainerVersionKey> {
+  ): Promise<ExplainerResult<ExplainerVersionKey>> {
     return this.exclusive(async () => {
       const prior = await this.version({ id, version }, days);
       if (!prior.ok) return prior;
@@ -234,7 +246,7 @@ export class ExplainerKernel {
   version(
     key: ExplainerVersionKey,
     days: ExplainerHistoryDays,
-  ): ExplainerResultPromise<ExplainerVersion> {
+  ): Promise<ExplainerResult<ExplainerVersion>> {
     this.sync.ensureMigrated();
     return readExplainerVersion(
       this.sqlite,
@@ -285,7 +297,7 @@ export class ExplainerKernel {
     });
   }
 
-  recordUse(id: string): ExplainerResultPromise<ExplainerSummary> {
+  recordUse(id: string): Promise<ExplainerResult<ExplainerSummary>> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       const prior = readExplainerSummary(this.sqlite, id);
@@ -301,7 +313,7 @@ export class ExplainerKernel {
     id: string,
     command?: PublicLinkCommand,
     name: string | null = null,
-  ): ExplainerResultPromise<PublicLinkValue> {
+  ): Promise<ExplainerResult<PublicLinkValue>> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       const summary = this.current(id);
@@ -342,7 +354,7 @@ export class ExplainerKernel {
     });
   }
 
-  recover(input: RecoverExplainer): ExplainerResultPromise<ExplainerSummary> {
+  recover(input: RecoverExplainer): Promise<ExplainerResult<ExplainerSummary>> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       return recoverExplainer(
