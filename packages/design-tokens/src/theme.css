@@ -386,6 +386,10 @@
   --spacing-pane-gap-dense: 4px;
   --spacing-page-x: 24px;
   --spacing-page-header-h: 48px;
+  --spacing-explainer-bar-h: 52px;
+  --spacing-explainer-grid-inset: 28px;
+  --spacing-explainer-grid-row-gap: 28px;
+  --spacing-explainer-preview-h: 212px;
   --spacing-section-gap: 24px;
   --spacing-panel-p: 16px;
   --spacing-row-dense: 28px;

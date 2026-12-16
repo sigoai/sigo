@@ -27,21 +27,20 @@ export function ExplainersView({
 
   return (
     <section
-      className={cn("workbench-cover flex-1 pr-2 pb-2", standalone ? "pt-2 pl-2" : "pt-13 pl-3")}
+      data-slot="explainers-view"
+      className={cn("workbench-cover flex-1 pe-2 pb-2", standalone ? "ps-2" : "ps-3")}
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-surface-card">
-        {requested === EXPLAINER_LIST ? (
-          <ExplainerList replica={replica} standalone={standalone} />
-        ) : (
-          <ExplainerReader
-            key={JSON.stringify([access.origin, access.accountId, requested])}
-            id={requested}
-            summary={replica?.rows.find(({ id }) => id === requested)}
-            replica={replica}
-            access={access}
-          />
-        )}
-      </div>
+      {requested === EXPLAINER_LIST ? (
+        <ExplainerList replica={replica} standalone={standalone} />
+      ) : (
+        <ExplainerReader
+          key={JSON.stringify([access.origin, access.accountId, requested])}
+          id={requested}
+          summary={replica?.rows.find(({ id }) => id === requested)}
+          replica={replica}
+          access={access}
+        />
+      )}
     </section>
   );
 }

@@ -1,40 +1,141 @@
 import type { ExplainerSummary } from "@sigo/explainers/contract";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, NotebookText } from "lucide-react";
+import { ChevronLeft, ChevronRight, CloudOff, Copy, LockKeyhole } from "lucide-react";
 import { useState } from "react";
 
-import { cn } from "../../ui/index.ts";
+import { Button, buttonVariants, cn, toast } from "../../ui/index.ts";
 import { closeExplainerLink, explainerLink } from "./explainer-links.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
 
 const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
 const EMPTY_ROWS: readonly ExplainerSummary[] = [];
+const EXAMPLE_PROMPT = "Explain how sign-in works in this repo";
 
-function ExplainerRows({ items, label }: { items: readonly ExplainerSummary[]; label: string }) {
+function UpdatedDate({ timestamp }: { timestamp: number }) {
+  const date = new Date(timestamp);
   return (
-    <ul aria-label={label} className="m-0 list-none divide-y divide-line-hair p-0">
-      {items.map((item) => {
-        const date = new Date(item.updatedAt);
-        return (
-          <li key={item.id}>
-            <Link
-              {...explainerLink(item.id)}
-              className="flex items-center gap-4 rounded-row p-2 py-3.5 text-fg no-underline hover:bg-fill-hover"
+    <time dateTime={date.toISOString()} className="text-body-sm text-fg-muted">
+      {date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+    </time>
+  );
+}
+
+function ExplainerCards({ items }: { items: readonly ExplainerSummary[] }) {
+  return (
+    <ul
+      aria-label="Mine"
+      className="gap-y-explainer-grid-row-gap m-0 grid list-none grid-cols-1 gap-x-section-gap p-0 @min-[36rem]:grid-cols-2 @min-[55rem]:grid-cols-3"
+    >
+      {items.map((item) => (
+        <li key={item.id} className="min-w-0">
+          <Link
+            {...explainerLink(item.id)}
+            className="group block rounded-card text-fg no-underline focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+          >
+            <span
+              aria-hidden="true"
+              className="h-explainer-preview-h flex items-end overflow-hidden rounded-card bg-fill-faint p-page-x ring-1 ring-line group-hover:ring-line-focus"
             >
-              <span className="grid h-11 w-17 flex-none place-items-center rounded-inner border border-line-hair bg-surface-ground text-accent">
-                <NotebookText aria-hidden="true" className="size-5" />
-              </span>
-              <span className="min-w-0 flex-1 truncate text-body-lg font-semibold">
+              <span className="line-clamp-4 text-display-sm leading-7.5 font-semibold tracking-tight text-balance wrap-anywhere">
                 {item.title}
               </span>
-              <time dateTime={date.toISOString()} className="text-label text-fg-muted">
-                {date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-              </time>
-            </Link>
-          </li>
-        );
-      })}
+            </span>
+            <span className="block truncate px-0.5 pt-3 text-body-lg font-semibold">
+              {item.title}
+            </span>
+            <span className="mt-0.5 flex items-center justify-between gap-2 px-0.5">
+              <UpdatedDate timestamp={item.updatedAt} />
+              <span className="flex items-center gap-1.5 text-body-sm text-fg-muted">
+                <LockKeyhole className="size-3.5" aria-hidden="true" />
+                Only you
+              </span>
+            </span>
+          </Link>
+        </li>
+      ))}
     </ul>
+  );
+}
+
+function ExplainerRows({ items }: { items: readonly ExplainerSummary[] }) {
+  return (
+    <ul aria-label="Older" className="m-0 list-none p-0">
+      {items.map((item) => (
+        <li key={item.id}>
+          <Link
+            {...explainerLink(item.id)}
+            className="flex min-h-15 items-center gap-4 rounded-row px-3 text-fg no-underline hover:bg-fill-hover"
+          >
+            <span
+              aria-hidden="true"
+              className="flex h-11.5 w-19 shrink-0 items-end overflow-hidden rounded-inner bg-surface-ground p-1.5 text-body-sm font-semibold ring-1 ring-line"
+            >
+              <span className="truncate">{item.title}</span>
+            </span>
+            <span className="min-w-0 flex-1 truncate text-body-lg font-medium">{item.title}</span>
+            <UpdatedDate timestamp={item.updatedAt} />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function EmptyExplainers() {
+  const [copied, setCopied] = useState(false);
+  async function copyPrompt() {
+    try {
+      await navigator.clipboard.writeText(EXAMPLE_PROMPT);
+      setCopied(true);
+    } catch {
+      toast.error("Could not copy the prompt");
+    }
+  }
+
+  return (
+    <div className="grid min-h-full place-content-center justify-items-center gap-1 text-center">
+      <div aria-hidden="true" className="relative mb-5 h-47 w-95 max-w-full">
+        <div className="absolute start-0 top-6.5 h-33 w-[55%] -rotate-7 rounded-card bg-surface-ground p-6 ring-1 ring-line">
+          <div className="h-2 w-3/4 rounded-inner bg-fill-strong" />
+          <div className="mt-5 h-1.5 w-3/4 rounded-inner bg-fill-strong" />
+          <div className="mt-2 h-1.5 w-1/2 rounded-inner bg-fill-strong" />
+          <div className="mt-2 h-1.5 w-2/3 rounded-inner bg-fill-strong" />
+        </div>
+        <div className="absolute end-0 top-6.5 h-33 w-[55%] rotate-7 rounded-card bg-surface-ground p-6 ring-1 ring-line">
+          <div className="h-2 w-3/4 rounded-inner bg-fill-strong" />
+          <div className="mt-5 h-12 rounded-inner bg-fill-regular" />
+        </div>
+        <div className="absolute start-[23%] top-3.5 h-33 w-[55%] rounded-card bg-surface-ground p-6 text-start shadow-overlay ring-1 ring-line">
+          <div className="h-2 w-3/4 rounded-inner bg-fill-strong" />
+          <div className="mt-2 h-1.5 w-1/2 rounded-inner bg-fill-strong" />
+          <div className="mt-4 flex items-center rounded-inner bg-fill-faint p-3">
+            <div className="h-5 w-8 rounded-inner bg-accent-dim" />
+            <div className="h-px flex-1 bg-line" />
+            <div className="h-5 w-8 rounded-inner bg-accent" />
+            <div className="h-px flex-1 bg-line" />
+            <div className="h-5 w-8 rounded-inner bg-accent-dim" />
+          </div>
+        </div>
+      </div>
+      <h2 className="m-0 text-title font-semibold">Ask an agent to explain something</h2>
+      <p className="m-0 max-w-[46ch] text-body text-fg-muted">
+        The page it makes is kept here, so you can read it again, ask about it, and send it to
+        someone.
+      </p>
+      <Button
+        type="button"
+        size="small"
+        onClick={() => void copyPrompt()}
+        className="mt-3.5 h-auto min-h-7.5 gap-2 font-mono font-normal whitespace-normal"
+        aria-label={`Copy prompt: ${EXAMPLE_PROMPT}`}
+      >
+        {EXAMPLE_PROMPT}
+        <Copy className="size-3.5 text-fg-muted" aria-hidden="true" />
+      </Button>
+      <span role="status" className="sr-only">
+        {copied ? "Prompt copied" : ""}
+      </span>
+    </div>
   );
 }
 
@@ -50,58 +151,81 @@ export function ExplainerList({
   const items = (replica?.rows ?? EMPTY_ROWS).toSorted((a, b) => b.updatedAt - a.updatedAt);
   const recent = items.filter((item) => item.updatedAt > cutoff);
   const older = items.filter((item) => item.updatedAt <= cutoff);
+  const offline = replica?.status === "disconnected";
+
   return (
-    <main aria-label="Explainers" className="m-0 max-w-none flex-1 overflow-y-auto p-0">
-      <div className="mx-auto max-w-216 px-8 py-11">
-        {standalone && (
-          <Link
-            {...closeExplainerLink()}
-            className="mb-3 inline-flex items-center gap-1 text-label text-fg-muted hover:text-fg"
+    <>
+      <header
+        data-slot="explainer-list-bar"
+        className="flex h-explainer-bar-h shrink-0 items-center gap-2 ps-2"
+      >
+        <div className="flex items-center gap-2">
+          {standalone && (
+            <Link
+              {...closeExplainerLink()}
+              aria-label="Back to My computers"
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "small", iconOnly: true }),
+                "text-fg-muted no-underline",
+              )}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </Link>
+          )}
+          <h1 className="m-0 me-2 text-body-lg font-semibold">Explainers</h1>
+          <div className="flex h-7.5 items-center gap-0.5 rounded-capsule bg-fill-segment p-0.5">
+            <span className="flex h-full items-center rounded-capsule bg-fill-segment-on px-3 text-body font-medium">
+              Mine
+            </span>
+          </div>
+        </div>
+        {offline && (
+          <span
+            role="status"
+            className="ms-auto flex items-center gap-1.5 text-body-sm text-fg-muted"
           >
-            <ChevronRight aria-hidden="true" className="size-3 rotate-180" />
-            My computers
-          </Link>
-        )}
-        <h1 className="mb-6 text-headline font-semibold">Explainers</h1>
-        {replica?.status === "disconnected" && (
-          <p role="status" className="text-label text-fg-muted">
+            <CloudOff className="size-3.5" aria-hidden="true" />
             Offline
-          </p>
+          </span>
         )}
-        {items.length ? (
+      </header>
+      <main
+        aria-label="Explainers"
+        className="ring-hairline sm:px-explainer-grid-inset @container m-0 min-h-0 max-w-none flex-1 overflow-y-auto rounded-panel bg-surface-card px-4 py-section-gap shadow-rest ring-line-hair"
+      >
+        {items.length > 0 ? (
           <>
-            <ExplainerRows items={recent} label="Recently used" />
+            {recent.length > 0 && <ExplainerCards items={recent} />}
             {older.length > 0 && (
               <>
                 <button
                   type="button"
                   aria-expanded={olderOpen}
                   onClick={() => setOlderOpen(!olderOpen)}
-                  className="mt-4 flex items-center gap-2 rounded-row px-2 py-1 text-body-sm font-semibold text-fg-muted hover:bg-fill-hover"
+                  className="mt-7 mb-1.5 flex items-center gap-2 rounded-row text-body font-semibold text-fg-muted hover:text-fg"
                 >
                   <ChevronRight
-                    className={cn("size-4", olderOpen && "rotate-90")}
+                    className={cn("size-3", olderOpen && "rotate-90")}
                     aria-hidden="true"
                   />
                   Older
+                  <span className="text-body-sm font-normal">{older.length}</span>
                 </button>
-                {olderOpen && <ExplainerRows items={older} label="Older" />}
+                {olderOpen && <ExplainerRows items={older} />}
               </>
             )}
           </>
+        ) : replica?.loaded ? (
+          <EmptyExplainers />
         ) : (
           <p
             role="status"
-            className="flex min-h-60 items-center justify-center text-center text-fg-muted"
+            className="grid min-h-full place-content-center text-center text-fg-muted"
           >
-            {replica?.loaded
-              ? "Ask an agent to explain something. It will appear here."
-              : replica?.status === "disconnected"
-                ? "Your Explainers are unavailable offline."
-                : "Loading Explainers"}
+            {offline ? "Your Explainers are unavailable offline." : "Loading Explainers"}
           </p>
         )}
-      </div>
-    </main>
+      </main>
+    </>
   );
 }

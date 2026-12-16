@@ -10132,11 +10132,43 @@
       "exceptions": [
         {
           "state": {
-            "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
+            "view": "mine|older|card-menu"
           },
-          "what": "Redesigned list",
-          "reason": "The private publishing slice shipped a plain list. Thumbnails, audience, search, and shared lists follow with the sharing workflows.",
-          "ticket": "SIGO-902"
+          "what": "Thumbnail and repository metadata",
+          "reason": "Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search.",
+          "ticket": "SIGO-904"
+        },
+        {
+          "state": {
+            "view": "empty"
+          },
+          "what": "Shared collection entry and example illustration",
+          "reason": "The personal list shows Mine while sharing is unavailable. The empty state illustrates example pages with token-styled previews.",
+          "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "shared|workspace"
+          },
+          "what": "Shared collection",
+          "reason": "Shared with me and the Workspace tab arrive with Workspace sharing.",
+          "ticket": "SIGO-907"
+        },
+        {
+          "state": {
+            "view": "card-menu|after-delete|recently-deleted"
+          },
+          "what": "Deletion actions",
+          "reason": "Deletion, Undo, and Recently deleted arrive with version history and restore.",
+          "ticket": "SIGO-903"
+        },
+        {
+          "state": {
+            "view": "search"
+          },
+          "what": "Search",
+          "reason": "Search and repository filtering arrive with thumbnails.",
+          "ticket": "SIGO-904"
         }
       ]
     },
@@ -10150,15 +10182,47 @@
         "component": "apps/web/src/features/explainers/explainer-list.tsx#ExplainerList"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#publishes into the open list and keeps place through a new version and Undo",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#publishes into the open list and keeps place when the reader shows a new version",
       "exceptions": [
         {
           "state": {
-            "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
+            "view": "mine|older|card-menu"
           },
-          "what": "Redesigned list",
-          "reason": "The private publishing slice shipped a plain list. Thumbnails, audience, search, and shared lists follow with the sharing workflows.",
-          "ticket": "SIGO-902"
+          "what": "Thumbnail and repository metadata",
+          "reason": "Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search.",
+          "ticket": "SIGO-904"
+        },
+        {
+          "state": {
+            "view": "empty"
+          },
+          "what": "Shared collection entry and example illustration",
+          "reason": "The personal list shows Mine while sharing is unavailable. The empty state illustrates example pages with token-styled previews.",
+          "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "shared|workspace"
+          },
+          "what": "Shared collection",
+          "reason": "Shared with me and the Workspace tab arrive with Workspace sharing.",
+          "ticket": "SIGO-907"
+        },
+        {
+          "state": {
+            "view": "card-menu|after-delete|recently-deleted"
+          },
+          "what": "Deletion actions",
+          "reason": "Deletion, Undo, and Recently deleted arrive with version history and restore.",
+          "ticket": "SIGO-903"
+        },
+        {
+          "state": {
+            "view": "search"
+          },
+          "what": "Search",
+          "reason": "Search and repository filtering arrive with thumbnails.",
+          "ticket": "SIGO-904"
         }
       ]
     },
@@ -10176,11 +10240,51 @@
       "exceptions": [
         {
           "state": {
-            "view": "private|shared|member|light-page|ready|peek|pane|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
+            "view": "private|light-page|new-version|source-note|menu|offline"
           },
-          "what": "Redesigned reader chrome and states",
-          "reason": "The private publishing slice shipped the earlier reader. The new top bar, ready card, version, source, and discussion states follow with the sharing and follow-up workflows.",
-          "ticket": "SIGO-902"
+          "what": "Reader actions",
+          "reason": "The private reader shows the current version and audience without version history or Share controls. More opens the private source note. The version notice offers Show.",
+          "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "shared|member"
+          },
+          "what": "Shared reader",
+          "reason": "Workspace audience and the Workspace header arrive with Workspace sharing.",
+          "ticket": "SIGO-907"
+        },
+        {
+          "state": {
+            "view": "ready|peek|pane"
+          },
+          "what": "Terminal entry points",
+          "reason": "The terminal ready card, Peek, and pane arrive with the publishing notification.",
+          "ticket": "SIGO-917"
+        },
+        {
+          "state": {
+            "view": "differences|history|history-limited|earlier-version|delete-confirm|deleted"
+          },
+          "what": "Version and deletion actions",
+          "reason": "Compare, history, restore, and deletion arrive in the version history slice.",
+          "ticket": "SIGO-903"
+        },
+        {
+          "state": {
+            "view": "sources|sources-unchanged|sources-unavailable|no-sources|checked"
+          },
+          "what": "Source file comparison",
+          "reason": "Source file status and actions arrive with repository comparison.",
+          "ticket": "SIGO-918"
+        },
+        {
+          "state": {
+            "view": "find"
+          },
+          "what": "Find in page",
+          "reason": "Find in page follows the private reading slice.",
+          "ticket": "SIGO-942"
         }
       ]
     },
@@ -10194,15 +10298,55 @@
         "component": "apps/web/src/features/explainers/explainer-reader.tsx#ExplainerReader"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#publishes into the open list and keeps place through a new version and Undo",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#publishes into the open list and keeps place when the reader shows a new version",
       "exceptions": [
         {
           "state": {
-            "view": "private|shared|member|light-page|ready|peek|pane|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
+            "view": "private|light-page|new-version|source-note|menu|offline"
           },
-          "what": "Redesigned reader chrome and states",
-          "reason": "The private publishing slice shipped the earlier reader. The new top bar, ready card, version, source, and discussion states follow with the sharing and follow-up workflows.",
-          "ticket": "SIGO-902"
+          "what": "Reader actions",
+          "reason": "The private reader shows the current version and audience without version history or Share controls. More opens the private source note. The version notice offers Show.",
+          "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "shared|member"
+          },
+          "what": "Shared reader",
+          "reason": "Workspace audience and the Workspace header arrive with Workspace sharing.",
+          "ticket": "SIGO-907"
+        },
+        {
+          "state": {
+            "view": "ready|peek|pane"
+          },
+          "what": "Terminal entry points",
+          "reason": "The terminal ready card, Peek, and pane arrive with the publishing notification.",
+          "ticket": "SIGO-917"
+        },
+        {
+          "state": {
+            "view": "differences|history|history-limited|earlier-version|delete-confirm|deleted"
+          },
+          "what": "Version and deletion actions",
+          "reason": "Compare, history, restore, and deletion arrive in the version history slice.",
+          "ticket": "SIGO-903"
+        },
+        {
+          "state": {
+            "view": "sources|sources-unchanged|sources-unavailable|no-sources|checked"
+          },
+          "what": "Source file comparison",
+          "reason": "Source file status and actions arrive with repository comparison.",
+          "ticket": "SIGO-918"
+        },
+        {
+          "state": {
+            "view": "find"
+          },
+          "what": "Find in page",
+          "reason": "Find in page follows the private reading slice.",
+          "ticket": "SIGO-942"
         }
       ]
     },

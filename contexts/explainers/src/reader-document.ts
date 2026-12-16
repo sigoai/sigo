@@ -103,6 +103,7 @@ interface StaticDocument {
   markup: string;
   htmlAttributes: string;
   bodyAttributes: string;
+  colorScheme: string;
 }
 
 function renderStaticNodes(nodes: readonly Node[]): StaticDocument {
@@ -110,6 +111,7 @@ function renderStaticNodes(nodes: readonly Node[]): StaticDocument {
   const stack: (Node | string)[] = nodes.toReversed();
   let htmlAttributes = "";
   let bodyAttributes = "";
+  let colorScheme = "";
   while (stack.length) {
     const node = stack.pop();
     if (!node) continue;
@@ -123,6 +125,25 @@ function renderStaticNodes(nodes: readonly Node[]): StaticDocument {
     }
     if (!tree.isElementNode(node)) continue;
     const { tagName, attrs, childNodes, namespaceURI } = node;
+    if (tagName === "meta" && namespaceURI === parserHtml.NS.HTML) {
+      if (
+        !colorScheme &&
+        attrs.find(({ name }) => name === "name")?.value.toLowerCase() === "color-scheme"
+      ) {
+        const content = attrs
+          .find(({ name }) => name === "content")
+          ?.value.trim()
+          .toLowerCase()
+          .replace(/\s+/g, " ");
+        if (
+          content &&
+          /^(?:only (?:light|dark)|(?:light|dark)(?: only)?|light dark|dark light)$/.test(content)
+        ) {
+          colorScheme = content;
+        }
+      }
+      continue;
+    }
     const svg = namespaceURI === parserHtml.NS.SVG;
     if (tagName === "style" && namespaceURI === parserHtml.NS.HTML) {
       const css = childNodes.map((child) => (tree.isTextNode(child) ? child.value : "")).join("");
@@ -155,12 +176,12 @@ function renderStaticNodes(nodes: readonly Node[]): StaticDocument {
       }
     }
   }
-  return { markup: pieces.join(""), htmlAttributes, bodyAttributes };
+  return { markup: pieces.join(""), htmlAttributes, bodyAttributes, colorScheme };
 }
 
 /** Builds a static preview using allowlisted markup and the trusted reader bridge. */
 export function staticExplainerDocument(html: string, y: number): string {
-  const { markup, htmlAttributes, bodyAttributes } = renderStaticNodes(
+  const { markup, htmlAttributes, bodyAttributes, colorScheme } = renderStaticNodes(
     parse(html, { scriptingEnabled: false }).childNodes,
   );
   const policy = [
@@ -175,5 +196,8 @@ export function staticExplainerDocument(html: string, y: number): string {
     "frame-src 'none'",
   ].join("; ");
   const position = Number.isFinite(y) ? Math.max(0, Math.round(y)) : 0;
-  return `<!doctype html><html${htmlAttributes}><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="sigo-position" content="${position}"></head><body${bodyAttributes}>${markup}<script>${EXPLAINER_READER_BRIDGE}</script></body></html>`;
+  const colorSchemeMeta = colorScheme
+    ? `<meta name="color-scheme"${attr("content", colorScheme)}>`
+    : "";
+  return `<!doctype html><html${htmlAttributes}><head><meta charset="utf-8">${colorSchemeMeta}<meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="sigo-position" content="${position}"></head><body${bodyAttributes}>${markup}<script>${EXPLAINER_READER_BRIDGE}</script></body></html>`;
 }

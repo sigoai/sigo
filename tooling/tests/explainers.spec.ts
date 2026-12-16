@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,19 +16,61 @@ import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
 const enabled = { SIGO_EXPLAINERS_ENABLED: "true" };
+const axeSource = readFileSync(
+  createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
+  "utf8",
+);
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 
-async function captureDesignStates(page: Page, view: "recent" | "private") {
+type ExplainerView =
+  | "mine"
+  | "empty"
+  | "private"
+  | "new-version"
+  | "source-note"
+  | "offline"
+  | "offline-uncached"
+  | "error"
+  | "loading"
+  | "light-page";
+
+async function captureDesignStates(page: Page, view: ExplainerView) {
   if (!process.env.SIGO_DESIGN_SHOTS) return;
   await page.setViewportSize({ width: 1440, height: 900 });
-  const board = view === "recent" ? "DeskExplainerList" : "DeskExplainerReader";
+  const list = view === "mine" || view === "empty";
+  const board = list ? "DeskExplainerList" : "DeskExplainerReader";
+  await page.evaluate(axeSource);
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await expect(page.locator("html")).toHaveClass(
       theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b).*$/,
     );
     await recordDesignShot(page, { board, state: { view }, theme });
+    const violations = await page.evaluate(async () => {
+      const { axe } = window as unknown as {
+        axe: {
+          run: (
+            context: { include: string[] },
+            options: unknown,
+          ) => Promise<{ violations: { id: string; nodes: { target: unknown[] }[] }[] }>;
+        };
+      };
+      const result = await axe.run(
+        { include: ['[data-slot="explainers-view"], [role="dialog"][aria-label="Source note"]'] },
+        {
+          runOnly: {
+            type: "tag",
+            values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
+          },
+        },
+      );
+      return result.violations.map(({ id, nodes }) => ({
+        id,
+        targets: nodes.map(({ target }) => target),
+      }));
+    });
+    expect(violations, `${board} ${view} ${theme} accessibility`).toEqual([]);
   }
 }
 
@@ -49,7 +92,7 @@ function content(page: Page) {
   return page.frameLocator('iframe[title="Explainer content"]');
 }
 
-test("publishes into the open list and keeps place through a new version and Undo", async ({
+test("publishes into the open list and keeps place when the reader shows a new version", async ({
   page,
 }) => {
   const site = await startAccountSite({ bindings: enabled });
@@ -63,8 +106,10 @@ test("publishes into the open list and keeps place through a new version and Und
     await page.goto(site.entry);
     await page.getByRole("link", { name: "Explainers", exact: true }).click();
     await expect(
-      page.getByText("Ask an agent to explain something. It will appear here."),
+      page.getByRole("heading", { name: "Ask an agent to explain something" }),
     ).toBeVisible();
+
+    await captureDesignStates(page, "empty");
 
     const title = "How retries work";
     const first = await publish(service, owner.sessionToken, {
@@ -72,12 +117,26 @@ test("publishes into the open list and keeps place through a new version and Und
       html: tall("Original approach", "seagreen"),
     });
     await expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible();
-    await captureDesignStates(page, "recent");
+    await captureDesignStates(page, "mine");
     await page.getByRole("link", { name: new RegExp(title) }).click();
     await expect(page.getByText("Only you", { exact: true })).toBeVisible();
+    const reader = page.getByRole("region", { name: "Explainer reader" });
+    await expect(reader.locator("header")).toHaveCSS("height", "52px");
     const original = content(page).getByRole("heading", { name: "Original approach" });
     await expect(original).toHaveCSS("color", "rgb(46, 139, 87)");
     await captureDesignStates(page, "private");
+    await expect(page.getByText("Based on the server retry contract.")).toHaveCount(0);
+    const more = page.getByRole("button", { name: "More actions" });
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: "Source note" }).press("Enter");
+    const note = page.getByRole("dialog", { name: "Source note" });
+    await expect(note.getByText("Only you")).toBeVisible();
+    await expect(note.getByText("Based on the server retry contract.")).toBeVisible();
+    await captureDesignStates(page, "source-note");
+    await page.keyboard.press("Escape");
+    await expect(note).toHaveCount(0);
+    await expect(more).toBeFocused();
     const frameBody = content(page).locator("body");
     expect(await frameBody.evaluate((body) => body.ownerDocument.defaultView?.origin)).toBe("null");
     await frameBody.evaluate(async (body) => {
@@ -94,18 +153,26 @@ test("publishes into the open list and keeps place through a new version and Und
       title,
       html: tall("Revised approach", "maroon"),
     });
-    await expect(page.getByText("Updated to v2", { exact: false })).toBeVisible();
-    await expect(content(page).getByRole("heading", { name: "Revised approach" })).toBeAttached();
+    await expect(page.getByText("v2 is ready", { exact: true })).toBeVisible();
+    await expect(original).toBeAttached();
+    const revised = content(page).getByRole("heading", { name: "Revised approach" });
+    await expect(revised).toHaveCount(0);
     await expect
       .poll(() => frameBody.evaluate((body) => body.ownerDocument.defaultView?.scrollY))
       .toBe(700);
 
-    await page.getByRole("button", { name: "Undo view" }).click();
-    await expect(page.getByText("Viewing v1", { exact: true })).toBeVisible();
-    await expect(original).toBeAttached();
+    await captureDesignStates(page, "new-version");
+    await page.getByRole("button", { name: "Show", exact: true }).click();
+    await expect(revised).toBeAttached();
+    await expect(page.getByText("v2 is ready", { exact: true })).toHaveCount(0);
     await expect
       .poll(() => frameBody.evaluate((body) => body.ownerDocument.defaultView?.scrollY))
       .toBe(700);
+
+    await page.getByRole("link", { name: "Back to Explainers" }).click();
+    await page.getByRole("link", { name: new RegExp(title) }).click();
+    await expect(revised).toBeAttached();
+    await expect(page.getByText("v2 is ready", { exact: true })).toHaveCount(0);
   } finally {
     await site.dispose();
   }
@@ -134,10 +201,12 @@ test("reopens cached metadata and bodies while the Service is offline", async ({
     await service.restart(async () => {
       await expect(page.getByRole("link", { name: /Recently read/ })).toBeVisible();
       await page.getByRole("link", { name: /Never opened/ }).click();
-      await expect(page.getByText("Explainer unavailable offline", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Not saved on this device" })).toBeVisible();
+      await captureDesignStates(page, "offline-uncached");
       await page.getByRole("link", { name: "Back to Explainers" }).click();
       await page.getByRole("link", { name: /Recently read/ }).click();
       await expect(page.getByText("Offline / Saved on this device", { exact: true })).toBeVisible();
+      await captureDesignStates(page, "offline");
       await expect(content(page).getByRole("heading", { name: "Cached content" })).toBeVisible();
     });
   } finally {
@@ -198,6 +267,90 @@ test("previews pages with stored scripts without executing them or navigating th
   }
 });
 
+test("shows an opening state and retries a failed Explainer request", async ({ page }) => {
+  const site = await startAccountSite({ bindings: enabled });
+  let finishOpening!: () => void;
+  const loading = new Promise<void>((resolve) => {
+    finishOpening = resolve;
+  });
+  try {
+    const { service } = site;
+    const owner = await createTestAccount(await service.d1());
+    const explainer = await publish(service, owner.sessionToken, {
+      title: "Retry opening",
+      html: "<h1>Opened after retry</h1>",
+    });
+    await signInAs(page, service, owner.sessionToken);
+    const url = new URL(`/v1/explainers/${explainer.id}/versions/1`, service.origin).href;
+    await page.route(url, async (route) => {
+      await loading;
+      await route.fulfill({
+        status: 503,
+        headers: { "access-control-allow-origin": site.webOrigin },
+      });
+    });
+    await page.goto(site.entry);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await page.getByRole("link", { name: /Retry opening/ }).click();
+    await expect(page.getByRole("status", { name: "Opening Explainer" })).toBeVisible();
+    await captureDesignStates(page, "loading");
+    finishOpening();
+    await expect(page.getByRole("heading", { name: "This page did not open" })).toBeVisible();
+    await captureDesignStates(page, "error");
+    await page.unroute(url);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(content(page).getByRole("heading", { name: "Opened after retry" })).toBeVisible();
+  } finally {
+    finishOpening();
+    await site.dispose();
+  }
+});
+
+test("keeps a light-only Explainer on light paper in the dark shell", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const site = await startAccountSite({ bindings: enabled });
+  try {
+    const { service } = site;
+    const owner = await createTestAccount(await service.d1());
+    await publish(service, owner.sessionToken, {
+      title: "Print layout",
+      html: `<!doctype html><meta name="color-scheme" content="only   light">
+        <style>html { background: Canvas; color: CanvasText } h1 { color: seagreen }</style>
+        <h1>Print layout</h1><p>Read on light paper.</p>`,
+    });
+    await publish(service, owner.sessionToken, {
+      title: "Adaptive layout",
+      html: `<!doctype html><meta name="color-scheme" content="light dark">
+        <style>h1 { color: seagreen } @media (prefers-color-scheme: dark) { h1 { color: teal } }</style>
+        <h1>Adaptive layout</h1>`,
+    });
+    await signInAs(page, service, owner.sessionToken);
+    await page.goto(site.entry);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await page.getByRole("link", { name: /Print layout/ }).click();
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    await expect(content(page).locator("html")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(content(page).getByText("Read on light paper.")).toHaveCSS(
+      "color",
+      "rgb(0, 0, 0)",
+    );
+    await captureDesignStates(page, "light-page");
+    await expect(content(page).getByRole("heading", { name: "Print layout" })).toHaveCSS(
+      "color",
+      "rgb(46, 139, 87)",
+    );
+    await page.getByRole("link", { name: "Back to Explainers" }).click();
+    await page.getByRole("link", { name: /Adaptive layout/ }).click();
+    const adaptive = content(page).getByRole("heading", { name: "Adaptive layout" });
+    await expect(adaptive).toHaveCSS("color", "rgb(0, 128, 128)");
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+    await expect(adaptive).toHaveCSS("color", "rgb(46, 139, 87)");
+  } finally {
+    await site.dispose();
+  }
+});
+
 test("opens the Account's private Explainers through the Desktop proxy @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1",
@@ -227,7 +380,7 @@ test("opens the Account's private Explainers through the Desktop proxy @desktop"
     await window.goto(new URL("/", window.url()).href);
     await window.getByRole("link", { name: "Explainers", exact: true }).click();
     await expect(window.getByRole("link", { name: /How retry works/ })).toBeVisible();
-    await captureDesignStates(window, "recent");
+    await captureDesignStates(window, "mine");
     await window.getByRole("link", { name: /How retry works/ }).click();
     await expect(window.getByText("Only you", { exact: true })).toBeVisible();
     const heading = content(window).getByRole("heading", { name: "How retry works" });
