@@ -38,9 +38,17 @@ final class ExplainerReaderView: ExpoView, WKNavigationDelegate, WKUIDelegate, W
     let handler = ReaderMessageHandler(self)
     configuration.userContentController.add(handler, name: "sigoExternalLink")
     configuration.userContentController.add(handler, name: "sigoReaderEvent")
+    // WebKit content-rule filters do not support alternation.
     WKContentRuleListStore.default().compileContentRuleList(
-      forIdentifier: "sigo-explainer-offline-v1",
-      encodedContentRuleList: #"[{"trigger":{"url-filter":"^(https?|wss?|file|ftp):"},"action":{"type":"block"}}]"#
+      forIdentifier: "sigo-explainer-offline-v2",
+      encodedContentRuleList: #"""
+        [
+          {"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}},
+          {"trigger":{"url-filter":"^wss?:"},"action":{"type":"block"}},
+          {"trigger":{"url-filter":"^file:"},"action":{"type":"block"}},
+          {"trigger":{"url-filter":"^ftp:"},"action":{"type":"block"}}
+        ]
+        """#
     ) { [weak self] rules, _ in
       DispatchQueue.main.async {
         guard let self else { return }
