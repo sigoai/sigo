@@ -115,16 +115,15 @@ export class LinkHover {
     void firstAvailableFile(action, "check", hits, controller.signal).then(
       (verified) => {
         if (this.#checkAbort === controller) this.#checkAbort = null;
-        if (
-          !controller.signal.aborted &&
-          verified &&
-          this.#candidates === hits &&
-          sameLinks(hits, linksAt(this.#host.terminal(), point, true))
-        )
-          this.hover(verified);
+        if (controller.signal.aborted || this.#candidates !== hits) return;
+        if (verified) {
+          if (sameLinks(hits, linksAt(this.#host.terminal(), point, true))) this.hover(verified);
+          else this.#candidates = [];
+        }
       },
       () => {
         if (this.#checkAbort === controller) this.#checkAbort = null;
+        if (this.#candidates === hits) this.#candidates = [];
       },
     );
     return false;

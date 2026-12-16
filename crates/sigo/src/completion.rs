@@ -594,6 +594,125 @@ fn completion_receipt_revoked(state: &Path, scope: &CompletionScope) -> bool {
     }
 }
 
+#[derive(Deserialize)]
+struct WorkspaceEntityRow<'a> {
+    #[serde(default)]
+    key: Option<std::borrow::Cow<'a, str>>,
+    #[serde(default)]
+    name: Option<std::borrow::Cow<'a, str>>,
+}
+
+#[derive(Deserialize)]
+struct TaskEntityRow<'a> {
+    #[serde(default)]
+    title: Option<std::borrow::Cow<'a, str>>,
+    #[serde(
+        rename = "deletedAt",
+        default,
+        deserialize_with = "deserialize_deleted_at_is_null"
+    )]
+    deleted_at_is_null: bool,
+}
+
+fn deserialize_deleted_at_is_null<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<serde::de::IgnoredAny>::deserialize(deserializer)?.is_none())
+}
+
+fn format_i64_bytes(mut value: i64, buf: &mut [u8; 24]) -> &[u8] {
+    let mut i = buf.len();
+    if value == 0 {
+        i -= 1;
+        buf[i] = b'0';
+        return &buf[i..];
+    }
+    let negative = value < 0;
+    while value != 0 {
+        i -= 1;
+        buf[i] = b'0' + (value % 10).unsigned_abs() as u8;
+        value /= 10;
+    }
+    if negative {
+        i -= 1;
+        buf[i] = b'-';
+    }
+    &buf[i..]
+}
+
+fn key_number_matches_prefix(ws_key_lower: &str, number: i64, prefix_lower: &str) -> bool {
+    if prefix_lower.is_empty() {
+        return true;
+    }
+    let key_bytes = ws_key_lower.as_bytes();
+    let prefix_bytes = prefix_lower.as_bytes();
+    if prefix_bytes.len() <= key_bytes.len() {
+        return key_bytes.starts_with(prefix_bytes);
+    }
+    if !prefix_bytes.starts_with(key_bytes) || prefix_bytes[key_bytes.len()] != b'-' {
+        return false;
+    }
+    let num_prefix = &prefix_bytes[key_bytes.len() + 1..];
+    if num_prefix.is_empty() {
+        return true;
+    }
+    let mut buf = [0u8; 24];
+    format_i64_bytes(number, &mut buf).starts_with(num_prefix)
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    let first = needle[0];
+    let last_start = haystack.len().checked_sub(needle.len())?;
+    let mut i = 0;
+    while i <= last_start {
+        let rel = haystack[i..=last_start].iter().position(|&b| b == first)?;
+        let pos = i + rel;
+        if &haystack[pos..pos + needle.len()] == needle {
+            return Some(pos);
+        }
+        i = pos + 1;
+    }
+    None
+}
+
+fn raw_json_may_match_ascii_title_prefix(data: &[u8], prefix_lower: &[u8]) -> bool {
+    // Fall back to full JSON parsing if any escape sequence exists (such as \uXXXX).
+    if data.contains(&b'\\') {
+        return true;
+    }
+    const NEEDLE: &[u8] = b"\"title\"";
+    let mut offset = 0;
+    while offset + NEEDLE.len() < data.len() {
+        let Some(pos) = find_subslice(&data[offset..], NEEDLE) else {
+            return false;
+        };
+        let mut i = offset + pos + NEEDLE.len();
+        while i < data.len() && matches!(data[i], b' ' | b'\t' | b'\r' | b'\n') {
+            i += 1;
+        }
+        if i < data.len() && data[i] == b':' {
+            i += 1;
+            while i < data.len() && matches!(data[i], b' ' | b'\t' | b'\r' | b'\n') {
+                i += 1;
+            }
+            if i < data.len() && data[i] == b'"' {
+                let start = i + 1;
+                if let Some(window) = data.get(start..start + prefix_lower.len())
+                    && window.eq_ignore_ascii_case(prefix_lower)
+                {
+                    return true;
+                }
+            }
+        }
+        offset += pos + NEEDLE.len();
+    }
+    false
+}
+
 fn read_task_completion(
     state: &Path,
     scope: &CompletionScope,
@@ -604,71 +723,99 @@ fn read_task_completion(
         return Vec::new();
     };
     let workspace_lower = workspace.map(str::to_lowercase);
-    let prefix_len = i64::try_from(prefix_lower.chars().count()).unwrap_or(i64::MAX);
-    let (title_condition, title_pattern) = task_title_prefix_condition(prefix_lower);
+    let prefix_ascii = prefix_lower.is_ascii();
     let result = read_cached_replica(state, |conn| {
-        let mut workspaces = Vec::new();
+        let revoked: bool = conn
+            .query_row(
+                "SELECT 1 FROM replica_revoked_receipts WHERE scope_id = ?1 AND receipt_id = ?2 LIMIT 1",
+                rusqlite::params![&scope_id, &scope.receipt_id],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if revoked {
+            return Ok(Some(Vec::new()));
+        }
+
+        let mut workspaces: Vec<(String, String, String)> = Vec::new();
         {
-            let mut stmt = conn.prepare(
-                "SELECT id, json_extract(data, '$.key') FROM replica_workspaces
-                 WHERE scope_id = ?1
-                   AND (?2 IS NULL OR lower(id) = ?2 OR lower(json_extract(data, '$.key')) = ?2
-                     OR lower(json_extract(data, '$.name')) = ?2)",
-            )?;
-            let mut rows = stmt.query(rusqlite::params![scope_id, workspace_lower])?;
+            let mut stmt =
+                conn.prepare("SELECT id, data FROM replica_workspaces WHERE scope_id = ?1")?;
+            let mut rows = stmt.query(rusqlite::params![&scope_id])?;
             while let Some(row) = rows.next()? {
-                let id: String = row.get(0)?;
-                let key: String = row.get(1)?;
-                workspaces.push((id, key));
+                let id = row.get_ref(0)?.as_str()?;
+                let data = row.get_ref(1)?.as_bytes()?;
+                let Ok(parsed) = serde_json::from_slice::<WorkspaceEntityRow<'_>>(data) else {
+                    continue;
+                };
+                let Some(key) = parsed.key else {
+                    continue;
+                };
+                if key.is_empty() || key.len() > 32 {
+                    continue;
+                }
+                let key_lower = key.to_lowercase();
+                if let Some(ref filter) = workspace_lower {
+                    let name_matches = parsed
+                        .name
+                        .as_deref()
+                        .is_some_and(|name| name.to_lowercase() == *filter);
+                    if id.to_lowercase() != *filter && key_lower != *filter && !name_matches {
+                        continue;
+                    }
+                }
+                workspaces.push((id.to_owned(), key.into_owned(), key_lower));
             }
         }
 
+        if workspaces.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        workspaces.sort_by(|a, b| a.1.cmp(&b.1));
+
+        let mut stmt = conn.prepare(
+            "SELECT number, data
+             FROM replica_entities
+             WHERE scope_id = ?1
+               AND workspace_id = ?2
+               AND collection = 'tasks'
+               AND number > 0
+             ORDER BY number ASC",
+        )?;
+
         let mut collected: Vec<(String, i64, String)> = Vec::new();
-        for (workspace_id, key) in workspaces {
-            if key.is_empty() || key.len() > 32 {
-                continue;
-            }
-            let key_condition = task_key_prefix_condition(&key, prefix_lower);
-            let sql = format!(
-                r#"SELECT number, title FROM (
-                    SELECT entity.number AS number,
-                      json_extract(entity.data, '$.title') AS title,
-                      entity.data AS data
-                    FROM replica_entities AS entity
-                    WHERE entity.scope_id = ?1 AND entity.workspace_id = ?2
-                      AND entity.collection = 'tasks' AND entity.number > 0
-                      AND (instr(entity.data, '"deletedAt":null') > 0
-                        OR json_type(entity.data, '$.deletedAt') = 'null')
-                      AND NOT EXISTS (
-                        SELECT 1 FROM replica_revoked_receipts AS revoked
-                        WHERE revoked.scope_id = ?1 AND revoked.receipt_id = ?3
-                      )
-                  )
-                  WHERE ({key_condition}) OR ({title_condition})
-                  ORDER BY number, title LIMIT 100"#,
-            );
-            let mut stmt = conn.prepare(&sql)?;
-            let mut params = vec![
-                rusqlite::types::Value::Text(scope_id.clone()),
-                rusqlite::types::Value::Text(workspace_id),
-                rusqlite::types::Value::Text(scope.receipt_id.clone()),
-                rusqlite::types::Value::Integer(prefix_len),
-                rusqlite::types::Value::Text(prefix_lower.to_owned()),
-            ];
-            if let Some(pattern) = title_pattern.as_ref() {
-                params.push(rusqlite::types::Value::Text(pattern.clone()));
-            }
-            let mut rows = stmt.query(rusqlite::params_from_iter(params.iter()))?;
+        'workspaces: for (workspace_id, key, key_lower) in &workspaces {
+            let mut rows = stmt.query(rusqlite::params![&scope_id, workspace_id])?;
             while let Some(row) = rows.next()? {
-                let number: i64 = row.get(0)?;
-                let title: String = row.get(1)?;
-                if number > 0 && !title.is_empty() && title.len() <= 512 {
-                    collected.push((key.clone(), number, title));
+                let number = row.get_ref(0)?.as_i64()?;
+                let data = row.get_ref(1)?.as_bytes()?;
+                let key_matches = key_number_matches_prefix(key_lower, number, prefix_lower);
+                if !key_matches
+                    && prefix_ascii
+                    && !raw_json_may_match_ascii_title_prefix(data, prefix_lower.as_bytes())
+                {
+                    continue;
+                }
+                let Ok(parsed) = serde_json::from_slice::<TaskEntityRow<'_>>(data) else {
+                    continue;
+                };
+                if !parsed.deleted_at_is_null {
+                    continue;
+                }
+                let Some(title) = parsed.title else {
+                    continue;
+                };
+                if title.is_empty() || title.len() > 512 {
+                    continue;
+                }
+                if !key_matches && !title.to_lowercase().starts_with(prefix_lower) {
+                    continue;
+                }
+                collected.push((key.clone(), number, title.into_owned()));
+                if collected.len() == MAX_CANDIDATES {
+                    break 'workspaces;
                 }
             }
         }
-        collected.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        collected.truncate(100);
         Ok(Some(
             collected
                 .into_iter()
@@ -683,69 +830,6 @@ fn read_task_completion(
         Ok(Some(Some(items))) => items,
         _ => Vec::new(),
     }
-}
-
-fn task_key_prefix_condition(key: &str, prefix_lower: &str) -> String {
-    if prefix_lower.is_empty() {
-        return "1=1".to_owned();
-    }
-    let key_prefix = format!("{}-", key.to_ascii_lowercase());
-    if key_prefix.starts_with(prefix_lower) {
-        return "1=1".to_owned();
-    }
-    let Some(rest) = prefix_lower.strip_prefix(&key_prefix) else {
-        return "0=1".to_owned();
-    };
-    if rest.is_empty() {
-        return "1=1".to_owned();
-    }
-    if rest.starts_with('0') || rest.len() > 19 || !rest.bytes().all(|byte| byte.is_ascii_digit()) {
-        return "0=1".to_owned();
-    }
-    let Ok(base) = rest.parse::<i128>() else {
-        return "0=1".to_owned();
-    };
-    let mut ranges = Vec::new();
-    for extra in 0..=(19 - rest.len()) {
-        let multiplier = 10_i128.pow(u32::try_from(extra).unwrap_or(19));
-        let low = (base * multiplier).max(1);
-        let high_exclusive = ((base + 1) * multiplier).min(i128::from(i64::MAX) + 1);
-        if low < high_exclusive {
-            let high_inclusive = high_exclusive - 1;
-            ranges.push(format!("(number >= {low} AND number <= {high_inclusive})"));
-        }
-    }
-    if ranges.is_empty() {
-        "0=1".to_owned()
-    } else {
-        format!("({})", ranges.join(" OR "))
-    }
-}
-
-fn task_title_prefix_condition(prefix_lower: &str) -> (String, Option<String>) {
-    if prefix_lower.is_empty() {
-        return ("1=1".to_owned(), None);
-    }
-    let exact = "substr(lower(title), 1, ?4) = ?5";
-    let safe = prefix_lower
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'_' | b'-' | b'.'));
-    if !safe {
-        return (exact.to_owned(), None);
-    }
-    let mut pattern = String::with_capacity(prefix_lower.len() + 2);
-    pattern.push('%');
-    for ch in prefix_lower.chars() {
-        if ch == '_' {
-            pattern.push('\\');
-        }
-        pattern.push(ch);
-    }
-    pattern.push('%');
-    (
-        format!("(data LIKE ?6 ESCAPE '\\' AND {exact})"),
-        Some(pattern),
-    )
 }
 
 fn read_cached_replica<T>(
