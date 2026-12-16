@@ -212,7 +212,7 @@ test("a Trusted device can queue for an offline Computer and reopen the saved qu
         });
         await send.click();
         await expect(text).toHaveCount(0);
-        const discussion = page.getByRole("button", { name: "Discussion, 1 follow-ups" });
+        const discussion = page.getByRole("button", { name: "Discussion, 1 follow-up" });
         await expect(discussion).toHaveAttribute("aria-expanded", "false");
         await page.reload();
         await discussion.click();

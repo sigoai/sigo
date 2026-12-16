@@ -43,6 +43,6 @@ test("keeps mobile Explainer content isolated while allowing reader navigation",
   await frame.getByRole("link", { name: "Go to chapter" }).click();
   await expect(frame.getByRole("heading", { name: "Chapter" })).toBeInViewport();
   await frame.getByRole("link", { name: "External example" }).click();
-  expect(externalLinks).toEqual(["https://example.com/"]);
+  await expect.poll(() => externalLinks).toEqual(["https://example.com/"]);
   expect(networks).toEqual([]);
 });
