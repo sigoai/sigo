@@ -32,6 +32,7 @@ export const newTaskDraftSchema = z.object({
   dueDate: taskDueDateSchema.nullable(),
   projectId: z.string().min(1).nullable().optional(),
   labelIds: labelIdsSchema.optional(),
+  restoreLabelIds: labelIdsSchema.optional(),
 });
 export type NewTaskDraft = z.infer<typeof newTaskDraftSchema>;
 

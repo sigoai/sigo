@@ -28,10 +28,12 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=empty / groups / search-group | desktop | partial | 0 |
-| state=restore / selection | desktop | not-started | 0 |
+| state=restore | desktop | partial | 1 |
+| state=selection | desktop | not-started | 0 |
 | state=merge | desktop | partial | 0 |
 | state=empty / groups / search-group | web | partial | 0 |
-| state=restore / selection | web | not-started | 0 |
+| state=restore | web | partial | 1 |
+| state=selection | web | not-started | 0 |
 | state=merge | web | partial | 0 |
 | state=open / search / create / create-new / full | web | partial | 0 |
 | state=open / search / create / create-new / full | desktop | partial | 0 |

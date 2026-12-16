@@ -506,3 +506,87 @@ it("replays an offline source reference onto the target and keeps it there after
     await service.dispose();
   }
 });
+
+it("acknowledges the deleting Member when a persisted label add replays after reopening", async () => {
+  const service = await startService();
+  const sessions: WorkspaceSyncSession[] = [];
+  try {
+    const d1 = await service.d1();
+    const owner = await createTestAccount(d1, { name: "Mei", email: "label-delete@example.com" });
+    const member = await createTestAccount(d1, { name: "Leen", email: "label-replay@example.com" });
+    const workspace = await createWorkspaceViaApi(service, owner.sessionToken, {
+      name: "Payments",
+      key: "PAY",
+    });
+    await joinMemberViaInviteLink(service, owner.sessionToken, member.sessionToken, workspace.id);
+    const acknowledgements: unknown[] = [];
+    function open(token: string, indexedDB = new IDBFactory()) {
+      const network = createControllableMiniflareNetwork(service);
+      const session = openWorkspaceSyncSession({
+        workspaceId: workspace.id,
+        serviceOrigin: service.origin.origin,
+        getToken: () => token,
+        collections: TASK_SYNC_COLLECTIONS,
+        indexedDB,
+        broadcastChannel: null,
+        autoReconnect: false,
+        connectWebSocket: network.connectWebSocket,
+        fetch: network.fetch,
+        onMutationAcknowledged: (type, ack) => {
+          if (type === "tasks.update") acknowledgements.push(ack.result);
+        },
+      });
+      sessions.push(session);
+      return { session, network };
+    }
+    const replica = new IDBFactory();
+    const a = open(owner.sessionToken);
+    const b = open(member.sessionToken, replica);
+    await Promise.all([a.session.ready, b.session.ready]);
+    await createLabel(a.session, "triage", "Triage");
+    const task = await createTaskOptimistically(a.session, { title: "Original title" }).confirmed;
+    await expect
+      .poll(() => b.session.getCollection(tasksCollectionDescriptor).get(task.id))
+      .toBeDefined();
+    b.network.setOnline(false);
+    await expect.poll(() => b.session.getStatus()).toBe("disconnected");
+    const queued = updateTaskOptimistically(b.session, {
+      id: task.id,
+      title: "Saved offline title",
+      addLabelIds: ["triage"],
+    });
+    void queued.confirmed.catch(() => undefined);
+    await expect.poll(() => b.session.getPendingCount()).toBe(1);
+    b.session.close();
+
+    await a.session.mutate({
+      type: "taskLabels.delete",
+      mutationId: "delete-triage",
+      payload: { id: "triage" },
+    });
+    const reopened = open(member.sessionToken, replica);
+    await reopened.session.ready;
+    await expect
+      .poll(() => acknowledgements)
+      .toEqual([
+        expect.objectContaining({
+          skippedLabels: [
+            expect.objectContaining({
+              labelName: "Triage",
+              taskIdentifier: task.identifier,
+              deletedByName: "Mei",
+            }),
+          ],
+        }),
+      ]);
+    await expect
+      .poll(() => a.session.getCollection(tasksCollectionDescriptor).get(task.id))
+      .toMatchObject({
+        title: "Saved offline title",
+        labelIds: [],
+      });
+  } finally {
+    sessions.forEach((session) => session.close());
+    await service.dispose();
+  }
+});

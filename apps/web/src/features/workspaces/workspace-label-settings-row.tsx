@@ -24,6 +24,7 @@ export function WorkspaceLabelSettingsRow({
   onColor,
   onEdit,
   menuItems,
+  lifecycleItems,
   merge,
 }: {
   readonly label: TaskLabelRow;
@@ -35,6 +36,7 @@ export function WorkspaceLabelSettingsRow({
   readonly onColor: (color: TaskLabelColor) => void;
   readonly onEdit: (focusDescription: boolean) => void;
   readonly menuItems: ReactNode;
+  readonly lifecycleItems: ReactNode;
   readonly merge: {
     readonly labels: readonly TaskLabelRow[];
     readonly groups: ReadonlyMap<string, TaskLabelGroupRow>;
@@ -112,6 +114,7 @@ export function WorkspaceLabelSettingsRow({
         onColor={() => onColorOpen(true)}
         onMerge={merge.onSelect}
         menuItems={menuItems}
+        lifecycleItems={lifecycleItems}
       />
     </div>
   );

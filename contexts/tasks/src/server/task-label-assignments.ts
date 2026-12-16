@@ -1,14 +1,20 @@
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
+import { z } from "zod";
 
 import {
   TASK_LABEL_LIMIT,
   TASK_LABEL_LIMIT_MESSAGE,
+  type SkippedTaskLabel,
   type TaskLabelRow,
   type TaskLabelChanges,
 } from "../contract/task-labels.ts";
 import { planTaskLabelDiff } from "../domain/task-label-diff.ts";
 import { resolveTaskLabels } from "../domain/task-labels.ts";
-import { readTaskLabelGroups, readTaskLabels } from "./task-label-records.ts";
+import {
+  readTaskLabelGroups,
+  readTaskLabels,
+  restoreSelectedArchivedLabels,
+} from "./task-label-records.ts";
 import { recordTaskLabelWrites } from "./task-label-writes.ts";
 import { recordTaskEvent } from "./task-store-records.ts";
 
@@ -18,22 +24,52 @@ interface LabelDiff {
   readonly removeLabelIds?: readonly string[] | undefined;
 }
 
+const deletionActorSchema = z.object({
+  lifecycle_actor_id: z.string().nullable(),
+  deleted_by_name: z.string().nullable(),
+});
+
 export function applyTaskLabelDiff(
   ctx: WorkspaceMutationContext,
-  taskId: string,
+  task: { readonly id: string; readonly identifier: string },
   currentIds: readonly string[],
   input: LabelDiff,
   onLabelChanges?: (changes: TaskLabelChanges) => void,
+  skippedLabels?: SkippedTaskLabel[],
 ): string[] | null {
   if (!input.addLabelIds?.length && !input.removeLabelIds?.length) return null;
 
   const labels = new Map(readTaskLabels(ctx.tx).map((label) => [label.id, label]));
   const groups = new Map(readTaskLabelGroups(ctx.tx).map((group) => [group.id, group]));
-  const { nextIds, unknownAdds } = planTaskLabelDiff(currentIds, input, labels, groups);
+  const { nextIds, unknownAdds, deletedAdds } = planTaskLabelDiff(
+    currentIds,
+    input,
+    labels,
+    groups,
+  );
   if (unknownAdds.length > 0) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "This label is no longer available.");
   }
-  return writeTaskLabelAssignments(ctx, taskId, currentIds, nextIds, labels, {
+  for (const labelId of deletedAdds) {
+    const label = labels.get(labelId);
+    if (!label || !skippedLabels) continue;
+    const actor = deletionActorSchema.parse(
+      ctx.tx.get(
+        "SELECT lifecycle_actor_id, deleted_by_name FROM task_labels WHERE id = ?",
+        labelId,
+      ),
+    );
+    const deletedByAccountId = actor.lifecycle_actor_id ?? label.updatedBy;
+    skippedLabels.push({
+      taskId: task.id,
+      taskIdentifier: task.identifier,
+      labelId,
+      labelName: label.name,
+      deletedByAccountId,
+      deletedByName: actor.deleted_by_name ?? ctx.getMember(deletedByAccountId)?.name ?? null,
+    });
+  }
+  return writeTaskLabelAssignments(ctx, task.id, currentIds, nextIds, labels, {
     operationId: input.labelOperationId,
     onLabelChanges,
   });
@@ -97,4 +133,28 @@ export function writeTaskLabelAssignments(
   );
   options?.onLabelChanges?.(changes);
   return [...nextIds].sort();
+}
+
+export function assignNewTaskLabels(
+  ctx: WorkspaceMutationContext,
+  input: {
+    readonly id: string;
+    readonly labelIds?: string[] | undefined;
+    readonly restoreLabelIds?: string[] | undefined;
+  },
+  identifier: string,
+): { labelIds: string[]; skippedLabels: SkippedTaskLabel[] } {
+  const skippedLabels: SkippedTaskLabel[] = [];
+  const labelIds =
+    applyTaskLabelDiff(
+      ctx,
+      { id: input.id, identifier },
+      [],
+      { addLabelIds: input.labelIds },
+      undefined,
+      skippedLabels,
+    ) ?? [];
+  if (input.restoreLabelIds?.length)
+    restoreSelectedArchivedLabels(ctx, labelIds, input.restoreLabelIds);
+  return { labelIds, skippedLabels };
 }

@@ -260,6 +260,7 @@ export function TaskLabelControls({
             inputRef={inputRef}
             onToggle={(id, add) => currentEdit().toggle(id, add)}
             onCreate={(name) => currentEdit().create(name)}
+            onRestore={(label) => currentEdit().restore(label.id)}
             onEscape={() => changeOpen(false)}
           />
         )}
@@ -293,7 +294,10 @@ function MoreTaskLabels({ labels }: { readonly labels: readonly TaskLabelRow[] }
           {labels.map((label) => (
             <li key={label.id} className="flex items-center gap-2 py-1 text-label">
               <TaskLabelDot color={label.color} archived={label.archivedAt !== null} />
-              {label.name}
+              <span className={label.archivedAt === null ? undefined : "text-fg-subtle"}>
+                {label.name}
+              </span>
+              {label.archivedAt !== null && <span className="sr-only">, archived</span>}
             </li>
           ))}
         </ul>

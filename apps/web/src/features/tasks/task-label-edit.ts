@@ -1,5 +1,6 @@
 import {
   createTaskLabelOptimistically,
+  restoreTaskLabelOptimistically,
   tasksCollectionDescriptor,
   undoTaskLabelsOptimistically,
   updateTaskOptimistically,
@@ -13,6 +14,7 @@ import { formatTaskRef, type WorkspaceTasksContextValue } from "./workspace-task
 export interface TaskLabelEdit {
   toggle(id: string, add: boolean): void;
   create(name: string): void;
+  restore(id: string): void;
   finish(): void;
 }
 
@@ -106,6 +108,15 @@ export function startTaskLabelEdit({
             labelOperationId,
             onLabelChanges,
           }).confirmed,
+      );
+    },
+    restore(id) {
+      write((onLabelChanges) =>
+        restoreTaskLabelOptimistically(
+          session,
+          { id, taskId: task.id, labelOperationId },
+          onLabelChanges,
+        ),
       );
     },
     finish() {
