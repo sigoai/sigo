@@ -9,28 +9,30 @@ import { z } from "zod";
 import type { SyncMutateInput } from "./protocol.ts";
 import type { SyncOutboxStorageAdapter } from "./sync-idb.ts";
 import { syncPatchConditionSchema, type SyncPatchCondition } from "./sync-patch.ts";
+import { syncSetEditSchema, type SyncSetEdit } from "./sync-set-edit.ts";
 
 // Persistent FIFO mutation outbox built on `@tanstack/offline-transactions` (`OutboxManager`,
 // `DefaultRetryPolicy`, `NonRetriableError`) backed by IndexedDB storage (ADR-0059, SIGO-650).
 
-export type SyncOptimisticOp =
+export type SyncRowOptimisticOp =
   | {
-      readonly collection: string;
       readonly op: "upsert";
       readonly item: Record<string, unknown>;
     }
   | {
-      readonly collection: string;
       readonly op: "delete";
       readonly id: string;
     }
   | {
-      readonly collection: string;
       readonly op: "patch";
       readonly id: string;
       readonly patch: Record<string, unknown>;
       readonly when?: readonly SyncPatchCondition[] | undefined;
-    };
+    }
+  /** Applies member removals then additions to the current array field. */
+  | ({ readonly op: "set"; readonly id: string } & SyncSetEdit);
+
+export type SyncOptimisticOp = SyncRowOptimisticOp & { readonly collection: string };
 
 export const syncOptimisticOpSchema: z.ZodType<SyncOptimisticOp> = z.discriminatedUnion("op", [
   z.object({
@@ -49,6 +51,11 @@ export const syncOptimisticOpSchema: z.ZodType<SyncOptimisticOp> = z.discriminat
     id: z.string().min(1),
     patch: z.record(z.string(), z.unknown()),
     when: z.array(syncPatchConditionSchema).optional(),
+  }),
+  syncSetEditSchema.extend({
+    collection: z.string().min(1),
+    op: z.literal("set"),
+    id: z.string().min(1),
   }),
 ]);
 
