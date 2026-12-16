@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
+import { TaskLabelDot } from "./task-label-chip.tsx";
 import type { VirtualListItem } from "./task-list-items.ts";
 import { TaskProjectLabel } from "./task-project-picker.tsx";
 import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
@@ -18,10 +19,40 @@ export function TaskListGroupHeader({
   readonly onToggleClosed: (category: TaskStatusCategory) => void;
 }) {
   const label =
-    item.kind === "project-header" ? (item.project?.name ?? "No Project") : item.group.label;
+    item.kind === "label-header"
+      ? item.section.name
+      : item.kind === "project-header"
+        ? (item.project?.name ?? "No Project")
+        : item.group.label;
   const checkbox = selection && (
     <TaskSelectionCheckbox label={`Select all in ${label}`} selection={selection} visible />
   );
+  if (item.kind === "label-header") {
+    const { section } = item;
+    return (
+      <h2
+        className={cn(
+          "relative m-0 flex h-8 items-center gap-2.5 rounded-row bg-fill-faint px-3 text-body font-semibold text-fg",
+          selection && "pl-10",
+        )}
+      >
+        {checkbox}
+        {section.label ? (
+          <TaskLabelDot color={section.label.color} archived={section.label.archivedAt !== null} />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="size-2.5 rounded-full border border-dashed border-fg-subtle"
+          />
+        )}
+        <span className="truncate">{label}</span>
+        <span className="font-normal text-fg-subtle tabular-nums">{section.tasks.length}</span>
+        {section.note && (
+          <span className="ml-auto shrink-0 font-normal text-fg-subtle">{section.note}</span>
+        )}
+      </h2>
+    );
+  }
   if (item.kind === "project-header")
     return (
       <h2

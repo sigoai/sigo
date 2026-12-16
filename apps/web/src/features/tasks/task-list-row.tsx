@@ -65,6 +65,7 @@ export interface TaskListRowProps {
   readonly canMutate: boolean;
   readonly activePicker: ActiveRowPickerKind | null;
   readonly labels?: WorkspaceTaskLabels;
+  readonly excludedLabelId?: string | undefined;
   readonly onActivePickerChange: (picker: ActiveRowPickerKind | null) => void;
   readonly onSelectRow: () => void;
   readonly onOpenTask: () => void;
@@ -91,6 +92,7 @@ export function TaskListRow({
   canMutate,
   activePicker,
   labels,
+  excludedLabelId,
   onActivePickerChange,
   onSelectRow,
   onOpenTask,
@@ -275,8 +277,8 @@ export function TaskListRow({
         readOnly={!canMutate}
       />
 
-      {/* Due date badge (shown only within 7 days or overdue; picker still opens via Shift+D) */}
-      {canMutate ? (
+      {/* The keyboard shortcut mounts a picker even when the row has no due date badge. */}
+      {canMutate && (showDue || activePicker === "dueDate") ? (
         <TaskDueDatePicker
           value={task.dueDate}
           now={now}
@@ -341,6 +343,7 @@ export function TaskListRow({
           task={task}
           labels={labels}
           mode="row"
+          excludedLabelId={excludedLabelId}
           canMutate={canMutate}
           open={activePicker === "labels"}
           onOpenChange={(open) => onActivePickerChange(open ? "labels" : null)}

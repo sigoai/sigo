@@ -16,6 +16,7 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 // multiple real Chromium browser contexts with zero retries.
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
+const EXTRA_PERFORMANCE_LABELS = process.env.SIGO_PERF_LABELS === "500" ? 498 : 0;
 const SHOT_DPR = process.env.SIGO_DESIGN_SHOTS ? 2 : 1;
 
 test.use({
@@ -432,6 +433,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           ownerAccountIds: [owner.accountId, mei.accountId],
           nested: true,
           labels: true,
+          extraLabels: EXTRA_PERFORMANCE_LABELS,
         }),
       });
       expect(seedRes.status).toBe(200);
@@ -663,6 +665,40 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       await ownerPage.getByRole("radio", { name: "All tasks" }).click();
       expect.soft(groupSwitchMs, "local group switch renders within 50 ms").toBeLessThanOrEqual(50);
 
+      // Measure the actual Label display switch over the same unfiltered 10,000 Tasks.
+      await ownerPage.getByRole("button", { name: "Display" }).click();
+      const labelGroupOption = ownerPage.getByRole("menuitemradio", { name: "Label", exact: true });
+      const labelGroupMs = await labelGroupOption.evaluate(async (option) => {
+        if (!(option instanceof HTMLElement)) throw new Error("Missing Label grouping option");
+        const start = performance.now();
+        option.click();
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        return performance.now() - start;
+      });
+      await expect(ownerPage.getByText("7000 open", { exact: true })).toBeVisible();
+      const taskGroups = ownerPage.getByRole("region", { name: "Task groups" });
+      await expect(taskGroups.getByRole("heading", { name: /Checkout\s*1000/ })).toBeVisible();
+      await expect(
+        taskGroups.getByText("Benchmark payment workflow task #9991", { exact: true }),
+      ).toBeVisible();
+      await taskGroups.evaluate((section) => {
+        section.scrollTop = 36_041;
+      });
+      await expect(taskGroups.getByRole("heading", { name: /Safari\s*1000/ })).toBeVisible();
+      await expect(
+        taskGroups.getByText("Benchmark payment workflow task #9991", { exact: true }),
+      ).toBeVisible();
+      expect
+        .soft(labelGroupMs, "local Label grouping renders within 50 ms")
+        .toBeLessThanOrEqual(50);
+      await ownerPage.getByRole("button", { name: "Display" }).click();
+      await ownerPage.getByRole("menuitemradio", { name: "Status", exact: true }).click();
+      await taskGroups.evaluate((section) => {
+        section.scrollTop = 0;
+      });
+
       // 3c. Offline/local Cmd+K search over 10,000 Tasks (identifier and title only, ADR-0065)
       await ownerPage.keyboard.press(`${MOD}+k`);
       const paletteDialog = ownerPage.locator("[data-command-palette]");
@@ -777,6 +813,8 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
             cachedSkeletonSeen: cachedReloadProbe.skeletonSeen,
             filterMs: Math.round(filterMs * 10) / 10,
             labelFilterMs: Math.round(labelFilterMs * 10) / 10,
+            assignableLabels: EXTRA_PERFORMANCE_LABELS + 2,
+            labelGroupMs: Math.round(labelGroupMs * 10) / 10,
             groupSwitchMs: Math.round(groupSwitchMs * 10) / 10,
             searchMs: Math.round(searchMs * 10) / 10,
             remoteEditVisibleMs,

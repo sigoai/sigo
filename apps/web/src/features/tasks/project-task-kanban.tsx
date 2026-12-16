@@ -11,6 +11,7 @@ import { type DragEvent, useRef, useState } from "react";
 
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
+import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 
 export function ProjectTaskKanban({
   groups,
@@ -24,19 +25,8 @@ export function ProjectTaskKanban({
   now,
   onOpenTask,
   onChangeStatus,
-}: {
-  readonly groups: readonly TaskCategoryGroup[];
-  readonly tasksById: ReadonlyMap<string, TaskRow>;
-  readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
-  readonly statuses: readonly TaskStatusRow[];
-  readonly memberNameById: ReadonlyMap<string, string>;
-  readonly canMutate: boolean;
-  readonly hasFilters?: boolean;
-  readonly onlyClosed?: boolean;
-  readonly now: number;
-  readonly onOpenTask: (task: TaskRow) => void;
-  readonly onChangeStatus: (task: TaskRow, statusId: string) => void;
-}) {
+  labels,
+}: ProjectTaskKanbanProps) {
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const draggedTask = useRef<TaskRow | null>(null);
   const tasksByStatus = new Map<string, TaskRow[]>();
@@ -114,6 +104,7 @@ export function ProjectTaskKanban({
                     }
                     progress={progressByParent.get(task.id)}
                     canMutate={canMutate}
+                    labels={labels}
                     now={now}
                     ownerName={
                       task.ownerId ? (memberNameById.get(task.ownerId) ?? "Former member") : null
@@ -167,4 +158,19 @@ export function ProjectTaskKanban({
       )}
     </section>
   );
+}
+
+export interface ProjectTaskKanbanProps {
+  readonly groups: readonly TaskCategoryGroup[];
+  readonly tasksById: ReadonlyMap<string, TaskRow>;
+  readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
+  readonly statuses: readonly TaskStatusRow[];
+  readonly memberNameById: ReadonlyMap<string, string>;
+  readonly canMutate: boolean;
+  readonly hasFilters?: boolean;
+  readonly onlyClosed?: boolean;
+  readonly now: number;
+  readonly onOpenTask: (task: TaskRow) => void;
+  readonly onChangeStatus: (task: TaskRow, statusId: string) => void;
+  readonly labels?: WorkspaceTaskLabels | undefined;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
 
-import type { VirtualListItem } from "./task-list-items.ts";
+import { taskOccurrence, type VirtualListItem } from "./task-list-items.ts";
 import type { ActiveRowPickerKind } from "./task-list-row.tsx";
 import type { TaskLayout } from "./task-list-toolbar.tsx";
 import { isEditableShortcutTarget, isTaskComposingKey } from "./task-undo-stack.ts";
@@ -13,6 +13,7 @@ interface UseTaskListKeyboardOptions {
   readonly flatItems: readonly VirtualListItem[];
   readonly visibleTaskIds: readonly string[];
   readonly activeTaskId: string | null;
+  readonly idsByOccurrence: ReadonlyMap<string, string>;
   readonly onOpenTask: (task: import("@sigo/tasks/contract").TaskRow) => void;
   readonly openNewTask: (task?: undefined, projectId?: string) => void;
   readonly deleteTask: (task: import("@sigo/tasks/contract").TaskRow) => void;
@@ -33,6 +34,7 @@ export function useTaskListKeyboard({
   flatItems,
   visibleTaskIds,
   activeTaskId,
+  idsByOccurrence,
   onOpenTask,
   openNewTask,
   deleteTask,
@@ -62,7 +64,10 @@ export function useTaskListKeyboard({
     }
 
     if (layout === "kanban") return;
-    if (canMutate && onSelectionShortcut(event, activeTaskId)) {
+    if (
+      canMutate &&
+      onSelectionShortcut(event, activeTaskId ? (idsByOccurrence.get(activeTaskId) ?? null) : null)
+    ) {
       event.preventDefault();
       return;
     }
@@ -98,7 +103,7 @@ export function useTaskListKeyboard({
       }
       const task = flatItems.find(
         (item): item is Extract<VirtualListItem, { kind: "task" }> =>
-          item.kind === "task" && item.task.id === activeTaskId,
+          item.kind === "task" && taskOccurrence(item) === activeTaskId,
       )?.task;
       if (task) {
         event.preventDefault();
@@ -154,7 +159,7 @@ export function useTaskListKeyboard({
     ) {
       const task = flatItems.find(
         (item): item is Extract<VirtualListItem, { kind: "task" }> =>
-          item.kind === "task" && item.task.id === activeTaskId,
+          item.kind === "task" && taskOccurrence(item) === activeTaskId,
       )?.task;
       if (task) {
         event.preventDefault();

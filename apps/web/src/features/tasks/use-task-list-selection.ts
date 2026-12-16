@@ -17,6 +17,7 @@ export function useTaskListSelection(
   enabled: boolean,
   groups: readonly TaskCategoryGroup[],
   visibleIds: readonly string[],
+  visibleOccurrences: readonly string[] = visibleIds,
 ) {
   const [selection, setSelection] = useState(emptySelection);
   const tasks = new Map<string, TaskRow>();
@@ -43,14 +44,15 @@ export function useTaskListSelection(
     setSelection({ ids: next, anchor });
   }
 
-  function toggleRow(id: string, range: boolean) {
-    const start = range && selection.anchor !== null ? visibleIds.indexOf(selection.anchor) : -1;
-    const end = visibleIds.indexOf(id);
+  function toggleRow(id: string, range: boolean, occurrence: string = id) {
+    const start =
+      range && selection.anchor !== null ? visibleOccurrences.indexOf(selection.anchor) : -1;
+    const end = visibleOccurrences.indexOf(occurrence);
     const targets =
       start >= 0 && end >= 0
         ? visibleIds.slice(Math.min(start, end), Math.max(start, end) + 1)
         : [id];
-    select(targets, !ids.has(id), id);
+    select(targets, !ids.has(id), occurrence);
   }
 
   function groupToggle(targets: readonly string[]): TaskSelectionToggle {
