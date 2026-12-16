@@ -118,7 +118,10 @@ async function checkPublicReviewStates(
   await capture(page, "DeskExplainerPublicReview", "suspicious");
   await suspicious.getByRole("button", { name: "Changes since v1" }).click();
   const diff = suspicious.frameLocator('iframe[title="Public preview"]');
-  await expect(diff.locator('[data-sigo-change-kind="modified"]')).toHaveCount(1);
+  const modified = diff.locator('[data-sigo-change-kind="modified"]');
+  await expect(modified).toHaveCount(2);
+  await expect(modified.getByText("Updated retry contract", { exact: true })).toBeVisible();
+  await expect(modified.filter({ hasText: "Page styling changed" })).toBeVisible();
   await expect(diff.locator('[data-sigo-change-kind="added"]').first()).toBeVisible();
   await expect(diff.locator('[data-sigo-change-kind="removed"]').first()).toBeVisible();
   await capture(page, "DeskExplainerPublicReview", "update");

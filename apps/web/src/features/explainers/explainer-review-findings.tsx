@@ -85,7 +85,7 @@ export function ExplainerReviewFindings({
         {findings.map((finding) => (
           <li key={finding.id} className="flex items-start gap-2">
             <span
-              className={`grid size-5 shrink-0 place-content-center rounded-full text-caption ${finding.blocking ? "bg-danger text-fg-on-danger" : "bg-fill-regular text-fg"}`}
+              className={`grid size-5 shrink-0 place-content-center rounded-capsule text-caption ${finding.blocking ? "bg-danger text-fg-on-danger" : "bg-fill-regular text-fg"}`}
             >
               {finding.id}
             </span>
