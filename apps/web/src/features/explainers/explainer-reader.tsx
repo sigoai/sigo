@@ -305,6 +305,10 @@ export function ExplainerReader({
               onFrameEscape={inset?.close}
               inactive={comparing}
               searchMatch={match?.version === displayed.version ? match.text : undefined}
+              openVersion={(requested) => {
+                if (requested === latest?.version) showLatest();
+                else setEarlierVersion(requested);
+              }}
             />
             {earlierVersion !== undefined && !chosen && !comparing && (
               <div

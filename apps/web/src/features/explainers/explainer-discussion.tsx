@@ -1,8 +1,10 @@
 import type { FollowUp, SelectionRect } from "@sigo/explainers/contract";
+import { Link } from "@tanstack/react-router";
 import { ArrowUp, Clock, MessageSquare, Quote, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button, TabsContent } from "../../ui/index.ts";
+import { terminalLink } from "../terminals/terminal-links.ts";
 import type { FollowUpComputer } from "./use-explainer-follow-ups.ts";
 
 export function DiscussionButton({
@@ -220,6 +222,7 @@ export function FollowUpThreads({
   marks,
   withdraw,
   renderRetarget,
+  openVersion,
   failed,
   pending,
 }: {
@@ -228,6 +231,7 @@ export function FollowUpThreads({
   marks: ReadonlyMap<string, unknown> | undefined;
   withdraw: (item: FollowUp) => void;
   renderRetarget: (item: FollowUp) => ReactNode;
+  openVersion: (version: number) => void;
   failed: boolean;
   pending: boolean;
 }) {
@@ -283,13 +287,66 @@ export function FollowUpThreads({
                 {renderRetarget(item)}
               </div>
             ) : (
-              <span className="text-body-sm text-fg-muted">Withdrawn</span>
+              <FollowUpOutcome item={item} retry={renderRetarget} />
+            )}
+            {item.publishedVersion && (
+              <Button
+                type="button"
+                size="small"
+                variant="ghost"
+                className="justify-self-start"
+                onClick={() => item.publishedVersion && openVersion(item.publishedVersion)}
+              >
+                See it in v{item.publishedVersion}
+              </Button>
             )}
           </article>
         );
       })}
     </>
   );
+}
+
+function FollowUpOutcome({
+  item,
+  retry,
+}: {
+  item: FollowUp;
+  retry: (item: FollowUp) => ReactNode;
+}) {
+  if (item.status === "answered") {
+    return (
+      <div className="grid gap-1 text-body">
+        <p className="m-0 text-body-sm font-medium text-fg-muted">New agent</p>
+        <p className="m-0 wrap-anywhere whitespace-pre-wrap">{item.answer}</p>
+      </div>
+    );
+  }
+  if (item.status === "active") {
+    return (
+      <div className="flex items-center gap-2 text-body-sm text-fg-muted">
+        In progress
+        {item.terminal && (
+          <Link {...terminalLink({ environmentId: item.environmentId, ...item.terminal })}>
+            Open
+          </Link>
+        )}
+      </div>
+    );
+  }
+  if (item.status === "failed") {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-fg-muted">
+        {item.failure === "repository-unavailable"
+          ? "The repository is unavailable on this computer."
+          : item.failure === "agent-exited"
+            ? "The agent stopped before answering."
+            : "The computer couldn't deliver this follow-up."}
+        {retry(item)}
+      </div>
+    );
+  }
+  return <span className="text-body-sm text-fg-muted">Withdrawn</span>;
 }
 
 export function DiscussionRailShell({

@@ -1,3 +1,4 @@
+import { createPublicKey, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -5,8 +6,16 @@ import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { signEnvRequest } from "../../apps/server/test/cloud-environment-helpers.ts";
+import { createEnvironment, link } from "../../apps/server/test/environments.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { addWorkspaceMember, seedWorkspaces } from "../../apps/server/test/workspaces.ts";
+import {
+  followUpHash,
+  followUpSigningBytes,
+  normalizeFollowUpSignature,
+  type FollowUpIntent,
+} from "../../contexts/explainers/src/contract.ts";
 import { signInAs, startAccountSite, startAccountWebHost } from "./account-fixture.ts";
 import { seedSinglePaneSpace } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
@@ -276,6 +285,105 @@ test("a Trusted device can queue for an offline Computer and reopen the saved qu
     );
   } finally {
     await web.dispose();
+  }
+});
+
+test("shows the new agent answer and opens the exact resulting version", async ({ page }) => {
+  const site = await startAccountSite({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  try {
+    const { service } = site;
+    const owner = await createTestAccount(await service.d1());
+    const environment = createEnvironment();
+    expect((await link(service, owner, environment, "Studio Mac")).status).toBe(200);
+    const sourceNote = "Based on the synchronization contract.";
+    const base = "/v1/explainers";
+    async function post(path: string, value: unknown, fromEnvironment = false) {
+      const body = JSON.stringify(value);
+      const authorization = fromEnvironment
+        ? signEnvRequest(environment, "POST", path, body)
+        : `Bearer ${owner.sessionToken}`;
+      return service.fetch(path, {
+        method: "POST",
+        headers: { Authorization: authorization, "Content-Type": "application/json" },
+        body,
+      });
+    }
+    const title = "Follow-up receipt";
+    const initial = await post(base, { title, html: pageHtml, sourceNote });
+    expect(initial.status).toBe(201);
+    const { id } = z.object({ id: z.uuid() }).parse(await initial.json());
+    const followUpId = crypto.randomUUID();
+    const intent: FollowUpIntent = {
+      id,
+      followUpId,
+      environmentId: environment.id,
+      revision: 1,
+      version: 1,
+      htmlDigest: await followUpHash(pageHtml),
+      sourceNoteDigest: await followUpHash(sourceNote),
+      anchor: {
+        kind: "text",
+        path: "/main[1]/p[1]",
+        quote: "recorded",
+        prefix: "Changes are ",
+        suffix: " in sequence.",
+        uniqueAtCapture: true,
+        start: 12,
+        end: 20,
+      },
+      question: "What happens if the agent reconnects?",
+    };
+    const signature = sign("sha256", followUpSigningBytes(owner.accountId, intent), {
+      key: environment.signingKey,
+      dsaEncoding: "ieee-p1363",
+    });
+    expect(
+      (
+        await post(`${base}/${id}/follow-ups`, {
+          ...intent,
+          publicKey: createPublicKey(environment.signingKey).export({ format: "jwk" }),
+          signature: normalizeFollowUpSignature(new Uint8Array(signature).buffer),
+        })
+      ).status,
+    ).toBe(201);
+    const attempt = crypto.randomUUID();
+    const delivery = `${base}/delivery/${environment.id}`;
+    const claim = { id, followUpId, revision: 1, attempt };
+    expect((await post(`${delivery}/claim`, claim, true)).status).toBe(200);
+    const answer = "The agent reads from its last saved cursor.";
+    expect(
+      (await post(`${delivery}/outcome`, { ...claim, state: "answered", answer }, true)).status,
+    ).toBe(200);
+    const html = pageHtml.replace("</main>", "<p>Resume from the last saved cursor.</p></main>");
+    expect((await post(base, { id, publishId: attempt, title, html, sourceNote })).status).toBe(
+      201,
+    );
+    expect(
+      (await post(`${delivery}/outcome`, { ...claim, state: "revision", version: 2 }, true)).status,
+    ).toBe(200);
+    expect((await post(base, { id, title, html: pageHtml, sourceNote })).status).toBe(201);
+
+    const listed = await service.fetch(`${base}/${id}/follow-ups`, {
+      headers: { Authorization: `Bearer ${owner.sessionToken}` },
+    });
+    expect(await listed.json()).toMatchObject({ items: [{ followUpId, publishedVersion: 2 }] });
+    await signInAs(page, service, owner.sessionToken);
+    await page.goto(site.entry);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await page.getByRole("link", { name: /Follow-up receipt/ }).click();
+    await page.getByRole("button", { name: "Discussion, 1 follow-up" }).click();
+    const rail = page.getByRole("complementary", { name: "Discussion" });
+    await expect(rail.getByText(intent.question)).toBeVisible();
+    await expect(rail.getByText("New agent", { exact: true })).toBeVisible();
+    await expect(rail.getByText(answer)).toBeVisible();
+    await rail.getByRole("button", { name: "See it in v2" }).click();
+    await expect(
+      page
+        .frameLocator('iframe[title="Explainer content"]')
+        .getByText("Resume from the last saved cursor."),
+    ).toBeVisible();
+  } finally {
+    await site.dispose();
   }
 });
 

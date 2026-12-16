@@ -29,6 +29,10 @@ import {
   explainerInitialSyncEvents,
   explainerSyncRouter,
   type ExplainerContent,
+  type FollowUpClaim,
+  type FollowUpDeliveryScope,
+  type FollowUpJob,
+  type FollowUpOutcome,
   type ExplainerResult,
   type ValidatedPublication,
 } from "@sigo/explainers/server";
@@ -301,6 +305,18 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
 
   withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
     return this.kernel.followUps.withdraw(input);
+  }
+
+  pullFollowUp(environmentId: string, days: ExplainerHistoryDays): Promise<FollowUpJob | null> {
+    return this.kernel.followUps.pull(environmentId, days);
+  }
+
+  claimFollowUp(scope: FollowUpDeliveryScope, input: FollowUpClaim): Promise<boolean> {
+    return this.kernel.followUps.claim(scope, input);
+  }
+
+  recordFollowUpOutcome(scope: FollowUpDeliveryScope, input: FollowUpOutcome): Promise<boolean> {
+    return this.kernel.followUps.outcome(scope, input);
   }
 
   retainDepartedShares(workspaceId: string): Promise<void> {

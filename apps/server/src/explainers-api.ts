@@ -27,6 +27,7 @@ import {
 } from "./account-sync-auth.ts";
 import { isActiveAccountLink, readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
+import { handleExplainerDelivery, EXPLAINER_DELIVERY_PATH } from "./explainer-delivery-api.ts";
 import { accountWorkspaceExplainerBytes } from "./explainer-departures.ts";
 import { handlePublicLink, PUBLIC_LINK_PATH } from "./explainer-public-api.ts";
 import { handleExplainerSharing, searchSharedExplainers } from "./explainer-sharing-api.ts";
@@ -103,6 +104,17 @@ export async function handleExplainersApi(
       return respond(new Response(null, { status: 401 }));
     return stores.getByName(accountId).fetch(request);
   }
+
+  const delivery = EXPLAINER_DELIVERY_PATH.exec(pathname);
+  if (delivery)
+    return respond(
+      await handleExplainerDelivery(request, delivery, {
+        db,
+        stores,
+        accountIsActive,
+        historyDays,
+      }),
+    );
 
   const bearer = /^Bearer (.+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
   if (pathname === EXPLAINER_SEARCH_PATH && bearer && isPersonalAccessTokenBearer(bearer))

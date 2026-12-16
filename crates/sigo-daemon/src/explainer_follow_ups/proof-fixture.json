@@ -1,0 +1,31 @@
+{
+  "intent": {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "followUpId": "11111111-1111-4111-8111-111111111111",
+    "version": 1,
+    "revision": 3,
+    "environmentId": "test-environment",
+    "htmlDigest": "7cK2FARrkgmMnsflMfKsq6e6aNt1Dxey796fGFTwXmo",
+    "sourceNoteDigest": "FMue3yQGSpGyYON2okXK1Vc5_bOWrQw8wf-_oc6OmOc",
+    "anchor": {
+      "kind": "text",
+      "path": "/p[1]",
+      "quote": "🧪",
+      "prefix": "代码 ",
+      "suffix": "",
+      "uniqueAtCapture": true,
+      "start": 3,
+      "end": 5
+    },
+    "question": "What does \"代码\" mean?\nExplain 🧪.",
+    "publicKey": {
+      "kty": "EC",
+      "x": "bTObxG-AOEGjHfOa5On8PYQP11CEko9yeBmbaCpyWG0",
+      "y": "vVp0wTQhVLE9fKLwwMlzbrMRvX2Ay5wehcyO9k9UBqo",
+      "crv": "P-256"
+    },
+    "signature": "zPqPgrpul2wW4Ae-mwG7_jIYGGVFfoGG4dXEt5EN0CpxRBXW-8ZQYQ5EhY5XfbACb2tUIh9sYO-Js8eglUQ27w"
+  },
+  "html": "<!doctype html><p>代码 🧪</p>",
+  "sourceNote": "依据\n原文"
+}

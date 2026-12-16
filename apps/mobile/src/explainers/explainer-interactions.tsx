@@ -3,6 +3,7 @@ import type {
   SelectionAnchor,
   SharedExplainerVersion,
 } from "@sigo/explainers/contract";
+import type { TerminalReference } from "@sigo/terminals/contract";
 import { setStringAsync } from "expo-clipboard";
 import { use } from "react";
 import { View } from "react-native";
@@ -33,6 +34,7 @@ export function MobileExplainerInteractions({
   documentKey,
   find,
   onUnavailable,
+  openTerminal,
 }: {
   access: MobileExplainerAccess;
   body: Body;
@@ -40,6 +42,7 @@ export function MobileExplainerInteractions({
   documentKey: string;
   find: string;
   onUnavailable: () => void;
+  openTerminal?: ((reference: TerminalReference) => void) | undefined;
 }) {
   const navigation = use(MobileExplainerContext);
   const ask = useSheetWith<AskSubject>();
@@ -182,6 +185,7 @@ export function MobileExplainerInteractions({
             workspace={workspaceName}
             version={body.version.version}
             onRetarget={(followUp) => discussion.controller.confirm({ followUp })}
+            openTerminal={openTerminal}
             onAskAboutComment={
               owner &&
               ((thread) =>

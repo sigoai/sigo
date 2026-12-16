@@ -163,16 +163,20 @@ function ExplainerFollowUpComposer({
               {computer?.label ?? "Choose computer"}
             </Button>
             <Button
-              accessibilityLabel={retarget ? "Move follow-up" : "Send"}
+              accessibilityLabel={
+                retarget && subject.followUp.status !== "failed" ? "Move follow-up" : "Send"
+              }
               disabled={
                 !computer ||
                 !draft.trim() ||
-                (retarget && computer.id === subject.followUp.environmentId)
+                (retarget &&
+                  subject.followUp.status !== "failed" &&
+                  computer.id === subject.followUp.environmentId)
               }
               loading={change.isPending}
               onPress={() => void send()}
             >
-              {retarget ? "Move follow-up" : "Send"}
+              {retarget && subject.followUp.status !== "failed" ? "Move follow-up" : "Send"}
             </Button>
           </View>
           {choosing &&
