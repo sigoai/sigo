@@ -18,10 +18,14 @@ import {
   updateTaskOptimistically,
 } from "@sigo/tasks/client";
 import {
+  CREATE_MANY_TASKS_MUTATION,
+  CREATE_TASK_MUTATION,
   DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   TASKS_RESOLVE_PATH,
+  UPDATE_TASK_MUTATION,
+  createManyTasksResultSchema,
 } from "@sigo/tasks/contract";
 import { openWorkspaceSyncSession } from "@sigo/workspaces/client";
 import { WORKSPACE_SYNC_PROTOCOL, workspaceSyncPath } from "@sigo/workspaces/contract";
@@ -168,6 +172,95 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
     }
   });
 
+  it("persists plain-text agent attribution through Workspace sync and rejects invalid reasons", async () => {
+    const service = await startService();
+    activeService = service;
+    const d1 = await service.d1();
+    const mei = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+    const workspace = await createWorkspaceViaApi(service, mei.sessionToken, {
+      name: "Payments",
+      key: "PAY",
+    });
+    const session = openWorkspaceSyncSession({
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => mei.sessionToken,
+      collections: TASK_SYNC_COLLECTIONS,
+      connectWebSocket: createMiniflareConnector(service),
+      fetch: createMiniflareFetch(service),
+    });
+    const via = "<i>Codex</i>";
+    const reason = "🧪".repeat(199) + "測";
+    try {
+      await session.ready;
+      await session.mutate({
+        mutationId: "create-attributed",
+        type: CREATE_TASK_MUTATION,
+        payload: { id: "checkout", title: "Fix checkout", via, reason },
+      });
+      for (const [mutationId, fields] of [
+        ["missing-via", { reason: "Only the reason" }],
+        ["long-reason", { via, reason: reason + "試" }],
+        ["multiline-reason", { via, reason: "First line\nSecond line" }],
+        ["unicode-line-break", { via, reason: "First line\u2028Second line" }],
+      ] as const) {
+        await expect(
+          session.mutateOverHttp({
+            mutationId,
+            type: UPDATE_TASK_MUTATION,
+            payload: { id: "checkout", title: "Rejected update", ...fields },
+          }),
+        ).rejects.toThrow("Invalid Task write attribution.");
+      }
+      await session.mutate({
+        mutationId: "optional-reason",
+        type: UPDATE_TASK_MUTATION,
+        payload: { id: "checkout", priority: "high", via },
+      });
+      const events = await listTaskEvents(session, "checkout");
+      expect(events).toMatchObject([
+        { kind: "created", actorAccountId: mei.accountId, actorName: "Mei", via, reason },
+        { kind: "priority_changed", actorAccountId: mei.accountId, via },
+      ]);
+      expect(events[1]).not.toHaveProperty("reason");
+
+      const batch = await session.mutate({
+        mutationId: "add-checkout-subtask",
+        type: CREATE_MANY_TASKS_MUTATION,
+        payload: {
+          tasks: [{ id: "checkout-subtask", title: "Check Safari", parentTaskId: "checkout" }],
+          via,
+          reason: "Track the WebKit check.",
+        },
+      });
+      const { operationId } = createManyTasksResultSchema.parse(batch.result);
+      await session.mutate({
+        mutationId: "undo-checkout-subtask",
+        type: CREATE_MANY_TASKS_MUTATION,
+        payload: { undoOperationId: operationId, via, reason: "The check already exists." },
+      });
+      expect((await listTaskEvents(session, "checkout")).at(-1)).toMatchObject({
+        kind: "sub_tasks_added",
+        actorAccountId: mei.accountId,
+        via,
+        reason: "Track the WebKit check.",
+      });
+      expect(await listTaskEvents(session, "checkout-subtask")).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "created", actorAccountId: mei.accountId, via }),
+          expect.objectContaining({
+            kind: "deleted",
+            actorAccountId: mei.accountId,
+            via,
+            reason: "The check already exists.",
+          }),
+        ]),
+      );
+    } finally {
+      session.close();
+    }
+  });
+
   it("enforces Guest read-only, forbids Guest as Task owner, and clears owner + records event when member is removed", async () => {
     const service = await startService();
     activeService = service;
@@ -246,6 +339,18 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
       await expect(deleteTaskOptimistically(sessionViewer, { id: created.id })).rejects.toThrow(
         /read-only/i,
       );
+      await expect(
+        sessionViewer.mutateOverHttp({
+          mutationId: "guest-attributed",
+          type: UPDATE_TASK_MUTATION,
+          payload: {
+            id: created.id,
+            title: "Nope",
+            via: "Codex",
+            reason: "Guest write",
+          },
+        }),
+      ).rejects.toThrow(/read-only/i);
 
       let revokedReason: string | null = null;
       sessionLeen.subscribe(() => {

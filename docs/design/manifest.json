@@ -6776,7 +6776,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added|agent-labels",
+        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added",
         "width": "wide|narrow",
         "platform": "desktop"
       },
@@ -6787,13 +6787,41 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added|agent-labels",
+        "state": "agent-labels",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-event-row.tsx#ActivityEventRow"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-attribution.spec.ts#shows Task Activity attribution and groups label changes in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added",
         "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "agent-labels",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-activity-event-row.tsx#ActivityEventRow"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-attribution.spec.ts#shows Task Activity attribution and groups label changes",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",

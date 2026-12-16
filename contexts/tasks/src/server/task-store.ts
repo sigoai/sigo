@@ -65,6 +65,7 @@ import {
   toStatusRow,
   toTaskRow,
 } from "./task-store-schema.ts";
+import { withTaskWriteAttribution } from "./task-write-attribution.ts";
 
 export { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 
@@ -77,18 +78,20 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
   return {
     name: "tasks",
     migrations: TASKS_DO_MIGRATIONS,
-    mutations: {
-      [CREATE_TASK_MUTATION]: handleCreateTask,
-      [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
-      [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
-      [UPDATE_TASK_MUTATION]: handleUpdateTask,
-      [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
-      [UNDO_TASK_DISPOSITION_MUTATION]: handleUndoTaskDisposition,
-      [MOVE_TASK_MUTATION]: handleMoveTask,
-      [DELETE_TASK_MUTATION]: handleDeleteTask,
-      [RESTORE_TASK_MUTATION]: handleRestoreTask,
-      [COMMENT_TASK_MUTATION]: handleCommentTask,
-    },
+    mutations: Object.fromEntries(
+      Object.entries({
+        [CREATE_TASK_MUTATION]: handleCreateTask,
+        [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
+        [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
+        [UPDATE_TASK_MUTATION]: handleUpdateTask,
+        [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
+        [UNDO_TASK_DISPOSITION_MUTATION]: handleUndoTaskDisposition,
+        [MOVE_TASK_MUTATION]: handleMoveTask,
+        [DELETE_TASK_MUTATION]: handleDeleteTask,
+        [RESTORE_TASK_MUTATION]: handleRestoreTask,
+        [COMMENT_TASK_MUTATION]: handleCommentTask,
+      }).map(([type, handler]) => [type, withTaskWriteAttribution(handler)]),
+    ),
     queries: {
       [LIST_TASK_EVENTS_QUERY]: handleListEventsQuery,
       [LIST_PROJECT_TASK_COMPLETIONS_QUERY]: handleProjectCompletionsQuery,
@@ -227,7 +230,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
               txCtx.now,
               row.id,
             );
-            recordTaskEvent(txCtx.tx, {
+            recordTaskEvent(txCtx, {
               taskId: row.id,
               kind: "owner_cleared",
               actorAccountId: null,

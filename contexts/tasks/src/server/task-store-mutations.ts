@@ -160,7 +160,7 @@ export function createTask(
     ctx.now,
   );
 
-  const creationEventId = recordTaskEvent(ctx.tx, {
+  const creationEventId = recordTaskEvent(ctx, {
     taskId: input.id,
     kind: "created",
     actorAccountId: ctx.actorAccountId,
@@ -365,7 +365,7 @@ export function applyTaskUpdate(ctx: WorkspaceMutationContext, input: UpdateTask
 
   const previousCategory = nextStatusRow && readStatusById(ctx.tx, existing.status_id)?.category;
   for (const ev of events) {
-    const eventId = recordTaskEvent(ctx.tx, {
+    const eventId = recordTaskEvent(ctx, {
       taskId: existing.id,
       kind: ev.kind,
       actorAccountId: ctx.actorAccountId,

@@ -60,7 +60,7 @@ export function applyTaskLabelDiff(
     .filter(({ id }) => !nextTargets.has(id))
     .map(({ id, name }) => ({ id, name }));
   if (addedLabels.length || removedLabels.length) {
-    recordTaskEvent(ctx.tx, {
+    recordTaskEvent(ctx, {
       taskId,
       kind: "labels_changed",
       actorAccountId: ctx.actorAccountId,

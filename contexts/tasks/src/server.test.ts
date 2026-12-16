@@ -157,7 +157,7 @@ describe("Task SQLite v3 upgrade", () => {
         kernel.ensureMigrated();
 
         expect(listAppliedMigrations(store, "tasks").map(({ version }) => version)).toEqual([
-          1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+          1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
         ]);
         const migrated = store.all("SELECT * FROM tasks");
         expect(migrated).toEqual(originalTasks.map((task) => expect.objectContaining(task)));
@@ -341,7 +341,13 @@ describe("createTasksWorkspaceModule", () => {
         accountId: "member-1",
         mutationId: "m-upd-status",
         type: UPDATE_TASK_MUTATION,
-        payload: { id: "task-1", statusId: "status_in_progress", dueDate: "2026-12-25" },
+        payload: {
+          id: "task-1",
+          statusId: "status_in_progress",
+          dueDate: "2026-12-25",
+          via: "Codex",
+          reason: "A WebKit test now reproduces it.",
+        },
       });
       const parsedAfterStatus = updateTaskResultSchema.parse(afterStatus.result);
       expect(parsedAfterStatus.task.priority).toBe("urgent");
@@ -380,6 +386,14 @@ describe("createTasksWorkspaceModule", () => {
         payload: { taskId: "task-1" },
       });
       const { events } = listTaskEventsResultSchema.parse(eventsRaw);
+      for (const event of events.slice(2, 4)) {
+        expect(event).toMatchObject({
+          actorAccountId: "member-1",
+          via: "Codex",
+          reason: "A WebKit test now reproduces it.",
+        });
+      }
+      expect(events[0]).not.toHaveProperty("via");
       expect(
         events.map((e) => ({
           kind: e.kind,
