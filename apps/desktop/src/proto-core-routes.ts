@@ -38,6 +38,7 @@ import { ProtoCoreUnavailableError, streamProtoEnvironment } from "@sigo/environ
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 
 import { dispatchProtoAccessRoute } from "./proto-access-routes.ts";
+import { dispatchProtoBotsRoute } from "./proto-bots-routes.ts";
 import { MAX_LOCAL_API_BODY_BYTES, parseJsonBody } from "./proto-http-utils.ts";
 import { dispatchProtoInboxRoute } from "./proto-inbox-routes.ts";
 import { dispatchProtoNotificationsRoute } from "./proto-notifications-routes.ts";
@@ -180,6 +181,9 @@ export async function dispatchProtoOwnerRoute(
 
   const notificationsReply = await dispatchProtoNotificationsRoute(unix, request);
   if (notificationsReply) return notificationsReply;
+
+  const botsReply = await dispatchProtoBotsRoute(unix, request);
+  if (botsReply) return botsReply;
 
   const pathname = request.path.split("?", 1)[0] ?? request.path;
   if (request.body && request.body.byteLength > MAX_LOCAL_API_BODY_BYTES) {

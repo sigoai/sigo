@@ -450,11 +450,11 @@ test("查看者增大窗格字号后可恢复跟随外观，操作者和共享�
     await openFontMenu();
     await page.getByRole("menuitem", { name: "Follow appearance (14 px)" }).click();
     await expect(output(page)).toHaveAttribute("data-scene-font-size", "14");
-    await page.getByRole("button", { name: "Jump to terminal or Space" }).press("Enter");
-    const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.getByRole("combobox").fill("Page up");
-    await palette.getByRole("option", { name: /^Page up/ }).click();
-    await expect(palette).toBeHidden();
+    // Local history review stays on the viewer: pointer hover and wheel never claim input ownership or resize the PTY.
+    const viewerBox = await output(page).boundingBox();
+    if (!viewerBox) throw new Error("Expected a laid-out viewer terminal.");
+    await page.mouse.move(viewerBox.x + viewerBox.width / 2, viewerBox.y + viewerBox.height / 2);
+    await page.mouse.wheel(0, -1_000);
     await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible();
     await expect.poll(writerViewState).toEqual(writerBefore);
     await output(page).screenshot({ path: testInfo.outputPath("viewer-history.png") });
@@ -512,7 +512,7 @@ test("备用屏恢复主屏的第一下回看留在查看端，不改变输入�
     await page.goto(url.href);
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings
-      .getByRole("searchbox", { name: "Search actions, keys or scope" })
+      .getByRole("searchbox", { name: "Search by action, key, or scope" })
       .fill("Page up");
     await settings.getByRole("button", { name: "Edit the Page up shortcut" }).click();
     const editor = settings.getByRole("region", { name: "Edit the Page up shortcut" });

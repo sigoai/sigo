@@ -217,11 +217,9 @@ test("公开布局草稿预览和取消不写共享文档，确认分别写一�
     fixture = await splitCore(root);
     const { core, read, probes } = fixture;
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+    const api = await installApiProbe(page, { recordResponses: true });
     await openWorkbench(page, local);
-    let requests = 0;
-    page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/api/layout/edit") requests++;
-    });
+    const editRequests = async () => (await api.requests("/api/layout/edit")).length;
     const start = await read();
     const before = await probes();
     const divider = page.getByRole("separator", { name: "Resize pane" });
@@ -234,7 +232,7 @@ test("公开布局草稿预览和取消不写共享文档，确认分别写一�
     await expect(adjusting).toHaveCount(0);
     await expect(page.getByText("Pane size changed. Start the adjustment again.")).toBeVisible();
     expect((await read()).version).toBe(start.version);
-    expect(requests).toBe(0);
+    expect(await editRequests()).toBe(0);
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(divider).toBeFocused();
     const geometryNotice = page.locator("[data-sonner-toast]").filter({
@@ -262,7 +260,7 @@ test("公开布局草稿预览和取消不写共享文档，确认分别写一�
     await page.keyboard.press("Escape");
     await expect(moving).toHaveCount(0);
     await expect(split).toBeFocused();
-    expect(requests).toBe(0);
+    expect(await editRequests()).toBe(0);
     expect(await read()).toEqual(start);
     await paletteAction(page, "Move tab");
     await expect(moving).toBeFocused();
@@ -273,7 +271,7 @@ test("公开布局草稿预览和取消不写共享文档，确认分别写一�
     await expect(split).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("button", { name: "Jump to terminal or Space" })).toBeFocused();
     expect((await read()).value?.spaces[0]?.tabs.map(({ id }) => id)).toEqual(["other", "split"]);
-    expect(requests).toBe(1);
+    expect(await editRequests()).toBe(1);
 
     await expect(divider).toBeVisible();
     expect((await probes()).map(({ pid, keys }) => [pid, keys])).toEqual(
@@ -294,14 +292,14 @@ test("公开布局草稿预览和取消不写共享文档，确认分别写一�
     await expect(adjusting).toHaveCount(0);
     await expect(divider).toBeFocused();
     await expect(divider).toHaveAttribute("aria-valuenow", "50");
-    expect(requests).toBe(1);
+    expect(await editRequests()).toBe(1);
     await page.keyboard.press("Enter");
     await expect(adjusting).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await read()).version).toBe(start.version + 2);
     await expect(divider).toHaveAttribute("aria-valuenow", "55");
-    expect(requests).toBe(2);
+    expect(await editRequests()).toBe(2);
     const resized = (await read()).value?.spaces[0]?.tabs.find(({ id }) => id === "split");
     expect(resized?.root.children?.map(({ id, size }) => [id, size?.weight])).toEqual([
       ["left", expect.closeTo(1.1, 2)],
@@ -317,7 +315,7 @@ test("公开布局草稿预览和取消不写共享文档，确认分别写一�
     await expect(name).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(split).toBeFocused();
-    expect(requests).toBe(2);
+    expect(await editRequests()).toBe(2);
     await split.dblclick();
     await expect(name).toBeFocused();
     await name.fill("");
@@ -326,13 +324,19 @@ test("公开布局草稿预览和取消不写共享文档，确认分别写一�
     expect((await read()).value?.spaces[0]?.tabs.find(({ id }) => id === "split")?.name).toBe("");
     // After clearing the name, the tab displays by the primary pane's program (consistent with herdr-app), while focus stays in place.
     await expect(tabs.getByRole("tab").nth(1)).toBeFocused();
-    expect(requests).toBe(3);
+    expect(await editRequests()).toBe(3);
     const after = await probes();
     expect(after.map(({ pid, keys }) => [pid, keys])).toEqual(
       before.map(({ pid, keys }) => [pid, keys]),
     );
     await testInfo.attach("布局与隔离 PTY", {
-      body: JSON.stringify({ start, final: await read(), requests, before, after }),
+      body: JSON.stringify({
+        start,
+        final: await read(),
+        requests: await editRequests(),
+        before,
+        after,
+      }),
       contentType: "application/json",
     });
   } finally {
@@ -351,58 +355,41 @@ test("真实 CAS 冲突只发送一次，目标离开时撤销草稿且方向键
   const root = mkdtempSync("/tmp/sigo-layout-cas-");
   let fixture: Awaited<ReturnType<typeof splitCore>> | undefined;
   let local: Awaited<ReturnType<typeof startLocalEnvironment>> | undefined;
-  let release = () => {};
-  const pending = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   try {
     const current = await splitCore(root);
     fixture = current;
     const { core, read, probes, write, value } = current;
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+    const api = await installApiProbe(page, { recordResponses: true });
     await openWorkbench(page, local);
     const before = await probes();
-    const edits: unknown[] = [];
-    await page.route("**/api/layout/edit", async (route) => {
-      edits.push(route.request().postDataJSON()?.intent);
-      await pending;
-      await route.continue();
-    });
+    const editRecords = () => api.requests("/api/layout/edit");
+    await api.hold("/api/layout/edit");
     await paletteAction(page, "Move tab");
     const moving = page.getByRole("dialog", { name: "Move tab" });
     await expect(moving).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
-    await expect.poll(() => edits.length).toBe(1);
+    await expect.poll(() => api.held()).toBe(1);
     const [space] = value.spaces;
     if (!space) throw new Error("缺少 Space");
     await write(1, { spaces: [{ ...space, name: "另一端已改名" }] });
-    const response = page.waitForResponse(
-      (reply) => new URL(reply.url()).pathname === "/api/layout/edit",
-    );
-    release();
-    expect((await response).status()).toBe(409);
+    await api.release();
+    await expect.poll(async () => (await editRecords())[0]?.status).toBe(409);
     await expect(page.getByText("Layout changed. Start the adjustment again.")).toBeVisible();
     await page.screenshot({ path: join(evidenceDir("SIGO-238"), "web-conflict.png") });
-    expect(edits).toEqual([
+    expect((await editRecords()).map(({ body }) => (body as { intent: unknown }).intent)).toEqual([
       { kind: "move-tab", spaceId: "layout-space", tabId: "split", index: 1 },
     ]);
     expect((await read()).version).toBe(2);
-    let invalidRequests = 0;
-    await page.route(
-      "**/api/layout/edit",
-      async (route) => {
-        invalidRequests++;
-        await route.fulfill({ status: 400, json: { code: "invalid_request" } });
-      },
-      { times: 1 },
-    );
+    await api.reject("/api/layout/edit", 400, { code: "invalid_request" });
     await paletteAction(page, "Move tab");
     await expect(moving).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
     await expect(page.getByText("Layout change was invalid and not saved.")).toBeVisible();
-    expect(invalidRequests).toBe(1);
+    await expect.poll(async () => (await editRecords()).length).toBe(2);
+    expect((await editRecords())[1]?.status).toBe(400);
     expect((await read()).version).toBe(2);
     await paletteAction(page, "Move tab");
     await expect(moving).toBeFocused();
@@ -413,17 +400,17 @@ test("真实 CAS 冲突只发送一次，目标离开时撤销草稿且方向键
       "aria-selected",
       "true",
     );
-    expect(edits).toHaveLength(1);
+    expect(await editRecords()).toHaveLength(2);
+    const edits = (await editRecords()).map(({ body }) => (body as { intent: unknown }).intent);
     const after = await probes();
     expect(after.map(({ pid, keys }) => [pid, keys])).toEqual(
       before.map(({ pid, keys }) => [pid, keys]),
     );
     await testInfo.attach("冲突回合与隔离 PTY", {
-      body: JSON.stringify({ edits, invalidRequests, final: await read(), before, after }),
+      body: JSON.stringify({ edits, final: await read(), before, after }),
       contentType: "application/json",
     });
   } finally {
-    release();
     await cleanUp(
       () => local?.dispose(),
       () => fixture?.core.stop(),
@@ -469,32 +456,18 @@ test("调整尺寸遇到 409 后必须重新预览，普通布局改动仍可重
   const root = mkdtempSync("/tmp/sigo-layout-retry-");
   let fixture: Awaited<ReturnType<typeof splitCore>> | undefined;
   let local: Awaited<ReturnType<typeof startLocalEnvironment>> | undefined;
-  let release = () => {};
-  const pending = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   try {
     fixture = await splitCore(root);
     const { core, read, probes } = fixture;
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
-    const api = await installApiProbe(page);
+    const api = await installApiProbe(page, { recordResponses: true });
     await openWorkbench(page, local);
     const before = await probes();
     const initial = await read();
-    const editPath = "**/api/layout/edit";
-    const nextEdit = () => page.waitForResponse(editPath);
+    const editPath = "/api/layout/edit";
     const readEdits = async () =>
-      (await api.requests("/api/layout/edit")).map(({ body }) => layoutEditSchema.parse(body));
-    let held = false;
-    await page.route(
-      editPath,
-      async (route) => {
-        held = true;
-        await pending;
-        await route.continue();
-      },
-      { times: 1 },
-    );
+      (await api.requests(editPath)).map(({ body }) => layoutEditSchema.parse(body));
+    await api.hold(editPath);
     const divider = page.getByRole("separator", { name: "Resize pane" });
     const adjusting = page.getByRole("dialog", { name: "Resize pane" });
     await expect(divider).toHaveAttribute("aria-valuenow", "50");
@@ -502,15 +475,14 @@ test("调整尺寸遇到 409 后必须重新预览，普通布局改动仍可重
     await expect(adjusting).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await expect(adjusting.getByRole("status")).toContainText("55% / 45%");
-    const conflict = nextEdit();
     await page.keyboard.press("Enter");
-    await expect.poll(() => held).toBe(true);
+    await expect.poll(() => api.held()).toBe(1);
 
     // Another side writes a different split ratio before the stale draft reaches Host daemon.
     const { space, split, left, right } = await writeConcurrentSplit(fixture, initial.version);
     const latest = await read();
-    release();
-    expect((await conflict).status()).toBe(409);
+    await api.release();
+    await expect.poll(async () => (await api.requests(editPath))[0]?.status).toBe(409);
     await expect(
       page.getByText("Layout changed. Start the adjustment again.", { exact: true }).first(),
     ).toBeVisible();
@@ -540,9 +512,9 @@ test("调整尺寸遇到 409 后必须重新预览，普通布局改动仍可重
       .getByRole("button", { name: "Retry", exact: true });
     let retryStatus: number | undefined;
     if (await retry.isVisible()) {
-      const retried = nextEdit();
       await retry.click();
-      retryStatus = (await retried).status();
+      await expect.poll(async () => (await api.requests(editPath)).length).toBe(2);
+      retryStatus = (await api.requests(editPath))[1]?.status;
     }
     const afterRetry = await read();
     const editsAfterRetry = await readEdits();
@@ -566,9 +538,9 @@ test("调整尺寸遇到 409 后必须重新预览，普通布局改动仍可重
     await page.keyboard.press("ArrowRight");
     await expect(adjusting.getByRole("status")).toContainText("75% / 25%");
     expect(await read()).toEqual(latest);
-    const confirmed = nextEdit();
+    const beforeConfirm = (await api.requests(editPath)).length;
     await page.keyboard.press("Enter");
-    expect((await confirmed).status()).toBe(200);
+    await expect.poll(async () => (await api.requests(editPath))[beforeConfirm]?.status).toBe(200);
     await expect(divider).toHaveAttribute("aria-valuenow", "75");
     await expect(divider).toBeFocused();
     const resized = await read();
@@ -584,23 +556,19 @@ test("调整尺寸遇到 409 后必须重新预览，普通布局改动仍可重
     // Space rename submits via normal layout edit; if it fails, it can still be retried from the original retry entry.
     // Collapse the sidebar so the Space breadcrumb is visible in the tab bar (decision 0055).
     await page.getByRole("button", { name: "Collapse sidebar" }).click();
-    await page.route(
-      editPath,
-      (route) => route.fulfill({ status: 503, json: { code: "unavailable" } }),
-      { times: 1 },
-    );
+    await api.reject(editPath, 503, { code: "unavailable" });
     const spaceName = page.getByTitle("Double-click to rename Space");
     await spaceName.dblclick();
     const name = page.getByRole("textbox", { name: "Space name" });
     await name.fill("普通重试");
-    const failed = nextEdit();
+    const beforeRename = (await api.requests(editPath)).length;
     await name.press("Enter");
-    expect((await failed).status()).toBe(503);
+    await expect.poll(async () => (await api.requests(editPath))[beforeRename]?.status).toBe(503);
     await expect(retry).toBeVisible();
     expect(await read()).toEqual(resized);
-    const retried = nextEdit();
     await retry.click();
-    expect((await retried).status()).toBe(200);
+    await expect.poll(async () => (await api.requests(editPath)).length).toBe(beforeRename + 2);
+    expect((await api.requests(editPath))[beforeRename + 1]?.status).toBe(200);
     await expect(spaceName).toHaveText("普通重试");
     const final = await read();
     expect(final.version).toBe(resized.version + 1);
@@ -616,7 +584,6 @@ test("调整尺寸遇到 409 后必须重新预览，普通布局改动仍可重
       contentType: "application/json",
     });
   } finally {
-    release();
     await cleanUp(
       () => local?.dispose(),
       () => fixture?.core.stop(),
@@ -634,7 +601,7 @@ test("调整尺寸回执超时后必须重新预览，并发权重保留", async
     fixture = await splitCore(root);
     const { core, read, probes } = fixture;
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
-    const api = await installApiProbe(page);
+    const api = await installApiProbe(page, { recordResponses: true });
     await openWorkbench(page, local);
     const before = await probes();
     const initial = await read();
@@ -649,10 +616,9 @@ test("调整尺寸回执超时后必须重新预览，并发权重保留", async
 
     // Hold Host daemon's real 200 response so the browser keeps waiting for acknowledgement until the production client times out.
     await api.holdReply(editPath);
-    const saved = page.waitForResponse(`**${editPath}`);
     await page.keyboard.press("Enter");
-    expect((await saved).status()).toBe(200);
     await expect.poll(api.held).toBe(1);
+    expect((await api.requests(editPath))[0]?.status).toBe(200);
     const firstWrite = await read();
     expect(firstWrite.version).toBe(initial.version + 1);
     // Request sent without receiving acknowledgement is treated as unknown outcome (SIGO-260): prompt to check the layout first and re-read it without auto-replaying.
@@ -674,9 +640,9 @@ test("调整尺寸回执超时后必须重新预览，并发权重保留", async
       .getByRole("button", { name: "Retry", exact: true });
     let retryStatus: number | undefined;
     if (await retry.isVisible()) {
-      const retried = page.waitForResponse(`**${editPath}`);
       await retry.click();
-      retryStatus = (await retried).status();
+      await expect.poll(async () => (await api.requests(editPath)).length).toBe(2);
+      retryStatus = (await api.requests(editPath))[1]?.status;
     }
     const afterRetry = await read();
     const after = await probes();

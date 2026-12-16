@@ -37,6 +37,7 @@ import {
   connectRelay,
   localConnect,
 } from "./channel-worker-admission.ts";
+import { serveProtoStream } from "./channel-worker-proto-stream.ts";
 import { createWebProtoChannelHandlers } from "./channel-worker-proto.ts";
 export function createChannelWorkerHost(
   connect: ScopeConnect = connectRelay,
@@ -339,6 +340,12 @@ export function createChannelWorkerHost(
       if (input.kind === "request" || input.kind === "upgrade") {
         if (peer && foreground(owner) && bindings.get(owner.binding.key) === owner.binding)
           serveChannelOperation(manager, owner.binding.key, input, peer, owner.activity.signal);
+        else peer?.close();
+        return;
+      }
+      if (input.kind === "proto-stream") {
+        if (peer && foreground(owner) && bindings.get(owner.binding.key) === owner.binding)
+          serveProtoStream(manager, owner.binding.key, input, peer, owner.activity.signal);
         else peer?.close();
         return;
       }

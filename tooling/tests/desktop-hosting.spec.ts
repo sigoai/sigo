@@ -12,7 +12,7 @@ import { launchDesktop } from "./desktop-fixture.ts";
 
 const workbench = "sigo-local://workbench/";
 const apiCsp =
-  "default-src 'self'; img-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'";
+  "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-3HqJatgCCItytD3Xna/BC9Lz/xAdCWCI6Nk+rZtTELY='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'";
 // Page and static assets allow the loopback records channel and the default Account Service's HTTPS and WebSocket endpoints.
 // API replies keep the original security headers.
 const csp = `${apiCsp}; connect-src 'self' ws://127.0.0.1:* https://api.sigo.sh wss://api.sigo.sh;`;

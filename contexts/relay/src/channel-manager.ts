@@ -292,7 +292,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     stop(target);
   }
 
-  const { openOperation, openRequest, openUpgrade } = createChannelOperations(
+  const { openOperation, openRequest, openUpgrade, openRawStream } = createChannelOperations(
     entry,
     start,
     retainOperation,
@@ -361,6 +361,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
       return openOperation(environmentId, path, options, { method: "UPGRADE" }, signal);
     },
     openUpgrade,
+    openRawStream,
     probe(environmentId) {
       const target = entries.get(environmentId);
       if (

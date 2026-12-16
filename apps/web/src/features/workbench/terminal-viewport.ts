@@ -367,6 +367,12 @@ export class TerminalViewport {
   #updateFrame(): void {
     const viewport = this.#viewport;
     if (!viewport.clientWidth || !viewport.clientHeight) return;
+    // New screen history may arrive between a layout pass and its scroll commit; position against the current
+    // scrollback instead of classifying following with stale history (which would leave the view stuck at the top).
+    if (this.#terminal.getScroll().scrollbackLength !== this.#history) {
+      this.#layout(true);
+      return;
+    }
     this.#pendingHistoryPosition = false;
     this.#pendingHistoryAnchor = undefined;
     this.#targetTop = viewport.scrollTop;

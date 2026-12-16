@@ -257,7 +257,7 @@ impl ProjectionHubState {
             incarnation: Some(self.incarnation.clone()),
             directory: Some(EnvironmentDirectory {
                 environment_id: environment_id.to_owned(),
-                name: "This computer".to_owned(),
+                name: crate::account_link::resolve_environment_name(),
                 freshness: overall_freshness as i32,
                 core_status: Some(local_core.clone()),
                 cores,
@@ -1005,17 +1005,7 @@ impl EnvironmentProjectionHub {
         environment_id: String,
         mut shutdown: watch::Receiver<bool>,
     ) {
-        let core_name = session
-            .core_name()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                socket_path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_owned()
-            });
+        let core_name = crate::terminal_directory::core_display_name(&socket_path);
         let core_name_opt = (!core_name.is_empty()).then(|| core_name.clone());
         let mut is_resync = false;
         while session.is_open() && !*shutdown.borrow() {

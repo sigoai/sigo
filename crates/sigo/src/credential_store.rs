@@ -997,17 +997,26 @@ mod linux {
 
     fn run_async<F, T>(fut: F) -> Result<T, KeychainError>
     where
-        F: std::future::Future<Output = Result<T, KeychainError>>,
+        F: std::future::Future<Output = Result<T, KeychainError>> + Send,
+        T: Send,
     {
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            tokio::task::block_in_place(|| handle.block_on(fut))
-        } else {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|err| KeychainError::Other(err.to_string()))?;
-            rt.block_on(fut)
-        }
+        // Callers may already be inside a current-thread Tokio runtime (CLI account and workspace commands),
+        // where `block_in_place` panics. Run the Secret Service future on a scoped OS thread with its own
+        // current-thread runtime instead; `thread::scope` keeps borrowed inputs valid without requiring `'static`.
+        std::thread::scope(|scope| {
+            scope
+                .spawn(move || {
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|err| KeychainError::Other(err.to_string()))?;
+                    rt.block_on(fut)
+                })
+                .join()
+                .map_err(|_| {
+                    KeychainError::Other("Secret Service credential task panicked.".to_owned())
+                })?
+        })
     }
 
     fn classify_ss_error(err: SsError) -> KeychainError {
@@ -1112,7 +1121,7 @@ mod linux {
                 .await
                 .map_err(classify_ss_error)?;
             let mut deleted = false;
-            for item in search.unlocked.into_iter().chain(search.locked.into_iter()) {
+            for item in search.unlocked.into_iter().chain(search.locked) {
                 if item.is_locked().await.map_err(classify_ss_error)? {
                     item.unlock().await.map_err(classify_ss_error)?;
                 }

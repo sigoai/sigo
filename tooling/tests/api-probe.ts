@@ -29,6 +29,7 @@ interface ApiProbe {
   lose(path: string, match?: string): void;
   holdReply(path: string, match?: string): void;
   holdRequestAndReply(path: string, match: string): void;
+  reject(path: string, status: number, value: object, match?: string): void;
   held(): number;
   release(): void;
   holdRelayResponse(gate: RelayResponseGate): void;
@@ -43,6 +44,7 @@ declare global {
 }
 
 interface ApiProbeOptions {
+  recordResponses?: boolean;
   initialHold?: RequestMatch;
   initialTopicHold?: string;
   observeTopicStates?: boolean;
@@ -67,6 +69,9 @@ function probe(config: ApiProbeOptions) {
   const held: (() => void)[] = [];
   const responseGates: RelayResponseGate[] = [];
   const heldResponses: (() => void)[] = [];
+  const rejections: NonNullable<ApiProbeOptions["rejectResponses"]> = [
+    ...(config.rejectResponses ?? []),
+  ];
   const decoder = new TextDecoder();
 
   function takeAction(path: string, body: string) {
@@ -85,12 +90,10 @@ function probe(config: ApiProbeOptions) {
   }
 
   function rejection(path: string, body: string) {
-    const responses = config.rejectResponses;
-    if (!responses) return;
-    const index = responses.findIndex(
+    const index = rejections.findIndex(
       (response) => response.path === path && (!response.match || body.includes(response.match)),
     );
-    if (index >= 0) return responses.splice(index, 1)[0];
+    if (index >= 0) return rejections.splice(index, 1)[0];
   }
 
   // Local workbench: same-origin `/api/*` uses direct fetch.
@@ -249,11 +252,13 @@ function probe(config: ApiProbeOptions) {
         return;
       }
       const action = takeAction(request.path, body);
-      if (action === "hold") {
-        held.push(direct);
-        return;
-      }
-      if (!action && !config.relayResponses && !config.relayEmptyResponse) return direct();
+      if (
+        !action &&
+        !config.recordResponses &&
+        !config.relayResponses &&
+        !config.relayEmptyResponse
+      )
+        return direct();
 
       const channel = new MessageChannel();
       const worker = channel.port1;
@@ -325,7 +330,7 @@ function probe(config: ApiProbeOptions) {
       original.start();
       worker.start();
       const send = () => nativePost.call(this, data, { transfer: [channel.port2] });
-      if (action === "hold-request-and-reply") held.push(send);
+      if (action === "hold" || action === "hold-request-and-reply") held.push(send);
       else send();
     },
   );
@@ -349,6 +354,8 @@ function probe(config: ApiProbeOptions) {
     holdReply: (path, match) => rules.push({ path, match, action: "hold-reply" }),
     holdRequestAndReply: (path, match) =>
       rules.push({ path, match, action: "hold-request-and-reply" }),
+    reject: (path, status, value, match) =>
+      rejections.push({ path, status, value, ...(match ? { match } : {}) }),
     held: () => held.length,
     release() {
       for (const send of held.splice(0)) send();
@@ -363,6 +370,7 @@ function probe(config: ApiProbeOptions) {
 
 export async function installApiProbe(page: Page, options: ApiProbeOptions = {}) {
   await page.addInitScript(probe, options);
+  await page.evaluate(probe, options);
   return {
     topicOpens: (path: string) =>
       page.evaluate(
@@ -399,6 +407,13 @@ export async function installApiProbe(page: Page, options: ApiProbeOptions = {})
         path,
         match,
       ] as const),
+    /** Next matching request is answered locally with the given status and JSON body. */
+    reject: (path: string, status: number, value: object, match?: string) =>
+      page.evaluate(
+        ([target, code, body, pattern]) =>
+          window.apiProbe?.reject(target, code, body, pattern ?? undefined),
+        [path, status, value, match ?? null] as const,
+      ),
     held: () => page.evaluate(() => window.apiProbe?.held() ?? 0),
     release: () => page.evaluate(() => window.apiProbe?.release()),
     /** Hold one matching Relay response frame. Matches data frames when `data` is provided, otherwise header frames. */

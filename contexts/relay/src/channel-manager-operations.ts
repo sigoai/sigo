@@ -29,6 +29,11 @@ interface ChannelOperations {
     options: Omit<StreamOptions, "metadata">,
     signal?: AbortSignal,
   ) => Promise<ProtoStreamOpen>;
+  openRawStream: (
+    environmentId: string,
+    options: StreamOptions,
+    signal?: AbortSignal,
+  ) => Promise<Stream>;
 }
 
 export function createChannelOperations(
@@ -184,5 +189,30 @@ export function createChannelOperations(
     }
   }
 
-  return { openOperation, openRequest, openUpgrade };
+  async function openRawStream(
+    environmentId: string,
+    options: StreamOptions,
+    signal?: AbortSignal,
+  ): Promise<Stream> {
+    signal?.throwIfAborted();
+    const target = entry(environmentId);
+    const release = retainOperation(target);
+    try {
+      const session = await activeSession(target, signal);
+      signal?.throwIfAborted();
+      const stream = session.openStream(options);
+      const cancel = () => stream.reset();
+      signal?.addEventListener("abort", cancel, { once: true });
+      void stream.finished.then(() => {
+        signal?.removeEventListener("abort", cancel);
+        release();
+      });
+      return stream;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  return { openOperation, openRequest, openUpgrade, openRawStream };
 }

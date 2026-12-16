@@ -145,6 +145,12 @@ export interface ChannelManager {
     options: Omit<StreamOptions, "metadata">,
     signal?: AbortSignal,
   ): Promise<ProtoStreamOpen>;
+  /** Open a raw mux stream with caller-supplied metadata (Protobuf RPC clients). */
+  openRawStream(
+    environmentId: string,
+    options: StreamOptions,
+    signal?: AbortSignal,
+  ): Promise<Stream>;
   probe(environmentId: string): void;
   setForeground(active: boolean): void;
   pause(environmentId: string): void;

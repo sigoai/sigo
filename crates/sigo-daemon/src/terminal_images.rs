@@ -535,6 +535,13 @@ async fn put_machine_terminal_file(
     let session = CoreSession::connect(&route.socket_path, opts)
         .await
         .map_err(|e| e.to_string())?;
+    struct CloseSessionOnDrop(CoreSession);
+    impl Drop for CloseSessionOnDrop {
+        fn drop(&mut self) {
+            self.0.close("machine file transfer closed");
+        }
+    }
+    let _close_session = CloseSessionOnDrop(session.clone());
     let terminal_param = format!("{}/{}", route.core_id, route.address);
     let expected_address = format!("{}/{}", machine.machine_name, route.address);
 

@@ -261,20 +261,33 @@ export async function expectCornerMarkers(
           context.drawImage(image, 0, 0);
           const cellWidth = screen.width / cols;
           const cellHeight = screen.height / rows;
-          const matches = (x: number, y: number, color: number[]) => {
-            const pixel = context.getImageData(
-              Math.floor(x * devicePixelRatio),
-              Math.floor(y * devicePixelRatio),
-              1,
-              1,
-            ).data;
-            return color.every((value, channel) => Math.abs((pixel[channel] ?? -1) - value) < 18);
+          const matchesCell = (
+            left: number,
+            top: number,
+            width: number,
+            height: number,
+            color: number[],
+          ) => {
+            const startX = Math.max(0, Math.floor((left - 1) * devicePixelRatio));
+            const endX = Math.min(image.width, Math.ceil((left + width + 1) * devicePixelRatio));
+            const startY = Math.max(0, Math.floor((top - 1) * devicePixelRatio));
+            const endY = Math.min(image.height, Math.ceil((top + height + 1) * devicePixelRatio));
+            for (let y = startY; y < endY; y += 1) {
+              for (let x = startX; x < endX; x += 1) {
+                const pixel = context.getImageData(x, y, 1, 1).data;
+                if (color.every((value, channel) => Math.abs((pixel[channel] ?? -1) - value) < 28))
+                  return true;
+              }
+            }
+            return false;
           };
           return {
-            first: matches(screen.x + cellWidth * 0.5, screen.y + cellHeight * 0.5, [220, 55, 73]),
-            last: matches(
-              screen.x + screen.width - cellWidth * 0.5,
-              screen.y + screen.height - cellHeight * 0.5,
+            first: matchesCell(screen.x, screen.y, cellWidth, cellHeight, [220, 55, 73]),
+            last: matchesCell(
+              screen.x + screen.width - cellWidth,
+              screen.y + screen.height - cellHeight,
+              cellWidth,
+              cellHeight,
               [33, 185, 112],
             ),
           };

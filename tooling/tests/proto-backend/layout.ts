@@ -24,6 +24,7 @@ import {
   type DaemonRpcClient,
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
+import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
 
@@ -212,6 +213,46 @@ export async function streamProtoLayoutWatchAsNdjsonResponse(
   });
 }
 
+function isSession(value: unknown): value is Session {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "openStream" in value &&
+    typeof value.openStream === "function" &&
+    "close" in value &&
+    typeof value.close === "function"
+  );
+}
+
+async function handleDeviceLayoutRequest(
+  target: unknown,
+  path: "/api/layout" | "/api/layout/edit",
+  body: unknown,
+  existingSession?: unknown,
+): Promise<{ status: number; body: unknown; session: unknown }> {
+  const provided = isSession(existingSession) ? existingSession : undefined;
+  const runOnSession = async (session: Session) => {
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const response = await callProtoLayoutHttpRoute(rpc, path, body, AbortSignal.timeout(20_000));
+      const parsedBody: unknown = await response.json().catch(() => ({}));
+      return { status: response.status, body: parsedBody };
+    } finally {
+      rpc.dispose();
+    }
+  };
+  if (!provided) {
+    const temporary = await openTestChannel(target as EnvironmentTarget, await createDevice());
+    try {
+      const reply = await runOnSession(temporary.session);
+      return { ...reply, session: undefined };
+    } finally {
+      temporary.session.close();
+    }
+  }
+  return { ...(await runOnSession(provided)), session: provided };
+}
+
 async function handleLocalOwnerLayoutUnary(
   path: "/api/layout" | "/api/layout/edit",
   context: ProtoLocalOwnerContext,
@@ -252,4 +293,9 @@ export function registerProtoLayoutRoutes(registry: ProtoBackendRegistry): void 
   registry.registerLocalOwnerRoute("/api/layout/watch", (context, body) =>
     handleLocalOwnerLayoutWatch(context, body),
   );
+  for (const path of ["/api/layout", "/api/layout/edit"] as const) {
+    registry.registerDeviceRequestHandler(path, (target, _routePath, body, session) =>
+      handleDeviceLayoutRequest(target, path, body, session),
+    );
+  }
 }

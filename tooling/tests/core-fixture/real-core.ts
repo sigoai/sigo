@@ -135,6 +135,20 @@ export async function startRealCore(
       );
       return floodAddress;
     });
+    const waitForProbe = async (file: string) => {
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          await readProbe(file);
+          return;
+        } catch (error) {
+          if (attempt >= 100) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }
+    };
+    await waitForProbe(monitor);
+    for (let index = 0; index < (options.extraTerminals ?? []).length; index += 1)
+      await waitForProbe(join(root, `p${index}.sock`));
     return {
       socketPath,
       extraAddresses,

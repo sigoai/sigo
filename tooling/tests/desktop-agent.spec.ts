@@ -17,6 +17,7 @@ import {
 import { accountEnvironmentsSchema } from "../../contexts/relay/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { launchDesktop, trayLabels } from "./desktop-fixture.ts";
+import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Agent mode (SIGO-538): an unpackaged Desktop launched with `--agent` signs in with the personal access token in SIGO_TOKEN
 // against the Service in SIGO_SERVICE_ORIGIN (a local Miniflare Service here), links this Computer under the worktree's
@@ -82,6 +83,7 @@ function launchAgent(dir: string, env: Record<string, string>): AgentRun {
           XDG_CACHE_HOME: dir,
           SIGO_STATE_DIR: join(dir, "state"),
           SIGO_COMPUTER_NAME: COMPUTER,
+          SIGO_HOST_DAEMON_BIN: compiledSigo(),
           ...env,
         }).filter((entry): entry is [string, string] => entry[1] !== undefined),
       ),

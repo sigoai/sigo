@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
+import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { captureScreen, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
@@ -39,14 +40,13 @@ test.afterEach(async () => {
   root = undefined;
 });
 
-/** Host daemon utility process hosted by the main process. */
-function hostDaemonPids(electron: ElectronApplication) {
-  return electron.evaluate(({ app: electronApp }) =>
-    electronApp
-      .getAppMetrics()
-      .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon")
-      .map((metric) => metric.pid),
+/** Host daemon process managed by the Desktop main process (Rust daemon in proto mode). */
+async function hostDaemonPids(_electron: ElectronApplication): Promise<number[]> {
+  if (!root) return [];
+  const holder = await findServingHostDaemon(join(root, "state"), AbortSignal.timeout(1_500)).catch(
+    () => undefined,
   );
+  return holder?.host === "desktop" ? [holder.pid] : [];
 }
 
 /** Number of utility process forks made by the main process so far (recorded by the tray probe). */
