@@ -13,12 +13,12 @@ use sigo_protocol::model_access::v1::{
     ModelSlotTarget, QuotaWindowState,
 };
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
+use sigo_types::secret::{SecretKey32, SecretString};
 use uuid::Uuid;
 
 use super::catalog::{brain_adapter_for_cli_kind, extract_key_last4};
 use super::crypto::{
-    EnvelopeCryptoError, KEY_BYTES, credential_aad, load_or_create_master_key, open_envelope,
-    seal_envelope,
+    EnvelopeCryptoError, credential_aad, load_or_create_master_key, open_envelope, seal_envelope,
 };
 
 const MIG_V8_SQL: &str = "
@@ -153,7 +153,7 @@ impl From<StoredSlotTarget> for ModelSlotTarget {
 pub struct SaveCredentialInput {
     pub provider: String,
     pub mode: String,
-    pub api_key: String,
+    pub api_key: SecretString,
     pub base_url: Option<String>,
     pub status: String,
     pub checked_at: Option<i64>,
@@ -165,7 +165,7 @@ pub struct SaveCredentialInput {
 #[derive(Debug, Clone)]
 pub struct ReplaceCredentialSecretInput {
     pub id: String,
-    pub api_key: String,
+    pub api_key: SecretString,
     pub status: String,
     pub checked_at: i64,
     pub region: Option<String>,
@@ -215,7 +215,7 @@ pub enum ModelStoreError {
 pub struct ModelAccessStore {
     sqlite: SqliteStore,
     environment_id: String,
-    master_key: [u8; KEY_BYTES],
+    master_key: SecretKey32,
 }
 
 impl ModelAccessStore {
@@ -272,7 +272,7 @@ impl ModelAccessStore {
             .read(move |conn| query_credential_by_id(conn, &id, &env_id))?)
     }
 
-    pub fn read_decrypted_secret(&self, id: &str) -> Result<Option<String>, ModelStoreError> {
+    pub fn read_decrypted_secret(&self, id: &str) -> Result<Option<SecretString>, ModelStoreError> {
         let id_owned = id.to_owned();
         let env_id = self.environment_id.clone();
         let encrypted: Option<String> = self.sqlite.read(move |conn| {
@@ -298,9 +298,9 @@ impl ModelAccessStore {
         input: SaveCredentialInput,
     ) -> Result<ModelCredentialSummary, ModelStoreError> {
         let id = format!("cred_{}", short_hex_12());
-        let key_last4 = extract_key_last4(&input.api_key);
+        let key_last4 = extract_key_last4(input.api_key.expose_secret());
         let aad = credential_aad(&self.environment_id, &id);
-        let encrypted = seal_envelope(&input.api_key, &self.master_key, &aad)?;
+        let encrypted = seal_envelope(input.api_key.expose_secret(), &self.master_key, &aad)?;
         let env_id = self.environment_id.clone();
         let provider = input.provider.clone();
 
@@ -344,9 +344,9 @@ impl ModelAccessStore {
         &self,
         input: ReplaceCredentialSecretInput,
     ) -> Result<Option<ModelCredentialSummary>, ModelStoreError> {
-        let key_last4 = extract_key_last4(&input.api_key);
+        let key_last4 = extract_key_last4(input.api_key.expose_secret());
         let aad = credential_aad(&self.environment_id, &input.id);
-        let encrypted = seal_envelope(&input.api_key, &self.master_key, &aad)?;
+        let encrypted = seal_envelope(input.api_key.expose_secret(), &self.master_key, &aad)?;
         let env_id = self.environment_id.clone();
 
         Ok(self.sqlite.write(move |conn| {

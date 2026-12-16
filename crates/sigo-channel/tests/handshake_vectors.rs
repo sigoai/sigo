@@ -1,3 +1,4 @@
+use sigo_types::secret::SecretKey32;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -145,7 +146,7 @@ impl CryptoProvider for DeterministicCryptoProvider {
         &self,
         secret: &Self::EphemeralKey,
         peer_public: &[u8; POINT_SIZE],
-    ) -> Result<[u8; 32], HandshakeError> {
+    ) -> Result<SecretKey32, HandshakeError> {
         self.inner.ecdh_p256_static(secret, peer_public)
     }
 
@@ -153,7 +154,7 @@ impl CryptoProvider for DeterministicCryptoProvider {
         &self,
         static_scalar: &[u8; 32],
         peer_public: &[u8; POINT_SIZE],
-    ) -> Result<[u8; 32], HandshakeError> {
+    ) -> Result<SecretKey32, HandshakeError> {
         self.inner.ecdh_p256_static(static_scalar, peer_public)
     }
 
@@ -172,7 +173,7 @@ impl CryptoProvider for DeterministicCryptoProvider {
         &self,
         salt: &[u8; 32],
         ikm: &[u8],
-    ) -> Result<([u8; 32], [u8; 32]), HandshakeError> {
+    ) -> Result<(SecretKey32, SecretKey32), HandshakeError> {
         self.inner.hkdf_sha256_64(salt, ikm)
     }
 
@@ -341,7 +342,7 @@ fn extract_flight1_signature(keys: &VectorKeys, case: &HandshakeCase) -> [u8; 64
     let ie_pub: [u8; POINT_SIZE] = frame[..POINT_SIZE].try_into().unwrap();
     state.mix_hash(&ie_pub);
     let es = provider.ecdh_p256_static(&rs_scalar, &ie_pub).unwrap();
-    state.mix_key(&es).unwrap();
+    state.mix_key(es.expose_secret()).unwrap();
     let plaintext = state.decrypt_and_hash(&frame[POINT_SIZE..]).unwrap();
     plaintext[POINT_SIZE..POINT_SIZE + 64].try_into().unwrap()
 }
@@ -357,7 +358,7 @@ fn build_responder_config(
     let env_key = StaticEnvironmentKey {
         environment_id: env_id_override.unwrap_or(&case.environment_id).to_string(),
         public_key: rs_pub,
-        private_scalar: rs_scalar,
+        private_scalar: rs_scalar.into(),
     };
     let selector = if case.certified_key_preface {
         let expected_point = rs_pub;
@@ -748,7 +749,7 @@ async fn responder_rejects_high_s_device_proof_in_flight1() {
     let (e_priv, e_pub) = provider.generate_ephemeral_p256().unwrap();
     state.mix_hash(&e_pub);
     let es = provider.ecdh_p256_ephemeral(&e_priv, &rs_pub).unwrap();
-    state.mix_key(&es).unwrap();
+    state.mix_key(es.expose_secret()).unwrap();
     let intent = vec![0x00];
     let sig_input = state.signature_input(&dev_pub, &intent);
     let low_s = provider
@@ -791,7 +792,7 @@ async fn responder_rejects_high_s_device_proof_in_flight1() {
         ResponderKeySelector::Static(StaticEnvironmentKey {
             environment_id: "high-s-test".into(),
             public_key: rs_pub,
-            private_scalar: rs_scalar,
+            private_scalar: rs_scalar.into(),
         }),
         Box::new(|_| DeviceAdmission::Trusted),
     );

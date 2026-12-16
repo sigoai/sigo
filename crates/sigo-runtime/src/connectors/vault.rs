@@ -14,7 +14,9 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sigo_store::{enforce_private_file_mode, ensure_private_dir};
+use sigo_types::secret::{SecretKey32, SecretString};
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 pub const VAULT_KEY_FILE: &str = "connectors-vault.key";
 const KEY_BYTES: usize = 32;
@@ -55,23 +57,14 @@ pub fn build_aad(environment_id: &str, connection_id: &str, connector_id: &str) 
 }
 
 /// Local AES-256-GCM envelope encryption vault backed by `<state_dir>/connectors-vault.key`.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct ConnectorVault {
-    master_key: [u8; KEY_BYTES],
-}
-
-impl std::fmt::Debug for ConnectorVault {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ConnectorVault")
-            .field("master_key", &"[REDACTED]")
-            .finish()
-    }
+    master_key: SecretKey32,
 }
 
 impl ConnectorVault {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, VaultError> {
-        let master_key: [u8; KEY_BYTES] =
-            bytes.try_into().map_err(|_| VaultError::InvalidMasterKey)?;
+        let master_key = SecretKey32::try_from(bytes).map_err(|_| VaultError::InvalidMasterKey)?;
         Ok(Self { master_key })
     }
 
@@ -79,15 +72,18 @@ impl ConnectorVault {
     pub fn open_existing(state_dir: &Path) -> Result<Option<Self>, VaultError> {
         let key_path = state_dir.join(VAULT_KEY_FILE);
         let raw = match fs::read_to_string(&key_path) {
-            Ok(s) => s,
+            Ok(s) => Zeroizing::new(s),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(VaultError::Io(err)),
         };
         let trimmed = raw.trim();
         let decoded = URL_SAFE_NO_PAD
             .decode(trimmed)
+            .map(Zeroizing::new)
             .map_err(|_| VaultError::InvalidMasterKey)?;
-        if decoded.len() != KEY_BYTES || URL_SAFE_NO_PAD.encode(&decoded) != trimmed {
+        if decoded.len() != KEY_BYTES
+            || *Zeroizing::new(URL_SAFE_NO_PAD.encode(&*decoded)) != trimmed
+        {
             return Err(VaultError::InvalidMasterKey);
         }
         Self::from_bytes(&decoded).map(Some)
@@ -99,15 +95,14 @@ impl ConnectorVault {
         if let Some(existing) = Self::open_existing(state_dir)? {
             return Ok(existing);
         }
-        let rng = SystemRandom::new();
-        let mut key = [0u8; KEY_BYTES];
-        rng.fill(&mut key).map_err(|_| VaultError::Crypto)?;
+        let master_key = random_key(&SystemRandom::new())?;
 
         let key_path = state_dir.join(VAULT_KEY_FILE);
-        let encoded = format!("{}\n", URL_SAFE_NO_PAD.encode(key));
-        fs::write(&key_path, encoded)?;
+        let mut encoded = Zeroizing::new(URL_SAFE_NO_PAD.encode(master_key.expose_secret()));
+        encoded.push('\n');
+        fs::write(&key_path, encoded.as_bytes())?;
         enforce_private_file_mode(&key_path)?;
-        Ok(Self { master_key: key })
+        Ok(Self { master_key })
     }
 
     /// Encrypts `plaintext` under a fresh per-record DEK wrapped by the local KEK.
@@ -117,20 +112,25 @@ impl ConnectorVault {
         aad: &str,
     ) -> Result<EncryptedSecretEnvelope, VaultError> {
         let rng = SystemRandom::new();
-        let mut dek = [0u8; KEY_BYTES];
-        rng.fill(&mut dek).map_err(|_| VaultError::Crypto)?;
+        let dek = random_key(&rng)?;
 
         let mut secret_iv = [0u8; IV_BYTES];
         rng.fill(&mut secret_iv).map_err(|_| VaultError::Crypto)?;
-        let (secret_ciphertext, secret_tag) =
-            aes_gcm_seal(&dek, &secret_iv, aad.as_bytes(), plaintext.as_bytes())?;
+        let (secret_ciphertext, secret_tag) = aes_gcm_seal(
+            dek.expose_secret(),
+            &secret_iv,
+            aad.as_bytes(),
+            plaintext.as_bytes(),
+        )?;
 
         let mut dek_iv = [0u8; IV_BYTES];
         rng.fill(&mut dek_iv).map_err(|_| VaultError::Crypto)?;
-        let (wrapped_dek, dek_tag) = aes_gcm_seal(&self.master_key, &dek_iv, aad.as_bytes(), &dek)?;
-
-        // Zero ephemeral DEK buffer immediately after wrapping.
-        dek.fill(0);
+        let (wrapped_dek, dek_tag) = aes_gcm_seal(
+            self.master_key.expose_secret(),
+            &dek_iv,
+            aad.as_bytes(),
+            dek.expose_secret(),
+        )?;
 
         Ok(EncryptedSecretEnvelope {
             key_version: 1,
@@ -148,40 +148,40 @@ impl ConnectorVault {
         &self,
         envelope: &EncryptedSecretEnvelope,
         aad: &str,
-    ) -> Result<String, VaultError> {
+    ) -> Result<SecretString, VaultError> {
         if envelope.key_version != 1 {
             return Err(VaultError::Crypto);
         }
         let wrapped_dek = decode_b64(&envelope.wrapped_dek)?;
         let dek_iv = decode_iv(&envelope.dek_iv)?;
         let dek_tag = decode_tag(&envelope.dek_tag)?;
-        let mut dek_bytes = aes_gcm_open(
-            &self.master_key,
+        let dek_bytes = aes_gcm_open(
+            self.master_key.expose_secret(),
             &dek_iv,
             aad.as_bytes(),
             &wrapped_dek,
             &dek_tag,
         )?;
-        if dek_bytes.len() != KEY_BYTES {
-            dek_bytes.fill(0);
-            return Err(VaultError::Crypto);
-        }
+        let dek = SecretKey32::try_from(dek_bytes.as_slice()).map_err(|_| VaultError::Crypto)?;
 
         let secret_ciphertext = decode_b64(&envelope.secret_ciphertext)?;
         let secret_iv = decode_iv(&envelope.secret_iv)?;
         let secret_tag = decode_tag(&envelope.secret_tag)?;
-        let res = aes_gcm_open(
-            &dek_bytes,
+        let plaintext = aes_gcm_open(
+            dek.expose_secret(),
             &secret_iv,
             aad.as_bytes(),
             &secret_ciphertext,
             &secret_tag,
-        );
-        dek_bytes.fill(0);
-
-        let plaintext = res?;
-        String::from_utf8(plaintext).map_err(|_| VaultError::InvalidUtf8)
+        )?;
+        std::str::from_utf8(&plaintext)
+            .map(|text| SecretString::new(text.to_owned()))
+            .map_err(|_| VaultError::InvalidUtf8)
     }
+}
+
+fn random_key(rng: &SystemRandom) -> Result<SecretKey32, VaultError> {
+    SecretKey32::try_init(|key| rng.fill(key).map_err(|_| VaultError::Crypto))
 }
 
 fn decode_b64(raw: &str) -> Result<Vec<u8>, VaultError> {
@@ -223,17 +223,19 @@ fn aes_gcm_open(
     aad: &[u8],
     ciphertext: &[u8],
     tag: &[u8; TAG_BYTES],
-) -> Result<Vec<u8>, VaultError> {
+) -> Result<Zeroizing<Vec<u8>>, VaultError> {
     let unbound = UnboundKey::new(&AES_256_GCM, key_bytes).map_err(|_| VaultError::Crypto)?;
     let key = LessSafeKey::new(unbound);
     let nonce = Nonce::assume_unique_for_key(*iv);
-    let mut combined = Vec::with_capacity(ciphertext.len() + TAG_BYTES);
+    let mut combined = Zeroizing::new(Vec::with_capacity(ciphertext.len() + TAG_BYTES));
     combined.extend_from_slice(ciphertext);
     combined.extend_from_slice(tag);
-    let plaintext = key
-        .open_in_place(nonce, Aad::from(aad), &mut combined)
-        .map_err(|_| VaultError::Crypto)?;
-    Ok(plaintext.to_vec())
+    let plaintext_len = key
+        .open_in_place(nonce, Aad::from(aad), combined.as_mut_slice())
+        .map_err(|_| VaultError::Crypto)?
+        .len();
+    combined.truncate(plaintext_len);
+    Ok(combined)
 }
 
 #[cfg(test)]
@@ -254,7 +256,7 @@ mod tests {
         assert!(!envelope.secret_ciphertext.contains("gho_secret"));
 
         let decrypted = vault.decrypt(&envelope, &aad).unwrap();
-        assert_eq!(decrypted, secret);
+        assert_eq!(decrypted.expose_secret(), secret);
 
         // Wrong AAD must fail closed.
         let wrong_aad = build_aad("env-1", "conn_other", "github");
@@ -267,7 +269,10 @@ mod tests {
 
         // Reloading from disk decrypts identically.
         let reloaded = ConnectorVault::open_existing(&dir).unwrap().unwrap();
-        assert_eq!(reloaded.decrypt(&envelope, &aad).unwrap(), secret);
+        assert_eq!(
+            reloaded.decrypt(&envelope, &aad).unwrap().expose_secret(),
+            secret
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

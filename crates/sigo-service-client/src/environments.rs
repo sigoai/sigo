@@ -3,6 +3,7 @@
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, ETAG, IF_MATCH};
 use serde::{Deserialize, Serialize};
+use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::ServiceClient;
@@ -126,7 +127,7 @@ struct BootstrapGrantRequest<'a> {
 
 #[derive(Deserialize)]
 struct BootstrapGrantResponse {
-    grant: String,
+    grant: SecretString,
 }
 
 pub fn format_etag(generation: &str) -> String {
@@ -369,7 +370,7 @@ impl ServiceClient {
         bearer: &str,
         environment_id: &str,
         device_key: &DeviceKeyJwk,
-    ) -> ServiceResult<String> {
+    ) -> ServiceResult<SecretString> {
         let url = self.endpoint(&format!(
             "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/grant"
         ))?;
@@ -386,7 +387,7 @@ impl ServiceClient {
                     .json()
                     .await
                     .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
-                if body.grant.is_empty() || body.grant.len() > 4096 {
+                if !(1..=4096).contains(&body.grant.expose_secret().len()) {
                     return Err(ServiceError::InvalidResponse(
                         "invalid bootstrap grant length".to_owned(),
                     ));

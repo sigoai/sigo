@@ -59,11 +59,24 @@ define_secrets! {
     SecretKey32([u8; 32]) exposes [u8; 32];
 }
 
+impl SecretKey32 {
+    /// Fills a zeroizing buffer in place, so key material never lives in a plain stack array.
+    pub fn try_init<E>(fill: impl FnOnce(&mut [u8; 32]) -> Result<(), E>) -> Result<Self, E> {
+        let mut key = Zeroizing::new([0; 32]);
+        fill(&mut key)?;
+        Ok(Self(key))
+    }
+}
+
 impl TryFrom<&[u8]> for SecretKey32 {
     type Error = TryFromSliceError;
 
     fn try_from(value: &[u8]) -> Result<Self, Self::Error> {
-        value.try_into().map(Self::new)
+        let source: &[u8; 32] = value.try_into()?;
+        Self::try_init(|key| {
+            key.copy_from_slice(source);
+            Ok(())
+        })
     }
 }
 

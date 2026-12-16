@@ -5,6 +5,7 @@
 //! stays off the daemon start-to-`hello` hot path. Completely dormant (zero timers, zero wakeups)
 //! when the computer is not linked to an account.
 
+use sigo_types::secret::SecretBytes;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, AtomicI64, AtomicU64, Ordering};
@@ -78,7 +79,7 @@ pub struct LinkedEnvironmentSnapshot {
     pub account_id: String,
     pub linked_at: i64,
     pub unlinked_at: Option<i64>,
-    pub identity_pkcs8: Option<Vec<u8>>,
+    pub identity_pkcs8: Option<SecretBytes>,
     pub trusted_devices: u32,
 }
 
@@ -178,11 +179,11 @@ pub fn read_environment_snapshot(
         return Ok(None);
     };
 
-    let identity_pkcs8: Option<Vec<u8>> = conn
+    let identity_pkcs8 = conn
         .query_row(
             "SELECT secret FROM relay_identity WHERE singleton = 1",
             [],
-            |r| r.get(0),
+            |r| r.get(0).map(SecretBytes::new),
         )
         .ok();
 
@@ -298,7 +299,7 @@ pub fn spawn_relay_supervisor_with_timing(
                 }
             };
 
-            let signer = match EnvironmentSigner::from_pkcs8(&pkcs8) {
+            let signer = match EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()) {
                 Ok(signer) => Arc::new(signer),
                 Err(err) => {
                     rpc_state.relay_state.set(RelayHealthState::Disconnected);

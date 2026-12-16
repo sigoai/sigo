@@ -29,6 +29,7 @@ sigo-rpc.workspace = true
 sigo-runtime.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
 tokio = { workspace = true, features = [
   "io-util",
   "net",
@@ -43,6 +44,7 @@ unicode-width.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 webpki-roots.workspace = true
+zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

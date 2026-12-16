@@ -2,6 +2,8 @@
 //!
 //! Format: `sigo_pat_` + 30 base62 random chars + 6 base62 IEEE CRC32 checksum chars (45 chars).
 
+use sigo_types::secret::SecretString;
+
 use crate::error::{ServiceError, ServiceResult};
 
 pub const PERSONAL_ACCESS_TOKEN_PREFIX: &str = "sigo_pat_";
@@ -100,7 +102,7 @@ pub fn personal_access_token_expiry_warning(
 }
 
 /// Generates a syntactically valid personal access token with a valid CRC32 checksum.
-pub fn generate_personal_access_token() -> ServiceResult<String> {
+pub fn generate_personal_access_token() -> ServiceResult<SecretString> {
     use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 
     let rng = SystemRandom::new();
@@ -119,10 +121,10 @@ pub fn generate_personal_access_token() -> ServiceResult<String> {
             }
         }
     }
-    Ok(format!(
+    Ok(SecretString::new(format!(
         "{PERSONAL_ACCESS_TOKEN_PREFIX}{random}{}",
         encode_checksum(&random)
-    ))
+    )))
 }
 
 #[cfg(test)]
@@ -141,10 +143,10 @@ mod tests {
         assert_eq!(parsed.display_prefix, "sigo_pat_0000");
 
         let generated = generate_personal_access_token().unwrap();
-        assert!(parse_personal_access_token(&generated).is_ok());
+        assert!(parse_personal_access_token(generated.expose_secret()).is_ok());
 
         // Flip one character in the random part -> checksum error.
-        let mut bytes = generated.into_bytes();
+        let mut bytes = generated.expose_secret().as_bytes().to_vec();
         bytes[12] = if bytes[12] == b'a' { b'b' } else { b'a' };
         let mistyped = String::from_utf8(bytes).unwrap();
         assert_eq!(

@@ -16,41 +16,42 @@ use std::os::unix::fs::PermissionsExt;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use sigo_types::secret::SecretString;
 
 use crate::agents::inbox::{InboxRequest, TerminalReference};
 use crate::notifications::crypto::{PushPlatform, request_key};
 
 const NOTIFICATIONS_DB_FILE: &str = "notifications.sqlite";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct LiveActivityKeyInput {
     pub installation: String,
-    pub display_key: String,
+    pub display_key: SecretString,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct GatewayCredentialInput {
     pub gateway: String,
-    pub credential: String,
+    pub credential: SecretString,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct PushRegistrationInput {
     pub registration: String,
-    pub encryption_key: String,
-    pub token: String,
+    pub encryption_key: SecretString,
+    pub token: SecretString,
     pub platform: PushPlatform,
     pub done_only_when_away: bool,
     pub live_activity: Option<LiveActivityKeyInput>,
     pub gateway_credential: Option<GatewayCredentialInput>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Recipient {
     pub device: String,
     pub registration: String,
-    pub encryption_key: String,
-    pub token: String,
+    pub encryption_key: SecretString,
+    pub token: SecretString,
     pub platform: PushPlatform,
     pub registered_at: u64,
     pub done_only_when_away: bool,
@@ -123,7 +124,7 @@ pub struct DueReceipt {
     pub id: String,
     pub device: String,
     pub ticket: String,
-    pub token: String,
+    pub token: SecretString,
     pub via: String,
 }
 
@@ -131,13 +132,13 @@ pub struct DueReceipt {
 pub struct GatewaySyncRow {
     pub device: String,
     pub service: String,
-    pub token: String,
+    pub token: SecretString,
     pub platform: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct GatewayCredentialRow {
-    pub credential: String,
+    pub credential: SecretString,
     pub device: String,
     pub gateway: String,
     pub registration: String,
@@ -148,7 +149,7 @@ pub struct GatewayCredentialRow {
 pub struct LiveActivityKeyRow {
     pub device: String,
     pub installation: String,
-    pub key: String,
+    pub key: SecretString,
     pub registration: String,
 }
 
@@ -364,8 +365,8 @@ impl NotificationsStore {
                 params![
                     device,
                     input.registration,
-                    input.encryption_key,
-                    input.token,
+                    input.encryption_key.expose_secret(),
+                    input.token.expose_secret(),
                     input.platform.as_str(),
                     now,
                     done_only,
@@ -378,7 +379,7 @@ impl NotificationsStore {
                      ON CONFLICT(device) DO UPDATE SET
                        installation = excluded.installation,
                        key = excluded.key",
-                    params![device, la.installation, la.display_key],
+                    params![device, la.installation, la.display_key.expose_secret()],
                 )?;
             } else {
                 conn.execute(
@@ -401,7 +402,12 @@ impl NotificationsStore {
                            gateway = excluded.gateway,
                            registration = excluded.registration,
                            current = 1",
-                        params![cred.credential, device, cred.gateway, input.registration],
+                        params![
+                            cred.credential.expose_secret(),
+                            device,
+                            cred.gateway,
+                            input.registration
+                        ],
                     )?;
                 }
             }
@@ -452,8 +458,8 @@ impl NotificationsStore {
             let mapped = stmt.query_map([], |row| {
                 let device: String = row.get(0)?;
                 let registration: String = row.get(1)?;
-                let encryption_key: String = row.get(2)?;
-                let token: String = row.get(3)?;
+                let encryption_key = SecretString::new(row.get(2)?);
+                let token = SecretString::new(row.get(3)?);
                 let platform_raw: String = row.get(4)?;
                 let registered_at: i64 = row.get(5)?;
                 let done_only_int: i64 = row.get(6)?;
@@ -714,8 +720,8 @@ impl NotificationsStore {
                 let device: String = row.get(1)?;
                 let request_json: String = row.get(2)?;
                 let registration: String = row.get(3)?;
-                let encryption_key: String = row.get(4)?;
-                let token: String = row.get(5)?;
+                let encryption_key = SecretString::new(row.get(4)?);
+                let token = SecretString::new(row.get(5)?);
                 let platform_raw: String = row.get(6)?;
                 let registered_at: i64 = row.get(7)?;
                 let done_only_int: i64 = row.get(8)?;
@@ -792,8 +798,8 @@ impl NotificationsStore {
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, String>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, String>(6)?,
+                    SecretString::new(row.get(5)?),
+                    SecretString::new(row.get(6)?),
                     row.get::<_, String>(7)?,
                     row.get::<_, i64>(8)?,
                     row.get::<_, i64>(9)?,
@@ -861,7 +867,7 @@ impl NotificationsStore {
                         id: row.get(0)?,
                         device: row.get(1)?,
                         ticket: row.get(2)?,
-                        token: row.get(3)?,
+                        token: SecretString::new(row.get(3)?),
                         via: row.get(4)?,
                     })
                 })?
@@ -899,7 +905,7 @@ impl NotificationsStore {
     pub fn list_gateway_desired(
         &self,
         trusted: &HashSet<String>,
-    ) -> Vec<(String, String, PushPlatform)> {
+    ) -> Vec<(String, SecretString, PushPlatform)> {
         self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT device, token, platform FROM registrations
@@ -908,7 +914,7 @@ impl NotificationsStore {
             let rows = stmt.query_map([], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
+                    SecretString::new(row.get(1)?),
                     row.get::<_, String>(2)?,
                 ))
             })?;
@@ -936,7 +942,7 @@ impl NotificationsStore {
                     Ok(GatewaySyncRow {
                         device: row.get(0)?,
                         service: row.get(1)?,
-                        token: row.get(2)?,
+                        token: SecretString::new(row.get(2)?),
                         platform: row.get(3)?,
                     })
                 })?
@@ -993,13 +999,13 @@ impl NotificationsStore {
         &self,
         device: &str,
         registration: &str,
-    ) -> Option<(String, String)> {
+    ) -> Option<(String, SecretString)> {
         self.with_existing(|conn| {
             conn.query_row(
                 "SELECT gateway, credential FROM gateway_credentials
                  WHERE device = ?1 AND registration = ?2 AND current = 1",
                 params![device, registration],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                |row| Ok((row.get(0)?, SecretString::new(row.get(1)?))),
             )
             .optional()
         })
@@ -1014,7 +1020,7 @@ impl NotificationsStore {
             let rows = stmt
                 .query_map([], |row| {
                     Ok(GatewayCredentialRow {
-                        credential: row.get(0)?,
+                        credential: SecretString::new(row.get(0)?),
                         device: row.get(1)?,
                         gateway: row.get(2)?,
                         registration: row.get(3)?,
@@ -1096,7 +1102,7 @@ impl NotificationsStore {
                 Ok(LiveActivityKeyRow {
                     device: row.get(0)?,
                     installation: row.get(1)?,
-                    key: row.get(2)?,
+                    key: SecretString::new(row.get(2)?),
                     registration: row.get(3)?,
                 })
             })?;
@@ -1153,8 +1159,8 @@ mod tests {
                 "dev-1",
                 &PushRegistrationInput {
                     registration: "550e8400-e29b-41d4-a716-446655440000".to_owned(),
-                    encryption_key: "B".repeat(43) + "=",
-                    token: "ExpoPushToken[test]".to_owned(),
+                    encryption_key: ("B".repeat(43) + "=").into(),
+                    token: "ExpoPushToken[test]".to_owned().into(),
                     platform: PushPlatform::Ios,
                     done_only_when_away: true,
                     live_activity: None,
@@ -1167,7 +1173,7 @@ mod tests {
         let trusted: HashSet<String> = ["dev-1".to_owned()].into_iter().collect();
         let recipients = store.list_recipients(&trusted);
         assert_eq!(recipients.len(), 1);
-        assert_eq!(recipients[0].token, "ExpoPushToken[test]");
+        assert_eq!(recipients[0].token.expose_secret(), "ExpoPushToken[test]");
         let _ = fs::remove_dir_all(&dir);
     }
 }

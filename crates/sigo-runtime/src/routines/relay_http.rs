@@ -8,6 +8,7 @@ use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::webhooks::{RegisterWebhookRouteRequest, SealedWebhookDeliveryJson};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::open_query_only_existing;
+use sigo_types::secret::SecretBytes;
 
 use crate::routines::crypto::build_webhook_hooks_origin;
 
@@ -43,16 +44,16 @@ fn read_environment_credentials(state_dir: &Path) -> Option<EnvironmentLinkCrede
     if unlinked_at.is_some() {
         return None;
     }
-    let pkcs8: Vec<u8> = conn
+    let pkcs8 = conn
         .query_row(
             "SELECT secret FROM relay_identity WHERE singleton = 1",
             [],
-            |r| r.get(0),
+            |r| r.get(0).map(SecretBytes::new),
         )
         .ok()?;
 
     let service_origin = ServiceOrigin::parse(&service_origin_str).ok()?;
-    let signer = EnvironmentSigner::from_pkcs8(&pkcs8).ok()?;
+    let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
 
     Some(EnvironmentLinkCredentials {
         environment_id,

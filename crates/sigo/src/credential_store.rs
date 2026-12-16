@@ -18,7 +18,9 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use rusqlite::{Connection, ErrorCode as SqliteErrorCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sigo_types::secret::SecretString;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 pub const KEYCHAIN_SERVICE: &str = "sh.sigo.cli";
 pub const FALLBACK_WARNING: &str = "Secret Service is unavailable. Sigo uses a private plaintext credential file. Your OS user, administrators, and backups can access it.";
@@ -30,14 +32,26 @@ pub enum CredentialKind {
     PersonalAccessToken,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StoredAccountCredential {
     pub kind: CredentialKind,
-    pub bearer: String,
+    pub bearer: SecretString,
     pub account_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub receipt_id: Option<String>,
+}
+
+/// Borrowed stored form of [`StoredAccountCredential`], built only when it is written to the
+/// credential store.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CredentialRecord<'a> {
+    kind: CredentialKind,
+    bearer: &'a str,
+    account_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    receipt_id: Option<&'a str>,
 }
 
 impl StoredAccountCredential {
@@ -70,7 +84,7 @@ impl std::error::Error for KeychainError {}
 
 /// Platform keychain seam used by [`AccountCredentialStore`].
 pub trait KeychainBackend: Send + Sync {
-    fn get(&self, service: &str, name: &str) -> Result<Option<String>, KeychainError>;
+    fn get(&self, service: &str, name: &str) -> Result<Option<SecretString>, KeychainError>;
     fn set(&self, service: &str, name: &str, value: &str) -> Result<(), KeychainError>;
     fn delete(&self, service: &str, name: &str) -> Result<bool, KeychainError>;
 }
@@ -79,7 +93,7 @@ pub trait KeychainBackend: Send + Sync {
 pub struct SystemKeychain;
 
 impl KeychainBackend for SystemKeychain {
-    fn get(&self, service: &str, name: &str) -> Result<Option<String>, KeychainError> {
+    fn get(&self, service: &str, name: &str) -> Result<Option<SecretString>, KeychainError> {
         #[cfg(target_os = "macos")]
         {
             macos::get(service, name)
@@ -240,8 +254,14 @@ impl<K: KeychainBackend> AccountCredentialStore<K> {
         credential: &StoredAccountCredential,
     ) -> Result<WriteStorageMode, KeychainError> {
         self.with_lock(|| {
-            let encoded = serde_json::to_string(credential)
-                .map_err(|err| KeychainError::Other(err.to_string()))?;
+            let encoded = serde_json::to_string(&CredentialRecord {
+                kind: credential.kind,
+                bearer: credential.bearer.expose_secret(),
+                account_id: &credential.account_id,
+                receipt_id: credential.receipt_id.as_deref(),
+            })
+            .map(Zeroizing::new)
+            .map_err(|err| KeychainError::Other(err.to_string()))?;
             clear_completion_scope(&self.state_dir, &self.service_origin);
             match self
                 .backend
@@ -287,14 +307,14 @@ impl<K: KeychainBackend> AccountCredentialStore<K> {
             Ok(value) => value,
             Err(KeychainError::Unavailable(_)) if self.allow_file_fallback => {
                 if self.ensure_fallback_dirs(false)? {
-                    read_private_file(&self.fallback_file)?
+                    read_private_file(&self.fallback_file)?.map(SecretString::new)
                 } else {
                     None
                 }
             }
             Err(err) => return Err(err),
         };
-        Ok(raw.and_then(|value| parse_credential(&value)))
+        Ok(raw.and_then(|value| parse_credential(value.expose_secret())))
     }
 
     fn ensure_fallback_dirs(&self, create: bool) -> Result<bool, KeychainError> {
@@ -355,7 +375,7 @@ impl<K: KeychainBackend> AccountCredentialStore<K> {
 
 fn parse_credential(value: &str) -> Option<StoredAccountCredential> {
     let parsed: StoredAccountCredential = serde_json::from_str(value).ok()?;
-    if parsed.bearer.is_empty() || parsed.account_id.is_empty() {
+    if parsed.bearer.expose_secret().is_empty() || parsed.account_id.is_empty() {
         return None;
     }
     Some(parsed)
@@ -567,7 +587,7 @@ mod macos {
     use std::ptr;
     use std::sync::OnceLock;
 
-    use super::KeychainError;
+    use super::{KeychainError, SecretString};
 
     type OSStatus = i32;
     type CFIndex = isize;
@@ -862,7 +882,7 @@ mod macos {
         }
     }
 
-    pub fn get(service: &str, name: &str) -> Result<Option<String>, KeychainError> {
+    pub fn get(service: &str, name: &str) -> Result<Option<SecretString>, KeychainError> {
         let syms = load_symbols()?;
         let cf_service = cf_string(syms, service)?;
         let cf_account = cf_string(syms, name)?;
@@ -899,7 +919,7 @@ mod macos {
             return Err(KeychainError::Other("invalid CFData length".to_owned()));
         }
         if len == 0 {
-            return Ok(Some(String::new()));
+            return Ok(Some(SecretString::new(String::new())));
         }
         // SAFETY: `owned` has positive length; byte pointer is valid while `owned` is alive.
         let ptr = unsafe { (syms.cf_data_get_byte_ptr)(owned.as_ptr()) };
@@ -908,8 +928,8 @@ mod macos {
         }
         // SAFETY: `ptr` points to `len` initialized bytes owned by `owned`.
         let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
-        String::from_utf8(bytes.to_vec())
-            .map(Some)
+        std::str::from_utf8(bytes)
+            .map(|value| Some(SecretString::new(value.to_owned())))
             .map_err(|_| KeychainError::Other("keychain item is not valid UTF-8".to_owned()))
     }
 
@@ -993,7 +1013,7 @@ mod linux {
 
     use secret_service::{EncryptionType, Error as SsError, SecretService};
 
-    use super::KeychainError;
+    use super::{KeychainError, SecretString};
 
     fn run_async<F, T>(fut: F) -> Result<T, KeychainError>
     where
@@ -1061,7 +1081,7 @@ mod linux {
         ])
     }
 
-    pub fn get(service: &str, name: &str) -> Result<Option<String>, KeychainError> {
+    pub fn get(service: &str, name: &str) -> Result<Option<SecretString>, KeychainError> {
         run_async(async {
             let ss = SecretService::connect(EncryptionType::Dh)
                 .await
@@ -1080,7 +1100,7 @@ mod linux {
             };
             let bytes = item.get_secret().await.map_err(classify_ss_error)?;
             String::from_utf8(bytes)
-                .map(Some)
+                .map(|value| Some(SecretString::new(value)))
                 .map_err(|_| KeychainError::Other("secret item is not valid UTF-8".to_owned()))
         })
     }
@@ -1162,14 +1182,15 @@ mod tests {
     }
 
     impl KeychainBackend for MockKeychain {
-        fn get(&self, service: &str, name: &str) -> Result<Option<String>, KeychainError> {
+        fn get(&self, service: &str, name: &str) -> Result<Option<SecretString>, KeychainError> {
             match self.mode {
                 MockMode::Ok => Ok(self
                     .items
                     .lock()
                     .unwrap()
                     .get(&(service.to_owned(), name.to_owned()))
-                    .cloned()),
+                    .cloned()
+                    .map(SecretString::new)),
                 MockMode::Unavailable => Err(KeychainError::Unavailable("no dbus".to_owned())),
                 MockMode::AccessDenied => {
                     Err(KeychainError::AccessDenied("keyring locked".to_owned()))
@@ -1215,10 +1236,17 @@ mod tests {
         dir
     }
 
+    fn assert_same(left: &StoredAccountCredential, right: &StoredAccountCredential) {
+        assert_eq!(left.kind, right.kind);
+        assert_eq!(left.bearer.expose_secret(), right.bearer.expose_secret());
+        assert_eq!(left.account_id, right.account_id);
+        assert_eq!(left.receipt_id, right.receipt_id);
+    }
+
     fn sample_cred() -> StoredAccountCredential {
         StoredAccountCredential {
             kind: CredentialKind::PersonalAccessToken,
-            bearer: "sigo_pat_test_secret".to_owned(),
+            bearer: "sigo_pat_test_secret".to_owned().into(),
             account_id: "acc-1".to_owned(),
             receipt_id: Some(Uuid::new_v4().to_string()),
         }
@@ -1235,13 +1263,38 @@ mod tests {
         );
         let cred = sample_cred();
         assert_eq!(store.write(&cred).unwrap(), WriteStorageMode::Keychain);
-        assert_eq!(store.read().unwrap().as_ref(), Some(&cred));
+        assert_same(&store.read().unwrap().unwrap(), &cred);
         assert!(has_completion_scope(&dir, "https://api.sigo.sh"));
         assert!(!store.fallback_file_path().exists());
 
         store.clear().unwrap();
-        assert_eq!(store.read().unwrap(), None);
+        assert!(store.read().unwrap().is_none());
         assert!(!has_completion_scope(&dir, "https://api.sigo.sh"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stored_credential_debug_is_redacted_and_its_stored_json_is_stable() {
+        let dir = temp_state_dir("redaction");
+        let store = AccountCredentialStore::with_backend(
+            &dir,
+            "https://api.sigo.sh",
+            MockKeychain::new(MockMode::Unavailable),
+            true,
+        );
+        let cred = StoredAccountCredential {
+            receipt_id: Some("receipt-1".to_owned()),
+            ..sample_cred()
+        };
+        let rendered = format!("{cred:?}");
+        assert!(rendered.contains("bearer: [REDACTED]"), "{rendered}");
+        assert!(!rendered.contains("sigo_pat_test_secret"), "{rendered}");
+
+        store.write(&cred).unwrap();
+        assert_eq!(
+            fs::read_to_string(store.fallback_file_path()).unwrap(),
+            r#"{"kind":"personal_access_token","bearer":"sigo_pat_test_secret","accountId":"acc-1","receiptId":"receipt-1"}"#
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1268,7 +1321,7 @@ mod tests {
                 & 0o777;
             assert_eq!(mode, 0o600);
         }
-        assert_eq!(store.read().unwrap().as_ref(), Some(&cred));
+        assert_same(&store.read().unwrap().unwrap(), &cred);
 
         // Loosening permissions on the fallback file must fail closed on read.
         #[cfg(unix)]
@@ -1316,18 +1369,26 @@ mod tests {
         let service = "sh.sigo.cli.unit-test";
         let name = format!("test-{}", Uuid::new_v4());
         let backend = SystemKeychain;
-        assert_eq!(backend.get(service, &name).unwrap(), None);
+        assert!(backend.get(service, &name).unwrap().is_none());
         backend.set(service, &name, "secret-v1").unwrap();
         assert_eq!(
-            backend.get(service, &name).unwrap().as_deref(),
-            Some("secret-v1")
+            backend
+                .get(service, &name)
+                .unwrap()
+                .unwrap()
+                .expose_secret(),
+            "secret-v1"
         );
         backend.set(service, &name, "secret-v2").unwrap();
         assert_eq!(
-            backend.get(service, &name).unwrap().as_deref(),
-            Some("secret-v2")
+            backend
+                .get(service, &name)
+                .unwrap()
+                .unwrap()
+                .expose_secret(),
+            "secret-v2"
         );
         assert!(backend.delete(service, &name).unwrap());
-        assert_eq!(backend.get(service, &name).unwrap(), None);
+        assert!(backend.get(service, &name).unwrap().is_none());
     }
 }

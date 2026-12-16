@@ -705,7 +705,11 @@ async fn edit_async(
         })?;
 
     let snapshot = client
-        .get_document_edit(&account.credential.bearer, &workspace.id, &id)
+        .get_document_edit(
+            account.credential.bearer.expose_secret(),
+            &workspace.id,
+            &id,
+        )
         .await
         .map_err(|err| map_document_edit_service_error(err, &id, false))?;
     if snapshot.base.is_empty() {
@@ -742,7 +746,12 @@ async fn edit_async(
             decisions: decisions.values().cloned().collect(),
         };
         let save_result = client
-            .save_document_edit(&account.credential.bearer, &workspace.id, &id, &input)
+            .save_document_edit(
+                account.credential.bearer.expose_secret(),
+                &workspace.id,
+                &id,
+                &input,
+            )
             .await
             .map_err(|err| map_document_edit_service_error(err, &id, true))?;
 

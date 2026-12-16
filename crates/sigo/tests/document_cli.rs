@@ -385,7 +385,10 @@ fn temp_dir(prefix: &str) -> PathBuf {
 
 #[test]
 fn document_cli_full_lifecycle_json_cjk_web_and_conflict() {
-    let test_pat = generate_personal_access_token().unwrap();
+    let test_pat = generate_personal_access_token()
+        .unwrap()
+        .expose_secret()
+        .to_owned();
     let state = Arc::new(Mutex::new(MockServiceState {
         expected_pat: test_pat.clone(),
         origin: String::new(),
@@ -649,7 +652,10 @@ fn document_edit_editor_strips_sigo_token_and_uses_0600_temp_file() {
             markdown: "Initial body".to_owned(),
         },
     );
-    let test_pat = generate_personal_access_token().unwrap();
+    let test_pat = generate_personal_access_token()
+        .unwrap()
+        .expose_secret()
+        .to_owned();
     let state = Arc::new(Mutex::new(MockServiceState {
         expected_pat: test_pat.clone(),
         origin: String::new(),

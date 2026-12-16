@@ -171,16 +171,16 @@ mod tests {
             ServiceClient::with_timeouts(origin, DEFAULT_TIMEOUT, Duration::from_millis(40))
                 .unwrap();
 
-        assert_eq!(
+        assert!(matches!(
             client.poll_device_token("dev-code").await.unwrap(),
             DeviceTokenPoll::AuthorizationPending
-        );
+        ));
         // Wait past both client idle eviction (40ms) and server keep-alive close (80ms).
         tokio::time::sleep(Duration::from_millis(100)).await;
-        assert_eq!(
+        assert!(matches!(
             client.poll_device_token("dev-code").await.unwrap(),
             DeviceTokenPoll::AuthorizationPending
-        );
+        ));
 
         server.await.unwrap();
         assert_eq!(accepted.load(Ordering::SeqCst), 2);

@@ -8,6 +8,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use sigo_types::secret::SecretBytes;
 
 use crate::agents::inbox::{InboxRequest, TerminalReference};
 
@@ -360,8 +361,9 @@ pub fn fit_live_activity_front(
 pub fn seal_with(key_b64: &str, associated_data: &str, plaintext: &str) -> Result<String, String> {
     let key_bytes = STANDARD
         .decode(key_b64)
+        .map(SecretBytes::new)
         .map_err(|_| "invalid encryption key base64".to_owned())?;
-    let unbound = UnboundKey::new(&AES_256_GCM, &key_bytes)
+    let unbound = UnboundKey::new(&AES_256_GCM, key_bytes.expose_secret())
         .map_err(|_| "invalid AES-256-GCM key length".to_owned())?;
     let key = LessSafeKey::new(unbound);
 

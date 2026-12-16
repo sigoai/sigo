@@ -3,6 +3,7 @@
 //! All `aws-lc-rs` crypto operations live in this module and are invoked lazily only when a
 //! Computer is linked and serving Relay tunnels — never on local daemon startup or `hello`.
 
+use sigo_types::secret::{SecretBytes, SecretKey32};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -158,7 +159,7 @@ pub fn check_device_trust(state_dir: &Path, device_id: &str) -> ChannelDeviceTru
 
 /// Extracts the 32-byte big-endian P-256 private scalar from RFC 5958 PKCS#8 DER
 /// (compatible with both `aws-lc-rs` and Node WebCrypto PKCS#8 exports).
-pub fn extract_p256_scalar_from_pkcs8(pkcs8_der: &[u8]) -> Result<[u8; 32], String> {
+pub fn extract_p256_scalar_from_pkcs8(pkcs8_der: &[u8]) -> Result<SecretKey32, String> {
     let (tag, outer, rest) = read_der_tlv(pkcs8_der)?;
     if tag != 0x30 || !rest.is_empty() {
         return Err("PKCS#8 outer structure must be a DER SEQUENCE".to_owned());
@@ -192,9 +193,10 @@ pub fn extract_p256_scalar_from_pkcs8(pkcs8_der: &[u8]) -> Result<[u8; 32], Stri
     if scalar_tag != 0x04 || scalar_bytes.is_empty() || scalar_bytes.len() > 32 {
         return Err("ECPrivateKey scalar must be a 1..=32-byte OCTET STRING".to_owned());
     }
-    let mut scalar = [0u8; 32];
-    scalar[32 - scalar_bytes.len()..].copy_from_slice(scalar_bytes);
-    Ok(scalar)
+    SecretKey32::try_init(|scalar| {
+        scalar[32 - scalar_bytes.len()..].copy_from_slice(scalar_bytes);
+        Ok(())
+    })
 }
 
 fn read_der_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), String> {
@@ -238,7 +240,7 @@ fn restore_channel_key(
         .map_err(|_| "channel public key must be 65 bytes".to_owned())?;
     let private_scalar = extract_p256_scalar_from_pkcs8(secret_pkcs8)?;
     let derived_pub = AwsLcCryptoProvider
-        .public_point_from_scalar(&private_scalar)
+        .public_point_from_scalar(private_scalar.expose_secret())
         .map_err(|err| format!("failed to derive channel public key: {err}"))?;
     if derived_pub != public_key {
         return Err("channel private scalar does not match certificate public key".to_owned());
@@ -283,7 +285,7 @@ pub fn load_or_rotate_channel_keys(
         params![now],
     );
 
-    let read_top_two = |conn: &Connection| -> Result<Vec<(i64, Vec<u8>, String)>, String> {
+    let read_top_two = |conn: &Connection| -> Result<Vec<(i64, SecretBytes, String)>, String> {
         let mut stmt = conn
             .prepare(
                 "SELECT not_after, secret, certificate FROM relay_channel_keys
@@ -293,7 +295,7 @@ pub fn load_or_rotate_channel_keys(
             .map_err(|err| err.to_string())?;
         let rows = stmt
             .query_map(params![pin, now], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                Ok((row.get(0)?, SecretBytes::new(row.get(1)?), row.get(2)?))
             })
             .map_err(|err| err.to_string())?;
         let mut out = Vec::new();
@@ -323,7 +325,7 @@ pub fn load_or_rotate_channel_keys(
             params![
                 pin,
                 cert.not_after,
-                channel_key.pkcs8_der(),
+                channel_key.pkcs8_der().expose_secret(),
                 cert_json,
                 rotate_at
             ],
@@ -335,10 +337,10 @@ pub fn load_or_rotate_channel_keys(
     let first = rows
         .first()
         .ok_or_else(|| "missing environment channel key".to_owned())?;
-    let current = restore_channel_key(environment_id, &first.1, &first.2)?;
+    let current = restore_channel_key(environment_id, first.1.expose_secret(), &first.2)?;
     let previous = rows
         .get(1)
-        .and_then(|row| restore_channel_key(environment_id, &row.1, &row.2).ok());
+        .and_then(|row| restore_channel_key(environment_id, row.1.expose_secret(), &row.2).ok());
 
     Ok(ChannelKeySet { current, previous })
 }
@@ -1536,9 +1538,9 @@ mod tests {
     #[test]
     fn extracts_p256_scalar_from_pkcs8_and_derives_matching_point() {
         let signer = EnvironmentSigner::generate().unwrap();
-        let scalar = extract_p256_scalar_from_pkcs8(signer.pkcs8_der()).unwrap();
+        let scalar = extract_p256_scalar_from_pkcs8(signer.pkcs8_der().expose_secret()).unwrap();
         let derived = AwsLcCryptoProvider
-            .public_point_from_scalar(&scalar)
+            .public_point_from_scalar(scalar.expose_secret())
             .unwrap();
         assert_eq!(derived.as_slice(), signer.public_key_bytes());
     }

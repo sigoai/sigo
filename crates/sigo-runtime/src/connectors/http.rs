@@ -15,8 +15,10 @@ use reqwest::redirect::Policy;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use sigo_types::secret::SecretString;
 use thiserror::Error;
 use url::Url;
+use zeroize::Zeroizing;
 
 use crate::connectors::mcp_manifest::McpLiveTool;
 use crate::connectors::store::StoredConnectionSecret;
@@ -53,7 +55,7 @@ pub enum ConnectorHttpError {
 
 #[derive(Debug, Clone)]
 pub struct PkcePair {
-    pub code_verifier: String,
+    pub code_verifier: SecretString,
     pub code_challenge: String,
 }
 
@@ -73,10 +75,10 @@ pub struct ProviderToolResult {
 /// Generates a random PKCE S256 verifier + challenge pair.
 pub fn generate_pkce_pair() -> PkcePair {
     let rng = SystemRandom::new();
-    let mut verifier_bytes = [0u8; 32];
-    let _ = rng.fill(&mut verifier_bytes);
-    let code_verifier = URL_SAFE_NO_PAD.encode(verifier_bytes);
-    let challenge_digest = Sha256::digest(code_verifier.as_bytes());
+    let mut verifier_bytes = Zeroizing::new([0u8; 32]);
+    let _ = rng.fill(verifier_bytes.as_mut_slice());
+    let code_verifier = SecretString::new(URL_SAFE_NO_PAD.encode(verifier_bytes.as_slice()));
+    let challenge_digest = Sha256::digest(code_verifier.expose_secret().as_bytes());
     let code_challenge = URL_SAFE_NO_PAD.encode(challenge_digest);
     PkcePair {
         code_verifier,
@@ -178,8 +180,8 @@ impl ConnectorHttpClient {
 
         #[derive(Deserialize)]
         struct OAuthTokenPayload {
-            access_token: String,
-            refresh_token: Option<String>,
+            access_token: SecretString,
+            refresh_token: Option<SecretString>,
             token_type: Option<String>,
             scope: Option<String>,
             expires_in: Option<f64>,
@@ -189,7 +191,7 @@ impl ConnectorHttpClient {
                 "OAuth token endpoint returned an invalid token payload.".to_owned(),
             )
         })?;
-        if parsed.access_token.is_empty() {
+        if parsed.access_token.expose_secret().is_empty() {
             return Err(ConnectorHttpError::AuthFailed {
                 status: 401,
                 message: "OAuth response omitted access_token.".to_owned(),
@@ -209,7 +211,9 @@ impl ConnectorHttpClient {
         Ok((
             StoredConnectionSecret {
                 access_token: Some(parsed.access_token),
-                refresh_token: parsed.refresh_token.filter(|s| !s.is_empty()),
+                refresh_token: parsed
+                    .refresh_token
+                    .filter(|s| !s.expose_secret().is_empty()),
                 token_type: parsed.token_type.filter(|s| !s.is_empty()),
                 expires_at,
                 bearer_token: None,

@@ -1,6 +1,7 @@
 //! CLI Workspace commands (`sigo workspace list|use|view`), local replica RPC transport with
 //! daemonless HTTP fallback, `--web` browser linking, and interactive TTY fuzzy selection.
 
+use sigo_types::secret::SecretString;
 use std::fs::{self, OpenOptions};
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -353,10 +354,13 @@ pub async fn workspace_request(
     action: WorkspaceOperation,
 ) -> Result<WorkspaceReply, CliError> {
     let service = read_service_origin()?;
-    let token = std::env::var("SIGO_TOKEN").ok();
+    let token = std::env::var("SIGO_TOKEN").ok().map(SecretString::new);
     let credential = ReplicaScopeCredential {
         service: service.as_str().to_owned(),
-        token: token.clone().unwrap_or_default(),
+        token: token
+            .as_ref()
+            .map(|token| token.expose_secret().to_owned())
+            .unwrap_or_default(),
     };
 
     match LocalDaemonClient::connect(state_dir, REPLICA_CONNECT_TIMEOUT).await {
@@ -701,7 +705,10 @@ async fn read_workspace_http(
             )
         })?;
 
-    let workspaces = match client.list_workspaces(&account.credential.bearer).await {
+    let workspaces = match client
+        .list_workspaces(account.credential.bearer.expose_secret())
+        .await
+    {
         Ok(list) => list,
         Err(ServiceError::Unauthorized) => {
             return Err(CliError::new(
@@ -787,7 +794,11 @@ async fn read_workspace_http(
                 payload: mutation.payload,
             };
             match client
-                .mutate_workspace(&account.credential.bearer, &workspace.id, &input)
+                .mutate_workspace(
+                    account.credential.bearer.expose_secret(),
+                    &workspace.id,
+                    &input,
+                )
                 .await
             {
                 Ok(ack) if ack.mutation_id == mutation.mutation_id => {
@@ -894,7 +905,7 @@ async fn read_workspace_http(
             };
             let output = client
                 .query_workspace(
-                    &account.credential.bearer,
+                    account.credential.bearer.expose_secret(),
                     &workspace.id,
                     &WorkspaceQueryInput {
                         query_type: GET_TASK_CONTEXT_QUERY.to_owned(),
@@ -955,7 +966,7 @@ async fn read_workspace_http(
         }
         WorkspaceOperation::TaskList { filters, .. } => {
             let pulled = client
-                .pull_workspace(&account.credential.bearer, &workspace.id, 0)
+                .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
                 .await
                 .map_err(|err| match err {
                     ServiceError::Unauthorized => CliError::new(
@@ -1007,7 +1018,7 @@ async fn read_workspace_http(
         WorkspaceOperation::DocumentList { .. } => {
             let output = client
                 .query_workspace(
-                    &account.credential.bearer,
+                    account.credential.bearer.expose_secret(),
                     &workspace.id,
                     &WorkspaceQueryInput {
                         query_type: LIST_DOCUMENTS_QUERY.to_owned(),
@@ -1044,7 +1055,7 @@ async fn read_workspace_http(
         WorkspaceOperation::DocumentView { document_id, .. } => {
             let output = client
                 .query_workspace(
-                    &account.credential.bearer,
+                    account.credential.bearer.expose_secret(),
                     &workspace.id,
                     &WorkspaceQueryInput {
                         query_type: GET_DOCUMENT_QUERY.to_owned(),
@@ -1087,7 +1098,7 @@ async fn read_workspace_http(
         }
         WorkspaceOperation::ProjectList { .. } => {
             let pulled = client
-                .pull_workspace(&account.credential.bearer, &workspace.id, 0)
+                .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
                 .await
                 .map_err(|err| match err {
                     ServiceError::Unauthorized => CliError::new(
@@ -1130,7 +1141,7 @@ async fn read_workspace_http(
         }
         WorkspaceOperation::ProjectView { reference, .. } => {
             let pulled = client
-                .pull_workspace(&account.credential.bearer, &workspace.id, 0)
+                .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
                 .await
                 .map_err(|err| match err {
                     ServiceError::Unauthorized => CliError::new(
@@ -1225,7 +1236,11 @@ pub async fn resolve_live_task(
         )
     })?;
     client
-        .resolve_task_by_identifier(&account.credential.bearer, identifier, workspace_id)
+        .resolve_task_by_identifier(
+            account.credential.bearer.expose_secret(),
+            identifier,
+            workspace_id,
+        )
         .await
         .map_err(|_| {
             CliError::new(

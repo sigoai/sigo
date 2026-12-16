@@ -12,6 +12,7 @@ flate2.workspace = true
 sigo-types.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+zeroize.workspace = true
 
 [dev-dependencies]
 hex.workspace = true
