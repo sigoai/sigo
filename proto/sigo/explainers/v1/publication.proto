@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package sigo.explainers.v1;
+
+service ExplainerPublicationService {
+  // Accepts one explicitly selected document from the local native client.
+  rpc SubmitPublication(SubmitPublicationRequest) returns (SubmitPublicationResponse);
+  // Returns a metadata-only consent request to an authorized Workbench.
+  rpc GetPublicationConsent(GetPublicationConsentRequest) returns (GetPublicationConsentResponse);
+  // Settles a consent request from an authorized Workbench.
+  rpc DecidePublicationConsent(DecidePublicationConsentRequest) returns (DecidePublicationConsentResponse);
+}
+
+message SubmitPublicationRequest {
+  optional string explainer_id = 1;
+  string title = 2;
+  string html = 3;
+  string source_note = 4;
+  optional string file_key = 5;
+  optional string repository_root = 6;
+  optional string repository_commit = 7;
+  string service_origin = 8;
+}
+
+message SubmitPublicationResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_WAITING_FOR_OWNER = 1;
+    OUTCOME_QUEUED = 2;
+    OUTCOME_PUBLISHED = 3;
+  }
+  Outcome outcome = 1;
+  string publish_id = 2;
+  optional string explainer_id = 3;
+  uint32 version = 4;
+  bool phone_overflow = 5;
+  string service_origin = 6;
+}
+
+message GetPublicationConsentRequest {}
+
+message PublicationConsent {
+  string id = 1;
+  string title = 2;
+  optional string terminal_core_id = 3;
+  optional string terminal_address = 4;
+  bool mac = 5;
+}
+
+message GetPublicationConsentResponse {
+  optional PublicationConsent pending = 1;
+}
+
+message DecidePublicationConsentRequest {
+  enum Choice {
+    CHOICE_UNSPECIFIED = 0;
+    CHOICE_KEEP_ON_SIGO = 1;
+    CHOICE_KEEP_ON_COMPUTER = 2;
+  }
+  string id = 1;
+  Choice choice = 2;
+}
+
+message DecidePublicationConsentResponse {}

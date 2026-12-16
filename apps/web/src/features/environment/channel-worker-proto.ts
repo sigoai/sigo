@@ -51,6 +51,15 @@ export function createWebProtoChannelHandlers(): Pick<
         const layout = openProtoLayoutChannelRequest(session, path, body, options.signal);
         if (layout) return layout;
 
+        if (
+          path === "/api/explainers/publication-consent" ||
+          path === "/api/explainers/publication-consent/decide"
+        ) {
+          const { openPublicationConsentRequest } =
+            await import("../explainers/explainer-publication-consent-proto.ts");
+          return openPublicationConsentRequest(session, path, body, options.signal);
+        }
+
         const encoder = new TextEncoder();
         const mod = await import("@sigo/environment/proto-relay");
         const pending = mod.createProtoChannelRequestHandler()(session, path, body, options);

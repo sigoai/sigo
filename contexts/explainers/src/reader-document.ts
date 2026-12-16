@@ -11,6 +11,7 @@ import {
   type ComparedPassages,
   type PassageChange,
 } from "./compare-passages.ts";
+import { imageCandidates } from "./image-candidates.ts";
 import { PUBLIC_REVIEW_BRIDGE, PUBLIC_REVIEW_BRIDGE_HASH } from "./public-review-bridge.ts";
 import {
   EXPLAINER_READER_BRIDGE,
@@ -109,6 +110,12 @@ function safeAttribute(tag: string, name: string, value: string, svg: boolean): 
     return link ? attr("data-sigo-link", link) + ' href="#"' : "";
   }
   if (name === "src" && tag === "img" && EMBEDDED_IMAGE.test(value)) return attr(name, value);
+  if (name === "srcset" && (tag === "img" || tag === "source")) {
+    const candidates = [...imageCandidates(value)];
+    if (candidates.length && candidates.every((url) => EMBEDDED_IMAGE.test(url)))
+      return attr(name, value);
+  }
+  if (name === "sizes" && (tag === "img" || tag === "source")) return attr(name, value);
   if (
     HTML_ATTRIBUTES.has(name) ||
     (svg && SVG_ATTRIBUTES.has(name)) ||

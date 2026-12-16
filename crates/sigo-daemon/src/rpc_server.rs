@@ -366,6 +366,11 @@ pub async fn serve_authenticated_mux_session_with_options(
     register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
     register_agent_handlers(&server, Arc::clone(&state), peer.clone());
     register_inbox_handlers(&server, Arc::clone(&state), peer.clone());
+    crate::explainer_outbox::register_explainer_outbox_handlers(
+        &server,
+        Arc::clone(&state),
+        SessionCaller::Local(peer.clone()),
+    );
     register_notifications_handlers(
         &server,
         Arc::clone(&state),

@@ -10599,7 +10599,29 @@
     {
       "board": "DeskExplainerEntry",
       "state": {
-        "view": "first-publish|share-request|public-request|delete-request|search"
+        "view": "first-publish"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-publication-consent-card.tsx#ExplainerPublicationConsentCard"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "first-publish"
+          },
+          "what": "Title preview before publication consent",
+          "reason": "The first-publish card displays the local title while the page waits on the Computer for upload consent.",
+          "ticket": "SIGO-916"
+        }
+      ]
+    },
+    {
+      "board": "DeskExplainerEntry",
+      "state": {
+        "view": "share-request|public-request|delete-request|search"
       },
       "platform": "desktop",
       "target": {},
@@ -10608,7 +10630,29 @@
     {
       "board": "DeskExplainerEntry",
       "state": {
-        "view": "first-publish|share-request|public-request|delete-request|search"
+        "view": "first-publish"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-publication-consent-card.tsx#ExplainerPublicationConsentCard"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "first-publish"
+          },
+          "what": "Title preview before publication consent",
+          "reason": "The first-publish card displays the local title while the page waits on the Computer for upload consent.",
+          "ticket": "SIGO-916"
+        }
+      ]
+    },
+    {
+      "board": "DeskExplainerEntry",
+      "state": {
+        "view": "share-request|public-request|delete-request|search"
       },
       "platform": "web",
       "target": {},

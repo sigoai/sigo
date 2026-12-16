@@ -1,0 +1,301 @@
+use std::path::Path;
+
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use sigo_service_client::explainers::{ExplainerOrigin, ExplainerPublication, PublishExplainer};
+use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
+use uuid::Uuid;
+
+const MAX_OUTBOX_BYTES: i64 = 256 * 1024 * 1024;
+const PLAN: SchemaPlan = SchemaPlan {
+    namespace: "explainer-outbox",
+    migrations: &[Migration {
+        version: 1,
+        name: "create-publication-outbox",
+        sql: "
+            CREATE TABLE publication_consent (
+                scope TEXT PRIMARY KEY,
+                request TEXT NOT NULL,
+                approved INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE queued_publications (
+                seq INTEGER PRIMARY KEY,
+                scope TEXT NOT NULL,
+                id TEXT NOT NULL UNIQUE,
+                payload TEXT NOT NULL,
+                stage INTEGER NOT NULL DEFAULT 0,
+                offered_at INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX queued_publications_scope ON queued_publications(scope, seq);
+        ",
+    }],
+};
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct Scope {
+    pub service: String,
+    pub account: String,
+    pub environment: String,
+}
+
+impl Scope {
+    fn key(&self) -> Result<String, StoreError> {
+        serialize(self)
+    }
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+pub struct Publication {
+    pub explainer_id: Option<String>,
+    pub title: String,
+    pub html: String,
+    pub source_note: String,
+    pub origin: Option<ExplainerOrigin>,
+    pub file_key: Option<String>,
+}
+
+impl Publication {
+    pub fn as_request<'a>(&'a self, publish_id: &'a str) -> PublishExplainer<'a> {
+        PublishExplainer {
+            publish_id,
+            id: self.explainer_id.as_deref(),
+            title: &self.title,
+            html: &self.html,
+            source_note: &self.source_note,
+            origin: self.origin.as_ref(),
+            file_key: self.file_key.as_deref(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubmitOutcome {
+    WaitingForOwner,
+    Queued,
+    Full,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Raw,
+    Sealed,
+}
+
+pub struct Entry {
+    pub id: String,
+    pub input: Publication,
+    pub stage: Stage,
+}
+
+pub struct Pending {
+    pub id: String,
+    pub title: String,
+    pub terminal_core_id: Option<String>,
+    pub terminal_address: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct Outbox(SqliteStore);
+
+impl Outbox {
+    pub fn open(state_dir: &Path) -> Result<Self, StoreError> {
+        let store = SqliteStore::open(
+            state_dir.join("explainer-outbox.sqlite"),
+            Some(&PLAN),
+            StoreConfig::default(),
+        )?;
+        store.write(|conn| {
+            conn.execute_batch("PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;")?;
+            Ok(())
+        })?;
+        Ok(Self(store))
+    }
+
+    pub fn submit(
+        &self,
+        scope: &Scope,
+        id: &str,
+        input: &Publication,
+    ) -> Result<SubmitOutcome, StoreError> {
+        let scope = scope.key()?;
+        let id = id.to_owned();
+        let payload = serialize(input)?;
+        self.0.write(move |conn| {
+            let tx = conn.transaction()?;
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM queued_publications WHERE scope = ?1 AND id = ?2)",
+                params![scope, id],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                let used: i64 = tx.query_row(
+                    "SELECT COALESCE(SUM(length(CAST(payload AS BLOB))), 0) FROM queued_publications",
+                    [],
+                    |row| row.get(0),
+                )?;
+                if used.saturating_add(payload.len() as i64) > MAX_OUTBOX_BYTES {
+                    return Ok(SubmitOutcome::Full);
+                }
+                tx.execute(
+                    "INSERT INTO queued_publications(scope, id, payload) VALUES (?1, ?2, ?3)",
+                    params![scope, id, payload],
+                )?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO publication_consent(scope, request) VALUES (?1, ?2)",
+                    params![scope, Uuid::new_v4().to_string()],
+                )?;
+            }
+            let approved: bool = tx.query_row(
+                "SELECT approved FROM publication_consent WHERE scope = ?",
+                [&scope],
+                |row| row.get(0),
+            )?;
+            tx.commit()?;
+            Ok(if approved { SubmitOutcome::Queued } else { SubmitOutcome::WaitingForOwner })
+        })
+    }
+
+    pub fn pending(&self, scope: &Scope) -> Result<Option<Pending>, StoreError> {
+        let scope = scope.key()?;
+        self.0.read(|conn| {
+            let pending = conn
+                .query_row(
+                    "SELECT c.request, json_extract(q.payload, '$.title'),
+                    json_extract(q.payload, '$.origin.terminal.coreId'),
+                    json_extract(q.payload, '$.origin.terminal.address')
+                 FROM publication_consent c JOIN queued_publications q USING (scope)
+                 WHERE scope = ?1 AND approved = 0
+                 ORDER BY seq LIMIT 1",
+                    [scope],
+                    |row| {
+                        Ok(Pending {
+                            id: row.get(0)?,
+                            title: row.get(1)?,
+                            terminal_core_id: row.get(2)?,
+                            terminal_address: row.get(3)?,
+                        })
+                    },
+                )
+                .optional()?;
+            Ok(pending)
+        })
+    }
+
+    pub fn decide(&self, scope: &Scope, request: &str, approve: bool) -> Result<bool, StoreError> {
+        let scope = scope.key()?;
+        let request = request.to_owned();
+        self.0.write(move |conn| {
+            let tx = conn.transaction()?;
+            let rows = if approve {
+                tx.execute(
+                    "UPDATE publication_consent SET approved = 1 WHERE scope = ?1 AND request = ?2 AND approved = 0",
+                    params![scope, request],
+                )?
+            } else {
+                let rows = tx.execute(
+                    "DELETE FROM publication_consent WHERE scope = ?1 AND request = ?2 AND approved = 0",
+                    params![scope, request],
+                )?;
+                if rows != 0 {
+                    tx.execute("DELETE FROM queued_publications WHERE scope = ?", [scope])?;
+                }
+                rows
+            };
+            tx.commit()?;
+            Ok(rows != 0)
+        })
+    }
+
+    pub fn next(&self, scope: &Scope, now_ms: i64) -> Result<Option<Entry>, StoreError> {
+        let scope = scope.key()?;
+        self.0.read(|conn| {
+            let row: Option<(String, String, i32, i64)> = conn
+                .query_row(
+                    "SELECT q.id, q.payload, q.stage, q.offered_at FROM queued_publications q
+                 JOIN publication_consent c USING (scope)
+                 WHERE q.scope = ?1 AND c.approved = 1 AND q.stage < 2 ORDER BY q.seq LIMIT 1",
+                    [scope],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .optional()?;
+            let Some((id, payload, stage, _)) = row.filter(|row| row.3 <= now_ms) else {
+                return Ok(None);
+            };
+            Ok(Some(Entry {
+                id,
+                input: deserialize(&payload)?,
+                stage: if stage == 0 {
+                    Stage::Raw
+                } else {
+                    Stage::Sealed
+                },
+            }))
+        })
+    }
+
+    pub fn seal(&self, scope: &Scope, id: &str, html: &str) -> Result<bool, StoreError> {
+        let scope = scope.key()?;
+        let id = id.to_owned();
+        let html = html.to_owned();
+        self.0.write(move |conn| {
+            Ok(conn.execute(
+                "UPDATE queued_publications SET payload = json_set(payload, '$.html', ?1), stage = 1
+                 WHERE scope = ?2 AND id = ?3 AND stage = 0",
+                params![html, scope, id],
+            )? == 1)
+        })
+    }
+
+    pub fn defer(&self, scope: &Scope, id: &str, until_ms: i64) -> Result<(), StoreError> {
+        let scope = scope.key()?;
+        let id = id.to_owned();
+        self.0.write(move |conn| {
+            conn.execute(
+                "UPDATE queued_publications SET offered_at = ?1 WHERE scope = ?2 AND id = ?3",
+                params![until_ms, scope, id],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn complete(
+        &self,
+        scope: &Scope,
+        id: &str,
+        _receipt: &ExplainerPublication,
+    ) -> Result<(), StoreError> {
+        self.remove(scope, id)
+    }
+
+    pub fn fail(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
+        let scope = scope.key()?;
+        let id = id.to_owned();
+        self.0.write(move |conn| {
+            conn.execute(
+                "UPDATE queued_publications SET stage = 2 WHERE scope = ?1 AND id = ?2",
+                params![scope, id],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn remove(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
+        let scope = scope.key()?;
+        let id = id.to_owned();
+        self.0.write(move |conn| {
+            conn.execute(
+                "DELETE FROM queued_publications WHERE scope = ?1 AND id = ?2",
+                params![scope, id],
+            )?;
+            Ok(())
+        })
+    }
+}
+
+fn serialize(value: &impl Serialize) -> Result<String, StoreError> {
+    serde_json::to_string(value).map_err(|error| std::io::Error::other(error).into())
+}
+
+fn deserialize(value: &str) -> Result<Publication, StoreError> {
+    serde_json::from_str(value).map_err(|error| std::io::Error::other(error).into())
+}

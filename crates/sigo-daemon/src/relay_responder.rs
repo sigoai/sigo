@@ -722,6 +722,11 @@ async fn serve_relay_mux_session(
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_files_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_inbox_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
+    crate::explainer_outbox::register_explainer_outbox_handlers(
+        &server,
+        Arc::clone(&rpc_state),
+        caller.clone(),
+    );
     register_notifications_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_terminal_directory_handlers_for_caller(

@@ -703,6 +703,7 @@ pub struct InboxService {
     handoff: Arc<StdMutex<Option<DesktopHandoffTracker>>>,
     notifications: Arc<StdMutex<Option<NotificationsManager>>>,
     approvals: Arc<StdMutex<Option<OperationApprovals>>>,
+    explainer_outbox: Arc<StdMutex<Option<crate::explainer_outbox::ExplainerOutbox>>>,
     replay: Arc<StdMutex<InboxReplay>>,
     display_replay: Arc<StdMutex<InboxDisplayReplay>>,
     handlers: Arc<StdMutex<HashMap<String, InboxHandlerRecord>>>,
@@ -717,11 +718,26 @@ impl InboxService {
             handoff: Arc::new(StdMutex::new(None)),
             notifications: Arc::new(StdMutex::new(None)),
             approvals: Arc::new(StdMutex::new(None)),
+            explainer_outbox: Arc::new(StdMutex::new(None)),
             replay: Arc::new(StdMutex::new(InboxReplay::new())),
             display_replay: Arc::new(StdMutex::new(InboxDisplayReplay::new())),
             handlers: Arc::new(StdMutex::new(HashMap::new())),
             seen_locks: Arc::new(StdMutex::new(HashMap::new())),
         }
+    }
+
+    pub(crate) fn attach_explainer_outbox(&self, outbox: crate::explainer_outbox::ExplainerOutbox) {
+        *self
+            .explainer_outbox
+            .lock()
+            .expect("inbox Explainer outbox lock") = Some(outbox);
+    }
+
+    pub(crate) fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
+        self.explainer_outbox
+            .lock()
+            .expect("inbox Explainer outbox lock")
+            .clone()
     }
 
     /// Attaches the Desktop handoff tracker so `GetInbox` and `StreamInbox` carry transient

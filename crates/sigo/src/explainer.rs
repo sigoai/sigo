@@ -6,17 +6,21 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use sigo_channel::error::RpcError;
+use sigo_channel::rpc::RpcCallOptions;
 use sigo_daemon::client::LocalDaemonClient;
+use sigo_daemon::explainer_outbox::METHOD_SUBMIT_EXPLAINER_PUBLICATION;
 use sigo_daemon::files::remote_machine::build_hardened_readonly_git_args;
-use sigo_service_client::explainers::{
-    ExplainerConversation, ExplainerOrigin, ExplainerPublication, ExplainerRepository,
-    ExplainerTerminal, MAX_EXPLAINER_HTML_BYTES, PublishExplainer,
+use sigo_protocol::explainers::v1::{
+    SubmitPublicationRequest, SubmitPublicationResponse, submit_publication_response::Outcome,
 };
-use sigo_service_client::{ServiceClient, ServiceError};
+use sigo_service_client::explainers::{
+    ExplainerPublication, ExplainerPublishWarning, ExplainerRepository, MAX_EXPLAINER_HTML_BYTES,
+};
 use url::Url;
 use uuid::Uuid;
 
-use crate::account::{build_runtime, resolve_account};
+use crate::account::{build_runtime, read_service_origin};
 use crate::child_env::sanitize_tokio_command;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::local_state::cli_state_dir;
@@ -25,7 +29,7 @@ use crate::workspace::resolve_service_web_origin;
 
 const HELP: &str = "sigo explainer publish --help";
 const SOURCE_NOTE_HELP: &str = "Add --source-note describing what you relied on, what you ruled out, and what you were unsure about.";
-const ATTRIBUTION_TIMEOUT: Duration = Duration::from_secs(3);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Serialize)]
 struct PublishRecord<'a> {
@@ -33,7 +37,7 @@ struct PublishRecord<'a> {
     record_type: &'static str,
     #[serde(flatten)]
     receipt: ExplainerPublication,
-    url: &'a str,
+    url: Option<&'a str>,
 }
 
 pub fn run_publish(
@@ -122,16 +126,20 @@ fn read_html(path: &Path) -> Result<(PathBuf, String), CliError> {
     if !metadata.is_file() {
         return Err(usage("Choose a readable, regular HTML file."));
     }
-    let oversized = || usage("The HTML file must be at most 16 MiB.");
+    let oversized = |size| {
+        usage(&format!(
+            "The HTML file is at least {size} bytes. The maximum is 16,777,216 bytes."
+        ))
+    };
     if metadata.len() > MAX_EXPLAINER_HTML_BYTES as u64 {
-        return Err(oversized());
+        return Err(oversized(metadata.len()));
     }
     let mut bytes = Vec::new();
     file.take((MAX_EXPLAINER_HTML_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(unreadable)?;
     if bytes.len() > MAX_EXPLAINER_HTML_BYTES {
-        return Err(oversized());
+        return Err(oversized(bytes.len() as u64));
     }
     if bytes.is_empty() {
         return Err(usage("The HTML file is empty."));
@@ -149,108 +157,113 @@ async fn publish(
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
-    let account = resolve_account(&state_dir, false).await?;
-    let mut url = resolve_service_web_origin(&account.service)
+    let service = read_service_origin()?;
+    let client = LocalDaemonClient::connect(&state_dir, CONNECT_TIMEOUT)
         .await
-        .and_then(|origin| Url::parse(&origin).ok())
-        .ok_or_else(|| {
+        .map_err(|_| {
             CliError::new(
-                ErrorCode::Failed,
-                "No Account Web origin is configured for this Service.",
-                "Check the Service configuration.",
+                ErrorCode::ComputerOffline,
+                "Start the Host daemon before publishing Explainers.",
+                "sigo daemon start",
             )
         })?;
-    url.set_path("/");
-    let client =
-        ServiceClient::with_timeout(account.service, Duration::from_secs(60)).map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not connect to Sigo.",
-                "sigo status",
-            )
-        })?;
-    let (mut origin, repository) = tokio::join!(
-        native_origin(&state_dir, client.origin().as_str(), &account.account.id),
-        repository(path)
-    );
-    origin.repository = repository;
-    let file_key = origin
-        .conversation
-        .as_ref()
-        .map(|_| format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes())));
-    let has_origin = origin.environment_id.is_some() || origin.repository.is_some();
-    let publish_id = Uuid::new_v4().to_string();
-    let receipt = client
-        .publish_explainer(
-            &account.credential.bearer,
-            &PublishExplainer {
-                publish_id: &publish_id,
-                id,
-                title,
-                html,
-                source_note,
-                origin: has_origin.then_some(&origin),
-                file_key: file_key.as_deref(),
+    let repo = repository(path).await;
+    let request = SubmitPublicationRequest {
+        service_origin: service.as_str().to_owned(),
+        explainer_id: id.map(str::to_owned),
+        title: title.to_owned(),
+        html: html.to_owned(),
+        source_note: source_note.to_owned(),
+        file_key: Some(format!(
+            "{:x}",
+            Sha256::digest(path.as_os_str().as_encoded_bytes())
+        )),
+        repository_root: repo.as_ref().map(|repo| repo.root.clone()),
+        repository_commit: repo.map(|repo| repo.commit),
+    };
+    let result: Result<SubmitPublicationResponse, _> = client
+        .rpc()
+        .unary(
+            METHOD_SUBMIT_EXPLAINER_PUBLICATION,
+            &request,
+            RpcCallOptions {
+                deadline_ms: 75_000,
+                ..Default::default()
             },
         )
-        .await
-        .map_err(|err| publish_error(err, publish_id))?;
-    url.query_pairs_mut()
-        .append_pair("explainers", &receipt.id)
-        .append_pair("service", client.origin().as_str());
-    if receipt.warning.is_some() {
-        output.progress("Published. The page scrolls horizontally at phone width.");
+        .await;
+    client.close();
+    let response = result.map_err(publish_error)?;
+    match Outcome::try_from(response.outcome) {
+        Ok(Outcome::WaitingForOwner) => queued(
+            output,
+            &response.publish_id,
+            "waiting_for_owner",
+            if cfg!(target_os = "macos") {
+                "Waiting for you to confirm the first Explainer from this Mac."
+            } else {
+                "Waiting for you to confirm the first Explainer from this Computer."
+            },
+        ),
+        Ok(Outcome::Queued) => queued(
+            output,
+            &response.publish_id,
+            "queued",
+            "Explainer saved on this Computer. Sigo will retry the upload.",
+        ),
+        Ok(Outcome::Published) if response.version != 0 => {
+            let id = response.explainer_id.ok_or_else(unconfirmed)?;
+            let url = resolve_service_web_origin(&service)
+                .await
+                .and_then(|origin| {
+                    let mut url = Url::parse(&origin).ok()?;
+                    url.query_pairs_mut()
+                        .append_pair("explainers", &id)
+                        .append_pair("service", service.as_str());
+                    Some(url)
+                });
+            let receipt = ExplainerPublication {
+                id,
+                version: response.version,
+                warning: response
+                    .phone_overflow
+                    .then_some(ExplainerPublishWarning::PhoneHorizontalOverflow),
+            };
+            if receipt.warning.is_some() {
+                output.progress("Published. The page scrolls horizontally at phone width.");
+            }
+            output.result(
+                &PublishRecord {
+                    record_type: "explainer_publish",
+                    receipt,
+                    url: url.as_ref().map(Url::as_str),
+                },
+                url.as_ref().map_or("Explainer published.", Url::as_str),
+            );
+        }
+        _ => return Err(unconfirmed()),
     }
-    output.result(
-        &PublishRecord {
-            record_type: "explainer_publish",
-            receipt,
-            url: url.as_str(),
-        },
-        url.as_str(),
-    );
     Ok(())
 }
 
-async fn native_origin(
-    state_dir: &Path,
-    service_origin: &str,
-    account_id: &str,
-) -> ExplainerOrigin {
-    let Ok(client) = LocalDaemonClient::connect(state_dir, ATTRIBUTION_TIMEOUT).await else {
-        return ExplainerOrigin::default();
-    };
-    let context = client.caller_context(ATTRIBUTION_TIMEOUT).await;
-    client.close();
-    let Ok(context) = context else {
-        return ExplainerOrigin::default();
-    };
-    if context.service_origin.as_deref() != Some(service_origin)
-        || context.account_id.as_deref() != Some(account_id)
-        || context.environment_id.is_empty()
-    {
-        return ExplainerOrigin::default();
-    }
-    let terminal = context
-        .terminal
-        .filter(|terminal| terminal.environment_id == context.environment_id)
-        .map(|terminal| ExplainerTerminal {
-            core_id: terminal.core_id,
-            address: terminal.address,
-        });
-    let conversation = terminal
-        .as_ref()
-        .and(context.conversation)
-        .map(|conversation| ExplainerConversation {
-            agent: conversation.agent,
-            id: conversation.id,
-        });
-    ExplainerOrigin {
-        environment_id: Some(context.environment_id),
-        terminal,
-        conversation,
-        repository: None,
-    }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueuedPublication<'a> {
+    #[serde(rename = "type")]
+    record_type: &'static str,
+    publish_id: &'a str,
+    status: &'static str,
+}
+
+fn queued(output: &mut OutputWriter<'_>, id: &str, status: &'static str, message: &str) {
+    output.result(
+        &QueuedPublication {
+            record_type: "explainer_publish_queued",
+            publish_id: id,
+            status,
+        },
+        message,
+    );
 }
 
 async fn repository(file: &Path) -> Option<ExplainerRepository> {
@@ -304,45 +317,30 @@ async fn git_repository(cwd: &Path) -> Option<ExplainerRepository> {
     })
 }
 
-fn publish_error(err: ServiceError, publish_id: String) -> CliError {
-    match err {
-        ServiceError::Unauthorized => CliError::new(
-            ErrorCode::SignInRequired,
-            "Sign in to publish Explainers.",
-            "sigo login",
-        ),
-        ServiceError::RateLimited => CliError::new(
-            ErrorCode::Failed,
-            "The Service is rate limiting publications.",
-            "Try again in a minute.",
-        ),
-        ServiceError::Status { code, status, .. } => match (code.as_deref(), status) {
-            (Some("SOURCE_NOTE_REQUIRED"), _) => usage(SOURCE_NOTE_HELP),
-            (Some("SOURCE_NOTE_TOO_LONG"), _) => {
-                usage("The source note must be at most 4000 characters.")
-            }
-            (Some("HTML_TOO_LARGE"), _) | (_, 413) => {
-                usage("The HTML upload exceeds the size limit.")
-            }
-            (Some("EXTERNAL_RESOURCE"), _) => usage(
-                "Embed external scripts, styles, fonts, and images in the HTML file before publishing.",
-            ),
-            (Some("NOT_FOUND"), _) => {
-                usage("The Explainer is unavailable. Check the ID and your account.")
-            }
-            _ => CliError::new(
-                ErrorCode::Failed,
-                "Sigo could not publish the Explainer.",
-                "Check your Service status.",
-            ),
-        },
-        _ => CliError {
-            code: ErrorCode::Failed,
-            message:
-                "Could not confirm the publication. Check your Explainer list before retrying."
-                    .into(),
-            next: "Open Explainers in Sigo.".into(),
-            request_id: Some(publish_id),
-        },
+fn publish_error(error: RpcError) -> CliError {
+    match error {
+        RpcError::Status { domain_code, .. } if domain_code == "computer_link_required" => {
+            CliError::new(
+                ErrorCode::SignInRequired,
+                "Link this Computer before publishing Explainers.",
+                "sigo computer link",
+            )
+        }
+        RpcError::Status {
+            domain_code,
+            message,
+            ..
+        } if domain_code == "explainer_publication_failed" => {
+            CliError::new(ErrorCode::Failed, message, HELP)
+        }
+        _ => unconfirmed(),
     }
+}
+
+fn unconfirmed() -> CliError {
+    CliError::new(
+        ErrorCode::Failed,
+        "Could not confirm the publication request.",
+        "Check the Workbench Inbox and Explainers before retrying.",
+    )
 }
