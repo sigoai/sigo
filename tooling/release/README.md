@@ -123,8 +123,11 @@ is the sole HTTP reader and enforces CSP, sandboxing, and takedown checks.
 
 1. **Deploy order:** apply `sigo-server` D1 migrations (including `explainer_reports`,
    `explainer_report_limits`, and `workspace_explainer_departures`) and deploy
-   `sigo-server` first so the `ExplainerReportIntake` entrypoint is live, then deploy
-   `apps/explainer-public` (`wrangler deploy --env staging` / `--env production`).
+   `sigo-server` first with `SIGO_PUBLIC_EXPLAINERS_ENABLED="false"` so the
+   `ExplainerReportIntake` entrypoint is live without letting users approve links to an
+   unprovisioned hostname. Next deploy `apps/explainer-public` (`wrangler deploy --env staging`
+   / `--env production`) and verify `pages(.staging).sigo.sh` responds as expected. Only
+   then flip `SIGO_PUBLIC_EXPLAINERS_ENABLED="true"` on `sigo-server`.
 2. **Rollback:** reactivate the previous verified Worker version on
    `sigo-explainer-public` (or `sigo-explainer-public-staging`) via `wrangler versions deploy`,
    or engage the public-link kill switch below.

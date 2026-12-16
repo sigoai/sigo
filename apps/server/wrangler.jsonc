@@ -62,9 +62,9 @@
         "SIGO_RELAY_ORIGIN": "https://relay.sigo.sh",
         "SIGO_EMAIL_FROM": "noreply@sigo.sh",
         // Explainers are enabled by default (set SIGO_EXPLAINERS_ENABLED="false" as an emergency kill switch).
-        // Public Explainer links remain independently gated; set SIGO_PUBLIC_EXPLAINERS_ENABLED="false" here
-        // and on sigo-explainer-public to disable public links while keeping private and Workspace Explainers on.
-        "SIGO_PUBLIC_EXPLAINERS_ENABLED": "true",
+        // Public Explainer links remain independently gated: keep "false" until sigo-explainer-public is deployed
+        // and verified on pages.sigo.sh (see tooling/release/README.md), then flip to "true".
+        "SIGO_PUBLIC_EXPLAINERS_ENABLED": "false",
         "SIGO_PUBLIC_EXPLAINERS_ORIGIN": "https://pages.sigo.sh",
       },
       // Cloudflare Email Service; the from domain must be onboarded to Email Sending.
@@ -106,8 +106,9 @@
         "SIGO_RELAY_ORIGIN": "https://relay.staging.sigo.sh",
         "SIGO_EMAIL_FROM": "noreply@sigo.sh",
         // Explainers are enabled by default (set SIGO_EXPLAINERS_ENABLED="false" as an emergency kill switch).
-        // Public Explainer links remain independently gated by SIGO_PUBLIC_EXPLAINERS_ENABLED and SIGO_PUBLIC_EXPLAINERS_ORIGIN.
-        "SIGO_PUBLIC_EXPLAINERS_ENABLED": "true",
+        // Public Explainer links remain independently gated: keep "false" until sigo-explainer-public-staging is deployed
+        // and verified on pages.staging.sigo.sh (see tooling/release/README.md), then flip to "true".
+        "SIGO_PUBLIC_EXPLAINERS_ENABLED": "false",
         "SIGO_PUBLIC_EXPLAINERS_ORIGIN": "https://pages.staging.sigo.sh",
       },
       "send_email": [{ "name": "EMAIL" }],
