@@ -33,7 +33,11 @@ import {
 import { openDatabase } from "./database.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage } from "./sync-store-durable-object.ts";
-import { applyWorkspaceExplainerProjection } from "./workspace-explainer-sharing.ts";
+import {
+  accessWorkspaceExplainerComments,
+  projectWorkspaceExplainerShare,
+  type WorkspaceExplainerCommentAccess,
+} from "./workspace-explainer-sharing.ts";
 import {
   applyCollabBodySnapshot,
   evaluateCollabAdmission,
@@ -142,16 +146,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
       localVersion === 0 ||
       (expectedRosterVersion !== undefined && expectedRosterVersion > localVersion);
 
-    if (!needsSync) return;
-
-    const db = openDatabase(this.env.DB);
-    const snapshot = await readWorkspaceRosterSnapshot(db, workspaceId, (ids) =>
-      readAccountProfiles(db, ids),
-    );
-    this.syncedD1InInstance = true;
-    if (snapshot) {
-      await this.kernel.applyRosterSnapshot(snapshot, { init: localVersion === 0 });
-    }
+    if (needsSync) await this.syncRosterFromD1(workspaceId);
   }
 
   async initWorkspace(snapshot: WorkspaceRosterSnapshot): Promise<void> {
@@ -223,10 +218,12 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     projection: ExplainerShareProjection,
   ): Promise<void> {
     await this.ensureReady(projection.workspaceId);
-    if (projection.payload && !this.kernel.getMemberRole(authorId)) return;
-    await this.kernel.writeSystemContent((context) =>
-      applyWorkspaceExplainerProjection(context, authorId, projection),
-    );
+    await projectWorkspaceExplainerShare(this.kernel, authorId, projection);
+  }
+
+  async explainerComments(input: WorkspaceExplainerCommentAccess) {
+    await this.ensureReady(input.workspaceId, input.rosterVersion);
+    return accessWorkspaceExplainerComments(this.kernel, this.store, input);
   }
 
   /** Query member role and canonical key for peer DOs (e.g. `CollabRoom` in SIGO-651). */

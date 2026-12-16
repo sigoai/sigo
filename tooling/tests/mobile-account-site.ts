@@ -7,6 +7,7 @@
 // Environment variables: HC_SOCKET (isolated core, required), SIGO_STATE_DIR (Host daemon state dir, required),
 // MOBILE_SERVICE_PORT (API port exposed to the App, default 8788), MOBILE_RELAY_PORT (Relay port the App learns from discovery,
 // default 8790), WEB_PORT (static Web port, default 8789), 0 picks a free port;
+// MOBILE_SITE_EXPLAINERS=1 enables the local Explainers API for reader verification.
 // MOBILE_SITE_COMPUTER=none (skip pre-linking a computer to verify the "No computers yet" empty state, then confirm `sigo login` code on mobile);
 // MOBILE_SITE_SECOND_COMPUTER=<name> links a second computer (multi-computer Inbox aggregation), also requiring
 // MOBILE_SITE_SECOND_CORE (second isolated core socket) and MOBILE_SITE_SECOND_STATE (second Host daemon state dir);
@@ -82,7 +83,10 @@ const service = await startService({
     apnsOrigin && new URL(request.url).origin === new URL(apnsOrigin).origin
       ? fetch(request)
       : github.outbound(request),
-  ...(apns && { bindings: apns }),
+  bindings: {
+    ...apns,
+    ...(process.env.MOBILE_SITE_EXPLAINERS === "1" && { SIGO_EXPLAINERS_ENABLED: "true" }),
+  },
 });
 
 // Web workbench: static site hosted separately from Service (apps/web/dist; run pnpm build first).

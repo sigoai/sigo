@@ -58,6 +58,8 @@ export function JumpSearchLayout({
       {/* Results come first so they are the bar's tracked ScrollView while searching. */}
       {searching && (
         <SidebarSearchResults
+          explainerQuery={jump.query}
+          onExplainerChoose={jump.clear}
           result={searchSidebar(inboxes, jump.query, spaces)}
           scrollProps={scrollProps}
           onOpenSpace={

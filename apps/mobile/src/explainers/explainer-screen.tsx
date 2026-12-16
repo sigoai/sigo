@@ -1,0 +1,342 @@
+import { EXPLAINER_RETENTION_MS } from "@sigo/explainers/contract";
+import { use, useMemo, useState } from "react";
+import {
+  Alert,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from "react-native";
+
+import { useNow } from "../inbox/inbox-screen.tsx";
+import type { MobileExplainerTarget } from "../mobile-launch.ts";
+import { PageHeaderDeclaration } from "../page-header/page-header-slot.tsx";
+import { backItem, type PageHeaderItem } from "../page-header/page-header.ts";
+import { useThemeColors } from "../platform/theme/useThemeColors.ts";
+import { Button, EmptyState, Icon, LoadingPanel, Segmented } from "../ui/index.ts";
+import { MobileExplainerContext } from "./explainer-context.ts";
+import {
+  useExplainerAccount,
+  useExplainerAudience,
+  useExplainerBody,
+  useExplainerDiscussionCount,
+  useExplainerList,
+  useExplainerThumbnail,
+} from "./explainer-data.ts";
+import { mobileExplainerDocument } from "./explainer-document.ts";
+import { ExplainerSearchResults } from "./explainer-search.tsx";
+import { NativeExplainerReader } from "./native-explainer-reader.tsx";
+
+function ExplainerCard({
+  service,
+  accountId,
+  target,
+  title,
+  version,
+  thumbnail,
+  byline,
+  compact,
+  onOpen,
+}: {
+  service: URL;
+  accountId: string | undefined;
+  target: MobileExplainerTarget;
+  title: string;
+  version: number;
+  thumbnail: number | undefined;
+  byline: string;
+  compact?: boolean;
+  onOpen: () => void;
+}) {
+  const image = useExplainerThumbnail(
+    service,
+    accountId,
+    target,
+    version,
+    compact ? undefined : thumbnail,
+  );
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      onPress={onOpen}
+      className="gap-1"
+    >
+      {!compact &&
+        (image.data ? (
+          <Image
+            accessible={false}
+            className="aspect-video w-full rounded-card"
+            resizeMode="cover"
+            source={{ uri: image.data }}
+          />
+        ) : (
+          <View className="aspect-video justify-end rounded-card border border-line-hair bg-surface-card p-4">
+            <Text className="text-title font-semibold text-fg">{title}</Text>
+          </View>
+        ))}
+      <Text className="text-body font-semibold text-fg">{title}</Text>
+      <Text className="text-caption text-fg-muted">{byline}</Text>
+    </Pressable>
+  );
+}
+
+function List({ service, onBack }: { service: URL; onBack: (() => void) | undefined }) {
+  const context = use(MobileExplainerContext);
+  const { accountId } = useExplainerAccount(service);
+  const [audience, setAudience] = useState<"mine" | "shared">("mine");
+  const [showOlder, setShowOlder] = useState(false);
+  const [query, setQuery] = useState("");
+  const items = useExplainerList(service, accountId, audience === "shared");
+  const now = useNow();
+  const rows = items.data?.filter((item) => !("deletedAt" in item) || item.deletedAt == null) ?? [];
+  const older = rows.filter(
+    (item) => "id" in item && now - (item.lastUsedAt ?? item.updatedAt) >= EXPLAINER_RETENTION_MS,
+  );
+  function card(item: (typeof rows)[number], compact = false) {
+    const target =
+      "entryId" in item ? { id: item.entryId, workspaceId: item.workspaceId } : { id: item.id };
+    const date = new Date(item.updatedAt).toLocaleDateString();
+    return (
+      <ExplainerCard
+        key={JSON.stringify(target)}
+        service={service}
+        accountId={accountId}
+        target={target}
+        title={item.title}
+        version={item.version}
+        thumbnail={item.thumbnail}
+        byline={"authorName" in item ? `${item.authorName} · ${date}` : date}
+        compact={compact}
+        onOpen={() => context?.open(target)}
+      />
+    );
+  }
+  return (
+    <>
+      <PageHeaderDeclaration
+        header={{
+          title: "Explainers",
+          titleMode: "large",
+          contentBehindBar: false,
+          ...(onBack && { left: [backItem({ title: "Back", onPress: onBack })] }),
+          search: {
+            placeholder: "Search Explainers",
+            onChangeText: setQuery,
+            onCancel: () => setQuery(""),
+          },
+        }}
+      />
+      <ScrollView
+        className="flex-1 bg-surface-grouped"
+        contentContainerClassName="gap-4 p-4"
+        keyboardShouldPersistTaps="handled"
+      >
+        {query.trim() ? (
+          <ExplainerSearchResults query={query} onChoose={() => setQuery("")} showAll={false} />
+        ) : (
+          <>
+            <Segmented
+              options={[
+                { value: "mine", label: "Mine" },
+                { value: "shared", label: "Shared with me" },
+              ]}
+              value={audience}
+              onChange={setAudience}
+              accessibilityRole="tab"
+              accessibilityLabel="Explainers"
+            />
+            {items.isPending && <LoadingPanel label="Loading Explainers" />}
+            {items.isError && (
+              <EmptyState
+                icon="alert-circle-outline"
+                title="Could not load Explainers"
+                text="Try again when the Service is available."
+              />
+            )}
+            {items.isSuccess && rows.length === 0 && (
+              <EmptyState
+                icon="document-text-outline"
+                title={
+                  audience === "mine" ? "Ask an agent to explain something" : "No shared Explainers"
+                }
+                text={
+                  audience === "mine"
+                    ? "The page it makes is kept here, on every device."
+                    : "Explainers shared with you will appear here."
+                }
+              />
+            )}
+            {rows.filter((item) => !older.includes(item)).map((item) => card(item))}
+            {older.length > 0 && (
+              <Button
+                variant="ghost"
+                onPress={() => setShowOlder(!showOlder)}
+                accessibilityLabel={
+                  showOlder ? "Collapse Older Explainers" : "Expand Older Explainers"
+                }
+              >
+                Older
+              </Button>
+            )}
+            {showOlder && older.map((item) => card(item, true))}
+          </>
+        )}
+      </ScrollView>
+    </>
+  );
+}
+
+function Reader({
+  service,
+  target,
+  onBack,
+}: {
+  service: URL;
+  target: MobileExplainerTarget;
+  onBack: (() => void) | undefined;
+}) {
+  const { accountId } = useExplainerAccount(service);
+  const query = useExplainerBody(service, accountId, target);
+  const queryData = query.isError ? undefined : query.data;
+  const body = queryData?.body;
+  const audience = useExplainerAudience(service, accountId, target, !!body);
+  const { fontScale } = useWindowDimensions();
+  const colors = useThemeColors();
+  const followUps = useExplainerDiscussionCount(
+    service,
+    accountId,
+    target.id,
+    !!body && body.audience === "owner",
+  );
+  const [finding, setFinding] = useState(false);
+  const [term, setTerm] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
+  const document = useMemo(
+    () => (body ? mobileExplainerDocument(body.version.html, target.match, fontScale) : undefined),
+    [body, target.match, fontScale],
+  );
+  const sourceNote = body?.audience === "owner" ? body.version.sourceNote : undefined;
+  const menu: PageHeaderItem[] = body
+    ? [
+        {
+          kind: "menu",
+          icon: "ellipsis-horizontal",
+          accessibilityLabel: "More Explainer actions",
+          actions: [
+            ...(sourceNote
+              ? [{ title: "Source note", onPress: () => Alert.alert("Source note", sourceNote) }]
+              : []),
+            { title: "Find in page", onPress: () => setFinding(true) },
+          ],
+          footer: { title: `v${body.version.version}` },
+        },
+      ]
+    : [];
+  return (
+    <View style={styles.fill} className="bg-surface-canvas">
+      <PageHeaderDeclaration
+        header={{
+          title: body?.version.title ?? "Explainer",
+          ...(onBack && { left: [backItem({ title: "Back", onPress: onBack })] }),
+          right: menu,
+        }}
+      />
+      {queryData?.offline && body && (
+        <Text className="px-4 py-2 text-label text-fg-muted" accessibilityRole="text">
+          Offline
+        </Text>
+      )}
+      {finding && (
+        <View className="flex-row items-center gap-2 px-4">
+          <TextInput
+            autoFocus
+            value={term}
+            onChangeText={setTerm}
+            accessibilityLabel="Find in page"
+            placeholder="Find in page"
+            placeholderTextColor={colors.fgMuted}
+            className="flex-1 rounded-card bg-fill-regular p-2 text-body text-fg"
+          />
+          <Button
+            variant="ghost"
+            onPress={() => {
+              setTerm("");
+              setFinding(false);
+            }}
+          >
+            Done
+          </Button>
+        </View>
+      )}
+      {query.isPending ? (
+        <LoadingPanel label="Opening Explainer" />
+      ) : document && !unavailable ? (
+        <>
+          <NativeExplainerReader
+            style={styles.fill}
+            document={document}
+            find={term}
+            onUnavailable={() => setUnavailable(true)}
+          />
+          <View className="absolute bottom-3 right-4 flex-row items-center gap-4 rounded-full border border-line-hair bg-surface-card px-4 py-3">
+            {followUps.data != null && (
+              <View
+                accessible
+                accessibilityLabel={`Discussion, ${followUps.data}`}
+                className="flex-row items-center gap-2"
+              >
+                <Icon name="chatbubble-outline" size={16} color={colors.fg} />
+                <Text className="text-label text-fg">{followUps.data}</Text>
+              </View>
+            )}
+            <Text className="text-label text-fg">{audience}</Text>
+          </View>
+        </>
+      ) : (
+        <View className="flex-1 items-center justify-center gap-3 p-4">
+          <EmptyState
+            icon="document-text-outline"
+            title={queryData?.offline ? "Not saved on this phone" : "Explainer unavailable"}
+            text={
+              queryData?.offline
+                ? "Recently opened Explainers are available offline. This one opens when you are back online."
+                : "This page could not be opened."
+            }
+          />
+          <Button
+            variant="ghost"
+            onPress={() => {
+              setUnavailable(false);
+              void query.refetch();
+            }}
+          >
+            Try again
+          </Button>
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function MobileExplainerScreen({
+  service,
+  target,
+  onBack,
+}: {
+  service: URL;
+  target: MobileExplainerTarget | undefined;
+  onBack: (() => void) | undefined;
+}) {
+  return target ? (
+    <Reader service={service} target={target} onBack={onBack} />
+  ) : (
+    <List service={service} onBack={onBack} />
+  );
+}
+
+const styles = StyleSheet.create({ fill: { flex: 1 } });

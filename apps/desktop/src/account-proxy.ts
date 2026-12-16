@@ -84,6 +84,8 @@ export function isExplainerFollowUpProxyPath(method: string, path: string): bool
 }
 
 function isExplainerSharingProxyPath(path: string, method: string): boolean {
+  const comments = /^\/v1\/explainers\/shared\/[a-z0-9%_-]+\/[0-9a-f-]{36}\/comments$/i;
+  if (comments.test(path)) return method === "GET" || method === "POST";
   const ownerShare = /^\/v1\/explainers\/[0-9a-f-]{36}\/share(?:\?projects=[a-z0-9%_-]+)?$/i;
   const sharedEntry = /^\/v1\/explainers\/shared\/[a-z0-9%_-]+\/[0-9a-f-]{36}$/i;
   if (method === "POST")

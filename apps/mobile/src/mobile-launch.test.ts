@@ -92,3 +92,20 @@ it("resolves universal and custom-scheme Workspace join links", () => {
     fromLink: true,
   });
 });
+
+it("opens Account and Workspace Explainer links without accepting another Service", () => {
+  const id = "3f1c9a2e-6b7d-4e5f-8a9b-0c1d2e3f4a5b";
+  const privateLink = `https://app.sigo.sh/?explainers=${id}&service=${service.origin}`;
+  expect(resolveMobileLaunch(privateLink, false, service).destination).toEqual({
+    kind: "explainer",
+    target: { id },
+  });
+  const sharedLink = `sigo://explainers?workspaces=team&sharedExplainer=${id}`;
+  expect(resolveMobileLaunch(sharedLink, false, service).destination).toEqual({
+    kind: "explainer",
+    target: { id, workspaceId: "team" },
+  });
+  expect(
+    resolveMobileLaunch(privateLink, false, new URL("https://other.example")).destination,
+  ).toBeUndefined();
+});

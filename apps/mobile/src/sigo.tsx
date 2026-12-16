@@ -4,7 +4,6 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { focusManager, onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Linking, useWindowDimensions } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { OpenedComputer } from "./account/account-home.tsx";
 import { addThisPhone } from "./account/add-device.ts";
@@ -18,12 +17,13 @@ import {
   usePushResponses,
   type PushInbox,
 } from "./app-signals.ts";
+import { MobileExplainerContext } from "./explainers/explainer-context.ts";
 import { useNow, type InboxVerification, type InlineQuickReply } from "./inbox/inbox-screen.tsx";
-import { terminalPlace } from "./inbox/inbox-view.ts";
 import { useMobileBack } from "./mobile-back.ts";
 import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
 import {
   clearMobileNavigationEnvironment,
+  openMobileExplainer,
   clearMobileNavigationService,
   hasMobileDetail,
   initialMobileNavigation,
@@ -37,12 +37,10 @@ import {
 import { PageStack } from "./page-header/page-stack.tsx";
 import { mobileAccess } from "./security/access-scopes.ts";
 import { DetailContent } from "./sigo-detail-content.tsx";
-import { detailPageHeader, EMPTY_DETAIL_HEADER } from "./sigo-detail-pages.tsx";
+import { detailPageHeader, EMPTY_DETAIL_HEADER, MobileInlineReply } from "./sigo-detail-pages.tsx";
 import { MobileHome } from "./sigo-home.tsx";
 import { useMobileNavigationActions } from "./sigo-navigation-actions.ts";
 import { MobileAppShell, type MobileShellEntry } from "./sigo-shell.tsx";
-import { sigoStyles as styles } from "./sigo-styles.ts";
-import { InlineReplyPanel } from "./sigo-terminal-screen.tsx";
 import { NoTerminalSelected } from "./split/terminal-page-header.tsx";
 import { useSplitLayout } from "./split/use-split-layout.ts";
 import { terminalLink } from "./terminal-link.ts";
@@ -212,6 +210,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       setWorkspaceJoin({ kind: "token", token: next.token, source: next.source });
     } else if (next?.kind === "pair") {
       setPairing({ code: next.code });
+    } else if (next?.kind === "explainer") {
+      setNav((current) => openMobileExplainer(current, next.target));
+      dismissDetailOverlays();
     } else if (next?.kind === "terminal") {
       setNav((current) => openTerminalDeepLink(current, next.link));
       dismissDetailOverlays();
@@ -384,51 +385,47 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     />
   ) : null;
 
-  const inlineReplyPane =
-    inlineReply && service ? (
-      // The inline reply has no column bar, so it pads the status bar itself.
-      <SafeAreaView style={styles.screen} edges={["top"]}>
-        <InlineReplyPanel
-          service={service}
-          reply={inlineReply}
-          onClose={() => setInlineReply(undefined)}
-          onOpenTerminal={() =>
-            selectTerminalFromHome(
-              terminalLink(
-                service,
-                inlineReply.entry.reference.environmentId,
-                inlineReply.entry.reference,
-              ),
-              true,
-              inlineReply.entry.title,
-              terminalPlace(inlineReply.entry, inlineReply.computerName),
-            )
-          }
-        />
-      </SafeAreaView>
-    ) : undefined;
-
   return (
-    <MobileAppShell
-      layout={layout}
-      pushFailed={push.failed}
-      signedIn={signedIn}
-      home={home}
-      joinOverlay={workspaceJoinOverlay}
-      rootTitle={mobileRootTitle(nav.tab)}
-      onDismiss={dismissDetail}
-      entries={detailEntries}
-      renderEntry={renderEntry}
-      inlineReply={inlineReplyPane}
-      hasInlineReply={inlineReply !== undefined}
-      emptyDetail={
-        hasDetail ? null : (
-          <PageStack screenId="detail-empty" header={EMPTY_DETAIL_HEADER}>
-            <NoTerminalSelected />
-          </PageStack>
-        )
+    <MobileExplainerContext
+      value={
+        signedIn && service
+          ? {
+              service,
+              open: (target) => setNav((current) => openMobileExplainer(current, target)),
+            }
+          : undefined
       }
-    />
+    >
+      <MobileAppShell
+        layout={layout}
+        pushFailed={push.failed}
+        signedIn={signedIn}
+        home={home}
+        joinOverlay={workspaceJoinOverlay}
+        rootTitle={mobileRootTitle(nav.tab)}
+        onDismiss={dismissDetail}
+        entries={detailEntries}
+        renderEntry={renderEntry}
+        inlineReply={
+          inlineReply && service ? (
+            <MobileInlineReply
+              service={service}
+              reply={inlineReply}
+              onClose={() => setInlineReply(undefined)}
+              onOpenTerminal={selectTerminalFromHome}
+            />
+          ) : undefined
+        }
+        hasInlineReply={inlineReply !== undefined}
+        emptyDetail={
+          hasDetail ? null : (
+            <PageStack screenId="detail-empty" header={EMPTY_DETAIL_HEADER}>
+              <NoTerminalSelected />
+            </PageStack>
+          )
+        }
+      />
+    </MobileExplainerContext>
   );
 }
 

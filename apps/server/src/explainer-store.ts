@@ -3,6 +3,7 @@ import { RPCHandler } from "@orpc/server/websocket";
 import {
   EXPLAINER_SYNC_PROTOCOL,
   type FollowUp,
+  type ExplainerCommentCommand,
   type FollowUpList,
   type FollowUpResult,
   type SignedFollowUp,
@@ -169,6 +170,34 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
 
   sharedSummary(id: string, workspaceId: string, entryId: string) {
     return this.kernel.sharing.summary(id, workspaceId, entryId);
+  }
+
+  async mutateSharedComments(input: {
+    id: string;
+    workspaceId: string;
+    entryId: string;
+    accountId: string;
+    rosterVersion: number;
+    command: ExplainerCommentCommand;
+    historyDays: ExplainerHistoryDays;
+  }) {
+    const { id, workspaceId, entryId, command } = input;
+    return this.kernel.sharing.withActiveShare(id, workspaceId, entryId, async () => {
+      if (command.kind === "create") {
+        const version = await this.kernel.version(
+          { id, version: command.version },
+          input.historyDays,
+        );
+        if (!version.ok) return version.code === "STORAGE_UNAVAILABLE" ? "unavailable" : "missing";
+      }
+      return this.env.WORKSPACE_STORE.getByName(workspaceId).explainerComments({
+        workspaceId,
+        entryId,
+        accountId: input.accountId,
+        rosterVersion: input.rosterVersion,
+        write: { authorId: this.accountId(), command },
+      });
+    });
   }
 
   async sharedVersion(

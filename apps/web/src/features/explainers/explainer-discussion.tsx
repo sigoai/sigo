@@ -2,14 +2,16 @@ import type { FollowUp, SelectionRect } from "@sigo/explainers/contract";
 import { ArrowUp, Clock, MessageSquare, Quote, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
-import { Button } from "../../ui/index.ts";
+import { Button, TabsContent } from "../../ui/index.ts";
 import type { FollowUpComputer } from "./use-explainer-follow-ups.ts";
 
 export function DiscussionButton({
   count,
   open,
   toggle,
+  label = "follow-ups",
 }: {
+  label?: string;
   count: number;
   open: boolean;
   toggle: () => void;
@@ -20,7 +22,7 @@ export function DiscussionButton({
       size="small"
       variant={open ? "secondary" : "ghost"}
       aria-expanded={open}
-      aria-label={`Discussion, ${count} follow-ups`}
+      aria-label={`Discussion, ${count} ${count === 1 ? label.slice(0, -1) : label}`}
       onClick={toggle}
       className="shrink-0 text-fg-muted"
     >
@@ -34,13 +36,15 @@ export function SelectionOverlay({
   rect,
   composing,
   ask,
+  comment,
   copy,
   dismiss,
   children,
 }: {
   rect: SelectionRect;
   composing: boolean;
-  ask: () => void;
+  ask?: () => void;
+  comment?: () => void;
   copy: () => void;
   dismiss: () => void;
   children: ReactNode;
@@ -89,9 +93,16 @@ export function SelectionOverlay({
           aria-label="Selection"
           className="flex gap-1 rounded-capsule bg-surface-popover p-1 text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
         >
-          <Button type="button" size="small" variant="accent" onClick={ask}>
-            Ask
-          </Button>
+          {ask && (
+            <Button type="button" size="small" variant="accent" onClick={ask}>
+              Ask
+            </Button>
+          )}
+          {comment && (
+            <Button type="button" size="small" variant={ask ? "ghost" : "accent"} onClick={comment}>
+              Comment
+            </Button>
+          )}
           <Button type="button" size="small" variant="ghost" onClick={copy}>
             Copy
           </Button>
@@ -203,11 +214,10 @@ export function FollowUpComposer({
   );
 }
 
-export function DiscussionRail({
+export function FollowUpThreads({
   items,
   computers,
   marks,
-  close,
   withdraw,
   renderRetarget,
   failed,
@@ -216,30 +226,13 @@ export function DiscussionRail({
   items: FollowUp[];
   computers: FollowUpComputer[];
   marks: ReadonlyMap<string, unknown> | undefined;
-  close: () => void;
   withdraw: (item: FollowUp) => void;
   renderRetarget: (item: FollowUp) => ReactNode;
   failed: boolean;
   pending: boolean;
 }) {
   return (
-    <aside
-      aria-label="Discussion"
-      className="w-87 max-w-[46%] shrink-0 overflow-auto border-s border-line bg-surface-card p-3"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="m-0 text-body-lg font-semibold">Follow-ups</h2>
-        <Button
-          type="button"
-          variant="ghost"
-          size="small"
-          iconOnly
-          aria-label="Close discussion"
-          onClick={close}
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </div>
+    <>
       <p className="my-2 text-body-sm text-fg-muted">Only you can see these.</p>
       {failed && (
         <p role="status" className="text-body-sm text-fg-muted">
@@ -295,6 +288,41 @@ export function DiscussionRail({
           </article>
         );
       })}
+    </>
+  );
+}
+
+export function DiscussionRailShell({
+  title,
+  tabs,
+  close,
+  children,
+}: {
+  title: string;
+  tabs?: ReactNode;
+  close: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <aside
+      aria-label="Discussion"
+      className="w-87 max-w-[46%] shrink-0 overflow-auto border-s border-line bg-surface-card p-3"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="m-0 text-body-lg font-semibold">{tabs ? "Discussion" : title}</h2>
+        <Button
+          type="button"
+          variant="ghost"
+          size="small"
+          iconOnly
+          aria-label="Close discussion"
+          onClick={close}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+      {tabs}
+      {tabs ? <TabsContent value={title}>{children}</TabsContent> : children}
     </aside>
   );
 }

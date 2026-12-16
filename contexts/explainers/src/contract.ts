@@ -270,5 +270,6 @@ export {
 
 export * from "./share-contract.ts";
 
+export * from "./comment-contract.ts";
 export * from "./public-link-contract.ts";
 export { EXPLAINER_READER_HASH } from "./reader-bridge.ts";

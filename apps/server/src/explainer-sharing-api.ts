@@ -13,6 +13,7 @@ import { z } from "zod";
 import { readBearerToken } from "./account-sync-auth.ts";
 import { readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
+import { handleExplainerComments } from "./explainer-comments-api.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
 import {
   EXPLAINER_PROJECT_QUERY,
@@ -37,6 +38,7 @@ type Route =
       kind: "member";
       workspaceId: string | undefined;
       entryId: string | undefined;
+      comments: boolean;
     };
 
 const code = (status: number, value: string) => Response.json({ code: value }, { status });
@@ -44,14 +46,16 @@ const gone = () => code(404, "NOT_SHARED");
 
 function matchRoute(pathname: string): Route | undefined {
   const path = pathname.slice(EXPLAINERS_PATH.length + 1).split("/");
-  const [first, second, third] = path;
-  if (first === "shared" && path.length <= 3) {
+  const [first, second, third, fourth] = path;
+  const comments = path.length === 4 && fourth === "comments";
+  if (first === "shared" && (path.length <= 3 || comments)) {
     const workspaceId = second && z.string().min(1).max(256).safeParse(decodeURIComponent(second));
     const entryId = third && z.uuid().safeParse(third);
-    if ((path.length >= 2 && !workspaceId) || (path.length === 3 && !entryId)) return;
+    if ((path.length >= 2 && !workspaceId) || (path.length >= 3 && !entryId)) return;
     if ((workspaceId && !workspaceId.success) || (entryId && !entryId.success)) return;
     return {
       kind: "member",
+      comments,
       workspaceId: workspaceId ? workspaceId.data : undefined,
       entryId: entryId ? entryId.data : undefined,
     };
@@ -239,12 +243,28 @@ async function sharedEntry(
   deps: SharingDeps,
   workspaceId: string,
   entryId: string,
+  comments: boolean,
 ): Promise<Response> {
   const roster = await workspaceRoster(deps, workspaceId);
   if (!roster) return gone();
   const [entry] = await workspaceEntries(deps, workspaceId, roster.rosterVersion, entryId);
   if (!entry) return gone();
   const store = ownerStub(deps, entry.authorId);
+  if (comments)
+    return handleExplainerComments(request, {
+      entry,
+      owner: store,
+      workspace: deps.workspaceStore.getByName(workspaceId),
+      access: {
+        workspaceId,
+        entryId,
+        accountId: deps.accountId,
+        rosterVersion: roster.rosterVersion,
+      },
+      isCurrentMember: async (accountId) =>
+        Boolean(await findWorkspace(deps.db, accountId, workspaceId)),
+      historyDays: deps.historyDays,
+    });
   if (request.method === "POST") {
     const workspace = await findWorkspace(deps.db, deps.accountId, workspaceId);
     if (!workspace || workspace.role !== "owner") return code(403, "FORBIDDEN");
@@ -340,11 +360,15 @@ export async function handleExplainerSharing(
   }
   if (!route) return;
   const bearer = readBearerToken(request);
-  if (request.method === "POST" && bearer && isPersonalAccessTokenBearer(bearer))
+  if (
+    bearer &&
+    isPersonalAccessTokenBearer(bearer) &&
+    (request.method === "POST" || (route.kind === "member" && route.comments))
+  )
     return code(403, "APPROVAL_REQUIRED");
   if (route.kind === "owner") return shareOwner(request, deps, route.id);
   if (route.workspaceId && route.entryId)
-    return sharedEntry(request, deps, route.workspaceId, route.entryId);
+    return sharedEntry(request, deps, route.workspaceId, route.entryId, route.comments);
   if (request.method !== "GET") return code(405, "METHOD_NOT_ALLOWED");
   return listShared(deps, route.workspaceId);
 }
