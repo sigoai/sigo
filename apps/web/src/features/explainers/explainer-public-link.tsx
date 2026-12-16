@@ -12,6 +12,7 @@ import {
   toast,
 } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { ExplainerPublicPreviewFooter } from "./explainer-public-preview-footer.tsx";
 import { ExplainerPublicRemoval } from "./explainer-public-removal.tsx";
 import { ExplainerReviewFindings } from "./explainer-review-findings.tsx";
 import type { useExplainerPublicLink } from "./use-explainer-public-link.ts";
@@ -286,24 +287,10 @@ function PublicReview({
                   }
                 }}
               />
-              <footer className="flex flex-wrap gap-x-3 gap-y-1 border-t border-line p-2 text-body-sm text-fg-muted">
-                <span className="font-medium text-fg">Made with Sigo</span>
-                {preview.byline && (
-                  <span>
-                    <span aria-hidden="true">· </span>
-                    <span>By {preview.byline}</span>
-                  </span>
-                )}
-                <span>
-                  ·{" "}
-                  {new Intl.DateTimeFormat("en-US", {
-                    dateStyle: "medium",
-                    timeZone: "UTC",
-                  }).format(preview.publishedAt)}
-                </span>
-                <span className="md:ml-auto">Content is not verified by Sigo</span>
-                <span>· Report</span>
-              </footer>
+              <ExplainerPublicPreviewFooter
+                byline={preview.byline}
+                publishedAt={preview.publishedAt}
+              />
             </div>
           )}
           {review.isPending && <p role="status">Preparing preview…</p>}
