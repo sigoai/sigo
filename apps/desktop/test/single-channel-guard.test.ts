@@ -36,6 +36,7 @@ test.each([
     /filesChannel|conversationsChannel|terminalRecords|(?:files|conversations)-channel-|terminal-records-(?:connect|link)/,
   ],
   ["the record port bridge", /bridgeRendererRecordsPort|serveRecordPort|RecordPort/],
+  ["a probe over a temporary socket", /findServingHostDaemon|probeExisting|readHolder/],
   ["a WebSocket channel offer", /kind: "websocket"/],
   ["a wildcard loopback connect source", /ws:\/\/127\.0\.0\.1:\*(?!\/\*)/],
 ])("has no reference to %s", (_name, pattern) => {

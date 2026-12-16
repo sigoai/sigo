@@ -38,6 +38,7 @@ import { useShortcut } from "../workbench/shortcuts.ts";
 import { useNow } from "../workbench/use-now.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { decideOperationApproval, type InboxState } from "./inbox-api.ts";
+import { InboxConnection } from "./inbox-connection.tsx";
 import { applyMark } from "./inbox-entry-menu.tsx";
 import {
   currentMarker,
@@ -243,15 +244,7 @@ export function InboxPanel({
           Could not save mark. Please try again.
         </p>
       )}
-      {connection && (
-        <p
-          role="status"
-          data-slot="inbox-connection"
-          className="m-0 px-2 text-body-sm text-fg-subtle"
-        >
-          {connection === "update-required" ? "Update this computer" : "Reconnecting..."}
-        </p>
-      )}
+      <InboxConnection {...(connection && { connection })} />
       {!inbox &&
         !disconnected &&
         botTasks.length === 0 &&

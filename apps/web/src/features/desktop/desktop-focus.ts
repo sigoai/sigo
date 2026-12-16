@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
+import { onDaemonConnected } from "./daemon-connection.ts";
 import type { DesktopWorkbench } from "./desktop-workbench.ts";
 import { useDesktopBridge } from "./use-desktop-bridge.ts";
 
@@ -41,15 +42,15 @@ function release(client: EnvironmentClient, reference: TerminalReference) {
   send(client, { terminal: null, since: Date.now() });
 }
 
-/** Re-report the last focused view with its original start time after Host daemon restarts (Host daemon does not persist pre-restart focus). */
+/** Re-report the last focused view with its original start time on every new Host daemon connection (Host daemon does not persist pre-restart focus). */
 function resendAfterRestart(
   desktop: DesktopWorkbench,
   client: EnvironmentClient,
   reference: TerminalReference,
 ) {
-  return desktop.onHostDaemonChange((serving) => {
+  return onDaemonConnected(desktop, () => {
     const current = reported;
-    if (serving === true && current?.key === keyOf(reference)) send(client, current.focus);
+    if (current?.key === keyOf(reference)) send(client, current.focus);
   });
 }
 

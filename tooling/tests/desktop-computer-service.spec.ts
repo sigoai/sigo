@@ -14,11 +14,10 @@ import { expect, test, type ElectronApplication } from "@playwright/test";
 import { z } from "zod";
 
 import { computerServicePreferences } from "../../apps/desktop/src/computer-service.ts";
-import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { startCore, waitForProcessesExit } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { requestWorkbenchApi } from "./desktop-daemon-client.ts";
+import { requestWorkbenchApi, readServingHolder } from "./desktop-daemon-client.ts";
 import { clickTray, launchDesktop, trayLabels } from "./desktop-fixture.ts";
 import { compiledSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
@@ -175,15 +174,7 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
     const firstPid = status().pid;
     if (!firstPid) throw new Error("The fixture service did not report a PID.");
     await expect
-      .poll(
-        async () =>
-          (
-            await findServingHostDaemon(stateDirectory, AbortSignal.timeout(1_500)).catch(
-              () => undefined,
-            )
-          )?.pid,
-        { timeout: 30_000 },
-      )
+      .poll(async () => (await readServingHolder(stateDirectory))?.pid, { timeout: 30_000 })
       .toBe(firstPid);
 
     app = await launch();

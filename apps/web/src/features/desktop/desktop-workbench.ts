@@ -116,6 +116,20 @@ export interface DesktopWorkbench {
    * over the Local owner channel.
    */
   onHostDaemonChange(listener: (serving: unknown) => void): () => void;
+  /**
+   * The main process's single connection to the local Host daemon (ADR-0083; older Desktop builds lack `state`).
+   * `state` returns the current connection state (`desktopDaemonStateSchema`, unvalidated): connection phase,
+   * degraded modules, required update side, and the recorded startup failure. The other calls are raw RPCs.
+   */
+  daemon?: {
+    protocol: unknown;
+    state?(): Promise<unknown>;
+    hello(): Promise<unknown>;
+    status(): Promise<unknown>;
+    diagnostics(): Promise<unknown>;
+  };
+  /** Invoked with every later connection state (`desktopDaemonStateSchema`, unvalidated); returns an unsubscribe function. */
+  onDaemonStateChange?(listener: (state: unknown) => void): () => void;
   /** System-managed local service controls, available even with no running Host daemon. */
   computerService?: {
     state(): Promise<unknown>;

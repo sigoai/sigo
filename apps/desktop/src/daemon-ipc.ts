@@ -1,5 +1,7 @@
 import { ipcMain } from "electron";
 
+import { serializeDaemonState } from "./daemon-connection-state.ts";
+import { daemonStateChannels } from "./main-constants.ts";
 import type { DesktopIpcDeps } from "./main-ipc.ts";
 import type { DaemonStatusResponse } from "./unix-daemon-connection.ts";
 
@@ -38,6 +40,11 @@ function ipcSignal(deps: DesktopIpcDeps): AbortSignal {
  */
 export function registerDaemonProtoIpc(deps: DesktopIpcDeps): void {
   const { services, guard } = deps;
+
+  ipcMain.handle(daemonStateChannels.state, (event) => {
+    guard.assertWorkbench(event);
+    return serializeDaemonState(services.unixConnection.state);
+  });
 
   ipcMain.handle("desktop-daemon-hello", async (event) => {
     guard.assertWorkbench(event);
