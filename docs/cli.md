@@ -99,8 +99,12 @@ Publish a self-contained UTF-8 HTML file with `sigo explainer publish`. The file
 ```sh
 sigo explainer publish ./replica-design.html \
   --title "Replica design" \
+  --source-file packages/sync-store/src/changes.ts \
+  --source-file docs/adr/0059-local-first-workspace-sync.md \
   --source-note "Based on the sync contract. Excludes initial bootstrap. The effect of long offline intervals is uncertain."
 ```
+
+Run the command from the source checkout. Repeat `--source-file` for each repository-relative file the Explainer relies on. Sigo checks those files at the checkout's HEAD by default. Pass `--source-commit <full-commit-id>` if the agent read an earlier commit. The reader compares the selected files with the Computer's locally known default-branch ref. For a checkout with no remote, configure its local default branch with `git config --local sigo.defaultBranch <branch-name>`.
 
 The command prints a private reader URL. Use `--json` to receive an `explainer_publish` record with the Explainer `id`, `version`, `url`, and any `warning`. Publish the same file again from the same recognized conversation to update that Explainer. Use `--id <explainer-id>` to update an existing Explainer explicitly. When Sigo cannot identify the conversation, a publish without `--id` creates a new Explainer. The owner can read the source note and recorded origin through the private version API.
 

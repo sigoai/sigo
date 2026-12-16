@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, NotebookText, X } from "lucide-react";
+import { ChevronLeft, CloudOff, NotebookText, X } from "lucide-react";
 
 import { Button, buttonVariants, cn } from "../../ui/index.ts";
 import { explainerLink } from "./explainer-links.ts";
@@ -68,5 +68,18 @@ export function ReaderCloseButton({ inset }: { inset: InsetReaderControls }) {
     >
       <X aria-hidden="true" />
     </Button>
+  );
+}
+
+export function ReaderOfflineStatus({ saved }: { saved: boolean }) {
+  return (
+    <span
+      role="status"
+      className="me-2 flex shrink-0 items-center gap-1.5 text-body-sm text-fg-muted"
+    >
+      <CloudOff className="size-3.5" aria-hidden="true" />
+      Offline
+      {saved && <span className="sr-only"> / Saved on this device</span>}
+    </span>
   );
 }

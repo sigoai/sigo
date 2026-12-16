@@ -60,7 +60,7 @@ function SourceFileRow({ file, onSelect }: { file: ExplainerSourceChange; onSele
         ) : file.added !== null && file.removed !== null ? (
           <FileDiffCounts added={file.added} removed={file.removed} />
         ) : (
-          <span className="shrink-0 text-fg-muted">Binary file</span>
+          <span className="shrink-0 text-fg-muted">Line counts unavailable</span>
         )}
       </button>
     </li>
@@ -107,6 +107,8 @@ function SourceFileDiff({
     );
     return () => abort.abort();
   }, []);
+  if (state.status === "ready" && !state.diff.meta.binary && !state.diff.hunks.length)
+    return <p className="text-body-sm text-fg-muted">No text lines changed in this comparison.</p>;
   return (
     <div className="rounded-control ring-hairline max-h-[40vh] overflow-auto ring-line-hair">
       <FileDiffView

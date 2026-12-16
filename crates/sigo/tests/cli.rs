@@ -296,6 +296,8 @@ fn explainer_publish_help_and_missing_source_note_follow_cli_contract() {
     assert_eq!(help["type"], "help");
     let text = help["text"].as_str().unwrap();
     assert!(text.contains("--source-note"));
+    assert!(text.contains("--source-file"));
+    assert!(text.contains("--source-commit"));
     assert!(text.contains("--id"));
 
     let missing = sigo_bin()

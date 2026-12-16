@@ -63,6 +63,8 @@ import {
 } from "./store-schema.ts";
 import {
   backfillExplainerSearch,
+  fillExplainerSearchIndex,
+  SEARCH_BACKFILL_ALARM,
   explainerSearchMigrations,
   searchExplainers,
 } from "./store-search.ts";
@@ -70,8 +72,6 @@ import { ExplainerSourceComparisons } from "./store-source-comparison.ts";
 import type { ExplainerWorkspaceCopyPort } from "./store-workspace-copy.ts";
 
 const HOUR = 60 * 60 * 1000;
-
-const SEARCH_BACKFILL_ALARM = "search-backfill";
 
 export class ExplainerKernel {
   private readonly sync: SyncStore;
@@ -175,7 +175,7 @@ export class ExplainerKernel {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
-      await this.fillSearchIndex();
+      await fillExplainerSearchIndex(this.sqlite, this.sync, this.content);
       const entries = shared?.entries.filter(({ id, entryId }) =>
         this.sharing.summary(id, shared.workspaceId, entryId),
       );
@@ -192,16 +192,6 @@ export class ExplainerKernel {
       });
       return { ok: true, value: { hits } };
     });
-  }
-
-  private async fillSearchIndex(): Promise<void> {
-    const pending = await backfillExplainerSearch(this.sqlite, (key) => this.content.get(key));
-    if (pending && !this.sync.hasAlarm(SEARCH_BACKFILL_ALARM)) {
-      const now = Date.now();
-      await this.sync.write(now, (context) =>
-        context.scheduleAlarm(SEARCH_BACKFILL_ALARM, now + HOUR),
-      );
-    }
   }
 
   thumbnail(

@@ -10,6 +10,7 @@ use sigo_channel::error::RpcError;
 use sigo_channel::rpc::RpcCallOptions;
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::explainer_outbox::METHOD_SUBMIT_EXPLAINER_PUBLICATION;
+use sigo_daemon::explainer_sources::read_source_origin;
 use sigo_daemon::files::remote_machine::build_hardened_readonly_git_args;
 use sigo_protocol::explainers::v1::{
     SubmitPublicationRequest, SubmitPublicationResponse, submit_publication_response::Outcome,
@@ -41,11 +42,17 @@ struct PublishRecord<'a> {
     url: Option<&'a str>,
 }
 
+pub struct PublishSources<'a> {
+    pub files: &'a [String],
+    pub commit: Option<&'a str>,
+}
+
 pub fn run_publish(
     path: &Path,
     source_note: Option<&str>,
     title: Option<&str>,
     id: Option<&str>,
+    sources: PublishSources<'_>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let result = (|| {
@@ -69,6 +76,7 @@ pub fn run_publish(
             &title,
             source_note,
             id.as_deref(),
+            sources,
             output,
         ))
     })();
@@ -155,12 +163,30 @@ async fn publish(
     title: &str,
     source_note: &str,
     id: Option<&str>,
+    sources: PublishSources<'_>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let expected_service = std::env::var_os("SIGO_SERVICE_ORIGIN")
         .map(|_| read_service_origin())
         .transpose()?;
+    let repo = if sources.files.is_empty() {
+        repository(path).await
+    } else {
+        let cwd = std::env::current_dir()
+            .map_err(|_| usage("Open the source checkout to publish its files."))?;
+        let requested = sources.commit.map(str::to_ascii_lowercase);
+        let (_cancel, mut receiver) = tokio::sync::watch::channel(false);
+        let listed = read_source_origin(&cwd, requested.as_deref(), sources.files, &mut receiver)
+            .await
+            .map_err(|error| usage(&error.to_string()))?;
+        Some(ExplainerRepository {
+            root: listed.root,
+            commit: listed.commit,
+            identity: listed.identity,
+            source_files: listed.source_files,
+        })
+    };
     let client = LocalDaemonClient::connect(&state_dir, CONNECT_TIMEOUT)
         .await
         .map_err(|_| {
@@ -170,7 +196,6 @@ async fn publish(
                 "sigo daemon start",
             )
         })?;
-    let repo = repository(path).await;
     let request = SubmitPublicationRequest {
         service_origin: expected_service
             .as_ref()
@@ -185,7 +210,8 @@ async fn publish(
             Sha256::digest(path.as_os_str().as_encoded_bytes())
         )),
         repository_root: repo.as_ref().map(|repo| repo.root.clone()),
-        repository_commit: repo.map(|repo| repo.commit),
+        repository_commit: repo.as_ref().map(|repo| repo.commit.clone()),
+        source_files: repo.map(|repo| repo.source_files).unwrap_or_default(),
     };
     let result: Result<SubmitPublicationResponse, _> = client
         .rpc()
@@ -322,11 +348,18 @@ async fn git_repository(cwd: &Path) -> Option<ExplainerRepository> {
     Some(ExplainerRepository {
         root: root.into(),
         commit: commit.to_ascii_lowercase(),
+        identity: None,
+        source_files: Vec::new(),
     })
 }
 
 fn publish_error(error: RpcError) -> CliError {
     match error {
+        RpcError::Status {
+            domain_code,
+            message,
+            ..
+        } if domain_code == "source_manifest_invalid" => usage(&message),
         RpcError::Status { domain_code, .. } if domain_code == "computer_link_required" => {
             CliError::new(
                 ErrorCode::SignInRequired,

@@ -100,10 +100,13 @@ interface SourceComparisonVersions {
 }
 
 export class ExplainerSourceComparisons {
-  constructor(
-    private readonly sqlite: SqliteStore,
-    private readonly versions: SourceComparisonVersions,
-  ) {}
+  private readonly sqlite: SqliteStore;
+  private readonly versions: SourceComparisonVersions;
+
+  constructor(sqlite: SqliteStore, versions: SourceComparisonVersions) {
+    this.sqlite = sqlite;
+    this.versions = versions;
+  }
 
   read(
     key: ExplainerVersionKey,

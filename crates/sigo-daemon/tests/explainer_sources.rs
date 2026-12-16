@@ -159,3 +159,56 @@ async fn reports_a_rename_and_deletion_and_opens_the_pinned_diff_after_the_branc
     assert!(format!("{:?}", diff.hunks).contains("pinned text"));
     assert!(!format!("{:?}", diff.hunks).contains("later changes"));
 }
+
+#[tokio::test]
+async fn verifies_repository_identity_before_using_another_checkout() {
+    let original = Repository::new();
+    original.write("source.rs", "from baseline\n");
+    original.commit("baseline");
+    let (_cancel_tx, mut cancel) = watch::channel(false);
+    let baseline = read_source_origin(original.root(), None, &["source.rs".into()], &mut cancel)
+        .await
+        .unwrap();
+    assert!(baseline.identity.is_some());
+
+    let checkout = Repository(
+        std::env::temp_dir().join(format!("sigo-explainer-alternate-{}", uuid::Uuid::new_v4())),
+    );
+    fs::create_dir(checkout.root()).unwrap();
+    original.git(&[
+        "clone",
+        "--local",
+        original.root().to_str().unwrap(),
+        checkout.root().to_str().unwrap(),
+    ]);
+    checkout.git(&["config", "user.name", "Sigo"]);
+    checkout.git(&["config", "user.email", "test@example.invalid"]);
+    checkout.git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "git@example.invalid:code/repo.git",
+    ]);
+    checkout.write("source.rs", "known default branch\n");
+    let target = checkout.commit("changed");
+    checkout.set_default(&target);
+    let compared = compare_sources(checkout.root(), &baseline, &mut cancel)
+        .await
+        .unwrap();
+    assert_eq!(compared.target_commit, target);
+    assert_eq!(compared.changes.len(), 1);
+
+    // The same path and baseline commit cannot identify a different repository.
+    checkout.git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "https://example.invalid/Code/repo.git",
+    ]);
+    assert_eq!(
+        compare_sources(checkout.root(), &baseline, &mut cancel)
+            .await
+            .unwrap_err(),
+        SourceError::RepositoryUnavailable,
+    );
+}

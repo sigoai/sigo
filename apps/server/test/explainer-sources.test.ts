@@ -68,7 +68,7 @@ it("stores the latest successful owner comparison for one immutable version", as
       }),
     });
     expect(second.status).toBe(201);
-    const comparedAt = Date.now();
+    const comparedAt = Date.now() + 100;
     const comparison = {
       baselineCommit: repository.commit,
       branch: "main",

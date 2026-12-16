@@ -40,7 +40,7 @@ import type { WorkspaceStore } from "./workspace-store.ts";
 import { rateLimitedResponse } from "./workspaces-api-shared.ts";
 
 // Allow JSON escaping on the wire in addition to the HTML byte limit enforced by the contract.
-const MAX_JSON_PUBLICATION_BYTES = MAX_EXPLAINER_HTML_BYTES * 2 + 64 * 1024;
+const MAX_JSON_PUBLICATION_BYTES = MAX_EXPLAINER_HTML_BYTES * 2 + 512 * 1024;
 
 const EXPLAINER_RATE_LIMIT: RateLimitRule = {
   bucket: "explainers",

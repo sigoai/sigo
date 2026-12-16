@@ -4,7 +4,7 @@ import {
   type ExplainerVersion,
 } from "@sigo/explainers/contract";
 import { useLocation } from "@tanstack/react-router";
-import { CloudOff, FileText } from "lucide-react";
+import { FileText } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { Button, cn, Skeleton } from "../../ui/index.ts";
@@ -26,10 +26,12 @@ import { ExplainerReaderActions } from "./explainer-reader-actions.tsx";
 import {
   ReaderTitle,
   ReaderCloseButton,
+  ReaderOfflineStatus,
   ReaderPinButton,
   type InsetReaderControls,
 } from "./explainer-reader-header.tsx";
 import { ExplainerSharePopover } from "./explainer-share-popover.tsx";
+import { ExplainerSourcePopover } from "./explainer-source-popover.tsx";
 import { useOwnerExplainers } from "./owner-explainers.tsx";
 import { useExplainerBody } from "./use-explainer-body.ts";
 import { useExplainerComments } from "./use-explainer-comments.ts";
@@ -210,18 +212,15 @@ export function ExplainerReader({
             />
           ))}
         <span className="flex-1" />
-        {offline && (
-          <span
-            role="status"
-            className="me-2 flex shrink-0 items-center gap-1.5 text-body-sm text-fg-muted"
-          >
-            <CloudOff className="size-3.5" aria-hidden="true" />
-            Offline
-            {displayed && <span className="sr-only"> / Saved on this device</span>}
-          </span>
-        )}
+        {offline && <ReaderOfflineStatus saved={Boolean(displayed)} />}
         {displayed && (
           <>
+            <ExplainerSourcePopover
+              key={displayed.version}
+              access={access}
+              version={displayed}
+              offline={offline}
+            />
             <DiscussionButton
               count={discussion.items.length + comments.items.length}
               {...(comments.authorized && { label: "threads" })}

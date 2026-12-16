@@ -3,6 +3,9 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
+
+test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 
 test("shows source statuses and keeps the last comparison when no Computer is online", async ({
   page,
@@ -74,7 +77,7 @@ test("shows source statuses and keeps the last comparison when no Computer is on
       { label: "No source files", detail: "No source files listed" },
     ];
     for (const [index, state] of cases.entries()) {
-      await page.getByRole("link", { name: seeds[index]!.title }).click();
+      await page.getByRole("link", { name: new RegExp(`^${seeds[index]!.title}\\b`) }).click();
       const trigger = page.getByRole("button", { name: state.label, exact: true });
       await trigger.focus();
       await page.keyboard.press("Enter");
@@ -94,6 +97,24 @@ test("shows source statuses and keeps the last comparison when no Computer is on
         ).toBeVisible();
       }
       await expect(popover.getByText(/Outdated|Up to date/)).toHaveCount(0);
+      const states = ["sources", "sources-unchanged", "sources-unavailable", "no-sources"];
+      if (process.env.SIGO_DESIGN_SHOTS) {
+        for (const theme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme: theme });
+          await recordDesignShot(page, {
+            board: "DeskExplainerReader",
+            state: { view: states[index]! },
+            theme,
+          });
+        }
+      }
+      if (index === 0) {
+        await popover.getByRole("button", { name: "View differences", exact: true }).click();
+        await expect(
+          popover.getByText("These differences are unavailable on your online Computers."),
+        ).toBeVisible();
+        await popover.getByRole("button", { name: "Back to source files" }).click();
+      }
       await page.keyboard.press("Escape");
       await expect(trigger).toBeFocused();
       await page.getByRole("link", { name: "Back to Explainers" }).click();

@@ -20,6 +20,7 @@ message SubmitPublicationRequest {
   optional string repository_root = 6;
   optional string repository_commit = 7;
   string service_origin = 8;
+  repeated string source_files = 9;
 }
 
 message SubmitPublicationResponse {
