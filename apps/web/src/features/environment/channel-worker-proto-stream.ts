@@ -31,11 +31,15 @@ export function serveProtoStream(
     signal.removeEventListener("abort", onAbort);
     if (stream && !reset) stream.reset();
     try {
-      peer.postMessage(
-        error
-          ? { type: "error", message: error instanceof Error ? error.message : String(error) }
-          : { type: "finished" },
-      );
+      const message =
+        error instanceof Error
+          ? error.message
+          : typeof error === "string"
+            ? error
+            : "Environment stream failed.";
+      const payload = error ? { type: "error", message } : { type: "finished" };
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated MessagePort channel takes no targetOrigin argument.
+      peer.postMessage(payload);
     } catch {
       // Port already closed.
     }
@@ -104,6 +108,7 @@ export function serveProtoStream(
       try {
         for await (const chunk of opened.messages) {
           if (ended) break;
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated MessagePort channel takes no targetOrigin argument.
           peer.postMessage({ type: "data", bytes: new Uint8Array(chunk) });
         }
       } catch (error: unknown) {

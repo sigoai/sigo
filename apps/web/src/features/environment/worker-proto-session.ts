@@ -76,15 +76,20 @@ class WorkerProtoStream implements Stream {
 
   async send(bytes: Uint8Array<ArrayBuffer>): Promise<void> {
     if (this.#ended) throw new Error("Environment stream closed.");
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated MessagePort channel takes no targetOrigin argument.
     this.#port.postMessage({ type: "send", bytes });
   }
 
   close(): void {
-    if (!this.#ended) this.#port.postMessage({ type: "close" });
+    if (!this.#ended) {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated MessagePort channel takes no targetOrigin argument.
+      this.#port.postMessage({ type: "close" });
+    }
   }
 
   reset(): void {
     if (this.#ended) return;
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated MessagePort channel takes no targetOrigin argument.
     this.#port.postMessage({ type: "reset" });
     if (!this.#controller.signal.aborted)
       this.#controller.abort(new Error("Environment stream reset."));
