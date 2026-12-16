@@ -67,6 +67,11 @@ pub struct CompletionScope {
     pub local_link_at: Option<i64>,
 }
 
+struct CompletionScopeStamp {
+    path: PathBuf,
+    meta: Metadata,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ScopeFile {
@@ -281,7 +286,7 @@ fn collect_candidates(state: &Path, request: &TargetRequest, prefix: &str) -> Ve
         Vec::new()
     };
 
-    let Some(scope) = active_completion_scope(state) else {
+    let Some((scope, stamp)) = active_completion_scope(state) else {
         return fallback;
     };
 
@@ -289,7 +294,7 @@ fn collect_candidates(state: &Path, request: &TargetRequest, prefix: &str) -> Ve
         let env_workspace = std::env::var("SIGO_WORKSPACE").ok();
         let workspace = request.workspace.as_deref().or(env_workspace.as_deref());
         let result = read_task_completion(state, &scope, &prefix.to_lowercase(), workspace);
-        return if same_completion_scope(state, &scope) {
+        return if scope_stamp_unchanged(&stamp) {
             result
         } else {
             Vec::new()
@@ -343,14 +348,14 @@ fn collect_candidates(state: &Path, request: &TargetRequest, prefix: &str) -> Ve
         combined
     };
 
-    if same_completion_scope(state, &scope) {
+    if scope_stamp_unchanged(&stamp) {
         result
     } else {
         fallback
     }
 }
 
-fn active_completion_scope(state: &Path) -> Option<CompletionScope> {
+fn active_completion_scope(state: &Path) -> Option<(CompletionScope, CompletionScopeStamp)> {
     let raw_origin =
         std::env::var("SIGO_SERVICE_ORIGIN").unwrap_or_else(|_| DEFAULT_SERVICE_ORIGIN.to_owned());
     let parsed = Url::parse(&raw_origin).ok()?;
@@ -367,45 +372,79 @@ fn active_completion_scope(state: &Path) -> Option<CompletionScope> {
         return None;
     }
 
-    let mut scope = read_completion_scope(state, &service)?;
+    let (mut scope, stamp) = read_completion_scope_snapshot(state, &service)?;
     let env_db = state.join(ENVIRONMENT_DATABASE_FILE);
     if !env_db.exists() {
-        return Some(scope);
+        return Some((scope, stamp));
     }
 
     let link = read_account_link_snapshot(&env_db)?;
     let Some(link) = link else {
-        return Some(scope);
+        return Some((scope, stamp));
     };
     if link.unlinked_at.is_some() {
-        return Some(scope);
+        return Some((scope, stamp));
     }
     if link.service == service && link.account_id == scope.account_id {
         scope.local_link_at = Some(link.linked_at);
-        Some(scope)
+        Some((scope, stamp))
     } else {
         None
     }
 }
 
 fn read_completion_scope(state: &Path, service: &str) -> Option<CompletionScope> {
+    read_completion_scope_snapshot(state, service).map(|(scope, _)| scope)
+}
+
+fn read_completion_scope_snapshot(
+    state: &Path,
+    service: &str,
+) -> Option<(CompletionScope, CompletionScopeStamp)> {
     if std::env::var_os("SIGO_TOKEN").is_some() {
         return None;
     }
     let file = hashed_cache_file("scope", &[service]);
-    let saved: ScopeFile = read_cli_cache_json(state, &file)?;
+    let (saved, path, meta): (ScopeFile, PathBuf, Metadata) =
+        read_cli_cache_json_snapshot(state, &file)?;
     if saved.account_id.is_empty()
         || saved.account_id.len() > 256
         || !is_valid_receipt_id(&saved.receipt_id)
     {
         return None;
     }
-    Some(CompletionScope {
+    let scope = CompletionScope {
         service: service.to_owned(),
         account_id: saved.account_id,
         receipt_id: saved.receipt_id,
         local_link_at: None,
-    })
+    };
+    Some((scope, CompletionScopeStamp { path, meta }))
+}
+
+fn scope_stamp_unchanged(stamp: &CompletionScopeStamp) -> bool {
+    let Some(current) = fs::symlink_metadata(&stamp.path).ok() else {
+        return false;
+    };
+    if !same_file_snapshot(&stamp.meta, &current) || !is_private_file(&current) {
+        return false;
+    }
+    let Some(cache_dir) = stamp.path.parent() else {
+        return false;
+    };
+    let Some(cache_meta) = fs::symlink_metadata(cache_dir).ok() else {
+        return false;
+    };
+    if !is_private_dir(&cache_meta) {
+        return false;
+    }
+    let Some(state) = cache_dir.parent() else {
+        return false;
+    };
+    let Some(state_meta) = fs::symlink_metadata(state).ok() else {
+        return false;
+    };
+    is_private_dir(&state_meta)
 }
 
 fn same_completion_scope(state: &Path, scope: &CompletionScope) -> bool {
@@ -509,29 +548,23 @@ fn read_account_link_snapshot(path: &Path) -> Option<Option<AccountLinkRow>> {
         return None;
     }
     read_sqlite_snapshot(path, &info, |conn| {
-        let has_table: bool = conn
-            .query_row(
-                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'account_link'",
-                [],
-                |_| Ok(true),
-            )
-            .unwrap_or(false);
-        if !has_table {
-            return Ok(None);
-        }
-        let mut stmt = conn.prepare(
+        match conn.query_row(
             "SELECT service, account_id, linked_at, unlinked_at FROM account_link WHERE singleton = 1",
-        )?;
-        let mut rows = stmt.query([])?;
-        let Some(row) = rows.next()? else {
-            return Ok(None);
-        };
-        Ok(Some(AccountLinkRow {
-            service: row.get(0)?,
-            account_id: row.get(1)?,
-            linked_at: row.get(2)?,
-            unlinked_at: row.get(3)?,
-        }))
+            [],
+            |row| {
+                Ok(AccountLinkRow {
+                    service: row.get(0)?,
+                    account_id: row.get(1)?,
+                    linked_at: row.get(2)?,
+                    unlinked_at: row.get(3)?,
+                })
+            },
+        ) {
+            Ok(row) => Ok(Some(row)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(err) if err.to_string().contains("no such table: account_link") => Ok(None),
+            Err(err) => Err(err),
+        }
     })
 }
 
@@ -571,63 +604,148 @@ fn read_task_completion(
         return Vec::new();
     };
     let workspace_lower = workspace.map(str::to_lowercase);
+    let prefix_len = i64::try_from(prefix_lower.chars().count()).unwrap_or(i64::MAX);
+    let (title_condition, title_pattern) = task_title_prefix_condition(prefix_lower);
     let result = read_cached_replica(state, |conn| {
-        let revoked: bool = conn
-            .query_row(
-                "SELECT 1 FROM replica_revoked_receipts WHERE scope_id = ?1 AND receipt_id = ?2",
-                rusqlite::params![scope_id, scope.receipt_id],
-                |_| Ok(true),
-            )
-            .unwrap_or(false);
-        if revoked {
-            return Ok(None);
-        }
-        let mut stmt = conn.prepare(
-            "SELECT key, number, title FROM (
-                SELECT json_extract(workspace.data, '$.key') AS key,
-                  entity.number, json_extract(entity.data, '$.title') AS title
-                FROM replica_workspaces AS workspace
-                JOIN replica_entities AS entity ON entity.scope_id = workspace.scope_id
-                  AND entity.workspace_id = workspace.id AND entity.collection = 'tasks'
-                WHERE workspace.scope_id = ?1 AND entity.number > 0
-                  AND json_type(entity.data, '$.deletedAt') = 'null'
-                  AND (?2 IS NULL OR lower(workspace.id) = ?2 OR lower(json_extract(workspace.data, '$.key')) = ?2
-                    OR lower(json_extract(workspace.data, '$.name')) = ?2)
-              )
-              WHERE substr(lower(key || '-' || number), 1, length(?3)) = ?3
-                OR substr(lower(title), 1, length(?3)) = ?3
-              ORDER BY key, number, title LIMIT 100",
-        )?;
-        let rows = stmt.query_map(
-            rusqlite::params![scope_id, workspace_lower, prefix_lower],
-            |row| {
-                let key: String = row.get(0)?;
-                let number: i64 = row.get(1)?;
-                let title: String = row.get(2)?;
-                Ok((key, number, title))
-            },
-        )?;
-        let mut out = Vec::new();
-        for entry in rows {
-            let (key, number, title) = entry?;
-            if !key.is_empty()
-                && key.len() <= 32
-                && number > 0
-                && !title.is_empty()
-                && title.len() <= 512
-            {
-                out.push(Candidate {
-                    value: format!("{key}-{number}"),
-                    label: title,
-                });
+        let mut workspaces = Vec::new();
+        {
+            let mut stmt = conn.prepare(
+                "SELECT id, json_extract(data, '$.key') FROM replica_workspaces
+                 WHERE scope_id = ?1
+                   AND (?2 IS NULL OR lower(id) = ?2 OR lower(json_extract(data, '$.key')) = ?2
+                     OR lower(json_extract(data, '$.name')) = ?2)",
+            )?;
+            let mut rows = stmt.query(rusqlite::params![scope_id, workspace_lower])?;
+            while let Some(row) = rows.next()? {
+                let id: String = row.get(0)?;
+                let key: String = row.get(1)?;
+                workspaces.push((id, key));
             }
         }
-        Ok(Some(out))
+
+        let mut collected: Vec<(String, i64, String)> = Vec::new();
+        for (workspace_id, key) in workspaces {
+            if key.is_empty() || key.len() > 32 {
+                continue;
+            }
+            let key_condition = task_key_prefix_condition(&key, prefix_lower);
+            let sql = format!(
+                r#"SELECT number, title FROM (
+                    SELECT entity.number AS number,
+                      json_extract(entity.data, '$.title') AS title,
+                      entity.data AS data
+                    FROM replica_entities AS entity
+                    WHERE entity.scope_id = ?1 AND entity.workspace_id = ?2
+                      AND entity.collection = 'tasks' AND entity.number > 0
+                      AND (instr(entity.data, '"deletedAt":null') > 0
+                        OR json_type(entity.data, '$.deletedAt') = 'null')
+                      AND NOT EXISTS (
+                        SELECT 1 FROM replica_revoked_receipts AS revoked
+                        WHERE revoked.scope_id = ?1 AND revoked.receipt_id = ?3
+                      )
+                  )
+                  WHERE ({key_condition}) OR ({title_condition})
+                  ORDER BY number, title LIMIT 100"#,
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let mut params = vec![
+                rusqlite::types::Value::Text(scope_id.clone()),
+                rusqlite::types::Value::Text(workspace_id),
+                rusqlite::types::Value::Text(scope.receipt_id.clone()),
+                rusqlite::types::Value::Integer(prefix_len),
+                rusqlite::types::Value::Text(prefix_lower.to_owned()),
+            ];
+            if let Some(pattern) = title_pattern.as_ref() {
+                params.push(rusqlite::types::Value::Text(pattern.clone()));
+            }
+            let mut rows = stmt.query(rusqlite::params_from_iter(params.iter()))?;
+            while let Some(row) = rows.next()? {
+                let number: i64 = row.get(0)?;
+                let title: String = row.get(1)?;
+                if number > 0 && !title.is_empty() && title.len() <= 512 {
+                    collected.push((key.clone(), number, title));
+                }
+            }
+        }
+        collected.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        collected.truncate(100);
+        Ok(Some(
+            collected
+                .into_iter()
+                .map(|(key, number, title)| Candidate {
+                    value: format!("{key}-{number}"),
+                    label: title,
+                })
+                .collect(),
+        ))
     });
     match result {
         Ok(Some(Some(items))) => items,
         _ => Vec::new(),
     }
+}
+
+fn task_key_prefix_condition(key: &str, prefix_lower: &str) -> String {
+    if prefix_lower.is_empty() {
+        return "1=1".to_owned();
+    }
+    let key_prefix = format!("{}-", key.to_ascii_lowercase());
+    if key_prefix.starts_with(prefix_lower) {
+        return "1=1".to_owned();
+    }
+    let Some(rest) = prefix_lower.strip_prefix(&key_prefix) else {
+        return "0=1".to_owned();
+    };
+    if rest.is_empty() {
+        return "1=1".to_owned();
+    }
+    if rest.starts_with('0') || rest.len() > 19 || !rest.bytes().all(|byte| byte.is_ascii_digit()) {
+        return "0=1".to_owned();
+    }
+    let Ok(base) = rest.parse::<i128>() else {
+        return "0=1".to_owned();
+    };
+    let mut ranges = Vec::new();
+    for extra in 0..=(19 - rest.len()) {
+        let multiplier = 10_i128.pow(u32::try_from(extra).unwrap_or(19));
+        let low = (base * multiplier).max(1);
+        let high_exclusive = ((base + 1) * multiplier).min(i128::from(i64::MAX) + 1);
+        if low < high_exclusive {
+            let high_inclusive = high_exclusive - 1;
+            ranges.push(format!("(number >= {low} AND number <= {high_inclusive})"));
+        }
+    }
+    if ranges.is_empty() {
+        "0=1".to_owned()
+    } else {
+        format!("({})", ranges.join(" OR "))
+    }
+}
+
+fn task_title_prefix_condition(prefix_lower: &str) -> (String, Option<String>) {
+    if prefix_lower.is_empty() {
+        return ("1=1".to_owned(), None);
+    }
+    let exact = "substr(lower(title), 1, ?4) = ?5";
+    let safe = prefix_lower
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'_' | b'-' | b'.'));
+    if !safe {
+        return (exact.to_owned(), None);
+    }
+    let mut pattern = String::with_capacity(prefix_lower.len() + 2);
+    pattern.push('%');
+    for ch in prefix_lower.chars() {
+        if ch == '_' {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('%');
+    (
+        format!("(data LIKE ?6 ESCAPE '\\' AND {exact})"),
+        Some(pattern),
+    )
 }
 
 fn read_cached_replica<T>(
@@ -871,6 +989,13 @@ fn remove_cli_cache_file(state: &Path, file_name: &str) {
 }
 
 fn read_cli_cache_json<T: for<'de> Deserialize<'de>>(state: &Path, file_name: &str) -> Option<T> {
+    read_cli_cache_json_snapshot(state, file_name).map(|(value, _, _)| value)
+}
+
+fn read_cli_cache_json_snapshot<T: for<'de> Deserialize<'de>>(
+    state: &Path,
+    file_name: &str,
+) -> Option<(T, PathBuf, Metadata)> {
     let cache_dir = state.join("cli-cache");
     let state_meta = fs::symlink_metadata(state).ok()?;
     let cache_meta = fs::symlink_metadata(&cache_dir).ok()?;
@@ -893,7 +1018,9 @@ fn read_cli_cache_json<T: for<'de> Deserialize<'de>>(state: &Path, file_name: &s
     if bytes.len() != expected_len {
         return None;
     }
-    serde_json::from_slice(&bytes).ok()
+    serde_json::from_slice(&bytes)
+        .ok()
+        .map(|value| (value, path, meta))
 }
 
 fn open_no_follow(path: &Path) -> Option<File> {
