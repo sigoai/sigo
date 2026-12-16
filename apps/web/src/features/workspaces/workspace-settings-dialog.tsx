@@ -1,10 +1,11 @@
 import type { Workspace } from "@sigo/workspaces/contract";
 import type { WorkspacesApi } from "@sigo/workspaces/headless";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "../../ui/index.ts";
 import { WORKSPACE_SWATCH } from "./workspace-color-radios.tsx";
 import { WorkspaceGeneralSettings } from "./workspace-general-settings.tsx";
+import { WorkspaceLabelsSettings } from "./workspace-labels-settings.tsx";
 import { WorkspaceMembersSettings } from "./workspace-members-settings.tsx";
 import {
   closeWorkspaceSettingsLink,
@@ -14,19 +15,19 @@ import {
 } from "./workspaces-links.ts";
 
 // Workspace settings (board DeskWorkspaceGeneral, decision 0074): the same modal frame as account Settings, over the Workspaces
-// view, for one Workspace. The nav column is headed by the Workspace's tile and name. General and Members exist so far;
-// Statuses and Labels are listed but unavailable until their tickets land.
+// view, for one Workspace. The nav column is headed by the Workspace's tile and name. Statuses are unavailable until their settings workflow lands.
 
 const PAGES = [
   { page: "general", label: "General" },
   { page: "members", label: "Members" },
   { page: undefined, label: "Statuses" },
-  { page: undefined, label: "Labels" },
+  { page: "labels", label: "Labels" },
 ] as const satisfies readonly { page: WorkspaceSettingsPage | undefined; label: string }[];
 
 const PAGE_TITLE: Record<WorkspaceSettingsPage, string> = {
   general: "General",
   members: "Members",
+  labels: "Labels",
 };
 
 function CloseIcon() {
@@ -62,6 +63,9 @@ export function WorkspaceSettingsDialog({
   onWorkspaceExit: () => void;
 }) {
   const navigate = useNavigate();
+  if (page === "labels" && workspace.role === "guest") {
+    return <Navigate {...closeWorkspaceSettingsLink()} replace />;
+  }
   return (
     <Dialog
       open
@@ -97,32 +101,33 @@ export function WorkspaceSettingsDialog({
             aria-label="Workspace settings"
             className="flex gap-px max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-2 sm:flex-col sm:px-2"
           >
-            {PAGES.map((item) =>
-              item.page === page ? (
-                <span
-                  key={item.label}
-                  aria-current="page"
-                  className="flex h-7.5 flex-none items-center rounded-row bg-fill-selected px-2.5 text-body font-semibold text-fg"
-                >
-                  {item.label}
-                </span>
-              ) : item.page ? (
-                <Link
-                  key={item.label}
-                  {...workspaceSettingsLink(item.page)}
-                  className="flex h-7.5 flex-none items-center rounded-row px-2.5 text-body text-fg no-underline hover:bg-fill-regular"
-                >
-                  {item.label}
-                </Link>
-              ) : (
-                <span
-                  key={item.label}
-                  aria-disabled="true"
-                  className="flex h-7.5 flex-none cursor-not-allowed items-center rounded-row px-2.5 text-body text-fg-subtle"
-                >
-                  {item.label}
-                </span>
-              ),
+            {PAGES.filter((item) => workspace.role !== "guest" || item.page !== "labels").map(
+              (item) =>
+                item.page === page ? (
+                  <span
+                    key={item.label}
+                    aria-current="page"
+                    className="flex h-7.5 flex-none items-center rounded-row bg-fill-selected px-2.5 text-body font-semibold text-fg"
+                  >
+                    {item.label}
+                  </span>
+                ) : item.page ? (
+                  <Link
+                    key={item.label}
+                    {...workspaceSettingsLink(item.page)}
+                    className="flex h-7.5 flex-none items-center rounded-row px-2.5 text-body text-fg no-underline hover:bg-fill-regular"
+                  >
+                    {item.label}
+                  </Link>
+                ) : (
+                  <span
+                    key={item.label}
+                    aria-disabled="true"
+                    className="flex h-7.5 flex-none cursor-not-allowed items-center rounded-row px-2.5 text-body text-fg-subtle"
+                  >
+                    {item.label}
+                  </span>
+                ),
             )}
           </nav>
         </aside>
@@ -149,6 +154,8 @@ export function WorkspaceSettingsDialog({
             <div className="mx-auto flex max-w-180 flex-col gap-4.5 px-8 pt-1 pb-6 max-sm:px-4">
               {page === "members" ? (
                 <WorkspaceMembersSettings key={workspace.id} api={api} workspace={workspace} />
+              ) : page === "labels" ? (
+                <WorkspaceLabelsSettings key={workspace.id} />
               ) : (
                 <WorkspaceGeneralSettings
                   api={api}

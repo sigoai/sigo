@@ -397,6 +397,7 @@ function SignedInWorkspacesView({
       taskCreationEnabled={activeTab === "Tasks"}
       api={api}
       queryClient={queryClient}
+      onManageLabels={() => void navigate(workspaceSettingsLink("labels"))}
       onRoleChanged={(nextRole) => {
         if (!activeWorkspace) return;
         setLiveRoleOverride({ workspaceId: activeWorkspace.id, role: nextRole });

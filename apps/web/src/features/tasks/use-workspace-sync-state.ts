@@ -5,6 +5,9 @@ import { useStore } from "@sigo/state/react";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
 import {
   CREATE_TASK_MUTATION,
+  CREATE_TASK_LABEL_MUTATION,
+  UPDATE_TASK_LABEL_MUTATION,
+  createTaskLabelInputSchema,
   CREATE_MANY_TASKS_MUTATION,
   createManyTasksResultSchema,
   type CreateTaskResult,
@@ -146,6 +149,11 @@ export function useWorkspaceSyncState({
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
     undoStackRef.current.remove(rejection.mutationId);
+    if (rejection.type === UPDATE_TASK_LABEL_MUTATION) return;
+    if (rejection.type === CREATE_TASK_LABEL_MUTATION) {
+      const create = createTaskLabelInputSchema.safeParse(rejection.payload);
+      if (create.success && create.data.color && !create.data.taskId) return;
+    }
     const labelUndoConflict =
       rejection.type === UNDO_TASK_LABELS_MUTATION && rejection.code === "CONFLICT";
     const copy =

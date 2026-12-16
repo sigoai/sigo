@@ -12,6 +12,7 @@ import { cn } from "../../ui/index.ts";
 import { TaskLabelDot } from "./task-label-chip.tsx";
 import { taskLabelPickerOptions } from "./task-label-picker-options.ts";
 import { isTaskComposingKey } from "./task-undo-stack.ts";
+import { useOptionalWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 const CREATE_OPTION = "create";
 const LABEL_OPTION_PREFIX = "label-";
@@ -37,6 +38,7 @@ export function TaskLabelPicker({
   readonly onCreate: (name: string) => void;
   readonly onEscape: () => void;
 }) {
+  const manageLabels = useOptionalWorkspaceTasksSession()?.onManageLabels;
   const listId = useId();
   const descriptionId = useId();
   const [openingAssignments] = useState(() => new Set(assigned.map(({ id }) => id)));
@@ -265,6 +267,23 @@ export function TaskLabelPicker({
       >
         <span className="line-clamp-2">{activeLabel?.description}</span>
       </div>
+      {manageLabels && (
+        <div className="border-t border-line px-2 py-1">
+          <button
+            type="button"
+            className={cn(
+              ROW_CLASS,
+              "cursor-pointer text-fg-muted hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
+            )}
+            onClick={() => {
+              onEscape();
+              manageLabels();
+            }}
+          >
+            Manage labels…
+          </button>
+        </div>
+      )}
     </>
   );
 }

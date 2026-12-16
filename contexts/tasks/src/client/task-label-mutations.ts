@@ -3,6 +3,10 @@ import { uuidv7 } from "@sigo/workspaces/contract";
 
 import {
   CREATE_TASK_LABEL_MUTATION,
+  UPDATE_TASK_LABEL_MUTATION,
+  updateTaskLabelInputSchema,
+  taskLabelRowSchema,
+  type UpdateTaskLabelInput,
   UNDO_TASK_LABELS_MUTATION,
   TASK_LABEL_LIMIT,
   TASKS_COLLECTION,
@@ -79,7 +83,7 @@ export function createTaskLabelOptimistically(
     name,
     nameKey,
     description: input.description ?? "",
-    color: existing?.color ?? leastUsedTaskLabelColor(labels),
+    color: existing?.color ?? input.color ?? leastUsedTaskLabelColor(labels),
     groupId: null,
     mergedIntoId: existing?.id ?? null,
     archivedAt: null,
@@ -105,6 +109,7 @@ export function createTaskLabelOptimistically(
       payload: {
         id,
         name,
+        ...(input.color !== undefined && { color: input.color }),
         ...(input.description !== undefined && { description: input.description }),
         ...(input.taskId !== undefined && { taskId: input.taskId }),
         ...(input.labelOperationId !== undefined && { labelOperationId: input.labelOperationId }),
@@ -117,6 +122,36 @@ export function createTaskLabelOptimistically(
       return result.label;
     });
   return { id, mutationId, confirmed };
+}
+
+export function updateTaskLabelOptimistically(
+  session: WorkspaceSyncSession,
+  input: UpdateTaskLabelInput,
+  actorAccountId: string | null,
+): Promise<TaskLabelRow> {
+  const { id, name, description, color } = updateTaskLabelInputSchema.parse(input);
+  const now = Date.now();
+  return session
+    .mutate({
+      type: UPDATE_TASK_LABEL_MUTATION,
+      mutationId: uuidv7(now),
+      payload: { id, name, description, color },
+      optimistic: [
+        {
+          collection: TASK_LABELS_COLLECTION,
+          op: "patch",
+          id,
+          patch: {
+            ...(name !== undefined && { name, nameKey: taskLabelNameKey(name) }),
+            ...(description !== undefined && { description }),
+            ...(color !== undefined && { color }),
+            ...(actorAccountId !== null && { updatedBy: actorAccountId }),
+            updatedAt: now,
+          },
+        },
+      ],
+    })
+    .then(({ result }) => taskLabelRowSchema.parse(result));
 }
 
 export function undoTaskLabelsOptimistically(

@@ -8,6 +8,7 @@ import {
   COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
   CREATE_TASK_LABEL_MUTATION,
+  UPDATE_TASK_LABEL_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
   DEFAULT_TASK_STATUSES,
   DELETE_TASK_MUTATION,
@@ -42,7 +43,7 @@ import {
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { readTaskLabels, taskLabelIdsSql } from "./task-label-records.ts";
 import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
-import { handleCreateTaskLabel } from "./task-label-store.ts";
+import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleDeleteManyTasks, handleUndoTaskBulk } from "./task-store-bulk.ts";
@@ -108,6 +109,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       Object.entries({
         [CREATE_TASK_MUTATION]: handleCreateTask,
         [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
+        [UPDATE_TASK_LABEL_MUTATION]: handleUpdateTaskLabel,
         [UNDO_TASK_LABELS_MUTATION]: handleUndoTaskLabels,
         [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
         [UPDATE_TASK_MUTATION]: handleUpdateTask,
