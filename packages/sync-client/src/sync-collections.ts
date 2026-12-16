@@ -2,6 +2,7 @@ import type { Collection } from "@tanstack/db";
 import { z } from "zod";
 
 import type { SyncChangeRecord } from "./protocol.ts";
+import type { SyncRowOptimisticOp } from "./sync-outbox.ts";
 import type { SyncPatchCondition } from "./sync-patch.ts";
 
 // Collection vocabulary for the Sync client: collection descriptors, the public typed facade,
@@ -105,15 +106,7 @@ export interface SyncWriter<T extends Record<string, unknown>> {
   markReady: () => void;
 }
 
-export type InternalOptimisticOp =
-  | { readonly op: "upsert"; readonly id: string; readonly item: Record<string, unknown> }
-  | { readonly op: "delete"; readonly id: string }
-  | {
-      readonly op: "patch";
-      readonly id: string;
-      readonly patch: Record<string, unknown>;
-      readonly when?: readonly SyncPatchCondition[] | undefined;
-    };
+export type InternalOptimisticOp = SyncRowOptimisticOp & { readonly id: string };
 
 export interface InternalCollectionState {
   readonly entry: SyncCollectionEntry;
@@ -132,18 +125,7 @@ export interface InternalCollectionState {
   upsertSyncedBatch(items: readonly Record<string, unknown>[]): string[];
   pruneSyncedExcept(keepIds: ReadonlySet<string>): void;
   applySyncedChange(change: SyncChangeRecord): void;
-  applyOptimistic(
-    mutationId: string,
-    op:
-      | { readonly op: "upsert"; readonly item: Record<string, unknown> }
-      | { readonly op: "delete"; readonly id: string }
-      | {
-          readonly op: "patch";
-          readonly id: string;
-          readonly patch: Record<string, unknown>;
-          readonly when?: readonly SyncPatchCondition[] | undefined;
-        },
-  ): void;
+  applyOptimistic(mutationId: string, op: SyncRowOptimisticOp): void;
   clearOptimistic(mutationId: string): void;
   clearAll(): void;
 }

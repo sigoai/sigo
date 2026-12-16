@@ -8,7 +8,8 @@ import {
   type SyncWriter,
   type SyncCollectionEntry,
 } from "./sync-collections.ts";
-import { applyFieldPatch, matchesPatchConditions, type SyncPatchCondition } from "./sync-patch.ts";
+import { applyFieldPatch, matchesPatchConditions } from "./sync-patch.ts";
+import { applySetEdit } from "./sync-set-edit.ts";
 
 // Internal per-collection synced rows, optimistic overlay, and TanStack DB mirror.
 
@@ -130,10 +131,15 @@ export function createInternalCollection(
           case "delete":
             current = undefined;
             break;
-          case "patch": {
+          case "patch":
+          case "set": {
             if (!current) break;
-            if (op.when && !matchesPatchConditions(current, op.when)) break;
-            const parsed = entry.parseEntry(applyFieldPatch(current, op.patch));
+            if (op.op === "patch" && op.when && !matchesPatchConditions(current, op.when)) {
+              break;
+            }
+            const next =
+              op.op === "patch" ? applyFieldPatch(current, op.patch) : applySetEdit(current, op);
+            const parsed = entry.parseEntry(next);
             if (parsed && parsed.id === id) {
               current = parsed.item;
             }
@@ -269,18 +275,7 @@ export function createInternalCollection(
     recomputeKeys([parsed.id]);
   }
 
-  function applyOptimistic(
-    mutationId: string,
-    op:
-      | { readonly op: "upsert"; readonly item: Record<string, unknown> }
-      | { readonly op: "delete"; readonly id: string }
-      | {
-          readonly op: "patch";
-          readonly id: string;
-          readonly patch: Record<string, unknown>;
-          readonly when?: readonly SyncPatchCondition[] | undefined;
-        },
-  ): void {
+  const applyOptimistic: InternalCollectionState["applyOptimistic"] = (mutationId, op) => {
     let ops = optimisticByMutation.get(mutationId);
     if (!ops) {
       ops = [];
@@ -294,19 +289,11 @@ export function createInternalCollection(
       }
       ops.push({ op: "upsert", id: parsed.id, item: parsed.item });
       recomputeKeys([parsed.id]);
-    } else if (op.op === "delete") {
-      ops.push({ op: "delete", id: op.id });
-      recomputeKeys([op.id]);
     } else {
-      ops.push({
-        op: "patch",
-        id: op.id,
-        patch: op.patch,
-        ...(op.when !== undefined && { when: op.when }),
-      });
+      ops.push(op);
       recomputeKeys([op.id]);
     }
-  }
+  };
 
   function clearOptimistic(mutationId: string): void {
     const ops = optimisticByMutation.get(mutationId);
