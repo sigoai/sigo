@@ -78,13 +78,14 @@ export function hookNotice(
   const said = type === "hook_success" ? hookSaid(stdout) : reason;
   if (type === "hook_success" && said === "") return undefined;
   const ran = firstLine(command ?? blockingError?.command ?? "").slice(0, COMMAND_MAX_CHARS);
-  const detail = [ran, firstLine(said)].filter(Boolean).join(" · ");
+  const detail = firstLine(said).slice(0, DETAIL_MAX_CHARS);
   return {
     id,
     kind: "notice",
     text: type === "hook_non_blocking_error" ? `${hookEvent} hook error` : `${hookEvent} hook`,
     tone: "hook",
-    ...(detail && { detail: detail.slice(0, DETAIL_MAX_CHARS) }),
+    ...(ran && { command: ran }),
+    ...(detail && { detail }),
     midTurn: true,
     ...(at && { at }),
   };

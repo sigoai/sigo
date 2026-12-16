@@ -1,15 +1,6 @@
 import type { ChatEntry } from "@sigo/conversations/headless";
-import {
-  Ban,
-  ChevronRight,
-  CircleCheck,
-  CircleStop,
-  Slash,
-  SquareTerminal,
-  TriangleAlert,
-  Zap,
-} from "lucide-react";
-import { useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { Fragment, useState } from "react";
 
 import { ChatBackgroundStartRow } from "./chat-background-strip.tsx";
 import { ChatChangesRow } from "./chat-changes-row.tsx";
@@ -20,7 +11,6 @@ import type { EntryRenderers } from "./chat-thread-types.ts";
 import { ChatToolGroup } from "./chat-tool-group.tsx";
 import { ChatToolRow } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
-import { statusTone } from "./status-badge.tsx";
 
 export function ChatEntryView({
   entry,
@@ -140,31 +130,56 @@ export function ChatEntryView({
   }
 }
 
-const NOTE_ROW_CLASS = "flex min-h-7 items-center gap-2 px-2 text-label text-fg-subtle";
+/**
+ * A notice and a command's line (decision 0151): plain words of the reply, 14/20 in fg-muted. One that follows another
+ * sits 6px under it instead of the stream's 16px.
+ */
+const NOTICE_CLASS = "group/notice [[data-chat-notice]+&]:-mt-2.5";
+const NOTICE_LINE_CLASS = "flex flex-wrap items-baseline gap-x-1.5 text-body-lg text-fg-muted";
+
+type NoticePart = { text: string; className?: string | undefined };
+
+/** A notice's parts with fg-subtle dots between them, then its time, which shows on hover (decision 0151). */
+function NoticeLine({ parts, time }: { parts: readonly NoticePart[]; time: string | undefined }) {
+  return (
+    <div role="note" className={NOTICE_LINE_CLASS}>
+      {parts.map((part, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- A notice's parts are a fixed snapshot of one record.
+        <Fragment key={index}>
+          {index > 0 && <span className="text-fg-subtle">·</span>}
+          <span className={cn("min-w-0 break-words", part.className)}>{part.text}</span>
+        </Fragment>
+      ))}
+      {time && (
+        <span className="text-caption text-fg-subtle opacity-0 transition-opacity group-hover/notice:opacity-100">
+          {time}
+        </span>
+      )}
+    </div>
+  );
+}
 
 /** Lines of a command's output shown before it folds (decision 0150). */
 const OUTPUT_LINES = 8;
 
-/** ChatBlocks command row (decisions 0089, 0150): the command as typed in monospace, then everything it printed. */
+/** ChatBlocks command line (decisions 0150, 0151): the command as typed in monospace, then everything it printed. */
 function CommandRow({ entry }: { entry: Extract<ChatEntry, { kind: "command" }> }) {
   const [expanded, setExpanded] = useState(false);
-  const Icon = entry.command.startsWith("!") ? SquareTerminal : Slash;
   const lines = entry.output?.split("\n") ?? [];
   const folds = lines.length > OUTPUT_LINES;
-  // One line of output reads after the command; more goes in the block under it (board ChatBlocks).
+  // One line of output reads after the command; more goes in the block under it, flush with the line (board ChatBlocks).
   const block = lines.length > 1;
   return (
-    <div className="flex flex-col gap-0.5">
-      <div role="note" className={NOTE_ROW_CLASS}>
-        <Icon aria-hidden="true" strokeWidth={1.6} className="size-3.25 flex-none" />
-        <span className="min-w-0 flex-1 break-words">
-          <span className="font-mono text-fg-muted">{entry.command}</span>
-          {!block && entry.output && ` · ${entry.output}`}
-        </span>
-        {entry.time && <span className="flex-none">{entry.time}</span>}
-      </div>
+    <div data-chat-notice="" className={cn(NOTICE_CLASS, "flex flex-col gap-1.5")}>
+      <NoticeLine
+        parts={[
+          { text: entry.command, className: "font-mono text-body" },
+          ...(!block && entry.output ? [{ text: entry.output }] : []),
+        ]}
+        time={entry.time}
+      />
       {block && (
-        <pre className="m-0 ml-7.25 rounded-row bg-fill-faint px-3 py-2 font-mono text-body-sm whitespace-pre-wrap text-fg-muted">
+        <pre className="m-0 rounded-row bg-fill-faint px-3 py-2 font-mono text-body-sm whitespace-pre-wrap text-fg-muted">
           {folds && !expanded ? lines.slice(0, OUTPUT_LINES).join("\n") : entry.output}
           {folds && (
             <button
@@ -182,46 +197,33 @@ function CommandRow({ entry }: { entry: Extract<ChatEntry, { kind: "command" }> 
   );
 }
 
-/** ChatBlocks notice row (decisions 0089, 0150): what happened, how it ended on the icon, and when. */
+/**
+ * ChatBlocks notice (decisions 0150, 0151): what happened as plain words, the hook's command in monospace, then what
+ * it adds. Only a failure's name is danger.
+ */
 function NoticeRow({ entry }: { entry: Extract<ChatEntry, { kind: "notice" }> }) {
-  const Icon = {
-    done: CircleCheck,
-    failed: TriangleAlert,
-    stopped: CircleStop,
-    hook: Zap,
-    blocked: Ban,
-  }[entry.tone];
-  // A finish reads in fg, a stop in the row's fg-subtle, everything else in fg-muted (board ChatBlocks).
-  const title =
-    entry.tone === "done" ? "text-fg" : entry.tone === "stopped" ? undefined : "text-fg-muted";
-  const row = (
-    <div role="note" className={NOTE_ROW_CLASS}>
-      <Icon
-        aria-hidden="true"
-        strokeWidth={1.6}
-        className={cn(
-          "size-3.25 flex-none",
-          entry.tone === "done" && statusTone("done"),
-          (entry.tone === "failed" || entry.tone === "blocked") && "text-danger",
-        )}
-      />
-      <span className="min-w-0 flex-1">
-        <span className={title}>{entry.text}</span>
-        {entry.detail && ` · ${entry.detail}`}
-      </span>
-      {entry.time && <span className="flex-none">{entry.time}</span>}
-    </div>
+  const failed = entry.tone === "failed" || entry.tone === "blocked";
+  const line = (
+    <NoticeLine
+      parts={[
+        { text: entry.text, className: failed ? "text-danger" : undefined },
+        ...(entry.command ? [{ text: entry.command, className: "font-mono text-body" }] : []),
+        ...(entry.detail?.split(" · ").map((text) => ({ text })) ?? []),
+      ]}
+      time={entry.time}
+    />
   );
-  if (!entry.preview) return row;
   // A subagent's finish holds its result, so its group can point down to it (board ChatBlocks `background`).
   return (
     <section
-      id={chatNoticeAnchor(entry.id)}
-      aria-label={entry.text}
-      className="flex flex-col gap-0.5"
+      data-chat-notice=""
+      {...(entry.preview && { id: chatNoticeAnchor(entry.id), "aria-label": entry.text })}
+      className={cn(NOTICE_CLASS, "flex flex-col gap-0.5")}
     >
-      {row}
-      <p className="m-0 mr-2 ml-7.25 line-clamp-2 text-label text-fg-muted">{entry.preview}</p>
+      {line}
+      {entry.preview && (
+        <p className="m-0 line-clamp-2 text-label text-fg-muted">{entry.preview}</p>
+      )}
     </section>
   );
 }

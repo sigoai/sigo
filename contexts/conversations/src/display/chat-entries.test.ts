@@ -141,9 +141,10 @@ describe("toChatEntries", () => {
       };
       const failedRow = rowOf(toChatEntries([user, call, started, failed, answer]));
       // The strip times it from its call to the notice (decision 0136).
+      // A failed background task's reason is its outcome, drawn in danger (decision 0151).
       expect(failedRow).toMatchObject({
         status: "failed",
-        summary: failed.text,
+        outcome: failed.text,
         backgroundTask: { latest: failed.text, durationMs: 492_000 },
       });
       const stop = {
@@ -504,10 +505,10 @@ describe("toChatEntries subagents", () => {
             },
             {
               id: "n2",
-              label: "rg -n requestMode apps/web",
+              label: "Running",
+              command: "rg -n requestMode apps/web",
               summary: "",
               status: "running",
-              mono: true,
             },
           ],
         },

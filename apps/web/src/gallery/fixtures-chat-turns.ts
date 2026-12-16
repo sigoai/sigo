@@ -41,7 +41,7 @@ export const GALLERY_CHAT_BLOCKS_DETAILED = [
       {
         id: "s",
         kind: "search",
-        label: "Search",
+        label: "Searched",
         summary: "toolStatus",
         status: "done",
         block: { label: "Search results", lines: [{ parts: [{ text: "4 matches in 2 files" }] }] },
@@ -50,8 +50,9 @@ export const GALLERY_CHAT_BLOCKS_DETAILED = [
       {
         id: "c1",
         kind: "command",
-        label: "pnpm vitest run claude-transcript",
-        summary: "Exit 1",
+        label: "Ran",
+        command: "pnpm vitest run claude-transcript",
+        outcome: "Exit 1",
         status: "failed",
         block: {
           label: "Command output",
@@ -65,8 +66,8 @@ export const GALLERY_CHAT_BLOCKS_DETAILED = [
       {
         id: "c2",
         kind: "command",
-        label: "pnpm vitest run claude-transcript",
-        summary: "",
+        label: "Ran",
+        command: "pnpm vitest run claude-transcript",
         status: "done",
         block: { label: "Command output", lines: [{ parts: [{ text: "Tests  44 passed (44)" }] }] },
         defaultExpanded: true,
@@ -97,6 +98,7 @@ export const GALLERY_CHAT_CHANGES: ChatEntry = {
 };
 
 /** The run in progress the live row opens to, one row per call (ChatThread board, decision 0150). */
+// Each call has a body, as a real one does, so its row opens (board ChatThread draws the chevron).
 export const GALLERY_CHAT_RUN_CALLS: readonly ChatTool[] = [
   {
     id: "read",
@@ -104,6 +106,77 @@ export const GALLERY_CHAT_RUN_CALLS: readonly ChatTool[] = [
     label: "Read",
     summary: "contexts/conversations/src/headless/chat-entries.ts",
     status: "done",
+    block: { label: "File excerpt", lines: [{ num: "1", parts: [{ text: "import type {" }] }] },
   },
-  { id: "search", kind: "search", label: "Search", summary: "workedFor", status: "done" },
+  {
+    id: "search",
+    kind: "search",
+    label: "Searched",
+    summary: "workedFor",
+    status: "done",
+    block: { label: "Search results", lines: [{ parts: [{ text: "4 matches in 2 files" }] }] },
+  },
 ];
+
+/** The ChatToolGroup board's calls; the last one runs, failed or finished with the board's `state`. */
+export function galleryChatToolGroup(state: "done" | "running" | "failed"): ChatTool[] {
+  const last: ChatTool =
+    state === "running"
+      ? {
+          id: "py",
+          kind: "command",
+          label: "Running",
+          command: "python3 - <<'PY'",
+          status: "running",
+        }
+      : state === "failed"
+        ? {
+            id: "py",
+            kind: "command",
+            label: "Ran",
+            command: "python3 - <<'PY'",
+            outcome: "Exit 1",
+            summary: "KeyError: data-grid",
+            status: "failed",
+          }
+        : {
+            id: "py",
+            kind: "command",
+            label: "Ran",
+            command: "python3 - <<'PY'",
+            summary: "<main><header><nav>…",
+            status: "done",
+          };
+  return [
+    {
+      id: "ls",
+      kind: "command",
+      label: "Ran",
+      command: "ls -la docs/design/",
+      summary: '1370: "title": "Leads · user menu"',
+      status: "done",
+    },
+    {
+      id: "think",
+      kind: "thinking",
+      label: "Thought for 3s",
+      thoughts: ["The admin boards share one sync script; check it before writing another."],
+    },
+    {
+      id: "read",
+      kind: "file",
+      label: "Read",
+      summary: "docs/design/admin-sync.dc.html · 412 lines",
+      status: "done",
+    },
+    {
+      id: "grep",
+      kind: "command",
+      label: "Ran",
+      command: 'grep -l "owner" *.dc.html',
+      summary: "admin-sync.dc.html",
+      status: "done",
+    },
+    last,
+  ];
+}

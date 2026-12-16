@@ -33,10 +33,10 @@ const BOT_SETTINGS_AGENT: ChatSubagent = {
     },
     {
       id: "n2",
-      label: "sed -n 20,30p docs/design/DeskBotChat.dc.html",
+      label: "Running",
+      command: "sed -n 20,30p docs/design/DeskBotChat.dc.html",
       summary: "",
       status: "running",
-      mono: true,
     },
   ],
 };
@@ -65,7 +65,8 @@ export const BACKGROUND_AGENTS = [BOT_SETTINGS_AGENT, EXPLORE_AGENT];
 const BACKGROUND_COMMAND: ChatTool = {
   id: "check",
   kind: "command",
-  label: "pnpm check",
+  label: "Ran",
+  command: "pnpm check",
   summary: "Finished in the background",
   status: "done",
   background: true,
@@ -81,7 +82,8 @@ const BACKGROUND_MONITOR: ChatTool = {
   id: "monitor",
   kind: "other",
   label: "Monitor",
-  summary: "Watch the gallery build for errors · Failed",
+  summary: "Watch the gallery build for errors",
+  outcome: "Failed",
   status: "failed",
   background: true,
   backgroundTask: {

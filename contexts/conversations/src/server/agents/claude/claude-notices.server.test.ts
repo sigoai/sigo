@@ -51,7 +51,8 @@ describe("Claude hook results", () => {
         kind: "notice",
         text: "Stop hook",
         tone: "hook",
-        detail: "pnpm format · Formatted 2 files",
+        command: "pnpm format",
+        detail: "Formatted 2 files",
         midTurn: true,
         at: AT,
       },
@@ -60,7 +61,7 @@ describe("Claude hook results", () => {
 
   it("shows a hook's message to the user from its JSON answer, and nothing for a JSON-only answer", () => {
     expect(entries(hook({ stdout: '{"systemMessage":"Formatted 2 files"}' }))).toEqual([
-      expect.objectContaining({ detail: "pnpm format · Formatted 2 files" }),
+      expect.objectContaining({ command: "pnpm format", detail: "Formatted 2 files" }),
     ]);
     expect(entries(hook({ stdout: "{}\n" }))).toEqual({ kind: "ignored" });
     // A hook that only logged to stderr while succeeding: Claude Code shows that in its transcript view only.
@@ -85,7 +86,8 @@ describe("Claude hook results", () => {
         kind: "notice",
         text: "PreToolUse hook error",
         tone: "hook",
-        detail: "check-command · /bin/sh: check-command: command not found",
+        command: "check-command",
+        detail: "/bin/sh: check-command: command not found",
         midTurn: true,
         at: AT,
       },

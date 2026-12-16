@@ -1304,7 +1304,7 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "Summaries come from what the transcript holds: a finished command shows its last output line, a fetch its URL, and thinking no duration",
+          "what": "Summaries come from what the transcript holds: a finished command shows its last output line and a fetch its URL; thinking says how long it took (Thought for 12s) only when the record after it has a time, else it reads Thinking",
           "reason": "Claude's transcript records no curated summary, response size or thinking time",
           "ticket": "SIGO-490"
         }
@@ -1325,7 +1325,7 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "A running command says Running without elapsed seconds",
+          "what": "A running command reads Running and its command, without elapsed seconds",
           "reason": "The transcript gives only the start; rows do not tick a clock",
           "ticket": "SIGO-490"
         }
@@ -1393,7 +1393,7 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "Summaries come from what the transcript holds: a finished command shows its last output line, a fetch its URL, and thinking no duration",
+          "what": "Summaries come from what the transcript holds: a finished command shows its last output line and a fetch its URL; thinking says how long it took (Thought for 12s) only when the record after it has a time, else it reads Thinking",
           "reason": "Claude's transcript records no curated summary, response size or thinking time",
           "ticket": "SIGO-490"
         }
@@ -1414,7 +1414,7 @@
       "status": "implemented",
       "legacyDeviations": [
         {
-          "what": "A running command says Running without elapsed seconds",
+          "what": "A running command reads Running and its command, without elapsed seconds",
           "reason": "The transcript gives only the start; rows do not tick a clock",
           "ticket": "SIGO-490"
         }
@@ -1522,14 +1522,7 @@
         "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
       },
       "fixture": "gallery:chat-blocks",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "A turn the user stopped ends with a notice reading Stopped, where the board and its Gallery fixture still say Interrupted",
-          "reason": "Interrupted names a terminal lost to a restart (GLOSSARY Stop); the board word and Gallery baselines change with the next board pass",
-          "ticket": "SIGO-511"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "ChatBlocks",
@@ -1638,14 +1631,7 @@
         "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
       },
       "fixture": "gallery:chat-blocks",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "A turn the user stopped ends with a notice reading Stopped, where the board and its Gallery fixture still say Interrupted",
-          "reason": "Interrupted names a terminal lost to a restart (GLOSSARY Stop); the board word and Gallery baselines change with the next board pass",
-          "ticket": "SIGO-511"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "ChatBlocks",
@@ -1952,7 +1938,8 @@
       "target": {
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
-      "status": "not-started"
+      "status": "implemented",
+      "fixture": "gallery:chat-composer-plus"
     },
     {
       "board": "ChatComposer",
@@ -1963,7 +1950,8 @@
       "target": {
         "component": "apps/web/src/ui/chat-composer.tsx#ChatComposer"
       },
-      "status": "not-started"
+      "status": "implemented",
+      "fixture": "gallery:chat-composer-plus"
     },
     {
       "board": "ChatAgentSettings",

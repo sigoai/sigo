@@ -34,8 +34,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=command / skill | web | not-started | 0 |
 | state=usage | desktop | implemented | 0 |
 | state=usage | web | implemented | 0 |
-| state=plus | desktop | not-started | 0 |
-| state=plus | web | not-started | 0 |
+| state=plus | desktop | implemented | 0 |
+| state=plus | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatComposer` into `docs/design/export/ChatComposer/`, 2×, not committed):
 

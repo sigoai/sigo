@@ -1,5 +1,6 @@
 import type { ConversationAsk, ConversationEntry } from "../contract.ts";
 import { toolRow } from "./chat-tools.ts";
+import { callVerb } from "./chat-verbs.ts";
 import type { ChatTool } from "./chat-view-types.ts";
 
 /** A waiting permission request, for the request card (decisions 0106, 0131). */
@@ -81,7 +82,12 @@ export function chatPermission(
   return {
     question: asked.question,
     options,
-    tool: { ...row, ...(body && { block: body, defaultExpanded: true }) },
+    // It has not run yet: the card asks to do it, so its verb is the plain form (decision 0151).
+    tool: {
+      ...row,
+      label: callVerb(call, "asked") ?? row.label,
+      ...(body && { block: body, defaultExpanded: true }),
+    },
   };
 }
 

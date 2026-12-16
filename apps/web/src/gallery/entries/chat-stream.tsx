@@ -12,7 +12,6 @@ import {
   ChatWorkingLine,
   MessageActions,
   type ChatEntry,
-  type ChatTool,
 } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import {
@@ -30,6 +29,7 @@ import {
   GALLERY_REQUEST_OPTIONS,
   GALLERY_CHAT_CHANGES,
   GALLERY_CHAT_RUN_CALLS,
+  galleryChatToolGroup,
 } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 import { BACKGROUND_AGENTS } from "./chat-background.tsx";
@@ -143,58 +143,6 @@ function ChatToolRowGallery() {
       </GalleryState>
     );
   });
-}
-
-/** The ChatToolGroup board's calls; the last one runs, failed or finished with the board's `state`. */
-function galleryChatToolGroup(state: "done" | "running" | "failed"): ChatTool[] {
-  const last: ChatTool =
-    state === "running"
-      ? { id: "py", kind: "command", label: "python3 - <<'PY'", status: "running" }
-      : state === "failed"
-        ? {
-            id: "py",
-            kind: "command",
-            label: "python3 - <<'PY'",
-            summary: "Exit 1 · KeyError: data-grid",
-            status: "failed",
-          }
-        : {
-            id: "py",
-            kind: "command",
-            label: "python3 - <<'PY'",
-            summary: "<main><header><nav>…",
-            status: "done",
-          };
-  return [
-    {
-      id: "ls",
-      kind: "command",
-      label: "ls -la docs/design/",
-      summary: '1370: "title": "Leads · user menu"',
-      status: "done",
-    },
-    {
-      id: "think",
-      kind: "thinking",
-      label: "Thinking",
-      thoughts: ["The admin boards share one sync script; check it before writing another."],
-    },
-    {
-      id: "read",
-      kind: "file",
-      label: "Read",
-      summary: "docs/design/admin-sync.dc.html · 412 lines",
-      status: "done",
-    },
-    {
-      id: "grep",
-      kind: "command",
-      label: 'grep -l "owner" *.dc.html',
-      summary: "admin-sync.dc.html",
-      status: "done",
-    },
-    last,
-  ];
 }
 
 // ChatToolGroup board states (decision 0101), at its 640 x 360 preview.
@@ -408,8 +356,6 @@ function ChatBlocksGallery() {
     </GalleryState>
   ));
 }
-
-/** A sent image as the ChatBlocks board draws it: a screenshot of a page in outline. */
 
 /** A sent image as the ChatBlocks board draws it: a screenshot of a page in outline. */
 function GalleryScreenshot({ wide }: { wide: boolean }) {

@@ -297,7 +297,7 @@ const commandOutputEntrySchema: z.ZodObject<{
 /**
  * Something the agent was told rather than the user wrote, drawn as a quiet row: a background task it started has
  * finished (decision 0089), a hook ran or blocked the user's message, or a request failed (decision 0150). `text` is
- * the one-line summary and `detail` what follows it; `tone` is how it ended. `midTurn`: it arrived
+ * the one-line summary, `command` the command a hook ran, and `detail` what follows; `tone` is how it ended. `midTurn`: it arrived
  * while the agent was working, so it belongs to that turn instead of starting one. A background task's finish also
  * names the call that started it (`toolUseId`); a subagent's carries its result, tool count and time.
  */
@@ -305,6 +305,7 @@ const noticeEntrySchema: z.ZodObject<{
   id: z.ZodString;
   kind: z.ZodLiteral<"notice">;
   text: z.ZodString;
+  command: z.ZodOptional<z.ZodString>;
   detail: z.ZodOptional<z.ZodString>;
   tone: z.ZodEnum<{
     done: "done";
@@ -323,6 +324,7 @@ const noticeEntrySchema: z.ZodObject<{
   id: idSchema,
   kind: z.literal("notice"),
   text: z.string(),
+  command: z.string().max(4096).optional(),
   detail: z.string().max(4096).optional(),
   tone: z.enum(["done", "failed", "stopped", "hook", "blocked"]),
   midTurn: z.boolean().optional(),

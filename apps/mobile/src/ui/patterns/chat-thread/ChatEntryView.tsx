@@ -52,7 +52,7 @@ function NoticeRow({ notice }: { readonly notice: Notice }) {
       : notice.tone === "failed" || notice.tone === "blocked"
         ? colors.danger
         : colors.fgMuted;
-  const detail = [notice.detail, notice.time].filter(Boolean).join(" · ");
+  const detail = [notice.command, notice.detail, notice.time].filter(Boolean).join(" · ");
   return (
     <View accessibilityLabel={notice.text} className="gap-[4px]">
       <View className="flex-row items-center gap-[9px]">

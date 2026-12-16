@@ -58,11 +58,55 @@ describe("toChatEntries tool calls", () => {
 
   test("a call without a result runs until the user speaks again, then reads as interrupted", () => {
     const pending = call("c1", { tool: "command", name: "Bash", text: "sleep 9" });
-    expect(rows([pending])[0]).toMatchObject({ status: "running", summary: "Running" });
+    // The verb says it runs (decision 0151), so the row has no summary yet.
+    expect(rows([pending])[0]).toMatchObject({
+      status: "running",
+      label: "Running",
+      command: "sleep 9",
+    });
+    expect(rows([pending])[0]?.summary).toBeUndefined();
     expect(lineTexts(rows([pending])[0])).toEqual(["$ sleep 9", "No output yet"]);
     const later = rows([pending, { id: "u1", kind: "user", text: "stop" }])[0];
-    expect(later).toMatchObject({ status: "interrupted", summary: "Interrupted" });
+    expect(later).toMatchObject({ status: "interrupted", label: "Ran", summary: "Interrupted" });
     expect(lineTexts(later)).toEqual(["$ sleep 9", "Stopped before it finished"]);
+  });
+
+  test("words a call in the -ing form while it runs and in the past tense once it settles", () => {
+    const calls = [
+      call("f", { tool: "file", name: "Read", text: "a.ts" }),
+      call("e", { tool: "edit", name: "Edit", text: "a.ts" }),
+      call("w", { tool: "edit", name: "Write", text: "b.ts", creates: true }),
+      call("s", { tool: "search", name: "Grep", text: "x" }),
+    ];
+    expect(rows(calls).map((row) => row.label)).toEqual([
+      "Reading",
+      "Editing",
+      "Writing",
+      "Searching",
+    ]);
+    const settled = rows([...calls, { id: "u1", kind: "user", text: "stop" }]);
+    expect(settled.map((row) => row.label)).toEqual(["Read", "Edited", "Wrote", "Searched"]);
+  });
+
+  test("says how long the agent thought, up to the record after it, as the Claude app does", () => {
+    const thought = (at: string): ConversationEntry => ({
+      id: "k1",
+      kind: "thinking",
+      text: "Idea.",
+      at,
+    });
+    const label = (at: string, next: string | undefined) => {
+      const [entry] = toChatEntries(
+        [thought(at), { id: "a1", kind: "assistant", text: "Done.", ...(next && { at: next }) }],
+        { view: "detailed" },
+      );
+      return entry?.kind === "tools" ? entry.tools[0]?.label : undefined;
+    };
+    expect(label("2026-12-09T03:00:00.000Z", "2026-12-09T03:00:12.400Z")).toBe("Thought for 12s");
+    expect(label("2026-12-09T03:00:00.000Z", "2026-12-09T03:01:05.000Z")).toBe("Thought for 1m 5s");
+    expect(label("2026-12-09T03:00:00.000Z", "2026-12-09T04:05:00.000Z")).toBe("Thought for 1h 5m");
+    // Without the next record's time the length is unknown.
+    expect(label("2026-12-09T03:00:00.000Z", undefined)).toBe("Thinking");
   });
 
   test("drops a result whose call fell outside the loaded entries", () => {
@@ -87,7 +131,8 @@ describe("toChatEntries command rows", () => {
     ]);
     expect(row).toMatchObject({
       kind: "command",
-      label: "pnpm check",
+      label: "Ran",
+      command: "pnpm check",
       status: "done",
       summary: "Tests 412 passed",
       block: { label: "Command output", lead: "Exit 0", rest: " · 21 s", total: 3 },
@@ -105,7 +150,14 @@ describe("toChatEntries command rows", () => {
         lineCount: 64,
       }),
     ]);
-    expect(row).toMatchObject({ status: "failed", summary: "Exit 1 · 3 tests failed" });
+    // Only the outcome is set apart, for clients to draw in danger (decision 0151).
+    expect(row).toMatchObject({
+      status: "failed",
+      label: "Ran",
+      command: "pnpm test",
+      outcome: "Exit 1",
+      summary: "3 tests failed",
+    });
     expect(row?.block).toMatchObject({ lead: "Exit 1", total: 65 });
     expect(lineTexts(row).at(-1)).toBe("… 62 more lines in the terminal");
   });
@@ -150,7 +202,9 @@ describe("toChatEntries file, edit, search and other rows", () => {
       result("c1", { status: "failed", text: "File does not exist.", lineCount: 1 }),
     ]);
     expect(row).toMatchObject({
-      summary: "a.ts · File does not exist.",
+      label: "Read",
+      summary: "a.ts",
+      outcome: "File does not exist.",
       block: { lead: "Failed", rest: " · File does not exist." },
     });
   });
@@ -165,7 +219,7 @@ describe("toChatEntries file, edit, search and other rows", () => {
       }),
     ]);
     expect(row).toMatchObject({
-      label: "Edit",
+      label: "Edited",
       summary: "a.ts",
       counts: { added: 2, removed: 1 },
       block: { label: "Changes", rest: "1 hunk" },

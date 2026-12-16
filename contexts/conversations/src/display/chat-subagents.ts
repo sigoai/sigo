@@ -1,5 +1,6 @@
 import type { ConversationEntry } from "../contract.ts";
 import { clockTime, spanMs, type ToolCall, type ToolResult } from "./chat-tools.ts";
+import { callVerb } from "./chat-verbs.ts";
 import type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool } from "./chat-view-types.ts";
 
 // Subagents in the Chat view (decision 0089): the group an Agent call becomes, its nested tools, and the notice a
@@ -112,10 +113,11 @@ function nestedTool(
   }[status];
   return {
     id: call.id,
-    label: command ? firstLine(call.text) : verbOf(call),
+    // Past tense once settled, as on a tool row (decision 0151); a command names itself after its verb.
+    label: callVerb(call, status) ?? verbOf(call),
+    ...(command && { command: firstLine(call.text) }),
     summary: [command ? "" : subjectOf(call), facts].filter(Boolean).join(" · "),
     status,
-    ...(command && { mono: true }),
   };
 }
 

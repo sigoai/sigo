@@ -89,19 +89,26 @@ function ChatToolRow({
     !expanded && tool.kind === "edit" && tool.status === "done" && tool.block
       ? diffPreview(tool.block.lines)
       : undefined;
+  // Only a failed call's outcome is danger, after what it acted on: its command, else its summary (decision 0151).
+  const outcome = tool.outcome ? (
+    <span className="flex-none text-danger">{tool.outcome}</span>
+  ) : undefined;
+  const summary = tool.summary ? (
+    <span className="min-w-0 truncate">{tool.summary}</span>
+  ) : undefined;
+  const [first, second] = tool.command === undefined ? [summary, outcome] : [outcome, summary];
   const content = (
     <>
-      {/* Failed shows on the call's name; a running call ends with a spinner, after its words (decision 0148). */}
-      <span
-        className={cn(
-          "min-w-0 shrink-0 truncate",
-          tool.status === "failed" && "text-danger",
-          tool.kind === "command" && "max-w-1/2 font-mono",
-        )}
-      >
-        {tool.label}
-      </span>
-      <span className="min-w-0 truncate">{tool.summary}</span>
+      {/* A running call ends with a spinner, after its words (decision 0148). */}
+      <span className="flex-none">{tool.label}</span>
+      {tool.command !== undefined && (
+        <span className="max-w-1/2 min-w-0 shrink-0 truncate font-mono text-body">
+          {tool.command}
+        </span>
+      )}
+      {first}
+      {first && second && <span aria-hidden="true">·</span>}
+      {second}
       {tool.counts && <ChatDiffCounts added={tool.counts.added} removed={tool.counts.removed} />}
       {tool.status === "running" && <Spinner className="size-3 flex-none" />}
       {expandable && <ChatRowChevron open={expanded} />}

@@ -46,12 +46,8 @@ export function chatToolGroupSummary(tools: readonly ChatTool[]): ChatToolGroupS
   );
   return {
     label: label.charAt(0).toUpperCase() + label.slice(1),
-    // A command reads by itself; other calls need their subject ("Read" alone says nothing).
-    current:
-      first &&
-      (first.kind === "command"
-        ? first.label
-        : [first.label, first.summary].filter(Boolean).join(" ")),
+    // A command reads by itself; other calls need their subject ("Reading" alone says nothing).
+    current: first && (first.command ?? [first.label, first.summary].filter(Boolean).join(" ")),
     currentIsCommand: first?.kind === "command",
     ...(outcomes.length > 0 && { outcome: `(${outcomes.join(", ")})` }),
   };

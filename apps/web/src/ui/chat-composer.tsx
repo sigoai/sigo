@@ -83,6 +83,7 @@ function ChatComposer({
   question,
   refused,
   draftKey,
+  plusMenuOpen,
   ref,
 }: ChatComposerOptions & ChatComposerSlotProps) {
   const [kept] = useState(() => (draftKey === undefined ? undefined : keptDrafts.get(draftKey)));
@@ -294,6 +295,7 @@ function ChatComposer({
       imagesRefused={imagesRefused}
       onMentionFile={searchFiles && mentionFile}
       onCloseAutoFocus={focusDraft}
+      defaultOpen={plusMenuOpen}
     />
   );
   const slot =

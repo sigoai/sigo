@@ -55,9 +55,17 @@ interface ChatToolOpen {
 interface ChatTool {
   id: string;
   kind: ChatToolKind;
+  /** What the call did: `Ran`, `Read`, `Edited`, `Searched` once it settles, `Running`… while it runs (decision 0151). */
   label: string;
-  /** One-line result summary after the label; failed and interrupted rows end with the reason. */
+  /** The command a command call ran, first line only, in monospace after the label. */
+  command?: string | undefined;
+  /** One-line summary: what the call acted on and its result; an interrupted row ends with `Interrupted`. */
   summary?: string | undefined;
+  /**
+   * How a failed call failed, `Exit 1` or `File not found`: the only part drawn in danger. It follows the command on
+   * a command row and the summary on any other (decision 0151).
+   */
+  outcome?: string | undefined;
   /** Dot at the row end; omitted for finished thinking, which reports no result. */
   status?: ChatToolStatus | undefined;
   /** `+N −M` on an edit row. */
@@ -88,11 +96,12 @@ type ChatSubagentStatus = "running" | "done" | "failed" | "interrupted";
 /** One tool the subagent used, as a nested line: what it is and its one-line result. */
 interface ChatSubagentTool {
   id: string;
+  /** What it did, past tense once settled: `Read`, `Ran` (decision 0151). */
   label: string;
+  /** The command it ran, first line only, in monospace after the label. */
+  command?: string | undefined;
   summary: string;
   status: ChatSubagentStatus;
-  /** The label is a command line. */
-  mono?: boolean | undefined;
 }
 
 interface ChatSubagent {
@@ -179,6 +188,8 @@ type ChatEntry =
       kind: "notice";
       id: string;
       text: string;
+      /** The command a hook ran, drawn in monospace after the text (decision 0151). */
+      command?: string | undefined;
       detail?: string | undefined;
       preview?: string | undefined;
       tone: "done" | "failed" | "stopped" | "hook" | "blocked";

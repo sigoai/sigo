@@ -1,17 +1,29 @@
 import type { ConversationEntry } from "../contract.ts";
+import { callVerb, thoughtFor } from "./chat-verbs.ts";
 import type { ChatTool, ChatToolLine, ChatToolSpan } from "./chat-view-types.ts";
 
 // Tool rows for the Chat view (decision 0088): what each kind says on its row, in its body and in its footer.
+// A call reads in the past tense once it settles and in the -ing form while it runs; a failed call names its outcome
+// apart, so clients draw only that in danger (decision 0151).
 
 export type ToolCall = Extract<ConversationEntry, { kind: "tool_call" }>;
 export type ToolResult = Extract<ConversationEntry, { kind: "tool_result" }>;
 type Status = NonNullable<ChatTool["status"]>;
 type Block = NonNullable<ChatTool["block"]>;
 
-export function thinkingRow(entry: Extract<ConversationEntry, { kind: "thinking" }>): ChatTool {
-  // Transcripts do not record how long the agent thought, so the label carries no duration.
+export function thinkingRow(
+  entry: Extract<ConversationEntry, { kind: "thinking" }>,
+  /** When the next record came: transcripts do not say how long the agent thought, so this bounds it. */
+  endAt: string | undefined,
+): ChatTool {
   const thoughts = entry.text.split(/\n\s*\n/).filter((thought) => thought.trim() !== "");
-  return { id: entry.id, kind: "thinking", label: "Thinking", thoughts };
+  const took = thoughtFor(spanMs(entry.at, endAt));
+  return {
+    id: entry.id,
+    kind: "thinking",
+    label: took ? `Thought for ${took}` : "Thinking",
+    thoughts,
+  };
 }
 
 /** Where a task the agent started in the background stands (decision 0121): running, or how it ended. */
@@ -54,12 +66,19 @@ export function toolRow(
         : background.tone === "failed"
           ? background.text
           : "Stopped";
+  const failed = background.tone === "failed";
   return {
     ...row,
     ...parts,
     background: true,
     backgroundTask: backgroundTask(call, background),
-    summary: call.tool === "command" ? state : [call.text, state].filter(Boolean).join(" · "),
+    summary:
+      call.tool === "command"
+        ? failed
+          ? undefined
+          : state
+        : dotted(call.text, failed ? "" : state) || undefined,
+    outcome: failed ? state : undefined,
     ...(parts.block && { block: { ...parts.block, lead: state, rest: undefined } }),
   };
 }
@@ -128,10 +147,11 @@ function commandRow(call: ToolCall, result: ToolResult | undefined, status: Stat
         : [];
   const last = output.findLast((line) => line.trim() !== "")?.trim();
   const exit = result?.exitCode !== undefined ? `Exit ${result.exitCode}` : undefined;
+  // Running says itself in the verb; a failure names its exit code apart, then the last line it printed.
   const summary = {
-    running: "Running",
+    running: undefined,
     done: last ?? "No output",
-    failed: [exit ?? "Failed", last].filter(Boolean).join(" · "),
+    failed: last,
     interrupted: "Interrupted",
   }[status];
   const lead = {
@@ -142,8 +162,10 @@ function commandRow(call: ToolCall, result: ToolResult | undefined, status: Stat
   }[status];
   return {
     kind: "command",
-    label: call.text.split("\n")[0] ?? "",
+    label: callVerb(call, status) ?? "",
+    command: call.text.split("\n")[0] ?? "",
     summary,
+    ...(status === "failed" && { outcome: exit ?? "Failed" }),
     block: {
       label: "Command output",
       lines: [...prompt, ...body],
@@ -157,14 +179,15 @@ function commandRow(call: ToolCall, result: ToolResult | undefined, status: Stat
 function fileRow(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {
   const path = call.text;
   const lines = linesOf(result?.text);
+  const label = callVerb(call, status) ?? "";
   if (status !== "done" || !result)
-    return { kind: "file", label: "Read", ...unfinished(path, result, status) };
+    return { kind: "file", label, ...unfinished(path, result, status) };
   const first = result.firstLine ?? 1;
   const total = result.totalLines ?? result.lineCount;
   const last = first + Math.max(lines.length, 1) - 1;
   return {
     kind: "file",
-    label: "Read",
+    label,
     summary: dotted(path, plural(total, "line")),
     block: {
       label: "File excerpt",
@@ -178,7 +201,7 @@ function fileRow(call: ToolCall, result: ToolResult | undefined, status: Status)
 }
 
 function editRow(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {
-  const label = call.creates ? "Write" : "Edit";
+  const label = callVerb(call, status) ?? "";
   const path = call.text;
   if (status !== "done" || !result?.hunks)
     return { kind: "edit", label, ...unfinished(path, result, status) };
@@ -220,14 +243,15 @@ function hunkLines(hunk: NonNullable<ToolResult["hunks"]>[number]): ChatToolLine
 
 function searchRow(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {
   const subject = call.scope ? `"${call.text}" in ${call.scope}` : `"${call.text}"`;
+  const label = callVerb(call, status) ?? "";
   if (status !== "done" || !result)
-    return { kind: "search", label: "Search", ...unfinished(subject, result, status) };
+    return { kind: "search", label, ...unfinished(subject, result, status) };
   const output = linesOf(result.text);
   const groups = groupMatches(output);
   if (!groups) {
     return {
       kind: "search",
-      label: "Search",
+      label,
       summary: dotted(subject, plural(result.lineCount, "result")),
       block: {
         label: "Search results",
@@ -250,7 +274,7 @@ function searchRow(call: ToolCall, result: ToolResult | undefined, status: Statu
   }
   return {
     kind: "search",
-    label: "Search",
+    label,
     summary: dotted(subject, facts),
     block: { label: "Search results", lines, rest: facts, showAllLabel: "Show all" },
   };
@@ -325,7 +349,8 @@ function otherRow(call: ToolCall, result: ToolResult | undefined, status: Status
   return {
     kind: "other",
     label,
-    summary: ending?.summary ?? call.text,
+    summary: ending ? ending.summary : call.text,
+    ...(ending?.outcome && { outcome: ending.outcome }),
     ...(lines.length > 0 && {
       block: {
         label: "Tool input and output",
@@ -341,7 +366,7 @@ function unfinished(
   subject: string,
   result: ToolResult | undefined,
   status: Status,
-): { summary: string; block?: Block } {
+): { summary: string | undefined; outcome?: string; block?: Block } {
   if (status === "running") return { summary: subject };
   if (status === "interrupted") {
     return {
@@ -354,7 +379,8 @@ function unfinished(
       .find((line) => line.trim() !== "")
       ?.trim() ?? "Failed";
   return {
-    summary: dotted(subject, reason),
+    summary: subject || undefined,
+    outcome: reason,
     block: {
       label: "Tool output",
       lines: linesOf(result?.text).map((text) => plain(text)),

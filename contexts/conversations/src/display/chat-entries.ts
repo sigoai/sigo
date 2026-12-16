@@ -187,7 +187,7 @@ export function toChatEntries(
               index < lastUser,
               backgroundEnd(results.get(entry.toolUseId), notices.get(entry.toolUseId), stopped),
             )
-          : thinkingRow(entry);
+          : thinkingRow(entry, entries[index + 1]?.at);
       tools.push(detailed ? { ...row, defaultExpanded: true } : row);
       return;
     }
@@ -319,6 +319,7 @@ function messageEntry(
         kind: "notice",
         id: entry.id,
         text: entry.text,
+        ...(entry.command && { command: entry.command }),
         ...(entry.detail && { detail: entry.detail }),
         ...(agent ? subagentNotice(entry, agent) : entry.result && { preview: entry.result }),
         tone: entry.tone,

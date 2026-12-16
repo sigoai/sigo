@@ -105,11 +105,12 @@ function ChatSubagentDetail({ agent, className }: { agent: ChatSubagent; classNa
         <div className="flex flex-col pl-2 shadow-[inset_1px_0_0_var(--line-hair)]">
           {tools.map((tool) => (
             <div key={tool.id} className="flex h-6 items-center gap-2 text-label text-fg-muted">
-              <span
-                className={cn("max-w-1/2 flex-none truncate text-fg", tool.mono && "font-mono")}
-              >
-                {tool.label}
-              </span>
+              <span className="flex-none text-fg">{tool.label}</span>
+              {tool.command !== undefined && (
+                <span className="max-w-1/2 flex-none truncate font-mono text-fg">
+                  {tool.command}
+                </span>
+              )}
               <span className="min-w-0 flex-1 truncate text-fg-subtle">{tool.summary}</span>
               <Dot status={tool.status} small />
               <span className="sr-only">{STATUS_TEXT[tool.status]}</span>

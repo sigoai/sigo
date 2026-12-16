@@ -134,6 +134,14 @@ export const GALLERY_CHAT_TOOL_ENTRIES = {
       id: "k",
       kind: "thinking",
       text: "The failing tests expect a status on every tool row, but the transcript adapter only sets it when a tool result arrives. A tool cut off by an interrupted turn never gets one.\n\nDefault to interrupted when the turn ends without a result, then rerun the three tests.",
+      at: "2026-12-09T03:00:00.000Z",
+    },
+    // The record after it bounds how long the agent thought: "Thought for 12s" (decision 0151).
+    {
+      id: "k-next",
+      kind: "assistant",
+      text: "Defaulting to interrupted.",
+      at: "2026-12-09T03:00:12.000Z",
     },
   ],
   other: [
