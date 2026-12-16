@@ -1,4 +1,4 @@
-import { performance } from "node:perf_hooks";
+import process from "node:process";
 
 import { describe, expect, it } from "vitest";
 
@@ -11,6 +11,11 @@ import {
   type TaskPriority,
   type TaskRow,
 } from "./contract.ts";
+
+function cpuMsSince(start: NodeJS.CpuUsage): number {
+  const usage = process.cpuUsage(start);
+  return (usage.user + usage.system) / 1000;
+}
 
 function makeTask(overrides: Partial<TaskRow> & { readonly id: string }): TaskRow {
   return {
@@ -464,7 +469,7 @@ describe("Task local query engine", () => {
       });
     });
 
-    // Warm up JIT once before measuring.
+    // Warm up JIT once, then measure process CPU time so parallel Vitest scheduling does not skew the budget.
     queryTasks({
       tasks,
       statuses: DEFAULT_TASK_STATUSES,
@@ -474,19 +479,19 @@ describe("Task local query engine", () => {
     });
 
     // Measure 1: full group + priority sort over all 10,000 Tasks.
-    const t0 = performance.now();
+    const t0 = process.cpuUsage();
     const allGrouped = queryTasks({
       tasks,
       list: { subTasks: "nested" },
       statuses: DEFAULT_TASK_STATUSES,
       now,
     });
-    const groupMs = performance.now() - t0;
+    const groupMs = cpuMsSince(t0);
     expect(allGrouped.totalCount).toBe(10_000);
     expect(groupMs).toBeLessThanOrEqual(50);
 
     // Measure 2: combined filter + group + search over 10,000 Tasks.
-    const t1 = performance.now();
+    const t1 = process.cpuUsage();
     const filteredAndSearched = queryTasks({
       tasks,
       statuses: DEFAULT_TASK_STATUSES,
@@ -499,7 +504,7 @@ describe("Task local query engine", () => {
       search: "webhook",
       now,
     });
-    const filterSearchMs = performance.now() - t1;
+    const filterSearchMs = cpuMsSince(t1);
     expect(filteredAndSearched.totalCount).toBeGreaterThan(0);
     expect(filterSearchMs).toBeLessThanOrEqual(50);
 
@@ -520,9 +525,9 @@ describe("Task local query engine", () => {
       labelIndex,
       filters: { labels: { any: ["bugs"], all: [], none: ["safari"] } },
     };
-    const startLabels = performance.now();
+    const startLabels = process.cpuUsage();
     const labelResults = queryTasks(labelOptions);
-    const elapsedLabels = performance.now() - startLabels;
+    const elapsedLabels = cpuMsSince(startLabels);
     expect(labelResults.totalCount).toBe(2_500);
     expect(
       labelResults.groups.flatMap(({ tasks }) => tasks).some(({ id }) => id === "task-2"),
