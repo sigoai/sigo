@@ -464,7 +464,6 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
     let html = "<h1>只能在本机</h1>";
     fs::write(&file, html).unwrap();
     let request = SubmitPublicationRequest {
-        service_origin: service,
         title: "Private draft".into(),
         html: fs::read_to_string(&file).unwrap(),
         source_note: "Based on the publication fixture.".into(),

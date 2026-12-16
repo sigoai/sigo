@@ -215,10 +215,10 @@ fn parse_import(
         end_conditions = parser.position();
     }
     let conditions = parser.slice(before_conditions..end_conditions).trim();
-    if !crate::is_external(&url)
-        || conditions.starts_with("layer")
-        || conditions.starts_with("supports(")
-    {
+    if !crate::is_external(&url) {
+        return Ok(());
+    }
+    if conditions.starts_with("layer") || conditions.starts_with("supports(") {
         return Err("unsupported stylesheet import");
     }
     edits.push((

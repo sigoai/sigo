@@ -53,7 +53,9 @@ pub fn register_explainer_outbox_handlers(
             validate(&request)?;
             let scope = outbox
                 .scope()
-                .filter(|scope| scope.service == request.service_origin)
+                .filter(|scope| {
+                    request.service_origin.is_empty() || scope.service == request.service_origin
+                })
                 .ok_or_else(link_required)?;
             let input = publication(&state, peer, &scope, request).await;
             if outbox.scope().as_ref() != Some(&scope) {

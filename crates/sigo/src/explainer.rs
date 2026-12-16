@@ -14,6 +14,7 @@ use sigo_daemon::files::remote_machine::build_hardened_readonly_git_args;
 use sigo_protocol::explainers::v1::{
     SubmitPublicationRequest, SubmitPublicationResponse, submit_publication_response::Outcome,
 };
+use sigo_service_client::ServiceOrigin;
 use sigo_service_client::explainers::{
     ExplainerPublication, ExplainerPublishWarning, ExplainerRepository, MAX_EXPLAINER_HTML_BYTES,
 };
@@ -157,7 +158,9 @@ async fn publish(
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
-    let service = read_service_origin()?;
+    let expected_service = std::env::var_os("SIGO_SERVICE_ORIGIN")
+        .map(|_| read_service_origin())
+        .transpose()?;
     let client = LocalDaemonClient::connect(&state_dir, CONNECT_TIMEOUT)
         .await
         .map_err(|_| {
@@ -169,7 +172,10 @@ async fn publish(
         })?;
     let repo = repository(path).await;
     let request = SubmitPublicationRequest {
-        service_origin: service.as_str().to_owned(),
+        service_origin: expected_service
+            .as_ref()
+            .map_or("", ServiceOrigin::as_str)
+            .to_owned(),
         explainer_id: id.map(str::to_owned),
         title: title.to_owned(),
         html: html.to_owned(),
@@ -213,6 +219,8 @@ async fn publish(
         ),
         Ok(Outcome::Published) if response.version != 0 => {
             let id = response.explainer_id.ok_or_else(unconfirmed)?;
+            let service =
+                ServiceOrigin::parse(&response.service_origin).map_err(|_| unconfirmed())?;
             let url = resolve_service_web_origin(&service)
                 .await
                 .and_then(|origin| {

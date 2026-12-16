@@ -1,3 +1,4 @@
+import { queryKeys } from "@sigo/state/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { z } from "zod";
@@ -15,7 +16,7 @@ import {
 type Pending = NonNullable<z.infer<typeof publicationConsentSchema>["pending"]>;
 
 function queryKey(client: EnvironmentClient) {
-  return ["publication-consent", environmentKey(client.target)] as const;
+  return queryKeys.environment(environmentKey(client.target), "publication-consent");
 }
 
 const noConsent: z.infer<typeof publicationConsentSchema> = {};
@@ -24,6 +25,7 @@ export function useExplainerPublicationConsent(
   client: EnvironmentClient,
   enabled = true,
 ): Pending | undefined {
+  const canRead = enabled && !client.access?.signal.aborted;
   const query = useQuery({
     queryKey: queryKey(client),
     async queryFn({ signal }) {
@@ -35,16 +37,17 @@ export function useExplainerPublicationConsent(
       if (response.status === 404 || response.status === 403) return noConsent;
       return publicationConsentSchema.parse(await response.json());
     },
-    enabled,
+    enabled: canRead,
     retry: false,
     refetchInterval: 2_500,
   });
-  return enabled && !query.isError ? query.data?.pending : undefined;
+  return canRead && !query.isError ? query.data?.pending : undefined;
 }
 
 function ConfirmCard({ client, pending }: { client: EnvironmentClient; pending: Pending }) {
   const cache = useQueryClient();
   const decision = useMutation({
+    mutationKey: queryKey(client),
     mutationFn: async (choice: ConsentChoice) => {
       await client.api.post(PUBLICATION_CONSENT_DECISION_PATH, {
         json: { id: pending.id, choice },
@@ -52,6 +55,7 @@ function ConfirmCard({ client, pending }: { client: EnvironmentClient; pending: 
       });
     },
     onSuccess: () => {
+      if (client.access?.signal.aborted) return;
       cache.setQueryData(queryKey(client), noConsent);
       return cache.invalidateQueries({ queryKey: queryKey(client) });
     },
