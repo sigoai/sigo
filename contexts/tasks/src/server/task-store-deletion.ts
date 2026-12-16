@@ -37,7 +37,7 @@ function recordDeletionLifecycle(
   taskId: string,
   kind: "deleted" | "restored",
 ): void {
-  recordTaskEvent(ctx.tx, {
+  recordTaskEvent(ctx, {
     taskId,
     kind,
     actorAccountId: ctx.actorAccountId,

@@ -234,6 +234,14 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       `,
     },
     { version: 13, name: "task_labels_and_assignments", sql: taskLabelsSql },
+    {
+      version: 14,
+      name: "record_task_write_attribution",
+      sql: `
+        ALTER TABLE task_events ADD COLUMN via TEXT;
+        ALTER TABLE task_events ADD COLUMN reason TEXT;
+      `,
+    },
     { version: 16, name: "task_label_undo", sql: taskLabelUndoSql },
   ],
 };

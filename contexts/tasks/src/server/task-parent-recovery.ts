@@ -86,7 +86,7 @@ export function recordTaskParentRecovery(
   recovery: TaskParentRecovery,
   action: "created" | "restored",
 ): void {
-  recordTaskEvent(ctx.tx, {
+  recordTaskEvent(ctx, {
     taskId,
     kind: "parent_task_changed",
     actorAccountId: ctx.actorAccountId,

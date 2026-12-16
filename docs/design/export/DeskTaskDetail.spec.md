@@ -57,8 +57,10 @@ Manifest records (`docs/design/manifest.json`):
 | state=offline-top-level / offline-no-project, width=wide / narrow, platform=web | web | partial | 0 |
 | state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=web | web | partial | 1 |
 | state=progress-tip / siblings, width=wide / narrow, platform=web | web | partial | 0 |
-| state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added / agent-labels, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
-| state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added / agent-labels, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=agent-labels, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=agent-labels, width=wide / narrow, platform=web | web | partial | 0 |
 | state=labels / guest-labels, platform=web, width=wide / narrow | web | partial | 0 |
 | state=label-picker, platform=web, width=wide | web | partial | 0 |
 | state=labels, platform=desktop, width=wide / narrow | desktop | partial | 0 |
