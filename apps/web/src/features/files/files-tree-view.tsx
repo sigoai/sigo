@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from "react";
 
+import { RailScrollArea } from "../../ui/index.ts";
 import { ROW_STRIDE } from "./files-tree-row.tsx";
 import { FilesTreeRows } from "./files-tree-rows.tsx";
 
@@ -311,10 +312,13 @@ export function FilesTreeView({
   }
 
   return (
-    <div
-      ref={scrollRef}
-      className="files-tree-scroll"
-      onScroll={(event) => model.setScrollOffset(event.currentTarget.scrollTop)}
+    <RailScrollArea
+      className="files-rail-scroll"
+      viewportProps={{
+        ref: scrollRef,
+        className: "files-tree-scroll",
+        onScroll: (event) => model.setScrollOffset(event.currentTarget.scrollTop),
+      }}
     >
       <div
         ref={treeRef}
@@ -339,6 +343,6 @@ export function FilesTreeView({
           onDragEndFile={onDragEndFile}
         />
       </div>
-    </div>
+    </RailScrollArea>
   );
 }

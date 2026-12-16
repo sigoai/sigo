@@ -33,6 +33,7 @@ The sidebar is a flat, full-height rail.
 - **Separation**: [0021](./0021-pane-card-shell.md) still applies, so no divider line is drawn. The separation between the sidebar and the main area comes from the pane cards in the main area.
 - **Inside the rail**: the top row holds the traffic lights (desktop), the collapse button, and the search button, matching the tab bar height. Group titles, rows, and selection follow [0055](./0055-desktop-macos-native-style.md) and [0056](./0056-concentric-radius-scale.md): the selected row is a light-gray `row` tier background, and the rail itself has no radius.
 - **Account row**: stays at the bottom of the rail, as in [0055](./0055-desktop-macos-native-style.md).
+- **Vertical scrollbars** follow the shared [sidebar scrollbar alignment](./0133-unified-flat-right-rail-and-bot-home.md#sidebar-scrollbar-alignment).
 
 ## Rationale
 
