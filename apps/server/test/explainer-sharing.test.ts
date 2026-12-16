@@ -86,7 +86,28 @@ it("shares the live version with Workspace members and Guests until the Workspac
     },
   });
   const beforeShare = await workspaceClient(guest).pull({ sinceSeq: 0 });
-  const id = await publish(author, "Replica design");
+  const environmentId = randomUUID();
+  await d1
+    .prepare(
+      "INSERT INTO environment_links (environment_id, account_id, public_key, name, linked_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(environmentId, author.accountId, "explainer-sharing-test", "Private computer", Date.now())
+    .run();
+  const publication = await signedIn(author, "", {
+    title: "Replica design",
+    html: "<h1>Replica design</h1>",
+    sourceNote: "The owner's private source note",
+    origin: {
+      environmentId,
+      terminal: { coreId: "private-core", address: "t7" },
+      conversation: { agent: "codex", id: "private-conversation" },
+      repository: { root: "/private-checkout", commit: "a".repeat(40) },
+    },
+    fileKey: "b".repeat(64),
+  });
+  expect(publication.status).toBe(201);
+  const { id } = z.object({ id: z.uuid() }).parse(await publication.json());
+  expect(await (await signedIn(author, "")).text()).toContain(environmentId);
   const guestId = await publish(guest, "My page");
   expect((await signedIn(guest, `/${guestId}/share`, { workspaceId })).status).toBe(403);
   const share = await signedIn(author, `/${id}/share`, { workspaceId, projectId });
@@ -119,6 +140,8 @@ it("shares the live version with Workspace members and Guests until the Workspac
   expect(changes).toMatchObject([{ op: "upsert", entityId: entryId, payload: rows?.[0] }]);
   expect(JSON.stringify(rows)).not.toContain(id);
   expect(JSON.stringify(changes)).not.toContain(id);
+  expect(JSON.stringify(changes)).not.toContain(environmentId);
+  expect(await (await signedIn(guest, path)).text()).not.toContain(environmentId);
   expect((await signedIn(author, `/${id}/share`, { workspaceId: otherWorkspaceId })).status).toBe(
     409,
   );

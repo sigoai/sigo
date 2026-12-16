@@ -3,6 +3,17 @@ import { z } from "zod";
 
 import { explainerSummarySchema, type ExplainerList, type ExplainerSummary } from "./contract.ts";
 
+const storedSummarySchema = z
+  .object({ publicationTerminal: z.string().nullable() })
+  .passthrough()
+  .transform(({ publicationTerminal, ...row }) =>
+    explainerSummarySchema.parse({
+      ...row,
+      publicationTerminal:
+        publicationTerminal === null ? undefined : (JSON.parse(publicationTerminal) as unknown),
+    }),
+  );
+
 export const explainerMigrations: NamespaceMigrationSet = {
   namespace: "explainer",
   prefix: "explainer_",
@@ -59,18 +70,23 @@ export const explainerMigrations: NamespaceMigrationSet = {
         );
       `,
     },
+    {
+      version: 4,
+      name: "record_explainer_publication_terminal",
+      sql: "ALTER TABLE explainer_summaries ADD COLUMN publication_terminal TEXT;",
+    },
   ],
 };
 
 export const summaryColumns =
-  "id, title, version, created_at AS createdAt, updated_at AS updatedAt, COALESCE(last_used_at, created_at) AS lastUsedAt, deleted_at AS deletedAt, COALESCE((SELECT p.desktop FROM explainersearch_versions p WHERE p.id = explainer_summaries.id AND p.version = explainer_summaries.version), 0) AS thumbnail";
+  "id, title, version, created_at AS createdAt, updated_at AS updatedAt, COALESCE(last_used_at, created_at) AS lastUsedAt, deleted_at AS deletedAt, publication_terminal AS publicationTerminal, COALESCE((SELECT p.desktop FROM explainersearch_versions p WHERE p.id = explainer_summaries.id AND p.version = explainer_summaries.version), 0) AS thumbnail";
 
 export function readExplainerSummary(
   sqlite: SqliteExecutor,
   id: string,
 ): ExplainerSummary | undefined {
   const row = sqlite.get(`SELECT ${summaryColumns} FROM explainer_summaries WHERE id = ?`, id);
-  return row ? explainerSummarySchema.parse(row) : undefined;
+  return row ? storedSummarySchema.parse(row) : undefined;
 }
 
 export function readExplainerSummaries(
@@ -83,7 +99,7 @@ export function readExplainerSummaries(
          WHERE deleted_at IS NULL OR deleted_at > ? ORDER BY updated_at DESC, id`,
       oldestDeletedAt,
     )
-    .map((row) => explainerSummarySchema.parse(row));
+    .map((row) => storedSummarySchema.parse(row));
 }
 
 export function readExplainerList(tx: SqliteExecutor, oldestDeletedAt: number): ExplainerList {

@@ -396,6 +396,8 @@
   --spacing-explainer-grid-inset: 28px;
   --spacing-explainer-grid-row-gap: 28px;
   --spacing-explainer-preview-h: 212px;
+  --spacing-explainer-ready-w: 304px;
+  --spacing-explainer-ready-preview-h: 164px;
   --spacing-section-gap: 24px;
   --spacing-panel-p: 16px;
   --spacing-row-dense: 28px;

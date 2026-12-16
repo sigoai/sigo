@@ -13,6 +13,8 @@ import {
 } from "./compare-passages.ts";
 import { PUBLIC_REVIEW_BRIDGE, PUBLIC_REVIEW_BRIDGE_HASH } from "./public-review-bridge.ts";
 import {
+  EXPLAINER_OVERLAY_BRIDGE,
+  EXPLAINER_OVERLAY_HASH,
   EXPLAINER_READER_BRIDGE,
   EXPLAINER_READER_HASH,
   MOBILE_EXPLAINER_READER_BRIDGE,
@@ -267,10 +269,17 @@ export function comparedExplainerDocument(
   earlier: string,
   later: string,
   colors: ExplainerComparisonColors,
+  overlay = false,
 ): { source: string; added: number; removed: number } {
   const passages = comparePassages(earlier, later);
   return {
-    source: readerDocument(renderStaticNodes(passages.document.childNodes, passages), 0, colors),
+    source: readerDocument(
+      renderStaticNodes(passages.document.childNodes, passages),
+      0,
+      colors,
+      undefined,
+      overlay ? "overlay" : "reader",
+    ),
     added: passages.additionCount,
     removed: passages.removalCount,
   };
@@ -282,13 +291,14 @@ export function staticExplainerDocument(
   y: number,
   match?: string,
   mobile = false,
+  overlay = false,
 ): string {
   return readerDocument(
     renderStaticNodes(parse(html, { scriptingEnabled: false }).childNodes),
     y,
     undefined,
     match,
-    mobile ? "mobile" : "reader",
+    mobile ? "mobile" : overlay ? "overlay" : "reader",
   );
 }
 
@@ -334,14 +344,16 @@ function readerDocument(
   y: number,
   colors?: ExplainerComparisonColors,
   match?: string,
-  mode: "reader" | "review" | "mobile" = "reader",
+  mode: "reader" | "review" | "mobile" | "overlay" = "reader",
 ): string {
   const [script, hash] =
     mode === "mobile"
       ? [MOBILE_EXPLAINER_READER_BRIDGE, MOBILE_EXPLAINER_READER_HASH]
       : mode === "review"
         ? [PUBLIC_REVIEW_BRIDGE, PUBLIC_REVIEW_BRIDGE_HASH]
-        : [EXPLAINER_READER_BRIDGE, EXPLAINER_READER_HASH];
+        : mode === "overlay"
+          ? [EXPLAINER_OVERLAY_BRIDGE, EXPLAINER_OVERLAY_HASH]
+          : [EXPLAINER_READER_BRIDGE, EXPLAINER_READER_HASH];
   const policy = [
     "default-src 'none'",
     `script-src '${hash}'`,

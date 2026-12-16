@@ -14,22 +14,26 @@ import { useExplainerShare, useShareProjects } from "./use-explainer-sharing.ts"
 export function ExplainerSharePopover({
   id,
   access,
+  iconOnly = false,
 }: {
   id: string;
   access: ReturnType<typeof useExplainerAccess>;
+  iconOnly?: boolean;
 }) {
   const api = useWorkspacesApi();
-  return api ? <SharePanel api={api} id={id} access={access} /> : null;
+  return api ? <SharePanel api={api} id={id} access={access} iconOnly={iconOnly} /> : null;
 }
 
 function SharePanel({
   id,
+  iconOnly,
   access,
   api,
 }: {
   id: string;
   access: ReturnType<typeof useExplainerAccess>;
   api: NonNullable<ReturnType<typeof useWorkspacesApi>>;
+  iconOnly: boolean;
 }) {
   const workspaces = useWorkspaces(api);
   const publicLink = useExplainerPublicLink(access, id);
@@ -91,7 +95,9 @@ function SharePanel({
           ref={shareTrigger}
           type="button"
           size="small"
-          variant="secondary"
+          variant={iconOnly ? "ghost" : "secondary"}
+          iconOnly={iconOnly}
+          aria-label={iconOnly ? `Visible to ${visibleAudience}. Share` : undefined}
           className="shrink-0 rounded-capsule"
         >
           {publicVersion !== undefined ? (
@@ -101,8 +107,12 @@ function SharePanel({
           ) : (
             <LockKeyhole aria-hidden="true" />
           )}
-          {sharing.isSuccess && <span>{visibleAudience} </span>}
-          <span className="rounded-capsule bg-surface-popover px-2 text-body-sm">Share</span>
+          {!iconOnly && (
+            <>
+              {sharing.isSuccess && <span>{visibleAudience} </span>}
+              <span className="rounded-capsule bg-surface-popover px-2 text-body-sm">Share</span>
+            </>
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Share" className="w-100 max-w-[calc(100vw-2rem)] p-4">

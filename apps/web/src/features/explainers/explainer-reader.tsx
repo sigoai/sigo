@@ -3,11 +3,11 @@ import {
   type ExplainerSummary,
   type ExplainerVersion,
 } from "@sigo/explainers/contract";
-import { Link, useLocation } from "@tanstack/react-router";
-import { ChevronLeft, CloudOff, FileText } from "lucide-react";
+import { useLocation } from "@tanstack/react-router";
+import { CloudOff, FileText } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
+import { Button, cn, Skeleton } from "../../ui/index.ts";
 import { useOptionalWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
@@ -21,10 +21,16 @@ import {
   useExplainerHistory,
   useRestoreExplainerVersion,
 } from "./explainer-lifecycle.ts";
-import { explainerLink } from "./explainer-links.ts";
 import { readExplainerMatch } from "./explainer-links.ts";
 import { ExplainerReaderActions } from "./explainer-reader-actions.tsx";
+import {
+  ReaderTitle,
+  ReaderCloseButton,
+  ReaderPinButton,
+  type InsetReaderControls,
+} from "./explainer-reader-header.tsx";
 import { ExplainerSharePopover } from "./explainer-share-popover.tsx";
+import { useOwnerExplainers } from "./owner-explainers.tsx";
 import { useExplainerBody } from "./use-explainer-body.ts";
 import { useExplainerComments } from "./use-explainer-comments.ts";
 import { useExplainerDiscussion } from "./use-explainer-discussion.ts";
@@ -60,6 +66,7 @@ export function ExplainerReader({
   onDelete,
   onRestore,
   restoring,
+  inset,
 }: {
   id: string;
   summary: ExplainerSummary | undefined;
@@ -68,7 +75,9 @@ export function ExplainerReader({
   onDelete: (item: ExplainerSummary) => void;
   onRestore: (item: ExplainerSummary) => void;
   restoring: boolean;
+  inset?: InsetReaderControls | undefined;
 }) {
+  const owner = useOwnerExplainers();
   const routeState = useLocation({ select: (location) => location.state });
   const match = readExplainerMatch(routeState, id, access);
   const deleted = summary?.deletedAt != null;
@@ -140,6 +149,12 @@ export function ExplainerReader({
     if (reportsOpen) reportOpen();
   }, [reportsOpen]);
 
+  const displayedVersion = displayed?.version;
+  const markRead = useEffectEvent((version: number) => owner?.read(id, version));
+  useEffect(() => {
+    if (displayedVersion !== undefined) markRead(displayedVersion);
+  }, [displayedVersion]);
+
   function showLatest() {
     setEarlierVersion(null);
     setSelected(latest);
@@ -165,35 +180,12 @@ export function ExplainerReader({
     <section aria-label="Explainer reader" className="flex min-h-0 flex-1 flex-col">
       <header
         data-slot="explainer-reader-bar"
-        className="relative flex h-explainer-bar-h shrink-0 items-center gap-1"
+        className={cn(
+          "relative flex shrink-0 items-center gap-1",
+          inset ? "h-page-header-h border-b border-line-hair px-shell-gap" : "h-explainer-bar-h",
+        )}
       >
-        <Link
-          {...explainerLink()}
-          aria-label="Back to Explainers"
-          className={cn(
-            buttonVariants({ size: "small", iconOnly: true, variant: "ghost" }),
-            "size-7.5 text-fg-muted no-underline",
-          )}
-        >
-          <ChevronLeft aria-hidden="true" />
-        </Link>
-        <nav
-          aria-label="Explainer path"
-          className="ms-0.5 flex min-w-0 items-center gap-2 text-body-lg"
-        >
-          <Link
-            {...explainerLink()}
-            className="shrink-0 text-fg-muted no-underline hover:underline"
-          >
-            Explainers
-          </Link>
-          <span aria-hidden="true" className="text-fg-subtle">
-            /
-          </span>
-          <h1 aria-current="page" className="m-0 min-w-0 truncate text-body-lg font-semibold">
-            {title}
-          </h1>
-        </nav>
+        <ReaderTitle title={title} inset={Boolean(inset)} />
         {displayed &&
           (offline ? (
             <span className="ms-1 shrink-0 px-2.5 text-body-sm text-fg-muted">
@@ -236,7 +228,12 @@ export function ExplainerReader({
               open={discussion.open}
               toggle={discussion.toggle}
             />
-            <ExplainerSharePopover id={id} access={access} />
+            <ExplainerSharePopover
+              id={id}
+              access={access}
+              iconOnly={Boolean(inset && !inset.pin)}
+            />
+            {inset?.pin && <ReaderPinButton onPin={inset.pin} />}
             <ExplainerReaderActions
               sourceNote={displayed.sourceNote}
               onDelete={summary && !offline ? () => onDelete(summary) : undefined}
@@ -248,8 +245,14 @@ export function ExplainerReader({
             />
           </>
         )}
+        {inset && <ReaderCloseButton inset={inset} />}
       </header>
-      <div className="ring-hairline relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card shadow-rest ring-line-hair">
+      <div
+        className={cn(
+          "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-card",
+          !inset && "ring-hairline rounded-panel shadow-rest ring-line-hair",
+        )}
+      >
         {displayed ? (
           <>
             {comparing && compare && comparisonBase ? (
@@ -257,6 +260,7 @@ export function ExplainerReader({
                 key={`${comparisonBase.version}:${compare.version}`}
                 first={comparisonBase.version < compare.version ? comparisonBase : compare}
                 second={comparisonBase.version < compare.version ? compare : comparisonBase}
+                onEscape={inset?.close}
                 onDone={() => {
                   setCompare(undefined);
                   setCompareVersion(undefined);
@@ -298,6 +302,7 @@ export function ExplainerReader({
               discussion={discussion}
               comments={comments}
               workspaceName={audience?.name}
+              onFrameEscape={inset?.close}
               inactive={comparing}
               searchMatch={match?.version === displayed.version ? match.text : undefined}
             />

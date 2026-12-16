@@ -100,6 +100,7 @@ const desktopCommandBase = [
   "resize-split",
   "rename-tab",
   "close-pane",
+  "open-ready-explainer",
   "terminal-search",
   "redraw-terminal",
   "rename-pane",

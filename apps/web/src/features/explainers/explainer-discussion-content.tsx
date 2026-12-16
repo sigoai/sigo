@@ -21,10 +21,12 @@ export function ExplainerDiscussionContent({
   workspaceName,
   inactive,
   searchMatch,
+  onFrameEscape,
 }: {
   displayed: ExplainerVersion;
   inactive: boolean;
   searchMatch?: string | undefined;
+  onFrameEscape?: (() => void) | undefined;
   discussion: ReturnType<typeof useExplainerDiscussion>;
   comments: ReturnType<typeof useExplainerComments>;
   workspaceName: string | undefined;
@@ -60,6 +62,7 @@ export function ExplainerDiscussionContent({
           version={displayed.version}
           inactive={inactive}
           searchMatch={searchMatch}
+          onEscape={onFrameEscape}
           {...discussion.frame}
           onMove={(rect) => {
             discussion.frame.onMove(rect);

@@ -129,6 +129,10 @@ export async function commitExplainerPublication({
   const origin = input.retainComputerOrigin
     ? input.origin
     : input.origin?.repository && { repository: input.origin.repository };
+  const publicationTerminal =
+    fileKey && origin?.environmentId && origin.terminal
+      ? { environmentId: origin.environmentId, ...origin.terminal }
+      : undefined;
   const previous = input.id
     ? getSummary(input.id)
     : existingPublication(sqlite, fileKey, getSummary);
@@ -177,13 +181,14 @@ export async function commitExplainerPublication({
     const { tx } = context;
     const createdAt = previous?.createdAt ?? now;
     tx.run(
-      `INSERT INTO explainer_summaries (id, title, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET title = excluded.title, version = excluded.version, updated_at = excluded.updated_at`,
+      `INSERT INTO explainer_summaries (id, title, version, created_at, updated_at, publication_terminal) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET title = excluded.title, version = excluded.version, updated_at = excluded.updated_at, publication_terminal = excluded.publication_terminal`,
       id,
       input.title,
       version,
       createdAt,
       now,
+      publicationTerminal ? JSON.stringify(publicationTerminal) : null,
     );
     tx.run(
       `INSERT INTO explainer_versions (id, version, title, source_note, bytes, published_at, object_key, publish_id, publish_digest, reason, origin)
@@ -229,6 +234,7 @@ export async function commitExplainerPublication({
       updatedAt: now,
       lastUsedAt: previous?.lastUsedAt ?? createdAt,
       thumbnail: Number(hasDesktop),
+      publicationTerminal,
     };
     refreshExplainerShare(context, summary);
     context.emitChange({

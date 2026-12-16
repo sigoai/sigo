@@ -12,17 +12,24 @@ export function ExplainerComparison({
   first,
   second,
   onDone,
+  onEscape,
 }: {
   first: ExplainerVersion;
   second: ExplainerVersion;
   onDone: () => void;
+  onEscape?: (() => void) | undefined;
 }) {
   const [order, setOrder] = useState(1);
   const mode = modeOf("web", useResolvedTheme());
-  const view = comparedExplainerDocument(first.html, second.html, {
-    added: changeColor("fill-diff-added", mode),
-    removed: changeColor("fill-diff-removed", mode),
-  });
+  const view = comparedExplainerDocument(
+    first.html,
+    second.html,
+    {
+      added: changeColor("fill-diff-added", mode),
+      removed: changeColor("fill-diff-removed", mode),
+    },
+    onEscape !== undefined,
+  );
   const count = view.added + view.removed;
   return (
     <>
@@ -77,6 +84,7 @@ export function ExplainerComparison({
         version={second.version}
         source={view.source}
         changeOrder={order}
+        onEscape={onEscape}
       />
     </>
   );

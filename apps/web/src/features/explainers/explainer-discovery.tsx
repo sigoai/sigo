@@ -65,12 +65,14 @@ export function ExplainerThumbnail({
   item,
   access,
   compact = false,
+  ready = false,
   workspaceId,
 }: {
   item: Pick<ExplainerSummary, "id" | "title" | "version" | "thumbnail">;
   workspaceId?: string | undefined;
   access: ExplainerAccess;
   compact?: boolean;
+  ready?: boolean;
 }) {
   const target = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
@@ -121,7 +123,10 @@ export function ExplainerThumbnail({
         "relative flex items-end overflow-hidden ring-1 ring-line",
         compact
           ? "h-11.5 w-19 shrink-0 rounded-inner bg-surface-ground p-1.5 text-body-sm font-semibold"
-          : "h-explainer-preview-h rounded-card bg-fill-faint p-page-x group-hover:ring-line-focus",
+          : cn(
+              ready ? "h-full p-3" : "h-explainer-preview-h p-page-x",
+              "rounded-card bg-fill-faint group-hover:ring-line-focus",
+            ),
       )}
     >
       {png ? (

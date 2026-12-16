@@ -66,6 +66,7 @@ export const DESKTOP_DEFAULTS = {
   "move-tab": ["tab", "", "", ""],
   "resize-split": ["pane", "", "", ""],
   "rename-tab": ["tab", "", "", ""],
+  "open-ready-explainer": ["terminal", "Meta+Shift+x", "Ctrl+Shift+x", "Ctrl+Shift+x"],
   "terminal-search": ["terminal", "Meta+f", "Ctrl+Shift+f", "Ctrl+Shift+f"],
   "redraw-terminal": ["pane", "Meta+r", "Ctrl+Shift+r", "Ctrl+Shift+r"],
   "search-next": ["search", "Enter,Meta+g", "Enter", "Enter"],

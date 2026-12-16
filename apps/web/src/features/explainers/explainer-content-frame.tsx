@@ -12,6 +12,7 @@ import { z } from "zod";
 
 const frameMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("explainer-position"), y: z.number().finite().nonnegative() }),
+  z.object({ kind: z.literal("explainer-escape") }),
   z.object({ kind: z.literal("explainer-link"), url: z.string().max(4096) }),
   z.object({ kind: z.literal("explainer-selection-page"), page: selectionPageSchema }),
   z.object({
@@ -40,6 +41,7 @@ export function ExplainerContentFrame({
   onPage,
   onSelection,
   onMove,
+  onEscape,
 }: {
   html: string;
   version: number;
@@ -51,6 +53,7 @@ export function ExplainerContentFrame({
   onPage?: (model: { version: number; page: SelectionPage }) => void;
   onSelection?: (selection: ExplainerFrameSelection | undefined) => void;
   onMove?: (rect: SelectionRect) => void;
+  onEscape?: (() => void) | undefined;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const lastPosition = useRef(0);
@@ -63,6 +66,9 @@ export function ExplainerContentFrame({
       if (!parsed.success) return;
       const message = parsed.data;
       switch (message.kind) {
+        case "explainer-escape":
+          if (!inactive && window.document.activeElement === frame.current) onEscape?.();
+          break;
         case "explainer-position":
           lastPosition.current = message.y;
           break;
@@ -87,14 +93,15 @@ export function ExplainerContentFrame({
     }
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [document?.version, version, onMove, onPage, onSelection]);
+  }, [document?.version, version, inactive, onEscape, onMove, onPage, onSelection]);
 
+  const overlay = onEscape !== undefined;
   useEffect(() => {
     setDocument({
       version,
-      source: staticExplainerDocument(html, lastPosition.current, searchMatch),
+      source: staticExplainerDocument(html, lastPosition.current, searchMatch, false, overlay),
     });
-  }, [html, version, searchMatch]);
+  }, [html, version, searchMatch, overlay]);
 
   useEffect(() => {
     if (document?.version === version && marks)
