@@ -62,6 +62,7 @@ function OpeningExplainer() {
 
 export function ExplainerReader({
   id,
+  followUpId,
   summary,
   replica,
   access,
@@ -71,6 +72,7 @@ export function ExplainerReader({
   inset,
 }: {
   id: string;
+  followUpId?: string | undefined;
   summary: ExplainerSummary | undefined;
   replica: ReturnType<typeof useExplainerReplica>;
   access: ReturnType<typeof useExplainerAccess>;
@@ -117,7 +119,7 @@ export function ExplainerReader({
     !deleted && summary && result?.kind !== "denied" ? (chosen ?? selected ?? latest) : undefined;
   const ready =
     !chosen && latest && displayed && latest.version > displayed.version ? latest : undefined;
-  const discussion = useExplainerDiscussion(access, id, displayed);
+  const discussion = useExplainerDiscussion(access, id, displayed, followUpId);
   const { sharing } = useExplainerShare(access, id);
   const audiences = useExplainerShareAudiences(access, Boolean(sharing.data));
   const workspaceName = audiences.data?.find((target) => target.id === id)?.workspaceName;

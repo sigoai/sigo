@@ -52,6 +52,8 @@ pub struct Publication {
     pub source_note: String,
     pub origin: Option<ExplainerOrigin>,
     pub file_key: Option<String>,
+    #[serde(default)]
+    pub pane_created_at: Option<u64>,
 }
 
 impl Publication {

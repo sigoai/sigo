@@ -10243,14 +10243,6 @@
           "what": "Terminal Peek entry",
           "reason": "The private Account reader supports asking. Terminal publishing and the ready card provide the Peek entry.",
           "ticket": "SIGO-917"
-        },
-        {
-          "state": {
-            "view": "follow-ups|original-removed"
-          },
-          "what": "Original conversation continuation and agent questions",
-          "reason": "Follow-ups show the new agent, its terminal, and its explicit answer. Continuing the original conversation and replying to agent questions arrive with original conversation delivery.",
-          "ticket": "SIGO-921"
         }
       ]
     },
@@ -10289,14 +10281,6 @@
           "what": "Terminal Peek entry",
           "reason": "The private Account reader supports asking. Terminal publishing and the ready card provide the Peek entry.",
           "ticket": "SIGO-917"
-        },
-        {
-          "state": {
-            "view": "follow-ups|original-removed"
-          },
-          "what": "Original conversation continuation and agent questions",
-          "reason": "Follow-ups show the new agent, its terminal, and its explicit answer. Continuing the original conversation and replying to agent questions arrive with original conversation delivery.",
-          "ticket": "SIGO-921"
         }
       ]
     },
@@ -10850,14 +10834,6 @@
           "what": "Inbox request entry",
           "reason": "The Explainer reader destination is ready for the Account Inbox request producer.",
           "ticket": "SIGO-920"
-        },
-        {
-          "state": {
-            "view": "ask|ask-waiting|follow-ups"
-          },
-          "what": "Original conversation labels and follow-up revision navigation",
-          "reason": "The reader shows delivery state and New agent answers. It identifies the resulting version by number, and original conversation prediction and continuation arrive separately.",
-          "ticket": "SIGO-921"
         }
       ],
       "fixture": "manual:verify-mobile"
@@ -10912,14 +10888,6 @@
           "what": "Inbox request entry",
           "reason": "The Explainer reader destination is ready for the Account Inbox request producer.",
           "ticket": "SIGO-920"
-        },
-        {
-          "state": {
-            "view": "ask|ask-waiting|follow-ups"
-          },
-          "what": "Original conversation labels and follow-up revision navigation",
-          "reason": "The reader shows delivery state and New agent answers. It identifies the resulting version by number, and original conversation prediction and continuation arrive separately.",
-          "ticket": "SIGO-921"
         }
       ],
       "fixture": "manual:verify-mobile"

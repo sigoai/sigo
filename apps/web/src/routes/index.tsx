@@ -41,6 +41,7 @@ export const Route = createFileRoute("/")({
         search: {
           ...(search.settings && { settings: search.settings }),
           ...(search.explainers && { explainers: search.explainers }),
+          ...(search.followUp && { followUp: search.followUp }),
         },
         replace: true,
       });

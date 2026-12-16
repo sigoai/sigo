@@ -6,6 +6,7 @@ import "sigo/files/v1/files.proto";
 
 service SourceComparisonService {
   rpc AuthorizeFollowUp(AuthorizeFollowUpRequest) returns (AuthorizeFollowUpResponse);
+  rpc ProbeFollowUpResponder(ProbeFollowUpResponderRequest) returns (ProbeFollowUpResponderResponse);
   rpc CompareSources(CompareSourcesRequest) returns (CompareSourcesResponse);
   rpc ReadSourceDiff(ReadSourceDiffRequest) returns (ReadSourceDiffResponse);
 }
@@ -68,4 +69,23 @@ message AuthorizeFollowUpRequest {
 
 message AuthorizeFollowUpResponse {
   string capability = 1;
+}
+
+enum FollowUpResponderKind {
+  FOLLOW_UP_RESPONDER_KIND_UNSPECIFIED = 0;
+  FOLLOW_UP_RESPONDER_KIND_ORIGINAL_CONVERSATION = 1;
+  FOLLOW_UP_RESPONDER_KIND_NEW_AGENT = 2;
+}
+
+message ProbeFollowUpResponderRequest {
+  string operation_id = 1;
+  string core_id = 2;
+  string terminal_address = 3;
+  string agent = 4;
+  string conversation_id = 5;
+}
+
+message ProbeFollowUpResponderResponse {
+  FollowUpResponderKind responder = 1;
+  bool busy = 2;
 }

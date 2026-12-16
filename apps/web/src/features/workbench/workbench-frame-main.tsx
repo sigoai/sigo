@@ -138,7 +138,9 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
           </WorkbenchContext>
         );
       })}
-      {search.explainers && <ExplainersView requested={search.explainers} />}
+      {search.explainers && (
+        <ExplainersView requested={search.explainers} followUpId={search.followUp} />
+      )}
       {!search.explainers && search.workspaces && (
         <WorkspacesView
           requested={search.workspaces}

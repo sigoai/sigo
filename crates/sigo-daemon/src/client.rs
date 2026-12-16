@@ -174,10 +174,12 @@ impl LocalDaemonClient {
             .map_err(map_rpc_error)
     }
 
-    /// Accepts an explicit answer from an assigned local Explainer follow-up agent.
+    /// Accepts an explicit answer or clarifying question from an assigned local Explainer follow-up agent.
     pub async fn answer_explainer(
         &self,
         answer: String,
+        needs_you: bool,
+        choices: Vec<String>,
         timeout: Duration,
     ) -> Result<crate::explainer_follow_ups::AnswerResponse, LocalClientError> {
         use crate::explainer_follow_ups::{ANSWER_METHOD, AnswerRequest};
@@ -186,7 +188,15 @@ impl LocalDaemonClient {
             ..Default::default()
         };
         self.rpc
-            .unary(ANSWER_METHOD, &AnswerRequest { answer }, options)
+            .unary(
+                ANSWER_METHOD,
+                &AnswerRequest {
+                    answer,
+                    needs_you,
+                    choices,
+                },
+                options,
+            )
             .await
             .map_err(map_rpc_error)
     }

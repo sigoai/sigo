@@ -55,7 +55,11 @@ function ExplainerCards({
   onDelete,
   access,
   audiences,
-}: ExplainerItems & { audiences: ReadonlyMap<string, string> | undefined }) {
+  needsYouIds,
+}: ExplainerItems & {
+  audiences: ReadonlyMap<string, string> | undefined;
+  needsYouIds: ReadonlySet<string>;
+}) {
   return (
     <ul
       aria-label="Mine"
@@ -72,7 +76,18 @@ function ExplainerCards({
               {item.title}
             </span>
             <span className="mt-0.5 flex items-center justify-between gap-2 px-0.5">
-              <UpdatedDate timestamp={item.updatedAt} />
+              <span className="flex items-center gap-2">
+                <UpdatedDate timestamp={item.updatedAt} />
+                {needsYouIds.has(item.id) && (
+                  <span className="inline-flex items-center gap-1 text-body-sm font-medium text-status-attention">
+                    <span
+                      aria-hidden="true"
+                      className="size-1.5 rounded-capsule bg-status-attention"
+                    />
+                    Needs you
+                  </span>
+                )}
+              </span>
               {audiences && (
                 <span className="flex items-center gap-1.5 text-body-sm text-fg-muted">
                   {audiences.has(item.id) ? (
@@ -216,6 +231,11 @@ export function ExplainerList({
   const deleted = all
     .filter(({ deletedAt }) => deletedAt != null && deletedAt > cutoff)
     .toSorted((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
+  const needsYouIds = new Set(
+    (replica?.followUpInbox ?? [])
+      .filter(({ status }) => status === "needs-you")
+      .map(({ explainerId }) => explainerId),
+  );
   const offline = replica?.status === "disconnected";
   const deleteAction = offline ? undefined : onDelete;
 
@@ -279,6 +299,7 @@ export function ExplainerList({
                 access={access}
                 onDelete={deleteAction}
                 audiences={audiences}
+                needsYouIds={needsYouIds}
               />
             )}
             {older.length > 0 && (

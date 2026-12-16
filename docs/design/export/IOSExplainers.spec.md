@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=list / list-shared / list-empty / search / inbox-request / reader / reader-shared / menu / offline / offline-uncached / selected / ask / ask-waiting / follow-ups / comments / share / share-private / review / review-secret / review-suspicious / review-update | ios | partial | 6 |
+| view=list / list-shared / list-empty / search / inbox-request / reader / reader-shared / menu / offline / offline-uncached / selected / ask / ask-waiting / follow-ups / comments / share / share-private / review / review-secret / review-suspicious / review-update | ios | partial | 5 |
 
 State screenshots (run `pnpm design:render IOSExplainers` into `docs/design/export/IOSExplainers/`, 2×, not committed):
 

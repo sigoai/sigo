@@ -7,6 +7,7 @@ import {
   type ExplainerSummary,
   type RecoverExplainer,
 } from "./contract.ts";
+import { emitExplainerFollowUpInboxVisibility } from "./follow-up-inbox.ts";
 import type { ExplainerResult } from "./server.ts";
 import { readExplainerShare, stopExplainerShare } from "./share-store.ts";
 
@@ -44,6 +45,7 @@ export async function softDeleteExplainer(
   await sync.write(now, (system) => {
     system.tx.run("UPDATE explainer_summaries SET deleted_at = ? WHERE id = ?", now, prior.id);
     settlePublicRequest(system, prior.id);
+    emitExplainerFollowUpInboxVisibility(system, prior.id, false);
     const share = readExplainerShare(system.tx, prior.id);
     if (share) stopExplainerShare(system, prior.id, share);
     if (!sync.hasAlarm(DELETED_CONTENT_ALARM, system.tx))
@@ -70,6 +72,7 @@ export async function recoverExplainer(
       now,
       id,
     );
+    emitExplainerFollowUpInboxVisibility(system, id, true);
     emitSummary(system, value);
   });
   return { ok: true, value };

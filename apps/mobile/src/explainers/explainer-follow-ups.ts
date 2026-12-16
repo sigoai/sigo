@@ -6,12 +6,16 @@ import {
   followUpAuthorizationResponseSchema,
   followUpLaunchSource,
   followUpListSchema,
+  followUpResponderProbePath,
+  followUpResponderProbeResponseSchema,
   followUpSchema,
   type ExplainerOrigin,
   type ExplainerVersion,
   type FollowUp,
   type FollowUpIntent,
   type FollowUpLaunch,
+  type FollowUpResponder,
+  type FollowUpResponderProbeResponse,
   type SelectionAnchor,
 } from "@sigo/explainers/contract";
 import { queryKeys } from "@sigo/state/react";
@@ -99,6 +103,7 @@ type FollowUpChange =
       anchor: SelectionAnchor;
       computer: FollowUpComputer;
       followUpId: string;
+      expectedResponder?: FollowUpResponder | undefined;
     }
   | { kind: "withdraw"; followUp: FollowUp }
   | {
@@ -106,6 +111,15 @@ type FollowUpChange =
       followUp: FollowUp;
       computer: FollowUpComputer;
       displayed?: ExplainerVersion | undefined;
+      expectedResponder?: FollowUpResponder | undefined;
+    }
+  | {
+      kind: "reply";
+      followUp: FollowUp;
+      reply: string;
+      computer: FollowUpComputer;
+      displayed?: ExplainerVersion | undefined;
+      expectedResponder?: FollowUpResponder | undefined;
     };
 
 export const mobileFollowUpsKey = (origin: string, accountId: string, id: string) =>
@@ -164,7 +178,7 @@ export function useMobileFollowUps(access: MobileExplainerAccess, id: string, en
                 htmlDigest: input.followUp.htmlDigest,
                 sourceNoteDigest: input.followUp.sourceNoteDigest,
                 anchor: input.followUp.anchor,
-                question: input.followUp.question,
+                question: input.kind === "reply" ? input.reply.trim() : input.followUp.question,
               };
         const origin =
           input.kind === "ask"
@@ -185,13 +199,21 @@ export function useMobileFollowUps(access: MobileExplainerAccess, id: string, en
           : undefined;
         const payload = await signMobileExplainerFollowUp(
           access.accountId,
-          { ...intent, ...(launch && { launch }) },
+          {
+            ...intent,
+            ...(launch && { launch }),
+            ...(input.expectedResponder && { expectedResponder: input.expectedResponder }),
+          },
           device,
         );
         signal.throwIfAborted();
         response = await mobileExplainerRequest(
           access,
-          input.kind === "ask" ? path : `${path}/${intent.followUpId}/retarget`,
+          input.kind === "ask"
+            ? path
+            : input.kind === "reply"
+              ? `${path}/${intent.followUpId}/reply`
+              : `${path}/${intent.followUpId}/retarget`,
           { signal, payload },
         );
       }
@@ -206,6 +228,57 @@ export function useMobileFollowUps(access: MobileExplainerAccess, id: string, en
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
   return { list, change };
+}
+
+export function useMobileFollowUpResponderProbe(
+  access: MobileExplainerAccess,
+  computer: FollowUpComputer | undefined,
+  origin: ExplainerOrigin | undefined,
+  enabled: boolean,
+) {
+  const terminal = origin?.terminal;
+  const conversation = origin?.conversation;
+  const matchesOrigin = Boolean(
+    enabled &&
+    computer?.online &&
+    origin?.environmentId === computer.id &&
+    terminal &&
+    conversation,
+  );
+  return useQuery({
+    queryKey: queryKeys.service(
+      access.service.origin,
+      "explainer-follow-up-responder",
+      access.accountId,
+      computer?.id ?? "",
+      terminal?.coreId ?? "",
+      terminal?.address ?? "",
+      conversation?.agent ?? "",
+      conversation?.id ?? "",
+    ),
+    enabled: matchesOrigin,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async ({ signal }): Promise<FollowUpResponderProbeResponse | null> => {
+      if (!computer || !terminal || !conversation) return null;
+      const connection = relayConnectionFor(access.service, computer.id);
+      const reply = await connection.post(
+        followUpResponderProbePath,
+        {
+          coreId: terminal.coreId,
+          terminalAddress: terminal.address,
+          agent: conversation.agent,
+          conversationId: conversation.id,
+        },
+        AbortSignal.any([signal, AbortSignal.timeout(6_000)]),
+      );
+      if (reply.status < 200 || reply.status >= 300) return null;
+      const body = await readJson(reply).catch(() => undefined);
+      const parsed = followUpResponderProbeResponseSchema.safeParse(body);
+      return parsed.success ? parsed.data : null;
+    },
+  });
 }
 
 export function useMobileFollowUpComputers(access: MobileExplainerAccess, enabled: boolean) {

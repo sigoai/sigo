@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import type { ExplainerVersion } from "@sigo/explainers/contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +12,7 @@ vi.mock("./explainer-request.ts", () => ({
   mobileExplainerRequest: vi.fn(),
 }));
 
+import { responderLabel } from "./explainer-follow-up-label.ts";
 import { resolveMobileVersionOrigin } from "./explainer-follow-ups.ts";
 import { mobileExplainerRequest, type MobileExplainerAccess } from "./explainer-request.ts";
 
@@ -85,5 +89,21 @@ describe("resolveMobileVersionOrigin", () => {
         new AbortController().signal,
       ),
     ).rejects.toThrow("Could not verify the source version for this follow-up. Try again.");
+  });
+});
+
+describe("mobile follow-up responder labels and relay hygiene", () => {
+  it("formats original conversation vs new agent responder labels", () => {
+    expect(responderLabel("original-conversation")).toBe("Original conversation");
+    expect(responderLabel("new-agent")).toBe("New agent");
+    expect(responderLabel(undefined)).toBe("New agent");
+  });
+
+  it("keeps apps/mobile/src/environment/relay.ts free of top-level static expo-crypto imports", () => {
+    const relaySource = readFileSync(
+      resolve(import.meta.dirname, "../environment/relay.ts"),
+      "utf8",
+    );
+    expect(relaySource).not.toMatch(/^import\s+.*from\s+["']expo-crypto["']/m);
   });
 });

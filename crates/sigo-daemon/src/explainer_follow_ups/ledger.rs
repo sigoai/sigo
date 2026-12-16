@@ -5,18 +5,26 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
-use sigo_service_client::explainer_delivery::{FollowUpClaim, FollowUpOutcome, FollowUpTerminal};
+use sigo_service_client::explainer_delivery::{
+    FollowUpClaim, FollowUpOutcome, FollowUpResponder, FollowUpTerminal,
+};
 use sigo_service_client::explainers::{ExplainerPublication, PublishExplainer};
 
 use super::proof::digest;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct Provenance {
     pub repo: PathBuf,
     pub commit: String,
     pub agent: String,
     pub core: String,
+    #[serde(default)]
+    pub terminal_address: Option<String>,
+    #[serde(default)]
+    pub pane_created_at: Option<u64>,
+    #[serde(default)]
+    pub conversation_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -30,11 +38,24 @@ pub(super) struct Attempt {
     pub reported: bool,
     #[serde(default)]
     pub bundle_cleaned: bool,
+    #[serde(default)]
+    pub responder: Option<FollowUpResponder>,
+    #[serde(default)]
+    pub original_conversation_id: Option<String>,
+    #[serde(default)]
+    pub original_agent: Option<String>,
+    #[serde(default)]
+    pub wait_started_ms: Option<u64>,
+    #[serde(default)]
+    pub device_id: Option<String>,
+    #[serde(default)]
+    pub source: Option<Provenance>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(super) enum Phase {
     Reserved,
+    WaitingForOriginal,
     LaunchIntent,
     Active,
     Settled,
@@ -125,6 +146,7 @@ pub fn record_publication(
     account_id: &str,
     input: &PublishExplainer<'_>,
     receipt: &ExplainerPublication,
+    pane_created_at: Option<u64>,
 ) -> io::Result<()> {
     let Some(link) = read_environment_snapshot(state_dir).map_err(io::Error::other)? else {
         return Ok(());
@@ -163,6 +185,9 @@ pub fn record_publication(
         commit: repo.commit.clone(),
         agent: conversation.agent.clone(),
         core: terminal.core_id.clone(),
+        terminal_address: Some(terminal.address.clone()),
+        pane_created_at,
+        conversation_id: Some(conversation.id.clone()),
     };
     db.execute(
         "INSERT OR IGNORE INTO follow_up_provenance(scope, id, version, html, note, data) VALUES (?, ?, ?, ?, ?, ?)",
@@ -230,7 +255,7 @@ pub(super) fn outstanding(db: &Connection, scope: &str) -> io::Result<Vec<Attemp
     .collect()
 }
 
-pub(super) fn for_pane(
+pub(super) fn active_for_pane(
     db: &Connection,
     scope: &str,
     core: &str,
@@ -241,9 +266,38 @@ pub(super) fn for_pane(
     let data: Option<String> = db
         .query_row(
             "SELECT data FROM follow_up_attempts WHERE scope = ?
+          AND json_extract(data, '$.phase') = 'Active'
           AND json_extract(data, '$.terminal.coreId') = ?
           AND json_extract(data, '$.terminal.address') = ?
-          AND json_extract(data, '$.pane_created_at') = ?",
+          AND json_extract(data, '$.pane_created_at') = ?
+          ORDER BY rowid DESC LIMIT 1",
+            params![scope, core, address, created],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(io::Error::other)?;
+    data.map(|value| serde_json::from_str(&value).map_err(io::Error::other))
+        .transpose()
+}
+
+pub(super) fn for_pane(
+    db: &Connection,
+    scope: &str,
+    core: &str,
+    address: &str,
+    created: u64,
+) -> io::Result<Option<Attempt>> {
+    if let Some(active) = active_for_pane(db, scope, core, address, created)? {
+        return Ok(Some(active));
+    }
+    let created = i64::try_from(created).map_err(io::Error::other)?;
+    let data: Option<String> = db
+        .query_row(
+            "SELECT data FROM follow_up_attempts WHERE scope = ?
+          AND json_extract(data, '$.terminal.coreId') = ?
+          AND json_extract(data, '$.terminal.address') = ?
+          AND json_extract(data, '$.pane_created_at') = ?
+          ORDER BY rowid DESC LIMIT 1",
             params![scope, core, address, created],
             |row| row.get(0),
         )
@@ -419,6 +473,12 @@ mod tests {
             outcome: None,
             reported: false,
             bundle_cleaned: false,
+            responder: None,
+            original_conversation_id: None,
+            original_agent: None,
+            wait_started_ms: None,
+            device_id: None,
+            source: None,
         };
         {
             let db = open(&state).unwrap();
@@ -442,7 +502,10 @@ mod tests {
             attempt.phase = Phase::Active;
             attempt.pane_created_at = Some(42);
             attempt.terminal = Some(terminal.clone());
-            attempt.outcome = Some(FollowUpOutcome::Active { terminal });
+            attempt.outcome = Some(FollowUpOutcome::Active {
+                terminal,
+                responder: Some(FollowUpResponder::NewAgent),
+            });
             assert!(save(&db, scope, &prior, &attempt).unwrap());
             assert!(for_pane(&db, scope, "local", "t1", 41).unwrap().is_none());
             assert!(
@@ -454,6 +517,7 @@ mod tests {
             answered.phase = Phase::Settled;
             answered.outcome = Some(FollowUpOutcome::Answered {
                 answer: "Explicit answer".into(),
+                responder: Some(FollowUpResponder::NewAgent),
             });
             assert!(save(&db, scope, &attempt, &answered).unwrap());
             assert!(!save(&db, scope, &attempt, &prior).unwrap());
@@ -492,9 +556,18 @@ mod tests {
             core_id: Some(terminal.core_id.clone()),
             pane_created_at: Some(42),
             terminal: Some(terminal.clone()),
-            outcome: Some(FollowUpOutcome::Active { terminal }),
+            outcome: Some(FollowUpOutcome::Active {
+                terminal,
+                responder: Some(FollowUpResponder::NewAgent),
+            }),
             reported: false,
             bundle_cleaned: false,
+            responder: Some(FollowUpResponder::NewAgent),
+            original_conversation_id: None,
+            original_agent: None,
+            wait_started_ms: None,
+            device_id: None,
+            source: None,
         };
         let bundle = directory(&state)
             .unwrap()
@@ -546,6 +619,9 @@ mod tests {
             commit: commit.clone(),
             agent: "codex".into(),
             core: "core-b".into(),
+            terminal_address: None,
+            pane_created_at: None,
+            conversation_id: None,
         };
         {
             let mut db = open(&state).unwrap();
@@ -654,6 +730,75 @@ mod tests {
                 .is_none()
             );
         }
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn for_pane_resolves_latest_active_attempt_across_sequential_original_conversation_follow_ups()
+    {
+        let state =
+            std::env::temp_dir().join(format!("sigo-follow-up-seq-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&state).unwrap();
+        let scope = "linked-environment";
+        let terminal = FollowUpTerminal {
+            core_id: "local".into(),
+            address: "t1".into(),
+        };
+        let first = Attempt {
+            claim: FollowUpClaim {
+                id: uuid::Uuid::new_v4().to_string(),
+                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                revision: 1,
+                attempt: uuid::Uuid::new_v4().to_string(),
+            },
+            phase: Phase::Settled,
+            core_id: Some("local".into()),
+            pane_created_at: Some(99),
+            terminal: Some(terminal.clone()),
+            outcome: Some(FollowUpOutcome::Answered {
+                answer: "First answer".into(),
+                responder: Some(FollowUpResponder::OriginalConversation),
+            }),
+            reported: true,
+            bundle_cleaned: true,
+            responder: Some(FollowUpResponder::OriginalConversation),
+            original_conversation_id: Some("conv-1".into()),
+            original_agent: Some("claude-code".into()),
+            wait_started_ms: None,
+            device_id: None,
+            source: None,
+        };
+        let second = Attempt {
+            claim: FollowUpClaim {
+                id: first.claim.id.clone(),
+                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                revision: 1,
+                attempt: uuid::Uuid::new_v4().to_string(),
+            },
+            phase: Phase::Active,
+            core_id: Some("local".into()),
+            pane_created_at: Some(99),
+            terminal: Some(terminal.clone()),
+            outcome: Some(FollowUpOutcome::Active {
+                terminal,
+                responder: Some(FollowUpResponder::OriginalConversation),
+            }),
+            reported: false,
+            bundle_cleaned: false,
+            responder: Some(FollowUpResponder::OriginalConversation),
+            original_conversation_id: Some("conv-1".into()),
+            original_agent: Some("claude-code".into()),
+            wait_started_ms: None,
+            device_id: None,
+            source: None,
+        };
+        let db = open(&state).unwrap();
+        assert!(reserve(&db, scope, &first).unwrap());
+        assert!(reserve(&db, scope, &second).unwrap());
+        let resolved = for_pane(&db, scope, "local", "t1", 99).unwrap().unwrap();
+        assert_eq!(resolved.claim.follow_up_id, second.claim.follow_up_id);
+        assert_eq!(resolved.phase, Phase::Active);
+        drop(db);
         fs::remove_dir_all(state).unwrap();
     }
 }

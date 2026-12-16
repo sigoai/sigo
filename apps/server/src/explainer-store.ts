@@ -10,6 +10,7 @@ import {
   type ExplainerCommentCommand,
   type FollowUpList,
   type FollowUpResult,
+  type ReadFollowUp,
   type SignedFollowUp,
   type WithdrawFollowUp,
   type ExplainerList,
@@ -37,6 +38,7 @@ import {
   type FollowUpDeliveryScope,
   type FollowUpJob,
   type FollowUpOutcome,
+  type FollowUpWriteMode,
   type ExplainerResult,
   type ValidatedPublication,
 } from "@sigo/explainers/server";
@@ -359,16 +361,20 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
 
   enqueueFollowUp(
     input: SignedFollowUp,
-    retarget: boolean,
+    mode: FollowUpWriteMode,
     days: ExplainerHistoryDays,
   ): Promise<FollowUpResult<FollowUp>> {
     const accountId = this.ctx.id.name;
     if (!accountId) throw new Error("ExplainerStore requires an Account name");
-    return this.kernel.followUps.enqueue(accountId, input, retarget, days);
+    return this.kernel.followUps.enqueue(accountId, input, mode, days);
   }
 
   withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
     return this.kernel.followUps.withdraw(input);
+  }
+
+  markFollowUpRead(input: ReadFollowUp): Promise<FollowUpResult<FollowUp>> {
+    return this.kernel.followUps.markRead(input);
   }
 
   pullFollowUp(environmentId: string, days: ExplainerHistoryDays): Promise<FollowUpJob | null> {

@@ -2,6 +2,7 @@ import {
   MAX_EXPLAINER_COMMENT_LENGTH,
   type ExplainerCommentCommand,
   type ExplainerCommentThread,
+  type ExplainerVersion,
   type FollowUp,
   type SelectionAnchor,
 } from "@sigo/explainers/contract";
@@ -14,6 +15,8 @@ import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Segmented, SheetFooter, SheetHeader, SheetScrollView } from "../ui/index.ts";
 import type { useMobileExplainerComments } from "./explainer-comments.ts";
 import type { FollowUpComputer } from "./explainer-follow-up-device.ts";
+import { responderLabel } from "./explainer-follow-up-label.ts";
+import { FollowUpOutcome } from "./explainer-follow-up-outcome.tsx";
 import type { useMobileFollowUps } from "./explainer-follow-ups.ts";
 
 type Tab = "follow-ups" | "comments";
@@ -21,6 +24,7 @@ type Tab = "follow-ups" | "comments";
 export interface DiscussionSubject {
   tab: Tab;
   anchor?: SelectionAnchor | undefined;
+  followUpId?: string | undefined;
 }
 
 export function ExplainerDiscussion({
@@ -28,6 +32,7 @@ export function ExplainerDiscussion({
   followUps,
   comments,
   computers,
+  displayed,
   version,
   workspace,
   onRetarget,
@@ -38,6 +43,7 @@ export function ExplainerDiscussion({
   followUps?: ReturnType<typeof useMobileFollowUps> | undefined;
   comments?: ReturnType<typeof useMobileExplainerComments> | undefined;
   computers: FollowUpComputer[];
+  displayed?: ExplainerVersion | undefined;
   version: number;
   workspace: string;
   onRetarget: (item: FollowUp) => void;
@@ -68,6 +74,35 @@ export function ExplainerDiscussion({
       Keyboard.dismiss();
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Could not save the comment.");
+    }
+  }
+
+  const [followUpReply, setFollowUpReply] = useState<FollowUp>();
+
+  async function replyToFollowUp(item: FollowUp, text: string) {
+    if (!followUps) return;
+    const computer =
+      computers.find(({ id: envId }) => envId === item.environmentId) ??
+      computers.find(({ online }) => online) ??
+      computers[0];
+    if (!computer) {
+      setError("No linked computer is available to send your reply.");
+      return;
+    }
+    setError(undefined);
+    try {
+      await followUps.change.mutateAsync({
+        kind: "reply",
+        followUp: item,
+        reply: text,
+        computer,
+        ...(displayed && { displayed }),
+      });
+      setDraft("");
+      setFollowUpReply(undefined);
+      Keyboard.dismiss();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not send your reply.");
     }
   }
 
@@ -126,16 +161,35 @@ export function ExplainerDiscussion({
               />
             ))
           : questions.map((item) => (
-              <View key={item.followUpId} className="gap-2 rounded-card bg-surface-card p-3">
+              <View
+                key={item.followUpId}
+                className={
+                  subject.followUpId === item.followUpId
+                    ? "gap-2 rounded-card border border-line-focus bg-surface-card p-3"
+                    : "gap-2 rounded-card bg-surface-card p-3"
+                }
+              >
                 <Quote
                   anchor={item.anchor}
                   previous={item.version !== version ? item.version : undefined}
                 />
+                {item.turns?.map((turn) => (
+                  <View
+                    key={`${item.followUpId}:turn:${turn.createdAt}:${turn.question}`}
+                    className="gap-1"
+                  >
+                    <Text className="text-body text-fg">{turn.question}</Text>
+                    <Text className="text-caption text-fg-muted">
+                      {responderLabel(turn.responder)}
+                    </Text>
+                    <Text className="text-body text-fg">{turn.answer}</Text>
+                  </View>
+                ))}
                 <Text className="text-body text-fg">{item.question}</Text>
                 {item.status === "waiting" ? (
                   <>
                     <Text className="text-caption text-fg-muted">
-                      {`Waiting for ${computers.find(({ id }) => id === item.environmentId)?.label ?? "computer"}`}
+                      {`Waiting for ${computers.find(({ id }) => id === item.environmentId)?.label ?? "computer"}${item.expectedResponder ? ` · ${responderLabel(item.expectedResponder)}` : ""}`}
                     </Text>
                     <View className="flex-row flex-wrap gap-4">
                       <Button
@@ -159,6 +213,9 @@ export function ExplainerDiscussion({
                     item={item}
                     retry={() => onRetarget(item)}
                     openTerminal={openTerminal}
+                    onChoice={(choice) => void replyToFollowUp(item, choice)}
+                    onReply={() => setFollowUpReply(item)}
+                    busy={followUps?.change.isPending === true}
                   />
                 )}
                 {item.publishedVersion && (
@@ -180,6 +237,34 @@ export function ExplainerDiscussion({
           </Text>
         )}
       </SheetScrollView>
+      {!isComments && followUpReply && followUps && (
+        <SheetFooter>
+          <View className="gap-2 border-t border-line-hair bg-surface-card p-4">
+            <View className="flex-row items-end gap-2">
+              <TextInput
+                accessibilityLabel="Reply to follow-up"
+                autoFocus
+                value={draft}
+                onChangeText={setDraft}
+                placeholder="Reply..."
+                placeholderTextColor={colors.fgMuted}
+                className="flex-1 rounded-card bg-fill-regular p-2 text-body text-fg"
+                maxLength={4000}
+                editable={!followUps.change.isPending}
+                multiline
+              />
+              <Button
+                accessibilityLabel="Send reply"
+                disabled={!draft.trim()}
+                loading={followUps.change.isPending}
+                onPress={() => void replyToFollowUp(followUpReply, draft.trim())}
+              >
+                Send
+              </Button>
+            </View>
+          </View>
+        </SheetFooter>
+      )}
       {isComments && (reply || anchor) && (
         <SheetFooter>
           <View className="gap-2 border-t border-line-hair bg-surface-card p-4">
@@ -267,57 +352,6 @@ function CommentThread({
           </Button>
         )}
       </View>
-    </View>
-  );
-}
-
-function FollowUpOutcome({
-  item,
-  retry,
-  openTerminal,
-}: {
-  item: FollowUp;
-  retry: () => void;
-  openTerminal?: ((reference: TerminalReference) => void) | undefined;
-}) {
-  if (item.status === "answered") {
-    return (
-      <>
-        <Text className="text-caption text-fg-muted">New agent</Text>
-        <Text className="text-body text-fg">{item.answer}</Text>
-      </>
-    );
-  }
-  if (item.status === "failed") {
-    return (
-      <>
-        <Text className="text-caption text-fg-muted">
-          {item.failure === "repository-unavailable"
-            ? "The repository is unavailable on this computer."
-            : item.failure === "agent-exited"
-              ? "The agent stopped before answering."
-              : "The computer couldn't deliver this follow-up."}
-        </Text>
-        <Button variant="ghost" onPress={retry}>
-          Try again
-        </Button>
-      </>
-    );
-  }
-  const terminal = item.terminal;
-  return (
-    <View className="flex-row items-center gap-2">
-      <Text className="text-caption text-fg-muted">
-        {item.status === "active" ? "In progress" : "Withdrawn"}
-      </Text>
-      {item.status === "active" && terminal && openTerminal && (
-        <Button
-          variant="ghost"
-          onPress={() => openTerminal({ environmentId: item.environmentId, ...terminal })}
-        >
-          Open
-        </Button>
-      )}
     </View>
   );
 }

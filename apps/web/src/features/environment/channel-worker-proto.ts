@@ -1,6 +1,6 @@
 import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
-import { followUpAuthorizationPath } from "@sigo/explainers/contract";
+import { followUpAuthorizationPath, followUpResponderProbePath } from "@sigo/explainers/contract";
 import type { ChannelManagerOptions, ChannelTopic } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH, type TopicCursor } from "@sigo/relay/contract";
 import type { Stream } from "@sigo/secure-channel";
@@ -40,7 +40,8 @@ export function createWebProtoChannelHandlers(): Pick<
       if (
         path === "/api/explainers/compare-sources" ||
         path === "/api/explainers/read-source-diff" ||
-        path === followUpAuthorizationPath
+        path === followUpAuthorizationPath ||
+        path === followUpResponderProbePath
       ) {
         return import("../explainers/source-comparison-proto.ts").then(
           ({ openSourceComparisonChannelRequest }) =>

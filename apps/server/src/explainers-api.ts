@@ -195,12 +195,13 @@ export async function handleExplainersApi(
     return respond(
       await handleFollowUpRequest(followUpRequest, {
         list: (id) => store.listFollowUps(id),
-        async enqueue(input, retarget) {
+        async enqueue(input, mode) {
           if (!(await isActiveAccountLink(db, input.environmentId, accountId)))
             return { ok: false, code: "COMPUTER_UNAVAILABLE" };
-          return store.enqueueFollowUp(input, retarget, await historyDays(accountId));
+          return store.enqueueFollowUp(input, mode, await historyDays(accountId));
         },
         withdraw: (input) => store.withdrawFollowUp(input),
+        markRead: (input) => store.markFollowUpRead(input),
       }),
     );
   }

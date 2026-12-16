@@ -1,5 +1,6 @@
 import {
   createDaemonRpcClient,
+  FollowUpResponderKind,
   isDaemonRpcError,
   SourceChangeKind,
   SourceComparisonService,
@@ -11,6 +12,8 @@ import {
   explainerSourcePathSchema,
   followUpAuthorizationPath,
   followUpAuthorizationRequestSchema,
+  followUpResponderProbePath,
+  followUpResponderProbeRequestSchema,
   type ExplainerSourceChange,
 } from "@sigo/explainers/contract";
 import { mapProtoDiffHunk, mapProtoFileDiffMeta } from "@sigo/files/proto";
@@ -80,6 +83,40 @@ export async function openSourceComparisonChannelRequest(
         return json(status, { code: error.domainCode || "follow_up_authorization_unavailable" });
       }
       return json(503, { code: "follow_up_authorization_unavailable" });
+    } finally {
+      rpc.dispose();
+    }
+  }
+  if (route === followUpResponderProbePath) {
+    const parsed = followUpResponderProbeRequestSchema.safeParse(body);
+    if (!parsed.success) return json(400, { code: "invalid_request" });
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const result = await rpc.unary(
+        SourceComparisonService.method.probeFollowUpResponder,
+        { operationId, ...parsed.data },
+        options,
+      );
+      return json(200, {
+        responder:
+          result.responder === FollowUpResponderKind.ORIGINAL_CONVERSATION
+            ? "original-conversation"
+            : "new-agent",
+        busy: result.busy,
+      });
+    } catch (error) {
+      if (isDaemonRpcError(error)) {
+        const status =
+          error.status === StatusCode.UNAUTHENTICATED
+            ? 401
+            : error.status === StatusCode.PERMISSION_DENIED
+              ? 403
+              : error.status === StatusCode.INVALID_ARGUMENT
+                ? 400
+                : 503;
+        return json(status, { code: error.domainCode || "follow_up_probe_unavailable" });
+      }
+      return json(503, { code: "follow_up_probe_unavailable" });
     } finally {
       rpc.dispose();
     }

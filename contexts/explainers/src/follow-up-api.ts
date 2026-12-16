@@ -7,14 +7,18 @@ import {
   type FollowUp,
   type FollowUpList,
   type FollowUpResult,
+  type ReadFollowUp,
   type SignedFollowUp,
   type WithdrawFollowUp,
 } from "./follow-up-contract.ts";
 
+export type FollowUpWriteMode = "enqueue" | "retarget" | "reply";
+
 interface FollowUpApi {
   list(id: string): Promise<FollowUpResult<FollowUpList>>;
-  enqueue(input: SignedFollowUp, retarget: boolean): Promise<FollowUpResult<FollowUp>>;
+  enqueue(input: SignedFollowUp, mode: FollowUpWriteMode): Promise<FollowUpResult<FollowUp>>;
   withdraw(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>>;
+  markRead(input: ReadFollowUp): Promise<FollowUpResult<FollowUp>>;
 }
 
 const os = implement(followUpContract).$context<FollowUpApi>();
@@ -26,17 +30,27 @@ const handler = new OpenAPIHandler(
       return result.value;
     }),
     enqueue: os.enqueue.handler(async ({ context, input, errors }) => {
-      const result = await context.enqueue(input, false);
+      const result = await context.enqueue(input, "enqueue");
       if (!result.ok) throw errors[result.code]();
       return result.value;
     }),
     retarget: os.retarget.handler(async ({ context, input, errors }) => {
-      const result = await context.enqueue(input, true);
+      const result = await context.enqueue(input, "retarget");
+      if (!result.ok) throw errors[result.code]();
+      return result.value;
+    }),
+    reply: os.reply.handler(async ({ context, input, errors }) => {
+      const result = await context.enqueue(input, "reply");
       if (!result.ok) throw errors[result.code]();
       return result.value;
     }),
     withdraw: os.withdraw.handler(async ({ context, input, errors }) => {
       const result = await context.withdraw(input);
+      if (!result.ok) throw errors[result.code]();
+      return result.value;
+    }),
+    markRead: os.markRead.handler(async ({ context, input, errors }) => {
+      const result = await context.markRead(input);
       if (!result.ok) throw errors[result.code]();
       return result.value;
     }),

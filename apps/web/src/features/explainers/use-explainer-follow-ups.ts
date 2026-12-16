@@ -15,6 +15,7 @@ import {
   type FollowUp,
   type FollowUpIntent,
   type FollowUpLaunch,
+  type FollowUpResponder,
   type SelectionAnchor,
   type SignedFollowUp,
 } from "@sigo/explainers/contract";
@@ -145,7 +146,7 @@ const authorizationErrorSchema = z.object({ code: z.string() });
 async function signFollowUp(
   accountId: string,
   keys: CryptoKeyPair,
-  input: FollowUpIntent & Pick<SignedFollowUp, "launch">,
+  input: FollowUpIntent & Pick<SignedFollowUp, "launch" | "expectedResponder">,
 ): Promise<SignedFollowUp> {
   const publicKey = await devicePublicKey(keys);
   const bytes = followUpSigningBytes(accountId, input);
@@ -245,6 +246,7 @@ type QueueChange =
       followUpId: string;
       question: string;
       anchor: SelectionAnchor;
+      expectedResponder?: FollowUpResponder | undefined;
     }
   | {
       kind: "retarget";
@@ -253,8 +255,20 @@ type QueueChange =
       directory: ReturnType<typeof useFollowUpComputers>;
       displayed: ExplainerVersion | undefined;
       keys: CryptoKeyPair;
+      expectedResponder?: FollowUpResponder | undefined;
     }
-  | { kind: "withdraw"; item: FollowUp };
+  | {
+      kind: "reply";
+      item: FollowUp;
+      reply: string;
+      computer: FollowUpComputer;
+      directory: ReturnType<typeof useFollowUpComputers>;
+      displayed: ExplainerVersion | undefined;
+      keys: CryptoKeyPair;
+      expectedResponder?: FollowUpResponder | undefined;
+    }
+  | { kind: "withdraw"; item: FollowUp }
+  | { kind: "mark-read"; followUpId: string };
 
 async function writeFollowUp(
   access: AccountFollowUpAccess,
@@ -262,13 +276,18 @@ async function writeFollowUp(
   change: QueueChange,
 ): Promise<FollowUp> {
   let response;
-  if (change.kind === "withdraw") {
+  if (change.kind === "mark-read") {
+    response = await queueRequest(access, id, {
+      suffix: `/${change.followUpId}/read`,
+      body: {},
+    });
+  } else if (change.kind === "withdraw") {
     const { followUpId, revision } = change.item;
     response = await queueRequest(access, id, {
       suffix: `/${followUpId}/withdraw`,
       body: { revision },
     });
-  } else if (change.kind === "retarget") {
+  } else if (change.kind === "retarget" || change.kind === "reply") {
     const {
       id: itemId,
       followUpId,
@@ -287,13 +306,13 @@ async function writeFollowUp(
       htmlDigest,
       sourceNoteDigest,
       anchor,
-      question,
+      question: change.kind === "reply" ? change.reply.trim() : question,
       revision: revision + 1,
       environmentId: change.computer.id,
     };
     const origin = await resolveVersionOrigin(access, id, version, change.displayed);
     const needsAuthorization = Boolean(
-      requiresRetargetAuthorization ||
+      (change.kind === "retarget" && requiresRetargetAuthorization) ||
       (origin?.environmentId && origin.environmentId !== change.computer.id),
     );
     const launch = needsAuthorization
@@ -302,8 +321,10 @@ async function writeFollowUp(
     const signed = await signFollowUp(access.accountId, change.keys, {
       ...intent,
       ...(launch && { launch }),
+      ...(change.expectedResponder && { expectedResponder: change.expectedResponder }),
     });
-    response = await queueRequest(access, id, { suffix: `/${followUpId}/retarget`, body: signed });
+    const suffix = change.kind === "reply" ? `/${followUpId}/reply` : `/${followUpId}/retarget`;
+    response = await queueRequest(access, id, { suffix, body: signed });
   } else {
     const { version, html, sourceNote, origin } = change.body;
     const [htmlDigest, sourceNoteDigest] = await Promise.all([
@@ -330,6 +351,7 @@ async function writeFollowUp(
     const signed = await signFollowUp(access.accountId, change.keys, {
       ...intent,
       ...(launch && { launch }),
+      ...(change.expectedResponder && { expectedResponder: change.expectedResponder }),
     });
     response = await queueRequest(access, id, { body: signed });
   }

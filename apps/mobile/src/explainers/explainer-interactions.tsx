@@ -68,8 +68,9 @@ export function MobileExplainerInteractions({
   const threads = share && comments.list.isSuccess ? comments.list.data : [];
   const availableComputers = directory.isSuccess ? directory.data : [];
   const count =
-    questions.filter(({ status }) => status === "waiting").length +
-    threads.filter(({ resolvedAt }) => resolvedAt === null).length;
+    questions.filter(
+      ({ status }) => status === "waiting" || status === "active" || status === "needs-you",
+    ).length + threads.filter(({ resolvedAt }) => resolvedAt === null).length;
   const publicVersion = publicLink.status.isSuccess
     ? publicLink.status.data?.link?.version
     : undefined;
@@ -157,6 +158,7 @@ export function MobileExplainerInteractions({
           <Sheet controller={ask.controller} testID="explainer-ask-sheet">
             {ask.subject && (
               <ExplainerAsk
+                access={access}
                 subject={ask.subject}
                 directory={directory}
                 change={followUps.change}
@@ -182,6 +184,7 @@ export function MobileExplainerInteractions({
             followUps={owner ? followUps : undefined}
             comments={share ? comments : undefined}
             computers={availableComputers}
+            displayed={owner}
             workspace={workspaceName}
             version={body.version.version}
             onRetarget={(followUp) =>

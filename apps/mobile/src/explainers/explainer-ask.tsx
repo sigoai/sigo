@@ -1,4 +1,9 @@
-import type { ExplainerVersion, FollowUp, SelectionAnchor } from "@sigo/explainers/contract";
+import type {
+  ExplainerVersion,
+  FollowUp,
+  FollowUpResponder,
+  SelectionAnchor,
+} from "@sigo/explainers/contract";
 import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { useState } from "react";
@@ -7,7 +12,12 @@ import { Text, TextInput, View } from "react-native";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, SheetHeader, SheetScrollView, useSheetBodyAlive } from "../ui/index.ts";
 import type { FollowUpComputer } from "./explainer-follow-up-device.ts";
-import type { useMobileFollowUpComputers, useMobileFollowUps } from "./explainer-follow-ups.ts";
+import {
+  useMobileFollowUpResponderProbe,
+  type useMobileFollowUpComputers,
+  type useMobileFollowUps,
+} from "./explainer-follow-ups.ts";
+import type { MobileExplainerAccess } from "./explainer-request.ts";
 
 export type AskSubject =
   | { body: ExplainerVersion; anchor: SelectionAnchor }
@@ -15,11 +25,13 @@ export type AskSubject =
   | { followUp: FollowUp; displayed?: ExplainerVersion | undefined };
 
 export function ExplainerAsk({
+  access,
   subject,
   directory,
   change,
   onSaved,
 }: {
+  access: MobileExplainerAccess;
   subject: AskSubject;
   directory: ReturnType<typeof useMobileFollowUpComputers>;
   change: ReturnType<typeof useMobileFollowUps>["change"];
@@ -28,6 +40,7 @@ export function ExplainerAsk({
   if ("commentDraft" in subject) return <ExplainerCommentDraft subject={subject} />;
   return (
     <ExplainerFollowUpComposer
+      access={access}
       subject={subject}
       directory={directory}
       change={change}
@@ -82,12 +95,20 @@ function ExplainerCommentDraft({
   );
 }
 
+function agentLabel(agent: "claude-code" | "codex" | undefined): string {
+  if (agent === "claude-code") return "Claude";
+  if (agent === "codex") return "Codex";
+  return "Agent";
+}
+
 function ExplainerFollowUpComposer({
+  access,
   subject,
   directory,
   change,
   onSaved,
 }: {
+  access: MobileExplainerAccess;
   subject: Exclude<AskSubject, { commentDraft: string }>;
   directory: ReturnType<typeof useMobileFollowUpComputers>;
   change: ReturnType<typeof useMobileFollowUps>["change"];
@@ -96,6 +117,7 @@ function ExplainerFollowUpComposer({
   const alive = useSheetBodyAlive();
   const retarget = "followUp" in subject;
   const anchor = retarget ? subject.followUp.anchor : subject.anchor;
+  const origin = retarget ? subject.displayed?.origin : subject.body.origin;
   const [draft, setDraft] = useState(retarget ? subject.followUp.question : "");
   const [followUpId] = useState(randomUUID);
   const [computerId, setComputerId] = useState<string>();
@@ -103,9 +125,34 @@ function ExplainerFollowUpComposer({
   const [error, setError] = useState<string>();
   const colors = useThemeColors();
   const available = directory.isSuccess ? directory.data : [];
+  const originComputer = origin?.environmentId
+    ? available.find(({ id }) => id === origin.environmentId)
+    : undefined;
   const computer =
     available.find(({ id }) => id === computerId) ??
-    (computerId ? undefined : (available.find(({ online }) => online) ?? available[0]));
+    (computerId
+      ? undefined
+      : (originComputer ?? available.find(({ online }) => online) ?? available[0]));
+  const probe = useMobileFollowUpResponderProbe(access, computer, origin, Boolean(computer));
+  const isOriginTarget = Boolean(
+    computer && origin?.environmentId === computer.id && origin.terminal && origin.conversation,
+  );
+  const expectedResponder: FollowUpResponder | undefined = !computer
+    ? undefined
+    : isOriginTarget
+      ? (probe.data?.responder ??
+        (computer.online && probe.isFetched ? "new-agent" : "original-conversation"))
+      : "new-agent";
+  const agent = agentLabel(origin?.conversation?.agent);
+  const targetLabel = !computer
+    ? "Choose computer"
+    : isOriginTarget
+      ? !computer.online
+        ? `${agent} on ${computer.label}`
+        : expectedResponder === "original-conversation"
+          ? `${agent}, original conversation`
+          : `New agent on ${computer.label}`
+      : `New agent on ${computer.label}`;
 
   function choose(item: FollowUpComputer) {
     setComputerId(item.id);
@@ -124,8 +171,17 @@ function ExplainerFollowUpComposer({
               followUp: subject.followUp,
               computer,
               ...(subject.displayed && { displayed: subject.displayed }),
+              ...(expectedResponder && { expectedResponder }),
             }
-          : { kind: "ask", body: subject.body, anchor, question: draft, computer, followUpId },
+          : {
+              kind: "ask",
+              body: subject.body,
+              anchor,
+              question: draft,
+              computer,
+              followUpId,
+              ...(expectedResponder && { expectedResponder }),
+            },
       );
       if (alive.current) onSaved();
     } catch (problem) {
@@ -165,7 +221,7 @@ function ExplainerFollowUpComposer({
               onPress={() => setChoosing(!choosing)}
               disabled={change.isPending || !available.length}
             >
-              {computer?.label ?? "Choose computer"}
+              {targetLabel}
             </Button>
             <Button
               accessibilityLabel={
@@ -202,6 +258,16 @@ function ExplainerFollowUpComposer({
         {computer && !computer.online && (
           <Text className="text-body text-fg-muted">{`${computer.label} is offline. It gets your question when it is back, or you can pick another computer.`}</Text>
         )}
+        {computer && computer.online && isOriginTarget && expectedResponder === "new-agent" && (
+          <Text className="text-body text-fg-muted">{`The original conversation is gone. A new ${agent} starts with this page, its source note, and your question.`}</Text>
+        )}
+        {computer &&
+          computer.online &&
+          isOriginTarget &&
+          expectedResponder === "original-conversation" &&
+          probe.data?.busy && (
+            <Text className="text-body text-fg-muted">{`${agent} is finishing its current turn. Your question goes in right after.`}</Text>
+          )}
         {error && (
           <Text accessibilityRole="alert" className="text-body text-danger">
             {error}

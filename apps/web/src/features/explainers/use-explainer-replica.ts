@@ -1,10 +1,15 @@
 import {
   explainerCollection,
+  explainerFollowUpInboxCollection,
   explainerPublicRequestCollection,
   openExplainerSyncSession,
   retainExplainerBodies,
 } from "@sigo/explainers/client";
-import type { ExplainerPublicRequest, ExplainerSummary } from "@sigo/explainers/contract";
+import type {
+  ExplainerFollowUpInboxItem,
+  ExplainerPublicRequest,
+  ExplainerSummary,
+} from "@sigo/explainers/contract";
 import type { SyncStatus } from "@sigo/sync-client";
 import { useEffect, useEffectEvent, useState } from "react";
 
@@ -20,6 +25,7 @@ interface ReplicaState {
   accountId: string;
   rows: readonly ExplainerSummary[];
   publicRequests: readonly ExplainerPublicRequest[];
+  followUpInbox: readonly ExplainerFollowUpInboxItem[];
   status: SyncStatus;
   loaded: boolean;
 }
@@ -53,6 +59,7 @@ export function useExplainerReplica(access: Access) {
     });
     const collection = session.getCollection(explainerCollection);
     const publicRequests = session.getCollection(explainerPublicRequestCollection);
+    const followUpInbox = session.getCollection(explainerFollowUpInboxCollection);
     let activeIds: ReadonlySet<string> | undefined;
     const publishState = () => {
       if (cancelled || !canUseWebLease(lease)) return;
@@ -78,6 +85,11 @@ export function useExplainerReplica(access: Access) {
         accountId,
         rows,
         publicRequests: publicRequests.list(),
+        followUpInbox: followUpInbox
+          .list()
+          .toSorted(
+            (a, b) => b.updatedAt - a.updatedAt || b.followUpId.localeCompare(a.followUpId),
+          ),
         status,
         loaded: session.getScopeKey() !== "" || status === "synced",
       });
@@ -90,6 +102,7 @@ export function useExplainerReplica(access: Access) {
     const unsubscribe = session.subscribe(publishState);
     const unsubscribeCollection = collection.subscribe(publishState);
     const unsubscribeRequests = publicRequests.subscribe(publishState);
+    const unsubscribeFollowUpInbox = followUpInbox.subscribe(publishState);
     void session.localReady.then(publishState).catch(publishState);
     void session.ready.then(publishState).catch(publishState);
 
@@ -99,6 +112,7 @@ export function useExplainerReplica(access: Access) {
       unsubscribe();
       unsubscribeCollection();
       unsubscribeRequests();
+      unsubscribeFollowUpInbox();
       session.close();
     };
   }, [accountId, bridge, enabled, lease, origin]);

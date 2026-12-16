@@ -256,6 +256,7 @@ impl ExplainerOutbox {
                     &scope.account,
                     &input,
                     &receipt,
+                    entry.input.pane_created_at,
                 )
                 .is_err()
                 {

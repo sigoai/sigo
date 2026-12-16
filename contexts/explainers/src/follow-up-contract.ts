@@ -99,11 +99,57 @@ const followUpIntentSchema = z.object({
   environmentId: z.string().min(1).max(128),
 });
 
+export const followUpResponderSchema: z.ZodType<FollowUpResponder, FollowUpResponder> = z.enum([
+  "original-conversation",
+  "new-agent",
+]);
+export type FollowUpResponder = "original-conversation" | "new-agent";
+
+export const followUpChoiceSchema: z.ZodType<string, string> = z.string().trim().min(1).max(120);
+export const followUpChoicesSchema: z.ZodType<string[], string[]> = z
+  .array(followUpChoiceSchema)
+  .max(4);
+
+export interface FollowUpResponderProbeRequest {
+  coreId: string;
+  terminalAddress: string;
+  agent: "codex" | "claude-code";
+  conversationId: string;
+}
+
+export interface FollowUpResponderProbeResponse {
+  responder: FollowUpResponder;
+  busy: boolean;
+}
+
+export const followUpResponderProbePath = "/api/explainers/probe-follow-up-responder";
+export const followUpResponderProbeRequestSchema: z.ZodType<
+  FollowUpResponderProbeRequest,
+  FollowUpResponderProbeRequest
+> = z.strictObject({
+  coreId: z.string().min(1).max(256),
+  terminalAddress: z
+    .string()
+    .min(1)
+    .max(256)
+    .refine((value) => !value.includes("/")),
+  agent: z.enum(["codex", "claude-code"]),
+  conversationId: z.string().min(1).max(256),
+});
+export const followUpResponderProbeResponseSchema: z.ZodType<
+  FollowUpResponderProbeResponse,
+  FollowUpResponderProbeResponse
+> = z.object({
+  responder: followUpResponderSchema,
+  busy: z.boolean(),
+});
+
 export const signedFollowUpSchema: z.ZodType<SignedFollowUp, SignedFollowUp> =
   followUpIntentSchema.extend({
     publicKey: deviceKeySchema,
     signature,
     launch: followUpLaunchSchema.optional(),
+    expectedResponder: followUpResponderSchema.optional(),
   });
 
 export type FollowUpFailure =
@@ -134,12 +180,67 @@ export const followUpTerminalSchema: z.ZodType<FollowUpTerminal, FollowUpTermina
 });
 export const followUpAnswerSchema: z.ZodType<string, string> = z.string().min(1).max(8000);
 
+export interface FollowUpTurn {
+  question: string;
+  answer: string;
+  kind: "answered" | "needs-you";
+  responder: FollowUpResponder;
+  choices?: string[] | undefined;
+  createdAt: number;
+}
+export const followUpTurnSchema: z.ZodType<FollowUpTurn, FollowUpTurn> = z.object({
+  question: z.string().min(1).max(4000),
+  answer: followUpAnswerSchema,
+  kind: z.enum(["answered", "needs-you"]),
+  responder: followUpResponderSchema,
+  choices: followUpChoicesSchema.optional(),
+  createdAt: z.number().int().nonnegative(),
+});
+
+export const EXPLAINER_FOLLOW_UP_INBOX_COLLECTION = "explainer-follow-up-inbox";
+
+export type ExplainerFollowUpInboxItem = {
+  followUpId: string;
+  explainerId: string;
+  explainerTitle: string;
+  status: "needs-you" | "answered";
+  responder: FollowUpResponder;
+  agent?: "claude-code" | "codex" | undefined;
+  question: string;
+  preview: string;
+  choices?: string[] | undefined;
+  updatedAt: number;
+  readAt?: number | null | undefined;
+};
+
+export const explainerFollowUpInboxItemSchema: z.ZodType<
+  ExplainerFollowUpInboxItem,
+  ExplainerFollowUpInboxItem
+> = z.object({
+  followUpId: z.uuid(),
+  explainerId: z.uuid(),
+  explainerTitle: z.string(),
+  status: z.enum(["needs-you", "answered"]),
+  responder: followUpResponderSchema,
+  agent: z.enum(["claude-code", "codex"]).optional(),
+  question: z.string().min(1).max(4000),
+  preview: z.string().min(1).max(400),
+  choices: followUpChoicesSchema.optional(),
+  updatedAt: z.number().int().nonnegative(),
+  readAt: z.number().int().nonnegative().nullable().optional(),
+});
+
 export const followUpSchema: z.ZodType<FollowUp, FollowUp> = followUpIntentSchema.extend({
   createdAt: z.number().int().nonnegative(),
-  status: z.enum(["waiting", "withdrawn", "active", "answered", "failed"]),
-  responder: z.literal("new-agent").optional(),
+  updatedAt: z.number().int().nonnegative().optional(),
+  readAt: z.number().int().nonnegative().nullable().optional(),
+  status: z.enum(["waiting", "withdrawn", "active", "needs-you", "answered", "failed"]),
+  responder: followUpResponderSchema.optional(),
+  expectedResponder: followUpResponderSchema.optional(),
   terminal: followUpTerminalSchema.optional(),
   answer: followUpAnswerSchema.optional(),
+  choices: followUpChoicesSchema.optional(),
+  turns: z.array(followUpTurnSchema).optional(),
   failure: followUpFailureSchema.optional(),
   publishedVersion: revision.optional(),
   requiresRetargetAuthorization: z.literal(true).optional(),
@@ -148,6 +249,7 @@ export const followUpListSchema: z.ZodType<FollowUpList, FollowUpList> = z.objec
   items: z.array(followUpSchema),
 });
 const withdrawFollowUpSchema = z.object({ ...keyFields, revision });
+const readFollowUpSchema = z.object({ ...keyFields });
 
 export interface FollowUpIntent {
   id: string;
@@ -164,13 +266,19 @@ export interface SignedFollowUp extends FollowUpIntent {
   publicKey: { kty: "EC"; crv: "P-256"; x: string; y: string };
   signature: string;
   launch?: FollowUpLaunch | undefined;
+  expectedResponder?: FollowUpResponder | undefined;
 }
 export interface FollowUp extends FollowUpIntent {
   createdAt: number;
-  status: "waiting" | "withdrawn" | "active" | "answered" | "failed";
-  responder?: "new-agent" | undefined;
+  updatedAt?: number | undefined;
+  readAt?: number | null | undefined;
+  status: "waiting" | "withdrawn" | "active" | "needs-you" | "answered" | "failed";
+  responder?: FollowUpResponder | undefined;
+  expectedResponder?: FollowUpResponder | undefined;
   terminal?: z.infer<typeof followUpTerminalSchema> | undefined;
   answer?: string | undefined;
+  choices?: string[] | undefined;
+  turns?: FollowUpTurn[] | undefined;
   failure?: FollowUpFailure | undefined;
   publishedVersion?: number | undefined;
   requiresRetargetAuthorization?: true | undefined;
@@ -182,6 +290,10 @@ export interface WithdrawFollowUp {
   id: string;
   followUpId: string;
   revision: number;
+}
+export interface ReadFollowUp {
+  id: string;
+  followUpId: string;
 }
 
 type FollowUpError =
@@ -212,7 +324,9 @@ export const followUpContract: {
   list: Procedure<{ id: string }, FollowUpList>;
   enqueue: Procedure<SignedFollowUp, FollowUp>;
   retarget: Procedure<SignedFollowUp, FollowUp>;
+  reply: Procedure<SignedFollowUp, FollowUp>;
   withdraw: Procedure<WithdrawFollowUp, FollowUp>;
+  markRead: Procedure<ReadFollowUp, FollowUp>;
 } = {
   list: api
     .route({ method: "GET", path: "/{id}/follow-ups" })
@@ -226,11 +340,19 @@ export const followUpContract: {
     .route({ method: "POST", path: "/{id}/follow-ups/{followUpId}/retarget" })
     .input(signedFollowUpSchema)
     .output(followUpSchema),
+  reply: api
+    .route({ method: "POST", path: "/{id}/follow-ups/{followUpId}/reply" })
+    .input(signedFollowUpSchema)
+    .output(followUpSchema),
   withdraw: api
     .route({ method: "POST", path: "/{id}/follow-ups/{followUpId}/withdraw" })
     .input(withdrawFollowUpSchema)
     .output(followUpSchema),
+  markRead: api
+    .route({ method: "POST", path: "/{id}/follow-ups/{followUpId}/read" })
+    .input(readFollowUpSchema)
+    .output(followUpSchema),
 };
 
 export const FOLLOW_UPS_PATH_PATTERN: RegExp =
-  /^\/v1\/explainers\/[\da-f-]{36}\/follow-ups(?:\/[\da-f-]{36}\/(?:retarget|withdraw))?$/i;
+  /^\/v1\/explainers\/[\da-f-]{36}\/follow-ups(?:\/[\da-f-]{36}\/(?:retarget|withdraw|reply|read))?$/i;

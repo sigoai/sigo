@@ -1,11 +1,12 @@
-import type { FollowUp, SelectionRect } from "@sigo/explainers/contract";
-import { Link } from "@tanstack/react-router";
-import { ArrowUp, Clock, MessageSquare, Quote, X } from "lucide-react";
+import type { FollowUpResponder, SelectionRect } from "@sigo/explainers/contract";
+import { ArrowUp, MessageSquare, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button, TabsContent } from "../../ui/index.ts";
-import { terminalLink } from "../terminals/terminal-links.ts";
+import { agentDisplayName } from "./explainer-follow-up-threads.tsx";
 import type { FollowUpComputer } from "./use-explainer-follow-ups.ts";
+
+export { FollowUpThreads } from "./explainer-follow-up-threads.tsx";
 
 export function DiscussionButton({
   count,
@@ -114,14 +115,39 @@ export function SelectionOverlay({
   );
 }
 
+export function computerOptionLabel({
+  computer,
+  originEnvironmentId,
+  originAgent,
+  expectedResponder,
+}: {
+  computer: FollowUpComputer;
+  originEnvironmentId?: string | undefined;
+  originAgent?: "claude-code" | "codex" | undefined;
+  expectedResponder?: FollowUpResponder | undefined;
+}): string {
+  const agent = agentDisplayName(originAgent);
+  if (originEnvironmentId && computer.id === originEnvironmentId) {
+    if (!computer.online) return `${agent} on ${computer.name}`;
+    if (expectedResponder === "original-conversation") return `${agent}, original conversation`;
+  }
+  return `New agent on ${computer.name}`;
+}
+
 export function ComputerPicker({
   computers,
   selected,
   onSelect,
+  originEnvironmentId,
+  originAgent,
+  expectedResponder,
 }: {
   computers: FollowUpComputer[];
   selected: string;
   onSelect: (id: string) => void;
+  originEnvironmentId?: string | undefined;
+  originAgent?: "claude-code" | "codex" | undefined;
+  expectedResponder?: FollowUpResponder | undefined;
 }) {
   return (
     <select
@@ -131,9 +157,14 @@ export function ComputerPicker({
       onChange={(event) => onSelect(event.currentTarget.value)}
     >
       <option value="">Choose a computer</option>
-      {computers.map(({ id, name }) => (
-        <option key={id} value={id}>
-          New agent on {name}
+      {computers.map((computer) => (
+        <option key={computer.id} value={computer.id}>
+          {computerOptionLabel({
+            computer,
+            originEnvironmentId,
+            originAgent,
+            expectedResponder: computer.id === selected ? expectedResponder : undefined,
+          })}
         </option>
       ))}
     </select>
@@ -145,6 +176,11 @@ export function FollowUpComposer({
   computer,
   choose,
   trust,
+  expectedResponder,
+  originalBusy,
+  isOriginTarget,
+  originEnvironmentId,
+  originAgent,
   pending,
   error,
   errorMessage,
@@ -154,6 +190,11 @@ export function FollowUpComposer({
   computer: FollowUpComputer | undefined;
   choose: (id: string) => void;
   trust: "checking" | "trusted" | "untrusted";
+  expectedResponder?: FollowUpResponder | undefined;
+  originalBusy?: boolean | undefined;
+  isOriginTarget?: boolean | undefined;
+  originEnvironmentId?: string | undefined;
+  originAgent?: "claude-code" | "codex" | undefined;
   pending: boolean;
   error: boolean;
   errorMessage?: string | undefined;
@@ -165,6 +206,7 @@ export function FollowUpComposer({
     input.current?.focus();
   }, []);
   const allowed = Boolean(computer && trust === "trusted" && question.trim() && !pending);
+  const agent = agentDisplayName(originAgent);
   let note;
   if (trust === "checking") note = "Checking whether this computer trusts this device.";
   if (computer && trust === "untrusted")
@@ -172,7 +214,14 @@ export function FollowUpComposer({
       ? `This device is not trusted by ${computer.name} yet. Approve it there to send questions.`
       : `Connect to ${computer.name} to verify whether it trusts this device.`;
   if (computer && trust === "trusted" && !computer.online)
-    note = `${computer.name} is offline. Your question will wait here.`;
+    note = `${computer.name} is offline. Your question will wait here until it is back, or you can pick another computer.`;
+  if (computer && trust === "trusted" && computer.online && isOriginTarget) {
+    if (expectedResponder === "new-agent") {
+      note = `The original conversation is gone. A new ${agent} starts with this page, its source note, and your question.`;
+    } else if (originalBusy) {
+      note = `${agent} is finishing its current turn. Your question goes in right after.`;
+    }
+  }
   if (error) note = errorMessage || "Couldn't save your question. Try again.";
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -201,7 +250,14 @@ export function FollowUpComposer({
         </p>
       )}
       <div className="flex items-center gap-2">
-        <ComputerPicker computers={computers} selected={computer?.id ?? ""} onSelect={choose} />
+        <ComputerPicker
+          computers={computers}
+          selected={computer?.id ?? ""}
+          onSelect={choose}
+          originEnvironmentId={originEnvironmentId}
+          originAgent={originAgent}
+          expectedResponder={expectedResponder}
+        />
         <span className="shrink-0 text-body-sm text-fg-muted">Only you</span>
         <Button
           type="submit"
@@ -216,141 +272,6 @@ export function FollowUpComposer({
       </div>
     </form>
   );
-}
-
-export function FollowUpThreads({
-  items,
-  computers,
-  marks,
-  withdraw,
-  renderRetarget,
-  openVersion,
-  failed,
-  errorMessage,
-  pending,
-}: {
-  items: FollowUp[];
-  computers: FollowUpComputer[];
-  marks: ReadonlyMap<string, unknown> | undefined;
-  withdraw: (item: FollowUp) => void;
-  renderRetarget: (item: FollowUp) => ReactNode;
-  openVersion: (version: number) => void;
-  failed: boolean;
-  errorMessage?: string | undefined;
-  pending: boolean;
-}) {
-  return (
-    <>
-      <p className="my-2 text-body-sm text-fg-muted">Only you can see these.</p>
-      {failed && (
-        <p role="status" className="text-body-sm text-fg-muted">
-          {errorMessage || "Couldn't load or update follow-ups. Try again."}
-        </p>
-      )}
-      {!items.length && !failed && (
-        <p className="text-body text-fg-muted">
-          {pending ? "Opening follow-ups" : "Select text or a diagram to ask a question."}
-        </p>
-      )}
-      {items.map((item) => {
-        const lost = marks && !marks.has(item.followUpId);
-        const name = computers.find(({ id }) => id === item.environmentId)?.name ?? "computer";
-        return (
-          <article
-            key={item.followUpId}
-            className="mb-2 grid gap-2 rounded-panel bg-fill-faint p-3"
-            aria-label="Follow-up"
-          >
-            <blockquote className="m-0 flex items-start gap-1.5 text-body-sm wrap-anywhere text-fg-muted">
-              <Quote aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
-              <span>
-                {lost ? (
-                  <>
-                    <s>{item.anchor.quote}</s>{" "}
-                    <span className="whitespace-nowrap">From v{item.version}</span>
-                  </>
-                ) : (
-                  item.anchor.quote
-                )}
-              </span>
-            </blockquote>
-            <p className="m-0 text-body font-medium">You</p>
-            <p className="m-0 text-body wrap-anywhere whitespace-pre-wrap">{item.question}</p>
-            {item.status === "waiting" ? (
-              <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-fg-muted">
-                <Clock className="size-3.5" aria-hidden="true" /> Waiting for {name}
-                <Button
-                  type="button"
-                  size="small"
-                  variant="ghost"
-                  onClick={() => withdraw(item)}
-                  disabled={pending}
-                >
-                  Withdraw
-                </Button>
-                {renderRetarget(item)}
-              </div>
-            ) : (
-              <FollowUpOutcome item={item} retry={renderRetarget} />
-            )}
-            {item.publishedVersion && (
-              <Button
-                type="button"
-                size="small"
-                variant="ghost"
-                className="justify-self-start"
-                onClick={() => item.publishedVersion && openVersion(item.publishedVersion)}
-              >
-                See it in v{item.publishedVersion}
-              </Button>
-            )}
-          </article>
-        );
-      })}
-    </>
-  );
-}
-
-function FollowUpOutcome({
-  item,
-  retry,
-}: {
-  item: FollowUp;
-  retry: (item: FollowUp) => ReactNode;
-}) {
-  if (item.status === "answered") {
-    return (
-      <div className="grid gap-1 text-body">
-        <p className="m-0 text-body-sm font-medium text-fg-muted">New agent</p>
-        <p className="m-0 wrap-anywhere whitespace-pre-wrap">{item.answer}</p>
-      </div>
-    );
-  }
-  if (item.status === "active") {
-    return (
-      <div className="flex items-center gap-2 text-body-sm text-fg-muted">
-        In progress
-        {item.terminal && (
-          <Link {...terminalLink({ environmentId: item.environmentId, ...item.terminal })}>
-            Open
-          </Link>
-        )}
-      </div>
-    );
-  }
-  if (item.status === "failed") {
-    return (
-      <div className="flex flex-wrap items-center gap-1.5 text-body-sm text-fg-muted">
-        {item.failure === "repository-unavailable"
-          ? "The repository is unavailable on this computer."
-          : item.failure === "agent-exited"
-            ? "The agent stopped before answering."
-            : "The computer couldn't deliver this follow-up."}
-        {retry(item)}
-      </div>
-    );
-  }
-  return <span className="text-body-sm text-fg-muted">Withdrawn</span>;
 }
 
 export function DiscussionRailShell({

@@ -353,3 +353,191 @@ it("delivers one signed attempt only to its linked Computer and fences the resul
     ],
   });
 });
+
+it("records original-conversation responder, needs-you clarification, owner reply turns, and read state", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const db = openDatabase(await service.d1());
+  const owner = await createTestAccount(db.$client);
+  const target = createEnvironment();
+  expect(
+    await linkEnvironment(db, {
+      environmentId: target.id,
+      accountId: owner.accountId,
+      publicKey: target.publicKey,
+    }),
+  ).toBe("linked");
+  function post(path: string, value: unknown, auth = authorization(owner.sessionToken)) {
+    return service!.fetch(path, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify(value),
+    });
+  }
+  function delivery(operation: string, value: unknown) {
+    const path = `${base}/delivery/${target.id}/${operation}`;
+    return post(path, value, {
+      Authorization: signEnvRequest(target, "POST", path, JSON.stringify(value)),
+    });
+  }
+  const published = await post(base, {
+    title: "Wake on LAN",
+    html,
+    sourceNote,
+    origin: {
+      environmentId: target.id,
+      terminal: { coreId: "local", address: "t1" },
+      conversation: { agent: "claude-code", id: "session-1234" },
+      repository: { root: "/repo", identity: "a".repeat(64), commit: "b".repeat(40) },
+    },
+  });
+  expect(published.status).toBe(201);
+  const { id } = z.object({ id: z.uuid() }).parse(await published.json());
+  const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const publicKey = keys.publicKey.export({ format: "jwk" });
+  const followUpId = crypto.randomUUID();
+  const baseIntent: FollowUpIntent = {
+    id,
+    followUpId,
+    revision: 1,
+    version: 1,
+    environmentId: target.id,
+    htmlDigest: await followUpHash(html),
+    sourceNoteDigest: await followUpHash(sourceNote),
+    anchor: {
+      kind: "text",
+      path: "/p[1]",
+      start: 12,
+      end: 20,
+      quote: "recorded",
+      prefix: "Changes are ",
+      suffix: " in sequence.",
+      uniqueAtCapture: true,
+    },
+    question: "Can it wake the Mac?",
+  };
+  function signIntent(
+    intent: FollowUpIntent,
+    expectedResponder?: "original-conversation" | "new-agent",
+  ) {
+    const sig = signP256("sha256", followUpSigningBytes(owner.accountId, intent), {
+      key: keys.privateKey,
+      dsaEncoding: "ieee-p1363",
+    });
+    return {
+      ...intent,
+      publicKey,
+      signature: normalizeFollowUpSignature(new Uint8Array(sig).buffer),
+      ...(expectedResponder && { expectedResponder }),
+    };
+  }
+  const ownerPath = `${base}/${id}/follow-ups`;
+  expect((await post(ownerPath, signIntent(baseIntent, "original-conversation"))).status).toBe(201);
+
+  const attempt1 = crypto.randomUUID();
+  const claim1 = { id, followUpId, revision: 1, attempt: attempt1 };
+  expect((await delivery("claim", claim1)).status).toBe(200);
+  expect(
+    (
+      await delivery("outcome", {
+        ...claim1,
+        state: "active",
+        terminal: { coreId: "local", address: "t1" },
+        responder: "original-conversation",
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await delivery("outcome", {
+        ...claim1,
+        state: "needs-you",
+        question: "Should the page explain how to turn it on?",
+        choices: ["Add a short section", "Just a sentence"],
+        responder: "original-conversation",
+      })
+    ).status,
+  ).toBe(200);
+
+  const afterClarify = await (
+    await service.fetch(ownerPath, { headers: authorization(owner.sessionToken) })
+  ).json();
+  expect(afterClarify).toMatchObject({
+    items: [
+      {
+        followUpId,
+        status: "needs-you",
+        responder: "original-conversation",
+        expectedResponder: "original-conversation",
+        answer: "Should the page explain how to turn it on?",
+        choices: ["Add a short section", "Just a sentence"],
+      },
+    ],
+  });
+
+  // Owner replies with a signed revision 2; mismatched anchor or revision is rejected.
+  const badReply = signIntent({ ...baseIntent, revision: 1, question: "Just a sentence" });
+  expect((await post(`${ownerPath}/${followUpId}/reply`, badReply)).status).toBe(409);
+
+  const replyIntent: FollowUpIntent = {
+    ...baseIntent,
+    revision: 2,
+    question: "Add a short section",
+  };
+  const replyResponse = await post(
+    `${ownerPath}/${followUpId}/reply`,
+    signIntent(replyIntent, "original-conversation"),
+  );
+  expect(replyResponse.status).toBe(200);
+  expect(await replyResponse.json()).toMatchObject({
+    followUpId,
+    revision: 2,
+    status: "waiting",
+    question: "Add a short section",
+    turns: [
+      {
+        question: "Can it wake the Mac?",
+        answer: "Should the page explain how to turn it on?",
+        kind: "needs-you",
+        responder: "original-conversation",
+      },
+    ],
+  });
+
+  // Host pulls revision 2, claims it, and delivers the final answer via fallback new-agent.
+  const pulled2 = await (await delivery("pull", {})).json();
+  expect(pulled2).toMatchObject({
+    job: { intent: { followUpId, revision: 2, question: "Add a short section" } },
+  });
+  const attempt2 = crypto.randomUUID();
+  const claim2 = { id, followUpId, revision: 2, attempt: attempt2 };
+  expect((await delivery("claim", claim2)).status).toBe(200);
+  expect(
+    (
+      await delivery("outcome", {
+        ...claim2,
+        state: "answered",
+        answer: "Added a short Wake for network access section.",
+        responder: "new-agent",
+      })
+    ).status,
+  ).toBe(200);
+
+  const readResp = await post(`${ownerPath}/${followUpId}/read`, {});
+  expect(readResp.status).toBe(200);
+  expect(await readResp.json()).toMatchObject({
+    followUpId,
+    revision: 2,
+    status: "answered",
+    responder: "new-agent",
+    answer: "Added a short Wake for network access section.",
+    readAt: expect.any(Number),
+    turns: [
+      {
+        question: "Can it wake the Mac?",
+        answer: "Should the page explain how to turn it on?",
+        kind: "needs-you",
+        responder: "original-conversation",
+      },
+    ],
+  });
+});

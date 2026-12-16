@@ -1,114 +1,37 @@
-import type { NamespaceMigrationSet, SqliteExecutor } from "@sigo/sqlite-store";
+import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
+import type { FollowUpWriteMode } from "./follow-up-api.ts";
 import {
-  followUpSchema,
-  followUpFailureSchema,
-  followUpTerminalSchema,
   signedFollowUpSchema,
   type FollowUp,
   type FollowUpList,
   type FollowUpResult,
+  type FollowUpTurn,
+  type ReadFollowUp,
   type SignedFollowUp,
   type WithdrawFollowUp,
 } from "./follow-up-contract.ts";
 import {
-  followUpDeliveryScopeSchema,
   type FollowUpClaim,
   type FollowUpDeliveryScope,
   type FollowUpOutcome,
 } from "./follow-up-delivery-contract.ts";
 import { followUpQuestion } from "./follow-up-proof.ts";
+import {
+  followUpColumns,
+  parseFollowUpRow,
+  publicFollowUp,
+  readFollowUpHistory,
+  readFollowUpReceipt,
+  sameFollowUpAnchorScope,
+  type FollowUpReceipt,
+  type FollowUpRow,
+} from "./follow-up-schema.ts";
 
-export const followUpMigrations: NamespaceMigrationSet = {
-  namespace: "explainer-follow-ups",
-  prefix: "follow_up_explainer_",
-  migrations: [
-    {
-      version: 1,
-      name: "create_follow_up_queue",
-      sql: `
-    CREATE TABLE follow_up_explainer_queue (
-      id TEXT PRIMARY KEY,
-      explainer_id TEXT NOT NULL REFERENCES explainer_summaries(id) ON DELETE CASCADE,
-      original_digest TEXT NOT NULL,
-      digest TEXT NOT NULL,
-      payload TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('waiting', 'withdrawn'))
-    );
-    CREATE INDEX follow_up_explainer_by_explainer ON follow_up_explainer_queue (explainer_id, created_at, id);
-  `,
-    },
-    {
-      version: 2,
-      name: "add_environment_delivery",
-      sql: `
-        ALTER TABLE follow_up_explainer_queue ADD COLUMN delivery TEXT;
-        CREATE TABLE follow_up_explainer_delivery_attempts (
-          attempt TEXT PRIMARY KEY,
-          follow_up_id TEXT NOT NULL REFERENCES follow_up_explainer_queue(id) ON DELETE CASCADE,
-          revision INTEGER NOT NULL,
-          environment_id TEXT NOT NULL,
-          generation TEXT NOT NULL,
-          published_version INTEGER,
-          UNIQUE (follow_up_id, revision)
-        );
-        CREATE INDEX follow_up_explainer_waiting_target ON follow_up_explainer_queue (
-          json_extract(payload, '$.environmentId'), created_at, id
-        ) WHERE status = 'waiting' AND delivery IS NULL;
-      `,
-    },
-  ],
-};
+export { followUpMigrations } from "./follow-up-schema.ts";
 
-const rowSchema = z.object({
-  payload: z.string(),
-  createdAt: z.number().int(),
-  status: z.enum(["waiting", "withdrawn"]),
-  originalDigest: z.string(),
-  digest: z.string(),
-  delivery: z.string().nullable(),
-  publishedVersion: z.number().int().positive().nullable(),
-});
-type Row = z.infer<typeof rowSchema>;
-const columns = `payload, created_at AS createdAt, status, original_digest AS originalDigest, digest, delivery,
-   (SELECT MAX(a.published_version) FROM follow_up_explainer_delivery_attempts a
-    WHERE a.follow_up_id = follow_up_explainer_queue.id) AS publishedVersion`;
 const maxFollowUps = 250;
-
-const receiptSchema = followUpDeliveryScopeSchema.extend({
-  attempt: z.uuid(),
-  terminal: followUpTerminalSchema.optional(),
-  answer: z.string().optional(),
-  failure: followUpFailureSchema.optional(),
-});
-
-function readReceipt(row: Row) {
-  return row.delivery ? receiptSchema.parse(JSON.parse(row.delivery)) : undefined;
-}
-
-function publicFollowUp(row: Row): FollowUp {
-  const receipt = readReceipt(row);
-  const { launch, ...payload } = signedFollowUpSchema.parse(JSON.parse(row.payload));
-  return followUpSchema.parse({
-    ...payload,
-    ...(launch && { requiresRetargetAuthorization: true }),
-    createdAt: row.createdAt,
-    status: receipt?.answer
-      ? "answered"
-      : receipt?.failure
-        ? "failed"
-        : receipt
-          ? "active"
-          : row.status,
-    ...((receipt?.terminal || receipt?.answer) && { responder: "new-agent" }),
-    ...(receipt?.terminal && { terminal: receipt.terminal }),
-    ...(receipt?.answer && { answer: receipt.answer }),
-    ...(receipt?.failure && { failure: receipt.failure }),
-    ...(row.publishedVersion && { publishedVersion: row.publishedVersion }),
-  });
-}
 
 export class FollowUpQueue {
   private readonly db: SqliteExecutor;
@@ -119,51 +42,30 @@ export class FollowUpQueue {
 
   list(id: string): FollowUpList {
     const rows = this.db.all(
-      `SELECT ${columns} FROM follow_up_explainer_queue WHERE explainer_id = ? ORDER BY created_at, id`,
+      `SELECT ${followUpColumns} FROM follow_up_explainer_queue WHERE explainer_id = ? ORDER BY created_at, id`,
       id,
     );
-    return { items: rows.map((row) => publicFollowUp(rowSchema.parse(row))) };
+    return { items: rows.map((row) => publicFollowUp(parseFollowUpRow(row))) };
   }
 
-  private read(id: string, followUpId: string): Row | undefined {
+  private read(id: string, followUpId: string): FollowUpRow | undefined {
     const row = this.db.get(
-      `SELECT ${columns} FROM follow_up_explainer_queue WHERE explainer_id = ? AND id = ?`,
+      `SELECT ${followUpColumns} FROM follow_up_explainer_queue WHERE explainer_id = ? AND id = ?`,
       id,
       followUpId,
     );
-    return row ? rowSchema.parse(row) : undefined;
+    return row ? parseFollowUpRow(row) : undefined;
   }
 
   write(
     input: SignedFollowUp,
-    retarget: boolean,
+    mode: FollowUpWriteMode,
     digest: string,
     now: number,
-  ): FollowUpResult<FollowUp> & { changed?: true } {
+  ): FollowUpResult<FollowUp> & { changed?: true; clearedInbox?: true } {
     const prior = this.read(input.id, input.followUpId);
-    if (prior) {
-      if (digest === (retarget ? prior.digest : prior.originalDigest))
-        return { ok: true, value: publicFollowUp(prior) };
-      const previous = signedFollowUpSchema.parse(JSON.parse(prior.payload));
-      if (
-        !retarget ||
-        prior.status !== "waiting" ||
-        (prior.delivery !== null && !readReceipt(prior)?.failure) ||
-        input.revision !== previous.revision + 1 ||
-        (previous.launch !== undefined && input.launch === undefined) ||
-        followUpQuestion(input) !== followUpQuestion(previous)
-      )
-        return { ok: false, code: "FOLLOW_UP_CONFLICT" };
-      const updated = { ...prior, payload: JSON.stringify(input), digest, delivery: null };
-      this.db.run(
-        "UPDATE follow_up_explainer_queue SET payload = ?, digest = ?, delivery = NULL WHERE id = ?",
-        updated.payload,
-        digest,
-        input.followUpId,
-      );
-      return { ok: true, value: publicFollowUp(updated), changed: true };
-    }
-    if (retarget) return { ok: false, code: "NOT_FOUND" };
+    if (prior) return this.updateExisting(prior, input, mode, digest, now);
+    if (mode !== "enqueue") return { ok: false, code: "NOT_FOUND" };
     if (
       input.revision !== 1 ||
       this.db.get("SELECT id FROM follow_up_explainer_queue WHERE id = ?", input.followUpId)
@@ -177,26 +79,111 @@ export class FollowUpQueue {
       )
     )
       return { ok: false, code: "FOLLOW_UP_LIMIT" };
-    const row = {
+    const row: FollowUpRow = {
       payload: JSON.stringify(input),
       originalDigest: digest,
       digest,
       createdAt: now,
+      updatedAt: now,
+      readAt: null,
       status: "waiting",
       delivery: null,
+      history: null,
       publishedVersion: null,
-    } as const;
+    };
     this.db.run(
-      "INSERT INTO follow_up_explainer_queue (id, explainer_id, original_digest, digest, payload, created_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO follow_up_explainer_queue (id, explainer_id, original_digest, digest, payload, created_at, updated_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       input.followUpId,
       input.id,
       digest,
       digest,
       row.payload,
       row.createdAt,
+      row.updatedAt,
       row.status,
     );
     return { ok: true, value: publicFollowUp(row), changed: true };
+  }
+
+  private updateExisting(
+    prior: FollowUpRow,
+    input: SignedFollowUp,
+    mode: FollowUpWriteMode,
+    digest: string,
+    now: number,
+  ): FollowUpResult<FollowUp> & { changed?: true; clearedInbox?: true } {
+    if (digest === (mode === "enqueue" ? prior.originalDigest : prior.digest))
+      return { ok: true, value: publicFollowUp(prior) };
+    const previous = signedFollowUpSchema.parse(JSON.parse(prior.payload));
+    const priorReceipt = readFollowUpReceipt(prior);
+    if (mode === "reply") {
+      const priorAnswer = priorReceipt?.answer ?? priorReceipt?.clarification;
+      if (
+        prior.status !== "waiting" ||
+        !priorReceipt ||
+        !priorAnswer ||
+        input.revision !== previous.revision + 1 ||
+        (previous.launch !== undefined &&
+          input.launch === undefined &&
+          input.environmentId === previous.environmentId) ||
+        !sameFollowUpAnchorScope(input, previous)
+      )
+        return { ok: false, code: "FOLLOW_UP_CONFLICT" };
+      const turns: FollowUpTurn[] = [
+        ...readFollowUpHistory(prior),
+        {
+          question: previous.question,
+          answer: priorAnswer,
+          kind: priorReceipt.answer ? "answered" : "needs-you",
+          responder: priorReceipt.responder ?? "new-agent",
+          ...(priorReceipt.choices?.length && { choices: priorReceipt.choices }),
+          createdAt: prior.updatedAt ?? priorReceipt.updatedAt ?? prior.createdAt,
+        },
+      ];
+      const history = JSON.stringify(turns);
+      const updated: FollowUpRow = {
+        ...prior,
+        payload: JSON.stringify(input),
+        digest,
+        delivery: null,
+        history,
+        updatedAt: now,
+        readAt: null,
+      };
+      this.db.run(
+        "UPDATE follow_up_explainer_queue SET payload = ?, digest = ?, delivery = NULL, history = ?, updated_at = ?, read_at = NULL WHERE id = ?",
+        updated.payload,
+        digest,
+        history,
+        now,
+        input.followUpId,
+      );
+      return { ok: true, value: publicFollowUp(updated), changed: true, clearedInbox: true };
+    }
+    if (
+      mode !== "retarget" ||
+      prior.status !== "waiting" ||
+      (prior.delivery !== null && !priorReceipt?.failure) ||
+      input.revision !== previous.revision + 1 ||
+      (previous.launch !== undefined && input.launch === undefined) ||
+      followUpQuestion(input) !== followUpQuestion(previous)
+    )
+      return { ok: false, code: "FOLLOW_UP_CONFLICT" };
+    const updated: FollowUpRow = {
+      ...prior,
+      payload: JSON.stringify(input),
+      digest,
+      delivery: null,
+      updatedAt: now,
+    };
+    this.db.run(
+      "UPDATE follow_up_explainer_queue SET payload = ?, digest = ?, delivery = NULL, updated_at = ? WHERE id = ?",
+      updated.payload,
+      digest,
+      now,
+      input.followUpId,
+    );
+    return { ok: true, value: publicFollowUp(updated), changed: true };
   }
 
   pending(environmentId: string): SignedFollowUp[] {
@@ -217,7 +204,7 @@ export class FollowUpQueue {
   claim(scope: FollowUpDeliveryScope, claim: FollowUpClaim): boolean {
     const row = this.currentAttempt(scope, claim);
     if (!row) return false;
-    const prior = readReceipt(row);
+    const prior = readFollowUpReceipt(row);
     if (prior) return prior.generation === scope.generation && prior.attempt === claim.attempt;
     if (
       this.db.get(
@@ -239,28 +226,74 @@ export class FollowUpQueue {
     return true;
   }
 
-  outcome(scope: FollowUpDeliveryScope, outcome: FollowUpOutcome): boolean {
-    if (outcome.state === "revision") return this.recordRevision(scope, outcome);
+  outcome(
+    scope: FollowUpDeliveryScope,
+    outcome: FollowUpOutcome,
+    now: number,
+  ): { accepted: boolean; inboxUpdated?: true } {
+    if (outcome.state === "revision") return { accepted: this.recordRevision(scope, outcome) };
     const row = this.currentAttempt(scope, outcome);
-    const prior = row && readReceipt(row);
+    const prior = row && readFollowUpReceipt(row);
     if (!prior || prior.generation !== scope.generation || prior.attempt !== outcome.attempt)
-      return false;
-    if (outcome.state === "answered" && prior.answer) return prior.answer === outcome.answer;
-    if (outcome.state === "failed" && prior.failure) return prior.failure === outcome.failure;
-    if (prior.answer || prior.failure) return false;
+      return { accepted: false };
+    if (outcome.state === "answered" && prior.answer)
+      return { accepted: prior.answer === outcome.answer };
+    if (outcome.state === "needs-you" && prior.clarification)
+      return { accepted: prior.clarification === outcome.question };
+    if (outcome.state === "failed" && prior.failure)
+      return { accepted: prior.failure === outcome.failure };
+    if (prior.answer || prior.clarification || prior.failure) return { accepted: false };
     if (outcome.state === "active") {
       if (prior.terminal)
-        return (
-          prior.terminal.coreId === outcome.terminal.coreId &&
-          prior.terminal.address === outcome.terminal.address
-        );
-      this.saveReceipt(outcome.followUpId, { ...prior, terminal: outcome.terminal });
-    } else if (outcome.state === "answered") {
-      this.saveReceipt(outcome.followUpId, { ...prior, answer: outcome.answer });
-    } else {
-      this.saveReceipt(outcome.followUpId, { ...prior, failure: outcome.failure });
+        return {
+          accepted:
+            prior.terminal.coreId === outcome.terminal.coreId &&
+            prior.terminal.address === outcome.terminal.address,
+        };
+      this.saveReceipt(
+        outcome.followUpId,
+        {
+          ...prior,
+          terminal: outcome.terminal,
+          ...(outcome.responder && { responder: outcome.responder }),
+          updatedAt: now,
+        },
+        now,
+      );
+      return { accepted: true };
     }
-    return true;
+    if (outcome.state === "answered") {
+      const responder = outcome.responder ?? prior.responder;
+      this.saveReceipt(
+        outcome.followUpId,
+        { ...prior, answer: outcome.answer, ...(responder && { responder }), updatedAt: now },
+        now,
+        true,
+      );
+      return { accepted: true, inboxUpdated: true };
+    }
+    if (outcome.state === "needs-you") {
+      const responder = outcome.responder ?? prior.responder;
+      this.saveReceipt(
+        outcome.followUpId,
+        {
+          ...prior,
+          clarification: outcome.question,
+          ...(outcome.choices?.length && { choices: outcome.choices }),
+          ...(responder && { responder }),
+          updatedAt: now,
+        },
+        now,
+        true,
+      );
+      return { accepted: true, inboxUpdated: true };
+    }
+    this.saveReceipt(
+      outcome.followUpId,
+      { ...prior, failure: outcome.failure, updatedAt: now },
+      now,
+    );
+    return { accepted: true };
   }
 
   private recordRevision(
@@ -296,7 +329,10 @@ export class FollowUpQueue {
     return true;
   }
 
-  private currentAttempt(scope: FollowUpDeliveryScope, claim: FollowUpClaim): Row | undefined {
+  private currentAttempt(
+    scope: FollowUpDeliveryScope,
+    claim: FollowUpClaim,
+  ): FollowUpRow | undefined {
     const row = this.read(claim.id, claim.followUpId);
     if (!row || row.status !== "waiting") return;
     const intent = signedFollowUpSchema.parse(JSON.parse(row.payload));
@@ -304,12 +340,33 @@ export class FollowUpQueue {
       return row;
   }
 
-  private saveReceipt(followUpId: string, receipt: z.infer<typeof receiptSchema>): void {
-    this.db.run(
-      "UPDATE follow_up_explainer_queue SET delivery = ? WHERE id = ?",
-      JSON.stringify(receipt),
-      followUpId,
-    );
+  private saveReceipt(
+    followUpId: string,
+    receipt: FollowUpReceipt,
+    now?: number,
+    resetRead = false,
+  ): void {
+    if (now !== undefined && resetRead) {
+      this.db.run(
+        "UPDATE follow_up_explainer_queue SET delivery = ?, updated_at = ?, read_at = NULL WHERE id = ?",
+        JSON.stringify(receipt),
+        now,
+        followUpId,
+      );
+    } else if (now !== undefined) {
+      this.db.run(
+        "UPDATE follow_up_explainer_queue SET delivery = ?, updated_at = ? WHERE id = ?",
+        JSON.stringify(receipt),
+        now,
+        followUpId,
+      );
+    } else {
+      this.db.run(
+        "UPDATE follow_up_explainer_queue SET delivery = ? WHERE id = ?",
+        JSON.stringify(receipt),
+        followUpId,
+      );
+    }
   }
 
   withdraw(input: WithdrawFollowUp): FollowUpResult<FollowUp> {
@@ -324,5 +381,17 @@ export class FollowUpQueue {
         input.followUpId,
       );
     return { ok: true, value: { ...item, status: "withdrawn" } };
+  }
+
+  markRead(input: ReadFollowUp, now: number): FollowUpResult<FollowUp> & { changed?: true } {
+    const row = this.read(input.id, input.followUpId);
+    if (!row) return { ok: false, code: "NOT_FOUND" };
+    if (row.readAt !== null) return { ok: true, value: publicFollowUp(row) };
+    this.db.run(
+      "UPDATE follow_up_explainer_queue SET read_at = ? WHERE id = ? AND read_at IS NULL",
+      now,
+      input.followUpId,
+    );
+    return { ok: true, value: publicFollowUp({ ...row, readAt: now }), changed: true };
   }
 }

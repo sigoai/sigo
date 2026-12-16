@@ -2,10 +2,13 @@ import { z } from "zod";
 
 import {
   followUpAnswerSchema,
+  followUpChoicesSchema,
   followUpFailureSchema,
+  followUpResponderSchema,
   followUpTerminalSchema,
-  type SignedFollowUp,
   type FollowUpFailure,
+  type FollowUpResponder,
+  type SignedFollowUp,
 } from "./follow-up-contract.ts";
 
 export interface FollowUpJob {
@@ -30,14 +33,45 @@ export const followUpClaimSchema: z.ZodType<FollowUpClaim> = z.object(claimField
 
 export type FollowUpOutcome = FollowUpClaim &
   (
-    | { state: "active"; terminal: { coreId: string; address: string } }
-    | { state: "answered"; answer: string }
+    | {
+        state: "active";
+        terminal: { coreId: string; address: string };
+        responder?: FollowUpResponder | undefined;
+      }
+    | {
+        state: "answered";
+        answer: string;
+        responder?: FollowUpResponder | undefined;
+      }
+    | {
+        state: "needs-you";
+        question: string;
+        choices?: string[] | undefined;
+        responder?: FollowUpResponder | undefined;
+      }
     | { state: "failed"; failure: FollowUpFailure }
     | { state: "revision"; version: number }
   );
 export const followUpOutcomeSchema: z.ZodType<FollowUpOutcome> = z.discriminatedUnion("state", [
-  z.object({ ...claimFields, state: z.literal("active"), terminal: followUpTerminalSchema }),
-  z.object({ ...claimFields, state: z.literal("answered"), answer: followUpAnswerSchema }),
+  z.object({
+    ...claimFields,
+    state: z.literal("active"),
+    terminal: followUpTerminalSchema,
+    responder: followUpResponderSchema.optional(),
+  }),
+  z.object({
+    ...claimFields,
+    state: z.literal("answered"),
+    answer: followUpAnswerSchema,
+    responder: followUpResponderSchema.optional(),
+  }),
+  z.object({
+    ...claimFields,
+    state: z.literal("needs-you"),
+    question: followUpAnswerSchema,
+    choices: followUpChoicesSchema.optional(),
+    responder: followUpResponderSchema.optional(),
+  }),
   z.object({ ...claimFields, state: z.literal("failed"), failure: followUpFailureSchema }),
   z.object({ ...claimFields, state: z.literal("revision"), version: claimFields.revision }),
 ]);

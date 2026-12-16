@@ -518,11 +518,17 @@ enum ExplainerCommand {
         yes: bool,
     },
 
-    /// Submit an explicit answer from the assigned follow-up agent terminal.
+    /// Submit an explicit answer or clarifying question from the assigned follow-up agent terminal.
     Answer {
-        /// Read the answer from standard input.
+        /// Read the answer or clarifying question from standard input.
         #[arg(long, required = true)]
         stdin: bool,
+        /// Ask the owner a clarifying question instead of finishing the follow-up.
+        #[arg(long, alias = "clarify")]
+        needs_you: bool,
+        /// Optional quick-reply choice label when asking the owner a clarifying question (up to 4).
+        #[arg(long = "choice", value_name = "LABEL", requires = "needs_you")]
+        choices: Vec<String>,
     },
     /// Publish a self-contained HTML file to your private Explainer list.
     Publish {
@@ -959,7 +965,9 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
                 yes,
                 output,
             ),
-            ExplainerCommand::Answer { .. } => explainer_answer::run(output),
+            ExplainerCommand::Answer {
+                needs_you, choices, ..
+            } => explainer_answer::run(needs_you, choices, output),
             ExplainerCommand::Publish {
                 file,
                 source_note,

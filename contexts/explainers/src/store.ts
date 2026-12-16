@@ -10,6 +10,7 @@ import {
 import { ExplainerAgentAccess } from "./agent-access.ts";
 import {
   EXPLAINER_COLLECTION,
+  EXPLAINER_FOLLOW_UP_INBOX_COLLECTION,
   EXPLAINER_RETENTION_MS,
   type ExplainerList,
   type ExplainerHistory,
@@ -24,7 +25,11 @@ import {
   type ExplainerThumbnail,
   type ExplainerThumbnailInput,
 } from "./contract.ts";
-import { ExplainerFollowUps, followUpMigrations } from "./follow-up-store.ts";
+import {
+  ExplainerFollowUps,
+  followUpMigrations,
+  listFollowUpInboxItems,
+} from "./follow-up-store.ts";
 import type { PublicLinkCommand, PublicLinkValue } from "./public-link-contract.ts";
 import {
   ExplainerPublicLinks,
@@ -283,10 +288,8 @@ export class ExplainerKernel {
         sinceSeq,
         authorize: () => ({}),
         readSnapshot: (tx) => [
-          {
-            collection: EXPLAINER_PUBLIC_REQUEST_COLLECTION,
-            items: listPublicRequests(tx),
-          },
+          { collection: EXPLAINER_PUBLIC_REQUEST_COLLECTION, items: listPublicRequests(tx) },
+          { collection: EXPLAINER_FOLLOW_UP_INBOX_COLLECTION, items: listFollowUpInboxItems(tx) },
           {
             collection: EXPLAINER_COLLECTION,
             items: readExplainerSummaries(tx, Date.now() - EXPLAINER_RETENTION_MS),

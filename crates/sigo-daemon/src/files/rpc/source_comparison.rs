@@ -11,19 +11,21 @@ use prost::Message;
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::files::v1::{
     AuthorizeFollowUpRequest, AuthorizeFollowUpResponse, CompareSourcesRequest,
-    CompareSourcesResponse, FilesDiffStatus, FilesFileDiffMeta, ReadSourceDiffRequest,
+    CompareSourcesResponse, FilesDiffStatus, FilesFileDiffMeta, FollowUpResponderKind,
+    ProbeFollowUpResponderRequest, ProbeFollowUpResponderResponse, ReadSourceDiffRequest,
     ReadSourceDiffResponse, SourceChange as ProtoSourceChange,
     SourceChangeKind as ProtoSourceChangeKind, SourceComparisonOrigin,
 };
 use sigo_protocol::{
     DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_PERMISSION_DENIED,
     METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP, METHOD_COMPARE_EXPLAINER_SOURCES,
-    METHOD_READ_EXPLAINER_SOURCE_DIFF,
+    METHOD_PROBE_EXPLAINER_FOLLOW_UP_RESPONDER, METHOD_READ_EXPLAINER_SOURCE_DIFF,
 };
+use sigo_service_client::explainer_delivery::FollowUpResponder;
 use tokio::sync::{Semaphore, watch};
 
 use crate::access::SessionCaller;
-use crate::explainer_follow_ups::save_authorization;
+use crate::explainer_follow_ups::{probe_responder, save_authorization};
 use crate::explainer_sources::{
     SourceChangeKind, SourceError, SourceOrigin, compare_sources, read_source_diff,
     registered_checkout, registered_checkouts, validate_origin, verify_repository_checkout,
@@ -142,6 +144,67 @@ pub(super) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: S
                 .await
             }
         });
+    }
+    {
+        let state = Arc::clone(&state);
+        let caller = caller.clone();
+        server.handle_unary_bytes(
+            METHOD_PROBE_EXPLAINER_FOLLOW_UP_RESPONDER,
+            move |body, ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    let request = decode::<ProbeFollowUpResponderRequest>(&body)?;
+                    caller.require_workbench_access(&state.access)?;
+                    if request.core_id.is_empty()
+                        || request.core_id.len() > 256
+                        || request.terminal_address.is_empty()
+                        || request.terminal_address.len() > 256
+                        || request.terminal_address.contains('/')
+                        || !matches!(request.agent.as_str(), "claude-code" | "codex")
+                        || request.conversation_id.is_empty()
+                        || request.conversation_id.len() > 256
+                    {
+                        return Err(FilesError::invalid_request(
+                            "Invalid follow-up responder probe request.",
+                        )
+                        .into_trailer());
+                    }
+                    let machine = Arc::clone(&state);
+                    run_guarded(
+                        &state,
+                        &caller,
+                        &ctx,
+                        &request.operation_id,
+                        DEADLINE,
+                        move |_cancel| {
+                            Box::pin(async move {
+                                let (responder, busy) = probe_responder(
+                                    &machine,
+                                    &request.core_id,
+                                    &request.terminal_address,
+                                    &request.agent,
+                                    &request.conversation_id,
+                                )
+                                .await;
+                                let kind = match responder {
+                                    FollowUpResponder::OriginalConversation => {
+                                        FollowUpResponderKind::OriginalConversation
+                                    }
+                                    FollowUpResponder::NewAgent => FollowUpResponderKind::NewAgent,
+                                };
+                                Ok(ProbeFollowUpResponderResponse {
+                                    responder: kind.into(),
+                                    busy,
+                                }
+                                .encode_to_vec())
+                            })
+                        },
+                    )
+                    .await
+                }
+            },
+        );
     }
     {
         let state = Arc::clone(&state);

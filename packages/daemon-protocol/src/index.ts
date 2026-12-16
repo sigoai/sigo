@@ -50,7 +50,7 @@ export {
 } from "./framing.ts";
 export * from "./conversations.ts";
 export * from "./files.ts";
-export { SourceChangeKind, SourceComparisonService } from "./gen/index.ts";
+export { FollowUpResponderKind, SourceChangeKind, SourceComparisonService } from "./gen/index.ts";
 export * from "./inbox.ts";
 export * from "./layout.ts";
 export * from "./model-access.ts";

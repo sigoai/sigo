@@ -32,7 +32,7 @@ function SignedInHome({ service }: { service: URL }) {
       <BrowserAccountServiceContext value={service}>
         <div className="absolute inset-0 flex flex-col text-fg">
           <AccountHeader service={service} name={session.user.name} image={session.user.image} />
-          <ExplainersView requested={search.explainers} standalone />
+          <ExplainersView requested={search.explainers} followUpId={search.followUp} standalone />
         </div>
       </BrowserAccountServiceContext>
     );

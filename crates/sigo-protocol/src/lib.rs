@@ -408,6 +408,8 @@ pub const METHOD_FILES_SET_OPEN_FILES: &str = "/sigo.files.v1.FilesService/SetOp
 pub const METHOD_FILES_SEARCH: &str = "/sigo.files.v1.FilesService/Search";
 pub const METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP: &str =
     "/sigo.files.v1.SourceComparisonService/AuthorizeFollowUp";
+pub const METHOD_PROBE_EXPLAINER_FOLLOW_UP_RESPONDER: &str =
+    "/sigo.files.v1.SourceComparisonService/ProbeFollowUpResponder";
 pub const METHOD_COMPARE_EXPLAINER_SOURCES: &str =
     "/sigo.files.v1.SourceComparisonService/CompareSources";
 pub const METHOD_READ_EXPLAINER_SOURCE_DIFF: &str =

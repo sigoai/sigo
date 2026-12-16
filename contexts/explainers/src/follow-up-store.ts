@@ -7,10 +7,12 @@ import type {
   ExplainerVersion,
   ExplainerVersionKey,
 } from "./contract.ts";
+import type { FollowUpWriteMode } from "./follow-up-api.ts";
 import {
   type FollowUp,
   type FollowUpList,
   type FollowUpResult,
+  type ReadFollowUp,
   type SignedFollowUp,
   type WithdrawFollowUp,
 } from "./follow-up-contract.ts";
@@ -20,11 +22,13 @@ import {
   type FollowUpJob,
   type FollowUpOutcome,
 } from "./follow-up-delivery-contract.ts";
+import { emitFollowUpInboxDelete, emitFollowUpInboxUpsert } from "./follow-up-inbox.ts";
 import { followUpHash, followUpSigningBytes, verifyFollowUpProof } from "./follow-up-proof.ts";
 import { FollowUpQueue } from "./follow-up-queue.ts";
 import type { ExplainerResult } from "./server.ts";
 import { markExplainerUsed } from "./store-lifecycle.ts";
 
+export { listFollowUpInboxItems } from "./follow-up-inbox.ts";
 export { followUpMigrations } from "./follow-up-queue.ts";
 
 export async function verifyFollowUpSource(
@@ -88,25 +92,34 @@ export class ExplainerFollowUps {
   }
 
   claim(scope: FollowUpDeliveryScope, input: FollowUpClaim): Promise<boolean> {
-    return this.updateDelivery(input.id, (queue) => queue.claim(scope, input));
+    return this.deps.exclusive(async () => {
+      this.deps.sync.ensureMigrated();
+      if (!this.deps.current(input.id)) return false;
+      return this.deps.sync.write(Date.now(), (system) =>
+        new FollowUpQueue(system.tx).claim(scope, input),
+      );
+    });
   }
 
   outcome(scope: FollowUpDeliveryScope, input: FollowUpOutcome): Promise<boolean> {
-    return this.updateDelivery(input.id, (queue) => queue.outcome(scope, input));
-  }
-
-  private updateDelivery(id: string, update: (queue: FollowUpQueue) => boolean): Promise<boolean> {
     return this.deps.exclusive(async () => {
       this.deps.sync.ensureMigrated();
-      if (!this.deps.current(id)) return false;
-      return this.deps.sync.write(Date.now(), (system) => update(new FollowUpQueue(system.tx)));
+      if (!this.deps.current(input.id)) return false;
+      const now = Date.now();
+      return this.deps.sync.write(now, (system) => {
+        const result = new FollowUpQueue(system.tx).outcome(scope, input, now);
+        if (result.accepted && result.inboxUpdated) {
+          emitFollowUpInboxUpsert(system, input.id, input.followUpId);
+        }
+        return result.accepted;
+      });
     });
   }
 
   enqueue(
     accountId: string,
     input: SignedFollowUp,
-    retarget: boolean,
+    mode: FollowUpWriteMode,
     days: ExplainerHistoryDays,
   ): Promise<FollowUpResult<FollowUp>> {
     return this.deps.exclusive(async () => {
@@ -115,20 +128,21 @@ export class ExplainerFollowUps {
       if (!summary) return { ok: false, code: "NOT_FOUND" };
       if (!(await verifyFollowUpProof(accountId, input)))
         return { ok: false, code: "INVALID_FOLLOW_UP_PROOF" };
-      if (!retarget || input.launch) {
+      if (mode !== "retarget" || input.launch) {
         const error = await verifyFollowUpSource(input, await this.deps.version(input, days));
         if (error) return { ok: false, code: error };
       }
       const digest = await followUpHash(followUpSigningBytes(accountId, input));
       const now = Date.now();
       return this.deps.sync.write(now, (system) => {
-        const { changed, ...result } = new FollowUpQueue(system.tx).write(
+        const { changed, clearedInbox, ...result } = new FollowUpQueue(system.tx).write(
           input,
-          retarget,
+          mode,
           digest,
           now,
         );
         if (changed) markExplainerUsed(system, summary, now);
+        if (clearedInbox) emitFollowUpInboxDelete(system, input.followUpId);
         return result;
       });
     });
@@ -140,6 +154,20 @@ export class ExplainerFollowUps {
       const summary = this.deps.current(input.id);
       if (!summary) return { ok: false, code: "NOT_FOUND" };
       return this.queue.withdraw(input);
+    });
+  }
+
+  markRead(input: ReadFollowUp): Promise<FollowUpResult<FollowUp>> {
+    return this.deps.exclusive(async () => {
+      this.deps.sync.ensureMigrated();
+      const summary = this.deps.current(input.id);
+      if (!summary) return { ok: false, code: "NOT_FOUND" };
+      const now = Date.now();
+      return this.deps.sync.write(now, (system) => {
+        const { changed, ...result } = new FollowUpQueue(system.tx).markRead(input, now);
+        if (changed) emitFollowUpInboxUpsert(system, input.id, input.followUpId);
+        return result;
+      });
     });
   }
 }

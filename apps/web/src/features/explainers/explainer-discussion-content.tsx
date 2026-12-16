@@ -34,6 +34,11 @@ export function ExplainerDiscussionContent({
   workspaceName: string | undefined;
 }) {
   const [selected, setSelected] = useState("Follow-ups");
+  const [lastFocused, setLastFocused] = useState(discussion.focusedFollowUpId);
+  if (discussion.focusedFollowUpId && discussion.focusedFollowUpId !== lastFocused) {
+    setLastFocused(discussion.focusedFollowUpId);
+    if (selected !== "Follow-ups") setSelected("Follow-ups");
+  }
   const shared = Boolean(comments.authorized && workspaceName);
   const active = shared ? selected : "Follow-ups";
   const commentMarks = locateExplainerComments(comments.items, discussion.model, displayed.version);
@@ -102,6 +107,11 @@ export function ExplainerDiscussionContent({
                 computer={discussion.target}
                 choose={discussion.choose}
                 trust={discussion.trust}
+                expectedResponder={discussion.expectedResponder}
+                originalBusy={discussion.originalBusy}
+                isOriginTarget={discussion.isOriginTarget}
+                originEnvironmentId={discussion.originEnvironmentId}
+                originAgent={discussion.originAgent}
                 pending={discussion.mutation.isPending}
                 error={discussion.mutation.isError}
                 errorMessage={
@@ -129,7 +139,11 @@ export function ExplainerDiscussionContent({
               items={discussion.items}
               computers={discussion.directory}
               marks={discussion.marks}
+              focusedFollowUpId={discussion.focusedFollowUpId}
+              originAgent={discussion.originAgent}
               openVersion={openVersion}
+              onReply={discussion.replyTo}
+              canReply={discussion.trust === "trusted"}
               withdraw={(item) => discussion.mutation.mutate({ kind: "withdraw", item })}
               failed={discussion.failed || (!discussion.activeDraft && discussion.mutation.isError)}
               errorMessage={

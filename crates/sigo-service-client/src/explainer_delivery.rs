@@ -88,13 +88,40 @@ pub enum FollowUpFailure {
     AgentExited,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FollowUpResponder {
+    OriginalConversation,
+    NewAgent,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum FollowUpOutcome {
-    Active { terminal: FollowUpTerminal },
-    Answered { answer: String },
-    Failed { failure: FollowUpFailure },
-    Revision { version: u32 },
+    Active {
+        terminal: FollowUpTerminal,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        responder: Option<FollowUpResponder>,
+    },
+    Answered {
+        answer: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        responder: Option<FollowUpResponder>,
+    },
+    #[serde(rename = "needs-you")]
+    NeedsYou {
+        question: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        choices: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        responder: Option<FollowUpResponder>,
+    },
+    Failed {
+        failure: FollowUpFailure,
+    },
+    Revision {
+        version: u32,
+    },
 }
 
 #[derive(Serialize)]

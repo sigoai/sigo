@@ -17,6 +17,11 @@ import { AgentMark } from "../../ui/index.ts";
 import { OperationApprovalCard } from "../../ui/operation-approval-card.tsx";
 import { useBotInboxActions } from "../bots/bots-api.ts";
 import {
+  EMPTY_EXPLAINER_FOLLOW_UP_INBOX,
+  InboxExplainerFollowUpDoneRows,
+  InboxExplainerFollowUpNeedsYouRows,
+} from "../explainers/explainer-follow-up-inbox.tsx";
+import {
   ExplainerPublicationConsentInboxRow,
   useExplainerPublicationConsent,
 } from "../explainers/explainer-publication-consent.tsx";
@@ -103,7 +108,11 @@ export function InboxBadge({
   workspaceItems?: readonly WorkspaceInboxItem[];
 }) {
   // Uses the same count definition as the Pane's "N more waiting" indicator (pane-status.ts), plus Bot and Workspace Needs you items.
-  const requestCount = useOwnerExplainers()?.replica?.publicRequests.length ?? 0;
+  const ownerExplainers = useOwnerExplainers();
+  const requestCount = ownerExplainers?.replica?.publicRequests.length ?? 0;
+  const followUpNeedsYouCount =
+    ownerExplainers?.replica?.followUpInbox.filter(({ status }) => status === "needs-you").length ??
+    0;
   const workbench = useWorkbench();
   const publishConsent = useExplainerPublicationConsent(workbench.client);
   const botAttentionCount = botTasks.filter((task) => task.inboxGroup === "attention").length;
@@ -111,6 +120,7 @@ export function InboxBadge({
     waitingEntries(state.inbox?.entries ?? []).length +
     botAttentionCount +
     requestCount +
+    followUpNeedsYouCount +
     workspaceItems.length +
     Number(publishConsent !== undefined) +
     (state.inbox?.approvals?.filter(({ state }) => state === "pending").length ?? 0);
@@ -145,7 +155,12 @@ export function InboxPanel({
   onReveal: () => void;
 }) {
   const client = useWorkbench();
-  const requestCount = useOwnerExplainers()?.replica?.publicRequests.length ?? 0;
+  const ownerExplainers = useOwnerExplainers();
+  const requestCount = ownerExplainers?.replica?.publicRequests.length ?? 0;
+  const followUpInbox = ownerExplainers?.replica?.followUpInbox ?? EMPTY_EXPLAINER_FOLLOW_UP_INBOX;
+  const followUpNeedsYou = followUpInbox.filter(({ status }) => status === "needs-you");
+  const followUpDone = followUpInbox.filter(({ status }) => status === "answered");
+  const hasFollowUpInbox = followUpNeedsYou.length > 0 || followUpDone.length > 0;
   const { markTaskRead } = useBotInboxActions();
   const focused = useFocusedTerminal();
   const peeked = useTerminalPeek()?.active;
@@ -183,6 +198,7 @@ export function InboxPanel({
       botTasks.length > 0 ||
       approvals.length > 0 ||
       requestCount > 0 ||
+      hasFollowUpInbox ||
       publishConsent !== undefined ||
       hasWorkspaceInbox);
   const now = useNow(hasInboxItems);
@@ -241,6 +257,7 @@ export function InboxPanel({
         botTasks.length === 0 &&
         !hasWorkspaceInbox &&
         !publishConsent &&
+        !hasFollowUpInbox &&
         requestCount === 0 && (
           <p aria-live="polite" className="m-0 px-2 text-body-sm text-fg-subtle">
             Loading Inbox…
@@ -250,6 +267,7 @@ export function InboxPanel({
         !inbox.fallback &&
         botTasks.length === 0 &&
         !hasWorkspaceInbox &&
+        !hasFollowUpInbox &&
         approvals.length === 0 &&
         requestCount === 0 &&
         !publishConsent &&
@@ -266,9 +284,10 @@ export function InboxPanel({
             ? workspaceItems.length +
               approvals.length +
               requestCount +
+              followUpNeedsYou.length +
               Number(publishConsent !== undefined)
             : section.group === "done"
-              ? workspaceNotifications.length
+              ? workspaceNotifications.length + followUpDone.length
               : 0;
         const leadingRows =
           section.group === "attention" ? (
@@ -281,6 +300,9 @@ export function InboxPanel({
                 />
               )}
               <InboxExplainerPublicRequests />
+              {followUpNeedsYou.length > 0 && (
+                <InboxExplainerFollowUpNeedsYouRows items={followUpNeedsYou} now={now} />
+              )}
               {approvals.map((approval) =>
                 approval.explainer && approval.state === "pending" ? (
                   <WorkspaceOrDeleteRequest key={approval.id} approval={approval} />
@@ -296,12 +318,20 @@ export function InboxPanel({
                 <WorkspaceInboxNeedsYouRows api={workspaceApi} items={workspaceItems} now={now} />
               )}
             </>
-          ) : workspaceApi && section.group === "done" && workspaceNotifications.length > 0 ? (
-            <WorkspaceInboxDoneRows
-              api={workspaceApi}
-              notifications={workspaceNotifications}
-              now={now}
-            />
+          ) : section.group === "done" &&
+            (followUpDone.length > 0 || (workspaceApi && workspaceNotifications.length > 0)) ? (
+            <>
+              {followUpDone.length > 0 && (
+                <InboxExplainerFollowUpDoneRows items={followUpDone} now={now} />
+              )}
+              {workspaceApi && workspaceNotifications.length > 0 && (
+                <WorkspaceInboxDoneRows
+                  api={workspaceApi}
+                  notifications={workspaceNotifications}
+                  now={now}
+                />
+              )}
+            </>
           ) : undefined;
         if (section.rows.length === 0 && groupBotRows.length === 0 && leadingCount === 0) {
           return null;

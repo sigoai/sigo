@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=list / list-shared / list-empty / search / inbox-request / reader / reader-shared / menu / offline / offline-uncached / selected / ask / ask-waiting / follow-ups / comments / share / share-private / review / review-secret / review-suspicious / review-update | android | partial | 6 |
+| view=list / list-shared / list-empty / search / inbox-request / reader / reader-shared / menu / offline / offline-uncached / selected / ask / ask-waiting / follow-ups / comments / share / share-private / review / review-secret / review-suspicious / review-update | android | partial | 5 |
 
 State screenshots (run `pnpm design:render AndroidExplainers` into `docs/design/export/AndroidExplainers/`, 2×, not committed):
 

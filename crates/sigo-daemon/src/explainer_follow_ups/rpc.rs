@@ -3,7 +3,7 @@ use std::sync::Arc;
 use prost::Message as _;
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
-use sigo_service_client::explainer_delivery::FollowUpOutcome;
+use sigo_service_client::explainer_delivery::{FollowUpOutcome, FollowUpResponder};
 
 use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger};
 use crate::agent_context::{AgentContext, classify_native_caller};
@@ -16,6 +16,10 @@ pub const ANSWER_METHOD: &str = "/sigo.explainers.v1.ExplainerService/Answer";
 pub struct AnswerRequest {
     #[prost(string, tag = "1")]
     pub answer: String,
+    #[prost(bool, tag = "2")]
+    pub needs_you: bool,
+    #[prost(string, repeated, tag = "3")]
+    pub choices: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]
@@ -39,9 +43,17 @@ pub(crate) async fn assignment_for_caller(
     let Some((_, attempt)) = find_assignment(state, peer).await? else {
         return Ok(None);
     };
-    if attempt.phase == ledger::Phase::Active
-        || matches!(attempt.outcome, Some(FollowUpOutcome::Answered { .. }))
-    {
+    if attempt.phase == ledger::Phase::Active {
+        return Ok(Some(ExplainerAssignment {
+            explainer_id: attempt.claim.id,
+            publish_id: attempt.claim.attempt,
+        }));
+    }
+    // Original conversation terminals return to normal publishing once the active follow-up settles.
+    if attempt.responder == Some(FollowUpResponder::OriginalConversation) {
+        return Ok(None);
+    }
+    if matches!(attempt.outcome, Some(FollowUpOutcome::Answered { .. })) {
         return Ok(Some(ExplainerAssignment {
             explainer_id: attempt.claim.id,
             publish_id: attempt.claim.attempt,
@@ -78,7 +90,7 @@ async fn find_assignment(
     if let Some(attempt) = attempt {
         return Ok(Some((scope, attempt)));
     }
-    // Core may have accepted the terminal before the worker records the pane in its ledger.
+    // Core may have accepted a new-agent terminal before the worker records the pane in its ledger.
     // Refuse an unbound publication until that assignment is visible.
     let (_, core) = state
         .streams
@@ -94,6 +106,25 @@ async fn find_assignment(
     }
     Ok(None)
 }
+
+fn validate_choices(raw: &[String], needs_you: bool) -> Result<Vec<String>, Trailer> {
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !needs_you || raw.len() > 4 {
+        return Err(invalid_answer());
+    }
+    let mut choices = Vec::with_capacity(raw.len());
+    for item in raw {
+        let trimmed = item.trim();
+        if trimmed.is_empty() || trimmed.encode_utf16().count() > 120 {
+            return Err(invalid_answer());
+        }
+        choices.push(trimmed.to_owned());
+    }
+    Ok(choices)
+}
+
 pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, peer: PeerCredentials) {
     server.handle_unary_bytes(ANSWER_METHOD, move |body, _ctx| {
         let state = Arc::clone(&state);
@@ -107,32 +138,57 @@ pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, peer: Pee
             if answer.is_empty() || answer.encode_utf16().count() > 8000 {
                 return Err(invalid_answer());
             }
-            let (scope, attempt) = find_assignment(&state, &peer)
-                .await?
-                .ok_or_else(permission_denied)?;
-            let db = ledger::open(&state.state_dir).map_err(|_| unavailable())?;
-            let response = AnswerResponse {
-                follow_up_id: attempt.claim.follow_up_id.clone(),
-            };
-            if let Some(FollowUpOutcome::Answered { answer: prior }) = &attempt.outcome
-                && prior == answer
-            {
-                return Ok(response.encode_to_vec());
+            let choices = validate_choices(&request.choices, request.needs_you)?;
+            for _ in 0..5 {
+                let (scope, attempt) = find_assignment(&state, &peer)
+                    .await?
+                    .ok_or_else(permission_denied)?;
+                let db = ledger::open(&state.state_dir).map_err(|_| unavailable())?;
+                let response = AnswerResponse {
+                    follow_up_id: attempt.claim.follow_up_id.clone(),
+                };
+                if !request.needs_you
+                    && let Some(FollowUpOutcome::Answered { answer: prior, .. }) = &attempt.outcome
+                    && prior == answer
+                {
+                    return Ok(response.encode_to_vec());
+                }
+                if request.needs_you
+                    && let Some(FollowUpOutcome::NeedsYou {
+                        question: prior,
+                        choices: prior_choices,
+                        ..
+                    }) = &attempt.outcome
+                    && prior == answer
+                    && *prior_choices == choices
+                {
+                    return Ok(response.encode_to_vec());
+                }
+                if attempt.phase != ledger::Phase::Active {
+                    return Err(permission_denied());
+                }
+                let responder = Some(attempt.responder.unwrap_or(FollowUpResponder::NewAgent));
+                let mut result = attempt.clone();
+                result.phase = ledger::Phase::Settled;
+                result.reported = false;
+                result.outcome = Some(if request.needs_you {
+                    FollowUpOutcome::NeedsYou {
+                        question: answer.to_owned(),
+                        choices: choices.clone(),
+                        responder,
+                    }
+                } else {
+                    FollowUpOutcome::Answered {
+                        answer: answer.to_owned(),
+                        responder,
+                    }
+                });
+                if ledger::save(&db, &scope, &attempt, &result).map_err(|_| unavailable())? {
+                    let _ = clean_bundle(&state.state_dir, &scope, &result);
+                    return Ok(response.encode_to_vec());
+                }
             }
-            if attempt.phase != ledger::Phase::Active {
-                return Err(permission_denied());
-            }
-            let mut result = attempt.clone();
-            result.phase = ledger::Phase::Settled;
-            result.reported = false;
-            result.outcome = Some(FollowUpOutcome::Answered {
-                answer: answer.to_owned(),
-            });
-            if !ledger::save(&db, &scope, &attempt, &result).map_err(|_| unavailable())? {
-                return Err(unavailable());
-            }
-            let _ = clean_bundle(&state.state_dir, &scope, &result);
-            Ok(response.encode_to_vec())
+            Err(unavailable())
         }
     });
 }

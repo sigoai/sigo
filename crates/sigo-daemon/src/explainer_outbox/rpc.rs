@@ -18,7 +18,7 @@ use sigo_service_client::explainers::{
 use uuid::Uuid;
 
 use crate::access::SessionCaller;
-use crate::conversations::rpc::resolve_caller_context;
+use crate::conversations::rpc::resolve_caller_context_with_pane_created;
 use crate::explainer_sources::{read_repository_origin, read_source_origin, register_checkout};
 use crate::peer::PeerOrigin;
 use crate::rpc_server::DaemonRpcState;
@@ -209,14 +209,18 @@ async fn publication(
     request: SubmitPublicationRequest,
 ) -> Result<Publication, Trailer> {
     let repository = source_repository(state, &request).await?;
-    let context = tokio::time::timeout(Duration::from_secs(3), resolve_caller_context(state, peer))
-        .await
-        .ok()
-        .filter(|context| {
-            context.service_origin.as_ref() == Some(&scope.service)
-                && context.account_id.as_ref() == Some(&scope.account)
-                && context.environment_id == scope.environment
-        });
+    let (context, pane_created_at) = tokio::time::timeout(
+        Duration::from_secs(3),
+        resolve_caller_context_with_pane_created(state, peer),
+    )
+    .await
+    .ok()
+    .filter(|(context, _)| {
+        context.service_origin.as_ref() == Some(&scope.service)
+            && context.account_id.as_ref() == Some(&scope.account)
+            && context.environment_id == scope.environment
+    })
+    .map_or((None, None), |(context, created)| (Some(context), created));
     let terminal = context
         .as_ref()
         .and_then(|context| context.terminal.as_ref())
@@ -243,6 +247,7 @@ async fn publication(
             repository,
         }),
         file_key,
+        pane_created_at,
     })
 }
 

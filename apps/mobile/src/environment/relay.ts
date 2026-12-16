@@ -1,16 +1,7 @@
 import { AddDeviceRefused } from "@sigo/access/client";
 import { type ChannelTicket } from "@sigo/access/contract";
-import {
-  createDaemonRpcClient,
-  isDaemonRpcError,
-  SourceComparisonService,
-  StatusCode,
-} from "@sigo/daemon-protocol";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
-import {
-  followUpAuthorizationPath,
-  followUpAuthorizationRequestSchema,
-} from "@sigo/explainers/contract";
+import { followUpAuthorizationPath, followUpResponderProbePath } from "@sigo/explainers/contract";
 import {
   ChannelPendingTrust,
   ChannelPrewarm,
@@ -68,50 +59,10 @@ const protoMobileHandlers = {
         const { openProtoInboxDisplayChannelRead } = await import("@sigo/terminals/proto-inbox");
         return openProtoInboxDisplayChannelRead(session, body, options.signal);
       }
-      if (path === followUpAuthorizationPath) {
-        const parsed = followUpAuthorizationRequestSchema.safeParse(body);
-        const encodeJson = (status: number, payload: unknown) => {
-          const bytes = encoder.encode(JSON.stringify(payload));
-          return {
-            head: { status, headers: { "content-type": "application/json" } },
-            body: {
-              async *[Symbol.asyncIterator]() {
-                yield bytes;
-              },
-            },
-          };
-        };
-        if (!parsed.success) return encodeJson(400, { code: "invalid_request" });
-        const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-        try {
-          const operationId =
-            globalThis.crypto?.randomUUID?.() ?? (await import("expo-crypto")).randomUUID();
-          const result = await rpc.unary(
-            SourceComparisonService.method.authorizeFollowUp,
-            { operationId, ...parsed.data },
-            { ...(options.signal && { signal: options.signal }), deadlineMs: 11_000 },
-          );
-          return encodeJson(200, { capability: result.capability });
-        } catch (error) {
-          if (isDaemonRpcError(error)) {
-            const status =
-              error.status === StatusCode.UNAUTHENTICATED
-                ? 401
-                : error.status === StatusCode.PERMISSION_DENIED
-                  ? 403
-                  : error.status === StatusCode.NOT_FOUND
-                    ? 404
-                    : error.status === StatusCode.INVALID_ARGUMENT
-                      ? 400
-                      : 503;
-            return encodeJson(status, {
-              code: error.domainCode || "follow_up_authorization_unavailable",
-            });
-          }
-          return encodeJson(503, { code: "follow_up_authorization_unavailable" });
-        } finally {
-          rpc.dispose();
-        }
+      if (path === followUpAuthorizationPath || path === followUpResponderProbePath) {
+        const { openMobileExplainerChannelRequest } =
+          await import("../explainers/explainer-proto-channel.ts");
+        return openMobileExplainerChannelRequest(session, path, body, options.signal);
       }
       if (PROTO_MOBILE_INBOX_PATHS.has(path)) {
         const { callProtoInboxChannelRoute } = await import("@sigo/terminals/proto-inbox");

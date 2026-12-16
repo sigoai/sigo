@@ -9,7 +9,7 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 
-const HELP: &str = "sigo explainer answer --stdin";
+const HELP: &str = "sigo explainer answer --stdin [--needs-you] [--choice <LABEL>]...";
 const TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Serialize)]
@@ -17,16 +17,22 @@ struct AnswerReceipt {
     #[serde(rename = "type")]
     record_type: &'static str,
     follow_up_id: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    needs_you: bool,
 }
 
-pub fn run(output: &mut OutputWriter<'_>) -> ExitCode {
-    match save(output) {
+pub fn run(needs_you: bool, choices: Vec<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+    match save(needs_you, choices, output) {
         Ok(()) => ExitCode::Success,
         Err(error) => output.failure(&error),
     }
 }
 
-fn save(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+fn save(
+    needs_you: bool,
+    raw_choices: Vec<String>,
+    output: &mut OutputWriter<'_>,
+) -> Result<(), CliError> {
     let mut answer = String::new();
     io::stdin()
         .take(32_001)
@@ -46,11 +52,32 @@ fn save(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
             HELP,
         ));
     }
+    if raw_choices.len() > 4 {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "Provide at most 4 choices.",
+            HELP,
+        ));
+    }
+    let mut choices = Vec::with_capacity(raw_choices.len());
+    for item in raw_choices {
+        let label = item.trim();
+        if label.is_empty() || label.encode_utf16().count() > 120 {
+            return Err(CliError::new(
+                ErrorCode::Usage,
+                "Each choice must be 1 to 120 characters.",
+                HELP,
+            ));
+        }
+        choices.push(label.to_owned());
+    }
     let runtime = build_runtime()?;
     let result = runtime
         .block_on(async {
             let client = LocalDaemonClient::connect(&cli_state_dir(), TIMEOUT).await?;
-            let receipt = client.answer_explainer(trimmed.to_owned(), TIMEOUT).await;
+            let receipt = client
+                .answer_explainer(trimmed.to_owned(), needs_you, choices, TIMEOUT)
+                .await;
             client.close();
             receipt
         })
@@ -65,8 +92,13 @@ fn save(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
         &AnswerReceipt {
             record_type: "explainer_answer",
             follow_up_id: result.follow_up_id,
+            needs_you,
         },
-        "Answer saved.",
+        if needs_you {
+            "Clarifying question saved."
+        } else {
+            "Answer saved."
+        },
     );
     Ok(())
 }

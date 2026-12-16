@@ -8,6 +8,8 @@ import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contr
 import {
   followUpAuthorizationPath,
   followUpAuthorizationRequestSchema,
+  followUpResponderProbePath,
+  followUpResponderProbeRequestSchema,
 } from "../../../contexts/explainers/src/contract.ts";
 import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "../../../contexts/terminals/src/contract.ts";
 import {
@@ -16,6 +18,7 @@ import {
   encodeOpenHeader,
   EnvironmentService,
   EnvironmentStreamService,
+  FollowUpResponderKind,
   isDaemonRpcError,
   LayoutService,
   SourceComparisonService,
@@ -183,6 +186,39 @@ async function dispatchProtoRouteOnSession(
         if (error.status === StatusCode.UNAUTHENTICATED) return { status: 401, body: { code } };
         if (error.status === StatusCode.PERMISSION_DENIED) return { status: 403, body: { code } };
         if (error.status === StatusCode.NOT_FOUND) return { status: 404, body: { code } };
+        if (error.status === StatusCode.INVALID_ARGUMENT) return { status: 400, body: { code } };
+        return { status: 503, body: { code } };
+      }
+      return mapProtoAccessError(error);
+    } finally {
+      rpc.dispose();
+    }
+  }
+  if (path === followUpResponderProbePath) {
+    const parsed = followUpResponderProbeRequestSchema.safeParse(body);
+    if (!parsed.success) return { status: 400, body: { code: "invalid_request" } };
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const result = await rpc.unary(
+        SourceComparisonService.method.probeFollowUpResponder,
+        parsed.data,
+        { ...(signal && { signal }), deadlineMs: 15_000 },
+      );
+      return {
+        status: 200,
+        body: {
+          responder:
+            result.responder === FollowUpResponderKind.ORIGINAL_CONVERSATION
+              ? "original-conversation"
+              : "new-agent",
+          busy: result.busy,
+        },
+      };
+    } catch (error) {
+      if (isDaemonRpcError(error)) {
+        const code = error.domainCode || "follow_up_probe_unavailable";
+        if (error.status === StatusCode.UNAUTHENTICATED) return { status: 401, body: { code } };
+        if (error.status === StatusCode.PERMISSION_DENIED) return { status: 403, body: { code } };
         if (error.status === StatusCode.INVALID_ARGUMENT) return { status: 400, body: { code } };
         return { status: 503, body: { code } };
       }

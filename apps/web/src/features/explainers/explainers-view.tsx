@@ -14,22 +14,32 @@ import type { useExplainerReplica } from "./use-explainer-replica.ts";
 
 export function ExplainersView({
   requested,
+  followUpId,
   standalone = false,
 }: {
   requested: string;
+  followUpId?: string | undefined;
   standalone?: boolean;
 }) {
   const owner = useOwnerExplainers();
   return owner ? (
-    <ExplainersRoute requested={requested} standalone={standalone} />
+    <ExplainersRoute requested={requested} followUpId={followUpId} standalone={standalone} />
   ) : (
     <OwnerExplainersProvider>
-      <ExplainersRoute requested={requested} standalone={standalone} />
+      <ExplainersRoute requested={requested} followUpId={followUpId} standalone={standalone} />
     </OwnerExplainersProvider>
   );
 }
 
-function ExplainersRoute({ requested, standalone }: { requested: string; standalone: boolean }) {
+function ExplainersRoute({
+  requested,
+  followUpId,
+  standalone,
+}: {
+  requested: string;
+  followUpId?: string | undefined;
+  standalone: boolean;
+}) {
   const owner = useOwnerExplainers();
   if (!owner) return null;
   const { access, replica } = owner;
@@ -48,6 +58,7 @@ function ExplainersRoute({ requested, standalone }: { requested: string; standal
       access={access}
       replica={replica}
       requested={requested}
+      followUpId={followUpId}
       standalone={standalone}
     />
   );
@@ -57,11 +68,13 @@ function ExplainersContent({
   access,
   replica,
   requested,
+  followUpId,
   standalone,
 }: {
   access: ReturnType<typeof useExplainerAccess>;
   replica: ReturnType<typeof useExplainerReplica>;
   requested: string;
+  followUpId?: string | undefined;
   standalone: boolean;
 }) {
   const navigate = useNavigate();
@@ -96,6 +109,7 @@ function ExplainersContent({
         <ExplainerReader
           key={JSON.stringify([access.origin, access.accountId, requested])}
           id={requested}
+          followUpId={followUpId}
           summary={replica?.rows.find(({ id }) => id === requested)}
           replica={replica}
           access={access}

@@ -149,12 +149,21 @@ pub(crate) async fn resolve_caller_context(
     state: &DaemonRpcState,
     peer: &PeerCredentials,
 ) -> GetCallerContextResponse {
+    resolve_caller_context_with_pane_created(state, peer)
+        .await
+        .0
+}
+
+pub(crate) async fn resolve_caller_context_with_pane_created(
+    state: &DaemonRpcState,
+    peer: &PeerCredentials,
+) -> (GetCallerContextResponse, Option<u64>) {
     let Some(link) = read_environment_snapshot(&state.state_dir)
         .ok()
         .flatten()
         .filter(|link| link.unlinked_at.is_none())
     else {
-        return GetCallerContextResponse::default();
+        return (GetCallerContextResponse::default(), None);
     };
     let environment_id = link.environment_id;
     let mut response = GetCallerContextResponse {
@@ -164,6 +173,7 @@ pub(crate) async fn resolve_caller_context(
         account_id: Some(link.account_id),
         service_origin: Some(link.service_origin),
     };
+    let mut pane_created_at = None;
     if let AgentContext::Agent(pane) =
         classify_native_caller(peer, &state.streams, &environment_id).await
     {
@@ -174,8 +184,9 @@ pub(crate) async fn resolve_caller_context(
         };
         response.conversation = caller_conversation(state, &pane, &terminal).await;
         response.terminal = Some(terminal);
+        pane_created_at = pane.created_at;
     }
-    response
+    (response, pane_created_at)
 }
 
 pub(crate) async fn caller_conversation(

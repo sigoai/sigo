@@ -11,9 +11,10 @@ export const explainerSearchSchema = z.object({
     .union([z.literal(EXPLAINER_LIST), z.uuid()])
     .optional()
     .catch(undefined),
+  followUp: z.uuid().optional().catch(undefined),
 });
 
-export function explainerLink(id: string = EXPLAINER_LIST) {
+export function explainerLink(id: string = EXPLAINER_LIST, followUpId?: string) {
   return {
     to: ".",
     search: ({ core, service, space }: Record<string, unknown>) => ({
@@ -21,6 +22,7 @@ export function explainerLink(id: string = EXPLAINER_LIST) {
       service: typeof service === "string" ? service : undefined,
       space,
       explainers: id,
+      followUp: followUpId,
     }),
   } as const;
 }
@@ -42,7 +44,11 @@ export function workspaceExplainerHref(
 export function closeExplainerLink() {
   return {
     to: ".",
-    search: (previous: Record<string, unknown>) => ({ ...previous, explainers: undefined }),
+    search: (previous: Record<string, unknown>) => ({
+      ...previous,
+      explainers: undefined,
+      followUp: undefined,
+    }),
   } as const;
 }
 
