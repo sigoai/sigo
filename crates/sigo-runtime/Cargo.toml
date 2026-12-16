@@ -7,31 +7,22 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
-base64 = "0.22"
-herdr-client = { version = "0.1.0", path = "../herdr-client" }
-prost = "0.14"
-reqwest = { version = "0.12", default-features = false, features = [
-  "http2",
-  "json",
-  "rustls-tls-webpki-roots-no-provider",
-] }
-rusqlite = { version = "0.44", features = ["bundled"] }
-rustls = { version = "0.23", default-features = false, features = [
-  "aws_lc_rs",
-  "logging",
-  "std",
-  "tls12",
-] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha2 = "0.10"
-sigo-channel = { version = "0.1.0", path = "../sigo-channel" }
-sigo-protocol = { version = "0.1.0", path = "../sigo-protocol" }
-sigo-service-client = { version = "0.1.0", path = "../sigo-service-client" }
-sigo-store = { version = "0.1.0", path = "../sigo-store" }
-thiserror = "2"
-tokio = { version = "1", features = [
+aws-lc-rs.workspace = true
+base64.workspace = true
+herdr-client.workspace = true
+prost.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "rustls-tls-webpki-roots-no-provider"] }
+rusqlite.workspace = true
+rustls = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+sigo-channel.workspace = true
+sigo-protocol.workspace = true
+sigo-service-client.workspace = true
+sigo-store.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = [
   "io-util",
   "net",
   "process",
@@ -41,13 +32,13 @@ tokio = { version = "1", features = [
   "sync",
   "time",
 ] }
-tracing = "0.1"
-url = "2"
-uuid = { version = "1", features = ["v4"] }
-webpki-roots = "1"
+tracing.workspace = true
+url.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+webpki-roots.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc.workspace = true
 
 [lints]
 workspace = true

@@ -5,13 +5,13 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use sigo_channel::error::RpcError;
 use sigo_channel::rpc::RpcCallOptions;
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::explainer_outbox::METHOD_SUBMIT_EXPLAINER_PUBLICATION;
 use sigo_daemon::explainer_sources::read_source_origin;
 use sigo_daemon::files::remote_machine::build_hardened_readonly_git_args;
+use sigo_daemon::paths::sha256_hex;
 use sigo_protocol::explainers::v1::{
     SubmitPublicationRequest, SubmitPublicationResponse, submit_publication_response::Outcome,
 };
@@ -205,10 +205,7 @@ async fn publish(
         title: title.to_owned(),
         html: html.to_owned(),
         source_note: source_note.to_owned(),
-        file_key: Some(format!(
-            "{:x}",
-            Sha256::digest(path.as_os_str().as_encoded_bytes())
-        )),
+        file_key: Some(sha256_hex(path.as_os_str().as_encoded_bytes())),
         repository_root: repo.as_ref().map(|repo| repo.root.clone()),
         repository_commit: repo.as_ref().map(|repo| repo.commit.clone()),
         source_files: repo.map(|repo| repo.source_files).unwrap_or_default(),

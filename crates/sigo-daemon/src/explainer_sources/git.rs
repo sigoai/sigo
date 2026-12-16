@@ -1,12 +1,12 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 use url::Url;
 
 use crate::files::local_source::{GitRunOutcome, run_local_git_full};
 use crate::files::remote_machine::build_hardened_readonly_git_args;
+use crate::paths::sha256_hex;
 
 use super::{SourceError, is_oid};
 
@@ -242,8 +242,7 @@ fn remote_identity(raw: &str) -> Option<String> {
         .port()
         .map(|port| format!(":{port}"))
         .unwrap_or_default();
-    Some(format!(
-        "{:x}",
-        Sha256::digest(format!("{host}{explicit_port}{path}").as_bytes())
+    Some(sha256_hex(
+        format!("{host}{explicit_port}{path}").as_bytes(),
     ))
 }

@@ -45,6 +45,8 @@ const CHECKS = [
     ],
   },
   { tool: "cargo-deny", args: ["deny", "check"] },
+  // --with-metadata resolves renamed library targets; ignores live in [workspace.metadata.cargo-machete].
+  { tool: "cargo-machete", args: ["machete", "--with-metadata"] },
 ];
 
 /** Tools a local run may lack; every other required tool is a hard error. */

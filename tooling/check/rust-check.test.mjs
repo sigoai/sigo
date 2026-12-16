@@ -66,6 +66,7 @@ test("a complete toolchain runs nextest and then doctests", () => {
   assert.equal(commands[nextest + 1], "cargo test --doc --locked --workspace");
   assert.ok(commands.includes("cargo fmt --all --check"));
   assert.ok(commands.includes("cargo deny check"));
+  assert.ok(commands.includes("cargo machete --with-metadata"));
   assert.ok(
     commands.includes(
       "cargo clippy --locked -p sigo-terminal-renderer --target wasm32-unknown-unknown -- -D warnings",
