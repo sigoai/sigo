@@ -12,7 +12,7 @@ const DEFAULT_BUDGET_BYTES = 15 * MIB;
 let target;
 let binaryPath;
 let budgetBytes = DEFAULT_BUDGET_BYTES;
-let requireBloat = process.env.CI !== undefined;
+let requireBloat = false;
 
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {

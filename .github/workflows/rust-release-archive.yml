@@ -115,7 +115,13 @@ jobs:
         with:
           workspaces: .
       - name: Build stripped macOS Rust release binary and packager
+        env:
+          SIGN: ${{ needs.validate-inputs.outputs.sign }}
+          SIGO_RUNTIME_RELEASE_VERSION: ${{ needs.validate-inputs.outputs.version }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ needs.validate-inputs.outputs.sign == 'true' && vars.SIGO_RUNTIME_PUBLIC_KEY || '' }}
         run: |
+          set -euo pipefail
+          if [[ "$SIGN" == "true" ]]; then test -n "$SIGO_RUNTIME_PUBLIC_KEY"; fi
           cargo build --release --locked --target "$TARGET" -p sigo
           cargo build --release --locked -p sigo-release
       - name: Enforce <= 15 MiB executable size budget with cargo-bloat
@@ -202,7 +208,13 @@ jobs:
         with:
           workspaces: .
       - name: Build static Linux musl (+ mimalloc) release binary and packager
+        env:
+          SIGN: ${{ needs.validate-inputs.outputs.sign }}
+          SIGO_RUNTIME_RELEASE_VERSION: ${{ needs.validate-inputs.outputs.version }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ needs.validate-inputs.outputs.sign == 'true' && vars.SIGO_RUNTIME_PUBLIC_KEY || '' }}
         run: |
+          set -euo pipefail
+          if [[ "$SIGN" == "true" ]]; then test -n "$SIGO_RUNTIME_PUBLIC_KEY"; fi
           cargo build --release --locked --target "$TARGET" -p sigo
           cargo build --release --locked -p sigo-release
       - name: Enforce <= 15 MiB executable size budget with cargo-bloat

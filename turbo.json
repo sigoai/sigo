@@ -99,7 +99,7 @@
       "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"]
     },
     "//#test:tooling": {
-      "dependsOn": ["@sigo/state#build"],
+      "dependsOn": ["@sigo/state#build", "//#proto:gen"],
       "inputs": ["$TURBO_DEFAULT$", "pnpm-lock.yaml"],
       "outputs": [],
       "env": [

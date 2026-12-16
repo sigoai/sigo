@@ -103,6 +103,7 @@ jobs:
           rust: "false"
           terminal-vt: "false"
           playwright-cache: "false"
+      - run: pnpm proto:gen
       - run: pnpm types:check
   mobile-bundle:
     needs: plan
