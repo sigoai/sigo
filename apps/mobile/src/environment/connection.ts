@@ -1,5 +1,6 @@
 import type { EnvironmentReply, WaitingApproval } from "@sigo/access/client";
 import type { ApprovalStatus } from "@sigo/access/contract";
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import type { TopicCursor, TopicState } from "@sigo/relay/contract";
 
 import type { MobileAccessLease } from "../security/access-scopes.ts";
@@ -46,6 +47,11 @@ export interface EnvironmentConnection {
   enableEnrollment?(): void;
   approvalStatus?(waiting?: WaitingApproval): ApprovalStatus | undefined;
   cancelApproval?(signal: AbortSignal, verificationCode?: string): Promise<void>;
+}
+
+/** A connection whose context clients call typed RPCs over the Secure channel. */
+export interface RpcEnvironmentConnection extends EnvironmentConnection {
+  readonly rpc: DaemonRpcClient;
 }
 
 export { type WaitingApproval };

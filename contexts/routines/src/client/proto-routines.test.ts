@@ -1,66 +1,55 @@
 import {
-  createDaemonRpcClient,
   createDaemonRpcServer,
+  createDaemonRpcSession,
   DaemonRpcError,
   RoutinesService,
   ROUTINE_NOT_FOUND_DOMAIN_CODE,
   StatusCode,
   VERSION_CONFLICT_DOMAIN_CODE,
+  type DaemonRpcClient,
+  type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
-import { openLocalSession, type Carrier } from "@sigo/secure-channel";
+import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { describe, expect, it } from "vitest";
 
-import type { RoutineApiTransport } from "../client.ts";
-import { ROUTINE_API_PATHS } from "../contract.ts";
 import {
-  callProtoRoutineRoute,
-  createProtoRoutineTransport,
-  ProtoRoutineRpcError,
+  checkConditions,
+  claimProposalWebhookUrl,
+  createRoutine,
+  deleteRoutine,
+  getRoutine,
+  ingestSealedWebhook,
+  listRoutines,
+  runRoutineNow,
+  setBotRoutineMute,
+  toggleRoutine,
+  updateRoutine,
 } from "./proto-routines.ts";
 
-function createInMemoryCarrierPair(): [Carrier, Carrier] {
-  const listenersA = new Set<(frame: Uint8Array) => void>();
-  const listenersB = new Set<(frame: Uint8Array) => void>();
-  const closeA = new Set<(error?: Error) => void>();
-  const closeB = new Set<(error?: Error) => void>();
-  let closed = false;
-
-  const make = (
-    ownListeners: Set<(frame: Uint8Array) => void>,
-    peerListeners: Set<(frame: Uint8Array) => void>,
-    ownClose: Set<(error?: Error) => void>,
-    peerClose: Set<(error?: Error) => void>,
-  ): Carrier => ({
-    maxFrameSize: 65_536,
-    async open() {},
-    async writable() {},
-    async send(frame) {
-      if (closed) throw new Error("closed");
-      const copy = new Uint8Array(frame);
-      queueMicrotask(() => {
-        for (const fn of peerListeners) fn(copy);
-      });
-    },
-    close() {
-      if (closed) return;
-      closed = true;
-      for (const fn of ownClose) fn();
-      for (const fn of peerClose) fn();
-    },
-    onMessage(fn) {
-      ownListeners.add(fn);
-      return () => ownListeners.delete(fn);
-    },
-    onClose(fn) {
-      ownClose.add(fn);
-      return () => ownClose.delete(fn);
-    },
+async function connectRpc(): Promise<{
+  readonly rpc: DaemonRpcClient;
+  readonly server: DaemonRpcServer;
+  close(): void;
+}> {
+  const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
+  const [clientSession, serverSession] = await Promise.all([
+    openLocalSession(clientCarrier, "initiator"),
+    openLocalSession(serverCarrier, "responder"),
+  ]);
+  const server = createDaemonRpcServer(serverSession);
+  const session = createDaemonRpcSession({
+    open: (options) => clientSession.openStream(options),
+    isGateError: () => false,
   });
-
-  return [
-    make(listenersA, listenersB, closeA, closeB),
-    make(listenersB, listenersA, closeB, closeA),
-  ];
+  return {
+    rpc: session.rpc,
+    server,
+    close() {
+      server.dispose();
+      clientSession.close();
+      serverSession.close();
+    },
+  };
 }
 
 const SAMPLE_ROUTINE_PROTO = {
@@ -96,10 +85,8 @@ const SAMPLE_ROUTINE_PROTO = {
 };
 
 describe("proto-routines client", () => {
-  it("round-trips all 11 Routine RPC routes over DaemonRpcClient", async () => {
-    const [clientCarrier, serverCarrier] = createInMemoryCarrierPair();
-    const serverSession = await openLocalSession(serverCarrier, "responder");
-    const server = createDaemonRpcServer(serverSession);
+  it("round-trips every Routine RPC over the gated session", async () => {
+    const { rpc, server, close } = await connectRpc();
 
     server.handleUnary(RoutinesService.method.listRoutines, () => ({
       routines: [SAMPLE_ROUTINE_PROTO],
@@ -182,11 +169,8 @@ describe("proto-routines client", () => {
       routineId: "",
     }));
 
-    const clientSession = await openLocalSession(clientCarrier, "initiator");
-    const rpc = createDaemonRpcClient(clientSession, { acceptServerStreams: false });
-
     try {
-      const listed = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.list, {
+      const listed = await listRoutines(rpc, {
         botId: SAMPLE_ROUTINE_PROTO.botId,
       });
       expect(listed).toMatchObject({
@@ -194,12 +178,12 @@ describe("proto-routines client", () => {
         nextScheduledWakeAt: 1_700_000_060_000,
       });
 
-      const detail = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.get, {
+      const detail = await getRoutine(rpc, {
         routineId: SAMPLE_ROUTINE_PROTO.id,
       });
       expect(detail).toMatchObject({ outputs: [{ id: "rout_112233445566" }] });
 
-      const created = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.create, {
+      const created = await createRoutine(rpc, {
         botId: SAMPLE_ROUTINE_PROTO.botId,
         name: "Nightly Audit",
         instructions: "Check open issues.",
@@ -209,35 +193,35 @@ describe("proto-routines client", () => {
         oneTimeWebhookUrl: "https://hooks.sigo.sh/wh/wh_testtoken1234567890",
       });
 
-      const updated = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.update, {
+      const updated = await updateRoutine(rpc, {
         routineId: SAMPLE_ROUTINE_PROTO.id,
         expectedVersion: 1,
         name: "Updated",
       });
       expect(updated).toMatchObject({ routine: { version: 2, name: "Updated" } });
 
-      const toggled = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.toggle, {
+      const toggled = await toggleRoutine(rpc, {
         routineId: SAMPLE_ROUTINE_PROTO.id,
         enabled: false,
       });
       expect(toggled).toMatchObject({ routine: { enabled: false } });
 
-      const deleted = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.remove, {
+      const deleted = await deleteRoutine(rpc, {
         routineId: SAMPLE_ROUTINE_PROTO.id,
       });
       expect(deleted).toEqual({ deleted: true, routineId: SAMPLE_ROUTINE_PROTO.id });
 
-      const ran = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.runNow, {
+      const ran = await runRoutineNow(rpc, {
         routineId: SAMPLE_ROUTINE_PROTO.id,
       });
       expect(ran).toMatchObject({ executed: true, queued: false });
 
-      const checked = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.checkConditions, {
+      const checked = await checkConditions(rpc, {
         force: true,
       });
       expect(checked).toMatchObject({ checked: [{ state: "armed", value: 0 }] });
 
-      const ingested = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.ingestWebhook, {
+      const ingested = await ingestSealedWebhook(rpc, {
         delivery: {
           deliveryId: "11111111-2222-4333-8444-555555555555",
           routeId: "66666666-7777-4888-8999-aaaaaaaaaaaa",
@@ -252,28 +236,23 @@ describe("proto-routines client", () => {
       });
       expect(ingested).toMatchObject({ outcome: "processed", ack: true });
 
-      const muted = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.setMute, {
+      const muted = await setBotRoutineMute(rpc, {
         botId: SAMPLE_ROUTINE_PROTO.botId,
         muted: false,
       });
       expect(muted).toEqual({ botId: SAMPLE_ROUTINE_PROTO.botId, notificationsMuted: false });
 
-      const claimed = await callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.claimProposalUrl, {
+      const claimed = await claimProposalWebhookUrl(rpc, {
         cardId: "card_1",
       });
       expect(claimed).toEqual({ oneTimeWebhookUrl: null, routineId: null });
     } finally {
-      rpc.dispose();
-      clientSession.close();
-      server.dispose();
-      serverSession.close();
+      close();
     }
   });
 
-  it("maps domain RPC errors and falls back for unknown paths", async () => {
-    const [clientCarrier, serverCarrier] = createInMemoryCarrierPair();
-    const serverSession = await openLocalSession(serverCarrier, "responder");
-    const server = createDaemonRpcServer(serverSession);
+  it("preserves RPC domain errors", async () => {
+    const { rpc, server, close } = await connectRpc();
 
     server.handleUnary(RoutinesService.method.getRoutine, () => {
       throw new DaemonRpcError(
@@ -290,36 +269,18 @@ describe("proto-routines client", () => {
       );
     });
 
-    const clientSession = await openLocalSession(clientCarrier, "initiator");
-    const rpc = createDaemonRpcClient(clientSession, { acceptServerStreams: false });
     try {
+      await expect(getRoutine(rpc, { routineId: "rtn_missing12345" })).rejects.toMatchObject({
+        domainCode: ROUTINE_NOT_FOUND_DOMAIN_CODE,
+      });
       await expect(
-        callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.get, { routineId: "rtn_missing12345" }),
-      ).rejects.toBeInstanceOf(ProtoRoutineRpcError);
-      await expect(
-        callProtoRoutineRoute(rpc, ROUTINE_API_PATHS.update, {
+        updateRoutine(rpc, {
           routineId: "rtn_missing12345",
           expectedVersion: 1,
         }),
       ).rejects.toMatchObject({ domainCode: VERSION_CONFLICT_DOMAIN_CODE });
-
-      const fallbackCalls: string[] = [];
-      const fallback: RoutineApiTransport = {
-        async postJson(path) {
-          fallbackCalls.push(path);
-          return { ok: true };
-        },
-      };
-      const transport = createProtoRoutineTransport(() => {
-        throw new Error("should not open carrier for non-routine path");
-      }, fallback);
-      await expect(transport.postJson("/api/other", {})).resolves.toEqual({ ok: true });
-      expect(fallbackCalls).toEqual(["/api/other"]);
     } finally {
-      rpc.dispose();
-      clientSession.close();
-      server.dispose();
-      serverSession.close();
+      close();
     }
   });
 });

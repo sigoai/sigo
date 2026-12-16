@@ -32,11 +32,11 @@ import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
 import { LocalOwnerRequired } from "../environment/channel-port.ts";
 import {
   computerClient,
-  ensureLocalProtocolReady,
   type ComputerScope,
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
 import { getEnvironmentProjectionStore } from "../environment/environment-projection.ts";
+import { ensureLocalProtocolReady } from "../environment/local-protocol.ts";
 import { RemoteAccessRefused, remoteRefusal } from "../environment/remote-access.ts";
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";

@@ -90,13 +90,7 @@ vi.mock("../../ui/index.ts", async () => {
 });
 
 vi.mock("../../environment/relay.ts", () => ({
-  relayConnectionFor: () => ({ id: "env-key" }),
-}));
-
-vi.mock("../../environment-api.ts", () => ({
-  createMobileBotTransport: () => ({
-    postJson: (path: string, body: Record<string, unknown>) => transport.postJson(path, body),
-  }),
+  relayConnectionFor: () => ({ id: "env-key", rpc: transport.rpc }),
 }));
 
 const { AddProviderSheet } = await import("./add-provider-sheet.tsx");
@@ -199,7 +193,7 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     expect(manageTexts).toContain("Disconnect");
     expect(manageTexts).toContain("Replace key");
 
-    // 2. Check again calls /api/models/credentials/recheck and reports failures inline.
+    // 2. Check again calls RecheckCredential and reports failures inline.
     transport.nextRecheckResult = {
       ok: true,
       response: {
@@ -215,9 +209,7 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     });
     await flush();
 
-    expect(
-      transport.postRequests.find((r) => r.path === "/api/models/credentials/recheck")?.body,
-    ).toEqual({
+    expect(transport.postRequests.find((r) => r.method === "RecheckCredential")?.body).toEqual({
       credentialId: "cred_anth_1",
     });
     expect(allTexts(root).some((t) => t.includes("Anthropic is busy with this key."))).toBe(true);
@@ -250,7 +242,7 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     expect(allTexts(root).some((t) => t.includes("Anthropic didn't accept this key."))).toBe(true);
     expect(allTexts(root)).toContain("••••4f2a");
 
-    // 4. Replace key -> success calls /api/models/credentials/replace and returns to manage with new last4.
+    // 4. Replace key -> success calls ReplaceCredential and returns to manage with new last4.
     transport.nextReplaceResult = {
       ok: true,
       response: {
@@ -273,9 +265,7 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     });
     await flush();
 
-    const replaceCalls = transport.postRequests.filter(
-      (r) => r.path === "/api/models/credentials/replace",
-    );
+    const replaceCalls = transport.postRequests.filter((r) => r.method === "ReplaceCredential");
     expect(replaceCalls).toHaveLength(2);
     expect(replaceCalls[1]?.body).toMatchObject({
       credentialId: "cred_anth_1",
@@ -316,9 +306,7 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     });
     await flush();
 
-    expect(
-      transport.postRequests.find((r) => r.path === "/api/models/credentials/disconnect")?.body,
-    ).toEqual({
+    expect(transport.postRequests.find((r) => r.method === "DisconnectCredential")?.body).toEqual({
       credentialId: "cred_anth_1",
       replacement: {
         mode: "subscription_cli",
@@ -413,9 +401,7 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     });
     await flush();
 
-    expect(
-      transport.postRequests.find((r) => r.path === "/api/models/custom/models")?.body,
-    ).toEqual({
+    expect(transport.postRequests.find((r) => r.method === "DiscoverCustomModels")?.body).toEqual({
       baseUrl: "https://llm.internal.example.com/v1",
       protocol: "openai-completions",
     });
@@ -423,7 +409,7 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     expect(discoveredTexts).toContain("qwen2.5-coder:32b");
     expect(discoveredTexts).toContain("llama3.3:70b");
 
-    // Pick second model and submit -> calls /api/models/credentials/connect-custom and shows done step.
+    // Pick second model and submit -> calls ConnectCustomEndpoint and shows done step.
     await act(async () => {
       root.container
         .queryAll((node) => node.props.testID === "custom-endpoint-model-llama3.3:70b")[0]
@@ -436,9 +422,7 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     });
     await flush();
 
-    expect(
-      transport.postRequests.find((r) => r.path === "/api/models/credentials/connect-custom")?.body,
-    ).toEqual({
+    expect(transport.postRequests.find((r) => r.method === "ConnectCustomEndpoint")?.body).toEqual({
       baseUrl: "https://llm.internal.example.com/v1",
       protocol: "openai-completions",
       modelId: "llama3.3:70b",
@@ -535,9 +519,7 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     });
     await flush();
 
-    expect(
-      transport.postRequests.find((r) => r.path === "/api/models/credentials/replace")?.body,
-    ).toEqual({
+    expect(transport.postRequests.find((r) => r.method === "ReplaceCredential")?.body).toEqual({
       credentialId: "cred_custom_1",
       apiKey: "sk-custom-rotated-4321",
     });
@@ -557,7 +539,7 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     await flush();
 
     expect(
-      transport.postRequests.find((r) => r.path === "/api/models/credentials/disconnect")?.body,
+      transport.postRequests.find((r) => r.method === "DisconnectCredential")?.body,
     ).toMatchObject({
       credentialId: "cred_custom_1",
     });

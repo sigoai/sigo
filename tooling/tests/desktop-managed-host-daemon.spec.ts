@@ -13,7 +13,7 @@ import { codingPlanTarget } from "../../contexts/model-access/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { localBotTransport } from "./desktop-daemon-client.ts";
+import { localBotTransport, withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import {
   createDevice,
@@ -179,13 +179,15 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
     await expect.poll(readProbe).toMatchObject({ pid: original.pid, keys: desktopKeys });
 
     const bots = localBotTransport(stateDirectory);
-    await detectCliAgents(bots);
+    await withLocalDaemon(stateDirectory, ({ rpc }) => detectCliAgents(rpc));
     const { bot } = await createBot(bots, {
       name: "Managed Bot",
       preset: "blank",
       avatar: { seed: 8, tone: 2 },
     });
-    await updateModelSlots(bots, { botId: bot.id, brain: codingPlanTarget("codex") });
+    await withLocalDaemon(stateDirectory, ({ rpc }) =>
+      updateModelSlots(rpc, { botId: bot.id, brain: codingPlanTarget("codex") }),
+    );
     await sendBotMessage(bots, {
       botId: bot.id,
       text: "Wait for Desktop to quit.",

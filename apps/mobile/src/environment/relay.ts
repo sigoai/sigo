@@ -21,7 +21,7 @@ import {
 } from "@sigo/terminals/contract";
 
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
-import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
+import { EnvironmentError, type RpcEnvironmentConnection } from "./connection.ts";
 import { AccessRefused } from "./join.ts";
 import { createMobileConnector } from "./relay-connect.ts";
 import { channelKey, lightEnvironment, makeTarget, type Target } from "./relay-target.ts";
@@ -174,7 +174,7 @@ const manager: ChannelManager = createChannelManager({
   ...protoMobileHandlers,
 });
 
-export function relayConnectionFor(service: URL, environmentId: string): EnvironmentConnection {
+export function relayConnectionFor(service: URL, environmentId: string): RpcEnvironmentConnection {
   const id = channelKey(service, environmentId);
   let target = connections.get(id);
   if (

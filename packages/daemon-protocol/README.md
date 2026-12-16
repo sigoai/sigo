@@ -38,3 +38,16 @@ Fields annotated with `[jstype = JS_NUMBER]` (for example `OpenHeader.deadline_m
 ## Client & Test Transport
 
 Web, Desktop, Mobile, and Node test helpers communicate with the Rust Host daemon exclusively through this Protobuf protocol over `@sigo/secure-channel` (see [docs/agents/proto-test-helpers.md](../../docs/agents/proto-test-helpers.md)).
+
+### Gated session
+
+Context clients take a `DaemonRpcClient` from a `DaemonRpcSession` ([ADR-0084](../../docs/adr/0084-web-mobile-contexts-protobuf-contract-cutover.md)). Each platform builds the session with `createDaemonRpcSession`:
+
+- `open(options, signal)` opens one raw mux stream and may wait for the channel. Its `send()` must settle only after the live stream receives the frame.
+- `gate` reports the access error that blocks calls now. A blocked session rejects calls before opening a stream, and a gate change resets open streams with the gate error.
+- `isGateError(error)` marks errors that `open` throws for the same reasons. They reach the caller unchanged.
+- `signal` closes the session with the attachment or access scope.
+
+`session.rpc` rejects a call with `EnvironmentRequestUnsent` when it fails before its first request frame is sent, so the write is safe to repeat. RPC errors and failures after that frame pass through unchanged. Unary calls have a 45-second default deadline.
+
+Tests above a context client use `createFakeRpcClient` from `@sigo/daemon-protocol/testing`.

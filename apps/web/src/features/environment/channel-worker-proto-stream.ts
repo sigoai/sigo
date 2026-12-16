@@ -1,6 +1,8 @@
 import type { ChannelManager } from "@sigo/relay/channel-client";
 import type { Stream } from "@sigo/secure-channel";
 
+import { failureCode } from "./channel-operation.ts";
+
 type Bytes = Uint8Array<ArrayBuffer>;
 
 interface ProtoStreamCommand {
@@ -10,9 +12,16 @@ interface ProtoStreamCommand {
   readonly metadata?: readonly number[] | undefined;
 }
 
+/** Report a stream the Worker cannot serve now, for example from a hidden or detached tab. */
+export function refuseProtoStream(peer: MessagePort): void {
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated MessagePort channel takes no targetOrigin argument.
+  peer.postMessage({ type: "error", message: "The Environment channel closed.", code: "closed" });
+  peer.close();
+}
+
 /** Relay one raw Protobuf mux stream from the channel Worker over a dedicated MessagePort. */
 export function serveProtoStream(
-  manager: ChannelManager,
+  manager: Pick<ChannelManager, "openRawStream">,
   key: string,
   command: ProtoStreamCommand,
   peer: MessagePort,
@@ -22,6 +31,7 @@ export function serveProtoStream(
   let ended = false;
   let closing = false;
   let reset = false;
+  let acknowledged = false;
   let sendChain = Promise.resolve();
   const pending: Bytes[] = [];
 
@@ -37,7 +47,9 @@ export function serveProtoStream(
           : typeof error === "string"
             ? error
             : "Environment stream failed.";
-      const payload = error ? { type: "error", message } : { type: "finished" };
+      const payload = error
+        ? { type: "error", message, code: failureCode(error) }
+        : { type: "finished" };
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated MessagePort channel takes no targetOrigin argument.
       peer.postMessage(payload);
     } catch {
@@ -63,7 +75,25 @@ export function serveProtoStream(
       pending.push(copy);
       return;
     }
-    sendChain = sendChain.then(() => stream!.send(copy)).catch((error: unknown) => finish(error));
+    const live = stream;
+    sendChain = sendChain
+      .then(() => {
+        if (ended) return;
+        if (!acknowledged) {
+          acknowledged = true;
+          // Acknowledge before sending so a lost channel never makes a sent write look unsent.
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated MessagePort channel takes no targetOrigin argument.
+          peer.postMessage({ type: "sent" });
+        }
+        return live.send(copy);
+      })
+      .catch((error: unknown) => finish(error));
+  }
+
+  function closeStream(live: Stream): void {
+    sendChain = sendChain.then(() => {
+      if (!ended) live.close();
+    });
   }
 
   peer.addEventListener("message", (event: MessageEvent<unknown>) => {
@@ -73,12 +103,7 @@ export function serveProtoStream(
       sendBytes(data.bytes);
     } else if (data.type === "close") {
       closing = true;
-      if (stream)
-        sendChain = sendChain
-          .then(() => {
-            if (!reset) stream?.close();
-          })
-          .catch((error: unknown) => finish(error));
+      if (stream) closeStream(stream);
     } else if (data.type === "reset") {
       reset = true;
       stream?.reset();
@@ -103,8 +128,8 @@ export function serveProtoStream(
         return;
       }
       stream = opened;
-      for (const bytes of pending.splice(0)) await opened.send(bytes);
-      if (closing) opened.close();
+      for (const bytes of pending.splice(0)) sendBytes(bytes);
+      if (closing) closeStream(opened);
       try {
         for await (const chunk of opened.messages) {
           if (ended) break;

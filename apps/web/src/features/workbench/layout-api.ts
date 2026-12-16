@@ -1,3 +1,4 @@
+import { EnvironmentRequestUnsent } from "@sigo/daemon-protocol";
 import { parseLayoutView, type LayoutView } from "@sigo/layout/client";
 import {
   layoutReceiptSchema,
@@ -11,7 +12,6 @@ import { useStore } from "@sigo/state/react";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HTTPError } from "ky";
 
-import { EnvironmentRequestUnsent } from "../environment/channel-worker-bridge.ts";
 import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { layoutKey } from "./layout-keys.ts";
 import { usePaneRenameEdit } from "./layout-pane-rename.ts";

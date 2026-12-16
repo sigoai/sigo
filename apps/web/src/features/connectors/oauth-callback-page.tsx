@@ -5,11 +5,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../../ui/index.ts";
 import { takeHashFragment } from "../account/page-location.ts";
 import { environmentClient } from "../environment/environment-api.ts";
-import {
-  createWebConnectorTransport,
-  savePendingConnectorOAuthResult,
-  takePendingConnectorOAuth,
-} from "./connectors-api.ts";
+import { savePendingConnectorOAuthResult, takePendingConnectorOAuth } from "./connectors-api.ts";
 
 type CallbackResolution =
   | {
@@ -124,11 +120,10 @@ export function OAuthCallbackPage({
     }
 
     const client = environmentClient({ via: "local", environmentId: resolution.environmentId });
-    const transport = createWebConnectorTransport(client);
     const controller = new AbortController();
 
     void completeConnectorOAuth(
-      transport,
+      client.rpc,
       { code: resolution.code, state: resolution.state },
       controller.signal,
     )

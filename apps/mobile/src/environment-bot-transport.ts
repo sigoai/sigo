@@ -1,5 +1,4 @@
 import { botConversationRejection, type BotApiTransport } from "@sigo/bots/client";
-import { ModelAccessRequestError, parseModelAccessErrorBody } from "@sigo/model-access/client";
 
 import {
   EnvironmentError,
@@ -15,17 +14,6 @@ export function createMobileBotTransport(environment: EnvironmentConnection): Bo
       return await expectOk(await environment.post(path, body, signal));
     } catch (error) {
       if (error instanceof EnvironmentError) {
-        if (path.startsWith("/api/models/")) {
-          const parsed = parseModelAccessErrorBody(error.body);
-          if (parsed) {
-            throw new ModelAccessRequestError(
-              parsed.code,
-              parsed.message,
-              error.status,
-              parsed.normalizedError,
-            );
-          }
-        }
         throw botConversationRejection(path, error.status, error.code) ?? error;
       }
       throw error;

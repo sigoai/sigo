@@ -347,6 +347,22 @@ test("an aborted operation never dispatches and does not interrupt another opera
   fixture.enrollment?.reject(new Error("closed"));
 });
 
+test("typed RPCs share the connection's channel", async () => {
+  const conn = relayConnectionFor(service, "env-1");
+  await expect(conn.rpc.unary(TerminalService.method.listCatalog, {})).resolves.toMatchObject({
+    name: "Fixture",
+  });
+  expect(fixture.opens).toBe(1);
+});
+
+test("a typed RPC reports a pending approval instead of an unsent request", async () => {
+  const waiting = relayConnectionFor(service, "env-1");
+  waiting.enableEnrollment?.();
+  await expect(waiting.rpc.unary(TerminalService.method.listCatalog, {})).rejects.toBeInstanceOf(
+    ApprovalPending,
+  );
+});
+
 test("authenticated revocation fences existing connection objects and dispatches no features", async () => {
   fixture.revoked = true;
   const conn = relayConnectionFor(service, "env-1");
@@ -355,6 +371,9 @@ test("authenticated revocation fences existing connection objects and dispatches
     reason: "device_revoked",
   });
   await expect(conn.openRecords?.(signal)).rejects.toMatchObject({ reason: "device_revoked" });
+  await expect(
+    conn.rpc.unary(TerminalService.method.listCatalog, {}, { signal }),
+  ).rejects.toMatchObject({ reason: "device_revoked" });
   expect(fixture.opens).toBe(1);
   expect(fixture.endpoints).toEqual([]);
 });

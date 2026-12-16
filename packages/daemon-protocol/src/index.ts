@@ -27,6 +27,14 @@ export {
   type ServerPushOptions,
   type ServerPushStream,
 } from "./rpc-server.ts";
+export {
+  createDaemonRpcSession,
+  DEFAULT_UNARY_DEADLINE_MS,
+  EnvironmentRequestUnsent,
+  type DaemonRpcGate,
+  type DaemonRpcSession,
+  type DaemonRpcSessionOptions,
+} from "./rpc-session.ts";
 export type {
   MessageInit,
   ProtoMessageSchema,

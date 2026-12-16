@@ -1,17 +1,25 @@
-import {
-  INVALID_REQUEST_DOMAIN_CODE,
-  isDaemonRpcError,
-  RUNTIME_UNAVAILABLE_DOMAIN_CODE,
-  StatusCode,
-} from "@sigo/daemon-protocol";
-import { ZodError } from "zod";
+import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 
-import { ModelAccessRequestError } from "../client.ts";
 import { normalizedModelErrorSchema, type NormalizedModelError } from "../contract.ts";
 
-export interface ProtoModelAccessHttpReply {
+/** Typed client error preserving Host daemon's stable error code and normalized error details. */
+export class ModelAccessRequestError extends Error {
+  readonly code: string;
   readonly status: number;
-  readonly body: Record<string, unknown>;
+  readonly normalizedError?: NormalizedModelError | undefined;
+
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    normalizedError?: NormalizedModelError,
+  ) {
+    super(message);
+    this.name = "ModelAccessRequestError";
+    this.code = code;
+    this.status = status;
+    this.normalizedError = normalizedError;
+  }
 }
 
 interface DaemonRpcErrorLike {
@@ -92,40 +100,4 @@ export function mapProtoModelAccessRpcError(error: unknown): never {
     throw new ModelAccessRequestError(code, message, httpStatus, normalizedError);
   }
   throw error;
-}
-
-export function mapProtoModelAccessErrorToHttpReply(error: unknown): ProtoModelAccessHttpReply {
-  if (error instanceof ZodError) {
-    return { status: 400, body: { error: INVALID_REQUEST_DOMAIN_CODE } };
-  }
-  if (error instanceof ModelAccessRequestError) {
-    return {
-      status: error.status,
-      body: {
-        error: error.code,
-        message: error.message,
-        ...(error.normalizedError !== undefined && { normalizedError: error.normalizedError }),
-      },
-    };
-  }
-  const rpcError = asDaemonRpcError(error);
-  if (rpcError) {
-    const normalizedError = parseNormalizedError(rpcError.details.normalized_error);
-    const status = mapStatusToHttp(
-      rpcError.status,
-      rpcError.domainCode,
-      rpcError.details.http_status,
-    );
-    const code = normalizedError?.code ?? (rpcError.domainCode || "model_request_failed");
-    const message = normalizedError?.message ?? (rpcError.rpcMessage || code);
-    return {
-      status,
-      body: {
-        error: code,
-        message,
-        ...(normalizedError !== undefined && { normalizedError }),
-      },
-    };
-  }
-  return { status: 503, body: { error: RUNTIME_UNAVAILABLE_DOMAIN_CODE } };
 }

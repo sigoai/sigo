@@ -1,6 +1,12 @@
 import type { WaitingApproval } from "@sigo/access/client";
+import {
+  createDaemonRpcSession,
+  EnvironmentRequestUnsent,
+  type DaemonRpcSession,
+} from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import {
+  ChannelCertificateRejected,
   markPhase,
   topicUpdates,
   type ChannelState,
@@ -8,7 +14,7 @@ import {
   type TopicState,
 } from "@sigo/relay/channel-client";
 import type { DeviceKey, TopicCursor } from "@sigo/relay/contract";
-import type { Session, StreamOptions } from "@sigo/secure-channel";
+import type { StreamOptions } from "@sigo/secure-channel";
 
 import type { DesktopSecureChannelLink } from "../desktop/secure-channel-link.ts";
 import {
@@ -21,45 +27,13 @@ import {
   type ValueTopicTarget,
   type WorkbenchChannelScope,
 } from "./channel-port.ts";
+import { portForPage } from "./channel-worker-port.ts";
 import { RemoteAccessRefused, type RemoteRefusal } from "./remote-refusal.ts";
-import { createWorkerProtoSession } from "./worker-proto-session.ts";
-
-let workerPort: MessagePort | undefined;
-
-function portForPage(desktop: boolean): MessagePort {
-  if (workerPort) return workerPort;
-  // Electron's single workbench uses a dedicated Worker because the window owns its Host daemon port.
-  if (!desktop && typeof SharedWorker === "function") {
-    try {
-      const shared = new SharedWorker(new URL("./channel.worker.ts", import.meta.url), {
-        name: "sigo-secure-channel",
-        type: "module",
-      });
-      workerPort = shared.port;
-      workerPort.start();
-      return workerPort;
-    } catch {
-      // A sandboxed browser may expose SharedWorker without allowing it in this context.
-    }
-  }
-  const worker = new Worker(new URL("./channel.worker.ts", import.meta.url), { type: "module" });
-  const { port1, port2 } = new MessageChannel();
-  worker.postMessage("initialize", [port2]);
-  workerPort = port1;
-  workerPort.start();
-  return workerPort;
-}
+import { WorkerProtoStream } from "./worker-proto-stream.ts";
 
 type Operation = Extract<ChannelPortInput, { kind: "request" | "upgrade" }>;
 type InboxState = Extract<ChannelPortOutput, { kind: "inbox" }>["state"];
 type Priority = Operation["priority"];
-
-export class EnvironmentRequestUnsent extends Error {
-  constructor(cause?: unknown) {
-    super("The Environment request was not sent.", { cause });
-    this.name = "EnvironmentRequestUnsent";
-  }
-}
 
 export class WebApprovalPending extends Error {
   readonly review: WaitingApproval;
@@ -69,6 +43,17 @@ export class WebApprovalPending extends Error {
     this.name = "WebApprovalPending";
     this.review = review;
   }
+}
+
+/** Whether an error says why this page cannot call the Environment, rather than a lost channel. */
+export function isWebGateError(error: unknown): boolean {
+  return (
+    error instanceof RemoteAccessRefused ||
+    error instanceof LocalOwnerRequired ||
+    error instanceof EnvironmentUpdateRequired ||
+    error instanceof WebApprovalPending ||
+    error instanceof ChannelCertificateRejected
+  );
 }
 
 interface ChannelAuthority {
@@ -93,8 +78,8 @@ export interface WebChannelAttachment {
     state: ChannelState;
   };
   cancelApproval(signal: AbortSignal): Promise<void>;
-  /** Session proxy opening raw Protobuf mux streams over the shared channel Worker. */
-  protoSession(): Session;
+  /** Gated Protobuf session over the shared channel Worker; close it to end its streams. */
+  protoSession(): DaemonRpcSession;
   probe(): void;
   demand?(value: PrewarmIntent | "current"): void;
   detach(): void;
@@ -139,11 +124,19 @@ export function attachWebChannel(
     if (refusal) return new RemoteAccessRefused(refusal);
     if (channelState.failure === "revoked") return new RemoteAccessRefused("device_revoked");
     if (channelState.failure === "owner-required") return new LocalOwnerRequired();
-    if (channelState.failure === "certificate")
-      return new Error("Invalid Environment channel certificate.");
+    if (channelState.failure === "certificate") return new ChannelCertificateRejected();
     if (channelState.status === "update-required")
       return new EnvironmentUpdateRequired("update_daemon");
     if (review) return new WebApprovalPending(review);
+  }
+
+  function operationFailure(code: string | undefined, message: string): Error {
+    const denied = gate();
+    if (denied) return denied;
+    if (code === "revoked") return new RemoteAccessRefused("device_revoked");
+    if (code === "update-required") return new EnvironmentUpdateRequired("update_daemon");
+    if (code === "local-owner-required") return new LocalOwnerRequired();
+    return new Error(message);
   }
 
   function topicGate(error = gate()): Error | undefined {
@@ -288,12 +281,7 @@ export function attachWebChannel(
           if (error !== undefined) {
             controller?.error(error);
             reject(
-              sent ||
-                gate() ||
-                error instanceof LocalOwnerRequired ||
-                error instanceof EnvironmentUpdateRequired
-                ? error
-                : new EnvironmentRequestUnsent(error),
+              sent || gate() || isWebGateError(error) ? error : new EnvironmentRequestUnsent(error),
             );
           } else controller?.close();
         }
@@ -393,7 +381,20 @@ export function attachWebChannel(
         send({ kind: "cancel-approval", id, request });
       });
     },
-    protoSession: () => createWorkerProtoSession(protoStreamPort, signal),
+    protoSession: () =>
+      createDaemonRpcSession({
+        open: (options) =>
+          new WorkerProtoStream(protoStreamPort(options), options, operationFailure),
+        gate: {
+          current: gate,
+          observe(listener) {
+            gateListeners.add(listener);
+            return () => gateListeners.delete(listener);
+          },
+        },
+        isGateError: isWebGateError,
+        signal,
+      }),
     probe,
     demand: (demand) => send({ kind: "demand", id, demand }),
     detach,

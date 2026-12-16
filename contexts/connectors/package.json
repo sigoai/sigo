@@ -9,11 +9,6 @@
       "types": "./src/client.ts",
       "import": "./dist/client.js"
     },
-    "./proto": {
-      "@sigo/source": "./src/client/proto-connectors.ts",
-      "types": "./src/client/proto-connectors.ts",
-      "import": "./dist/client/proto-connectors.js"
-    },
     "./contract": {
       "@sigo/source": "./src/contract.ts",
       "types": "./src/contract.ts",

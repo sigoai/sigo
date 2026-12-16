@@ -1,3 +1,4 @@
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import type { ModelAccessOverviewResponse } from "@sigo/model-access/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -5,7 +6,7 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const requests: Array<{ path: string; body: Record<string, unknown> }> = [];
+const requests: Array<{ method: string; body: Record<string, unknown> }> = [];
 const sheetPresent = vi.fn();
 const sheetCancel = vi.fn();
 let overview: ModelAccessOverviewResponse;
@@ -89,29 +90,29 @@ vi.mock("../ui/index.ts", async () => {
   };
 });
 
-vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: () => ({ id: "env-key" }) }));
-vi.mock("../environment-api.ts", () => ({
-  createMobileBotTransport: () => ({
-    async postJson(path: string, body: Record<string, unknown>) {
-      requests.push({ path, body });
-      if (path === "/api/models/overview") {
+vi.mock("../environment/relay.ts", () => ({
+  relayConnectionFor: () => ({
+    id: "env-key",
+    rpc: createFakeRpcClient(({ method, input: body }) => {
+      requests.push({ method, body });
+      if (method === "GetOverview") {
         if (failOverview) throw new Error("Network unavailable");
         return overview;
       }
-      if (path === "/api/models/sign-in") {
+      if (method === "StartCodingPlanSignIn") {
         return {
           terminal: { coreId: "core_1", address: "t-sign-in" },
           command: "claude auth login",
         };
       }
-      if (path === "/api/models/cli/detect") {
+      if (method === "DetectCliAgents") {
         return { detectedClis: [], recommendedCodingCli: "claude-code" };
       }
       return {
         slots: { botId: "bot_1", brain: body["brain"], routineCheap: body["brain"], updatedAt: 1 },
         readiness: { state: "ready", fix: null, checkedAt: 1 },
       };
-    },
+    }),
   }),
 }));
 
@@ -228,7 +229,7 @@ describe("mobile Bot settings, Bot model section (IOSBotChat sheet=settings, ADR
 
     const buttons = root.container.queryAll((node) => node.type === "Button").map(collectText);
     expect(buttons).toEqual(["Sign in", "Install guide"]);
-    expect(requests.some((request) => request.path === "/api/models/cli/detect")).toBe(true);
+    expect(requests.some((request) => request.method === "DetectCliAgents")).toBe(true);
 
     // Selecting Codex updates the Bot slot.
     const codex = root.container.queryAll(
@@ -236,9 +237,7 @@ describe("mobile Bot settings, Bot model section (IOSBotChat sheet=settings, ADR
         node.props.accessibilityRole === "radio" && node.props.accessibilityLabel === "Codex",
     )[0];
     await act(async () => codex?.props.onPress());
-    expect(
-      requests.find((request) => request.path === "/api/models/slots/update")?.body,
-    ).toMatchObject({
+    expect(requests.find((request) => request.method === "UpdateSlots")?.body).toMatchObject({
       botId: "bot_1",
       brain: { mode: "subscription_cli", cliKind: "codex", provider: "codex-app-server" },
     });
@@ -249,7 +248,7 @@ describe("mobile Bot settings, Bot model section (IOSBotChat sheet=settings, ADR
     )[0];
     await act(async () => signIn?.props.onPress());
     await flush();
-    expect(requests.find((request) => request.path === "/api/models/sign-in")?.body).toEqual({
+    expect(requests.find((request) => request.method === "StartCodingPlanSignIn")?.body).toEqual({
       codingPlan: "claude-code",
     });
     expect(onOpenTerminal).toHaveBeenCalledWith(
@@ -350,7 +349,7 @@ describe("mobile Bot settings, Bot model section (IOSBotChat sheet=settings, ADR
     )[0];
     await act(async () => opus?.props.onPress());
 
-    expect(requests.find((request) => request.path === "/api/models/slots/update")?.body).toEqual({
+    expect(requests.find((request) => request.method === "UpdateSlots")?.body).toEqual({
       botId: "bot_1",
       brain: {
         mode: "byok_api",

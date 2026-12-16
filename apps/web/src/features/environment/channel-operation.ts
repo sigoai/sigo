@@ -16,7 +16,8 @@ type Upgrade = Awaited<ReturnType<ChannelManager["openStream"]>>;
 const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
 const MAX_QUEUED_MESSAGES = 128;
 
-function failureCode(error: unknown) {
+/** Stable code for a channel failure, so pages can restore the typed gate error. */
+export function failureCode(error: unknown) {
   if (error instanceof ChannelRevoked) return "revoked";
   if (error instanceof LocalOwnerRequired) return "local-owner-required";
   if (error instanceof ChannelPendingTrust) return "pending-approval";

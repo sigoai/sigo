@@ -1,16 +1,15 @@
 import {
-  assertEnvironmentCurrent,
-  EnvironmentHelloRefused,
-  environmentProtocolSession,
-  EnvironmentUpdateRequired,
-} from "@sigo/environment/client";
-import { ENVIRONMENT_STREAM_PATH, environmentHello } from "@sigo/environment/contract";
+  createDaemonRpcSession,
+  type DaemonRpcClient,
+  type DaemonRpcSession,
+} from "@sigo/daemon-protocol";
+import { assertEnvironmentCurrent, EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
 import ky, { type KyInstance } from "ky";
 
-import { version } from "../../../package.json";
 import { pageHrefOr, pageOrigin } from "../account/page-location.ts";
 import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
 import { requestDesktopSecureChannel } from "../desktop/secure-channel-link.ts";
@@ -22,13 +21,14 @@ import {
   webAccess,
   type WebAccessLease,
 } from "../security/access-scopes.ts";
-import { channelAccountId, LocalOwnerRequired } from "./channel-port.ts";
+import { channelAccountId } from "./channel-port.ts";
 import {
   attachWebChannel,
+  isWebGateError,
   WebApprovalPending,
   type WebChannelAttachment,
 } from "./channel-worker-bridge.ts";
-import { createProtoLocalProtocolExchange } from "./daemon-protocol.ts";
+import { ensureLocalProtocolReady } from "./local-protocol.ts";
 import {
   EnvironmentNotInAccountError,
   remoteConnection,
@@ -50,6 +50,8 @@ export type EnvironmentTarget =
 export interface EnvironmentClient {
   readonly target: EnvironmentTarget;
   readonly api: KyInstance;
+  /** Typed RPC over the shared Environment channel, attached on first use. */
+  readonly rpc: DaemonRpcClient;
   readonly connection: RemoteConnection | undefined;
   readonly access?: WebAccessLease | undefined;
   channel(): Promise<WebChannelAttachment>;
@@ -75,22 +77,6 @@ const METADATA_PATHS: ReadonlySet<string> = new Set([
   "/api/bots/stream",
 ]);
 
-const localProtocol = environmentProtocolSession(
-  environmentHello(import.meta.env.VITE_SIGO_RELEASE_SHA || version),
-  createProtoLocalProtocolExchange(pageOrigin),
-);
-
-/** Negotiate the Local workbench daemon protocol once per session, mapping 403 to LocalOwnerRequired. */
-export async function ensureLocalProtocolReady(signal?: AbortSignal): Promise<void> {
-  try {
-    await localProtocol.ready(signal);
-  } catch (error) {
-    if (error instanceof EnvironmentHelloRefused && error.status === 403)
-      throw new LocalOwnerRequired();
-    throw error;
-  }
-}
-
 function createClient(target: EnvironmentTarget, verification?: AbortSignal): EnvironmentClient {
   const access =
     target.via === "relay" && !verification
@@ -103,6 +89,7 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
   let attached: WebChannelAttachment | undefined;
   let foreground = false;
   let routeReferences = 0;
+  let session: DaemonRpcSession | undefined;
   const available = new Set<(next: WebChannelAttachment) => void>();
 
   function assertAccess() {
@@ -116,15 +103,7 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     const desktop = readDesktopBridge();
     if (target.via === "local") {
       if (desktop && !desktop.secureChannel) throw new EnvironmentUpdateRequired("update_client");
-      if (!desktop) {
-        try {
-          await localProtocol.ready();
-        } catch (error) {
-          if (error instanceof EnvironmentHelloRefused && error.status === 403)
-            throw new LocalOwnerRequired();
-          throw error;
-        }
-      }
+      if (!desktop) await ensureLocalProtocolReady();
       const url = new URL(pageHrefOr(pageOrigin()));
       return attachWebChannel(
         {
@@ -268,6 +247,27 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     });
   }
 
+  function forgetRevokedAccess(error: unknown) {
+    if (access && error instanceof RemoteAccessRefused && error.reason === "device_revoked")
+      void clearWebEnvironment(access, error);
+  }
+
+  const rpcSession = createDaemonRpcSession({
+    async open(options) {
+      try {
+        const attachment = await channel();
+        assertAccess();
+        session ??= attachment.protoSession();
+        return session.openStream(options);
+      } catch (error) {
+        forgetRevokedAccess(error);
+        throw error;
+      }
+    },
+    isGateError: isWebGateError,
+    ...(lifetime && { signal: lifetime }),
+  });
+
   async function backgroundChannel(signal: AbortSignal) {
     if (target.via === "relay" && !foreground) return backgroundAttachment(signal);
     return channel();
@@ -277,6 +277,7 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     target,
     access,
     connection,
+    rpc: rpcSession.rpc,
     channel,
     backgroundChannel,
     prewarm,
@@ -335,8 +336,7 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
           }
           return response;
         } catch (error) {
-          if (access && error instanceof RemoteAccessRefused && error.reason === "device_revoked")
-            void clearWebEnvironment(access, error);
+          forgetRevokedAccess(error);
           throw error;
         }
       },
