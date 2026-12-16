@@ -1,4 +1,9 @@
 import {
+  TASK_LABEL_SEARCH_PATH,
+  taskLabelSearchResponseSchema,
+  type TaskLabelSearchHit,
+} from "./task-label-search.ts";
+import {
   TASK_SEARCH_PREFERRED_LIMIT,
   TASKS_SEARCH_PATH,
   taskSearchResponseSchema,
@@ -42,4 +47,17 @@ export async function searchWorkspaceTasks(
   );
   if (!response.ok) throw new TaskSearchError(response.status);
   return taskSearchResponseSchema.parse(await response.json());
+}
+
+export async function searchWorkspaceTaskLabels({
+  origin,
+  fetch,
+  query,
+  signal,
+}: SearchWorkspaceTasksOptions): Promise<{ hits: TaskLabelSearchHit[] }> {
+  const url = new URL(TASK_LABEL_SEARCH_PATH, origin);
+  url.searchParams.set("q", query);
+  const response = await fetch(new Request(url, { ...(signal && { signal }) }));
+  if (!response.ok) throw new TaskSearchError(response.status);
+  return taskLabelSearchResponseSchema.parse(await response.json());
 }

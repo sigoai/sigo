@@ -18,6 +18,7 @@ import {
   MOVE_TASK_MUTATION,
   RESOLVE_TASK_BY_NUMBER_QUERY,
   SEARCH_TASKS_QUERY,
+  SEARCH_TASK_LABELS_QUERY,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
   TASK_COMMENTS_COLLECTION,
@@ -40,6 +41,7 @@ import {
 } from "../contract/task-disposition.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { readTaskLabels, taskLabelIdsSql } from "./task-label-records.ts";
+import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
@@ -126,6 +128,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       [GET_TASK_CONTEXT_QUERY]: handleGetTaskContextQuery,
       [RESOLVE_TASK_BY_NUMBER_QUERY]: handleResolveByNumberQuery,
       [SEARCH_TASKS_QUERY]: handleSearchTasksQuery,
+      [SEARCH_TASK_LABELS_QUERY]: handleSearchTaskLabelsQuery,
     },
     bodyAdapters: [
       {

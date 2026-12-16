@@ -2659,7 +2659,8 @@
       "target": {
         "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result in Electron @desktop"
     },
     {
       "board": "DeskPalette",
@@ -2670,7 +2671,8 @@
       "target": {
         "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result"
     },
     {
       "board": "DeskWorktrees",
@@ -7267,7 +7269,22 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off|bulk-labels",
+        "state": "filter-any",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off|bulk-labels",
         "width": "wide|narrow",
         "platform": "desktop"
       },
@@ -7279,7 +7296,22 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off|bulk-labels",
+        "state": "filter-any",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off|bulk-labels",
         "width": "wide|narrow",
         "platform": "web"
       },

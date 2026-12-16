@@ -3,6 +3,7 @@ import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 
 import {
+  buildTaskLabelIndex,
   DEFAULT_TASK_STATUSES,
   TASK_PRIORITIES,
   queryTasks,
@@ -20,6 +21,7 @@ function makeTask(overrides: Partial<TaskRow> & { readonly id: string }): TaskRo
     priority: "none",
     ownerId: null,
     dueDate: null,
+    labelIds: [],
     descriptionMarkdown: "",
     descriptionSource: "client",
     projectId: null,
@@ -68,6 +70,40 @@ describe("Direct sub-task progress", () => {
 
 describe("Task local query engine", () => {
   const now = Date.UTC(2026, 11, 11, 12, 0, 0); // 2026-12-11
+
+  it("combines label modes and counts each open Task under the other filters", () => {
+    const bug = { id: "bug", nameKey: "bug", mergedIntoId: null, deletedAt: null };
+    const labels = buildTaskLabelIndex([
+      bug,
+      { ...bug, id: "bugs", mergedIntoId: "bug" },
+      { ...bug, id: "safari" },
+      { ...bug, id: "deleted", deletedAt: 1 },
+    ]);
+    const result = queryTasks({
+      tasks: [
+        makeTask({ id: "open", projectId: "p", labelIds: ["bug", "bugs"] }),
+        makeTask({ id: "excluded", projectId: "p", labelIds: ["bugs", "safari"] }),
+        makeTask({ id: "closed", projectId: "p", labelIds: ["bugs"], statusId: "status_accepted" }),
+        makeTask({ id: "empty", projectId: "p", labelIds: ["deleted"] }),
+        makeTask({ id: "other", projectId: "q", labelIds: ["bug"] }),
+      ],
+      labelIndex: labels,
+      filters: { projectIds: ["p"], labels: { any: ["bugs"], all: ["deleted"], none: ["safari"] } },
+    });
+    expect(result.groups.flatMap(({ tasks }) => tasks.map(({ id }) => id))).toEqual([
+      "open",
+      "closed",
+    ]);
+    expect(result.openCount).toBe(1);
+    expect(result.totalCount).toBe(2);
+    expect(result.labelCounts).toEqual(
+      new Map([
+        ["bug", 2],
+        ["safari", 1],
+        [null, 1],
+      ]),
+    );
+  });
 
   it("filters root and nested Tasks by their effective Project", () => {
     const result = queryTasks({
@@ -428,5 +464,29 @@ describe("Task local query engine", () => {
     const filterSearchMs = performance.now() - t1;
     expect(filteredAndSearched.totalCount).toBeGreaterThan(0);
     expect(filterSearchMs).toBeLessThanOrEqual(50);
+
+    const label = { id: "bug", nameKey: "bug", mergedIntoId: null, deletedAt: null };
+    const labelIndex = buildTaskLabelIndex([
+      label,
+      { ...label, id: "bugs", mergedIntoId: "bug" },
+      { ...label, id: "safari" },
+    ]);
+    const labeled = tasks.map((task, index) => ({
+      ...task,
+      labelIds: index % 4 === 0 ? ["bug", "bugs", "safari"] : index % 4 === 1 ? ["bugs"] : [],
+    }));
+    const labelOptions = {
+      tasks: labeled,
+      labelIndex,
+      filters: { labels: { any: ["bugs"], all: [], none: ["safari"] } },
+    };
+    const startLabels = performance.now();
+    const labelResults = queryTasks(labelOptions);
+    const elapsedLabels = performance.now() - startLabels;
+    expect(labelResults.totalCount).toBe(2_500);
+    expect(
+      labelResults.groups.flatMap(({ tasks }) => tasks).some(({ id }) => id === "task-2"),
+    ).toBe(true);
+    expect(elapsedLabels).toBeLessThanOrEqual(50);
   });
 });

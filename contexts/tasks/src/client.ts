@@ -28,6 +28,7 @@ export {
 
 export {
   searchWorkspaceTasks,
+  searchWorkspaceTaskLabels,
   TaskSearchError,
   type SearchWorkspaceTasksOptions,
 } from "./task-search-client.ts";

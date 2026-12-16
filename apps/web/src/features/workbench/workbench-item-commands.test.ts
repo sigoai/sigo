@@ -30,6 +30,7 @@ function setup(beside: PaletteItemHandlers["splitBeside"], favorites = new Set<s
     openSpace: () => void calls.push("space"),
     openTerminal: (ref) => void calls.push(`open ${ref.address}`),
     openBot: () => void calls.push("bot"),
+    openLabelTasks: () => undefined,
     openTask: () => false,
     taskOpenable: () => false,
     openBotConversation: (ref) => void calls.push(`conversation ${ref.botId}`),

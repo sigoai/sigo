@@ -8,3 +8,5 @@ export {
 } from "./server/task-search-fanout.ts";
 
 export { readTaskDescriptionConversion } from "./server/task-description-conversion.ts";
+
+export { compareTaskLabelHits } from "./server/task-label-search-query.ts";

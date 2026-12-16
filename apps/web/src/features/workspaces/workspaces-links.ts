@@ -22,6 +22,7 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
   const {
     workspaceSettings: _workspaceSettings,
     task: _task,
+    taskLabel: _taskLabel,
     document: _document,
     design: _design,
     project: _project,
@@ -44,6 +45,7 @@ export const workspaceBrowserSearchSchema = z.object({
   workspaces: workspaceSearchId,
   workspaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
   task: workspaceSearchId,
+  taskLabel: z.string().min(1).max(64).optional().catch(undefined),
   document: workspaceSearchId,
   project: workspaceSearchId,
   tab: z.enum(["projects", "documents"]).optional().catch(undefined),
@@ -66,6 +68,29 @@ export function workspacesLink(workspaceId: string = WORKSPACES_OPEN) {
       ...withoutWorkspaceContent(previous),
       workspaces: workspaceId,
     }),
+  } as const;
+}
+
+/** Opens All tasks with one label applied, clearing the previous Workspace view. */
+export function workspaceLabelTasksLink(workspaceId: string, labelId: string) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceContent(previous),
+      workspaces: workspaceId,
+      taskLabel: labelId,
+    }),
+  } as const;
+}
+
+export function clearWorkspaceLabelTasksLink() {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => {
+      const { taskLabel: _taskLabel, ...rest } = previous;
+      return rest;
+    },
+    replace: true,
   } as const;
 }
 
@@ -107,6 +132,10 @@ export function taskLink(workspaceId: string, taskKey: string) {
     search: (previous: Record<string, unknown>) => ({
       ...withoutWorkspaceContent(previous),
       ...workspaceBrowserSearch(workspaceId, { kind: "task", id: taskKey }),
+      ...(previous.workspaces === workspaceId &&
+        typeof previous.taskLabel === "string" && {
+          taskLabel: previous.taskLabel,
+        }),
     }),
   } as const;
 }

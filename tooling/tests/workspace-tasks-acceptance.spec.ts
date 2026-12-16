@@ -431,6 +431,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           count: 10_000,
           ownerAccountIds: [owner.accountId, mei.accountId],
           nested: true,
+          labels: true,
         }),
       });
       expect(seedRes.status).toBe(200);
@@ -620,6 +621,32 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       ).toBeVisible();
       expect.soft(filterMs, "local filter renders within 50 ms").toBeLessThanOrEqual(50);
 
+      await ownerPage.getByRole("button", { name: "Labels", exact: true }).click();
+      const checkoutOption = ownerPage.getByRole("option", { name: "Checkout, 1000 open Tasks" });
+      await expect(checkoutOption).toBeVisible();
+      const labelFilterMs = await checkoutOption.evaluate(async (option) => {
+        const start = performance.now();
+        if (!(option instanceof HTMLButtonElement)) throw new Error("Missing Checkout option");
+        option.click();
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        return performance.now() - start;
+      });
+      await ownerPage.keyboard.press("Escape");
+      await expect(ownerPage.getByRole("button", { name: "Labels any of Checkout" })).toBeVisible();
+      await expect(ownerPage.getByText("1000 open", { exact: true })).toBeVisible();
+      await expect(
+        ownerPage.getByText("Benchmark payment workflow task #9991", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        ownerPage.getByText("Benchmark payment workflow task #9996", { exact: true }),
+      ).toHaveCount(0);
+      await ownerPage.getByRole("button", { name: "Clear the Labels filter" }).click();
+      expect
+        .soft(labelFilterMs, "local Labels filter renders within 50 ms")
+        .toBeLessThanOrEqual(50);
+
       // 3b. Scope / Group switch (`My tasks` over 10,000 Tasks)
       const groupSwitchMs = await ownerPage.evaluate(async () => {
         const radio = [...document.querySelectorAll('[role="radio"]')].find(
@@ -749,6 +776,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
             cachedFirstPaintMs,
             cachedSkeletonSeen: cachedReloadProbe.skeletonSeen,
             filterMs: Math.round(filterMs * 10) / 10,
+            labelFilterMs: Math.round(labelFilterMs * 10) / 10,
             groupSwitchMs: Math.round(groupSwitchMs * 10) / 10,
             searchMs: Math.round(searchMs * 10) / 10,
             remoteEditVisibleMs,

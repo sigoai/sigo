@@ -30,6 +30,7 @@ import { suggestTaskLabelIds, type TaskLabelSuggestionContext } from "./task-lab
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export interface WorkspaceTaskLabels {
+  readonly isReady?: boolean;
   readonly vocabulary: readonly TaskLabelRow[];
   readonly byId: ReadonlyMap<string, TaskLabelRow>;
   suggest(context: TaskLabelSuggestionContext): readonly string[];
@@ -42,7 +43,7 @@ export interface WorkspaceTaskLabels {
 export function useWorkspaceTaskLabels(): WorkspaceTaskLabels {
   const { session, currentAccountId, workspaceKey, workspace, serviceOrigin, recordWorkspaceUndo } =
     useWorkspaceTasksSession();
-  const { items } = useWorkspaceSyncCollection(session, taskLabelsCollectionDescriptor);
+  const { items, isReady } = useWorkspaceSyncCollection(session, taskLabelsCollectionDescriptor);
 
   const recent = taskLabelRecentStore(serviceOrigin, workspace.id, currentAccountId);
   const byId = new Map(items.map((label) => [label.id, label]));
@@ -66,6 +67,7 @@ export function useWorkspaceTaskLabels(): WorkspaceTaskLabels {
       });
       return handle.id;
     },
+    isReady,
     vocabulary: items,
     byId,
     startEdit(task) {

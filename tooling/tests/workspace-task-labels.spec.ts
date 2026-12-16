@@ -340,3 +340,117 @@ test("New Task labels, drafts, and local suggestions in Electron @desktop", asyn
   test.setTimeout(120_000);
   await verifyNewTaskLabels(browser, "desktop");
 });
+
+async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
+  const fixture = await startProjectAcceptance(browser, platform);
+  try {
+    for (const [id, name] of [
+      ["bug", "Bug"],
+      ["bugs", "Bugs"],
+      ["checkout", "Checkout"],
+      ["repro", "Needs reproduction on a physical iPhone or iPad"],
+    ]) {
+      await fixture.client.mutate({
+        mutationId: crypto.randomUUID(),
+        type: CREATE_TASK_LABEL_MUTATION,
+        payload: { id, name },
+      });
+    }
+    for (const [id, title, labelIds, statusId] of [
+      ["open", "Checkout retry", ["checkout", "bug"], "status_planned"],
+      ["closed", "Checkout docs", ["checkout"], "status_accepted"],
+      ["reproduce", "Retry checkout on iPhone", ["repro"], "status_planned"],
+      ["unlabeled", "Prepare release", [], "status_planned"],
+    ] as const) {
+      await fixture.client.mutate({
+        mutationId: crypto.randomUUID(),
+        type: CREATE_TASK_MUTATION,
+        payload: { id, title, labelIds: [...labelIds], statusId },
+      });
+    }
+
+    const page = await fixture.openMember();
+    const base = new URL(page.url());
+    base.searchParams.delete("workspaces");
+    base.searchParams.delete("tab");
+    await page.goto(base.href);
+    await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
+    const palette = page.locator("[data-command-palette]");
+    const search = palette.getByRole("combobox");
+    await expect(search).toBeFocused({ timeout: 10_000 });
+    await search.fill("Bug");
+    const labelRows = palette.locator('[data-kind="label"]');
+    await expect(labelRows).toHaveCount(2);
+    await expect(labelRows.first()).toContainText("BugPayments1 open TaskLabel");
+    await expect(labelRows.last()).toContainText("BugsPayments0 open TasksLabel");
+    await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-similar" });
+
+    await search.fill("Needs reproduction");
+    const fullName = "Needs reproduction on a physical iPhone or iPad";
+    await expect(labelRows.first()).toHaveAccessibleName(new RegExp(fullName));
+    await expect(labelRows.first().locator('[data-slot="palette-title"]')).toHaveAttribute(
+      "title",
+      fullName,
+    );
+    await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-long" });
+
+    await search.fill("Stripe v2");
+    await expect(palette.getByText("No results found", { exact: true })).toBeVisible();
+    await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-empty" });
+
+    await search.fill("Checkout");
+    await expect(labelRows).toHaveCount(1);
+    await expect(labelRows.first()).toContainText("CheckoutPayments1 open TaskLabel");
+    await expect(palette.getByRole("option", { name: /Checkout retry/ })).toBeVisible();
+    for (let step = 0; step < 4; step += 1) {
+      if ((await labelRows.first().getAttribute("aria-selected")) === "true") break;
+      await search.press("ArrowDown");
+    }
+    await expect(palette.getByText("Open filtered All tasks", { exact: true })).toBeVisible();
+    await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-mixed" });
+    await search.press("Enter");
+
+    await expect(page).toHaveURL(/[?&]taskLabel=checkout/);
+    await expect(page.getByRole("radio", { name: "All tasks" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    const filter = page.getByRole("button", { name: "Labels any of Checkout" });
+    await expect(filter).toBeVisible();
+    await expect(page.getByText("Checkout retry", { exact: true })).toBeVisible();
+    await expect(page.getByText("Prepare release", { exact: true })).toHaveCount(0);
+    await filter.click();
+    const labelPicker = page.getByRole("dialog", { name: "Filter by label" });
+    await expect(labelPicker.getByRole("option", { name: "No labels, 1 open Task" })).toBeVisible();
+    await captureProjectDesign(
+      page,
+      platform,
+      "DeskTaskList",
+      { state: "filter-any", tab: "tasks" },
+      ["wide", "narrow"],
+    );
+    await page.keyboard.press("Escape");
+    const task = page.getByRole("link", { name: /Checkout retry/ });
+    await task.click();
+    await expect(page.getByRole("heading", { name: "Checkout retry" })).toBeVisible();
+    await page.goBack();
+    await expect(filter).toBeVisible();
+    await page.getByRole("button", { name: "Clear the Labels filter" }).click();
+    await expect(page.getByText("Prepare release", { exact: true })).toBeVisible();
+  } finally {
+    await fixture.dispose();
+  }
+}
+
+test("Command palette opens a filtered Task list from a label result", async ({ browser }) => {
+  test.setTimeout(90_000);
+  await verifyLabelSearch(browser, "web");
+});
+
+test("Command palette opens a filtered Task list from a label result in Electron @desktop", async ({
+  browser,
+}) => {
+  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
+  test.setTimeout(120_000);
+  await verifyLabelSearch(browser, "desktop");
+});

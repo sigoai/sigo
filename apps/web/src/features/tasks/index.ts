@@ -161,3 +161,5 @@ export {
   type WorkspaceTasksContextValue,
   type WorkspaceTasksSyncProviderProps,
 } from "./workspace-tasks-sync-context.tsx";
+
+export { useTaskLabelPaletteSource } from "./task-label-palette-source.ts";

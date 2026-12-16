@@ -1,9 +1,8 @@
 import {
+  EMPTY_TASK_LABEL_FILTER,
   selectSubTaskProgress,
-  TASK_PRIORITY_LABELS,
   type TaskListFilters,
   type TaskListScope,
-  type TaskPriority,
   type TaskRow,
   type TaskStatusCategory,
 } from "@sigo/tasks/contract";
@@ -19,18 +18,14 @@ import {
 import { ProjectTaskKanban } from "./project-task-kanban.tsx";
 import { TaskBulkBar } from "./task-bulk-bar.tsx";
 import { useTaskDisplayPreferences } from "./task-display-preferences.ts";
-import { formatShortDueDate } from "./task-glyphs.tsx";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import {
   TaskListEmptyState,
   TaskListFirstLoad,
   WorkspaceTaskListEmptyState,
 } from "./task-list-first-load.tsx";
-import {
-  buildFallbackVirtualRows,
-  formatTaskRefForToast,
-  itemRowHeight,
-} from "./task-list-items.ts";
+import { buildFallbackVirtualRows, itemRowHeight } from "./task-list-items.ts";
+import { taskListRowActions } from "./task-list-row-actions.ts";
 import type { ActiveRowPickerKind } from "./task-list-row.tsx";
 import {
   hasActiveTaskFilters,
@@ -42,6 +37,7 @@ import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskBulkActions } from "./use-task-bulk-actions.ts";
 import { useTaskListKeyboard } from "./use-task-list-keyboard.ts";
+import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 import { useTaskListRows } from "./use-task-list-rows.ts";
 import { useTaskListSelection } from "./use-task-list-selection.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
@@ -58,6 +54,8 @@ export interface TaskListViewProps {
   /** Optional deterministic clock override for tests and Gallery fixtures. */
   readonly now?: number | undefined;
   readonly initialScope?: TaskListScope | undefined;
+  readonly linkedLabelId?: string | undefined;
+  readonly onClearLinkedLabel?: (() => void) | undefined;
 }
 
 export function TaskListView(props: TaskListViewProps) {
@@ -84,6 +82,8 @@ function TaskListLoaded({
   fixedProjectId,
   now: fixedNow,
   initialScope,
+  linkedLabelId,
+  onClearLinkedLabel,
 }: TaskListViewProps) {
   const {
     workspace,
@@ -107,34 +107,59 @@ function TaskListLoaded({
   const labels = useWorkspaceTaskLabels();
   const [scope, setScope] = useState<TaskListScope>(canMutate ? (initialScope ?? "all") : "all");
   const [filters, setFilters] = useState<TaskListFilters>({});
-  const [grouping, setGrouping] = useState<TaskGrouping>("status");
+  const [closedOverrides, setClosedOverrides] = useState<ReadonlyMap<TaskStatusCategory, boolean>>(
+    () => new Map(),
+  );
   const [layout, setLayout] = useState<TaskLayout>("list");
+  const [lastLinkedLabelId, setLastLinkedLabelId] = useState(linkedLabelId);
+  if (lastLinkedLabelId !== linkedLabelId) {
+    setLastLinkedLabelId(linkedLabelId);
+    if (linkedLabelId !== undefined) {
+      setScope("all");
+      setLayout("list");
+      setFilters({});
+      setClosedOverrides(new Map());
+    }
+  }
+  const labelState = useTaskListLabelFilter({
+    accountId: currentAccountId,
+    workspaceId: workspace.id,
+    projectId: fixedProjectId,
+    linkedLabelId,
+    labels,
+  });
+  useEffect(() => {
+    if (linkedLabelId !== undefined) setTaskProjectFilterId(undefined);
+  }, [linkedLabelId, setTaskProjectFilterId]);
+  const [grouping, setGrouping] = useState<TaskGrouping>("status");
   const display = useTaskDisplayPreferences();
   const { items: projectRows } = useWorkspaceProjects(session);
   const projects = sortWorkspaceProjects(projectRows.filter(isActiveProject));
   const projectsById = new Map(projects.map((project) => [project.id, project]));
   const filterId =
-    taskProjectFilterId && projectsById.has(taskProjectFilterId) ? taskProjectFilterId : undefined;
+    linkedLabelId === undefined && taskProjectFilterId && projectsById.has(taskProjectFilterId)
+      ? taskProjectFilterId
+      : undefined;
   const projectId = fixedProjectId ?? filterId;
   const projectFilters = filterId && !fixedProjectId ? [filterId] : undefined;
   const isProjectList = fixedProjectId !== undefined;
-  const displayFilters = { ...filters, projectIds: projectFilters };
+  const displayFilters = { ...filters, labels: labelState.filter, projectIds: projectFilters };
 
-  function changeFilters({ projectIds, ...next }: TaskListFilters) {
+  function changeFilters({ projectIds, labels: nextLabels, ...next }: TaskListFilters) {
     setClosedOverrides(new Map());
     setFilters(next);
+    labelState.save(nextLabels ?? EMPTY_TASK_LABEL_FILTER);
+    onClearLinkedLabel?.();
     if (!isProjectList) setTaskProjectFilterId(projectIds?.[0]);
   }
-  const [closedOverrides, setClosedOverrides] = useState<ReadonlyMap<TaskStatusCategory, boolean>>(
-    () => new Map(),
-  );
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [activePicker, setActivePicker] = useState<{
     readonly taskId: string;
     readonly kind: ActiveRowPickerKind;
   } | null>(null);
 
-  const effectiveScope: TaskListScope = canMutate && !isProjectList ? scope : "all";
+  const effectiveScope: TaskListScope =
+    canMutate && !isProjectList && linkedLabelId === undefined ? scope : "all";
 
   const [clockNow, setClockNow] = useState(() => Date.now());
   useEffect(() => {
@@ -150,7 +175,9 @@ function TaskListLoaded({
       collapsedTaskIds: display.collapsedTaskIds,
     },
     currentAccountId,
-    filters: { ...filters, projectIds: projectId ? [projectId] : undefined },
+    labelIndex: labelState.index,
+    countLabelOptions: labelState.open,
+    filters: { ...displayFilters, projectIds: projectId ? [projectId] : undefined },
     now,
   });
 
@@ -159,8 +186,7 @@ function TaskListLoaded({
     if (task.deletedAt === null) tasksById.set(task.id, task);
   }
   const hasFilters = hasActiveTaskFilters(displayFilters);
-  const onlyClosed =
-    hasFilters && filtered.totalCount > 0 && filtered.groups.every((group) => group.isClosed);
+  const onlyClosed = hasFilters && filtered.totalCount > 0 && filtered.openCount === 0;
   const expandedClosed = new Set(
     filtered.groups
       .filter((group) => group.isClosed && (closedOverrides.get(group.category) ?? onlyClosed))
@@ -179,6 +205,14 @@ function TaskListLoaded({
       selectedTaskId,
       members,
     });
+
+  const rowActions = taskListRowActions({
+    updateTask,
+    closePicker: () => setActivePicker(null),
+    workspaceKey,
+    statusById,
+    memberNameById,
+  });
 
   const selection = useTaskListSelection(
     canMutate && layout === "list",
@@ -250,46 +284,8 @@ function TaskListLoaded({
     );
   }
 
-  function handleChangeStatus(task: TaskRow, statusId: string) {
-    setActivePicker(null);
-    if (task.statusId === statusId) return;
-    const statusName = statusById.get(statusId)?.name ?? "Updated";
-    const ref = formatTaskRefForToast(task, workspaceKey);
-    updateTask(task, { statusId }, `${ref} moved to ${statusName}`);
-  }
-
-  function handleChangePriority(task: TaskRow, priority: TaskPriority) {
-    setActivePicker(null);
-    if (task.priority === priority) return;
-    const ref = formatTaskRefForToast(task, workspaceKey);
-    updateTask(task, { priority }, `${ref} priority set to ${TASK_PRIORITY_LABELS[priority]}`);
-  }
-
-  function handleChangeOwner(task: TaskRow, ownerId: string | null) {
-    setActivePicker(null);
-    if (task.ownerId === ownerId) return;
-    const ref = formatTaskRefForToast(task, workspaceKey);
-    const ownerName = ownerId ? (memberNameById.get(ownerId) ?? "member") : null;
-    updateTask(
-      task,
-      { ownerId },
-      ownerName ? `${ref} assigned to ${ownerName}` : `${ref} unassigned`,
-    );
-  }
-
-  function handleChangeDueDate(task: TaskRow, dueDate: string | null) {
-    setActivePicker(null);
-    if (task.dueDate === dueDate) return;
-    const ref = formatTaskRefForToast(task, workspaceKey);
-    updateTask(
-      task,
-      { dueDate },
-      dueDate ? `${ref} due ${formatShortDueDate(dueDate)}` : `${ref} due date cleared`,
-    );
-  }
-
   // Empty Workspace (no non-deleted Tasks at all).
-  if (tasksById.size === 0 && !isProjectList) {
+  if (tasksById.size === 0 && !isProjectList && !hasFilters) {
     return (
       <div className="relative flex min-h-0 w-full flex-1 flex-col">
         <WorkspaceTaskListEmptyState
@@ -319,6 +315,7 @@ function TaskListLoaded({
         onScopeChange={(next) => {
           setClosedOverrides(new Map());
           setScope(next);
+          if (linkedLabelId !== undefined) changeFilters(displayFilters);
         }}
         showViewSwitch={canMutate && !isProjectList}
         filters={displayFilters}
@@ -337,16 +334,25 @@ function TaskListLoaded({
         statuses={filtered.statuses}
         members={members}
         openCount={openTaskCount}
+        labelFilter={{
+          value: labelState.filter,
+          open: labelState.open,
+          onOpenChange: labelState.setOpen,
+          labels: labels.vocabulary,
+          counts: filtered.labelCounts,
+          onChange: (value) => changeFilters({ ...displayFilters, labels: value }),
+          onClear: () => changeFilters({ ...displayFilters, labels: undefined }),
+        }}
       />
 
       {onlyClosed && (
         <p className="m-0 px-6 py-1.5 text-body text-fg-muted">
-          No open Tasks match these filters. These are completed or canceled.
+          {closedTaskFilterMessage(labelState.filter, labels.byId)}
         </p>
       )}
       {layout === "kanban" && filtered.totalCount > 0 ? (
         <ProjectTaskKanban
-          key={JSON.stringify([effectiveScope, projectId, filters])}
+          key={JSON.stringify([effectiveScope, projectId, displayFilters])}
           groups={filtered.groups}
           tasksById={tasksById}
           progressByParent={progressByParent}
@@ -357,7 +363,7 @@ function TaskListLoaded({
           onlyClosed={onlyClosed}
           canMutate={canMutate}
           onOpenTask={onOpenTask}
-          onChangeStatus={handleChangeStatus}
+          onChangeStatus={rowActions.handleChangeStatus}
         />
       ) : flatItems.length === 0 ? (
         <TaskListEmptyState
@@ -397,10 +403,7 @@ function TaskListLoaded({
             onOpenTask,
             deleteTask,
             toggleTask: display.toggleTask,
-            handleChangeStatus,
-            handleChangePriority,
-            handleChangeOwner,
-            handleChangeDueDate,
+            ...rowActions,
           }}
         />
       )}

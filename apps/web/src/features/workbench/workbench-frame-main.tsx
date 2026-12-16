@@ -145,6 +145,7 @@ export function WorkbenchFrameMain(props: FrameMainProps) {
           settings={search.workspaceSettings}
           resource={linkedWorkspaceResource(search)}
           tab={search.tab}
+          taskLabel={search.taskLabel}
         />
       )}
       {legacyEntry && <Outlet />}
