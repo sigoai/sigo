@@ -6227,7 +6227,7 @@
         "component": "apps/web/src/features/tasks/task-collab-description-editor.tsx#TaskCollabDescriptionEditor"
       },
       "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -6279,7 +6279,7 @@
         "component": "apps/web/src/features/tasks/task-collab-description-editor.tsx#TaskCollabDescriptionEditor"
       },
       "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Description history + restore, and 512 KB cap",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -6730,6 +6730,28 @@
       },
       "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#creates sub-tasks continuously and navigates between siblings",
       "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added|agent-labels",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused|label-not-added|agent-labels",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskTaskList",
@@ -7200,6 +7222,26 @@
           "ticket": "SIGO-647"
         }
       ]
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "suggested|no-suggestions|label-picker",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskNewTask",
+      "state": {
+        "state": "suggested|no-suggestions|label-picker",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskTaskSearch",
@@ -7750,6 +7792,24 @@
           "ticket": "SIGO-726"
         }
       ]
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "open|groups|search|search-group|create|restore|empty|full"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "open|groups|search|search-group|create|restore|empty|full"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectList",

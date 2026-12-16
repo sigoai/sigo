@@ -7,7 +7,7 @@ date: 2026-12-16
 
 # 0147 Task labels: add them without leaving the keyboard, keep the list tidy, and see when an agent did it
 
-> 2026-12-16, decided by the agent on delegation from the owner. Builds on [ADR-0076](../../adr/0076-task-labels.md) and [ADR-0077](../../adr/0077-task-writes-record-the-acting-agent.md). Revises [0072](./0072-task-properties-relations-subtasks.md), [0073](./0073-task-list-and-board-views.md), and [0074](./0074-workspace-settings-dialog.md).
+> 2026-12-16, decided by the agent on delegation from the owner; revised the same day while drawing the boards (SIGO-925, see "Revised while drawing"). Builds on [ADR-0076](../../adr/0076-task-labels.md) and [ADR-0077](../../adr/0077-task-writes-record-the-acting-agent.md). Revises [0072](./0072-task-properties-relations-subtasks.md), [0073](./0073-task-list-and-board-views.md), and [0074](./0074-workspace-settings-dialog.md).
 
 ## Background
 
@@ -18,26 +18,28 @@ date: 2026-12-16
 ### On a Task
 
 - A label shows as a color dot and its name on a neutral chip. Color never carries meaning alone.
-- Order is the same everywhere: labels from single-select groups first, by group name, then the rest by name. An archived label is muted.
-- The Task page shows every label. List rows show two, then `+N`; Kanban cards show three. `+N` lists the rest on hover and focus.
-- A chip opens the picker, like every other property on a row. Guests see plain chips.
+- Order is the same everywhere: labels from single-select groups first, by group name, then the rest by name. An archived label has a hollow dot and a muted name, so the difference does not rest on color.
+- The Task page shows every label, in its own block across the full property column, under the single-value properties. In a narrow window each label is its own chip in the property row. List rows show two, then `+N`; Kanban cards show three. `+N` lists the rest on hover and focus.
+- A chip opens the picker, like every other property on a row. So does the `Change labels` button beside the chips, which is also there when a Task has no labels. Guests see plain chips and no button.
 
 ### Picker
 
-- `L` opens it on a row, on the Task page, in New Task, and for a selection. It stays open while labels are toggled.
-- With an empty field the order is: labels already on the Task, `Suggested` (up to three), `Recent` (my last five), then groups and the remaining labels by name. The order does not change while the picker is open.
-- Typing searches names, group names, and descriptions. `Enter` toggles the highlighted label and clears the field. `Esc` closes. An `Enter` that ends IME composition does nothing else.
-- Single-select groups use radio marks; picking one replaces the other. Everything else uses check marks.
-- The highlighted label shows its description.
-- `Create "Refunds"` is the last row whenever no label has exactly that name, below the similar ones. It creates the label with the least used color and adds it, in the same frame and offline too.
+- `L` opens it on a row, on the Task page, in New Task, and for a selection. It stays open while labels are toggled. On the Task page it opens beside the property column, so the description stays readable and the chips change in view.
+- With an empty field the order is: labels already on the Task, `Suggested` (up to three), `Recent` (my last five), then groups and the remaining labels by name. Each label is listed once, in the first of these places, with its group named at the end of the row. The order does not change while the picker is open.
+- The first suggestion is highlighted when the picker opens, or the first label that is not on the Task when nothing is suggested. `L` `Enter` therefore adds the most likely label and never removes one.
+- Typing searches names, group names, and descriptions; a match outside the name is shown in the row. The first match is highlighted, so an existing label comes before a new one. `Enter` toggles the highlighted label and clears the field. `Esc` closes. An `Enter` that ends IME composition does nothing else.
+- Single-select groups use round radio marks; picking one replaces the other, and the highlighted row says so first: `Replaces Bug`. Everything else uses square check marks.
+- The highlighted label shows its description under the list, in a place that keeps its height so the list never moves.
+- `Create "Refunds"` is the last row whenever no label has exactly that name, below the similar ones. It shows the color the label will get. It creates the label with the least used color and adds it, in the same frame and offline too.
 - If an archived label has that name, the row reads `Restore "Refunds"` instead.
+- With 500 labels in the Workspace the row stays but is disabled, with "This Workspace has 500 labels, the most it can have. Merge or delete some first."
 - The footer has `Manage labels…`.
 - All changes made while the picker is open are one `Undo`.
 
 ### Suggestions
 
 - Suggestions are computed on the device from the Task's title, its Project, its parent, and the labels of similar Tasks. They work offline and never add anything by themselves.
-- New Task shows up to three as outlined chips in a row that keeps its height, updated when typing pauses. A click adds one.
+- New Task has one labels row, under the other properties: the `Labels` button, the chosen labels, then up to three suggestions as dashed chips with a plus. The row is there from the start and keeps its height, and suggestions update when typing pauses. A click adds one.
 - With too little evidence nothing is suggested.
 
 ### New Task and copies
@@ -100,7 +102,17 @@ Web and Desktop. The `sigo` CLI follows in Rust. Mobile has no Task screens yet.
 - Labels are only useful when adding one costs less than a second, so the picker favors what the person is likely to want over the alphabet.
 - Duplicates are cheaper to prevent in the picker and to merge later than to forbid with permissions.
 - Every cleanup action can be undone exactly, so a dialog would only slow down the person who is tidying.
+- One labels row in New Task, instead of chosen labels in one place and suggestions in another, lets a suggestion become a label where it stands.
 - An agent's label is as easy to undo as a person's. Showing who and why builds more trust than a queue.
+
+## Revised while drawing
+
+Three pickers and three places for labels on the Task page were drawn and compared (SIGO-925).
+
+- Picker: a list with every description in its row was noisy and cut most descriptions short; a cloud of chips was compact but could not show radio and check marks, needs two-dimensional keys, and does not hold 500 labels. The single-column list with one description under it won.
+- Task page: chips squeezed into the value column wrapped two to a line; chips under the title pushed the description down, and the picker then covered the text a person reads to choose a label. The full-width block in the property column won.
+- The property column was redrawn with it: every value starts with a glyph in the same position, unset people show an empty ring, `Execution` appears only with a Bot, and created and updated are two quiet lines at the end.
+- Added above: what is highlighted at open, `Replaces Bug`, each label listed once, the hollow dot of archived labels, the `Change labels` button, the 500-label row, and the single labels row in New Task.
 
 ## Superseded old decisions
 
@@ -110,4 +122,4 @@ Web and Desktop. The `sigo` CLI follows in Rust. Mobile has no Task screens yet.
 
 ## Corresponding check rules
 
-Pending check: none yet; relies on design review. Boards to redraw before implementation, each in light and dark: `DeskWorkspaceLabels`, `DeskTaskList` (picker, filter, label grouping, label Kanban, bulk bar), `DeskTaskDetail` (picker, chips, agent activity line), and `DeskNewTask` (suggested labels).
+Pending check: none yet; relies on design review. The picker is drawn once, in `LabelPicker`, and other boards import it. Boards to redraw before implementation, each in light and dark: `DeskWorkspaceLabels`, `DeskTaskList` (picker, filter, label grouping, label Kanban, bulk bar), `DeskTaskDetail` (picker, chips, agent activity line), and `DeskNewTask` (suggested labels).

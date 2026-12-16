@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · LabelPicker label picker</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="{{stageStyle}}">
+  <!-- Label picker (decision 0147): the one drawing behind every place that picks labels. A host board places it and passes what the Task has (labels) and what was toggled since it opened (toggled). One row = mark, color dot, name, optional matched text, trailing text -->
+  <div role="dialog" aria-label="Labels" style="{{panelStyle}}">
+    <div style="position: relative; height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; box-shadow: inset 0 -.5px 0 var(--line-overlay-divider)">
+      <div role="combobox" aria-expanded="true" aria-controls="label-options" aria-activedescendant="label-active" aria-autocomplete="list" aria-label="Search or create a label" style="flex: 1; min-width: 0; display: flex; align-items: center; font-size: 14px; line-height: 20px">
+        <span style="white-space: nowrap">{{query}}</span>
+        <span aria-hidden="true" style="width: 1.5px; height: 18px; flex: none; margin: 0 1px 0 0; background: var(--accent)"></span>
+        <sc-if value="{{noQuery}}" hint-placeholder-val="{{ true }}"><span style="white-space: nowrap; color: var(--fg-subtle)">Search or create a label</span></sc-if>
+      </div>
+      <sc-if value="{{noQuery}}" hint-placeholder-val="{{ true }}"><kbd style="{{keycap}}">L</kbd></sc-if>
+      <sc-if value="{{hasQuery}}" hint-placeholder-val="{{ false }}">
+        <button type="button" aria-label="Clear search" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg></button>
+      </sc-if>
+    </div>
+
+    <sc-if value="{{hasList}}" hint-placeholder-val="{{ true }}">
+    <div style="position: relative; overflow: hidden; {{viewportStyle}}">
+      <div id="label-options" role="listbox" aria-multiselectable="true" aria-label="Labels" style="{{listStyle}}">
+        <sc-for list="{{sections}}" as="g" hint-placeholder-count="5">
+          <div role="group" aria-label="{{g.label}}" style="{{g.style}}">
+            <sc-if value="{{g.hasTitle}}" hint-placeholder-val="{{ true }}">
+              <div style="display: flex; align-items: baseline; gap: 8px; padding: 10px 10px 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)"><span style="flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.title}}</span><sc-if value="{{g.single}}" hint-placeholder-val="{{ false }}"><span style="flex: none">One per Task</span></sc-if></div>
+            </sc-if>
+            <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+              <div id="{{r.id}}" role="option" aria-checked="{{r.checked}}" aria-label="{{r.aria}}" style="{{r.style}}">
+                <span aria-hidden="true" style="{{r.mark}}"><sc-if value="{{r.isChecked}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg></sc-if></span>
+                <span aria-hidden="true" style="{{r.dot}}"></span>
+                <span style="{{r.nameStyle}}">{{r.pre}}<span style="color: var(--accent)">{{r.hit}}</span>{{r.post}}</span>
+                <sc-if value="{{r.hasMatch}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{r.matchPre}}<span style="color: var(--accent)">{{r.matchHit}}</span>{{r.matchPost}}</span></sc-if>
+                <sc-if value="{{r.hasTrail}}" hint-placeholder-val="{{ true }}"><span style="{{r.trailStyle}}">{{r.trail}}</span></sc-if>
+              </div>
+            </sc-for>
+          </div>
+        </sc-for>
+
+        <!-- The last row of a search. It comes after the similar labels, so an existing one is picked before a near-duplicate is made -->
+        <sc-if value="{{hasAction}}" hint-placeholder-val="{{ false }}">
+          <div aria-hidden="true" style="height: .5px; margin: 4px 10px; background: var(--line-overlay)"></div>
+          <div id="{{action.id}}" role="option" aria-disabled="{{action.disabled}}" style="{{action.style}}">
+            <span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{action.icon}}"></path></svg></span>
+            <sc-if value="{{action.hasDot}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{action.dot}}"></span></sc-if>
+            <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{action.verb}} <span style="font-weight: 500">"{{query}}"</span></span>
+            <sc-if value="{{action.hasTrail}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{action.trail}}</span></sc-if>
+          </div>
+          <sc-if value="{{isFull}}" hint-placeholder-val="{{ false }}">
+            <p style="margin: 0; padding: 0 12px 10px 36px; font-size: 12px; line-height: 16px; color: var(--fg-muted)">This Workspace has 500 labels, the most it can have. Merge or delete some first.</p>
+          </sc-if>
+        </sc-if>
+      </div>
+      <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
+        <span aria-hidden="true" style="position: absolute; right: 3px; bottom: 6px; width: 5px; height: 236px; border-radius: var(--radius-capsule); background: var(--fill-scrollbar-hover)"></span>
+      </sc-if>
+    </div>
+    </sc-if>
+
+    <!-- No labels in the Workspace: nothing is created unasked; the three chips show exactly what the button adds -->
+    <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px 14px">
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <span style="font-size: 13px; line-height: 18px; font-weight: 600">No labels yet</span>
+          <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)">Type a name to create one, or start with a Type group. A Task can have one of these.</span>
+        </div>
+        <span style="display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{starters}}" as="l" hint-placeholder-count="3"><span style="{{l.chip}}"><span aria-hidden="true" style="{{l.dot}}"></span>{{l.name}}</span></sc-for>
+        </span>
+        <button type="button" id="label-active" style="height: 30px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 12px; font-weight: 600">Add starter labels</button>
+      </div>
+    </sc-if>
+
+    <!-- What the highlighted label is for. Two lines are always reserved, so moving through the list never moves the list -->
+    <sc-if value="{{hasAbout}}" hint-placeholder-val="{{ true }}">
+      <div id="label-about" style="height: 48px; flex: none; box-sizing: border-box; display: flex; align-items: center; padding: 0 14px; box-shadow: inset 0 .5px 0 var(--line-overlay-divider); font-size: 12px; line-height: 16px; color: {{aboutColor}}"><span style="display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden">{{about}}</span></div>
+    </sc-if>
+    <div style="flex: none; padding: 4px; box-shadow: inset 0 .5px 0 var(--line-overlay-divider)">
+      <button type="button" style="width: 100%; height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px; text-align: left">
+        <span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5v4l6 6 5-5-6-6h-4z"></path><circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none"></circle></svg></span>
+        Manage labels…
+      </button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["open","groups","search","search-group","create","restore","empty","full"],"default":"open"},"labels":{"editor":null},"toggled":{"editor":null},"suggested":{"editor":null},"placed":{"editor":null},"$preview":{"width":400,"height":560}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'open';
+    const list = (value, fallback) => (value ?? fallback).split(',').filter(Boolean);
+
+    // Labels of the Payments Workspace: [color, group, when to use it]. Every Task board uses these names, colors, and groups.
+    // Type allows one label per Task; Area allows several
+    const LABELS = {
+      Bug: ['var(--label-red)', 'Type', 'Something that should work does not.'],
+      Feature: ['var(--label-violet)', 'Type', 'Something people could not do before.'],
+      Improvement: ['var(--label-blue)', 'Type', 'Makes something that already works better.'],
+      Checkout: ['var(--label-blue)', 'Area', 'The cart, the payment form, and the pay button.'],
+      Infra: ['var(--label-violet)', 'Area', 'Webhooks, queues, renderers, and deploys.'],
+      Payouts: ['var(--label-green)', 'Area', 'Money sent to merchants, and the reports they download.'],
+      Accessibility: ['var(--label-orange)', '', 'Keyboard, screen reader, or contrast problems.'],
+      Copy: ['var(--label-orange)', '', 'Words people read in the product or in email.'],
+      'Needs reproduction on a physical iPhone or iPad': ['var(--label-red)', '', 'Someone has to see it happen on real hardware before work starts. Say which device and system version in a comment.'],
+      Refund: ['var(--label-green)', '', 'Money going back to a customer, in part or in full.'],
+      Safari: ['var(--label-teal)', '', 'Only happens in Safari, including the Apple Pay sheet.'],
+      'Tech debt': ['var(--label-gray)', '', 'Nothing visible changes, but later work gets easier.'],
+      Triage: ['var(--label-gray)', '', 'Nobody has looked at this yet. Remove it once someone has.'],
+      'UI copy': ['var(--label-yellow)', '', '']
+    };
+    const SINGLE = ['Type'];
+    const RECENT = ['Safari', 'Bug', 'Payouts', 'Copy', 'Tech debt'];
+    const isSingle = (name) => SINGLE.includes(LABELS[name][1]);
+
+    // The order is fixed when the picker opens, from what the Task had then; toggling only changes marks
+    const had = list(this.props.labels, 'Bug,Safari');
+    const toggled = list(this.props.toggled, '');
+    const suggested = list(this.props.suggested, 'Checkout,Accessibility');
+    const added = toggled.filter((n) => !had.includes(n));
+    const on = [...had.filter((n) => !toggled.includes(n) && !(isSingle(n) && added.some((a) => LABELS[a][1] === LABELS[n][1]))), ...added];
+
+    const dot = (color, o) => 'width: 8px; height: 8px; flex: none; border-radius: var(--radius-capsule); background: ' + color + ';' + (o || '');
+    const rowBase = 'min-height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--radius-row); font-size: 13px; line-height: 18px;';
+    const lit = ' background: var(--fill-selected);';
+    // Round marks: one per Task. Square marks: any number
+    const markOf = (single, isOn) => 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: ' + (single ? 'var(--radius-capsule); ' : 'var(--radius-inner); ')
+      + (!isOn ? 'box-shadow: inset 0 0 0 1.5px var(--line-control);' : single ? 'box-shadow: inset 0 0 0 5px var(--fill-primary);' : 'background: var(--fill-primary); color: var(--fg-on-primary);');
+    const split = (text, hit) => { const i = hit ? text.toLowerCase().indexOf(hit.toLowerCase()) : -1; return i < 0 ? [text, '', ''] : [text.slice(0, i), text.slice(i, i + hit.length), text.slice(i + hit.length)]; };
+    const row = (name, o) => {
+      o = o || {};
+      const [color, group, about] = LABELS[name];
+      const isOn = on.includes(name), single = isSingle(name), active = o.active === name;
+      const rival = single && !isOn ? on.find((n) => LABELS[n][1] === group) : undefined;
+      const trail = active && rival ? 'Replaces ' + rival : o.match || o.section === group ? '' : group;
+      const [pre, hit, post] = split(name, o.hit);
+      const [matchPre, matchHit, matchPost] = split(o.match || '', o.hit);
+      return { id: active ? 'label-active' : '', checked: String(isOn), isChecked: isOn && !single, pre, hit, post, hasMatch: !!o.match, matchPre, matchHit, matchPost, trail, hasTrail: !!trail,
+        aria: name + (group ? ', ' + group : '') + (single ? ', one per Task' : '') + (about ? '. ' + about : ''),
+        mark: markOf(single, isOn), dot: dot(color), style: rowBase + (active ? lit : ''),
+        nameStyle: (o.match ? 'flex: none; max-width: 160px;' : 'flex: 1; min-width: 0;') + ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+        trailStyle: 'flex: none; font-size: 12px; color: var(' + (active && rival ? '--fg-muted' : o.groupHit ? '--accent' : '--fg-subtle') + ');' };
+    };
+
+    const QUERY = { search: 'pay', 'search-group': 'type', create: 'Refunds', restore: 'Refunds', full: 'Refunds' };
+    const query = QUERY[state] ?? '';
+    const firstNew = suggested.find((n) => !had.includes(n)) ?? Object.keys(LABELS).find((n) => !had.includes(n));
+    const active = { open: toggled[toggled.length - 1] ?? firstNew, groups: 'Feature', search: 'Payouts', 'search-group': 'Improvement', full: 'Refund' }[state] ?? '';
+
+    const section = (title, names, o) => ({ title, label: title || 'On this Task', hasTitle: !!title, single: SINGLE.includes(title), style: '', rows: names.map((n) => row(n, { active, section: title, ...(o || {}) })) });
+    const seen = new Set();
+    const take = (names) => names.filter((n) => LABELS[n] && !seen.has(n) && seen.add(n));
+    const byName = (names) => [...names].sort((a, b) => a.localeCompare(b));
+    const browse = () => {
+      const top = [section('', take(had)), section('Suggested', take(suggested)), section('Recent', take(RECENT))];
+      const groups = ['Area', 'Type'].map((g) => section(g, take(byName(Object.keys(LABELS).filter((n) => LABELS[n][1] === g)))));
+      return [...top, ...groups, section('Other labels', take(byName(Object.keys(LABELS))))].filter((g) => g.rows.length);
+    };
+    const results = {
+      search: () => [row('Payouts', { active, hit: 'pay' }), row('Checkout', { active, hit: 'pay', match: 'The cart, the payment form, and the pay button.' }), row('Safari', { active, hit: 'pay', match: '… including the Apple Pay sheet.' })],
+      'search-group': () => ['Bug', 'Feature', 'Improvement'].map((n) => row(n, { active, groupHit: true })),
+      create: () => [row('Refund', { active, hit: 'Refund' })], restore: () => [row('Refund', { active, hit: 'Refund' })], full: () => [row('Refund', { active, hit: 'Refund' })]
+    }[state];
+    const isEmpty = state === 'empty', isFull = state === 'full', isRestore = state === 'restore';
+    const sections = isEmpty ? [] : results ? [{ title: '', label: 'Matching labels', hasTitle: false, single: false, style: '', rows: results() }] : browse();
+
+    // A new label takes the least used color, shown before it is made
+    const actionOn = state === 'create' || isRestore;
+    const action = { verb: isRestore ? 'Restore' : 'Create', id: actionOn ? 'label-active' : '', disabled: String(isFull), hasDot: !isFull, hasTrail: isRestore, trail: 'Archived',
+      icon: isRestore ? 'M2.500 8a5.500 5.500 0 1 0 1.700-4M2.500 2.500v3h3' : 'M8 3v10M3 8h10',
+      dot: isRestore ? 'width: 8px; height: 8px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); border: 1.5px solid var(--label-yellow);' : dot('var(--label-yellow)'),
+      style: rowBase + (actionOn ? lit : '') + (isFull ? ' color: var(--fg-subtle);' : '') };
+
+    const about = state === 'create' ? 'Adds a new label to this Workspace and puts it on the Task.' : isRestore ? 'Money returned after a captured payment. Archived by Leen on Nov 12.' : active ? LABELS[active][2] || 'No description' : '';
+    const placed = !!this.props.placed, scrolled = state === 'groups';
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', state, query, noQuery: !query, hasQuery: !!query, sections, hasList: !isEmpty, isEmpty, isFull, hasAction: !!results, action, scrolled,
+      about, hasAbout: !isEmpty, aboutColor: 'var(--fg-muted)',
+      starters: ['Bug', 'Feature', 'Improvement'].map((name) => ({ name, dot: dot(LABELS[name][0]), chip: 'height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px 0 8px; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 .5px var(--line-control); font-size: 12px;' })),
+      stageStyle: (placed ? '' : 'min-height: 560px; box-sizing: border-box; padding: 40px; background: var(--surface-card); ') + 'width: 100%; font-family: var(--font-sans); font-size: 13px; line-height: 20px; color: var(--fg); -webkit-font-smoothing: antialiased',
+      panelStyle: 'width: 320px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay);',
+      viewportStyle: results ? '' : 'height: 334px;',
+      listStyle: 'box-sizing: border-box; padding: 4px;' + (scrolled ? ' position: absolute; left: 0; right: 0; bottom: 0;' : ''),
+      keycap: 'min-width: 20px; height: 20px; flex: none; box-sizing: border-box; padding: 0 6px; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; line-height: 16px; color: var(--fg-muted);'
+    };
+  }
+}
+</script>
+</body>
+</html>
