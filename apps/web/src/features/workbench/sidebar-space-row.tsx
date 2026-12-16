@@ -4,11 +4,13 @@ import { FolderOpen, GitBranch, Pencil } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
+  cn,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
   InitialTile,
+  SplitSidebarNestGuide,
   StatusDot,
   toast,
 } from "../../ui/index.ts";
@@ -21,7 +23,19 @@ import { opensHere } from "./use-open-scene.ts";
 import { useSpaceChosen } from "./use-workbench-selection.ts";
 import { spaceLink } from "./workbench-links.ts";
 
-// Sidebar row for one Space (MainCards board): selection, nested worktree label, inline rename, and opening its folder on Desktop.
+// Sidebar row for one Space (DeskShell board, decision 0149): selection, nested worktree label, inline rename, and opening its folder on Desktop.
+// Space rows are 30px with an 18px neutral letter tile; linked worktrees are 26px rows hanging off the Space on the elbow guide.
+
+/** Neutral 18px Space tile: identity comes from the name, so the tile carries no per-Space color. */
+const TILE = "size-4.5 bg-fill-regular text-caption leading-none font-semibold text-fg-muted";
+const OFFLINE_TILE = "bg-fill-faint text-fg-subtle";
+/** Metadata steps up from fg-subtle to fg-muted on the selected fill so it stays readable. */
+const META = "text-caption text-fg-subtle group-data-selected/space:text-fg-muted";
+
+// shortcut: the computer does not report a repository's default branch yet, so only main and master are hidden; read the reported default once it exists.
+function defaultBranch(branch: string) {
+  return branch === "main" || branch === "master";
+}
 
 function folderManagerLabel(): string {
   const { platform } = webKeyboardHost(navigator.userAgent);
@@ -46,6 +60,7 @@ export function SpaceRow({
   status,
   offline,
   current: routed,
+  moreNested,
   canRename,
   onRename,
   onOpen,
@@ -55,6 +70,8 @@ export function SpaceRow({
   local: boolean;
   space: ComputerSpace;
   status: "attention" | "active" | undefined;
+  /** For a linked worktree row: another worktree of the same Space follows, so the guide line runs on past this row. */
+  moreNested: boolean;
   offline: boolean;
   current: boolean;
   canRename: boolean;
@@ -97,13 +114,13 @@ export function SpaceRow({
     return (
       <div
         className={`flex items-center gap-2 rounded-row ${
-          space.nested ? "h-7 pr-2 pl-10" : "h-8.5 px-2"
+          space.nested ? "h-6.5 pr-2 pl-8.5" : "h-7.5 px-2"
         }`}
       >
         {space.nested ? (
-          <GitBranch aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
+          <GitBranch aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
         ) : (
-          <InitialTile name={space.name} />
+          <InitialTile name={space.name} className={TILE} />
         )}
         <input
           aria-label="Space name"
@@ -138,6 +155,7 @@ export function SpaceRow({
           data-core-id={space.coreId}
           data-space-id={space.spaceId}
           data-nested={space.nested ? "true" : undefined}
+          data-branch={branch || undefined}
           title={nestedTitle}
           onKeyDown={(event) => {
             if (event.key === " " && !event.repeat) {
@@ -150,19 +168,20 @@ export function SpaceRow({
             event.preventDefault();
             onOpen();
           }}
-          className={`flex items-center rounded-row border-0 bg-transparent text-left no-underline hover:bg-fill-hover data-selected:bg-fill-selected ${
+          className={cn(
+            "group/space flex items-center gap-2 rounded-row border-0 bg-transparent text-left text-body no-underline hover:bg-fill-hover data-selected:bg-fill-selected",
             space.nested
-              ? "h-7 gap-2 pr-2 pl-10 text-body-sm text-fg-muted!"
-              : `h-8.5 gap-2.5 px-2 text-body-lg ${offline ? "text-fg-subtle!" : "text-fg!"}`
-          }`}
+              ? "relative h-6.5 pr-2 pl-8.5 text-fg-muted!"
+              : ["h-7.5 px-2", offline ? "text-fg-subtle!" : "text-fg!"],
+          )}
         >
           {space.nested ? (
-            <GitBranch aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
+            <>
+              <SplitSidebarNestGuide continues={[moreNested]} />
+              <GitBranch aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
+            </>
           ) : (
-            <InitialTile
-              name={space.name}
-              className={offline ? "bg-fill-regular text-fg-subtle" : undefined}
-            />
+            <InitialTile name={space.name} className={cn(TILE, offline && OFFLINE_TILE)} />
           )}
           {/* The name keeps its width until it alone fills the row; machine, core and branch truncate first. */}
           <span className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden">
@@ -174,18 +193,18 @@ export function SpaceRow({
               <span
                 data-slot="space-machine"
                 title={`hc machine ${space.machine.name}`}
-                className="min-w-0 truncate text-caption text-fg-subtle"
+                className={cn("min-w-0 truncate", META)}
               >
                 {space.machine.name}
               </span>
             )}
             {space.core && (
-              <span data-slot="space-core" className="min-w-0 truncate text-caption text-fg-subtle">
+              <span data-slot="space-core" className={cn("min-w-0 truncate", META)}>
                 {space.core}
               </span>
             )}
-            {!space.nested && branch && (
-              <span data-slot="space-branch" className="min-w-0 truncate text-label text-fg-subtle">
+            {!space.nested && branch && !defaultBranch(branch) && (
+              <span data-slot="space-branch" className={cn("min-w-0 truncate", META)}>
                 {branch}
               </span>
             )}
@@ -194,7 +213,7 @@ export function SpaceRow({
             <span
               data-slot="space-behind"
               title="Behind remote"
-              className="flex-none font-mono text-caption text-status-attention"
+              className={cn("flex-none font-mono", META)}
             >
               ↓{space.repository.behind}
             </span>

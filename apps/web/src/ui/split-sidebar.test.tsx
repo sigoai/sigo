@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, test } from "vitest";
 
-import { SplitSidebar } from "./split-sidebar.tsx";
+import { nestGuideLevels, SplitSidebar, SplitSidebarNestGuide } from "./split-sidebar.tsx";
 
 function Harness() {
   const [open, setOpen] = useState(true);
@@ -75,5 +75,23 @@ describe("SplitSidebar", () => {
     expect(scroll).toHaveAttribute("data-pointer-inside");
     fireEvent.pointerLeave(scroll);
     expect(scroll).not.toHaveAttribute("data-pointer-inside");
+  });
+
+  test("nest guide lines run on only while a later row sits at that level", () => {
+    // A helper, its own helper, another helper, and a last one with a child (decision 0149).
+    const depths = [1, 2, 1, 1, 2];
+    expect(depths.map((_, index) => nestGuideLevels(depths, index))).toEqual([
+      [true],
+      [true, false],
+      [true],
+      [false],
+      [false, false],
+    ]);
+  });
+
+  test("draws one elbow per nested row and a line for each level that runs on", () => {
+    const { container } = render(<SplitSidebarNestGuide continues={[true, false]} />);
+    expect(container.querySelectorAll('[data-slot="nest-guide-line"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-slot="nest-guide-elbow"]')).toHaveLength(1);
   });
 });

@@ -58,7 +58,7 @@ test("工作树入口：已有 Space 直接进入不开 shell，没有 Space 的
     await local.signIn(page);
     await page.goto(local.href);
     // Current Space is the first Space (main checkout); repo projection reads the main checkout and both linked Worktrees.
-    await expect(row(page, "sp-main").locator('[data-slot="space-branch"]')).toHaveText("main", {
+    await expect(row(page, "sp-main")).toHaveAttribute("data-branch", "main", {
       timeout: 20_000,
     });
     await row(page, "sp-main").click();
@@ -205,7 +205,7 @@ test("工作树入口：非法名字和同名分支有提示；工作树已建�
     local = await startLocalEnvironment({ root, coreSocket: socket });
     await local.signIn(page);
     await page.goto(local.href);
-    await expect(row(page, "sp-main").locator('[data-slot="space-branch"]')).toHaveText("main", {
+    await expect(row(page, "sp-main")).toHaveAttribute("data-branch", "main", {
       timeout: 20_000,
     });
     const evidence = evidenceDir("SIGO-199");
@@ -303,7 +303,7 @@ test("工作树入口：已删目录的检出不回退到主目录，报错不�
     local = await startLocalEnvironment({ root, coreSocket: socket });
     await local.signIn(page);
     await page.goto(local.href);
-    await expect(row(page, "sp-main").locator('[data-slot="space-branch"]')).toHaveText("main", {
+    await expect(row(page, "sp-main")).toHaveAttribute("data-branch", "main", {
       timeout: 20_000,
     });
     const dialog = await openWorktrees(page);
@@ -392,7 +392,7 @@ test.describe("真实 core", () => {
       local = await startLocalEnvironment({ root, coreSocket: socket, env });
       await local.signIn(page);
       await page.goto(local.href);
-      await expect(row(page, "sp-main").locator('[data-slot="space-branch"]')).toHaveText("main", {
+      await expect(row(page, "sp-main")).toHaveAttribute("data-branch", "main", {
         timeout: 30_000,
       });
       await row(page, "sp-main").click();

@@ -42,7 +42,7 @@ export { InitialTile } from "./initial-tile.tsx";
 export type { InitialTileProps } from "./initial-tile.tsx";
 export { initialTileTone } from "@sigo/design-tokens";
 export type { InitialTileTone } from "@sigo/design-tokens";
-export { SplitSidebar } from "./split-sidebar.tsx";
+export { nestGuideLevels, SplitSidebar, SplitSidebarNestGuide } from "./split-sidebar.tsx";
 export type { SplitSidebarProps, SplitSidebarSection } from "./split-sidebar.tsx";
 export { StatusDot, StatusLabel, statusLabel, statusTone } from "./status-badge.tsx";
 export type { Status, StatusDotProps, StatusLabelProps } from "./status-badge.tsx";

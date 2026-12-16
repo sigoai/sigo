@@ -11,7 +11,17 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 
-import { AgentMark, BotAvatar, StatusDot, statusLabel, UnreadTitle } from "../../ui/index.ts";
+import {
+  AgentMark,
+  BotAvatar,
+  cn,
+  nestGuideLevels,
+  SplitSidebarNestGuide,
+  StatusDot,
+  statusLabel,
+  UnreadTitle,
+  type Status,
+} from "../../ui/index.ts";
 import { botLink } from "../bots/bot-links.ts";
 import { terminalLink } from "../terminals/terminal-links.ts";
 import { agentLabel } from "../workbench/pane-status.ts";
@@ -23,8 +33,17 @@ import { applyMark } from "./inbox-entry-menu.tsx";
 import { InboxEntryMenu, MutedBadge } from "./inbox-entry-menu.tsx";
 import { inboxTerminalKey } from "./inbox-visible-order.ts";
 
-// Sidebar Inbox rows (`MainCards` board): helper agents nest under parent entries and unread titles
-// stay bold (UnreadTitle). Callers provide marks and open handlers.
+// Sidebar Inbox rows (DeskShell board, decision 0149): 30px rows with the mark in an 18px slot, 11px metadata
+// (Space or Bot, time) in fg-subtle that steps up to fg-muted on the selected row, and helper agents on 26px rows
+// hanging off their parent on the elbow guide. Unread titles stay bold (UnreadTitle). Callers provide marks and open handlers.
+
+/** Metadata color: fg-subtle, fg-muted on the selected fill. */
+const META = "text-caption text-fg-subtle group-data-selected/row:text-fg-muted";
+
+/** In the sidebar the In progress spinner is fg-subtle (decision 0149); tabs and pane headers keep the status colors. */
+function sidebarStatus(status: Status) {
+  return status === "active" ? "text-fg-subtle" : undefined;
+}
 
 export function entryKey({ reference }: { reference: TerminalReference }) {
   return inboxTerminalKey(reference);
@@ -113,11 +132,13 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
         aria-description={message ?? undefined}
         {...selection}
         onClick={(event) => onOpen(event, entry)}
-        className="flex h-7.5 min-w-0 flex-1 items-center gap-2 rounded-row px-2 text-body text-fg no-underline hover:bg-fill-hover data-selected:bg-fill-selected"
+        className="group/row flex h-7.5 min-w-0 flex-1 items-center gap-2 rounded-row px-2 text-body text-fg no-underline hover:bg-fill-hover data-selected:bg-fill-selected"
       >
-        <AgentMark agent={agentLabel(entry.agent)} fallback="agent" />
+        <span className="grid w-4.5 flex-none place-items-center">
+          <AgentMark agent={agentLabel(entry.agent)} fallback="agent" />
+        </span>
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <span data-slot="inbox-space" className="max-w-2/5 flex-none truncate text-fg-subtle">
+          <span data-slot="inbox-space" className={cn("max-w-2/5 flex-none truncate", META)}>
             {spaceName ?? folderName(entry.cwd)}
           </span>
           <UnreadTitle
@@ -130,11 +151,13 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
           {entry.mark.muted && <MutedBadge />}
         </span>
         <span
-          className={
-            entry.group === "idle"
-              ? "flex-none text-caption leading-4.5 text-fg-subtle transition-opacity group-focus-within:opacity-0 group-hover:opacity-0"
-              : "flex-none text-caption leading-4.5 text-fg-subtle"
-          }
+          className={cn(
+            "flex-none",
+            META,
+            "leading-4.5",
+            entry.group === "idle" &&
+              "transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
+          )}
         >
           {elapsed(entry.since, now)}
         </span>
@@ -142,7 +165,10 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
           status={entry.group}
           pingKey={entryKey(entry)}
           spin
-          className="ml-0.5 transition-opacity group-focus-within:opacity-0 group-hover:opacity-0"
+          className={cn(
+            "ml-0.5 transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
+            sidebarStatus(entry.group),
+          )}
         />
       </Link>
       <div className="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 group-focus-within:pointer-events-auto group-hover:pointer-events-auto">
@@ -154,11 +180,14 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
 
 function HelperRow({
   entry,
+  guide,
   current,
   now,
   onOpen,
 }: {
   entry: InboxHelper;
+  /** Guide levels running past this row (`nestGuideLevels`). */
+  guide: readonly boolean[];
   current: CurrentInboxItem | undefined;
   now: number;
   onOpen: OpenEntry;
@@ -174,15 +203,22 @@ function HelperRow({
       data-unread={unread}
       {...selection}
       onClick={(event) => onOpen(event, entry)}
-      style={{ marginInlineStart: `calc(var(--spacing) * ${2 + 3.5 * (entry.depth - 1)})` }}
-      className="flex h-6 items-center gap-2 rounded-row border-s border-line-hair pr-2 pl-3.75 text-body-sm text-fg-muted no-underline hover:bg-fill-hover data-selected:bg-fill-selected"
+      // The mark sits under the parent's title (34px), one 14px step deeper per level.
+      style={{ paddingInlineStart: `calc(var(--spacing) * ${8.5 + 3.5 * (entry.depth - 1)})` }}
+      className="group/row relative flex h-6.5 items-center gap-2 rounded-row pr-2 text-body text-fg-muted no-underline hover:bg-fill-hover data-selected:bg-fill-selected"
     >
+      <SplitSidebarNestGuide continues={guide} />
       <AgentMark agent={agentLabel(entry.agent)} fallback="agent" size="sm" />
       <UnreadTitle data-slot="inbox-title" unread={unread} className="min-w-0 flex-1">
         {entry.title}
       </UnreadTitle>
-      <span className="flex-none text-caption text-fg-subtle">{elapsed(entry.since, now)}</span>
-      <StatusDot status={entry.group} pingKey={entryKey(entry)} spin className="ml-0.5" />
+      <span className={cn("flex-none", META)}>{elapsed(entry.since, now)}</span>
+      <StatusDot
+        status={entry.group}
+        pingKey={entryKey(entry)}
+        spin
+        className={cn("ml-0.5", sidebarStatus(entry.group))}
+      />
     </Link>
   );
 }
@@ -209,8 +245,13 @@ function BotTaskInboxRow({
       onClick={() => onOpenBotTask(entry)}
       className="flex h-7.5 min-w-0 items-center gap-2 rounded-row px-2 text-body text-fg no-underline hover:bg-fill-hover"
     >
-      <BotAvatar seed={entry.botAvatar.seed} tone={entry.botAvatar.tone} size="xs" />
+      <span className="grid w-4.5 flex-none place-items-center">
+        <BotAvatar seed={entry.botAvatar.seed} tone={entry.botAvatar.tone} size="xs" />
+      </span>
       <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <span data-slot="inbox-bot-name" className={cn("max-w-2/5 flex-none truncate", META)}>
+          {entry.botName}
+        </span>
         <UnreadTitle
           data-slot="inbox-title"
           unread={entry.unread}
@@ -218,14 +259,13 @@ function BotTaskInboxRow({
         >
           {titleText}
         </UnreadTitle>
-        <span data-slot="inbox-bot-name" className="max-w-[38%] flex-none truncate text-fg-subtle">
-          {entry.botName}
-        </span>
       </span>
-      <span className="flex-none text-caption leading-4.5 text-fg-subtle">
-        {elapsed(entry.since, now)}
-      </span>
-      <StatusDot status={entry.inboxGroup} spin className="ml-0.5" />
+      <span className={cn("flex-none", META, "leading-4.5")}>{elapsed(entry.since, now)}</span>
+      <StatusDot
+        status={entry.inboxGroup}
+        spin
+        className={cn("ml-0.5", sidebarStatus(entry.inboxGroup))}
+      />
     </Link>
   );
 }
@@ -271,7 +311,7 @@ export function GroupList({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="group/group-trigger flex h-5.5 cursor-pointer items-center gap-1.5 rounded-row border-0 bg-transparent px-2 text-caption font-medium text-fg-subtle hover:bg-fill-hover"
+        className="group/group-trigger flex h-6 cursor-pointer items-center gap-1.5 rounded-row border-0 bg-transparent px-2 text-caption font-medium text-fg-subtle hover:bg-fill-hover"
       >
         <span>{label}</span>
         <span>{totalRows}</span>
@@ -296,7 +336,7 @@ export function GroupList({
         ))}
       {open &&
         section.rows.map(({ entry, helpers }) => (
-          <div key={entryKey(entry)} className="flex flex-col gap-px">
+          <div key={entryKey(entry)} className="flex flex-col gap-0.5">
             <EntryRow
               entry={entry}
               current={current}
@@ -306,11 +346,19 @@ export function GroupList({
               spaceNames={spaceNames}
             />
             {helpers.length > 0 && (
-              <div role="group" aria-label={`Helpers for ${entry.title}`} className="flex flex-col">
-                {helpers.map((helper) => (
+              <div
+                role="group"
+                aria-label={`Helpers for ${entry.title}`}
+                className="flex flex-col gap-0.5"
+              >
+                {helpers.map((helper, index) => (
                   <HelperRow
                     key={entryKey(helper)}
                     entry={helper}
+                    guide={nestGuideLevels(
+                      helpers.map(({ depth }) => depth),
+                      index,
+                    )}
                     current={current}
                     now={now}
                     onOpen={onOpen}
