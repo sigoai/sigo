@@ -1231,9 +1231,14 @@ impl MuxStream {
                 stream.incoming = None;
                 let credit_frame = stream.grant_credit_frame(true);
                 state.release(reserved);
-                state.enqueue_control(credit_frame)?;
+                let queued = state.enqueue_control(credit_frame);
                 state.try_retire(self.id);
                 drop(state);
+                if let Err(err) = queued {
+                    // Without this credit the peer could never send on the stream again.
+                    self.session.fail(err.clone());
+                    return Err(err);
+                }
                 self.session.write_notify.notify_one();
                 return Ok(Some(result));
             }

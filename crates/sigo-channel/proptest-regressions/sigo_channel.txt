@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc d1e17cd3c5957bc43055ac95a603ba2406e6a7631e1a5dcbc4095402b4f71999 # shrinks to steps = [Message(Index(0), 0)]
+cc 4a1181c2b2dca47a7d84e2a4c73f072a50fa54dd8d7c26a4fa5c0d705cb65453 # shrinks to queued = 513, len = 0

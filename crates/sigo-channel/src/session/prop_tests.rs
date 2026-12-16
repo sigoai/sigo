@@ -853,4 +853,44 @@ proptest! {
             Ok(())
         })?;
     }
+
+    #[test]
+    fn prop_consuming_with_a_full_control_queue_never_strands_the_sender(
+        queued in 505_u32..520,
+        len in 0_usize..3_000,
+    ) {
+        simulate(async {
+            let ([_peer, carrier], _, _) = gated_pair(0, 64 * 1024);
+            let session =
+                MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
+            let message = [&[DATA_START | DATA_END][..], &(len as u32).to_be_bytes(), &(len as u32).to_be_bytes(), &vec![7; len]].concat();
+            receive(&session, encode_mux_frame(FRAME_OPEN, 1, &[4, 0])).unwrap();
+            receive(&session, encode_mux_frame(FRAME_DATA, 1, &message)).unwrap();
+            let stream = session.accept_stream().await.unwrap();
+            // The carrier is stalled, so every local RESET stays queued.
+            for index in 1..=queued {
+                receive(&session, encode_mux_frame(FRAME_OPEN, index * 2 + 1, &[4, 0])).unwrap();
+                session.accept_stream().await.unwrap().reset();
+                if session.inner.state.lock().unwrap().failure.is_some() {
+                    break;
+                }
+            }
+            match stream.recv().await {
+                Ok(received) => {
+                    prop_assert_eq!(received.map(|bytes| bytes.len()), Some(len));
+                    let state = session.inner.state.lock().unwrap();
+                    let credit = |frame: &Vec<u8>| frame[0] == FRAME_CREDIT && frame[4] == 1;
+                    prop_assert!(state.control.iter().any(credit));
+                }
+                // Without its credit the peer could never send again, so the session must end.
+                Err(error) => {
+                    prop_assert_eq!(error, MuxError::ControlQueueOverflow);
+                    let failure = session.inner.state.lock().unwrap().failure.clone();
+                    prop_assert_eq!(failure, Some(MuxError::ControlQueueOverflow));
+                    check_released(&session)?;
+                }
+            }
+            Ok(())
+        })?;
+    }
 }
