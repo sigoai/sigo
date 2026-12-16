@@ -177,7 +177,7 @@ function SplitSidebarGallery() {
   return (
     <GalleryState title="Top collapsed / expanded (Spaces above Inbox)">
       {[false, true].map((topOpen) => (
-        <div key={String(topOpen)} className="flex h-96 w-66 rounded-card bg-surface-ground py-2">
+        <div key={String(topOpen)} className="flex h-120 w-66 rounded-card bg-surface-ground py-2">
           <SplitSidebar
             aria-label={topOpen ? "Sidebar (Spaces expanded)" : "Sidebar (Spaces collapsed)"}
             top={{

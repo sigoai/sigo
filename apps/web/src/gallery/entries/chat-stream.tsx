@@ -122,8 +122,12 @@ const CHAT_TOOL_STATES = [
 function ChatToolRowGallery() {
   return CHAT_TOOL_STATES.map(([fixture, status, expanded]) => {
     const kind = fixture.startsWith("command") ? "command" : fixture;
-    // Live, so the turn keeps its tool row instead of folding it into `Worked for` (decision 0102).
-    const chat = toChatEntries(GALLERY_CHAT_TOOL_ENTRIES[fixture], { live: true });
+    // Detailed, so a thinking block keeps its row (Normal leaves thinking out, decision 0150); each state sets its own
+    // `expanded` below.
+    const chat = toChatEntries(GALLERY_CHAT_TOOL_ENTRIES[fixture], {
+      live: true,
+      view: "detailed",
+    });
     const tool = chat[0]?.kind === "tools" ? chat[0].tools[0] : undefined;
     const code = `kind=${kind} status=${status} expanded=${String(expanded)}`;
     return (
