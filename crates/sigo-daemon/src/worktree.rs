@@ -1407,6 +1407,142 @@ struct ProjectedRepository {
     checkout: ProjectedRepoCheckout,
 }
 
+type GitMetadataToken = (String, u128, u64);
+
+pub type SpaceRepositoryFingerprint = Vec<(String, String, Vec<GitMetadataToken>)>;
+
+/// Computes a lightweight `.git` metadata fingerprint for all Spaces in `doc` using only
+/// filesystem `stat()`/`read_to_string()` calls (zero `git` subprocesses).
+///
+/// Used by `LayoutService/WatchLayout` to skip redundant `git worktree list` polls when neither
+/// Space places nor repository `.git` metadata changed, preventing idle subprocess churn and
+/// matching the TS watcher's `.git`-triggered recomputation semantics.
+pub fn space_repositories_fingerprint(
+    doc: Option<&Value>,
+    terminal_cwds: &HashMap<String, String>,
+) -> SpaceRepositoryFingerprint {
+    let Some(spaces) = doc.and_then(|d| d.get("spaces")).and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let places = space_places(doc, terminal_cwds);
+    let mut entries = Vec::with_capacity(spaces.len());
+    for space in spaces {
+        let Some(space_id) = space.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let place = places.get(space_id).cloned().unwrap_or_default();
+        let meta = if place.is_empty() {
+            Vec::new()
+        } else {
+            git_metadata_fingerprint(Path::new(&place))
+        };
+        entries.push((space_id.to_owned(), place, meta));
+    }
+    entries
+}
+
+fn stat_token(path: &Path) -> Option<(u128, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    Some((mtime, meta.len()))
+}
+
+fn resolve_git_dirs_fast(place: &Path) -> Option<(PathBuf, PathBuf)> {
+    let mut cur = Some(place);
+    while let Some(dir) = cur {
+        let dot_git = dir.join(".git");
+        if let Ok(meta) = std::fs::metadata(&dot_git) {
+            if meta.is_dir() {
+                return Some((dot_git.clone(), dot_git));
+            }
+            if meta.is_file()
+                && let Ok(content) = std::fs::read_to_string(&dot_git)
+                && let Some(raw) = content
+                    .lines()
+                    .next()
+                    .and_then(|line| line.strip_prefix("gitdir:"))
+            {
+                let target = raw.trim();
+                let git_dir = if Path::new(target).is_absolute() {
+                    PathBuf::from(target)
+                } else {
+                    dir.join(target)
+                };
+                let common_dir = std::fs::read_to_string(git_dir.join("commondir"))
+                    .ok()
+                    .map(|c| {
+                        let trimmed = c.trim();
+                        if Path::new(trimmed).is_absolute() {
+                            PathBuf::from(trimmed)
+                        } else {
+                            git_dir.join(trimmed)
+                        }
+                    })
+                    .unwrap_or_else(|| git_dir.clone());
+                return Some((git_dir, common_dir));
+            }
+        }
+        cur = dir.parent();
+    }
+    None
+}
+
+fn record_stat(out: &mut Vec<GitMetadataToken>, label: String, path: &Path) {
+    if let Some((mtime, len)) = stat_token(path) {
+        out.push((label, mtime, len));
+    }
+}
+
+fn git_metadata_fingerprint(place: &Path) -> Vec<GitMetadataToken> {
+    let Some((git_dir, common_dir)) = resolve_git_dirs_fast(place) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+
+    let head_path = git_dir.join("HEAD");
+    record_stat(&mut out, "HEAD".to_owned(), &head_path);
+    if let Ok(head_text) = std::fs::read_to_string(&head_path) {
+        let head_line = head_text.lines().next().unwrap_or("").trim();
+        out.push((format!("HEAD:val:{head_line}"), 0, 0));
+        if let Some(ref_name) = head_line.strip_prefix("ref:") {
+            let trimmed = ref_name.trim();
+            let ref_path = common_dir.join(trimmed);
+            record_stat(&mut out, format!("ref:{trimmed}"), &ref_path);
+            if let Ok(ref_val) = std::fs::read_to_string(&ref_path) {
+                out.push((format!("ref:val:{}", ref_val.trim()), 0, 0));
+            }
+        }
+    }
+
+    for rel in [
+        "packed-refs",
+        "FETCH_HEAD",
+        "logs/HEAD",
+        "refs/heads",
+        "refs/remotes",
+        "worktrees",
+    ] {
+        record_stat(&mut out, rel.to_owned(), &common_dir.join(rel));
+    }
+
+    if let Ok(read_dir) = std::fs::read_dir(common_dir.join("worktrees")) {
+        let mut names: Vec<String> = read_dir
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        names.sort();
+        for name in names {
+            let wt_head = common_dir.join("worktrees").join(&name).join("HEAD");
+            record_stat(&mut out, format!("wt:{name}"), &wt_head);
+        }
+    }
+    out
+}
+
 /// Projects per-Space repository metadata (ADR-0009, SIGO-198) for `LayoutService/ReadLayout`.
 ///
 /// Returns `(repositories_json, pending_repositories)` matching `projectSpaceRepositories` in TS.

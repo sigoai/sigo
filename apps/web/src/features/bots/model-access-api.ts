@@ -59,7 +59,7 @@ export function createWebModelAccessTransport(client: EnvironmentClient): ModelA
   return {
     async postJson(path, body, signal) {
       const { createProtoModelAccessTransport, PROTO_MODEL_ACCESS_PATHS } =
-        await import("./model-access-proto.ts");
+        await import("@sigo/model-access/proto");
       if (!PROTO_MODEL_ACCESS_PATHS.has(path)) {
         return orpcTransport.postJson(path, body, signal);
       }

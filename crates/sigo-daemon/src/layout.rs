@@ -1034,7 +1034,7 @@ impl LayoutManager {
         let mut subs = Vec::new();
         let mut last_sent = HashMap::<String, u64>::new();
         let mut last_snapshots = HashMap::<String, VersionedSnapshot>::new();
-        let mut last_repos = HashMap::<String, (HashMap<String, String>, Vec<String>)>::new();
+        let mut last_repo_fingerprints = HashMap::new();
         let mut local_core_ids = HashSet::<String>::new();
         let mut current_views = BTreeMap::<String, Value>::new();
         let mut initial_entries = Vec::new();
@@ -1055,6 +1055,10 @@ impl LayoutManager {
                 (HashMap::new(), Vec::new())
             } else {
                 local_core_ids.insert(core_id.clone());
+                last_repo_fingerprints.insert(
+                    core_id.clone(),
+                    crate::worktree::space_repositories_fingerprint(fresh.value.as_ref(), &cwds),
+                );
                 crate::worktree::project_space_repositories(fresh.value.as_ref(), &cwds).await
             };
             let view_val = build_layout_view_value(
@@ -1067,10 +1071,6 @@ impl LayoutManager {
             current_views.insert(core_id.clone(), view_val);
             last_sent.insert(core_id.clone(), fresh.version);
             last_snapshots.insert(core_id.clone(), fresh.clone());
-            last_repos.insert(
-                core_id.clone(),
-                (repositories_json.clone(), pending_repositories.clone()),
-            );
             initial_entries.push((
                 core_id.clone(),
                 fresh,
@@ -1238,17 +1238,17 @@ impl LayoutManager {
                             continue;
                         };
                         let cwds = self.agents.terminal_cwds(core_id);
+                        let fp = crate::worktree::space_repositories_fingerprint(
+                            snap.value.as_ref(),
+                            &cwds,
+                        );
+                        if last_repo_fingerprints.get(core_id) == Some(&fp) {
+                            continue;
+                        }
+                        last_repo_fingerprints.insert(core_id.clone(), fp);
                         let (repositories_json, pending_repositories) =
                             crate::worktree::project_space_repositories(snap.value.as_ref(), &cwds)
                                 .await;
-                        let unchanged = last_repos
-                            .get(core_id)
-                            .is_some_and(|(prev_r, prev_p)| {
-                                prev_r == &repositories_json && prev_p == &pending_repositories
-                            });
-                        if unchanged {
-                            continue;
-                        }
                         let places = space_places(snap.value.as_ref(), &cwds);
                         let next_view = build_layout_view_value(
                             &snap,
@@ -1258,10 +1258,6 @@ impl LayoutManager {
                             &pending_repositories,
                         );
                         current_views.insert(core_id.clone(), next_view);
-                        last_repos.insert(
-                            core_id.clone(),
-                            (repositories_json.clone(), pending_repositories.clone()),
-                        );
                         let (next_cursor, _) = self.checkpoint_topic(&topic_key, &current_views, None);
                         let frame = WatchLayoutResponse {
                             core_id: core_id.clone(),
@@ -1294,6 +1290,13 @@ impl LayoutManager {
                     let places = space_places(snap.value.as_ref(), &cwds);
                     let (repositories_json, pending_repositories) =
                         if local_core_ids.contains(&core_id) {
+                            last_repo_fingerprints.insert(
+                                core_id.clone(),
+                                crate::worktree::space_repositories_fingerprint(
+                                    snap.value.as_ref(),
+                                    &cwds,
+                                ),
+                            );
                             crate::worktree::project_space_repositories(snap.value.as_ref(), &cwds)
                                 .await
                         } else {
@@ -1308,10 +1311,6 @@ impl LayoutManager {
                     );
                     let prev_view = current_views.insert(core_id.clone(), next_view.clone());
                     last_snapshots.insert(core_id.clone(), snap.clone());
-                    last_repos.insert(
-                        core_id.clone(),
-                        (repositories_json.clone(), pending_repositories.clone()),
-                    );
                     let (next_cursor, _) = self.checkpoint_topic(&topic_key, &current_views, None);
                     let frame = if topic_mode
                         && let Some(ref before) = prev_view

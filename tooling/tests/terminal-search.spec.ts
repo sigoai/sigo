@@ -78,6 +78,7 @@ test("browser searches current terminal, wraps matches, and restores input focus
     await expect(search).toHaveCount(0);
     await expect(ordinary).toBeFocused();
     await ordinary.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
 
     await output.press(open);
     await expect(query).toBeFocused();

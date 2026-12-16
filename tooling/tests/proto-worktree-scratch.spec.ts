@@ -236,10 +236,13 @@ test("proto worktree, scratch, agent availability, and local agent limits work e
     };
     expect(afterLayout.value?.spaces?.some((sp) => sp.folder === idleWt)).toBe(true);
 
-    // Click Scratch toggle -> verifies proto `/api/scratch/summon` in real browser.
-    const scratchToggle = page.locator(".workbench-tabs [data-scratch-toggle]");
-    await expect(scratchToggle).toBeEnabled({ timeout: 10_000 });
-    await scratchToggle.click();
+    // Open Scratch from the tab Create menu -> verifies proto `/api/scratch/summon` in real browser.
+    const createButton = page.locator(".workbench-tabs").getByRole("button", { name: "Create" });
+    await expect(createButton).toBeEnabled({ timeout: 10_000 });
+    await createButton.click();
+    const openScratch = page.getByRole("menuitem", { name: "New Scratch Terminal" });
+    await expect(openScratch).toBeEnabled({ timeout: 10_000 });
+    await openScratch.click();
     const scratchSheet = page.locator("[data-scratch-sheet]");
     await expect(scratchSheet).toBeVisible({ timeout: 15_000 });
     await expect(scratchSheet).toHaveAttribute("data-scratch-address", /.+/);

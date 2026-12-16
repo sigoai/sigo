@@ -27,6 +27,7 @@
     "@sigo/explainers": "workspace:*",
     "@sigo/files": "workspace:*",
     "@sigo/keymap": "workspace:*",
+    "@sigo/model-access": "workspace:*",
     "@sigo/notifications": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/secure-channel": "workspace:*",

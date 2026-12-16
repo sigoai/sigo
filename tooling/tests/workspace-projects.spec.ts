@@ -20,6 +20,7 @@ import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
+const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 const platform = "web";
 const theme = "light";
 test.use({
@@ -326,7 +327,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     );
     await memberPage.getByRole("link", { name: "Projects", exact: true }).click();
     await expect(memberPage.getByText("Payments v2", { exact: true })).toBeVisible();
-    await memberPage.keyboard.press(`${MOD}+k`);
+    await memberPage.keyboard.press(OPEN_PALETTE);
     const search = memberPage
       .getByRole("dialog", { name: "Command palette" })
       .getByRole("combobox");
@@ -456,7 +457,7 @@ test("Project creation, workspace overlay, palette, Undo and clipboard in Electr
       },
       theme: "light",
     });
-    await page.keyboard.press(`${MOD}+k`);
+    await page.keyboard.press(OPEN_PALETTE);
     await page
       .getByRole("dialog", { name: "Command palette" })
       .getByRole("combobox")

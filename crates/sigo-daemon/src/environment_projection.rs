@@ -220,7 +220,13 @@ impl ProjectionHubState {
 
         let mut cores = Vec::new();
         let mut machines = Vec::new();
-        for host in self.hosts.values() {
+        let mut ordered_hosts: Vec<&HostProjectionState> = self.hosts.values().collect();
+        ordered_hosts.sort_by(|a, b| {
+            a.core_name
+                .cmp(&b.core_name)
+                .then_with(|| a.core_id.cmp(&b.core_id))
+        });
+        for host in ordered_hosts {
             let host_freshness = if host.freshness == DirectoryFreshness::Unspecified {
                 DirectoryFreshness::Fresh
             } else {
@@ -1441,9 +1447,11 @@ impl EnvironmentProjectionHub {
             }
         }
 
-        // Prefer event payload for `Created` (zero extra RPCs); otherwise backfill via `terminal.get`
+        // Prefer event payload for `Created` only when it carries `labels` (zero extra RPCs);
+        // otherwise backfill via `terminal.get` so labels such as `sigo.scratch` are preserved
         // (NEVER `terminal.list`, preserving zero steady-state full-catalog reads).
         let (fetched, raw_terminal) = if matches!(event_type, CoreEventType::Created)
+            && data.get("labels").is_some()
             && let Ok(mut parsed) = serde_json::from_value::<CoreTerminal>(data)
         {
             let mut raw = parsed.clone();

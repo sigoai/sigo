@@ -41,6 +41,7 @@ import { dispatchProtoAccessRoute } from "./proto-access-routes.ts";
 import { dispatchProtoBotsRoute } from "./proto-bots-routes.ts";
 import { MAX_LOCAL_API_BODY_BYTES, parseJsonBody } from "./proto-http-utils.ts";
 import { dispatchProtoInboxRoute } from "./proto-inbox-routes.ts";
+import { dispatchProtoModelAccessRoute } from "./proto-model-access-routes.ts";
 import { dispatchProtoNotificationsRoute } from "./proto-notifications-routes.ts";
 import { dispatchProtoTerminalDirectoryRoute } from "./proto-terminal-directory.ts";
 import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
@@ -184,6 +185,9 @@ export async function dispatchProtoOwnerRoute(
 
   const botsReply = await dispatchProtoBotsRoute(unix, request);
   if (botsReply) return botsReply;
+
+  const modelAccessReply = await dispatchProtoModelAccessRoute(unix, request);
+  if (modelAccessReply) return modelAccessReply;
 
   const pathname = request.path.split("?", 1)[0] ?? request.path;
   if (request.body && request.body.byteLength > MAX_LOCAL_API_BODY_BYTES) {

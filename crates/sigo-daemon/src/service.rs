@@ -176,8 +176,17 @@ pub fn daemon_registration(state_directory: &Path) -> Result<ServiceRegistration
 }
 
 pub fn systemd_user_dir(home: &Path) -> PathBuf {
-    let config = std::env::var("XDG_CONFIG_HOME")
-        .ok()
+    let env_home = std::env::var_os("HOME").map(PathBuf::from);
+    let xdg = if env_home.as_deref() == Some(home) {
+        std::env::var("XDG_CONFIG_HOME").ok()
+    } else {
+        None
+    };
+    systemd_user_dir_with_xdg(home, xdg.as_deref())
+}
+
+fn systemd_user_dir_with_xdg(home: &Path, xdg_config_home: Option<&str>) -> PathBuf {
+    let config = xdg_config_home
         .filter(|p| !p.is_empty() && Path::new(p).is_absolute())
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".config"));
@@ -1130,5 +1139,24 @@ mod tests {
         assert!(!ensure_interactive_definition(&reg).unwrap());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn systemd_user_dir_respects_absolute_xdg_and_ignores_relative_or_foreign_home() {
+        let home = Path::new("/tmp/fake-home");
+        assert_eq!(
+            systemd_user_dir_with_xdg(home, Some("/custom/xdg")),
+            PathBuf::from("/custom/xdg/systemd/user")
+        );
+        assert_eq!(
+            systemd_user_dir_with_xdg(home, Some("relative/xdg")),
+            home.join(".config/systemd/user")
+        );
+        assert_eq!(
+            systemd_user_dir_with_xdg(home, None),
+            home.join(".config/systemd/user")
+        );
+        // Synthetic home != $HOME must not inherit process XDG_CONFIG_HOME.
+        assert_eq!(systemd_user_dir(home), home.join(".config/systemd/user"));
     }
 }

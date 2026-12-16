@@ -56,7 +56,15 @@ test("extends an alternate screen background through the viewport edges and rest
       const { width, height, at } = decodePng(await viewport.screenshot({ scale: "css" }));
       const x = Math.floor(width / 2);
       const y = Math.floor(height / 2);
-      return [at(x, 3), at(3, y), at(width - 4, y), at(x, height - 4)];
+      // Native scrollbar gutters (classic scrollbars on Linux) sit outside the canvas; sample the surface edge inside them.
+      const gutter = await viewport.evaluate((element) => {
+        if (!(element instanceof HTMLElement)) return 0;
+        const style = getComputedStyle(element);
+        const borders =
+          Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.borderRightWidth);
+        return element.offsetWidth - element.clientWidth - borders;
+      });
+      return [at(x, 3), at(3, y), at(width - Math.max(4, gutter + 4), y), at(x, height - 4)];
     };
     const shell = await edgePixels();
     const blue = Array.from({ length: 4 }, () => [40, 44, 52]);

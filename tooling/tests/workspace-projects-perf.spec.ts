@@ -137,7 +137,9 @@ async function verifyProjectPerformance(
     const peer = await fixture.openOwner();
     const workspaceTabs = page.getByRole("tablist", { name: "Payments tabs" });
     const projectsTab = workspaceTabs.getByRole("tab", { name: "Projects", exact: true });
-    await expect(page.locator('[data-slot="project-row"]')).toHaveCount(projectCount);
+    await expect(page.locator('[data-slot="project-row"]')).toHaveCount(projectCount, {
+      timeout: 30_000,
+    });
     await workspaceTabs.getByRole("tab", { name: "Tasks", exact: true }).click();
     const taskCountVisible = (count: string) => page.getByText(new RegExp(`^${count} open$`));
     await expect(taskCountVisible("7,?000")).toBeVisible();

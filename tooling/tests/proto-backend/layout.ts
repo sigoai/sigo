@@ -69,6 +69,9 @@ function mapLayoutErrorToHttpResponse(error: unknown): Response {
         { status: 403 },
       );
     }
+    if (rpcErr.status === StatusCode.UNAUTHENTICATED) {
+      return Response.json({ error: rpcErr.domainCode || "session_required" }, { status: 401 });
+    }
     if (
       rpcErr.domainCode === OUTCOME_UNKNOWN_DOMAIN_CODE ||
       rpcErr.status === StatusCode.DEADLINE_EXCEEDED

@@ -1,11 +1,11 @@
 import {
   createDaemonRpcClient,
-  isDaemonRpcError,
   ModelAccessService,
-  StatusCode,
   type DaemonRpcClient,
 } from "@sigo/daemon-protocol";
-import { ModelAccessRequestError, type ModelAccessApiTransport } from "@sigo/model-access/client";
+import { openLocalSession, type Carrier } from "@sigo/secure-channel";
+
+import { ModelAccessRequestError, type ModelAccessApiTransport } from "../client.ts";
 import {
   MODEL_ACCESS_API_PATHS,
   clearQuotaRequestSchema,
@@ -24,7 +24,6 @@ import {
   getQuotaResponseSchema,
   modelAccessOverviewRequestSchema,
   modelAccessOverviewResponseSchema,
-  normalizedModelErrorSchema,
   recheckModelCredentialRequestSchema,
   recheckModelCredentialResponseSchema,
   replaceModelCredentialRequestSchema,
@@ -35,95 +34,34 @@ import {
   startCodingPlanSignInResponseSchema,
   updateModelSlotsRequestSchema,
   updateModelSlotsResponseSchema,
-  type NormalizedModelError,
-} from "@sigo/model-access/contract";
-import { openLocalSession, type Carrier } from "@sigo/secure-channel";
-
-export { ModelAccessRequestError };
-
+} from "../contract.ts";
 import {
   decodeProtoCoalescedEvent,
   decodeProtoCodingPlanChoices,
   decodeProtoCodingPlanReadiness,
   decodeProtoCredential,
   decodeProtoDetectedCli,
+  decodeProtoQuotaWindow,
   decodeProtoReadiness,
   decodeProtoSlotConfig,
-  decodeProtoQuotaWindow,
   encodeProtoSlotTarget,
-} from "./model-access-proto-codec.ts";
+} from "./proto-model-access-codec.ts";
+import {
+  mapProtoModelAccessErrorToHttpReply,
+  mapProtoModelAccessRpcError,
+  type ProtoModelAccessHttpReply,
+} from "./proto-model-access-errors.ts";
+
+export {
+  mapProtoModelAccessErrorToHttpReply,
+  ModelAccessRequestError,
+  type ProtoModelAccessHttpReply,
+};
 
 /** All 14 Model Access routes served by `sigo.model_access.v1.ModelAccessService` in `sigo-runtime`. */
 export const PROTO_MODEL_ACCESS_PATHS: ReadonlySet<string> = new Set(
   Object.values(MODEL_ACCESS_API_PATHS),
 );
-
-function parseNormalizedError(raw: string | undefined): NormalizedModelError | undefined {
-  if (!raw) return undefined;
-  try {
-    const parsed = normalizedModelErrorSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    // Ignore malformed optional error details and fall back to status/domainCode mapping.
-    return undefined;
-  }
-}
-
-function mapStatusToHttp(status: StatusCode, domainCode: string, explicitStatus?: string): number {
-  const parsed = explicitStatus ? Number(explicitStatus) : Number.NaN;
-  if (Number.isInteger(parsed) && parsed >= 400 && parsed <= 599) return parsed;
-  if (domainCode === "credential_not_found" || domainCode === "bot_not_found") return 404;
-  if (domainCode === "credential_in_use") return 409;
-  if (domainCode === "core_unavailable" || domainCode === "runtime_unavailable") return 503;
-  if (status === StatusCode.NOT_FOUND) return 404;
-  if (status === StatusCode.UNAVAILABLE) return 503;
-  if (status === StatusCode.PERMISSION_DENIED) return 403;
-  if (status === StatusCode.INVALID_ARGUMENT) return 400;
-  if (status === StatusCode.FAILED_PRECONDITION) return 422;
-  return 500;
-}
-
-interface DaemonRpcErrorLike {
-  readonly status: StatusCode;
-  readonly domainCode: string;
-  readonly rpcMessage: string;
-  readonly details: Readonly<Record<string, string>>;
-}
-
-function asDaemonRpcError(error: unknown): DaemonRpcErrorLike | undefined {
-  if (isDaemonRpcError(error)) return error;
-  if (
-    error instanceof Error &&
-    "status" in error &&
-    typeof error.status === "number" &&
-    "domainCode" in error &&
-    typeof error.domainCode === "string" &&
-    "rpcMessage" in error &&
-    typeof error.rpcMessage === "string" &&
-    "details" in error &&
-    typeof error.details === "object" &&
-    error.details !== null
-  ) {
-    return error as DaemonRpcErrorLike;
-  }
-  return undefined;
-}
-
-function mapRpcError(error: unknown): never {
-  const rpcError = asDaemonRpcError(error);
-  if (rpcError) {
-    const normalizedError = parseNormalizedError(rpcError.details.normalized_error);
-    const httpStatus = mapStatusToHttp(
-      rpcError.status,
-      rpcError.domainCode,
-      rpcError.details.http_status,
-    );
-    const code = normalizedError?.code ?? (rpcError.domainCode || "model_request_failed");
-    const message = normalizedError?.message ?? (rpcError.rpcMessage || code);
-    throw new ModelAccessRequestError(code, message, httpStatus, normalizedError);
-  }
-  throw error;
-}
 
 /** Invoke a `ModelAccessService` Protobuf RPC corresponding to a `/api/models/*` contract route. */
 export async function callProtoModelAccessRoute(
@@ -365,7 +303,7 @@ export async function callProtoModelAccessRoute(
       });
     }
   } catch (error) {
-    mapRpcError(error);
+    mapProtoModelAccessRpcError(error);
   }
 
   throw new Error(`Unsupported proto Model Access route: ${path}`);

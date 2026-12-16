@@ -29,11 +29,5 @@ opt-level = 3
 [profile.release.package.sigo-records]
 opt-level = 3
 
-[profile.release.package.aws-lc-rs]
-opt-level = 3
-
-[profile.release.package.aws-lc-sys]
-opt-level = 3
-
 [profile.release.package.sigo-terminal-renderer]
 opt-level = 3

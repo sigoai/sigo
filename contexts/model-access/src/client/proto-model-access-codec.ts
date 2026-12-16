@@ -11,6 +11,7 @@ import type {
   ProtoModelSlotTarget,
   ProtoQuotaWindowState,
 } from "@sigo/daemon-protocol";
+
 import {
   coalescedQuotaEventSchema,
   codingPlanChoicesSchema,
@@ -33,7 +34,7 @@ import {
   type ModelSlotConfig,
   type ModelSlotTarget,
   type QuotaWindowState,
-} from "@sigo/model-access/contract";
+} from "../contract.ts";
 
 export function encodeProtoSlotTarget(target: ModelSlotTarget): {
   mode: string;
@@ -211,7 +212,7 @@ export function decodeProtoCoalescedEvent(proto: ProtoCoalescedQuotaEvent): Coal
   if (proto.latestPayloadJson.length > 0) {
     const parsed: unknown = JSON.parse(proto.latestPayloadJson);
     if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      latestPayload = parsed as Record<string, unknown>;
+      latestPayload = Object.fromEntries(Object.entries(parsed));
     }
   }
   return coalescedQuotaEventSchema.parse({

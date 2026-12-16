@@ -160,10 +160,16 @@ export function createChannelWorkerHost(
     if (!binding || "type" in binding.scope) return noOp;
     binding.warm = true;
     const stop = subscribeValue(binding, valueTopic(ENVIRONMENT_STREAM_PATH, {}), noOp);
-    for (const owner of binding.owners) syncTopics(owner);
+    for (const owner of binding.owners) {
+      syncInbox(owner);
+      syncTopics(owner);
+    }
     return () => {
       binding.warm = false;
-      for (const owner of binding.owners) syncTopics(owner);
+      for (const owner of binding.owners) {
+        syncInbox(owner);
+        syncTopics(owner);
+      }
       if (hasForeground(binding)) {
         // Leave the first value available while the routed view attaches its own topic.
         setTimeout(stop, IDLE_MS);
@@ -174,17 +180,9 @@ export function createChannelWorkerHost(
     };
   });
 
-  function sync(owner: Attachment) {
+  function syncInbox(owner: Attachment) {
     const binding = owner.binding;
-    const active = foreground(owner);
-    if (owner.activity.signal.aborted) {
-      owner.observe?.();
-      owner.observe = undefined;
-    } else {
-      owner.observe ??= manager.observe(binding.key, (state) =>
-        send(owner.port, { kind: "status", id: owner.id, state }),
-      );
-    }
+    const active = foreground(owner) || (binding.warm && !owner.activity.signal.aborted);
     if (active && !owner.inbox) {
       owner.inbox = manager.subscribe(
         binding.key,
@@ -201,6 +199,19 @@ export function createChannelWorkerHost(
       owner.inbox?.();
       owner.inbox = undefined;
     }
+  }
+
+  function sync(owner: Attachment) {
+    const binding = owner.binding;
+    if (owner.activity.signal.aborted) {
+      owner.observe?.();
+      owner.observe = undefined;
+    } else {
+      owner.observe ??= manager.observe(binding.key, (state) =>
+        send(owner.port, { kind: "status", id: owner.id, state }),
+      );
+    }
+    syncInbox(owner);
     syncTopics(owner);
     if (owner.activity.signal.aborted) prewarm.delete(owner.id);
     else prewarm.set(owner.id, binding.key, owner.demand);

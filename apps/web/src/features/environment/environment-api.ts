@@ -53,6 +53,8 @@ export interface EnvironmentClient {
   readonly connection: RemoteConnection | undefined;
   readonly access?: WebAccessLease | undefined;
   channel(): Promise<WebChannelAttachment>;
+  /** Channel for background subscriptions that may share the bounded prewarm budget without taking foreground. */
+  backgroundChannel?(signal: AbortSignal): Promise<WebChannelAttachment>;
   prewarm?(intent: PrewarmIntent): void;
   retainRoute?(): () => void;
   readonly topic?: WebChannelAttachment["topic"];
@@ -237,7 +239,7 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     const active = lifetime ? AbortSignal.any([signal, lifetime]) : signal;
     active.throwIfAborted();
     if (attached) return attached;
-    return new Promise<WebChannelAttachment>((resolve, reject) => {
+    const ready = new Promise<WebChannelAttachment>((resolve, reject) => {
       const abort = () => {
         available.delete(ready);
         reject(active.reason);
@@ -250,6 +252,8 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
       available.add(ready);
       active.addEventListener("abort", abort, { once: true });
     });
+    if (target.via === "relay" && !foreground) prewarm("recent");
+    return ready;
   }
 
   if (access && !access.signal.aborted) {
@@ -264,11 +268,17 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
     });
   }
 
+  async function backgroundChannel(signal: AbortSignal) {
+    if (target.via === "relay" && !foreground) return backgroundAttachment(signal);
+    return channel();
+  }
+
   return {
     target,
     access,
     connection,
     channel,
+    backgroundChannel,
     prewarm,
     retainRoute() {
       routeReferences++;

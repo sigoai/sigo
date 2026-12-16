@@ -360,19 +360,20 @@ export class TerminalViewport {
         this.#frame = frame;
       },
       relayout: () => this.#layout(true),
-      updateFrame: () => this.#updateFrame(),
+      updateFrame: () => this.#updateFrame(true),
     });
   }
 
-  #updateFrame(): void {
+  #updateFrame(fromCommit = false): void {
     const viewport = this.#viewport;
     if (!viewport.clientWidth || !viewport.clientHeight) return;
-    // New screen history may arrive between a layout pass and its scroll commit; position against the current
-    // scrollback instead of classifying following with stale history (which would leave the view stuck at the top).
-    if (this.#terminal.getScroll().scrollbackLength !== this.#history) {
-      this.#layout(true);
-      return;
-    }
+    // Re-layout if scrollback grew between layout and commit while following latest (never on user scroll/wheel).
+    if (
+      fromCommit &&
+      this.#following &&
+      this.#terminal.getScroll().scrollbackLength !== this.#history
+    )
+      return this.#layout(true);
     this.#pendingHistoryPosition = false;
     this.#pendingHistoryAnchor = undefined;
     this.#targetTop = viewport.scrollTop;
@@ -429,10 +430,8 @@ export class TerminalViewport {
       this.#following &&
       (viewport.clientWidth !== this.#laidSize.width ||
         viewport.clientHeight !== this.#laidSize.height)
-    ) {
-      this.#layout(true);
-      return;
-    }
+    )
+      return this.#layout(true);
     this.#updateFrame();
   };
 

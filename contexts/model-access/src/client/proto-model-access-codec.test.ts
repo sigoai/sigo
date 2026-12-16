@@ -11,7 +11,7 @@ import {
   decodeProtoCodingPlanChoices,
   decodeProtoSlotTarget,
   encodeProtoSlotTarget,
-} from "./model-access-proto-codec.ts";
+} from "./proto-model-access-codec.ts";
 
 describe("model-access proto codec (effort and coding plan choices)", () => {
   test("round-trips ModelSlotTarget effort cleanly", () => {

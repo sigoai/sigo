@@ -52,6 +52,7 @@ fn now_unix_ms() -> u64 {
 pub fn local_day(now_ms: u64) -> String {
     #[cfg(unix)]
     {
+        #[allow(deprecated)] // libc::localtime_r requires *const libc::time_t across unix targets.
         let secs = (now_ms / 1000) as libc::time_t;
         // SAFETY: `libc::tm` is a plain C struct where all-zero bytes is valid initial state.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
@@ -69,6 +70,7 @@ pub fn local_day(now_ms: u64) -> String {
 pub fn next_midnight_ms(now_ms: u64) -> u64 {
     #[cfg(unix)]
     {
+        #[allow(deprecated)] // libc::localtime_r requires *const libc::time_t across unix targets.
         let secs = (now_ms / 1000) as libc::time_t;
         // SAFETY: `libc::tm` is a plain C struct where all-zero bytes is valid initial state.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };

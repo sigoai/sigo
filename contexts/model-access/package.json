@@ -9,6 +9,11 @@
       "types": "./src/client.ts",
       "import": "./dist/client.js"
     },
+    "./proto": {
+      "@sigo/source": "./src/client/proto-model-access.ts",
+      "types": "./src/client/proto-model-access.ts",
+      "import": "./dist/client/proto-model-access.js"
+    },
     "./contract": {
       "@sigo/source": "./src/contract.ts",
       "types": "./src/contract.ts",
@@ -32,6 +37,8 @@
   },
   "dependencies": {
     "@sigo/bot-tooling": "workspace:*",
+    "@sigo/daemon-protocol": "workspace:*",
+    "@sigo/secure-channel": "workspace:*",
     "@sigo/sqlite-store": "workspace:*",
     "@sigo/state": "workspace:*",
     "zod": "^4.6.7"

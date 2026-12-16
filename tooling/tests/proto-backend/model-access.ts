@@ -1,7 +1,7 @@
 import {
   callProtoModelAccessRoute,
   ModelAccessRequestError,
-} from "../../../apps/web/src/features/bots/model-access-proto.ts";
+} from "../../../contexts/model-access/src/client/proto-model-access.ts";
 import {
   MODEL_ACCESS_API_PATHS,
   clearQuotaRequestSchema,

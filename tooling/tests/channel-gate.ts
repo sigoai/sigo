@@ -48,11 +48,14 @@ export async function installChannelGate(page: Page, holding: readonly ChannelGa
             mountId?: number;
             environmentId?: string;
             route?: string;
-            link?: { kind?: string };
+            link?: { kind?: string; remote?: boolean };
           };
           if (data?.t === "mount" && data.mountId && data.environmentId)
             mountRoutes.set(data.mountId, data.environmentId);
-          if (data?.t === "link" && data.link?.kind === "relay" && data.route) {
+          const remoteLink =
+            data?.link?.kind === "relay" ||
+            (data?.link?.kind === "port" && data.link.remote === true);
+          if (data?.t === "link" && remoteLink && data.route) {
             relayRoutes.add(data.route);
             if (state.holding.link) {
               state.held.link.push(() => post(message, transfer));
