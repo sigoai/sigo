@@ -45,7 +45,7 @@ function SourceFileRow({ file, onSelect }: { file: ExplainerSourceChange; onSele
         type="button"
         onClick={onSelect}
         aria-label={`View differences for ${file.path}`}
-        className="rounded-control flex w-full items-baseline justify-between gap-3 px-1 py-1 text-start text-body-sm hover:bg-fill-regular"
+        className="rounded-row flex w-full items-baseline justify-between gap-3 px-1 py-1 text-start text-body-sm hover:bg-fill-regular"
       >
         <span className="min-w-0 font-mono break-all">
           {file.path}
@@ -110,7 +110,7 @@ function SourceFileDiff({
   if (state.status === "ready" && !state.diff.meta.binary && !state.diff.hunks.length)
     return <p className="text-body-sm text-fg-muted">No text lines changed in this comparison.</p>;
   return (
-    <div className="rounded-control ring-hairline max-h-[40vh] overflow-auto ring-line-hair">
+    <div className="rounded-inner ring-hairline max-h-[40vh] overflow-auto ring-line-hair">
       <FileDiffView
         path={file.newPath ?? file.path}
         ariaLabel={`Differences for ${file.path}`}
