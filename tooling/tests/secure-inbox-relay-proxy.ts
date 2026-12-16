@@ -117,7 +117,10 @@ export async function shapeSecureInboxRelay(
           firstServerFrame = false;
           if (fault && "corruptServerFirstFrame" in fault) {
             const changed = Buffer.from(frame);
-            changed[changed.length - 1] = (changed.at(-1) ?? 0) ^ 1;
+            // Corrupt inside the payload/auth tag rather than the very last byte, which can be
+            // a trailing permessage-deflate sync-flush empty-block byte (RFC 7692).
+            const targetIndex = changed.length > 16 ? changed.length - 8 : changed.length - 1;
+            changed[targetIndex] = (changed[targetIndex] ?? 0) ^ 1;
             return write(browser, changed);
           }
         }

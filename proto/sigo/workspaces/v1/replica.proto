@@ -1,0 +1,322 @@
+syntax = "proto3";
+
+package sigo.workspaces.v1;
+
+service WorkspaceReplicaService {
+  rpc Catalog(CatalogRequest) returns (CatalogResponse);
+  rpc SelectWorkspace(SelectWorkspaceRequest) returns (SelectWorkspaceResponse);
+  rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
+  rpc GetTask(GetTaskRequest) returns (GetTaskResponse);
+  rpc ListDocuments(ListDocumentsRequest) returns (ListDocumentsResponse);
+  rpc GetDocument(GetDocumentRequest) returns (GetDocumentResponse);
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse);
+  rpc GetProject(GetProjectRequest) returns (GetProjectResponse);
+  rpc Mutate(MutateRequest) returns (MutateResponse);
+  rpc Forget(ForgetRequest) returns (ForgetResponse);
+}
+
+message ReplicaScopeCredential {
+  string service = 1;
+  string token = 2;
+}
+
+message ReplicaCacheInfo {
+  int64 synced_at_ms = 1 [jstype = JS_NUMBER];
+  int64 age_ms = 2 [jstype = JS_NUMBER];
+}
+
+message WorkspaceEntry {
+  string id = 1;
+  string name = 2;
+  string key = 3;
+  string color = 4;
+  int64 version = 5 [jstype = JS_NUMBER];
+  string role = 6;
+  int64 member_count = 7 [jstype = JS_NUMBER];
+  bool members_can_invite = 8;
+  bool can_invite = 9;
+  int64 created_at = 10 [jstype = JS_NUMBER];
+  int64 updated_at = 11 [jstype = JS_NUMBER];
+}
+
+message TaskStatusEntry {
+  string id = 1;
+  string name = 2;
+  string category = 3;
+  int64 position = 4 [jstype = JS_NUMBER];
+  string anchor = 5;
+  bool has_anchor = 6;
+  bool is_default = 7;
+}
+
+message TaskEntry {
+  string id = 1;
+  bool has_number = 2;
+  int64 number = 3 [jstype = JS_NUMBER];
+  bool has_identifier = 4;
+  string identifier = 5;
+  string title = 6;
+  string status_id = 7;
+  string priority = 8;
+  bool has_owner_id = 9;
+  string owner_id = 10;
+  bool has_due_date = 11;
+  string due_date = 12;
+  string description_markdown = 13;
+  string description_source = 14;
+  bool has_project_id = 15;
+  string project_id = 16;
+  bool has_parent_task_id = 17;
+  string parent_task_id = 18;
+  string created_by = 19;
+  int64 created_at = 20 [jstype = JS_NUMBER];
+  int64 updated_at = 21 [jstype = JS_NUMBER];
+  bool has_deleted_at = 22;
+  int64 deleted_at = 23 [jstype = JS_NUMBER];
+  bool has_deleted_by = 24;
+  string deleted_by = 25;
+  bool has_sort_key = 26;
+  string sort_key = 27;
+}
+
+message TaskCommentEntry {
+  string id = 1;
+  string task_id = 2;
+  string body = 3;
+  string author_id = 4;
+  int64 created_at = 5 [jstype = JS_NUMBER];
+}
+
+message TaskProjectContextEntry {
+  string id = 1;
+  string brief_markdown = 2;
+  bool has_default_repository = 3;
+  string default_repository = 4;
+}
+
+message CatalogRequest {
+  ReplicaScopeCredential credential = 1;
+}
+
+message CatalogResponse {
+  repeated WorkspaceEntry workspaces = 1;
+  bool has_default_id = 2;
+  string default_id = 3;
+  ReplicaCacheInfo cache = 4;
+}
+
+message SelectWorkspaceRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+}
+
+message SelectWorkspaceResponse {}
+
+message TaskListFilters {
+  string status = 1;
+  string priority = 2;
+  string owner = 3;
+  string search = 4;
+}
+
+message ListTasksRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  TaskListFilters filters = 3;
+}
+
+message ListTasksResponse {
+  WorkspaceEntry workspace = 1;
+  repeated TaskEntry tasks = 2;
+  repeated TaskStatusEntry statuses = 3;
+  ReplicaCacheInfo cache = 4;
+}
+
+message GetTaskRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  bool has_number = 3;
+  int64 number = 4 [jstype = JS_NUMBER];
+  string task_id = 5;
+}
+
+message GetTaskResponse {
+  WorkspaceEntry workspace = 1;
+  TaskEntry task = 2;
+  TaskStatusEntry status = 3;
+  repeated TaskCommentEntry comments = 4;
+  TaskProjectContextEntry project = 5;
+  string content_trust = 6;
+  ReplicaCacheInfo cache = 7;
+}
+
+message MutateRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  string mutation_id = 3;
+  string mutation_type = 4;
+  string payload_json = 5;
+  bool wait = 6;
+}
+
+message MutateResponse {
+  string mutation_id = 1;
+  bool queued = 2;
+  string result_json = 3;
+}
+
+message ForgetRequest {
+  string service = 1;
+  string account_id = 2;
+  string receipt_id = 3;
+}
+
+message ForgetResponse {}
+
+message DocumentListItemEntry {
+  string id = 1;
+  string title = 2;
+  bool has_parent_id = 3;
+  string parent_id = 4;
+  bool has_project_id = 5;
+  string project_id = 6;
+  int64 created_at = 7 [jstype = JS_NUMBER];
+  int64 updated_at = 8 [jstype = JS_NUMBER];
+  string short_id = 9;
+  string sort_key = 10;
+  bool has_icon = 11;
+  string icon = 12;
+  bool has_created_by = 13;
+  string created_by = 14;
+  bool has_last_edited_by = 15;
+  string last_edited_by = 16;
+  bool has_last_edited_at = 17;
+  int64 last_edited_at = 18 [jstype = JS_NUMBER];
+  bool has_deleted_at = 19;
+  int64 deleted_at = 20 [jstype = JS_NUMBER];
+  bool has_deleted_by = 21;
+  string deleted_by = 22;
+  bool has_deleted_by_name = 23;
+  string deleted_by_name = 24;
+  bool has_delete_root_id = 25;
+  string delete_root_id = 26;
+}
+
+message DocumentEntry {
+  string id = 1;
+  string title = 2;
+  bool has_parent_id = 3;
+  string parent_id = 4;
+  bool has_project_id = 5;
+  string project_id = 6;
+  int64 created_at = 7 [jstype = JS_NUMBER];
+  int64 updated_at = 8 [jstype = JS_NUMBER];
+  string markdown = 9;
+  string short_id = 10;
+  string sort_key = 11;
+  bool has_icon = 12;
+  string icon = 13;
+  bool has_created_by = 14;
+  string created_by = 15;
+  bool has_last_edited_by = 16;
+  string last_edited_by = 17;
+  bool has_last_edited_at = 18;
+  int64 last_edited_at = 19 [jstype = JS_NUMBER];
+  bool has_deleted_at = 20;
+  int64 deleted_at = 21 [jstype = JS_NUMBER];
+  bool has_deleted_by = 22;
+  string deleted_by = 23;
+  bool has_deleted_by_name = 24;
+  string deleted_by_name = 25;
+  bool has_delete_root_id = 26;
+  string delete_root_id = 27;
+  string plain_text = 28;
+  int64 block_count = 29 [jstype = JS_NUMBER];
+  int64 word_count = 30 [jstype = JS_NUMBER];
+  int64 revision_number = 31 [jstype = JS_NUMBER];
+}
+
+message ListDocumentsRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+}
+
+message ListDocumentsResponse {
+  WorkspaceEntry workspace = 1;
+  repeated DocumentListItemEntry documents = 2;
+  ReplicaCacheInfo cache = 3;
+}
+
+message GetDocumentRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  string document_id = 3;
+}
+
+message GetDocumentResponse {
+  WorkspaceEntry workspace = 1;
+  DocumentEntry document = 2;
+  ReplicaCacheInfo cache = 3;
+}
+
+message ProjectEntry {
+  string id = 1;
+  string short_id = 2;
+  string name = 3;
+  string summary = 4;
+  bool has_icon = 5;
+  string icon = 6;
+  string color = 7;
+  string brief_markdown = 8;
+  string status = 9;
+  bool has_lead_account_id = 10;
+  string lead_account_id = 11;
+  bool has_target_date = 12;
+  string target_date = 13;
+  repeated string repositories = 14;
+  bool has_created_by = 15;
+  string created_by = 16;
+  int64 created_at = 17 [jstype = JS_NUMBER];
+  bool has_started_at = 18;
+  int64 started_at = 19 [jstype = JS_NUMBER];
+  bool has_closed_at = 20;
+  int64 closed_at = 21 [jstype = JS_NUMBER];
+  bool has_deleted_at = 22;
+  int64 deleted_at = 23 [jstype = JS_NUMBER];
+  bool has_deleted_by = 24;
+  string deleted_by = 25;
+  bool has_deleted_by_name = 26;
+  string deleted_by_name = 27;
+  int64 updated_at = 28 [jstype = JS_NUMBER];
+}
+
+message ProjectProgressEntry {
+  int64 completed = 1 [jstype = JS_NUMBER];
+  int64 total = 2 [jstype = JS_NUMBER];
+  bool has_ratio = 3;
+  double ratio = 4;
+}
+
+message ListProjectsRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+}
+
+message ListProjectsResponse {
+  WorkspaceEntry workspace = 1;
+  repeated ProjectEntry projects = 2;
+  ReplicaCacheInfo cache = 3;
+}
+
+message GetProjectRequest {
+  ReplicaScopeCredential credential = 1;
+  string workspace_id = 2;
+  string reference = 3;
+}
+
+message GetProjectResponse {
+  WorkspaceEntry workspace = 1;
+  ProjectEntry project = 2;
+  ProjectProgressEntry progress = 3;
+  ReplicaCacheInfo cache = 4;
+}

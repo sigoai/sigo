@@ -37,10 +37,15 @@ import {
   connectRelay,
   localConnect,
 } from "./channel-worker-admission.ts";
+import { createWebProtoChannelHandlers } from "./channel-worker-proto.ts";
 export function createChannelWorkerHost(
   connect: ScopeConnect = connectRelay,
+  options?: {
+    readonly protoHandlers?: ReturnType<typeof createWebProtoChannelHandlers>;
+  },
 ): (port: ChannelPort) => void {
   const bindings = new Map<string, Binding>();
+  const protoHandlers = options?.protoHandlers ?? createWebProtoChannelHandlers();
   const manager = createChannelManager({
     connect(key, intent, signal) {
       const binding = bindings.get(key);
@@ -52,6 +57,7 @@ export function createChannelWorkerHost(
       const binding = bindings.get(key);
       return binding !== undefined && hasForeground(binding);
     },
+    ...protoHandlers,
   });
 
   function mark(key: string, phase: RelayPhase) {

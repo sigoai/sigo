@@ -1,11 +1,76 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test as base } from "@playwright/test";
+import { expect, test as base, type WebSocketRoute } from "@playwright/test";
 
+import {
+  LOCAL_CHANNEL_FRAME_BYTES,
+  LOCAL_CHANNEL_PATH,
+} from "../../contexts/relay/src/contract.ts";
+import {
+  createDaemonRpcServer,
+  DaemonRpcError,
+  EnvironmentService,
+  StatusCode,
+  UPDATE_CLIENT_DOMAIN_CODE,
+} from "../../packages/daemon-protocol/src/index.ts";
+import { openLocalSession, type Carrier } from "../../packages/secure-channel/src/index.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/index.ts";
 
 const helloPath = "/api/protocol/hello";
+const protoMode = isProtoTestBackend();
+
+function routeWebSocketCarrier(ws: WebSocketRoute): Carrier {
+  type FrameListener = Parameters<Carrier["onMessage"]>[0];
+  const messages = new Set<FrameListener>();
+  const closures = new Set<(reason?: unknown) => void>();
+  let closed = false;
+
+  function finish(reason?: unknown) {
+    if (closed) return;
+    closed = true;
+    for (const listener of closures) listener(reason);
+    closures.clear();
+    messages.clear();
+    try {
+      void ws.close().catch(() => {
+        // Already closed by browser.
+      });
+    } catch {
+      // Already closed by browser.
+    }
+  }
+
+  ws.onMessage((data) => {
+    if (closed) return;
+    const raw = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
+    const bytes = new Uint8Array(raw.byteLength);
+    bytes.set(raw);
+    for (const listener of messages) listener(bytes);
+  });
+  ws.onClose(() => finish());
+
+  return {
+    maxFrameSize: LOCAL_CHANNEL_FRAME_BYTES,
+    async open() {},
+    async writable() {},
+    async send(bytes) {
+      if (closed) throw new Error("Mock WebSocket closed.");
+      ws.send(Buffer.from(bytes));
+    },
+    close: finish,
+    onClose(listener) {
+      if (closed) listener();
+      else closures.add(listener);
+      return () => closures.delete(listener);
+    },
+    onMessage(listener) {
+      messages.add(listener);
+      return () => messages.delete(listener);
+    },
+  };
+}
 
 const test = base.extend<{
   daemon: {
@@ -48,6 +113,28 @@ test("compiled daemon negotiates with the local workbench and CLI status", async
     holder: { host: "cli", pid: daemon.pid },
   });
 
+  if (protoMode) {
+    const httpPaths: string[] = [];
+    const wsPaths: string[] = [];
+    page.on("request", (request) => {
+      const address = new URL(request.url());
+      if (address.origin === daemon.origin && address.pathname.startsWith("/api/"))
+        httpPaths.push(address.pathname);
+    });
+    page.on("websocket", (ws) => {
+      const address = new URL(ws.url());
+      wsPaths.push(address.pathname);
+    });
+    await page.goto(daemon.url);
+    await expect(page.getByRole("region", { name: "herdr-core not found" })).toBeVisible({
+      timeout: 20_000,
+    });
+    expect(httpPaths[0]).toBe("/api/local/session");
+    expect(httpPaths).not.toContain(helloPath);
+    expect(wsPaths).toContain(LOCAL_CHANNEL_PATH);
+    return;
+  }
+
   const paths: string[] = [];
   page.on("request", (request) => {
     const address = new URL(request.url());
@@ -66,10 +153,12 @@ test("compiled daemon negotiates with the local workbench and CLI status", async
   expect(paths.filter((path) => path === helloPath)).toHaveLength(1);
 });
 
-for (const { peer, response, prompt } of [
+for (const { peer, response, protoFailure, prompt } of [
   {
     peer: "an older daemon",
     response: { status: 404, json: { error: "not_found" } },
+    protoFailure: () =>
+      new DaemonRpcError(StatusCode.UNIMPLEMENTED, "", "Method Hello not implemented."),
     prompt: "Update the Computer service to connect from this device.",
   },
   {
@@ -81,6 +170,13 @@ for (const { peer, response, prompt } of [
         result: { kind: "incompatible", action: "update_client" },
       },
     },
+    protoFailure: () =>
+      new DaemonRpcError(
+        StatusCode.FAILED_PRECONDITION,
+        UPDATE_CLIENT_DOMAIN_CODE,
+        "Update client to connect.",
+        { daemon_version: "2.0.0" },
+      ),
     prompt: "Reload this page to get the latest version of Sigo.",
   },
 ]) {
@@ -88,6 +184,29 @@ for (const { peer, response, prompt } of [
     daemon,
     page,
   }) => {
+    if (protoMode) {
+      const seenMethods: string[] = [];
+      await page.routeWebSocket(`**${LOCAL_CHANNEL_PATH}`, async (ws) => {
+        const carrier = routeWebSocketCarrier(ws);
+        const session = await openLocalSession(carrier, "responder");
+        const server = createDaemonRpcServer(session);
+        server.handleUnary(EnvironmentService.method.hello, () => {
+          seenMethods.push(EnvironmentService.method.hello.path);
+          throw protoFailure();
+        });
+      });
+      const httpProcedures: string[] = [];
+      page.on("request", (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path.startsWith("/api/") && path !== "/api/local/session") httpProcedures.push(path);
+      });
+      await page.goto(daemon.url);
+      await expect(page.getByText(prompt)).toBeVisible({ timeout: 20_000 });
+      expect(seenMethods).toEqual([EnvironmentService.method.hello.path]);
+      expect(httpProcedures).toEqual([]);
+      return;
+    }
+
     await page.route(`**${helloPath}`, (route) => route.fulfill(response));
     const procedures: string[] = [];
     page.on("request", (request) => {

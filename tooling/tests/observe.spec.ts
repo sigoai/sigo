@@ -470,7 +470,7 @@ test("Host and Secure channel interruption recover on the original Terminal", as
     }
 
     // Wait for fresh output on the recovered transport before entering input mode.
-    await expect(page.getByRole("button", { name: "Scratch", exact: true })).toBeEnabled({
+    await expect(page.getByRole("button", { name: "Create", exact: true })).toBeEnabled({
       timeout: 20_000,
     });
     core.update("r");

@@ -19,16 +19,20 @@ import {
   operationApprovalSchema,
   type OperationApproval,
   type OperationApprovalDecision,
+  type ExtendedInboxMarkAction,
   type InboxEntry,
-  type InboxMarkAction,
   type InboxRequest,
   type QuickReplySend,
   type TerminalInbox,
 } from "@sigo/terminals/contract";
 import { HTTPError } from "ky";
 
+import { pageOrigin } from "../account/page-location.ts";
+import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
+import { LocalOwnerRequired } from "../environment/channel-port.ts";
 import {
   computerClient,
+  ensureLocalProtocolReady,
   type ComputerScope,
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
@@ -42,6 +46,22 @@ async function* followInbox(
   client: EnvironmentClient,
   signal: AbortSignal,
 ): AsyncGenerator<TerminalInbox> {
+  if (client.target.via === "local" && !readDesktopBridge()) {
+    await ensureLocalProtocolReady(signal);
+    const { createProtoLoopbackInboxCarrier, openProtoInboxStream, ProtoInboxUnauthorizedError } =
+      await import("@sigo/terminals/proto-inbox");
+    try {
+      yield* openProtoInboxStream(
+        (active) => createProtoLoopbackInboxCarrier(new URL(pageOrigin()), active, true),
+        signal,
+        { early: true },
+      );
+    } catch (error) {
+      if (error instanceof ProtoInboxUnauthorizedError) throw new LocalOwnerRequired();
+      throw error;
+    }
+    return;
+  }
   const channel = await client.channel();
   signal.throwIfAborted();
   let next: TerminalInbox | undefined;
@@ -127,6 +147,7 @@ function inboxStore(client: EnvironmentClient, host: boolean): InboxProjectionSt
     refusalOf(error) {
       return (
         (error instanceof EnvironmentUpdateRequired ? "update-required" : remoteRefusal(error)) ??
+        (error instanceof LocalOwnerRequired ? "unauthorized" : undefined) ??
         (error instanceof HTTPError && error.response.status === 403 ? "unauthorized" : undefined)
       );
     },
@@ -219,10 +240,22 @@ export function useInboxSnapshots(environmentIds: readonly string[]): readonly I
 export async function markInbox(
   current: ComputerScope,
   entry: InboxEntry,
-  action: InboxMarkAction,
+  action: ExtendedInboxMarkAction,
   signal?: AbortSignal,
 ) {
   const client = computerClient(current, entry.reference.environmentId);
+  if (client.target.via === "local" && !readDesktopBridge()) {
+    await ensureLocalProtocolReady(signal);
+    const { createProtoLoopbackInboxCarrier, requestProtoInboxMark } =
+      await import("@sigo/terminals/proto-inbox");
+    await requestProtoInboxMark(
+      (active) => createProtoLoopbackInboxCarrier(new URL(pageOrigin()), active, false),
+      inboxEntryIdentity(entry),
+      action,
+      signal,
+    );
+    return;
+  }
   await client.api.post("/api/inbox/mark", {
     json: { mark: { action, entry: inboxEntryIdentity(entry) } },
     ...(signal && { signal }),

@@ -2,7 +2,7 @@ import { watch, type FSWatcher } from "node:fs";
 import { open } from "node:fs/promises";
 
 import type { ConversationEntry } from "../contract/entry.ts";
-import { parseClaudeLine, type ClaudeLineResult } from "./claude-transcript.ts";
+import { claudeLineParser, type ClaudeLineResult } from "./agents/claude/claude-transcript.ts";
 
 /** What one transcript line gives: entries, a record skipped on purpose, one the adapter does not know, or garbage. */
 export type TranscriptLineResult = ClaudeLineResult;
@@ -50,7 +50,7 @@ export async function startTranscriptTail(
   path: string,
   onEntries: (entries: readonly ConversationEntry[]) => void,
   {
-    parse = parseClaudeLine,
+    parse = claudeLineParser(),
     onAppend,
     onUnreadable,
   }: {

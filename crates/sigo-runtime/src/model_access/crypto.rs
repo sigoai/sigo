@@ -1,0 +1,288 @@
+//! Envelope encryption for Model Access credentials (`model-master.key`, AES-256-GCM + AAD).
+//!
+//! Wire-compatible with `contexts/model-access/src/infrastructure/envelope-crypto.ts`:
+//! - Master KEK stored at `<state_dir>/model-master.key` as base64url (no padding) with mode `0600`.
+//! - Fresh random 256-bit DEK per secret, wrapped with AES-256-GCM + AAD `"dek:{aad}"`.
+//! - Plaintext encrypted with DEK + AES-256-GCM + AAD `"data:{aad}"`.
+//! - Never links `Security.framework` or `CoreFoundation`; uses workspace `aws-lc-rs`.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use uuid::Uuid;
+
+pub const KEY_BYTES: usize = 32;
+pub const IV_BYTES: usize = 12;
+pub const TAG_BYTES: usize = 16;
+pub const MASTER_KEY_FILENAME: &str = "model-master.key";
+
+#[derive(Debug, Error)]
+pub enum EnvelopeCryptoError {
+    #[error("I/O error while reading or writing master key: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("model-master.key has invalid byte length")]
+    InvalidMasterKey,
+    #[error("failed to generate cryptographic randomness")]
+    RandomFailed,
+    #[error("failed to encrypt credential envelope")]
+    EncryptFailed,
+    #[error("failed to decrypt credential envelope")]
+    DecryptFailed,
+    #[error("invalid credential envelope JSON: {0}")]
+    InvalidEnvelope(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnvelopePayload {
+    v: u32,
+    alg: String,
+    wrapped_dek: String,
+    dek_iv: String,
+    dek_tag: String,
+    ciphertext: String,
+    iv: String,
+    tag: String,
+}
+
+/// Builds the canonical AAD bound to a credential row (matches TS `credentialAad`).
+pub fn credential_aad(environment_id: &str, credential_id: &str) -> String {
+    format!("sigo:model-credential:v1:{environment_id}:{credential_id}")
+}
+
+/// Loads or atomically creates `<state_dir>/model-master.key` with owner-only `0600` permissions.
+pub fn load_or_create_master_key(state_dir: &Path) -> Result<[u8; KEY_BYTES], EnvelopeCryptoError> {
+    sigo_store::ensure_private_dir(state_dir)
+        .map_err(|err| EnvelopeCryptoError::Io(std::io::Error::other(err.to_string())))?;
+
+    let key_path = state_dir.join(MASTER_KEY_FILENAME);
+    if key_path.exists() {
+        let raw = fs::read_to_string(&key_path)?;
+        let decoded = URL_SAFE_NO_PAD
+            .decode(raw.trim().as_bytes())
+            .map_err(|_| EnvelopeCryptoError::InvalidMasterKey)?;
+        let key: [u8; KEY_BYTES] = decoded
+            .try_into()
+            .map_err(|_| EnvelopeCryptoError::InvalidMasterKey)?;
+        #[cfg(unix)]
+        let _ = fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600));
+        return Ok(key);
+    }
+
+    let rng = SystemRandom::new();
+    let mut generated = [0u8; KEY_BYTES];
+    rng.fill(&mut generated)
+        .map_err(|_| EnvelopeCryptoError::RandomFailed)?;
+
+    let encoded = format!("{}\n", URL_SAFE_NO_PAD.encode(generated));
+    let temp_path = state_dir.join(format!("{MASTER_KEY_FILENAME}.{}.tmp", Uuid::new_v4()));
+
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    {
+        let mut file = opts.open(&temp_path)?;
+        file.write_all(encoded.as_bytes())?;
+        file.sync_all()?;
+    }
+    #[cfg(unix)]
+    let _ = fs::set_permissions(&temp_path, fs::Permissions::from_mode(0o600));
+
+    fs::rename(&temp_path, &key_path)?;
+    #[cfg(unix)]
+    let _ = fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600));
+    Ok(generated)
+}
+
+/// Envelope-encrypts `plaintext` with a fresh 256-bit DEK wrapped by `master_key`.
+pub fn seal_envelope(
+    plaintext: &str,
+    master_key: &[u8; KEY_BYTES],
+    aad: &str,
+) -> Result<String, EnvelopeCryptoError> {
+    let rng = SystemRandom::new();
+    let mut dek = [0u8; KEY_BYTES];
+    let mut dek_iv = [0u8; IV_BYTES];
+    let mut data_iv = [0u8; IV_BYTES];
+    rng.fill(&mut dek)
+        .map_err(|_| EnvelopeCryptoError::RandomFailed)?;
+    rng.fill(&mut dek_iv)
+        .map_err(|_| EnvelopeCryptoError::RandomFailed)?;
+    rng.fill(&mut data_iv)
+        .map_err(|_| EnvelopeCryptoError::RandomFailed)?;
+
+    let kek = LessSafeKey::new(
+        UnboundKey::new(&AES_256_GCM, master_key)
+            .map_err(|_| EnvelopeCryptoError::EncryptFailed)?,
+    );
+    let dek_aad = format!("dek:{aad}");
+    let mut wrapped_dek = dek.to_vec();
+    let dek_tag = kek
+        .seal_in_place_separate_tag(
+            Nonce::assume_unique_for_key(dek_iv),
+            Aad::from(dek_aad.as_bytes()),
+            &mut wrapped_dek,
+        )
+        .map_err(|_| EnvelopeCryptoError::EncryptFailed)?;
+
+    let data_key = LessSafeKey::new(
+        UnboundKey::new(&AES_256_GCM, &dek).map_err(|_| EnvelopeCryptoError::EncryptFailed)?,
+    );
+    let data_aad = format!("data:{aad}");
+    let mut ciphertext = plaintext.as_bytes().to_vec();
+    let data_tag = data_key
+        .seal_in_place_separate_tag(
+            Nonce::assume_unique_for_key(data_iv),
+            Aad::from(data_aad.as_bytes()),
+            &mut ciphertext,
+        )
+        .map_err(|_| EnvelopeCryptoError::EncryptFailed)?;
+
+    let envelope = EnvelopePayload {
+        v: 1,
+        alg: "aes-256-gcm".to_owned(),
+        wrapped_dek: URL_SAFE_NO_PAD.encode(&wrapped_dek),
+        dek_iv: URL_SAFE_NO_PAD.encode(dek_iv),
+        dek_tag: URL_SAFE_NO_PAD.encode(dek_tag.as_ref()),
+        ciphertext: URL_SAFE_NO_PAD.encode(&ciphertext),
+        iv: URL_SAFE_NO_PAD.encode(data_iv),
+        tag: URL_SAFE_NO_PAD.encode(data_tag.as_ref()),
+    };
+    serde_json::to_string(&envelope)
+        .map_err(|err| EnvelopeCryptoError::InvalidEnvelope(err.to_string()))
+}
+
+/// Decrypts an envelope-encrypted secret. Fails closed on tampering, wrong key, or wrong AAD.
+pub fn open_envelope(
+    envelope_json: &str,
+    master_key: &[u8; KEY_BYTES],
+    aad: &str,
+) -> Result<String, EnvelopeCryptoError> {
+    let parsed: EnvelopePayload = serde_json::from_str(envelope_json)
+        .map_err(|err| EnvelopeCryptoError::InvalidEnvelope(err.to_string()))?;
+    if parsed.v != 1 || parsed.alg != "aes-256-gcm" {
+        return Err(EnvelopeCryptoError::InvalidEnvelope(
+            "unsupported envelope version or algorithm".to_owned(),
+        ));
+    }
+
+    let dek_iv_bytes = URL_SAFE_NO_PAD
+        .decode(parsed.dek_iv.as_bytes())
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+    let dek_iv: [u8; IV_BYTES] = dek_iv_bytes
+        .try_into()
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+    let mut wrapped_dek_and_tag = URL_SAFE_NO_PAD
+        .decode(parsed.wrapped_dek.as_bytes())
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+    let dek_tag = URL_SAFE_NO_PAD
+        .decode(parsed.dek_tag.as_bytes())
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+    if dek_tag.len() != TAG_BYTES {
+        return Err(EnvelopeCryptoError::DecryptFailed);
+    }
+    wrapped_dek_and_tag.extend_from_slice(&dek_tag);
+
+    let kek = LessSafeKey::new(
+        UnboundKey::new(&AES_256_GCM, master_key)
+            .map_err(|_| EnvelopeCryptoError::DecryptFailed)?,
+    );
+    let dek_aad = format!("dek:{aad}");
+    let dek_slice = kek
+        .open_in_place(
+            Nonce::assume_unique_for_key(dek_iv),
+            Aad::from(dek_aad.as_bytes()),
+            &mut wrapped_dek_and_tag,
+        )
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+    let dek: [u8; KEY_BYTES] = dek_slice
+        .try_into()
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+
+    let data_iv_bytes = URL_SAFE_NO_PAD
+        .decode(parsed.iv.as_bytes())
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+    let data_iv: [u8; IV_BYTES] = data_iv_bytes
+        .try_into()
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+    let mut ciphertext_and_tag = URL_SAFE_NO_PAD
+        .decode(parsed.ciphertext.as_bytes())
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+    let data_tag = URL_SAFE_NO_PAD
+        .decode(parsed.tag.as_bytes())
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+    if data_tag.len() != TAG_BYTES {
+        return Err(EnvelopeCryptoError::DecryptFailed);
+    }
+    ciphertext_and_tag.extend_from_slice(&data_tag);
+
+    let data_key = LessSafeKey::new(
+        UnboundKey::new(&AES_256_GCM, &dek).map_err(|_| EnvelopeCryptoError::DecryptFailed)?,
+    );
+    let data_aad = format!("data:{aad}");
+    let plaintext = data_key
+        .open_in_place(
+            Nonce::assume_unique_for_key(data_iv),
+            Aad::from(data_aad.as_bytes()),
+            &mut ciphertext_and_tag,
+        )
+        .map_err(|_| EnvelopeCryptoError::DecryptFailed)?;
+
+    String::from_utf8(plaintext.to_vec()).map_err(|_| EnvelopeCryptoError::DecryptFailed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn master_key_and_envelope_roundtrip_fail_closed_on_wrong_aad_or_tamper() {
+        let dir = std::env::temp_dir().join(format!("sigo-model-crypto-{}", Uuid::new_v4()));
+        let key1 = load_or_create_master_key(&dir).unwrap();
+        let key2 = load_or_create_master_key(&dir).unwrap();
+        assert_eq!(key1, key2);
+
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(dir.join(MASTER_KEY_FILENAME))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let aad = credential_aad("env-1", "cred_abc");
+        let secret = "sk-ant-test-secret-value-9988";
+        let sealed = seal_envelope(secret, &key1, &aad).unwrap();
+        assert!(!sealed.contains(secret));
+
+        let opened = open_envelope(&sealed, &key1, &aad).unwrap();
+        assert_eq!(opened, secret);
+
+        // Wrong AAD must fail closed.
+        assert!(open_envelope(&sealed, &key1, "wrong-aad").is_err());
+
+        // Empty string (keyless custom endpoint) roundtrips cleanly.
+        let empty_sealed = seal_envelope("", &key1, &aad).unwrap();
+        assert_eq!(open_envelope(&empty_sealed, &key1, &aad).unwrap(), "");
+
+        // Tampered ciphertext must fail closed.
+        let mut tampered: serde_json::Value = serde_json::from_str(&sealed).unwrap();
+        tampered["ciphertext"] = serde_json::Value::String("AAAA".to_owned());
+        assert!(open_envelope(&tampered.to_string(), &key1, &aad).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

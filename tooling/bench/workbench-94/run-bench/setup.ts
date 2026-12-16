@@ -12,11 +12,7 @@ export const REPO_DIR = resolve(HERE, "../../../..");
 export const K2P_CLI = resolve(HERE, "../../key-to-pixel/cli.ts");
 
 export function verifyBuiltArtifacts(): void {
-  const required = [
-    "apps/desktop/dist/main.js",
-    "apps/cli/dist-bin/sigo",
-    "apps/web/dist/index.html",
-  ];
+  const required = ["apps/desktop/dist/main.js", "target/release/sigo", "apps/web/dist/index.html"];
   const missing = required.filter((rel) => !existsSync(join(REPO_DIR, rel)));
   if (missing.length > 0) {
     throw new Error(

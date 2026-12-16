@@ -24,8 +24,8 @@ import { useOpenScene } from "./use-open-scene.ts";
 import { useComputerClient } from "./workbench-context.ts";
 import { WorktreeDialog } from "./worktree-entry.tsx";
 
-// Computer group in the sidebar Spaces section (MainCards board): header shows online dot, Computer name, worktree entry, and `+`; below is the merged list of Spaces across cores on this Computer.
-// After signing in to an Account, one group per Computer (SIGO-112): when remote goes offline, header switches to an offline dot while already-loaded Spaces remain listed.
+// Computer group in the sidebar Spaces section (DeskShell board): header shows the Computer name, worktree entry, and `+`; below is the merged list of Spaces across cores on this Computer.
+// After signing in to an Account, one group per Computer (SIGO-112): when remote goes offline, the header says so ("Offline 12 min") while already-loaded Spaces remain listed.
 // SIGO-198: only list real Spaces from the shared layout; linked worktree Spaces indent under the repository's first main checkout Space.
 
 type Selection = { coreId: string; spaceId: string };
@@ -249,7 +249,7 @@ export function ComputerSpaces({
       data-cloud-state={
         computer.isCloud ? (computer.quotaExhausted ? "paused" : computer.cloudState) : undefined
       }
-      className="flex flex-col gap-px"
+      className="flex flex-col gap-0.5"
     >
       <ComputerSpacesHeader
         computer={computer}
@@ -330,11 +330,14 @@ export function ComputerSpaces({
       {loaded && spaces.length === 0 && emptyMachines.length === 0 && (
         <p className="m-0 px-2 text-body-sm text-fg-subtle">No Spaces yet</p>
       )}
-      {spaces.map((space) => (
+      {spaces.map((space, index) => (
         <SpaceRow
           key={`${space.coreId}/${space.spaceId}`}
           environmentId={environmentId}
+          local={client.target.via === "local"}
           space={space}
+          // Linked worktrees follow their main checkout, so the guide runs on while the next row is nested too.
+          moreNested={spaces[index + 1]?.nested === true}
           status={spaceStatus.get(`${space.coreId}/${space.spaceId}`)}
           offline={status === "offline" || status === "refused"}
           current={space === shown}

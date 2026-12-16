@@ -94,8 +94,9 @@ function ComputerLayoutLive({
   );
 }
 
-// DeskShell board sidebar (decisions 0055 / 0058 / 0084): 44px header with collapse + new-terminal buttons,
-// capsule Search bar, upper Spaces (max 45%), lower Inbox (fills remaining height), and borderless footer.
+// DeskShell board sidebar (decisions 0055 / 0058 / 0084 / 0149): 44px header with collapse + new-terminal buttons,
+// Search field, upper Spaces (max 45%), lower Inbox (fills remaining height), and borderless footer. Rows are 13px at 30px
+// (nested 26px), headers 24px, labels and metadata 11px, and every row's text starts on one left edge (44px).
 // Both sections collapse and scroll independently; collapsed state is saved by the shell.
 // Spaces group by computer (ComputerSpaces), not by core. The signed-in sidebar can aggregate every computer on the account (SIGO-112).
 // The computer filter scopes Spaces, terminal Inbox, and Bots, and sets the default desktop search scope.

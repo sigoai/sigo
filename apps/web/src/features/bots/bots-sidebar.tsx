@@ -59,7 +59,7 @@ function BotRow({
       aria-description={tooltip}
       title={tooltip}
       className={cn(
-        "flex h-8.5 items-center gap-2.5 rounded-row px-2 text-body-lg no-underline! transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+        "flex h-7.5 items-center gap-2 rounded-row px-2 text-body no-underline! transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
         selected
           ? "bg-fill-selected text-fg!"
           : isMuted
@@ -67,7 +67,13 @@ function BotRow({
             : "text-fg! hover:bg-fill-hover",
       )}
     >
-      <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" muted={isMuted} />
+      <BotAvatar
+        seed={bot.avatar.seed}
+        tone={bot.avatar.tone}
+        size="sm"
+        muted={isMuted}
+        className="size-4.5"
+      />
       <UnreadTitle
         unread={unread}
         className={cn("min-w-0 flex-1 truncate", selected && "font-semibold")}
@@ -96,7 +102,11 @@ function BotRow({
           {bot.needsYouCount}
         </span>
       ) : (
-        <span className="flex-none text-label text-fg-subtle">{timeLabel}</span>
+        <span
+          className={cn("flex-none text-caption", selected ? "text-fg-muted" : "text-fg-subtle")}
+        >
+          {timeLabel}
+        </span>
       )}
     </Link>
   );
@@ -105,8 +115,8 @@ function BotRow({
 function DashedNewBotIcon() {
   return (
     <svg
-      width="22"
-      height="22"
+      width="18"
+      height="18"
       viewBox="0 0 32 32"
       fill="none"
       stroke="currentColor"
@@ -145,7 +155,7 @@ export function BotsSidebarContent({
       <Link
         {...accountSettings}
         data-slot="bots-signed-out-signin"
-        className="flex h-8.5 w-full items-center gap-2.5 rounded-row px-2 text-body text-fg-subtle! no-underline transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted! focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="flex h-7.5 w-full items-center gap-2 rounded-row px-2 text-body text-fg-subtle! no-underline transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted! focus-visible:ring-2 focus-visible:ring-line-focus"
       >
         <DashedNewBotIcon />
         <span>Sign in to create Bots</span>
@@ -159,7 +169,7 @@ export function BotsSidebarContent({
         type="button"
         data-slot="bots-empty-new"
         onClick={onNewBot}
-        className="flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-body-lg text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="flex h-7.5 w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-left text-body text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus"
       >
         <DashedNewBotIcon />
         <span>New Bot</span>
@@ -187,9 +197,9 @@ export function BotsSidebarContent({
             data-slot="bots-paused-toggle"
             aria-expanded={pausedExpanded}
             onClick={() => setPausedExpanded((open) => !open)}
-            className="flex h-6.5 w-full cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-label text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus"
+            className="flex h-6.5 w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-left text-caption text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus"
           >
-            <span className="grid w-5.5 flex-none place-items-center">
+            <span className="grid w-4.5 flex-none place-items-center">
               <Pause aria-hidden="true" className="size-3 fill-current" />
             </span>
             <span>{pausedExpanded ? "Collapse paused" : `Paused ${pausedFolded.length}`}</span>

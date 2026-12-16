@@ -13,7 +13,7 @@ import {
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
-import { localOwnerFetch } from "./local-environment.ts";
+import { localOwnerFetch, signInLocalOwner } from "./local-environment.ts";
 
 const probe = String.raw`
 import json, subprocess, sys, time
@@ -146,9 +146,7 @@ test("real native callers require one human decision only in Agent context", asy
       body: JSON.stringify({ requestId, decision: "approve" }),
     });
     expect(unauthenticated.status).toBe(403);
-    const [cookieName, cookieValue] = owner.cookie.split("=");
-    if (!cookieName || !cookieValue) throw new Error("No Local owner session.");
-    await page.context().addCookies([{ name: cookieName, value: cookieValue, url: origin }]);
+    await signInLocalOwner(page.context(), stateDirectory, origin);
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto(origin);
     const card = page.getByRole("region", { name: "Operation approval" });
@@ -171,16 +169,31 @@ test("real native callers require one human decision only in Agent context", asy
     expect(operationApprovalSchema.parse(await repeated.json()).state).toBe("approved");
 
     expect(runSigoCapture(env, ["device", "approval", "on", "--json"]).code).toBe(0);
-    const direct = join(root, "direct.mjs");
-    const client = new URL("../../apps/host-daemon/dist/protocol-client.js", import.meta.url);
+    const direct = join(root, "direct.ts");
+    const localClient = new URL("./proto-backend/local-client.ts", import.meta.url);
+    const protocol = new URL("../../packages/daemon-protocol/src/index.ts", import.meta.url);
     writeFileSync(
       direct,
       `
-      import { requestNativeOwnerDevice } from ${JSON.stringify(client.href)};
-      const reply = await requestNativeOwnerDevice(${JSON.stringify(stateDirectory)},
-        { protocolVersion: [1], appVersion: "0.0.0", features: [] },
-        { action: "policy", policy: "trust" }, AbortSignal.timeout(8_000));
-      console.log(JSON.stringify(reply));
+      import { connectProtoLocalDaemon } from ${JSON.stringify(localClient.href)};
+      import { isDaemonRpcError, OwnerAccessService } from ${JSON.stringify(protocol.href)};
+      const client = await connectProtoLocalDaemon(${JSON.stringify(stateDirectory)});
+      try {
+        await client.rpc.unary(
+          OwnerAccessService.method.setOwnerPolicy,
+          { policy: "trust" },
+          { signal: AbortSignal.timeout(8_000) },
+        );
+        console.log(JSON.stringify({ kind: "applied" }));
+      } catch (error) {
+        if (isDaemonRpcError(error) && error.domainCode === "approval_required") {
+          console.log(JSON.stringify({ kind: "approval_required", requestId: error.details.request_id }));
+        } else {
+          throw error;
+        }
+      } finally {
+        client.close();
+      }
     `,
     );
     const bypass = await inPane("agent", process.execPath, direct);
@@ -219,6 +232,97 @@ test("real native callers require one human decision only in Agent context", asy
     });
     expect(operationApprovalSchema.parse(await approved.json()).state).toBe("approved");
     expect(policy()).toBe("trust");
+  } finally {
+    await cleanUp(
+      () => daemon?.stop(),
+      () => core?.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("unattributable native caller fails closed with caller_identity_unavailable and applies zero writes", async () => {
+  const hc = process.env.SIGO_TEST_HC;
+  test.skip(!hc, "Requires an isolated herdr-core.");
+  test.setTimeout(45_000);
+  const root = mkdtempSync("/tmp/sigo-fail-closed-");
+  const home = join(root, "computer");
+  const stateDirectory = join(home, "state");
+  mkdirSync(home, { mode: 0o700 });
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+  let daemon: ReturnType<typeof runHostDaemon> | undefined;
+  try {
+    core = await startCore(join(root, "core"), "fail-closed-origin");
+    const env = {
+      PATH: process.env.PATH,
+      HOME: home,
+      HC_SOCKET: core.socketPath,
+      SIGO_STATE_DIR: stateDirectory,
+      SIGO_PORT: "0",
+    };
+    daemon = runHostDaemon(env, 15_000);
+    await daemon.origin;
+
+    const policy = () => {
+      const listing = runSigoCapture(env, ["device", "list", "--json"]);
+      expect(listing.code, listing.output).toBe(0);
+      return z.object({ policy: z.string() }).parse(JSON.parse(listing.stdout)).policy;
+    };
+
+    expect(runSigoCapture(env, ["device", "approval", "on", "--json"]).code).toBe(0);
+    expect(policy()).toBe("approve");
+
+    // Stop the local core so the Host daemon cannot attribute any native caller's lineage.
+    await core.stop();
+    core = undefined;
+
+    const failedCli = runSigoCapture(env, ["device", "approval", "off", "--yes", "--json"]);
+    expect(failedCli.code, failedCli.output).not.toBe(0);
+    expect(JSON.parse(failedCli.stdout)).toMatchObject({
+      error: {
+        code: "failed",
+        message: "The Computer service could not verify the calling process.",
+      },
+    });
+    expect(policy()).toBe("approve");
+
+    const direct = join(root, "direct-fail-closed.ts");
+    const localClient = new URL("./proto-backend/local-client.ts", import.meta.url);
+    const protocol = new URL("../../packages/daemon-protocol/src/index.ts", import.meta.url);
+    writeFileSync(
+      direct,
+      `
+      import { connectProtoLocalDaemon } from ${JSON.stringify(localClient.href)};
+      import { isDaemonRpcError, OwnerAccessService } from ${JSON.stringify(protocol.href)};
+      const client = await connectProtoLocalDaemon(${JSON.stringify(stateDirectory)});
+      try {
+        await client.rpc.unary(
+          OwnerAccessService.method.setOwnerPolicy,
+          { policy: "trust" },
+          { signal: AbortSignal.timeout(8_000) },
+        );
+        console.log(JSON.stringify({ kind: "applied" }));
+      } catch (error) {
+        if (isDaemonRpcError(error)) {
+          console.log(JSON.stringify({ kind: "error", code: error.domainCode }));
+        } else {
+          throw error;
+        }
+      } finally {
+        client.close();
+      }
+    `,
+    );
+    const directOut = execFileSync(process.execPath, [direct], {
+      env,
+      encoding: "utf8",
+      timeout: 15_000,
+    });
+    expect(JSON.parse(directOut)).toMatchObject({
+      kind: "error",
+      code: "caller_identity_unavailable",
+    });
+    expect(policy()).toBe("approve");
   } finally {
     await cleanUp(
       () => daemon?.stop(),

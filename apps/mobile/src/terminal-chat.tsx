@@ -1,3 +1,4 @@
+import { CHAT_AGENTS, missingChatSource } from "@sigo/conversations/contract";
 import {
   CHAT_ANSWER_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
@@ -62,17 +63,17 @@ const CLIPBOARD_READ_MS = 15_000;
 /**
  * Whether a terminal's agent has a Chat source (ADR-0012): Claude Code always; Codex and Antigravity only when Sigo
  * launched them with the Chat hook or the Chat bridge (`chatHook`). The program table resolves the reported app
- * (`claude-code`, `codex`, the bridge's `agy`) to its key; `agent` says the agent reported it, as Web's `status.app`
- * check does.
+ * (`claude-code`, `codex`, the bridge's `agy`) to its key, so any agent under that key counts; `agent` says the agent
+ * reported it, as Web's `status.app` check does.
  */
 export function hasChatSource(
   program: ProjectedTerminalProgram | undefined,
   chatHook: boolean,
 ): boolean {
   if (program?.agent !== true) return false;
-  return (
-    program.key === "claude" ||
-    ((program.key === "codex" || program.key === "antigravity") && chatHook)
+  return CHAT_AGENTS.some(
+    (agent) =>
+      agent.program === program.key && missingChatSource(agent.app, chatHook) === undefined,
   );
 }
 
@@ -375,10 +376,9 @@ export function TerminalChat({
       )}
       <ChatThread
         // While the agent waits on the user, the current turn keeps its steps in view (decision 0102).
-        entries={toChatEntries(
-          state.status === "open" ? state.entries : (savedEntries ?? []),
-          prompt !== undefined,
-        )}
+        entries={toChatEntries(state.status === "open" ? state.entries : (savedEntries ?? []), {
+          live: prompt !== undefined,
+        })}
         status={saved ? "open" : status}
         statusDetail={detail}
         onRetry={retry ? () => client?.retry(reference) : undefined}

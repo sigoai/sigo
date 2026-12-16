@@ -1,18 +1,119 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-import { readInstanceHolder } from "../../apps/host-daemon/src/instance-lock.ts";
+import { z } from "zod";
+
+const INSTANCE_LOCK_FILES = ["instance.lock", "companion.lock"] as const;
+const MAX_DIRECT_SOCKET_BYTES = process.platform === "darwin" ? 96 : 100;
+
+const holderRowSchema = z.object({
+  host: z.string().min(1),
+  pid: z.number().int().positive(),
+  started_at: z.number().int().nonnegative(),
+});
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error: unknown) {
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
+}
+
+function isSqliteBusy(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "errcode" in error &&
+    typeof error.errcode === "number" &&
+    ((error.errcode & 0xff) === 5 || (error.errcode & 0xff) === 6)
+  );
+}
+
+/** Read the live Host daemon holder from the Rust `instance.lock` (or legacy `companion.lock`) SQLite record. */
+export async function readInstanceHolder(
+  stateDirectory: string,
+  { waitForHolder = true }: { waitForHolder?: boolean } = {},
+): Promise<{ host: string; pid: number; startedAt: number } | undefined> {
+  const lockPath = INSTANCE_LOCK_FILES.map((name) => join(stateDirectory, name)).find((path) =>
+    existsSync(path),
+  );
+  if (!lockPath) return undefined;
+
+  using database = new DatabaseSync(lockPath);
+  database.exec("PRAGMA busy_timeout = 0");
+  for (let attempt = 0; attempt < 40; attempt++) {
+    let locked = false;
+    try {
+      database.exec("BEGIN IMMEDIATE");
+      database.exec("ROLLBACK");
+      return undefined;
+    } catch (error: unknown) {
+      if (!isSqliteBusy(error)) throw error;
+      locked = true;
+    }
+    if (locked) {
+      try {
+        const row = database
+          .prepare("SELECT host, pid, started_at FROM holder WHERE singleton = 1")
+          .get();
+        const parsed = holderRowSchema.safeParse(row);
+        if (parsed.success && isPidAlive(parsed.data.pid)) {
+          return {
+            host: parsed.data.host,
+            pid: parsed.data.pid,
+            startedAt: parsed.data.started_at,
+          };
+        }
+      } catch {
+        // Table not initialized yet or WAL recovery in progress; retry briefly.
+      }
+      if (!waitForHolder) return undefined;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+  return undefined;
+}
+
+function canonicalExistingPath(target: string): string {
+  try {
+    return realpathSync(target);
+  } catch {
+    const parent = dirname(target);
+    if (parent === target) return target;
+    return join(canonicalExistingPath(parent), target.slice(parent.length + 1));
+  }
+}
+
+/** Compute the Rust Host daemon Unix socket path (`<stateDir>/daemon.sock` or `/tmp/sigo-<uid>/<hash>.sock`). */
+export function rustDaemonSocketPath(stateDirectory: string): string {
+  const canonical = canonicalExistingPath(stateDirectory);
+  const direct = join(canonical, "daemon.sock");
+  if (Buffer.byteLength(direct, "utf8") <= MAX_DIRECT_SOCKET_BYTES) return direct;
+  if (!process.getuid) throw new Error("Unix domain sockets require a POSIX UID.");
+  const hash = createHash("sha256").update(canonical).digest("hex");
+  return join(`/tmp/sigo-${process.getuid()}`, `${hash}.sock`);
+}
 
 /** Resolve lazily so Playwright discovery works before the executable is built. */
 export function compiledSigo(): string {
-  const executable =
-    process.env.SIGO_TEST_CLI ??
-    fileURLToPath(new URL("../../apps/cli/dist-bin/sigo", import.meta.url));
-  if (!existsSync(executable))
-    throw new Error("Run pnpm build:e2e before launching the compiled Sigo CLI.");
-  return executable;
+  if (process.env.SIGO_TEST_CLI) {
+    if (!existsSync(process.env.SIGO_TEST_CLI))
+      throw new Error(`SIGO_TEST_CLI binary not found: ${process.env.SIGO_TEST_CLI}`);
+    return process.env.SIGO_TEST_CLI;
+  }
+  const releaseBin = fileURLToPath(new URL("../../target/release/sigo", import.meta.url));
+  if (existsSync(releaseBin)) return releaseBin;
+  const debugBin = fileURLToPath(new URL("../../target/debug/sigo", import.meta.url));
+  if (existsSync(debugBin)) return debugBin;
+  throw new Error(
+    "Run `cargo build --release --locked -p sigo` (or set SIGO_TEST_CLI) before running tests.",
+  );
 }
 
 /** Run `sigo ...` synchronously and return exit code plus combined stdout and stderr. */

@@ -15,34 +15,31 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Two or more tool calls in a row fold into one 28px line (decision 0101), live and finished alike: what ran, counted by kind,
-     then the call running now, or how many failed. Status sits on the icon as on a tool row (decision 0098); the running call carries the shimmer (decision 0119). Open, the calls
-     list underneath as ordinary tool rows -->
+<!-- Two or more tool calls in a row fold into one line (decision 0101), live and finished alike: what ran, counted by kind,
+     then the call running now, or how many failed or stopped, as "(1 failed)" in danger (decision 0150). Decision 0148: words first, 14/20 in fg-subtle, no leading chevron or icon; a spinner after the words while a call runs, then the chevron; the running call carries the shimmer (decision 0119). Open, the calls
+     list underneath as ordinary tool lines -->
 <div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
-  <div style="display: flex; flex-direction: column; gap: 2px">
+  <div style="display: flex; flex-direction: column; gap: 4px">
     <button type="button" aria-expanded="{{expandedAttr}}" style="{{s.row}}">
-      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.chevron}}"><path d="M6 4l4 4-4 4"></path></svg>
-      <sc-if value="{{isRunning}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="5.5" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" stroke="var(--status-active)" stroke-width="1.6" stroke-linecap="round"></path></svg></sc-if>
-      <sc-if value="{{isSettled}}" hint-placeholder-val="{{ true }}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.icon}}"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"></path><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"></path><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"></path></svg></sc-if>
       <span style="{{s.label}}">{{label}}</span>
       <sc-if value="{{isRunning}}" hint-placeholder-val="{{ false }}"><span style="{{s.current}}">{{current}}</span></sc-if>
-      <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}"><span style="{{s.failed}}">· 1 failed</span></sc-if>
-      <span style="flex: 1"></span>
+      <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}"><span style="{{s.failed}}">(1 failed)</span></sc-if>
+      <sc-if value="{{isRunning}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round"></path></svg></sc-if>
+      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.chevron}}"><path d="M6 4l4 4-4 4"></path></svg>
       <span style="{{s.srOnly}}">{{statusText}}</span>
     </button>
 
     <sc-if value="{{expanded}}" hint-placeholder-val="{{ false }}">
-      <!-- Open: the calls as tool rows (ChatToolRow), indented so their chevrons line up under the group's icon -->
-      <div role="group" aria-label="{{label}}" style="margin-left: 18px; display: flex; flex-direction: column; gap: 2px">
+      <!-- Open: the calls as tool lines (ChatToolRow), words first, 12px in from the group's line (decision 0148) -->
+      <div role="group" aria-label="{{label}}" style="margin-left: 12px; display: flex; flex-direction: column; gap: 4px">
         <sc-for list="{{rows}}" as="r" hint-placeholder-count="4">
           <div style="{{s.child}}">
-            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-            <sc-if value="{{r.isCmd}}" hint-placeholder-val="{{ true }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{r.iconStyle}}"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg></sc-if>
-            <sc-if value="{{r.isFile}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{r.iconStyle}}"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg></sc-if>
-            <sc-if value="{{r.isThink}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="{{r.iconStyle}}"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.5V8l2.5 1.5"></path></svg></sc-if>
-            <sc-if value="{{r.isSpin}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="5.5" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" stroke="var(--status-active)" stroke-width="1.6" stroke-linecap="round"></path></svg></sc-if>
-            <span style="{{r.labelStyle}}">{{r.label}}</span>
-            <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{r.summary}}</span>
+            <span style="flex: none">{{r.label}}</span>
+            <sc-if value="{{r.hasWhat}}" hint-placeholder-val="{{ false }}"><span style="{{r.whatStyle}}">{{r.what}}</span></sc-if>
+            <sc-if value="{{r.hasSummary}}" hint-placeholder-val="{{ true }}"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.summary}}</span></sc-if>
+            <sc-if value="{{r.hasFail}}" hint-placeholder-val="{{ false }}"><span style="flex: none; color: var(--danger)">{{r.fail}}</span></sc-if>
+            <sc-if value="{{r.hasTail}}" hint-placeholder-val="{{ false }}"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.tail}}</span></sc-if>
+            <sc-if value="{{r.isSpin}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round"></path></svg></sc-if>
           </div>
         </sc-for>
       </div>
@@ -56,30 +53,32 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'dark';
     const state = this.props.state ?? 'done';
     const expanded = this.props.expanded ?? false;
-    const mono = 'font-family: var(--font-mono); font-size: 12px;';
+    const mono = 'font-family: var(--font-mono);';
     const running = state === 'running';
     const failed = state === 'failed';
     // Counted by kind in a fixed order; thinking is never counted. While live, the line counts only what finished.
     const label = running ? 'Ran 2 commands, read 1 file' : 'Ran 3 commands, read 1 file';
-    const row = (kind, text, summary, o) => {
+    // A call reads in the past tense once it settles and in the -ing form while it runs; a command names itself in mono after
+    // its verb. Only a failure's outcome is danger, the call's own words stay quiet (decision 0151)
+    const row = (verb, what, summary, o) => {
       o = o || {};
       return {
-        isCmd: !o.spin && kind === 'cmd', isFile: !o.spin && kind === 'file', isThink: !o.spin && kind === 'think', isSpin: !!o.spin,
-        label: text, summary,
-        labelStyle: 'flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted);' + (kind === 'cmd' ? ' ' + mono : ''),
-        iconStyle: 'flex: none; color: ' + (o.failed ? 'var(--danger)' : 'var(--fg-subtle)') + ';'
+        isSpin: !!o.spin,
+        label: verb, what, hasWhat: what !== '', summary, hasSummary: summary !== '',
+        whatStyle: 'flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; ' + mono,
+        hasFail: !!o.fail, fail: o.fail || '', tail: o.tail || '', hasTail: !!o.tail
       };
     };
     const last = running
-      ? row('cmd', "python3 - <<'PY'", '', { spin: true })
+      ? row('Running', "python3 - <<'PY'", '', { spin: true })
       : failed
-        ? row('cmd', "python3 - <<'PY'", 'Exit 1 · KeyError: data-grid', { failed: true })
-        : row('cmd', "python3 - <<'PY'", '<main><header><nav>…');
+        ? row('Ran', "python3 - <<'PY'", '', { fail: 'Exit 1', tail: '· KeyError: data-grid' })
+        : row('Ran', "python3 - <<'PY'", '<main><header><nav>…');
     const rows = [
-      row('cmd', 'ls -la docs/design/', '1370: "title": "Leads · user menu"'),
-      row('think', 'Thinking', ''),
-      row('file', 'Read', 'docs/design/admin-sync.dc.html · 412 lines'),
-      row('cmd', 'grep -l "owner" *.dc.html', 'admin-sync.dc.html'),
+      row('Ran', 'ls -la docs/design/', '1370: "title": "Leads · user menu"'),
+      row('Thought for 3s', '', ''),
+      row('Read', '', 'docs/design/admin-sync.dc.html · 412 lines'),
+      row('Ran', 'grep -l "owner" *.dc.html', 'admin-sync.dc.html'),
       last
     ];
     return {
@@ -90,15 +89,14 @@ class Component extends DCLogic {
       statusText: running ? ', running' : failed ? ', 1 failed' : ', done',
       rows,
       s: {
-        row: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: ' + (expanded ? 'var(--fill-hover)' : 'transparent') + '; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
-        chevron: 'flex: none; color: var(--fg-subtle);' + (expanded ? ' transform: rotate(90deg);' : ''),
-        icon: 'flex: none; color: ' + (failed ? 'var(--danger)' : 'var(--fg-subtle)') + ';',
-        label: 'flex: none; color: var(--fg-muted);',
-        // Open, the failed row below carries the danger; danger on fill-hover would miss 4.5:1 in light
-        failed: 'flex: none; color: ' + (expanded ? 'var(--fg-muted)' : 'var(--danger)') + ';',
+        row: 'width: 100%; height: 20px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; line-height: 20px; text-align: left; color: ' + (expanded ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
+        chevron: 'flex: none;' + (expanded ? ' transform: rotate(90deg);' : ''),
+        label: 'flex: none;',
+        // The open line has no fill (decision 0148), so the count keeps its danger
+        failed: 'flex: none; color: var(--danger);',
         // The running call's label carries the shimmer; boards draw its still frame (decision 0119)
         current: 'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: linear-gradient(90deg, var(--fg-subtle) 30%, var(--fg) 50%, var(--fg-subtle) 70%); -webkit-background-clip: text; background-clip: text; color: transparent; ' + mono,
-        child: 'height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 12px; color: var(--fg-muted);',
+        child: 'width: 100%; height: 20px; display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 20px; color: var(--fg-subtle);',
         srOnly: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);'
       }
     };

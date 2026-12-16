@@ -1,0 +1,203 @@
+<!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
+
+# Component · LabelPicker label picker (LabelPicker)
+
+- Source: [LabelPicker.dc.html](../LabelPicker.dc.html)
+- Source hash: `sha256:e80488edb34f1948`
+- Page title: Component · LabelPicker label picker
+- Group: Shared components
+- Preview size: 400 × 560
+- Theme: dark / light
+
+## State table
+
+Board attributes (`data-props` in the canvas attribute editor):
+
+| Attribute | Type | Values | Default |
+| --- | --- | --- | --- |
+| `theme` | enum | dark / light | "light" |
+| `state` | enum | open / groups / search / search-group / create / create-new / restore / empty / full / selection / merge | "open" |
+| `labels` | data | — | — |
+| `toggled` | data | — | — |
+| `suggested` | data | — | — |
+| `counts` | data | — | — |
+| `placed` | data | — | — |
+
+Manifest records (`docs/design/manifest.json`):
+
+| State | Platform | Implementation | Exceptions |
+| --- | --- | --- | --- |
+| state=open / groups / search / search-group / create / create-new / restore / empty / full / selection / merge | desktop | not-started | 0 |
+| state=open / groups / search / search-group / create / create-new / restore / empty / full / selection / merge | web | not-started | 0 |
+
+State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export/LabelPicker/`, 2×, not committed):
+
+| State | Theme | File |
+| --- | --- | --- |
+| state=open | dark | `LabelPicker/state-open.dark.png` |
+| state=open | light | `LabelPicker/state-open.light.png` |
+| state=groups | dark | `LabelPicker/state-groups.dark.png` |
+| state=groups | light | `LabelPicker/state-groups.light.png` |
+| state=search | dark | `LabelPicker/state-search.dark.png` |
+| state=search | light | `LabelPicker/state-search.light.png` |
+| state=search-group | dark | `LabelPicker/state-search-group.dark.png` |
+| state=search-group | light | `LabelPicker/state-search-group.light.png` |
+| state=create | dark | `LabelPicker/state-create.dark.png` |
+| state=create | light | `LabelPicker/state-create.light.png` |
+| state=create-new | dark | `LabelPicker/state-create-new.dark.png` |
+| state=create-new | light | `LabelPicker/state-create-new.light.png` |
+| state=restore | dark | `LabelPicker/state-restore.dark.png` |
+| state=restore | light | `LabelPicker/state-restore.light.png` |
+| state=empty | dark | `LabelPicker/state-empty.dark.png` |
+| state=empty | light | `LabelPicker/state-empty.light.png` |
+| state=full | dark | `LabelPicker/state-full.dark.png` |
+| state=full | light | `LabelPicker/state-full.light.png` |
+| state=selection | dark | `LabelPicker/state-selection.dark.png` |
+| state=selection | light | `LabelPicker/state-selection.light.png` |
+| state=merge | dark | `LabelPicker/state-merge.dark.png` |
+| state=merge | light | `LabelPicker/state-merge.light.png` |
+
+## Shared components
+
+Does not reference shared components.
+
+## Token
+
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrollbar-hover`, `--fill-selected`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line-control`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-card`, `--surface-popover`
+
+## Structure
+
+Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
+
+- div role=“dialog” aria-label=“{{dialogLabel}}”
+  - div role=“combobox” aria-label=“{{placeholder}}” aria-expanded=“{{expanded}}”
+    - “{{query}}”
+    - if `{{noQuery}}` “{{placeholder}}”
+  - if `{{hasKeycap}}`
+    - kbd “L”
+  - if `{{hasQuery}}`
+    - button aria-label=“Clear search” type=“button”
+      - svg
+  - if `{{hasList}}`
+    - div role=“listbox” aria-label=“Labels”
+      - each `{{sections}}` as `g`
+        - div role=“group” aria-label=“{{g.label}}”
+          - if `{{g.hasTitle}}`
+            - “{{g.title}}”
+            - if `{{g.single}}` “One per Task”
+          - each `{{g.rows}}` as `r`
+            - div role=“option” aria-label=“{{r.aria}}” aria-checked=“{{r.checked}}”
+              - if `{{hasMarks}}`
+                - if `{{r.hasIcon}}`
+                  - svg
+              - “{{r.pre}}”
+              - “{{r.hit}}”
+              - “{{r.post}}”
+              - if `{{r.hasMatch}}`
+                - “{{r.matchPre}}”
+                - “{{r.matchHit}}”
+                - “{{r.matchPost}}”
+              - if `{{r.hasTrail}}` “{{r.trail}}”
+              - if `{{r.hasCount}}` “{{r.count}}”
+      - if `{{hasAction}}`
+        - if `{{hasSimilar}}`
+        - div role=“option”
+          - svg
+          - if `{{action.hasDot}}`
+          - “{{action.verb}}”
+          - “"{{query}}"”
+          - if `{{action.hasTrail}}` “{{action.trail}}”
+        - if `{{isFull}}`
+          - p “This Workspace has 500 labels, the most it can have. Merge or delete some first.”
+    - if `{{scrolled}}`
+  - if `{{isEmpty}}`
+    - “No labels yet”
+    - “Type a name to create one, or start with a Type group. A Task can have one of these.”
+    - each `{{starters}}` as `l` “{{l.name}}”
+    - button type=“button” “Add starter labels”
+  - if `{{hasAbout}}`
+    - “{{outcome}}”
+    - “{{about}}”
+  - if `{{hasFooter}}`
+    - button type=“button”
+      - svg
+      - “Manage labels…”
+
+## Copy
+
+### Template
+
+- “L”
+- “Clear search”
+- “Labels”
+- “One per Task”
+- “"{{query}}"”
+- “This Workspace has 500 labels, the most it can have. Merge or delete some first.”
+- “No labels yet”
+- “Type a name to create one, or start with a Type group. A Task can have one of these.”
+- “Add starter labels”
+- “Manage labels…”
+
+### Script (default data and state-switched copy)
+
+- “Type”
+- “Something that should work does not.”
+- “Something people could not do before.”
+- “Makes something that already works better.”
+- “Area”
+- “The cart, the payment form, and the pay button.”
+- “Webhooks, queues, renderers, and deploys.”
+- “Money sent to merchants, and the reports they download.”
+- “Keyboard, screen reader, or contrast problems.”
+- “Words people read in the product or in email.”
+- “Needs reproduction on a physical iPhone or iPad”
+- “Someone has to see it happen on real hardware before work starts. Say which device and system version in a comment.”
+- “Money going back to a customer, in part or in full.”
+- “Only happens in Safari, including the Apple Pay sheet.”
+- “Tech debt”
+- “Nothing visible changes, but later work gets easier.”
+- “Nobody has looked at this yet. Remove it once someone has.”
+- “Safari”
+- “Bug”
+- “Payouts”
+- “Copy”
+- “Bugs”
+- “Bug:4,Checkout:3,Safari:3,Feature:2,Payouts:2,Needs reproduction on a physical iPhone or iPad:1,Refund:1”
+- “Bug,Safari”
+- “Checkout,Accessibility”
+- “Replaces”
+- “Adds to”
+- “Removes from”
+- “Similar name”
+- “M4 8h8”
+- “M3.5 8.5 6.5 11.5 12.5 4.5”
+- “, on”
+- “Tasks”
+- “, one per Task”
+- “Refunds”
+- “Subscriptions”
+- “Feature”
+- “Improvement”
+- “Refund”
+- “Checkout”
+- “On these Tasks”
+- “On this Task”
+- “Suggested”
+- “Recent”
+- “Other labels”
+- “… including the Apple Pay sheet.”
+- “Matching labels”
+- “Restore”
+- “Create”
+- “Archived Nov 12”
+- “M2.500 8a5.500 5.500 0 1 0 1.700-4M2.500 2.500v3h3”
+- “M8 3v10M3 8h10”
+- “Tasks with”
+- “will show”
+- “Adds a new label to this Workspace and puts it on the Task.”
+- “No description”
+- “Merge”
+- “into…”
+- “Search or create a label”
+- “Labels on”
+- “Labels”

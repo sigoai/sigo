@@ -322,10 +322,10 @@ describe("hostDaemonBenchmarkReportSchema and Markdown formatter", () => {
       builds: {
         baseline: {
           label: "baseline",
-          binaryPath: "apps/cli/dist-bin/sigo",
-          executableBytes: 117_000_000,
+          binaryPath: "target/release/sigo",
+          executableBytes: 12_000_000,
           appVersion: "0.0.0",
-          bunVersion: "1.4.5",
+          bunVersion: null,
           versionOutput: "0.0.0",
         },
       },

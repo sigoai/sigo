@@ -32,7 +32,10 @@ test("second CLI Host daemon exits with holder details when one is already runni
   const first = runHostDaemon(env);
   try {
     await first.origin;
-    expect(existsSync(join(root, "state", "companion.lock"))).toBe(true);
+    expect(
+      existsSync(join(root, "state", "instance.lock")) ||
+        existsSync(join(root, "state", "companion.lock")),
+    ).toBe(true);
     await expect.poll(first.output).toContain("Could not connect to core (HC_SOCKET).");
     const second = runHostDaemonToExit(env);
     expect(second.code).not.toBe(0);

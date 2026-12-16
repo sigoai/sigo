@@ -1,6 +1,14 @@
 import type { ChannelGrantOptions } from "@sigo/access/channel-client";
 import type { ApprovalStatus } from "@sigo/access/contract";
 import {
+  decodeOpenHeader,
+  encodeMessageFrame,
+  encodeTrailerFrame,
+  EnvironmentService,
+  StatusCode,
+  TerminalService,
+} from "@sigo/daemon-protocol";
+import {
   ChannelPendingTrust,
   ChannelRevoked,
   RelayCloseError,
@@ -27,24 +35,31 @@ const fixture = vi.hoisted(() => ({
   cancel: vi.fn(),
 }));
 
+async function mockBeginGrant(grant: ChannelGrantOptions) {
+  fixture.grantCount++;
+  fixture.grant = grant;
+  return {
+    intent: { operation: "access.enroll", payload: new Uint8Array() },
+    complete: async () => {
+      if (fixture.needsGrant) {
+        fixture.needsGrant = false;
+        return {};
+      }
+      const enrollment = Promise.withResolvers<void>();
+      fixture.enrollment = enrollment;
+      grant.pending?.({ code: fixture.code, expiresAt: 1_000 }, fixture.cancel);
+      return { approval: enrollment.promise };
+    },
+  };
+}
+
 vi.mock("@sigo/access/channel-client", () => ({
-  beginChannelGrant: async (grant: ChannelGrantOptions) => {
-    fixture.grantCount++;
-    fixture.grant = grant;
-    return {
-      intent: { operation: "access.enroll", payload: new Uint8Array() },
-      complete: async () => {
-        if (fixture.needsGrant) {
-          fixture.needsGrant = false;
-          return {};
-        }
-        const enrollment = Promise.withResolvers<void>();
-        fixture.enrollment = enrollment;
-        grant.pending?.({ code: fixture.code, expiresAt: 1_000 }, fixture.cancel);
-        return { approval: enrollment.promise };
-      },
-    };
-  },
+  beginChannelGrant: mockBeginGrant,
+}));
+
+vi.mock("@sigo/environment/proto-relay", async (original) => ({
+  ...(await original<typeof import("@sigo/environment/proto-relay")>()),
+  beginProtoChannelGrant: mockBeginGrant,
 }));
 
 vi.mock("@sigo/relay/channel-client", async (original) => ({
@@ -73,9 +88,33 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
         const lifetime = new AbortController();
         const finished = Promise.withResolvers<void>();
         const encoder = new TextEncoder();
-        const metadata = new TextDecoder().decode(streamOptions.metadata);
-        const ping = metadata.includes(CHANNEL_PING_PATH);
-        if (!ping) fixture.endpoints.push(JSON.parse(metadata));
+        const metadataText = new TextDecoder().decode(streamOptions.metadata);
+        if (metadataText.startsWith("{")) {
+          const ping = metadataText.includes(CHANNEL_PING_PATH);
+          if (!ping) fixture.endpoints.push(JSON.parse(metadataText));
+          return {
+            id: fixture.endpoints.length,
+            options: streamOptions,
+            signal: lifetime.signal,
+            finished: finished.promise,
+            messages: {
+              async *[Symbol.asyncIterator]() {
+                yield encoder.encode(JSON.stringify({ status: ping ? 204 : 200, headers: {} }));
+                if (!ping) yield encoder.encode('{"fixture":true}');
+              },
+            },
+            async send() {},
+            close() {},
+            reset() {
+              lifetime.abort();
+              finished.resolve();
+            },
+          };
+        }
+        const { method } = decodeOpenHeader(streamOptions.metadata);
+        const isHello = method === EnvironmentService.method.hello.path;
+        const isCatalog = method === TerminalService.method.listCatalog.path;
+        if (!isHello) fixture.endpoints.push({ method });
         return {
           id: fixture.endpoints.length,
           options: streamOptions,
@@ -83,8 +122,33 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
           finished: finished.promise,
           messages: {
             async *[Symbol.asyncIterator]() {
-              yield encoder.encode(JSON.stringify({ status: ping ? 204 : 200, headers: {} }));
-              if (!ping) yield encoder.encode('{"fixture":true}');
+              if (isHello) {
+                yield encodeMessageFrame(EnvironmentService.method.hello.output, {
+                  protocolVersion: 1,
+                  appVersion: "2.0.0",
+                  features: [],
+                  daemon: {
+                    environmentId: "env-1",
+                    appVersion: "2.0.0",
+                    protocolVersions: [1],
+                    features: [],
+                    pid: 888,
+                    startedAtMs: 1_790_000_000_000,
+                    host: "cli",
+                  },
+                  degraded: [],
+                });
+                yield encodeTrailerFrame({ status: StatusCode.OK, message: "", domainCode: "" });
+                return;
+              }
+              if (isCatalog) {
+                yield encodeMessageFrame(TerminalService.method.listCatalog.output, {
+                  environmentId: "env-1",
+                  name: "Fixture",
+                  targets: [],
+                });
+                yield encodeTrailerFrame({ status: StatusCode.OK, message: "", domainCode: "" });
+              }
             },
           },
           async send() {},
@@ -184,7 +248,7 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
     first.openRecords?.(signal, "conversations"),
     first.openRecords?.(signal, "files"),
   ]);
-  expect(await readJson(reply)).toEqual({ fixture: true });
+  expect(await readJson(reply)).toEqual({ environmentId: "env-1", name: "Fixture", cores: [] });
   terminal?.close();
   chat?.close();
   files?.close();
@@ -192,8 +256,8 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
   expect(fixture.opens).toBe(1);
   expect(fixture.endpoints).toEqual(
     expect.arrayContaining([
-      { path: "/api/terminals", method: "POST" },
-      { path: "/api/terminal/records", method: "UPGRADE" },
+      { method: "/sigo.terminal.v1.TerminalService/ListCatalog" },
+      { method: "/sigo.terminal.v1.TerminalService/Records" },
       { path: "/api/conversations/channel", method: "UPGRADE" },
       { path: "/api/files/channel", method: "UPGRADE" },
     ]),
@@ -341,7 +405,9 @@ test("explicit restored-device reconnect enrolls only after a verified untrusted
   expect(fixture.grantCount).toBe(1);
   expect(restored.access?.signal.aborted).toBe(false);
   expect(await readJson(await restored.post("/api/terminals", {}, signal))).toEqual({
-    fixture: true,
+    environmentId: "env-1",
+    name: "Fixture",
+    cores: [],
   });
   expect(fixture.grantCount).toBe(1);
 });

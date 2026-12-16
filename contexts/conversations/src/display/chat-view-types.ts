@@ -1,5 +1,9 @@
 // Presentation shape of the Chat view, shared by Web, Desktop and Mobile (ADR-0012): what each client's ChatThread
-// draws. `toChatEntries` maps conversation entries to it; fixtures write it directly.
+// draws. `toChatEntries` maps conversation entries to it, and is the only place that decides what shows (decision
+// 0150); clients draw what it returns. Fixtures write it directly.
+
+/** How much of the agent's process the stream shows (decision 0150): Normal folds runs and hides thinking. */
+type ChatView = "normal" | "detailed";
 
 type ChatToolKind = "command" | "file" | "edit" | "search" | "thinking" | "other";
 type ChatToolStatus = "running" | "done" | "failed" | "interrupted";
@@ -51,9 +55,17 @@ interface ChatToolOpen {
 interface ChatTool {
   id: string;
   kind: ChatToolKind;
+  /** What the call did: `Ran`, `Read`, `Edited`, `Searched` once it settles, `Running`… while it runs (decision 0151). */
   label: string;
-  /** One-line result summary after the label; failed and interrupted rows end with the reason. */
+  /** The command a command call ran, first line only, in monospace after the label. */
+  command?: string | undefined;
+  /** One-line summary: what the call acted on and its result; an interrupted row ends with `Interrupted`. */
   summary?: string | undefined;
+  /**
+   * How a failed call failed, `Exit 1` or `File not found`: the only part drawn in danger. It follows the command on
+   * a command row and the summary on any other (decision 0151).
+   */
+  outcome?: string | undefined;
   /** Dot at the row end; omitted for finished thinking, which reports no result. */
   status?: ChatToolStatus | undefined;
   /** `+N −M` on an edit row. */
@@ -84,11 +96,12 @@ type ChatSubagentStatus = "running" | "done" | "failed" | "interrupted";
 /** One tool the subagent used, as a nested line: what it is and its one-line result. */
 interface ChatSubagentTool {
   id: string;
+  /** What it did, past tense once settled: `Read`, `Ran` (decision 0151). */
   label: string;
+  /** The command it ran, first line only, in monospace after the label. */
+  command?: string | undefined;
   summary: string;
   status: ChatSubagentStatus;
-  /** The label is a command line. */
-  mono?: boolean | undefined;
 }
 
 interface ChatSubagent {
@@ -147,9 +160,19 @@ type ChatEntry =
     }
   | { kind: "agent"; id: string; spans: readonly ChatSpan[] }
   /** Agent prose as Markdown source, drawn by the caller's `renderMarkdown` (plain text without it). */
-  /** `answer`: a finished turn's answer, which shows its time and Copy on hover; the steps of a turn do not (decision 0102). */
-  | { kind: "markdown"; id: string; text: string; time?: string | undefined; answer?: boolean }
-  /** A slash or `!` command the user ran, as typed, with the first line it printed (decision 0089). */
+  /**
+   * `answer`: a finished turn's answer, which shows its time and Copy on hover; the steps of a turn do not (decision
+   * 0102). `worked`: how long the turn took, after the time on its last answer (decision 0150).
+   */
+  | {
+      kind: "markdown";
+      id: string;
+      text: string;
+      time?: string | undefined;
+      answer?: boolean;
+      worked?: string | undefined;
+    }
+  /** A slash or `!` command the user ran, as typed, with everything it printed (decisions 0089, 0150). */
   | {
       kind: "command";
       id: string;
@@ -165,18 +188,31 @@ type ChatEntry =
       kind: "notice";
       id: string;
       text: string;
+      /** The command a hook ran, drawn in monospace after the text (decision 0151). */
+      command?: string | undefined;
       detail?: string | undefined;
       preview?: string | undefined;
-      tone: "done" | "failed" | "stopped";
+      tone: "done" | "failed" | "stopped" | "hook" | "blocked";
       time?: string | undefined;
     }
   /** A subagent the agent started, with its nested tools and result (decision 0089). */
   | { kind: "subagent"; id: string; agent: ChatSubagent }
-  /** A finished turn's work before its answer, folded into one line such as "Worked for 4m 12s" (decision 0102). */
-  | { kind: "work"; id: string; label: string; entries: readonly ChatEntry[] }
-  /** Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary. */
-  | { kind: "compaction"; id: string; text: string; time?: string | undefined }
-  | { kind: "tools"; id: string; tools: readonly ChatTool[] }
+  /**
+   * Context compaction boundary (decision 0089): collapsed divider that expands to the kept summary; `tokens` is the
+   * context size before it, when the agent records it (decision 0150).
+   */
+  | {
+      kind: "compaction";
+      id: string;
+      text: string;
+      time?: string | undefined;
+      tokens?: number | undefined;
+    }
+  /**
+   * A run of calls between two of the agent's messages (decision 0150). `fold`: it shows as one group line that opens
+   * to its rows (decision 0101); otherwise each call is its own row.
+   */
+  | { kind: "tools"; id: string; tools: readonly ChatTool[]; fold?: boolean | undefined }
   /**
    * The agent's task plan as a turn left it (decision 0117): "Completed 2 of 4 tasks" before a finished turn's answer;
    * "Tasks 1/4" at the end of the turn still `running`, with the task in progress as `current`. Desktop pins the running
@@ -190,13 +226,17 @@ type ChatEntry =
       running?: boolean | undefined;
       tasks: readonly ChatPlanTask[];
     }
-  /** The files a finished turn edited, after its last message (decision 0117): `2 files changed +18 −4`. */
+  /**
+   * The files a finished turn edited, its subagents' included, after its last message (decisions 0117, 0150): the
+   * changes card. `undo`: the turn is the conversation's latest, so the card offers Undo.
+   */
   | {
       kind: "changes";
       id: string;
       files: readonly ChatChangedFile[];
       added: number;
       removed: number;
+      undo?: boolean | undefined;
     }
   /** List of completed items reported by the agent (ticket id + title). */
   | {
@@ -222,4 +262,5 @@ export type {
   ChatToolOpen,
   ChatToolSpan,
   ChatToolStatus,
+  ChatView,
 };

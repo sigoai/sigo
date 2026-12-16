@@ -7,83 +7,88 @@ import { createChannelWorkerHost } from "../src/features/environment/channel-wor
 
 const encode = (data: unknown) => new TextEncoder().encode(JSON.stringify(data));
 
-const attach = createChannelWorkerHost(() => async (environmentId, earlyData, signal) => {
-  const [client, host] = createMemoryCarrierPair();
-  const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, [
-    "deriveBits",
-  ]);
-  const identity = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
-    "sign",
-    "verify",
-  ]);
-  const environmentKey = { environmentId, ...keys };
-  const device = {
-    publicKey: new Uint8Array(await crypto.subtle.exportKey("raw", identity.publicKey)),
-    async sign(bytes: Uint8Array<ArrayBuffer>) {
-      return new Uint8Array(
-        await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, identity.privateKey, bytes),
-      );
-    },
-  };
-  signal.addEventListener("abort", () => client.close(), { once: true });
-  void acceptResponder(host, { environmentKey, verifyDevice: () => "trusted" })
-    .then(async (server) => {
-      let released = 0;
-      const route = z.object({ path: z.string() });
-      server.onStream((operation) => {
-        void (async () => {
-          const { path } = route.parse(
-            JSON.parse(new TextDecoder().decode(operation.options.metadata)),
-          );
-          for await (const _ of operation.messages) {
-            /* Read the request body. */
-          }
-          if (path === CHANNEL_PING_PATH) {
-            await operation.send(encode({ status: 204, headers: {} }));
-            operation.close();
-            return;
-          }
-          await operation.send(encode({ status: 200, headers: {} }));
-          if (path === "/api/fixture/watch") {
-            await operation.send(encode({ watching: true }));
-            await operation.finished;
-            released++;
-          } else {
-            await operation.send(encode({ released }));
-            operation.close();
-          }
-        })().catch(() => operation.reset());
-      });
-      const generation = crypto.randomUUID();
-      const snapshot = (seq: number) =>
-        JSON.stringify({
-          kind: "snapshot",
-          cursor: { generation, seq },
-          inbox: { entries: [], fallback: [] },
-        }) + "\n";
-      const stream = server.openStream({
-        priority: "metadata",
-        metadata: encode({ path: INBOX_SUBSCRIPTION_PATH }),
-      });
-      const head = JSON.stringify({ status: 200, headers: {} }) + "\n";
-      const caughtUp = JSON.stringify({ kind: "caught-up", cursor: { generation, seq: 1 } }) + "\n";
-      const text = new TextEncoder();
-      await stream.send(text.encode(head + snapshot(1) + caughtUp));
-      let seq = 1;
-      const timer = setInterval(() => {
-        void stream.send(text.encode(snapshot(++seq))).catch(() => clearInterval(timer));
-      }, 100);
-      void server.closed.then(() => clearInterval(timer));
-    })
-    .catch(() => host.close());
-  return {
-    session: await openInitiator(client, {
-      environmentKey,
-      device,
-      ...(earlyData && { earlyData }),
-    }),
-  };
-});
+const attach = createChannelWorkerHost(
+  () => async (environmentId, earlyData, signal) => {
+    const [client, host] = createMemoryCarrierPair();
+    const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, [
+      "deriveBits",
+    ]);
+    const identity = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign", "verify"],
+    );
+    const environmentKey = { environmentId, ...keys };
+    const device = {
+      publicKey: new Uint8Array(await crypto.subtle.exportKey("raw", identity.publicKey)),
+      async sign(bytes: Uint8Array<ArrayBuffer>) {
+        return new Uint8Array(
+          await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, identity.privateKey, bytes),
+        );
+      },
+    };
+    signal.addEventListener("abort", () => client.close(), { once: true });
+    void acceptResponder(host, { environmentKey, verifyDevice: () => "trusted" })
+      .then(async (server) => {
+        let released = 0;
+        const route = z.object({ path: z.string() });
+        server.onStream((operation) => {
+          void (async () => {
+            const { path } = route.parse(
+              JSON.parse(new TextDecoder().decode(operation.options.metadata)),
+            );
+            for await (const _ of operation.messages) {
+              /* Read the request body. */
+            }
+            if (path === CHANNEL_PING_PATH) {
+              await operation.send(encode({ status: 204, headers: {} }));
+              operation.close();
+              return;
+            }
+            await operation.send(encode({ status: 200, headers: {} }));
+            if (path === "/api/fixture/watch") {
+              await operation.send(encode({ watching: true }));
+              await operation.finished;
+              released++;
+            } else {
+              await operation.send(encode({ released }));
+              operation.close();
+            }
+          })().catch(() => operation.reset());
+        });
+        const generation = crypto.randomUUID();
+        const snapshot = (seq: number) =>
+          JSON.stringify({
+            kind: "snapshot",
+            cursor: { generation, seq },
+            inbox: { entries: [], fallback: [] },
+          }) + "\n";
+        const stream = server.openStream({
+          priority: "metadata",
+          metadata: encode({ path: INBOX_SUBSCRIPTION_PATH }),
+        });
+        const head = JSON.stringify({ status: 200, headers: {} }) + "\n";
+        const caughtUp =
+          JSON.stringify({ kind: "caught-up", cursor: { generation, seq: 1 } }) + "\n";
+        const text = new TextEncoder();
+        await stream.send(text.encode(head + snapshot(1) + caughtUp));
+        let seq = 1;
+        const timer = setInterval(() => {
+          void stream.send(text.encode(snapshot(++seq))).catch(() => clearInterval(timer));
+        }, 100);
+        void server.closed.then(() => clearInterval(timer));
+      })
+      .catch(() => host.close());
+    return {
+      session: await openInitiator(client, {
+        environmentKey,
+        device,
+        ...(earlyData && { earlyData }),
+      }),
+    };
+  },
+  { protoHandlers: {} },
+);
 
 globalThis.addEventListener("connect", (event: Event) => {
   if (event instanceof MessageEvent && event.ports[0]) attach(event.ports[0]);

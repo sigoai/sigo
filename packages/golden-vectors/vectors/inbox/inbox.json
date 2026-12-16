@@ -1,0 +1,1375 @@
+{
+  "description": "Inbox ordering and grouping (contexts/terminals/src/inbox.ts, inbox-arrangement.ts). Entries are full InboxEntry values; outputs name entries as `coreId:address`. Ties sort by String.prototype.localeCompare (ICU root collation) of the JSON array [environmentId, coreId, address], not by code points.",
+  "groups": [
+    {
+      "state": "idle",
+      "turn": 3,
+      "seen": null,
+      "group": "idle"
+    },
+    {
+      "state": "working",
+      "turn": 3,
+      "seen": null,
+      "group": "active"
+    },
+    {
+      "state": "done",
+      "turn": 3,
+      "seen": null,
+      "group": "done"
+    },
+    {
+      "state": "blocked",
+      "turn": 3,
+      "seen": null,
+      "group": "attention"
+    },
+    {
+      "state": "error",
+      "turn": 3,
+      "seen": null,
+      "group": "attention"
+    },
+    {
+      "state": null,
+      "turn": 3,
+      "seen": null,
+      "group": "idle"
+    },
+    {
+      "state": "idle",
+      "turn": 3,
+      "seen": 2,
+      "group": "done"
+    },
+    {
+      "state": "idle",
+      "turn": 3,
+      "seen": 3,
+      "group": "idle"
+    },
+    {
+      "state": "done",
+      "turn": 3,
+      "seen": 2,
+      "group": "done"
+    },
+    {
+      "state": "done",
+      "turn": 3,
+      "seen": 3,
+      "group": "idle"
+    },
+    {
+      "state": "done",
+      "turn": 3,
+      "seen": 4,
+      "group": "idle"
+    },
+    {
+      "state": "blocked",
+      "turn": 3,
+      "seen": 3,
+      "group": "attention"
+    },
+    {
+      "state": "working",
+      "turn": 3,
+      "seen": 3,
+      "group": "active"
+    }
+  ],
+  "sort": {
+    "entries": [
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t-idle"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent t-idle",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t-working-old"
+        },
+        "createdAt": 1000,
+        "group": "active",
+        "state": "working",
+        "title": "Agent t-working-old",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 5000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t-working-new"
+        },
+        "createdAt": 1000,
+        "group": "active",
+        "state": "working",
+        "title": "Agent t-working-new",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 9000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t-blocked"
+        },
+        "createdAt": 1000,
+        "group": "attention",
+        "state": "blocked",
+        "title": "Agent t-blocked",
+        "agent": "claude",
+        "kind": "permission",
+        "message": null,
+        "progress": null,
+        "since": 1000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t-error"
+        },
+        "createdAt": 1000,
+        "group": "attention",
+        "state": "error",
+        "title": "Agent t-error",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 2000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t-done"
+        },
+        "createdAt": 1000,
+        "group": "done",
+        "state": "done",
+        "title": "Agent t-done",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 3000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t-null-since"
+        },
+        "createdAt": 1000,
+        "group": "active",
+        "state": "working",
+        "title": "Agent t-null-since",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": null,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t-created-late"
+        },
+        "createdAt": 2000,
+        "group": "active",
+        "state": "working",
+        "title": "Agent t-created-late",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 9000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t-created-null"
+        },
+        "createdAt": null,
+        "group": "active",
+        "state": "working",
+        "title": "Agent t-created-null",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 9000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-b",
+          "address": "t-working-new"
+        },
+        "createdAt": 1000,
+        "group": "active",
+        "state": "working",
+        "title": "Agent t-working-new",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 9000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      }
+    ],
+    "order": [
+      "core-a:t-error",
+      "core-a:t-blocked",
+      "core-a:t-done",
+      "core-a:t-created-late",
+      "core-a:t-working-new",
+      "core-b:t-working-new",
+      "core-a:t-created-null",
+      "core-a:t-working-old",
+      "core-a:t-null-since",
+      "core-a:t-idle"
+    ]
+  },
+  "localeTieBreak": {
+    "entries": [
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t10"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent t10",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t9"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent t9",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "T2"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent T2",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "t1"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent t1",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "_a"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent _a",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "a"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent a",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "B"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent B",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "b-1"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent b-1",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "b_1"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent b_1",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "é"
+        },
+        "createdAt": 1000,
+        "group": "idle",
+        "state": "idle",
+        "title": "Agent é",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 10000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      }
+    ],
+    "order": [
+      "core-a:_a",
+      "core-a:a",
+      "core-a:b_1",
+      "core-a:b-1",
+      "core-a:B",
+      "core-a:é",
+      "core-a:t1",
+      "core-a:t10",
+      "core-a:T2",
+      "core-a:t9"
+    ]
+  },
+  "arrangements": [
+    {
+      "name": "groups-in-order",
+      "description": "One root per group; sections always list all four groups in order.",
+      "entries": [
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "t1"
+          },
+          "createdAt": 1000,
+          "group": "idle",
+          "state": "idle",
+          "title": "Agent t1",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 10000,
+          "turn": 1,
+          "parent": null,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "t2"
+          },
+          "createdAt": 1000,
+          "group": "active",
+          "state": "working",
+          "title": "Agent t2",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 10000,
+          "turn": 1,
+          "parent": null,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "t3"
+          },
+          "createdAt": 1000,
+          "group": "done",
+          "state": "done",
+          "title": "Agent t3",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 10000,
+          "turn": 1,
+          "parent": null,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "t4"
+          },
+          "createdAt": 1000,
+          "group": "attention",
+          "state": "blocked",
+          "title": "Agent t4",
+          "agent": "claude",
+          "kind": "permission",
+          "message": null,
+          "progress": null,
+          "since": 10000,
+          "turn": 1,
+          "parent": null,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        }
+      ],
+      "sections": [
+        {
+          "group": "attention",
+          "rows": [
+            {
+              "entry": "core-a:t4",
+              "helpers": []
+            }
+          ]
+        },
+        {
+          "group": "done",
+          "rows": [
+            {
+              "entry": "core-a:t3",
+              "helpers": []
+            }
+          ]
+        },
+        {
+          "group": "active",
+          "rows": [
+            {
+              "entry": "core-a:t2",
+              "helpers": []
+            }
+          ]
+        },
+        {
+          "group": "idle",
+          "rows": [
+            {
+              "entry": "core-a:t1",
+              "helpers": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "helpers-escalate",
+      "description": "An Idle root with an In progress helper moves to In progress; a helper that needs you moves its root to Needs you; a detached Done helper shows as Idle.",
+      "entries": [
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "root-a"
+          },
+          "createdAt": 1000,
+          "group": "idle",
+          "state": "idle",
+          "title": "Agent root-a",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 5000,
+          "turn": 1,
+          "parent": null,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "help-a1"
+          },
+          "createdAt": 1000,
+          "group": "active",
+          "state": "working",
+          "title": "Agent help-a1",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 6000,
+          "turn": 1,
+          "parent": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "root-a"
+          },
+          "detached": true,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "help-a2"
+          },
+          "createdAt": 1000,
+          "group": "done",
+          "state": "done",
+          "title": "Agent help-a2",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 7000,
+          "turn": 1,
+          "parent": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "root-a"
+          },
+          "detached": true,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "root-b"
+          },
+          "createdAt": 1000,
+          "group": "done",
+          "state": "done",
+          "title": "Agent root-b",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 4000,
+          "turn": 1,
+          "parent": null,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "help-b1"
+          },
+          "createdAt": 1000,
+          "group": "active",
+          "state": "working",
+          "title": "Agent help-b1",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 3000,
+          "turn": 1,
+          "parent": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "root-b"
+          },
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "help-b2"
+          },
+          "createdAt": 1000,
+          "group": "attention",
+          "state": "blocked",
+          "title": "Agent help-b2",
+          "agent": "claude",
+          "kind": "permission",
+          "message": null,
+          "progress": null,
+          "since": 2000,
+          "turn": 1,
+          "parent": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "help-b1"
+          },
+          "detached": true,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "root-c"
+          },
+          "createdAt": 1000,
+          "group": "attention",
+          "state": "error",
+          "title": "Agent root-c",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 1000,
+          "turn": 1,
+          "parent": null,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        }
+      ],
+      "sections": [
+        {
+          "group": "attention",
+          "rows": [
+            {
+              "entry": "core-a:root-b",
+              "helpers": [
+                {
+                  "entry": "core-a:help-b1",
+                  "group": "active",
+                  "depth": 1
+                },
+                {
+                  "entry": "core-a:help-b2",
+                  "group": "attention",
+                  "depth": 2
+                }
+              ]
+            },
+            {
+              "entry": "core-a:root-c",
+              "helpers": []
+            }
+          ]
+        },
+        {
+          "group": "done",
+          "rows": []
+        },
+        {
+          "group": "active",
+          "rows": [
+            {
+              "entry": "core-a:root-a",
+              "helpers": [
+                {
+                  "entry": "core-a:help-a2",
+                  "group": "idle",
+                  "depth": 1
+                },
+                {
+                  "entry": "core-a:help-a1",
+                  "group": "active",
+                  "depth": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "idle",
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "orphans-and-cores",
+      "description": "A helper whose parent is absent shows as a root only when it owns a Pane; parents match on the full reference, so a same address on another core is not a parent.",
+      "entries": [
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "orphan-pane"
+          },
+          "createdAt": 1000,
+          "group": "active",
+          "state": "working",
+          "title": "Agent orphan-pane",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 8000,
+          "turn": 1,
+          "parent": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "gone"
+          },
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "orphan-detached"
+          },
+          "createdAt": 1000,
+          "group": "attention",
+          "state": "blocked",
+          "title": "Agent orphan-detached",
+          "agent": "claude",
+          "kind": "permission",
+          "message": null,
+          "progress": null,
+          "since": 7000,
+          "turn": 1,
+          "parent": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "gone"
+          },
+          "detached": true,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "root"
+          },
+          "createdAt": 1000,
+          "group": "idle",
+          "state": "idle",
+          "title": "Agent root",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 6000,
+          "turn": 1,
+          "parent": null,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-b",
+            "address": "child"
+          },
+          "createdAt": 1000,
+          "group": "active",
+          "state": "working",
+          "title": "Agent child",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 5000,
+          "turn": 1,
+          "parent": {
+            "environmentId": "env-1",
+            "coreId": "core-b",
+            "address": "root"
+          },
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-b",
+            "address": "root"
+          },
+          "createdAt": 1000,
+          "group": "done",
+          "state": "done",
+          "title": "Agent root",
+          "agent": "claude",
+          "kind": null,
+          "message": null,
+          "progress": null,
+          "since": 4000,
+          "turn": 1,
+          "parent": null,
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        },
+        {
+          "reference": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "child"
+          },
+          "createdAt": 1000,
+          "group": "attention",
+          "state": "blocked",
+          "title": "Agent child",
+          "agent": "claude",
+          "kind": "permission",
+          "message": null,
+          "progress": null,
+          "since": 3000,
+          "turn": 1,
+          "parent": {
+            "environmentId": "env-1",
+            "coreId": "core-a",
+            "address": "root"
+          },
+          "cwd": null,
+          "request": null,
+          "mark": {
+            "read": false,
+            "snoozedUntil": null,
+            "remindedAt": null,
+            "muted": false
+          }
+        }
+      ],
+      "sections": [
+        {
+          "group": "attention",
+          "rows": [
+            {
+              "entry": "core-a:root",
+              "helpers": [
+                {
+                  "entry": "core-a:child",
+                  "group": "attention",
+                  "depth": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "done",
+          "rows": [
+            {
+              "entry": "core-b:root",
+              "helpers": [
+                {
+                  "entry": "core-b:child",
+                  "group": "active",
+                  "depth": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "group": "active",
+          "rows": [
+            {
+              "entry": "core-a:orphan-pane",
+              "helpers": []
+            }
+          ]
+        },
+        {
+          "group": "idle",
+          "rows": []
+        }
+      ]
+    }
+  ],
+  "nextAttention": {
+    "arrangement": "helpers-escalate",
+    "steps": [
+      {
+        "current": null,
+        "next": "core-a:help-b2"
+      },
+      {
+        "current": "core-a:root-c",
+        "next": "core-a:help-b2"
+      },
+      {
+        "current": "core-a:help-b2",
+        "next": "core-a:root-c"
+      },
+      {
+        "current": "core-a:root-a",
+        "next": "core-a:help-b2"
+      }
+    ]
+  },
+  "snoozed": {
+    "entries": [
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "s1"
+        },
+        "createdAt": 1000,
+        "group": "attention",
+        "state": "blocked",
+        "title": "Agent s1",
+        "agent": "claude",
+        "kind": "permission",
+        "message": null,
+        "progress": null,
+        "since": 1000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": 50000,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "s2"
+        },
+        "createdAt": 1000,
+        "group": "active",
+        "state": "working",
+        "title": "Agent s2",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 2000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": null,
+          "remindedAt": null,
+          "muted": false
+        }
+      },
+      {
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-a",
+          "address": "s3"
+        },
+        "createdAt": 1000,
+        "group": "attention",
+        "state": "error",
+        "title": "Agent s3",
+        "agent": "claude",
+        "kind": null,
+        "message": null,
+        "progress": null,
+        "since": 3000,
+        "turn": 1,
+        "parent": null,
+        "cwd": null,
+        "request": null,
+        "mark": {
+          "read": false,
+          "snoozedUntil": 40000,
+          "remindedAt": null,
+          "muted": false
+        }
+      }
+    ],
+    "remaining": ["core-a:s2"],
+    "snoozed": ["core-a:s3", "core-a:s1"]
+  }
+}

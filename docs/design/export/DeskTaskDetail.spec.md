@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:9c90cf7c8d16d77c`
+- Source hash: `sha256:bb726ed2e8e57b80`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu / deleted / co-editing / owner-cleared / guest / history / slash / uploading / project / project-menu / sub-task / sub-tasks / hide-completed / progress-tip / all-canceled / direct-done / all-done / composer / composer-first / paste-preview / paste-limit / paste-created / drag-order / drag-nest / closed / canceled / closed-limit / completed-all / sub-task-deleted / undo-conflict / convert / converted / convert-conflict / guest-sub-tasks / siblings / deep / parent-picker / moved-project / deleted-with-parent / deleted-no-restore / offline-top-level / offline-no-project | "reviewer" |
+| `state` | enum | planned / blocked / running / parent / failed / reviewer / teammate / changes / accepted / offline / menu / deleted / co-editing / owner-cleared / guest / history / slash / uploading / project / project-menu / sub-task / sub-tasks / hide-completed / progress-tip / all-canceled / direct-done / all-done / composer / composer-first / paste-preview / paste-limit / paste-created / drag-order / drag-nest / closed / canceled / closed-limit / completed-all / sub-task-deleted / undo-conflict / convert / converted / convert-conflict / guest-sub-tasks / siblings / deep / parent-picker / moved-project / deleted-with-parent / deleted-no-restore / offline-top-level / offline-no-project / labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added / agent-labels | "reviewer" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -29,9 +29,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | partial | 1 |
 | state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 1 |
 | state=deleted / owner-cleared / guest, platform=desktop, width=wide | desktop | partial | 1 |
-| state=co-editing / history / slash / uploading, platform=desktop, width=wide | desktop | implemented | 1 |
+| state=co-editing / history / slash / uploading, platform=desktop, width=wide | desktop | partial | 1 |
 | state=deleted / owner-cleared / guest, platform=web, width=wide | web | partial | 1 |
-| state=co-editing / history / slash / uploading, platform=web, width=wide | web | implemented | 1 |
+| state=co-editing / history / slash / uploading, platform=web, width=wide | web | partial | 1 |
 | state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 1 |
 | state=convert / converted / convert-conflict, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=direct-done / all-done / closed / canceled / completed-all, width=wide / narrow, platform=desktop | desktop | partial | 0 |
@@ -57,6 +57,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=offline-top-level / offline-no-project, width=wide / narrow, platform=web | web | partial | 0 |
 | state=parent / sub-tasks / hide-completed / all-canceled / composer / composer-first / guest-sub-tasks / deep, width=wide / narrow, platform=web | web | partial | 1 |
 | state=progress-tip / siblings, width=wide / narrow, platform=web | web | partial | 0 |
+| state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added / agent-labels, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added / agent-labels, width=wide / narrow, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -416,16 +418,73 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=siblings, width=wide | light | `DeskTaskDetail/platform-web__state-siblings__width-wide.light.png` |
 | platform=web, state=siblings, width=narrow | dark | `DeskTaskDetail/platform-web__state-siblings__width-narrow.dark.png` |
 | platform=web, state=siblings, width=narrow | light | `DeskTaskDetail/platform-web__state-siblings__width-narrow.light.png` |
+| platform=desktop, state=labels, width=wide | dark | `DeskTaskDetail/platform-desktop__state-labels__width-wide.dark.png` |
+| platform=desktop, state=labels, width=wide | light | `DeskTaskDetail/platform-desktop__state-labels__width-wide.light.png` |
+| platform=desktop, state=labels, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-labels__width-narrow.dark.png` |
+| platform=desktop, state=labels, width=narrow | light | `DeskTaskDetail/platform-desktop__state-labels__width-narrow.light.png` |
+| platform=desktop, state=guest-labels, width=wide | dark | `DeskTaskDetail/platform-desktop__state-guest-labels__width-wide.dark.png` |
+| platform=desktop, state=guest-labels, width=wide | light | `DeskTaskDetail/platform-desktop__state-guest-labels__width-wide.light.png` |
+| platform=desktop, state=guest-labels, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-guest-labels__width-narrow.dark.png` |
+| platform=desktop, state=guest-labels, width=narrow | light | `DeskTaskDetail/platform-desktop__state-guest-labels__width-narrow.light.png` |
+| platform=desktop, state=label-picker, width=wide | dark | `DeskTaskDetail/platform-desktop__state-label-picker__width-wide.dark.png` |
+| platform=desktop, state=label-picker, width=wide | light | `DeskTaskDetail/platform-desktop__state-label-picker__width-wide.light.png` |
+| platform=desktop, state=label-picker, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-label-picker__width-narrow.dark.png` |
+| platform=desktop, state=label-picker, width=narrow | light | `DeskTaskDetail/platform-desktop__state-label-picker__width-narrow.light.png` |
+| platform=desktop, state=labels-changed, width=wide | dark | `DeskTaskDetail/platform-desktop__state-labels-changed__width-wide.dark.png` |
+| platform=desktop, state=labels-changed, width=wide | light | `DeskTaskDetail/platform-desktop__state-labels-changed__width-wide.light.png` |
+| platform=desktop, state=labels-changed, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-labels-changed__width-narrow.dark.png` |
+| platform=desktop, state=labels-changed, width=narrow | light | `DeskTaskDetail/platform-desktop__state-labels-changed__width-narrow.light.png` |
+| platform=desktop, state=labels-undo-refused, width=wide | dark | `DeskTaskDetail/platform-desktop__state-labels-undo-refused__width-wide.dark.png` |
+| platform=desktop, state=labels-undo-refused, width=wide | light | `DeskTaskDetail/platform-desktop__state-labels-undo-refused__width-wide.light.png` |
+| platform=desktop, state=labels-undo-refused, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-labels-undo-refused__width-narrow.dark.png` |
+| platform=desktop, state=labels-undo-refused, width=narrow | light | `DeskTaskDetail/platform-desktop__state-labels-undo-refused__width-narrow.light.png` |
+| platform=desktop, state=label-not-added, width=wide | dark | `DeskTaskDetail/platform-desktop__state-label-not-added__width-wide.dark.png` |
+| platform=desktop, state=label-not-added, width=wide | light | `DeskTaskDetail/platform-desktop__state-label-not-added__width-wide.light.png` |
+| platform=desktop, state=label-not-added, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-label-not-added__width-narrow.dark.png` |
+| platform=desktop, state=label-not-added, width=narrow | light | `DeskTaskDetail/platform-desktop__state-label-not-added__width-narrow.light.png` |
+| platform=desktop, state=agent-labels, width=wide | dark | `DeskTaskDetail/platform-desktop__state-agent-labels__width-wide.dark.png` |
+| platform=desktop, state=agent-labels, width=wide | light | `DeskTaskDetail/platform-desktop__state-agent-labels__width-wide.light.png` |
+| platform=desktop, state=agent-labels, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-agent-labels__width-narrow.dark.png` |
+| platform=desktop, state=agent-labels, width=narrow | light | `DeskTaskDetail/platform-desktop__state-agent-labels__width-narrow.light.png` |
+| platform=web, state=labels, width=wide | dark | `DeskTaskDetail/platform-web__state-labels__width-wide.dark.png` |
+| platform=web, state=labels, width=wide | light | `DeskTaskDetail/platform-web__state-labels__width-wide.light.png` |
+| platform=web, state=labels, width=narrow | dark | `DeskTaskDetail/platform-web__state-labels__width-narrow.dark.png` |
+| platform=web, state=labels, width=narrow | light | `DeskTaskDetail/platform-web__state-labels__width-narrow.light.png` |
+| platform=web, state=guest-labels, width=wide | dark | `DeskTaskDetail/platform-web__state-guest-labels__width-wide.dark.png` |
+| platform=web, state=guest-labels, width=wide | light | `DeskTaskDetail/platform-web__state-guest-labels__width-wide.light.png` |
+| platform=web, state=guest-labels, width=narrow | dark | `DeskTaskDetail/platform-web__state-guest-labels__width-narrow.dark.png` |
+| platform=web, state=guest-labels, width=narrow | light | `DeskTaskDetail/platform-web__state-guest-labels__width-narrow.light.png` |
+| platform=web, state=label-picker, width=wide | dark | `DeskTaskDetail/platform-web__state-label-picker__width-wide.dark.png` |
+| platform=web, state=label-picker, width=wide | light | `DeskTaskDetail/platform-web__state-label-picker__width-wide.light.png` |
+| platform=web, state=label-picker, width=narrow | dark | `DeskTaskDetail/platform-web__state-label-picker__width-narrow.dark.png` |
+| platform=web, state=label-picker, width=narrow | light | `DeskTaskDetail/platform-web__state-label-picker__width-narrow.light.png` |
+| platform=web, state=labels-changed, width=wide | dark | `DeskTaskDetail/platform-web__state-labels-changed__width-wide.dark.png` |
+| platform=web, state=labels-changed, width=wide | light | `DeskTaskDetail/platform-web__state-labels-changed__width-wide.light.png` |
+| platform=web, state=labels-changed, width=narrow | dark | `DeskTaskDetail/platform-web__state-labels-changed__width-narrow.dark.png` |
+| platform=web, state=labels-changed, width=narrow | light | `DeskTaskDetail/platform-web__state-labels-changed__width-narrow.light.png` |
+| platform=web, state=labels-undo-refused, width=wide | dark | `DeskTaskDetail/platform-web__state-labels-undo-refused__width-wide.dark.png` |
+| platform=web, state=labels-undo-refused, width=wide | light | `DeskTaskDetail/platform-web__state-labels-undo-refused__width-wide.light.png` |
+| platform=web, state=labels-undo-refused, width=narrow | dark | `DeskTaskDetail/platform-web__state-labels-undo-refused__width-narrow.dark.png` |
+| platform=web, state=labels-undo-refused, width=narrow | light | `DeskTaskDetail/platform-web__state-labels-undo-refused__width-narrow.light.png` |
+| platform=web, state=label-not-added, width=wide | dark | `DeskTaskDetail/platform-web__state-label-not-added__width-wide.dark.png` |
+| platform=web, state=label-not-added, width=wide | light | `DeskTaskDetail/platform-web__state-label-not-added__width-wide.light.png` |
+| platform=web, state=label-not-added, width=narrow | dark | `DeskTaskDetail/platform-web__state-label-not-added__width-narrow.dark.png` |
+| platform=web, state=label-not-added, width=narrow | light | `DeskTaskDetail/platform-web__state-label-not-added__width-narrow.light.png` |
+| platform=web, state=agent-labels, width=wide | dark | `DeskTaskDetail/platform-web__state-agent-labels__width-wide.dark.png` |
+| platform=web, state=agent-labels, width=wide | light | `DeskTaskDetail/platform-web__state-agent-labels__width-wide.light.png` |
+| platform=web, state=agent-labels, width=narrow | dark | `DeskTaskDetail/platform-web__state-agent-labels__width-narrow.dark.png` |
+| platform=web, state=agent-labels, width=narrow | light | `DeskTaskDetail/platform-web__state-agent-labels__width-narrow.light.png` |
 
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
 - **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=tasks, menu=closed, guest={{guest}})
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=delivery, state={{cardState}}, preview=ready, viewer={{cardViewer}})
+- **LabelPicker** (theme={{theme}}, state=open, labels=Bug,Safari, toggled=Checkout, suggested=Checkout,Accessibility, placed=true)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-on-tooltip`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--surface-tooltip`
 
 ## Structure
 
@@ -490,6 +549,16 @@ Only semantic elements, control flow (if / each) and component references are ke
         - ul aria-label=“Properties”
           - each `{{chips}}` as `p`
             - li
+              - if `{{p.isLabels}}`
+                - if `{{editable}}`
+                  - button aria-label=“Change labels” aria-expanded=“{{labelPicker}}” type=“button” title=“Change labels (L)”
+                    - svg
+                    - if `{{p.noLabels}}` “Labels”
+                - each `{{p.labels}}` as `l`
+                  - if `{{l.editable}}`
+                    - button aria-label=“{{l.aria}}, change labels” type=“button” title=“{{l.name}}” “{{l.name}}”
+                  - if `{{l.plain}}`
+                    - span aria-label=“{{l.aria}}” title=“{{l.name}}” “{{l.name}}”
               - if `{{p.editable}}`
                 - button aria-label=“{{p.aria}}” type=“button”
                   - if `{{p.isGlyph}}`
@@ -500,15 +569,14 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - if `{{p.isNobody}}`
                   - if `{{p.isBot}}`
                     - svg
-                  - if `{{p.isLabels}}`
-                    - each `{{p.labels}}` as `l`
                   - if `{{p.isLink}}`
                     - svg
                   - if `{{p.isProject}}`
                     - svg
                   - “{{p.chipText}}”
                   - if `{{p.hasChipNote}}` “{{p.chipNote}}”
-              - if `{{p.readOnly}}` “{{p.aria}} {{p.chipNote}}”
+              - if `{{p.isFact}}` “{{p.chipText}}”
+              - if `{{p.readOnly}}` “{{p.readText}} {{p.chipNote}}”
       - section aria-label=“Description”
         - if `{{history}}`
           - div role=“status”
@@ -719,7 +787,11 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - if `{{e.isDetached}}`
                   - svg
                 - “{{e.actor}}”
+                - if `{{e.hasVia}}`
+                  - “via”
+                  - “{{e.via}}”
                 - “{{e.text}}”
+                - each `{{e.parts}}` as `x` “{{x.text}}”
                 - if `{{e.isRunning}}` “Running”
                 - if `{{e.hasAction}}`
                   - a “{{e.action}}”
@@ -746,41 +818,75 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{showProps}}`
       - aside aria-label=“Properties”
         - each `{{props}}` as `p`
-          - “{{p.label}}”
-          - if `{{p.hasMain}}`
-            - if `{{p.isGlyph}}`
-              - svg
-            - if `{{p.isPriority}}`
-              - svg
-            - if `{{p.isPerson}}` “{{p.letter}}”
-            - if `{{p.isNobody}}`
-            - if `{{p.isBot}}`
-              - svg
-            - if `{{p.isCalendar}}`
-              - svg
-            - if `{{p.isLabels}}`
-              - each `{{p.labels}}` as `l` “{{l.name}}”
-              - if `{{editable}}`
-                - button aria-label=“Add label” type=“button”
-                  - svg
-            - if `{{p.projectPicker}}`
+          - if `{{p.isRow}}`
+            - “{{p.label}}”
+            - if `{{p.isButton}}`
               - button aria-label=“{{p.aria}}” type=“button”
-                - svg
+                - if `{{p.isGlyph}}`
+                  - svg
+                - if `{{p.isPriority}}`
+                  - svg
+                - if `{{p.isPerson}}` “{{p.letter}}”
+                - if `{{p.isNobody}}`
+                - if `{{p.isBot}}`
+                  - svg
+                - if `{{p.isCalendar}}`
+                  - svg
+                - if `{{p.isPlay}}`
+                  - svg
+                - if `{{p.isLink}}`
+                  - svg
+                - if `{{p.isProject}}`
+                  - svg
                 - “{{p.value}}”
-            - if `{{p.inheritedProject}}`
-              - svg
-            - if `{{p.hasValue}}` “{{p.value}}”
-            - if `{{p.hasNote}}` “{{p.note}}”
-          - each `{{p.subs}}` as `u`
-            - if `{{u.isDot}}`
-            - if `{{u.isLock}}`
-              - svg
-            - if `{{u.isLink}}`
-              - svg
-            - if `{{u.isTask}}`
-              - svg
-            - “{{u.text}}”
-            - if `{{u.hasNote}}` “{{u.note}}”
+                - if `{{p.hasNote}}` “{{p.note}}”
+            - if `{{p.isText}}`
+              - if `{{p.isGlyph}}`
+                - svg
+              - if `{{p.isPriority}}`
+                - svg
+              - if `{{p.isPerson}}` “{{p.letter}}”
+              - if `{{p.isNobody}}`
+              - if `{{p.isBot}}`
+                - svg
+              - if `{{p.isCalendar}}`
+                - svg
+              - if `{{p.isPlay}}`
+                - svg
+              - if `{{p.isLink}}`
+                - svg
+              - if `{{p.isProject}}`
+                - svg
+              - “{{p.value}}”
+              - if `{{p.hasNote}}` “{{p.note}}”
+            - each `{{p.subs}}` as `u`
+              - if `{{u.isDot}}`
+              - if `{{u.isLock}}`
+                - svg
+              - if `{{u.isLink}}`
+                - svg
+              - if `{{u.isTask}}`
+                - svg
+              - “{{u.text}}”
+              - if `{{u.hasNote}}` “{{u.note}}”
+          - if `{{p.isLabels}}`
+            - section aria-label=“Labels”
+              - “Labels”
+              - if `{{editable}}`
+                - button aria-label=“Change labels” aria-expanded=“{{labelPicker}}” type=“button”
+                  - svg
+              - if `{{labelTip}}`
+                - span role=“tooltip”
+                  - “Change labels”
+                  - kbd “L”
+              - if `{{p.hasLabels}}`
+                - each `{{p.labels}}` as `l`
+                  - if `{{l.editable}}`
+                    - button aria-label=“{{l.aria}}, change labels” type=“button” title=“{{l.name}}” “{{l.name}}”
+                  - if `{{l.plain}}`
+                    - span aria-label=“{{l.aria}}” title=“{{l.name}}” “{{l.name}}”
+              - if `{{p.noLabels}}` “None”
+          - if `{{p.isMeta}}` “{{p.value}}”
     - if `{{historyPanel}}`
       - aside aria-label=“Description history”
         - h2 “Description history”
@@ -820,6 +926,8 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “›”
           - “{{r.title}}”
           - if `{{r.isCurrent}}` “Current parent”
+- if `{{labelPicker}}`
+  - component **LabelPicker**
 - if `{{menuOpen}}`
   - div role=“menu” aria-label=“More actions”
     - each `{{menu}}` as `m`
@@ -856,6 +964,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sub-tasks of {{parent.num}}”
 - “This Task”
 - “Properties”
+- “Change labels”
+- “Change labels (L)”
+- “Labels”
+- “{{l.aria}}, change labels”
 - “Description”
 - “Viewing revision 3 by Leen, Dec 9”
 - “Restore this version”
@@ -910,12 +1022,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Leave a reply”
 - “Z”
 - “Leave a reply…”
+- “via”
 - “Running”
 - “Leave a comment”
 - “Leave a comment…”
 - “Attach files”
 - “Comment”
-- “Add label”
+- “L”
+- “None”
 - “Description history”
 - “Close description history”
 - “Description revisions”
@@ -941,7 +1055,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Canceled”
 - “M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8”
 - “M5 8.2 7.1 10.3 11 6”
+- “Needs reproduction on a physical iPhone or iPad”
+- “Stripe v2”
+- “, archived”
 - “Bug”
+- “Accessibility”
+- “Checkout”
 - “Safari”
 - “Met”
 - “Not yet met”
@@ -1019,9 +1138,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Cancel all”
 - “Only up to 500 can be completed at once, so they stay as they are.”
 - “PAY-40 and 6 sub-tasks accepted”
+- “PAY-41 labels changed”
+- “Could not undo”
+- “Mei changed labels on PAY-41 after you did. Nothing was changed.”
+- “Triage was not added to PAY-41”
+- “Mei deleted it. Your other changes were saved.”
 - “PAY-41 and”
 - “sub-tasks deleted”
-- “Could not undo”
 - “Mei moved PAY-45 after you did. Nothing was changed.”
 - “sub-tasks created”
 - “sub-tasks created from the description”
@@ -1041,7 +1164,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “made this a sub-task of PAY-56”
 - “PAY-40 was deleted before this Task was synced”
 - “both were permanently deleted before this Task was synced”
-- “imported GitHub Issue #88, set priority to High, added labels Bug and Safari”
+- “Triage”
+- “Is this the slow tap we closed as by design last month? If so it is not a bug.”
+- “Codex”
+- “The pay button worked in Safari 17 until the Dec 2 release, so this is a regression.”
+- “set status to In progress”
+- “A failing WebKit test now reproduces it.”
+- “delegated to Ada, finished twice on Leen's MacBook”
+- “requested review from you”
+- “imported GitHub Issue #88, set priority to High, added Bug and Safari”
 - “Only Safari 17 is affected. Keep Chrome and Firefox unchanged.”
 - “Leen and you”
 - “Confirmed on 17.2 as well. 17.1 is fine.”
@@ -1058,7 +1189,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “superseded by r2”
 - “finished on Leen's MacBook”
 - “requested review from Mei”
-- “requested review from you”
 - “Mei left the Workspace”
 - “Revision r2”
 - “changes requested”
@@ -1070,27 +1200,26 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Waiting on PAY-38”
 - “Failed”
 - “Finished”
+- “Labels”
 - “Instant payouts”
 - “Payments v2”
 - “Follows”
+- “Created”
+- “Updated”
 - “Status”
-- “Project”
-- “No Project”
 - “Priority”
 - “Owner”
-- “Labels”
-- “None”
-- “Infra”
-- “Bug, Safari”
+- “Project”
+- “No Project”
 - “Due date”
 - “Due Dec 12”
-- “Created”
+- “None”
+- “Infra”
 - “3h ago by you”
 - “Dec 4 by Mei”
-- “Updated”
 - “9m ago”
-- “Follows PAY-40”
 - “Unassigned”
+- “Follows PAY-40”
 - “Bot”
 - “Leen's Bot”
 - “Ada · MacBook offline”
@@ -1113,6 +1242,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “PR #10812”
 - “2m ago”
 - “1d ago”
+- “18m ago”
 - “Delegate…”
 - “Copy link”
 - “Copy ID”

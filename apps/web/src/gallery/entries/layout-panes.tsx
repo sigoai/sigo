@@ -27,6 +27,7 @@ import {
   GALLERY_TERMINALS,
 } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
+import { galleryMarkdown } from "./chat-stream.tsx";
 
 const noop = () => undefined;
 
@@ -171,6 +172,7 @@ function PaneCardChatDemo({
           <ChatThread
             bare
             entries={GALLERY_CHAT_ENTRIES}
+            renderMarkdown={galleryMarkdown}
             request={{ ...GALLERY_REQUEST, options }}
             composer={GALLERY_CHAT_COMPOSER}
             onSend={noop}

@@ -9,13 +9,13 @@ import {
   claudeModelLabel,
   claudeSettings,
   claudeSettingsReader,
-} from "./server/claude-settings.ts";
-import { startCodexFeed } from "./server/codex-feed.ts";
+} from "./server/agents/claude/claude-settings.ts";
+import { startCodexFeed } from "./server/agents/codex/codex-feed.ts";
 import {
   codexSettingCommand,
   codexSettings,
   codexSettingsReader,
-} from "./server/codex-settings.ts";
+} from "./server/agents/codex/codex-settings.ts";
 import { createConversationChannelSession } from "./server/conversation-channel-session.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";

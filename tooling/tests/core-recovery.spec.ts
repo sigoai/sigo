@@ -125,7 +125,16 @@ test("本机工作台：冻结失联保留最后一帧并拦截输入，连接�
     core = await startCore(join(root, "core"), "recovery-probe", join(root, "upstream.sock"));
     await seedSpace(core.socketPath);
     proxy = await startCoreFaultProxy(core.socketPath, join(root, "proxy.sock"));
-    env = await startLocalEnvironment({ root, coreSocket: proxy.socketPath });
+    env = await startLocalEnvironment({
+      root,
+      coreSocket: proxy.socketPath,
+      env: {
+        SIGO_CORE_IDLE_HEARTBEAT_MS: "1200",
+        SIGO_CORE_PROBE_TIMEOUT_MS: "900",
+        SIGO_CORE_RECONNECT_BASE_MS: "300",
+        SIGO_CORE_RECONNECT_MAX_MS: "1200",
+      },
+    });
     const owner = await env.owner();
 
     await env.signIn(page);

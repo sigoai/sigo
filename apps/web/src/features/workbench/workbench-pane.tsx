@@ -10,6 +10,7 @@ import { useChatActivity } from "../conversations/chat-activity.ts";
 import { PaneChatBody } from "../conversations/pane-chat.tsx";
 import { useChatRequest } from "../conversations/use-chat-request.ts";
 import { useChatUsage } from "../conversations/use-chat-usage.ts";
+import { usePaneChatView } from "../conversations/use-pane-chat-view.ts";
 import { usePaneChat } from "../conversations/use-pane-chat.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { rerunTerminal } from "../environment/environment-api.ts";
@@ -115,6 +116,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
     entry?.chatHook === true,
     `${viewportKey}:view`,
   );
+  const chatView = usePaneChatView(`${viewportKey}:chat-view`);
   const chatRequest = useChatRequest(
     client,
     reported,
@@ -217,6 +219,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
         chatAvailable: chat.available,
         reason: chat.reason,
         onView: chat.setView,
+        chat: { view: chatView.view, onView: chatView.setView },
       },
     }),
   };
@@ -304,13 +307,11 @@ export const WorkbenchPane = memo(function WorkbenchPane({
                 },
               }}
               agent={chat}
+              view={chatView}
               agentName={chatAgentName(reported?.agent)}
               agentApp={reported?.agent}
-              // shortcut: the full cwd, not `~`-relative (the pane has no home dir); pass it here when the pane gets one.
-              where={
-                [reported?.cwd ?? entry?.cwd, worktreeInfo?.branch].filter(Boolean).join(" · ") ||
-                undefined
-              }
+              // shortcut: the folder's tooltip is the full cwd, not `~`-relative (the pane has no home dir); pass it here when the pane gets one.
+              where={{ folder: reported?.cwd ?? entry?.cwd, branch: worktreeInfo?.branch }}
               usage={chatUsage}
               draftKey={JSON.stringify([environmentId, coreId, address])}
               onTerminal={chat.openTerminal}

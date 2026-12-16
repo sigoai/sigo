@@ -80,6 +80,8 @@ test("browser searches current terminal, wraps matches, and restores input focus
     await ordinary.press("Escape");
 
     await output.press(open);
+    await expect(query).toBeFocused();
+    await query.press("Escape");
     await expect(search).toHaveCount(0);
     await expect(output).toBeFocused();
 

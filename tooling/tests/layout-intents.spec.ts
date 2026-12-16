@@ -1,210 +1,354 @@
-// Layout intents against a real core's herdr-app document: connect to an isolated core (temporary HOME/XDG, explicit HC_SOCKET)
-// and verify doc.get / doc.set version semantics match server write-backs -- preserving unknown fields on success and having core
-// reject and return the latest snapshot when another writer modifies the document between read and write.
-// Per-intent branch logic (ordering, bounds, staleness, weight validation) lives in apps/host-daemon/test/layout-intents.test.ts. Skipped without SIGO_TEST_HC.
-import { mkdtempSync, rmSync } from "node:fs";
-import { basename, join } from "node:path";
+// Black-box layout intent verification against a real isolated `herdr-core` and compiled daemon
+// (SIGO-841, ADR-0072): drives `POST /api/layout` and `POST /api/layout/edit` via public protocol
+// test helpers (never importing Host daemon or context server modules) and verifies 100% parity
+// against `packages/golden-vectors/vectors/layout/intents.json` (ordered JSON + unknown fields).
+// Skipped when SIGO_TEST_HC is unset.
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
-import type { LayoutIntent } from "../../contexts/layout/src/contract.ts";
-import { layoutEditSchema } from "../../contexts/layout/src/contract.ts";
-import { editLayout, type CoreDocuments } from "../../contexts/layout/src/server.ts";
-import { layoutRpc, startCore } from "./core-fixture.ts";
+import {
+  layoutEditSchema,
+  layoutReceiptSchema,
+  versionedLayoutSchema,
+  type LayoutIntent,
+} from "../../contexts/layout/src/contract.ts";
+import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
+import { startProtocolFixture } from "./core-fixture/server.ts";
+import { createFixtureState } from "./core-fixture/state.ts";
+import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { localOwnerFetch } from "./local-environment.ts";
 
 const hc = process.env.SIGO_TEST_HC;
 
-const pane = (id: string) => ({ id, type: "block", content: { terminal: "t7" } });
-const seed = {
-  spaces: [
-    {
-      id: "sp-a",
-      name: "sigo",
-      folder: "",
-      futureSpace: true,
-      tabs: [
-        {
-          id: "tb-1",
-          name: "收尾",
-          futureTab: ["keep"],
-          root: {
-            id: "tb-1",
-            type: "row",
-            children: [
-              { ...pane("p-left"), size: { weight: 1, futureSize: "keep" } },
-              pane("p-right"),
-            ],
-          },
-        },
-        {
-          id: "tb-2",
-          name: "排查",
-          root: { id: "tb-2", type: "row", children: [pane("p-2")] },
-        },
-      ],
-    },
-  ],
-  futureLayout: { keep: true },
-};
+interface GoldenCase {
+  readonly name: string;
+  readonly description?: string;
+  readonly intent: LayoutIntent;
+  readonly version: number;
+  readonly outcome:
+    | { readonly kind: "conflict" }
+    | {
+        readonly kind: "settled";
+        readonly obsolete: boolean;
+        readonly createdTabId?: string;
+        readonly createdPaneId?: string;
+        readonly focusedPaneId?: string;
+      };
+  readonly after: unknown;
+}
 
-/** CoreDocuments talks directly to core's doc.get / doc.set; `beforeWrite` injects another device's write between read and write. */
-function coreDocuments(socketPath: string, beforeWrite?: () => Promise<void>): CoreDocuments {
+interface GoldenVectorFile {
+  readonly documentVersion: number;
+  readonly before: Record<string, unknown>;
+  readonly cases: readonly GoldenCase[];
+}
+
+function loadLayoutGoldenVectors(): GoldenVectorFile {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const vectorPath = resolve(here, "../../packages/golden-vectors/vectors/layout/intents.json");
+  return JSON.parse(readFileSync(vectorPath, "utf8")) as GoldenVectorFile;
+}
+
+function daemonEnv(root: string, coreSocket: string): NodeJS.ProcessEnv {
   return {
-    read: async (name) => {
-      expect(name).toBe("herdr-app");
-      return (await layoutRpc(socketPath, "doc.get")).result;
-    },
-    write: async (name, version, value) => {
-      expect(name).toBe("herdr-app");
-      await beforeWrite?.();
-      const reply = await layoutRpc(socketPath, "doc.set", { version, value });
-      if (reply.error?.data?.kind === "conflict") return { kind: "conflict" };
-      return { kind: "result", value: reply.result };
-    },
+    PATH: process.env.PATH,
+    HOME: root,
+    SIGO_STATE_DIR: join(root, "state"),
+    HC_SOCKET: coreSocket,
+    SIGO_PORT: "0",
+    XDG_RUNTIME_DIR: root,
+    XDG_CONFIG_HOME: root,
+    XDG_STATE_HOME: root,
+    XDG_DATA_HOME: root,
+    XDG_CACHE_HOME: root,
   };
 }
 
-const edit = (version: number, intent: LayoutIntent) =>
-  layoutEditSchema.parse({ coreId: "core", version, intent });
+async function resolveCoreId(coreSocket: string): Promise<string> {
+  const status = await coreRpc(coreSocket, "server.status", {});
+  const coreId =
+    status.result &&
+    typeof status.result === "object" &&
+    "core" in status.result &&
+    status.result.core &&
+    typeof status.result.core === "object" &&
+    "id" in status.result.core &&
+    typeof status.result.core.id === "string"
+      ? status.result.core.id
+      : undefined;
+  if (!coreId)
+    throw new Error(`Unable to read core.id from server.status: ${JSON.stringify(status)}`);
+  return coreId;
+}
 
-test("真实 core：标签与分隔线 intent 写回 herdr-app，读写之间被别人写入时 core 拒绝并回最新快照", async () => {
-  test.skip(!hc, "需要隔离测试用的 hc（SIGO_TEST_HC）。");
-  const root = mkdtempSync("/tmp/hb-layout-hc-");
-  const core = await startCore(join(root, basename(root)), "layout-probe");
-  const document = async () => (await layoutRpc(core.socketPath, "doc.get")).result;
+test("protocol fixture black-box: layout golden vectors preserve exact key order and unknown fields byte-for-byte", async () => {
+  const vectors = loadLayoutGoldenVectors();
+  const nonCreateCases = vectors.cases.filter((c) => c.intent.kind !== "create-terminal");
+  expect(nonCreateCases.length).toBeGreaterThanOrEqual(20);
+
+  const root = mkdtempSync("/tmp/hb-layout-order-golden-");
+  const coreRoot = join(root, basename(root));
+  mkdirSync(coreRoot, { mode: 0o700 });
+  const core = await startProtocolFixture(
+    createFixtureState(coreRoot, "layout-order-golden"),
+    join(coreRoot, "core.sock"),
+  );
+  const env = daemonEnv(root, core.socketPath);
+  const daemon = runHostDaemon(env, 15_000, false);
   try {
-    expect(
-      (await layoutRpc(core.socketPath, "doc.set", { version: 0, value: seed })).result,
-    ).toEqual({ version: 1 });
-    const documents = coreDocuments(core.socketPath);
+    const origin = await daemon.origin;
+    const owner = await localOwnerFetch(env.SIGO_STATE_DIR!, origin);
+    const coreId = "layout-order-golden";
+    await expect
+      .poll(async () => (await owner("/api/layout", { coreId })).status, { timeout: 10_000 })
+      .toBe(200);
 
-    expect(
-      await editLayout(
-        documents,
-        edit(1, { kind: "rename", spaceId: "sp-a", tabId: "tb-2", name: "白屏排查" }),
-      ),
-    ).toMatchObject({ kind: "settled", obsolete: false, snapshot: { version: 2 } });
-    expect(
-      await editLayout(
-        documents,
-        edit(2, {
-          kind: "resize-split",
-          spaceId: "sp-a",
-          tabId: "tb-1",
-          splitId: "tb-1",
-          sizes: [
-            { id: "p-left", weight: 1.5 },
-            { id: "p-right", weight: 0.5 },
-          ],
-        }),
-      ),
-    ).toMatchObject({ kind: "settled", obsolete: false, snapshot: { version: 3 } });
-    expect(
-      await editLayout(
-        documents,
-        edit(3, { kind: "move-tab", spaceId: "sp-a", tabId: "tb-2", index: 0 }),
-      ),
-    ).toMatchObject({ kind: "settled", obsolete: false, snapshot: { version: 4 } });
-    const written = await document();
-    expect(written.version).toBe(4);
-    expect(written.value).toMatchObject({
-      futureLayout: { keep: true },
+    let currentVersion = 0;
+    for (const vector of nonCreateCases) {
+      const setReply = await layoutRpc(core.socketPath, "doc.set", {
+        version: currentVersion,
+        value: vectors.before,
+      });
+      currentVersion = (setReply.result as { version: number }).version;
+
+      const requestedVersion =
+        vector.version === vectors.documentVersion ? currentVersion : currentVersion - 1;
+      const payload = layoutEditSchema.parse({
+        coreId,
+        version: requestedVersion,
+        intent: vector.intent,
+      });
+
+      const response = await owner("/api/layout/edit", payload);
+      if (vector.outcome.kind === "conflict") {
+        expect(response.status, `case ${vector.name}`).toBe(409);
+        const conflict = versionedLayoutSchema.parse(await response.json());
+        expect(conflict.version, `case ${vector.name}`).toBe(currentVersion);
+        continue;
+      }
+
+      expect(response.status, `case ${vector.name}`).toBe(200);
+      const receipt = layoutReceiptSchema.parse(await response.json());
+      expect(receipt.obsolete, `case ${vector.name}`).toBe(vector.outcome.obsolete);
+      if (vector.outcome.createdPaneId !== undefined) {
+        expect(receipt.createdPaneId, `case ${vector.name}`).toBe(vector.outcome.createdPaneId);
+      }
+      if (vector.outcome.focusedPaneId !== undefined) {
+        expect(receipt.focusedPaneId, `case ${vector.name}`).toBe(vector.outcome.focusedPaneId);
+      }
+
+      const persisted = (await layoutRpc(core.socketPath, "doc.get")).result as {
+        version: number;
+        value: unknown;
+      };
+      if (vector.after === null) {
+        expect(persisted.version, `case ${vector.name} should not write`).toBe(currentVersion);
+        expect(receipt.snapshot.version, `case ${vector.name}`).toBe(currentVersion);
+      } else {
+        currentVersion += 1;
+        expect(persisted.version, `case ${vector.name}`).toBe(currentVersion);
+        expect(receipt.snapshot.version, `case ${vector.name}`).toBe(currentVersion);
+        // Protocol fixture preserves JS object key order, proving the daemon preserves key order byte-for-byte.
+        expect(JSON.stringify(persisted.value), `ordered JSON mismatch in ${vector.name}`).toBe(
+          JSON.stringify(vector.after),
+        );
+      }
+    }
+  } finally {
+    await cleanUp(
+      () => daemon.stop(),
+      () => core.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("real core black-box: layout golden vectors preserve all unknown fields and structure", async () => {
+  test.skip(!hc, "Requires isolated herdr-core (SIGO_TEST_HC).");
+  const vectors = loadLayoutGoldenVectors();
+  const nonCreateCases = vectors.cases.filter((c) => c.intent.kind !== "create-terminal");
+  expect(nonCreateCases.length).toBeGreaterThanOrEqual(20);
+
+  const root = mkdtempSync("/tmp/hb-layout-golden-");
+  const core = await startCore(join(root, basename(root)), "layout-golden-probe");
+  const env = daemonEnv(root, core.socketPath);
+  const daemon = runHostDaemon(env, 15_000, false);
+  try {
+    const origin = await daemon.origin;
+    const owner = await localOwnerFetch(env.SIGO_STATE_DIR!, origin);
+    const coreId = await resolveCoreId(core.socketPath);
+    await expect
+      .poll(async () => (await owner("/api/layout", { coreId })).status, { timeout: 10_000 })
+      .toBe(200);
+
+    let currentVersion = 0;
+    for (const vector of nonCreateCases) {
+      // Reset the core document to the exact golden `before` fixture for each case.
+      const setReply = await layoutRpc(core.socketPath, "doc.set", {
+        version: currentVersion,
+        value: vectors.before,
+      });
+      currentVersion = (setReply.result as { version: number }).version;
+
+      const requestedVersion =
+        vector.version === vectors.documentVersion ? currentVersion : currentVersion - 1;
+      const payload = layoutEditSchema.parse({
+        coreId,
+        version: requestedVersion,
+        intent: vector.intent,
+      });
+
+      const response = await owner("/api/layout/edit", payload);
+      if (vector.outcome.kind === "conflict") {
+        expect(response.status, `case ${vector.name}`).toBe(409);
+        const conflict = versionedLayoutSchema.parse(await response.json());
+        expect(conflict.version, `case ${vector.name}`).toBe(currentVersion);
+        continue;
+      }
+
+      expect(response.status, `case ${vector.name}`).toBe(200);
+      const receipt = layoutReceiptSchema.parse(await response.json());
+      expect(receipt.obsolete, `case ${vector.name}`).toBe(vector.outcome.obsolete);
+      if (vector.outcome.createdPaneId !== undefined) {
+        expect(receipt.createdPaneId, `case ${vector.name}`).toBe(vector.outcome.createdPaneId);
+      }
+      if (vector.outcome.focusedPaneId !== undefined) {
+        expect(receipt.focusedPaneId, `case ${vector.name}`).toBe(vector.outcome.focusedPaneId);
+      }
+
+      const persisted = (await layoutRpc(core.socketPath, "doc.get")).result as {
+        version: number;
+        value: unknown;
+      };
+      if (vector.after === null) {
+        expect(persisted.version, `case ${vector.name} should not write`).toBe(currentVersion);
+        expect(receipt.snapshot.version, `case ${vector.name}`).toBe(currentVersion);
+      } else {
+        currentVersion += 1;
+        expect(persisted.version, `case ${vector.name}`).toBe(currentVersion);
+        expect(receipt.snapshot.version, `case ${vector.name}`).toBe(currentVersion);
+        // Real herdr-core canonicalizes JSON object key order on storage; verify full structural & unknown-field equality.
+        expect(persisted.value, `golden vector mismatch in ${vector.name}`).toEqual(vector.after);
+      }
+    }
+  } finally {
+    await cleanUp(
+      () => daemon.stop(),
+      () => core.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
+  }
+});
+
+test("real core black-box: CAS version conflict returns 409 with latest snapshot and reorder-spaces noop skips write", async () => {
+  test.skip(!hc, "Requires isolated herdr-core (SIGO_TEST_HC).");
+  const root = mkdtempSync("/tmp/hb-layout-cas-");
+  const core = await startCore(join(root, basename(root)), "layout-cas-probe");
+  const env = daemonEnv(root, core.socketPath);
+  const daemon = runHostDaemon(env, 15_000, false);
+  try {
+    const origin = await daemon.origin;
+    const owner = await localOwnerFetch(env.SIGO_STATE_DIR!, origin);
+    const coreId = await resolveCoreId(core.socketPath);
+    await expect
+      .poll(async () => (await owner("/api/layout", { coreId })).status, { timeout: 10_000 })
+      .toBe(200);
+
+    const seed = {
       spaces: [
         {
-          futureSpace: true,
+          id: "sp-main",
+          name: "sigo",
+          folder: "/repo",
+          futureSpace: "keep",
           tabs: [
-            { id: "tb-2", name: "白屏排查" },
             {
               id: "tb-1",
-              futureTab: ["keep"],
+              name: "Work",
               root: {
-                children: [
-                  { id: "p-left", size: { weight: 1.5, futureSize: "keep" } },
-                  { id: "p-right", size: { weight: 0.5 } },
-                ],
+                id: "tb-1",
+                type: "row",
+                children: [{ id: "p-1", type: "block", content: { terminal: "t7" } }],
               },
             },
           ],
         },
+        { id: "sp-note", name: "Notes", folder: "/notes", tabs: [] },
       ],
-    });
+      futureLayout: { keep: true },
+    };
 
-    // After reading version 4 and before writing, another device writes a revision: core's doc.set rejects and server returns conflict + latest snapshot without overwriting.
-    const racing = coreDocuments(core.socketPath, async () => {
-      const other = structuredClone(written.value);
-      other.spaces[0].name = "别的设备改了名";
-      expect(
-        (await layoutRpc(core.socketPath, "doc.set", { version: 4, value: other })).result,
-      ).toEqual({
-        version: 5,
-      });
-    });
-    const result = await editLayout(
-      racing,
-      edit(4, { kind: "close-tab", spaceId: "sp-a", tabId: "tb-1" }),
-    );
-    expect(result).toMatchObject({ kind: "conflict", snapshot: { version: 5 } });
-    const after = await document();
-    expect(after.version).toBe(5);
-    expect(after.value.spaces[0].name).toBe("别的设备改了名");
-    expect(after.value.spaces[0].tabs.map(({ id }: { id: string }) => id)).toEqual([
-      "tb-2",
-      "tb-1",
-    ]);
-  } finally {
-    try {
-      await core.stop();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }
-});
-
-test("真实 core：reorder-spaces 写回完整顺序，未知字段和 Space 本身都不变", async () => {
-  test.skip(!hc, "需要隔离测试用的 hc（SIGO_TEST_HC）。");
-  const root = mkdtempSync("/tmp/hb-layout-order-");
-  const core = await startCore(join(root, basename(root)), "layout-order-probe");
-  const document = async () => (await layoutRpc(core.socketPath, "doc.get")).result;
-  try {
-    const spaces = [
-      { id: "sp-main", name: "sigo", folder: "/repo", futureSpace: "keep", tabs: [] },
-      { id: "sp-wt", name: "sigo-feat", folder: "/repo-feat", tabs: [] },
-      { id: "sp-note", name: "笔记", folder: "/notes", tabs: [] },
-    ];
     expect(
-      (await layoutRpc(core.socketPath, "doc.set", { version: 0, value: { spaces } })).result,
+      (await layoutRpc(core.socketPath, "doc.set", { version: 0, value: seed })).result,
     ).toEqual({ version: 1 });
-    const documents = coreDocuments(core.socketPath);
+
+    // Read layout through daemon.
+    const readResp = await owner("/api/layout", { coreId });
+    expect(readResp.status).toBe(200);
+    const initial = versionedLayoutSchema.parse(await readResp.json());
+    expect(initial.version).toBe(1);
+
+    // Reorder spaces -> version advances to 2 and unknown fields survive.
+    const reorderResp = await owner(
+      "/api/layout/edit",
+      layoutEditSchema.parse({
+        coreId,
+        version: 1,
+        intent: { kind: "reorder-spaces", order: ["sp-note", "sp-main"] },
+      }),
+    );
+    expect(reorderResp.status).toBe(200);
+    const reordered = layoutReceiptSchema.parse(await reorderResp.json());
+    expect(reordered.obsolete).toBe(false);
+    expect(reordered.snapshot.version).toBe(2);
+    expect(reordered.snapshot.value?.spaces.map((s) => s.id)).toEqual(["sp-note", "sp-main"]);
+    expect(reordered.snapshot.value).toMatchObject({ futureLayout: { keep: true } });
+
+    // Same order again -> noop, version stays 2.
+    const noopResp = await owner(
+      "/api/layout/edit",
+      layoutEditSchema.parse({
+        coreId,
+        version: 2,
+        intent: { kind: "reorder-spaces", order: ["sp-note", "sp-main"] },
+      }),
+    );
+    expect(noopResp.status).toBe(200);
+    expect(layoutReceiptSchema.parse(await noopResp.json()).snapshot.version).toBe(2);
+
+    // External writer advances version to 3 directly on core.
+    const docBefore = (await layoutRpc(core.socketPath, "doc.get")).result as {
+      version: number;
+      value: { spaces: { id: string; name?: string }[] };
+    };
+    const modified = structuredClone(docBefore.value);
+    modified.spaces[1]!.name = "External Rename";
     expect(
-      await editLayout(
-        documents,
-        edit(1, { kind: "reorder-spaces", order: ["sp-note", "sp-main", "sp-wt"] }),
-      ),
-    ).toMatchObject({ kind: "settled", obsolete: false, snapshot: { version: 2 } });
-    const written = await document();
-    expect(written.value.spaces.map(({ id }: { id: string }) => id)).toEqual([
-      "sp-note",
-      "sp-main",
-      "sp-wt",
-    ]);
-    expect(written.value.spaces[1]).toMatchObject({
-      name: "sigo",
-      folder: "/repo",
-      futureSpace: "keep",
-    });
-    // Order already matches: no further write.
-    expect(
-      await editLayout(
-        documents,
-        edit(2, { kind: "reorder-spaces", order: ["sp-note", "sp-main", "sp-wt"] }),
-      ),
-    ).toMatchObject({ kind: "settled", obsolete: false, snapshot: { version: 2 } });
-    expect((await document()).version).toBe(2);
+      (await layoutRpc(core.socketPath, "doc.set", { version: 2, value: modified })).result,
+    ).toEqual({ version: 3 });
+
+    // Stale version 2 edit is rejected with 409 + latest snapshot (version 3), without overwriting.
+    const staleResp = await owner(
+      "/api/layout/edit",
+      layoutEditSchema.parse({
+        coreId,
+        version: 2,
+        intent: { kind: "close-tab", spaceId: "sp-main", tabId: "tb-1" },
+      }),
+    );
+    expect(staleResp.status).toBe(409);
+    const conflict = versionedLayoutSchema.parse(await staleResp.json());
+    expect(conflict.version).toBe(3);
+    expect(conflict.value?.spaces.find((s) => s.id === "sp-main")?.name).toBe("External Rename");
+    expect(conflict.value?.spaces.find((s) => s.id === "sp-main")?.tabs).toHaveLength(1);
   } finally {
-    try {
-      await core.stop();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    await cleanUp(
+      () => daemon.stop(),
+      () => core.stop(),
+      () => rmSync(root, { recursive: true, force: true }),
+    );
   }
 });

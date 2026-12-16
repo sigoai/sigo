@@ -1,0 +1,994 @@
+use herdr_client::error::{CoreError, CoreSessionErrorCode, CoreSessionErrorStage};
+use herdr_client::events::{CoreEventNotification, CoreEventType};
+use herdr_client::framing::{
+    CONTROL_CHANNEL, CoreFrame, FrameKind, Grid, decode_credit_payload, drain_lines, encode_frame,
+    encode_resize_payload,
+};
+use herdr_client::session::{
+    AdoptedAttachSpec, CoreRpcCallOptions, CoreSession, CoreSessionOptions, HeartbeatOutcome,
+    HeartbeatTrigger, probe_core_alive,
+};
+use herdr_client::types::{
+    AgentStatusState, BlockedKind, CoreErrorKind, EventsSubscribeParams, InterruptOutcome,
+    MachineState, ReadHow, ScreenExactness, TerminalAttachParams, TerminalInterruptParams,
+    TerminalListParams, TerminalReadParams, TerminalState,
+};
+use herdr_client::viewer::{TerminalViewer, ViewerEvent, ViewerOptions};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{UnixListener, UnixStream};
+
+fn temp_socket_path(label: &str) -> PathBuf {
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    // Keep path short so Unix sun_path limit (104 bytes on macOS) is never exceeded.
+    std::env::temp_dir().join(format!(
+        "hc-mock-{label}-{}-{n}-{}.sock",
+        std::process::id(),
+        nanos % 1_000_000
+    ))
+}
+
+async fn read_ndjson_line(stream: &mut UnixStream, buf: &mut Vec<u8>) -> Option<Value> {
+    let mut chunk = [0u8; 4096];
+    loop {
+        if let Ok(lines) = drain_lines(buf)
+            && let Some(first) = lines.into_iter().next()
+        {
+            return serde_json::from_slice(&first).ok();
+        }
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+}
+
+async fn read_one_frame(stream: &mut UnixStream, buf: &mut Vec<u8>) -> Option<CoreFrame> {
+    let mut chunk = [0u8; 4096];
+    loop {
+        if buf.len() >= 9 {
+            let len = u32::from_le_bytes([buf[5], buf[6], buf[7], buf[8]]) as usize;
+            if buf.len() >= 9 + len {
+                let channel = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
+                let kind = FrameKind::from_u8(buf[4]);
+                let payload = buf[9..9 + len].to_vec();
+                buf.drain(..9 + len);
+                return Some(CoreFrame {
+                    channel,
+                    kind,
+                    payload,
+                });
+            }
+        }
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+}
+
+fn hello_reply(id: u64, core_id: &str, framed: bool, extra_features: &[&str]) -> String {
+    let reply = json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {
+            "generation": 1,
+            "version": "0.99.0-future",
+            "core": { "id": core_id, "name": "mock-core", "future_core_meta": 7 },
+            "framed": framed,
+            "features": extra_features,
+            "methods": ["hello", "terminal.list", "events.subscribe", "terminal.attach"],
+            "future_top_level": "ignored"
+        }
+    });
+    format!("{reply}\n")
+}
+
+#[tokio::test]
+async fn plain_mode_rpc_and_events_work_end_to_end() {
+    let sock = temp_socket_path("plain");
+    let listener = UnixListener::bind(&sock).unwrap();
+
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = Vec::new();
+        let hello = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        assert_eq!(hello["method"], "hello");
+        assert_eq!(hello["params"]["framed"], false);
+        stream
+            .write_all(hello_reply(1, "core-plain", false, &[]).as_bytes())
+            .await
+            .unwrap();
+
+        let list = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        assert_eq!(list["method"], "terminal.list");
+        let list_id = list["id"].as_u64().unwrap();
+        let reply = json!({
+            "jsonrpc": "2.0",
+            "id": list_id,
+            "result": { "terminals": [], "hidden_finished": 0, "machines": [] }
+        });
+        stream
+            .write_all(format!("{reply}\n").as_bytes())
+            .await
+            .unwrap();
+
+        let sub = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        assert_eq!(sub["method"], "events.subscribe");
+        let sub_id = sub["id"].as_u64().unwrap();
+        let sub_reply = json!({
+            "jsonrpc": "2.0",
+            "id": sub_id,
+            "result": { "seq": 10, "terminals": [] }
+        });
+        let notif = json!({
+            "jsonrpc": "2.0",
+            "method": "event",
+            "params": { "seq": 11, "type": "title", "terminal": "t1", "data": { "title": "hi" } }
+        });
+        stream
+            .write_all(format!("{sub_reply}\n{notif}\n").as_bytes())
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    });
+
+    let opts = CoreSessionOptions {
+        framed: false,
+        idle_heartbeat: None,
+        ..Default::default()
+    };
+    let session = CoreSession::connect(&sock, opts).await.unwrap();
+    assert!(!session.is_framed());
+    assert_eq!(session.core_id(), "core-plain");
+
+    let list = session
+        .terminal_list(TerminalListParams::default())
+        .await
+        .unwrap();
+    assert!(list.terminals.is_empty());
+
+    let mut sub = session
+        .subscribe_events(EventsSubscribeParams::default(), None)
+        .await
+        .unwrap();
+    assert_eq!(sub.channel(), None);
+    assert_eq!(sub.initial().seq, 10);
+
+    let ev = sub.next_event().await.unwrap().unwrap();
+    match ev {
+        CoreEventNotification::Event {
+            seq,
+            event_type,
+            terminal,
+            ..
+        } => {
+            assert_eq!(seq, 11);
+            assert_eq!(event_type, CoreEventType::Title);
+            assert_eq!(terminal, "t1");
+        }
+        other => panic!("unexpected notification: {other:?}"),
+    }
+
+    session.close("done");
+    let _ = server.await;
+    let _ = std::fs::remove_file(&sock);
+}
+
+#[tokio::test]
+async fn framed_events_reassemble_lines_across_frames_and_return_byte_credits() {
+    let sock = temp_socket_path("ev-split");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let credited = Arc::new(AtomicUsize::new(0));
+    let credited_server = Arc::clone(&credited);
+
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = Vec::new();
+        let _ = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        stream
+            .write_all(hello_reply(1, "core-ev", true, &[]).as_bytes())
+            .await
+            .unwrap();
+
+        let req = read_one_frame(&mut stream, &mut buf).await.unwrap();
+        assert_eq!(req.channel, CONTROL_CHANNEL);
+        let parsed: Value = serde_json::from_slice(&req.payload).unwrap();
+        let sub_id = parsed["id"].as_u64().unwrap();
+
+        // Coalesce subscribe reply + split event frames in the same write!
+        let reply = serde_json::to_vec(&json!({
+            "jsonrpc": "2.0",
+            "id": sub_id,
+            "result": { "channel": 5, "seq": 1, "terminals": [] }
+        }))
+        .unwrap();
+        let event_line_1 = br#"{"jsonrpc":"2.0","method":"event","params":{"seq":2,"type":"future_event_v2","terminal":"t1","data":{"extra":true}}}"#;
+        let event_line_2 = br#"{"jsonrpc":"2.0","method":"heartbeat"}"#;
+
+        let mut payload = Vec::new();
+        payload.extend_from_slice(&encode_frame(0, FrameKind::Data, &reply).unwrap());
+        // Split event_line_1 across 3 separate frames, then coalesce blank line + event_line_2!
+        payload.extend_from_slice(&encode_frame(5, FrameKind::Data, &event_line_1[..25]).unwrap());
+        payload
+            .extend_from_slice(&encode_frame(5, FrameKind::Data, &event_line_1[25..70]).unwrap());
+        let mut tail = event_line_1[70..].to_vec();
+        tail.extend_from_slice(b"\n   \r\n");
+        tail.extend_from_slice(event_line_2);
+        tail.push(b'\n');
+        payload.extend_from_slice(&encode_frame(5, FrameKind::Data, &tail).unwrap());
+        stream.write_all(&payload).await.unwrap();
+
+        // Collect returned CREDIT frames on channel 5.
+        let expected_bytes = event_line_1.len() + 6 + event_line_2.len() + 1;
+        while credited_server.load(Ordering::Acquire) < expected_bytes {
+            let Some(frame) = read_one_frame(&mut stream, &mut buf).await else {
+                break;
+            };
+            if frame.channel == 5 && frame.kind == FrameKind::Credit {
+                let bytes = decode_credit_payload(&frame.payload).unwrap() as usize;
+                credited_server.fetch_add(bytes, Ordering::AcqRel);
+            }
+        }
+    });
+
+    let session = CoreSession::connect(
+        &sock,
+        CoreSessionOptions {
+            idle_heartbeat: None,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let mut sub = session
+        .subscribe_events(EventsSubscribeParams::default(), None)
+        .await
+        .unwrap();
+    assert_eq!(sub.channel(), Some(5));
+
+    let ev1 = sub.next_event().await.unwrap().unwrap();
+    match ev1 {
+        CoreEventNotification::Event {
+            seq,
+            event_type,
+            terminal,
+            ..
+        } => {
+            assert_eq!(seq, 2);
+            assert_eq!(event_type, CoreEventType::Unknown("future_event_v2".into()));
+            assert_eq!(terminal, "t1");
+        }
+        other => panic!("unexpected ev1: {other:?}"),
+    }
+
+    let ev2 = sub.next_event().await.unwrap().unwrap();
+    assert_eq!(ev2, CoreEventNotification::Heartbeat);
+
+    tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .expect("server must receive all returned byte credits")
+        .unwrap();
+    assert!(credited.load(Ordering::Acquire) > 0);
+
+    session.close("done");
+    let _ = std::fs::remove_file(&sock);
+}
+
+#[tokio::test]
+async fn newer_core_unknown_enum_values_and_unknown_fields_work_cleanly() {
+    let sock = temp_socket_path("forward");
+    let listener = UnixListener::bind(&sock).unwrap();
+
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = Vec::new();
+        let _ = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        stream
+            .write_all(hello_reply(1, "core-future", true, &["quantum_sync"]).as_bytes())
+            .await
+            .unwrap();
+
+        loop {
+            let Some(frame) = read_one_frame(&mut stream, &mut buf).await else {
+                break;
+            };
+            let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+            let id = req["id"].as_u64().unwrap();
+            let method = req["method"].as_str().unwrap();
+            let resp = match method {
+                "terminal.list" => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "terminals": [{
+                            "address": "t1",
+                            "labels": {},
+                            "argv": ["claude"],
+                            "cwd": "/tmp",
+                            "state": "hibernating",
+                            "created_ms": 123,
+                            "screen": "reconstructed_v2",
+                            "cols": 100,
+                            "rows": 30,
+                            "status": {
+                                "state": "planning_v3",
+                                "kind": "biometric",
+                                "msg": "waiting",
+                                "x_status_extra": [1, 2]
+                            },
+                            "x_terminal_extra": "kept_ignored"
+                        }],
+                        "hidden_finished": 0,
+                        "machines": [{
+                            "name": "m1",
+                            "target": "ssh://m1",
+                            "id": "mid",
+                            "host": "m1.local",
+                            "version": "1.0.0",
+                            "state": "migrating",
+                            "x_machine_extra": true
+                        }],
+                        "x_list_extra": 99
+                    }
+                }),
+                "terminal.interrupt" => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "key": "esc",
+                        "outcome": "deferred_to_agent",
+                        "x_interrupt_extra": "ok"
+                    }
+                }),
+                "terminal.read" => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "text": "hello",
+                        "complete": true,
+                        "how": "virtual_snapshot",
+                        "x_read_extra": 1
+                    }
+                }),
+                "doc.set" => json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": {
+                        "code": -32099,
+                        "message": "rate limited",
+                        "data": { "kind": "rate_limited", "retry_ms": 250 }
+                    }
+                }),
+                _ => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+            };
+            let encoded =
+                encode_frame(0, FrameKind::Data, &serde_json::to_vec(&resp).unwrap()).unwrap();
+            stream.write_all(&encoded).await.unwrap();
+        }
+    });
+
+    let session = CoreSession::connect(
+        &sock,
+        CoreSessionOptions {
+            idle_heartbeat: None,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let list = session
+        .terminal_list(TerminalListParams::default())
+        .await
+        .unwrap();
+    assert_eq!(list.terminals.len(), 1);
+    let t = &list.terminals[0];
+    assert_eq!(t.state, TerminalState::Unknown("hibernating".into()));
+    assert_eq!(
+        t.screen,
+        ScreenExactness::Unknown("reconstructed_v2".into())
+    );
+    let status = t.status.as_ref().unwrap();
+    assert_eq!(
+        status.state,
+        AgentStatusState::Unknown("planning_v3".into())
+    );
+    assert_eq!(status.kind, Some(BlockedKind::Unknown("biometric".into())));
+    assert_eq!(
+        list.machines[0].state,
+        MachineState::Unknown("migrating".into())
+    );
+
+    let interrupt = session
+        .terminal_interrupt(TerminalInterruptParams {
+            terminal: "t1".into(),
+            timeout: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        interrupt.outcome,
+        InterruptOutcome::Unknown("deferred_to_agent".into())
+    );
+
+    let read = session
+        .terminal_read(TerminalReadParams {
+            caller: None,
+            lines: None,
+            terminal: "t1".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(read.how, ReadHow::Unknown("virtual_snapshot".into()));
+
+    let err = session
+        .doc_set("herdr-app", 1, json!({}))
+        .await
+        .unwrap_err();
+    match err {
+        CoreError::Rpc(rpc) => {
+            assert_eq!(rpc.kind, CoreErrorKind::Unknown("rate_limited".into()));
+        }
+        other => panic!("expected RPC error, got {other:?}"),
+    }
+
+    session.close("done");
+    let _ = server.await;
+    let _ = std::fs::remove_file(&sock);
+}
+
+#[tokio::test]
+async fn idle_heartbeat_detects_identity_change_and_terminates_session() {
+    let sock = temp_socket_path("hb");
+    let listener = UnixListener::bind(&sock).unwrap();
+
+    let server = tokio::spawn(async move {
+        // Connection 1: initial session with core-A.
+        let (mut stream1, _) = listener.accept().await.unwrap();
+        let mut buf1 = Vec::new();
+        let _ = read_ndjson_line(&mut stream1, &mut buf1).await.unwrap();
+        stream1
+            .write_all(hello_reply(1, "core-A", true, &[]).as_bytes())
+            .await
+            .unwrap();
+
+        // Connection 2: first probe returns core-A (healthy).
+        let (mut stream2, _) = listener.accept().await.unwrap();
+        let mut buf2 = Vec::new();
+        let _ = read_ndjson_line(&mut stream2, &mut buf2).await.unwrap();
+        stream2
+            .write_all(hello_reply(1, "core-A", false, &[]).as_bytes())
+            .await
+            .unwrap();
+        drop(stream2);
+
+        // Connection 3: second probe returns core-B (core restarted with new identity!).
+        let (mut stream3, _) = listener.accept().await.unwrap();
+        let mut buf3 = Vec::new();
+        let _ = read_ndjson_line(&mut stream3, &mut buf3).await.unwrap();
+        stream3
+            .write_all(hello_reply(1, "core-B", false, &[]).as_bytes())
+            .await
+            .unwrap();
+        drop(stream3);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        drop(stream1);
+    });
+
+    let session = CoreSession::connect(
+        &sock,
+        CoreSessionOptions {
+            idle_heartbeat: Some(Duration::from_millis(60)),
+            probe_timeout: Duration::from_secs(1),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let mut hb_rx = session.subscribe_heartbeats();
+
+    let first_hb = tokio::time::timeout(Duration::from_secs(2), hb_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first_hb.trigger, HeartbeatTrigger::Idle);
+    assert_eq!(first_hb.outcome, HeartbeatOutcome::Ok);
+
+    let second_hb = tokio::time::timeout(Duration::from_secs(2), hb_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(second_hb.outcome, HeartbeatOutcome::IdentityChanged);
+
+    let closed_err = tokio::time::timeout(Duration::from_secs(2), session.closed())
+        .await
+        .unwrap();
+    assert!(matches!(closed_err, CoreError::IdentityChanged(_)));
+
+    // Also test standalone probe_core_alive error classification when socket is gone.
+    let _ = server.await;
+    let _ = std::fs::remove_file(&sock);
+    let probe_err = probe_core_alive(&sock, None, Duration::from_millis(200))
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        probe_err,
+        CoreError::Session(e)
+            if e.stage == CoreSessionErrorStage::Connect
+                && e.code == CoreSessionErrorCode::ConnectFailed
+    ));
+}
+
+#[tokio::test]
+async fn legacy_core_observe_uses_size_polling_fallback() {
+    let sock = temp_socket_path("poll");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let cols = Arc::new(AtomicU16::new(80));
+    let cols_server = Arc::clone(&cols);
+
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = Vec::new();
+        let _ = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        stream
+            .write_all(hello_reply(1, "core-legacy", true, &[]).as_bytes())
+            .await
+            .unwrap();
+
+        let mut polls = 0usize;
+        loop {
+            let Some(frame) = read_one_frame(&mut stream, &mut buf).await else {
+                break;
+            };
+            if frame.channel != CONTROL_CHANNEL {
+                continue;
+            }
+            let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+            let id = req["id"].as_u64().unwrap();
+            let method = req["method"].as_str().unwrap();
+            match method {
+                "terminal.attach" => {
+                    // Older core: resize_notifications = false, no size_control!
+                    let resp = json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "channel": 3,
+                            "resize_notifications": false,
+                            "automatic_input": false,
+                            "terminal": {
+                                "address": "t1",
+                                "labels": {},
+                                "argv": ["sh"],
+                                "cwd": "/tmp",
+                                "state": "live",
+                                "created_ms": 1,
+                                "screen": "exact",
+                                "cols": 80,
+                                "rows": 24
+                            }
+                        }
+                    });
+                    let mut wire =
+                        encode_frame(0, FrameKind::Data, &serde_json::to_vec(&resp).unwrap())
+                            .unwrap();
+                    wire.extend_from_slice(&encode_frame(3, FrameKind::Data, b"prompt$ ").unwrap());
+                    stream.write_all(&wire).await.unwrap();
+                }
+                "terminal.get" => {
+                    polls += 1;
+                    if polls >= 2 {
+                        cols_server.store(120, Ordering::Release);
+                    }
+                    let c = cols_server.load(Ordering::Acquire);
+                    let resp = json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "address": "t1",
+                            "labels": {},
+                            "argv": ["sh"],
+                            "cwd": "/tmp",
+                            "state": "live",
+                            "created_ms": 1,
+                            "screen": "exact",
+                            "cols": c,
+                            "rows": 24
+                        }
+                    });
+                    let wire =
+                        encode_frame(0, FrameKind::Data, &serde_json::to_vec(&resp).unwrap())
+                            .unwrap();
+                    stream.write_all(&wire).await.unwrap();
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let session = CoreSession::connect(
+        &sock,
+        CoreSessionOptions {
+            idle_heartbeat: None,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let mut viewer = TerminalViewer::observe(
+        &session,
+        "t1",
+        ViewerOptions {
+            poll_initial_interval: Duration::from_millis(25),
+            poll_max_interval: Duration::from_millis(60),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(viewer.is_polling_size());
+
+    let mut saw_initial_grid = false;
+    let mut saw_data = false;
+    let mut saw_polled_resize = false;
+
+    for _ in 0..8 {
+        let ev = tokio::time::timeout(Duration::from_secs(2), viewer.next_event())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        match ev {
+            ViewerEvent::Resize(Grid { cols: 80, rows: 24 }) => saw_initial_grid = true,
+            ViewerEvent::Data(bytes) if bytes == b"prompt$ " => saw_data = true,
+            ViewerEvent::Resize(Grid {
+                cols: 120,
+                rows: 24,
+            }) => {
+                saw_polled_resize = true;
+                break;
+            }
+            _ => {}
+        }
+    }
+
+    assert!(saw_initial_grid);
+    assert!(saw_data);
+    assert!(saw_polled_resize);
+
+    viewer.close();
+    session.close("done");
+    let _ = server.await;
+    let _ = std::fs::remove_file(&sock);
+}
+
+#[tokio::test]
+async fn write_rpc_disconnect_reports_outcome_unknown_and_handoff_preserves_state() {
+    let sock = temp_socket_path("handoff");
+    let listener = UnixListener::bind(&sock).unwrap();
+
+    let server = tokio::spawn(async move {
+        // Conn 1: disconnect immediately on write RPC to verify outcome_unknown.
+        let (mut s1, _) = listener.accept().await.unwrap();
+        let mut b1 = Vec::new();
+        let _ = read_ndjson_line(&mut s1, &mut b1).await.unwrap();
+        s1.write_all(hello_reply(1, "core-h", true, &[]).as_bytes())
+            .await
+            .unwrap();
+        let _ = read_one_frame(&mut s1, &mut b1).await.unwrap();
+        drop(s1);
+
+        // Conn 2: framed session that attaches channel 9, then gets handed off to a new CoreSession.
+        let (mut s2, _) = listener.accept().await.unwrap();
+        let mut b2 = Vec::new();
+        let _ = read_ndjson_line(&mut s2, &mut b2).await.unwrap();
+        s2.write_all(hello_reply(1, "core-h", true, &[]).as_bytes())
+            .await
+            .unwrap();
+
+        let attach_req = read_one_frame(&mut s2, &mut b2).await.unwrap();
+        let req_json: Value = serde_json::from_slice(&attach_req.payload).unwrap();
+        let attach_id = req_json["id"].as_u64().unwrap();
+        let resp = json!({
+            "jsonrpc": "2.0",
+            "id": attach_id,
+            "result": {
+                "channel": 9,
+                "resize_notifications": true,
+                "automatic_input": true,
+                "terminal": {
+                    "address": "t9",
+                    "labels": {},
+                    "argv": ["sh"],
+                    "cwd": "/tmp",
+                    "state": "live",
+                    "created_ms": 1,
+                    "screen": "exact",
+                    "cols": 80,
+                    "rows": 24
+                }
+            }
+        });
+        let mut wire =
+            encode_frame(0, FrameKind::Data, &serde_json::to_vec(&resp).unwrap()).unwrap();
+        wire.extend_from_slice(
+            &encode_frame(
+                9,
+                FrameKind::Resize,
+                &encode_resize_payload(Grid { cols: 80, rows: 24 }),
+            )
+            .unwrap(),
+        );
+        wire.extend_from_slice(&encode_frame(9, FrameKind::Data, b"before-handoff").unwrap());
+        s2.write_all(&wire).await.unwrap();
+
+        // Wait a tiny beat, then send post-handoff frame on the SAME socket without a new hello!
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        s2.write_all(&encode_frame(9, FrameKind::Data, b"after-handoff").unwrap())
+            .await
+            .unwrap();
+
+        // Also handle an RPC after handoff on the same socket.
+        if let Some(rpc_frame) = read_one_frame(&mut s2, &mut b2).await {
+            let rpc: Value = serde_json::from_slice(&rpc_frame.payload).unwrap();
+            let id = rpc["id"].as_u64().unwrap();
+            let list_resp = json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "terminals": [], "hidden_finished": 0, "machines": [] }
+            });
+            s2.write_all(
+                &encode_frame(0, FrameKind::Data, &serde_json::to_vec(&list_resp).unwrap())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    });
+
+    // 1. Verify write outcome_unknown on disconnect.
+    let s1 = CoreSession::connect(
+        &sock,
+        CoreSessionOptions {
+            idle_heartbeat: None,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let err = s1
+        .call_raw(
+            "doc.set",
+            &json!({ "name": "herdr-app", "version": 0, "value": {} }),
+            CoreRpcCallOptions {
+                write: true,
+                timeout: Some(Duration::from_secs(2)),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(err.is_write_outcome_unknown());
+
+    // 2. Connect, attach, receive initial data without returning credit, export handoff, adopt!
+    let s2 = CoreSession::connect(
+        &sock,
+        CoreSessionOptions {
+            idle_heartbeat: None,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let mut ch = s2
+        .attach_terminal(
+            TerminalAttachParams {
+                caller: None,
+                cols: 80,
+                display: None,
+                history: None,
+                observe: Some(true),
+                resize_notifications: Some(true),
+                resumed: None,
+                rows: 24,
+                terminal: "t9".into(),
+                size_control: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let terminal_meta = ch.terminal().clone();
+    assert_eq!(
+        ch.next_frame().await.unwrap().unwrap(),
+        herdr_client::session::AttachFrame::Resize(Grid { cols: 80, rows: 24 })
+    );
+    assert_eq!(
+        ch.next_frame().await.unwrap().unwrap(),
+        herdr_client::session::AttachFrame::Data(b"before-handoff".to_vec())
+    );
+
+    // Export handoff while channel 9 still has 14 bytes of outstanding unreturned credit!
+    let handoff = s2.export_handoff().await.unwrap();
+    assert_eq!(handoff.metadata.core_id, "core-h");
+    assert_eq!(handoff.metadata.outstanding_credit.get(&9), Some(&14));
+
+    // Round-trip through OwnedFd + metadata (as SCM_RIGHTS would pass across processes).
+    let (fd, meta) = handoff.into_fd_and_metadata();
+    let reconstructed =
+        herdr_client::handoff::CoreConnectionHandoff::from_fd_and_metadata(fd, meta);
+
+    let adopted = CoreSession::adopt_handoff(
+        reconstructed,
+        CoreSessionOptions {
+            idle_heartbeat: None,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut adopted_ch = adopted
+        .adopt_attach_channel(AdoptedAttachSpec {
+            channel: 9,
+            terminal: terminal_meta,
+            resize_notifications: true,
+            size_control: false,
+            automatic_input: true,
+        })
+        .await
+        .unwrap();
+
+    let next = tokio::time::timeout(Duration::from_secs(2), adopted_ch.next_frame())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        next,
+        herdr_client::session::AttachFrame::Data(b"after-handoff".to_vec())
+    );
+
+    let list = adopted
+        .terminal_list(TerminalListParams::default())
+        .await
+        .unwrap();
+    assert!(list.terminals.is_empty());
+
+    adopted_ch.close();
+    adopted.close("done");
+    let _ = server.await;
+    let _ = std::fs::remove_file(&sock);
+}
+
+#[tokio::test]
+async fn timed_out_channel_rpc_keeps_session_open_and_closes_orphan_channel_on_late_reply() {
+    let sock = temp_socket_path("orphan");
+    let listener = UnixListener::bind(&sock).unwrap();
+
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = Vec::new();
+        let _ = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        stream
+            .write_all(hello_reply(1, "core-orphan", true, &[]).as_bytes())
+            .await
+            .unwrap();
+
+        // Receive events.subscribe, intentionally delay reply past caller timeout.
+        let sub_req = read_one_frame(&mut stream, &mut buf).await.unwrap();
+        let req_json: Value = serde_json::from_slice(&sub_req.payload).unwrap();
+        let sub_id = req_json["id"].as_u64().unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
+        let late_reply = json!({
+            "jsonrpc": "2.0",
+            "id": sub_id,
+            "result": { "channel": 42, "seq": 0, "terminals": [] }
+        });
+        stream
+            .write_all(
+                &encode_frame(
+                    0,
+                    FrameKind::Data,
+                    &serde_json::to_vec(&late_reply).unwrap(),
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        // Expect client to send CLOSE on orphan channel 42, plus answer a subsequent terminal.list!
+        let mut saw_orphan_close = false;
+        let mut saw_list = false;
+        while !(saw_orphan_close && saw_list) {
+            let Some(frame) = read_one_frame(&mut stream, &mut buf).await else {
+                break;
+            };
+            if frame.channel == 42 && frame.kind == FrameKind::Close {
+                saw_orphan_close = true;
+                // Echo CLOSE back to retire closing_channels.
+                stream
+                    .write_all(&encode_frame(42, FrameKind::Close, &[]).unwrap())
+                    .await
+                    .unwrap();
+            } else if frame.channel == CONTROL_CHANNEL && frame.kind == FrameKind::Data {
+                let rpc: Value = serde_json::from_slice(&frame.payload).unwrap();
+                if rpc["method"] == "terminal.list" {
+                    saw_list = true;
+                    let resp = json!({
+                        "jsonrpc": "2.0",
+                        "id": rpc["id"],
+                        "result": { "terminals": [], "hidden_finished": 0, "machines": [] }
+                    });
+                    stream
+                        .write_all(
+                            &encode_frame(0, FrameKind::Data, &serde_json::to_vec(&resp).unwrap())
+                                .unwrap(),
+                        )
+                        .await
+                        .unwrap();
+                }
+            }
+        }
+        assert!(
+            saw_orphan_close,
+            "client must send CLOSE for late orphan channel"
+        );
+        assert!(
+            saw_list,
+            "session must remain usable after per-call timeout"
+        );
+    });
+
+    let session = CoreSession::connect(
+        &sock,
+        CoreSessionOptions {
+            idle_heartbeat: None,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let err = session
+        .subscribe_events(
+            EventsSubscribeParams::default(),
+            Some(Duration::from_millis(25)),
+        )
+        .await
+        .err()
+        .expect("subscribe should time out");
+    assert!(matches!(
+        err,
+        CoreError::Session(e) if e.code == CoreSessionErrorCode::Timeout
+    ));
+    assert!(session.is_open());
+
+    // Wait past the server's late reply and make a normal RPC on the still-open session.
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let list = session
+        .terminal_list(TerminalListParams::default())
+        .await
+        .unwrap();
+    assert!(list.terminals.is_empty());
+
+    tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .unwrap()
+        .unwrap();
+    session.close("done");
+    let _ = std::fs::remove_file(&sock);
+}

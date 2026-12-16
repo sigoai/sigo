@@ -466,10 +466,13 @@ test.describe("Bot model settings and Model readiness (SIGO-374, SIGO-637, SIGO-
         )
         .toBe("ready");
       await page.goBack();
-      await expect(page.locator('[data-slot="bot-header-capsule"]')).toBeVisible();
+      const capsule = page.locator('[data-slot="bot-header-capsule"]');
+      await expect(capsule).toBeVisible();
+      if ((await capsule.getAttribute("aria-expanded")) !== "true") {
+        await capsule.click();
+      }
+      await expect(homePanel).toBeVisible();
       if (!(await section.isVisible())) {
-        if (!(await homePanel.isVisible()))
-          await page.locator('[data-slot="bot-header-capsule"]').click();
         await homePanel.getByRole("button", { name: "Bot settings" }).click();
       }
       await expect(providerLine).toHaveAttribute("data-state", "ready");

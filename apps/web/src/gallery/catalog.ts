@@ -40,6 +40,7 @@ export const GALLERY_ENTRIES = [
   { id: "chat-tool-group", title: "ChatToolGroup" },
   { id: "chat-task-board", title: "ChatTaskBoard" },
   { id: "chat-working-line", title: "ChatWorkingLine" },
+  { id: "chat-composer-plus", title: "ChatComposer Plus Menu" },
   { id: "chat-background-strip", title: "ChatBackgroundStrip" },
   { id: "checkbox", title: "Checkbox" },
   { id: "collapsible", title: "Collapsible" },

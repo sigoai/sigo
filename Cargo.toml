@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "packages/terminal-renderer/crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+redundant_clone = "warn"
+undocumented_unsafe_blocks = "warn"
+
+# Optimized for the resident Host daemon, CLI, and renderer wasm binary (ADR-0072).
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.release.package.sigo-channel]
+opt-level = 3
+
+[profile.release.package.sigo-records]
+opt-level = 3
+
+[profile.release.package.aws-lc-rs]
+opt-level = 3
+
+[profile.release.package.aws-lc-sys]
+opt-level = 3
+
+[profile.release.package.sigo-terminal-renderer]
+opt-level = 3

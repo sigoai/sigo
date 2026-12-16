@@ -2,11 +2,13 @@
 
 The image runs the same signed Linux x64 Sigo executable as the standalone CLI. The build authenticates the selected version's manifest with the release public key and verifies the executable's digest before running it. Sigo installs the exact verified bytes into `/home/sigo/.sigo/runtime/versions/<version>/sigo`. The systemd unit launches `sigo daemon run` through the standard shim, which resolves the active immutable version once per supervisor start.
 
-Build from the repository root with its dependencies installed and Bun on `PATH`. Create a separate build input directory containing `manifest.json` and `sigo-linux-x64` from the same version of the official CLI feed. Also include the `hc` executable from an authenticated herdr-core Linux x86_64 release and its SHA-256 digest. Supply the pinned Sigo release public key and the exact release version from the release process.
+Build from the repository root with Rust (`sigo-release`) available. Create a separate build input directory containing `manifest.json` and `sigo-<version>-linux-x64.tar.gz` from the same version of the official CLI feed. Also include the `hc` executable from an authenticated herdr-core Linux x86_64 release and its SHA-256 digest. Supply the pinned Sigo release public key and the exact release version from the release process.
 
 ```sh
-bun build apps/cli/build/verify-runtime-artifact.mjs --target=node \
-  --outfile="$release_inputs/verify-runtime-artifact.mjs"
+./target/release/sigo-release verify \
+  --manifest "$release_inputs/manifest.json" \
+  --public-key "$release_public_key" \
+  --archive "linux-x64=$release_inputs/sigo-$release_version-linux-x64.tar.gz"
 docker buildx build --load --platform linux/amd64 \
   --build-context "release=$release_inputs" \
   --build-arg "SIGO_RUNTIME_RELEASE_VERSION=$release_version" \

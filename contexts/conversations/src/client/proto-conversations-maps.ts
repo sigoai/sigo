@@ -1,0 +1,90 @@
+import {
+  AnswerFailureReason,
+  ChannelEndReason,
+  ChannelErrorCode,
+  ConfigFailureReason,
+  ImageFailureReason,
+  SendFailureReason,
+  StopFailureReason,
+  UnavailableReason,
+} from "@sigo/daemon-protocol";
+
+import type { ConversationUnavailableReason } from "../contract/availability.ts";
+import type {
+  ConversationAnswerFailure,
+  ConversationConfigFailure,
+  ConversationImageFailure,
+  ConversationSendFailure,
+  ConversationStopFailure,
+  ConversationsEndReason,
+  ConversationsErrorCode,
+} from "../contract/protocol.ts";
+
+export const UNAVAILABLE_REASONS: Readonly<Record<number, ConversationUnavailableReason>> = {
+  [UnavailableReason.NOT_AGENT_TERMINAL]: "not_agent_terminal",
+  [UnavailableReason.UNSUPPORTED_AGENT]: "unsupported_agent",
+  [UnavailableReason.NO_FOREGROUND_PROCESS]: "no_foreground_process",
+  [UnavailableReason.NO_SESSION_FOR_PID]: "no_session_for_pid",
+  [UnavailableReason.INVALID_SESSION_FILE]: "invalid_session_file",
+  [UnavailableReason.TRANSCRIPT_NOT_FOUND]: "transcript_not_found",
+  [UnavailableReason.REMOTE_MACHINE]: "remote_machine",
+  [UnavailableReason.UNSUPPORTED_AGENT_VERSION]: "unsupported_agent_version",
+  [UnavailableReason.UNREADABLE_TRANSCRIPT]: "unreadable_transcript",
+  [UnavailableReason.NOT_LAUNCHED_BY_SIGO]: "not_launched_by_sigo",
+  [UnavailableReason.AGENT_SIGNED_OUT]: "agent_signed_out",
+};
+
+export const ERROR_CODES: Readonly<Record<number, ConversationsErrorCode>> = {
+  [ChannelErrorCode.INVALID_REQUEST]: "invalid_request",
+  [ChannelErrorCode.TERMINAL_NOT_FOUND]: "terminal_not_found",
+  [ChannelErrorCode.LIMIT_EXCEEDED]: "limit_exceeded",
+  [ChannelErrorCode.INTERNAL_ERROR]: "internal_error",
+};
+
+export const END_REASONS: Readonly<Record<number, ConversationsEndReason>> = {
+  [ChannelEndReason.PROTOCOL_ERROR]: "protocol_error",
+  [ChannelEndReason.ACCESS_REVOKED]: "access_revoked",
+  [ChannelEndReason.SESSION_ENDED]: "session_ended",
+  [ChannelEndReason.CORE_CHANGED]: "core_changed",
+  [ChannelEndReason.SHUTDOWN]: "shutdown",
+};
+
+export const SEND_FAILURES: Readonly<Record<number, ConversationSendFailure>> = {
+  [SendFailureReason.BLOCKED]: "blocked",
+  [SendFailureReason.FORBIDDEN]: "forbidden",
+  [SendFailureReason.UNAVAILABLE]: "unavailable",
+  [SendFailureReason.NOT_OPEN]: "not_open",
+  [SendFailureReason.UNKNOWN]: "unknown",
+};
+
+export const STOP_FAILURES: Readonly<Record<number, ConversationStopFailure>> = {
+  [StopFailureReason.NOT_STOPPED]: "not_stopped",
+  [StopFailureReason.FORBIDDEN]: "forbidden",
+  [StopFailureReason.UNAVAILABLE]: "unavailable",
+  [StopFailureReason.NOT_OPEN]: "not_open",
+  [StopFailureReason.UNKNOWN]: "unknown",
+};
+
+export const IMAGE_FAILURES: Readonly<Record<number, ConversationImageFailure>> = {
+  [ImageFailureReason.FORBIDDEN]: "forbidden",
+  [ImageFailureReason.INVALID]: "invalid",
+  [ImageFailureReason.UNAVAILABLE]: "unavailable",
+  [ImageFailureReason.NOT_OPEN]: "not_open",
+  [ImageFailureReason.FAILED]: "failed",
+};
+
+export const CONFIG_FAILURES: Readonly<Record<number, ConversationConfigFailure>> = {
+  [ConfigFailureReason.FORBIDDEN]: "forbidden",
+  [ConfigFailureReason.UNAVAILABLE]: "unavailable",
+  [ConfigFailureReason.NOT_OPEN]: "not_open",
+  [ConfigFailureReason.FAILED]: "failed",
+  [ConfigFailureReason.UNKNOWN]: "unknown",
+};
+
+export const ANSWER_FAILURES: Readonly<Record<number, ConversationAnswerFailure>> = {
+  [AnswerFailureReason.STALE]: "stale",
+  [AnswerFailureReason.FORBIDDEN]: "forbidden",
+  [AnswerFailureReason.UNAVAILABLE]: "unavailable",
+  [AnswerFailureReason.NOT_OPEN]: "not_open",
+  [AnswerFailureReason.UNKNOWN]: "unknown",
+};

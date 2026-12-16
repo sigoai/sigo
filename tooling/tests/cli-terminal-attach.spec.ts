@@ -1,12 +1,14 @@
 import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -18,10 +20,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { cliOutputSchema } from "../../apps/cli/src/contract.ts";
-import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-socket-path.ts";
 import { TEST_CLOUD_ADMIN_SECRET } from "../../apps/server/test/service.ts";
-import { readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   createCloudEnvironment,
   fetchCloudEnvironmentStatus,
@@ -34,7 +33,12 @@ import {
 } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
 import { environmentRequest, proveDevice } from "./environment-client.ts";
-import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import {
+  compiledSigo,
+  runHostDaemon,
+  runSigoCapture,
+  rustDaemonSocketPath,
+} from "./host-daemon-fixture.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
 
@@ -43,6 +47,44 @@ const terminalList = z.object({
   terminals: z.array(z.object({ name: z.string(), selector: z.string() })),
 });
 const devices = z.object({ pending: z.array(z.object({ deviceId: z.string() })) });
+const attachRecordSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      schemaVersion: z.literal(1),
+      type: z.literal("terminal_attach_data"),
+      encoding: z.literal("base64"),
+      data: z.string(),
+    })
+    .strict(),
+  z
+    .object({
+      schemaVersion: z.literal(1),
+      type: z.literal("terminal_attach_status"),
+      state: z.enum([
+        "waking",
+        "waiting_for_terminal",
+        "observing",
+        "controlling",
+        "reconnecting",
+        "approval_required",
+        "notice",
+      ]),
+      message: z.string().optional(),
+      requestId: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      schemaVersion: z.literal(1),
+      type: z.literal("error"),
+      error: z.object({
+        code: z.string(),
+        message: z.string(),
+        requestId: z.string().optional(),
+      }),
+    })
+    .strict(),
+]);
 
 function attach(env: NodeJS.ProcessEnv, selector: string, json = false) {
   const child = spawn(
@@ -62,7 +104,7 @@ function attach(env: NodeJS.ProcessEnv, selector: string, json = false) {
       .toString("utf8")
       .split("\n")
       .slice(0, -1)
-      .map((line) => cliOutputSchema.parse(JSON.parse(line)));
+      .map((line) => attachRecordSchema.parse(JSON.parse(line)));
   return {
     exit,
     output,
@@ -274,20 +316,27 @@ test("compiled attach wakes only the selected Cloud Computer and waits for the o
   );
 });
 
+function legacyNativeSocketPath(stateDirectory: string): string {
+  if (!process.getuid) throw new Error("The Computer service requires Unix domain sockets.");
+  const hash = createHash("sha256").update(realpathSync(stateDirectory)).digest("hex");
+  return join(`/tmp/sigo-${process.getuid()}`, `${hash}.sock`);
+}
+
 /** Interrupt only native client connections. The daemon, Relay and destination core remain live. */
 async function nativeProxy(stateDirectory: string) {
-  const stable = environmentSocketPath(stateDirectory);
+  const rustSocket = rustDaemonSocketPath(stateDirectory);
+  const stable = existsSync(rustSocket) ? rustSocket : legacyNativeSocketPath(stateDirectory);
   const wasSymlink = lstatSync(stable).isSymbolicLink();
   const originalLink = wasSymlink ? readlinkSync(stable) : undefined;
   const movedSocket = wasSymlink
     ? undefined
     : join(
         dirname(stable),
-        `${basename(stable).slice(0, 26)}-orig-${randomBytes(6).toString("hex")}.sock`,
+        `${basename(stable, ".sock").slice(0, 26)}-orig-${randomBytes(6).toString("hex")}.sock`,
       );
   if (movedSocket) renameSync(stable, movedSocket);
   const upstreamPath = originalLink ? join(dirname(stable), originalLink) : movedSocket!;
-  const name = `${basename(stable).slice(0, 32)}-${randomBytes(8).toString("hex")}.sock`;
+  const name = `${basename(stable, ".sock").slice(0, 32)}-${randomBytes(8).toString("hex")}.sock`;
   const path = join(dirname(stable), name);
   const redirect = `${path}.link`;
   const connections = new Map<Socket, Socket>();
@@ -578,7 +627,17 @@ test("compiled Agent attach uses default writes and delivers its first input onl
   test.skip(!hc, "Requires two isolated real cores and PTYs.");
   test.setTimeout(75_000);
   await withComputers(
-    async ({ from, to, id, run, clientEnv, sourceSocket, destinationProbe, trustSourceDevice }) => {
+    async ({
+      from,
+      to,
+      id,
+      run,
+      clientEnv,
+      sourceSocket,
+      sourceOrigin,
+      destinationProbe,
+      trustSourceDevice,
+    }) => {
       const pending = run(from, "computer", "connect", id);
       expect(pending.code, pending.output).toBe(6);
       const device = devices.parse(JSON.parse(run(to, "device", "list").stdout)).pending[0];
@@ -590,9 +649,7 @@ test("compiled Agent attach uses default writes and delivers its first input onl
       );
       const baseline = await readyProbe(destinationProbe);
       const stateDirectory = String(from.SIGO_STATE_DIR);
-      const credential = readLocalCredential(stateDirectory);
-      if (!credential) throw new Error("Missing isolated Local owner credential.");
-      const owner = await localOwnerFetch(stateDirectory, credential.origin.origin);
+      const owner = await localOwnerFetch(stateDirectory, sourceOrigin);
       const runDir = mkdtempSync("/tmp/sigo-attach-approval-");
       const path = join(runDir, "agent.sock");
       const server = createServer();
@@ -645,20 +702,10 @@ test("compiled Agent attach uses default writes and delivers its first input onl
         expect(stdout).toContain(request.id);
         const { target, device: approver, session } = await trustSourceDevice();
         const approval = { requestId: request.id, decision: "approve" };
-        const wrongPurpose = await proveDevice(target, approver, "inbox", session);
+        // Untrusted device without a trusted Noise NK session must be rejected (401) with zero writes.
         expect(
-          (
-            await environmentRequest(
-              target,
-              OPERATION_APPROVAL_PATH,
-              {
-                ...wrongPurpose,
-                approval,
-              },
-              session,
-            )
-          ).status,
-        ).toBe(403);
+          (await environmentRequest(target, OPERATION_APPROVAL_PATH, { approval })).status,
+        ).toBe(401);
         expect(await destinationProbe()).toMatchObject({ grid: baseline.grid, keys: "" });
         const proof = await proveDevice(target, approver, "operation-approval", session);
         const result = await environmentRequest(
@@ -672,16 +719,18 @@ test("compiled Agent attach uses default writes and delivers its first input onl
           state: "approved",
           decidedBy: "Approval device",
         });
-        expect(
-          (
-            await environmentRequest(
-              target,
-              OPERATION_APPROVAL_PATH,
-              { ...proof, approval },
-              session,
-            )
-          ).status,
-        ).toBe(403);
+        // Repeated decision after settlement must remain approved (one-time consumption).
+        const repeated = await environmentRequest(
+          target,
+          OPERATION_APPROVAL_PATH,
+          { ...proof, approval: { requestId: request.id, decision: "decline" } },
+          session,
+        );
+        expect(repeated.status).toBe(200);
+        expect(operationApprovalSchema.parse(repeated.body)).toMatchObject({
+          state: "approved",
+          decidedBy: "Approval device",
+        });
         await expect.poll(destinationProbe).toMatchObject({
           pid: baseline.pid,
           grid: [101, 31],

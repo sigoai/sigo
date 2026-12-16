@@ -61,9 +61,9 @@ body{margin:0}
       <button type="button" aria-label="Add image or file" aria-haspopup="menu" style="width: 28px; height: 28px; margin: 2px 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
       </button>
-      <label style="flex: 1; min-width: 0; display: flex; padding: 5px 4px">
+      <label style="flex: 1; min-width: 0; display: flex; padding: 4px">
         <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message {{agentName}}</span>
-        <textarea rows="1" placeholder="Message {{agentName}}" style="flex: 1; height: 22px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 22px"></textarea>
+        <textarea rows="1" placeholder="Message {{agentName}}" style="flex: 1; height: 24px; padding: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 24px"></textarea>
       </label>
       <sc-if value="{{working}}" hint-placeholder-val="{{ false }}">
         <button type="button" aria-label="Stop" title="Stop the agent's turn" style="width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary)">

@@ -105,8 +105,8 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
     expect(statsBefore.framedConnections).toBeGreaterThanOrEqual(1);
     const framedBefore = statsBefore.framedConnections;
     const listBefore = statsBefore.methodCounts["terminal.list"] ?? 0;
-    // The supervisor owns Terminal I/O and the Runtime worker owns its own Core session.
-    expect(statsBefore.eventChannelsPerConnection).toEqual([1, 1]);
+    // The unified Rust Host daemon shares a single Core control connection and event subscription.
+    expect(statsBefore.eventChannelsPerConnection).toEqual([1]);
 
     expect((await owner("/api/layout", { coreId })).status).toBe(200);
     expect((await owner("/api/terminals")).status).toBe(200);
@@ -148,7 +148,7 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
     const subsBeforeDrop = proxy.stats().methodCounts["events.subscribe"] ?? 0;
     const closedCount = proxy.closeEventStreams("doc.get");
     expect(closedCount).toBe(1);
-    expect(proxy.stats().eventChannelsPerConnection).toEqual([1]);
+    expect(proxy.stats().eventChannelsPerConnection).toEqual([]);
 
     // During drop and resubscription, terminal view and input remain usable with no global disconnect banner.
     core.update("q");
@@ -176,7 +176,7 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
     expect(sawResync).toBe(true);
     expect(proxy.stats().framedConnections).toBe(framedBefore);
     expect(proxy.stats().methodCounts["events.subscribe"] ?? 0).toBe(subsBeforeDrop + 1);
-    expect(proxy.stats().eventChannelsPerConnection).toEqual([1, 1]);
+    expect(proxy.stats().eventChannelsPerConnection).toEqual([1]);
 
     // 2. Inject a missed snapshot and hold the subsequent terminal.list backfill to trigger a concurrent removal race: stale queries must never resurrect a removed terminal.
     const created = await coreRpc(core.socketPath, "terminal.run", {

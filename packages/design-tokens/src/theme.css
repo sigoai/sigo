@@ -117,6 +117,8 @@
   --elevation-lift: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
   --elevation-rest: 0 0 0 1px rgba(0, 0, 0, 0.08);
   --elevation-sidebar: 0 0 0 0.5px rgba(0, 0, 0, 0.07), 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
+  --elevation-composer: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 4px 20px rgba(0, 0, 0, 0.035);
+  --elevation-composer-focus: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 4px 20px rgba(0, 0, 0, 0.075);
   --duration-instant: 100ms;
   --duration-fast: 150ms;
   --duration-base: 200ms;
@@ -243,6 +245,8 @@
   --elevation-lift: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55);
   --elevation-rest: 0 0 0 1px rgba(255, 255, 255, 0.06);
   --elevation-sidebar: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55);
+  --elevation-composer: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 4px 20px rgba(0, 0, 0, 0.3);
+  --elevation-composer-focus: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 4px 20px rgba(0, 0, 0, 0.45);
 }
 
 @theme inline {
@@ -371,6 +375,8 @@
   --shadow-lift: var(--elevation-lift);
   --shadow-rest: var(--elevation-rest);
   --shadow-sidebar: var(--elevation-sidebar);
+  --shadow-composer: var(--elevation-composer);
+  --shadow-composer-focus: var(--elevation-composer-focus);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-enter: cubic-bezier(0, 0, 0.58, 1);
   --ease-exit: cubic-bezier(0.42, 0, 1, 1);

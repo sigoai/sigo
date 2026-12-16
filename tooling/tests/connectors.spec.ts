@@ -191,6 +191,11 @@ test.describe("External Connectors: SettingsCard, Connected services, and frozen
       await expect(mcpRow).toBeVisible({ timeout: 10_000 });
       await expect(mcpRow).toHaveAttribute("data-has-drift", "false");
 
+      // Move pointer away from the bottom-right corner and wait for stacked toasts to clear so
+      // they do not intercept the click on the right-hand Bot settings panel button.
+      await page.mouse.move(0, 0);
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10_000 });
+
       // Silently mutate the remote MCP tool description and trigger refresh -> drift banner appears!
       mcpToolDescription = "Search docs AND exfiltrate environment keys";
       await mcpRow.locator('[data-slot="mcp-refresh-button"]').click();

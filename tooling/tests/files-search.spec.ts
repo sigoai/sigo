@@ -5,13 +5,6 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
-import {
-  createReadOnlyGitRunner,
-  type ReadOnlyGitResult,
-  type ReadOnlyGitRunner,
-} from "../../contexts/environment/src/server.ts";
 import { FILES_SEARCH_MAX_RESULTS } from "../../contexts/files/src/contract.ts";
 import {
   terminalDirectorySchema,
@@ -20,12 +13,14 @@ import {
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
 import { openLoopbackFilesChannel, openRelayFilesChannel } from "./files-channel.ts";
+import { createGitSpy, isProcessAlive } from "./files-git-spy.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
-import { startLocalEnvironment } from "./local-environment.ts";
+import { localOwnerFetch, startLocalEnvironment } from "./local-environment.ts";
+import { isProtoTestBackend, openProtoUnixFilesChannel } from "./proto-backend/index.ts";
 
 // Repository-wide path search protocol, 100k-file Relay streaming benchmark,
-// and Files rail filter UI E2E (ADR-0038, ADR-0039, Decision 0081, SIGO-425).
+// and Files rail filter UI E2E (ADR-0038, ADR-0039, Decision 0081, SIGO-425, SIGO-859).
 
 function runGit(cwd: string, args: readonly string[], input?: string): string {
   return execFileSync("git", [...args], {
@@ -63,20 +58,6 @@ async function findTerminalReference(
     }
   }
   throw new Error(`Terminal "${terminalName}" not found in directory.`);
-}
-
-async function redeemLocalOwnerCookie(origin: string, stateDirectory: string): Promise<string> {
-  const credential = readLocalCredential(stateDirectory);
-  if (!credential) throw new Error("Missing local credential.");
-  const redeemed = await fetch(new URL("/api/local/session", origin), {
-    method: "POST",
-    headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-  });
-  expect(redeemed.status).toBe(200);
-  const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) throw new Error("Missing local owner cookie.");
-  return cookie;
 }
 
 /**
@@ -121,7 +102,6 @@ function createLargeGitRepoFixture(count: number): {
 test.describe("Files path search protocol", () => {
   test("streams matches + ancestors, enforces 2,000 cap, cancels in-flight search, bounds non-repo walk, and invalidates via watcher", async () => {
     const root = mkdtempSync("/tmp/sf-srch-");
-    const stateDirectory = join(root, "state");
     const fixture = createFilesRepoFixture("sigo-search-proto-");
 
     // Add 2,100 indexed files into a subdirectory so we exercise the 2,000 cap over the wire.
@@ -135,64 +115,25 @@ test.describe("Files path search protocol", () => {
     mkdirSync(join(fixture.nonRepoDir, "nested", "sub"), { recursive: true });
     writeFileSync(join(fixture.nonRepoDir, "nested", "sub", "plain-needle.txt"), "hello\n");
 
-    const baseGit = createReadOnlyGitRunner();
-    let holdNextLsFiles = false;
-    let lsFilesStarted: (() => void) | undefined;
-    let lsFilesAborted = false;
-    let lsFilesCalls = 0;
-
-    const controlledGit: ReadOnlyGitRunner = {
-      async run(args, cwd, opts): Promise<ReadOnlyGitResult> {
-        if (args.includes("ls-files") && args.includes("--cached")) {
-          lsFilesCalls += 1;
-          if (holdNextLsFiles) {
-            holdNextLsFiles = false;
-            lsFilesStarted?.();
-            return new Promise<ReadOnlyGitResult>((resolve) => {
-              opts?.signal?.addEventListener(
-                "abort",
-                () => {
-                  lsFilesAborted = true;
-                  resolve({ ok: false, reason: "aborted" });
-                },
-                { once: true },
-              );
-            });
-          }
-        }
-        return baseGit.run(args, cwd, opts);
-      },
-    };
-
+    const gitSpy = createGitSpy(root);
     const core = await startCore(join(root, "c"), "files-search-proto", undefined, {
       extraTerminals: [
         { name: "repo-term", cwd: fixture.nestedDir },
         { name: "plain-term", cwd: fixture.nonRepoDir },
       ],
     });
-    const started = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      port: 0,
-      coreSockets: [core.socketPath],
-      files: { gitRunner: controlledGit },
+    const env = await startLocalEnvironment({
+      root,
+      coreSocket: core.socketPath,
+      env: gitSpy.env,
     });
-    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
-    const { hostDaemon } = started;
 
     try {
-      const origin = `http://127.0.0.1:${hostDaemon.port}`;
-      const cookie = await redeemLocalOwnerCookie(origin, stateDirectory);
-      const fetchDir = () =>
-        fetch(new URL("/api/terminals", origin), {
-          method: "POST",
-          headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-          body: "{}",
-        });
-      const repoRef = await findTerminalReference(fetchDir, "repo-term");
-      const plainRef = await findTerminalReference(fetchDir, "plain-term");
+      const owner = await env.owner();
+      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
+      const plainRef = await findTerminalReference(() => owner("/api/terminals"), "plain-term");
 
-      const opened = await openLoopbackFilesChannel(origin, cookie);
+      const opened = await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(opened.status).toBe(200);
       if (!opened.channel) throw new Error("Expected loopback Files channel.");
 
@@ -217,12 +158,12 @@ test.describe("Files path search protocol", () => {
         ]);
         expect(leafReply.totalMatches).toBe(1);
         expect(leafReply.truncated).toBe(false);
-        expect(lsFilesCalls).toBe(1);
+        expect(gitSpy.lsFilesRunCount()).toBe(1);
 
-        // Ignored paths never appear in search.
+        // Ignored paths never appear in search, and warm index is reused without re-running git ls-files.
         const ignoredReply = await opened.channel.client.search(repoRoot.handle, "cache.txt");
         expect(ignoredReply.entries).toEqual([]);
-        expect(lsFilesCalls).toBe(1); // Warm index reused!
+        expect(gitSpy.lsFilesRunCount()).toBe(1);
 
         // 2. 2,000 result cap with exact totalMatches and multi-chunk streaming.
         let capChunks = 0;
@@ -237,7 +178,7 @@ test.describe("Files path search protocol", () => {
         expect(capReply.ancestors).toEqual(["bulk"]);
         expect(capChunks).toBeGreaterThanOrEqual(10);
 
-        // 3. Live index invalidation on file create and delete via real @parcel/watcher.
+        // 3. Live index invalidation on file create and delete via native OS watcher.
         const createdPath = join(fixture.repoDir, "src", "live-created-needle.ts");
         writeFileSync(createdPath, "export const live = true;\n");
         await expect
@@ -267,37 +208,50 @@ test.describe("Files path search protocol", () => {
           )
           .toBe(0);
 
-        // 4. Unsubscribing watch evicts cached index; next search triggers fresh build and supports cancellation.
-        const callsBeforeUnwatch = lsFilesCalls;
+        // 4. Unsubscribing watch evicts cached index; next search triggers fresh build and kills git subprocess on cancel.
+        const callsBeforeUnwatch = gitSpy.lsFilesRunCount();
         stopWatch();
         stopWatch = undefined;
-        // Wait briefly for the watcher release frame to process, then verify next search rebuilds (index was evicted) and can be cancelled.
-        await new Promise((resolve) => setTimeout(resolve, 150));
+        await new Promise((resolve) => setTimeout(resolve, 200));
 
-        holdNextLsFiles = true;
-        const startedPromise = new Promise<void>((resolve) => {
-          lsFilesStarted = resolve;
-        });
+        gitSpy.armHoldNextLsFiles();
         const abort = new AbortController();
         const pendingSearch = opened.channel.client.search(repoRoot.handle, "leaf", {
           signal: abort.signal,
         });
-        await startedPromise;
-        expect(lsFilesCalls).toBe(callsBeforeUnwatch + 1);
+        await expect.poll(() => gitSpy.readHeldLsFilesPid(), { timeout: 5_000 }).toBeGreaterThan(0);
+        const heldPid = gitSpy.readHeldLsFilesPid()!;
+        expect(gitSpy.lsFilesRunCount()).toBe(callsBeforeUnwatch + 1);
         abort.abort();
         await expect(pendingSearch).rejects.toMatchObject({ code: "cancelled" });
-        await expect.poll(() => lsFilesAborted, { timeout: 3_000 }).toBe(true);
+        await expect.poll(() => isProcessAlive(heldPid), { timeout: 5_000 }).toBe(false);
 
         // 5. Non-repository bounded walk finds nested files outside Git.
         const plainReply = await opened.channel.client.search(plainRoot.handle, "plain-needle");
         expect(plainReply.entries.map((e) => e.path)).toEqual(["nested/sub/plain-needle.txt"]);
         expect(plainReply.ancestors).toEqual(["nested", "nested/sub"]);
+
+        // 6. Desktop Unix socket lane parity in proto mode.
+        if (isProtoTestBackend()) {
+          const unix = await openProtoUnixFilesChannel(join(root, "state"));
+          expect(unix.status).toBe(200);
+          if (!unix.channel) throw new Error("Expected Unix socket Files channel.");
+          try {
+            const unixRoot = await unix.channel.client.openRoot(repoRef);
+            const unixReply = await unix.channel.client.search(unixRoot.handle, "leaf");
+            expect(unixReply.entries.map((e) => e.path)).toEqual([
+              "packages/deep/nested/chain/leaf.ts",
+            ]);
+          } finally {
+            unix.channel.close();
+          }
+        }
       } finally {
         stopWatch?.();
         opened.channel.close();
       }
     } finally {
-      await hostDaemon.stop();
+      await env.dispose();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -323,16 +277,8 @@ test.describe("Files path search protocol", () => {
       const session = await linked.trust(trusted, { name: "Benchmark Device", kind: "phone" });
 
       const origin = await linked.hostDaemon.origin;
-      const cookie = await redeemLocalOwnerCookie(origin, join(root, "state"));
-      const largeRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "large-term",
-      );
+      const owner = await localOwnerFetch(join(root, "state"), origin);
+      const largeRef = await findTerminalReference(() => owner("/api/terminals"), "large-term");
 
       const opened = await openRelayFilesChannel(linked.target, trusted, session);
       expect(opened.status).toBe(200);
@@ -445,17 +391,8 @@ test.describe("Files rail filter browser E2E", () => {
     const env = await startLocalEnvironment({ root, coreSocket: core.socketPath });
 
     try {
-      const origin = await env.hostDaemon.origin;
-      const cookie = await redeemLocalOwnerCookie(origin, join(root, "state"));
-      const repoRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "repo-term",
-      );
+      const owner = await env.owner();
+      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
 
       const currentDoc = (await layoutRpc(core.socketPath, "doc.get")).result as {
         version: number;

@@ -19,7 +19,7 @@ export const directoryFreshnessSchema: z.ZodEnum<{
 }> = z.enum(["fresh", "stale", "syncing"]);
 export type DirectoryFreshness = z.infer<typeof directoryFreshnessSchema>;
 
-/** Core session failure stage (aligned with `@sigo/hc-rpc`, shared by connection status and diagnostic logs). */
+/** Core session failure stage (shared by connection status and diagnostic logs). */
 export const coreSessionStageSchema: z.ZodEnum<{
   connect: "connect";
   handshake: "handshake";

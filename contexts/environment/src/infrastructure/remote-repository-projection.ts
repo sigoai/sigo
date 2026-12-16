@@ -6,7 +6,7 @@ import {
   type RepositoryProjection,
   type RepositoryWorktree,
 } from "../contract.ts";
-import type { CoreMachineTarget } from "./core-sessions.ts";
+import type { CoreMachineTarget } from "./core-port-types.ts";
 import {
   buildHardenedReadOnlyGitArgs,
   GIT_HARDENING,

@@ -1,11 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
 import { z } from "zod";
 
-import { serviceManager, writeDefinition } from "../../apps/cli/src/service-manager.ts";
 import { computerServicePreferences } from "../../apps/desktop/src/computer-service.ts";
 import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
@@ -16,11 +23,78 @@ import { compiledSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
 const serviceState = z.object({
   type: z.literal("daemon_service"),
-  label: z.string().regex(/^sh\.sigo\.daemon\.[a-f\d]{24}\.[a-f\d]{24}$/),
+  label: z.string().regex(/^sh\.sigo\.host\.[a-f\d]{24}\.[a-f\d]{24}$/),
   installed: z.boolean(),
   state: z.string(),
   pid: z.number().nullable(),
 });
+
+function escapeXml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+function writeFixtureLaunchAgent(options: {
+  label: string;
+  definition: string;
+  executable: string;
+  logFile: string;
+  environment: Record<string, string>;
+}): void {
+  mkdirSync(dirname(options.definition), { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(options.logFile), { recursive: true, mode: 0o700 });
+  const envXml = Object.entries(options.environment)
+    .map(
+      ([key, value]) =>
+        `    <key>${escapeXml(key)}</key>\n    <string>${escapeXml(value)}</string>`,
+    )
+    .join("\n");
+  const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${escapeXml(options.label)}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${escapeXml(options.executable)}</string>
+    <string>daemon</string>
+    <string>run</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+${envXml}
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>${escapeXml(options.logFile)}</string>
+  <key>StandardErrorPath</key>
+  <string>${escapeXml(options.logFile)}</string>
+</dict>
+</plist>
+`;
+  writeFileSync(options.definition, plist, { mode: 0o600 });
+}
+
+function runLaunchctl(args: string[]): void {
+  try {
+    execFileSync("/bin/launchctl", args, { stdio: "pipe", timeout: 10_000 });
+  } catch {
+    // Ignore already-booted-out or non-loaded labels during cleanup.
+  }
+}
 
 /** Match the board's content width when capturing the responsive standalone settings. */
 async function sizeOfflineCapture(app: ElectronApplication) {
@@ -69,12 +143,16 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
     symlinkSync("versions/fixture", join(runtime, "current"));
     const { label } = status();
     const definition = join(root, "Library", "LaunchAgents", `${label}.plist`);
-    const registration = {
-      manager: "launchd" as const,
+    const domain = `gui/${process.getuid?.() ?? 0}`;
+    cleanup = async () => {
+      runLaunchctl(["bootout", `${domain}/${label}`]);
+      rmSync(definition, { force: true });
+    };
+    // Install the exact compiled executable under a unique fixture label without requiring a release signature.
+    writeFixtureLaunchAgent({
       label,
-      home: root,
-      stateDirectory,
       definition,
+      executable: compiledSigo(),
       logFile,
       environment: {
         HOME: root,
@@ -83,12 +161,15 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
         SIGO_SERVICE_ORIGIN: env.SIGO_SERVICE_ORIGIN,
         SIGO_DAEMON_MANAGED: "1",
       },
-    };
-    const manager = serviceManager(registration);
-    cleanup = () => manager.uninstall();
-    // Install the exact compiled executable under a unique fixture label without requiring a release signature.
-    await writeDefinition(registration, compiledSigo());
-    await manager.start();
+    });
+    execFileSync("/bin/launchctl", ["bootstrap", domain, definition], {
+      stdio: "pipe",
+      timeout: 15_000,
+    });
+    execFileSync("/bin/launchctl", ["kickstart", "-k", `${domain}/${label}`], {
+      stdio: "pipe",
+      timeout: 15_000,
+    });
     await expect.poll(() => status().state).toBe("running");
     const firstPid = status().pid;
     if (!firstPid) throw new Error("The fixture service did not report a PID.");
@@ -230,7 +311,7 @@ test("a Desktop whose computer service never starts shows This computer instead 
   const root = mkdtempSync("/tmp/sg-stalled-");
   let app: ElectronApplication | undefined;
   try {
-    const runtime = join(root, ".sigo", "runtime", "current");
+    const runtime = join(root, ".sigo-host", "runtime", "current");
     mkdirSync(runtime, { recursive: true, mode: 0o700 });
     symlinkSync(compiledSigo(), join(runtime, "sigo"));
     // The service is meant to be online, but nothing serves the Local owner endpoint.
@@ -255,7 +336,7 @@ test("an offline Desktop can reopen This computer without Local or Account servi
   let app: ElectronApplication | undefined;
   try {
     const stateDirectory = join(root, "state");
-    const runtime = join(root, ".sigo", "runtime", "current");
+    const runtime = join(root, ".sigo-host", "runtime", "current");
     mkdirSync(runtime, { recursive: true, mode: 0o700 });
     symlinkSync(compiledSigo(), join(runtime, "sigo"));
     const preferences = await computerServicePreferences(join(root, "desktop"), stateDirectory);

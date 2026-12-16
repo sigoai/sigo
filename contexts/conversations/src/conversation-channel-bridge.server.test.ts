@@ -15,8 +15,8 @@ import {
   transcript,
   user,
 } from "./conversation-channel-test-helpers.ts";
-import { runChatBridge } from "./server/chat-bridge.ts";
-import { CLAUDE_BUILT_IN_COMMANDS } from "./server/claude-commands.ts";
+import { runChatBridge } from "./server/agents/acp/chat-bridge.ts";
+import { CLAUDE_BUILT_IN_COMMANDS } from "./server/agents/claude/claude-commands.ts";
 
 describe("conversation channel bridge", () => {
   describe("Codex", () => {

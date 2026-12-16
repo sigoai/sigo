@@ -54,6 +54,9 @@ const ELEVATION_AVOID: Readonly<Record<keyof typeof ELEVATION, string>> = {
   rest: "Not for pane cards (no outline, decision 0138), floating notices or popovers (use elevation-lift); segment thumbs take no shadow.",
   sidebar: "Not for pane cards or the main area; only for panels floating inside the window.",
   floating: "Not for in-flow cards or sheets; only for glass floating over content.",
+  composer: "Not for cards, menus or panels; only for the Chat composer box.",
+  "composer-focus":
+    "Not without composer at rest; only on the Chat composer box while its field has focus.",
 };
 
 /** Default "when not to use" note by category prefix; easily confused tokens specify `ColorToken.avoid`. */

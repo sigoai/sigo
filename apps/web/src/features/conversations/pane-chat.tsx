@@ -33,10 +33,11 @@ import {
   type SearchChatFiles,
 } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { copyFileText } from "../files/file-view-shared.tsx";
+import { copyText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
 import { HighlightedToolLines } from "./chat-tool-lines.tsx";
 import type { ChatRequestState } from "./use-chat-request.ts";
+import type { usePaneChatView } from "./use-pane-chat-view.ts";
 // Type only: use-pane-chat imports this module's copy at runtime.
 import type { ChatImageUpload, PaneChat } from "./use-pane-chat.ts";
 
@@ -178,6 +179,7 @@ export function PaneChatBody({
   activity,
   files,
   agent,
+  view,
   agentName,
   agentApp,
   where,
@@ -195,12 +197,14 @@ export function PaneChatBody({
   readonly activity?: ChatActivity | undefined;
   readonly files?: PaneChatFiles | undefined;
   readonly agent: PaneChatAgent;
+  /** Normal or Detailed (decision 0150), kept per pane (`usePaneChatView`). */
+  readonly view?: ReturnType<typeof usePaneChatView> | undefined;
   /** The agent named in the composer (`chatAgentName`). */
   readonly agentName?: string | undefined;
   /** The agent's identifier as core reports it (`status.app`), for its mark when no conversation has started. */
   readonly agentApp?: string | null | undefined;
   /** The terminal's folder and branch, said when no conversation has started. */
-  readonly where?: string | undefined;
+  readonly where?: ChatThreadProps["where"];
   /** The agent's limits for the ring under the composer (`useChatUsage`). */
   readonly usage?: ChatUsage | undefined;
   /** The conversation the composer's draft belongs to, so it survives switching tabs (`ChatComposerOptions.draftKey`). */
@@ -229,14 +233,19 @@ export function PaneChatBody({
       // A fresh list when the live conversation replaces the snapshot, so it opens at the latest like any open.
       key={snapshot ? "snapshot" : "live"}
       bare
-      // While the agent works or waits on the user, the current turn keeps its steps in view (decision 0102).
+      // While the agent works or waits on the user, the current turn has not finished (decision 0150).
       entries={
         snapshot
-          ? toChatEntries(snapshot)
+          ? toChatEntries(snapshot, { view: view?.view })
           : state.status === "open"
-            ? toChatEntries(state.entries, activity != null || request.request != null)
+            ? toChatEntries(state.entries, {
+                live: activity != null || request.request != null,
+                view: view?.view,
+              })
             : []
       }
+      view={view?.view}
+      onView={view?.setView}
       {...(snapshot ? {} : threadStatus(state, onRetry))}
       agent={agentApp}
       where={where}
@@ -246,13 +255,13 @@ export function PaneChatBody({
           text={text}
           variant="chat"
           onOpenFileLink={files && ((path) => files.open({ file: path }))}
-          onCopyCode={(code) => void copyFileText(code, "Copied code", desktopBridge)}
+          onCopyCode={(code) => copyText(code, "Could not copy the code.", desktopBridge)}
         />
       )}
       renderToolLines={(lines, path) => <HighlightedToolLines lines={lines} path={path} />}
       onOpenFile={files?.open}
       renderImage={images && ((path) => <SentImage path={path} images={images} />)}
-      onCopy={(text) => void copyFileText(text, "Copied message", desktopBridge)}
+      onCopy={(text) => copyText(text, "Could not copy the message.", desktopBridge)}
       composer={{
         agentName,
         searchFiles: files?.search,

@@ -118,6 +118,8 @@ type LayoutStreamEventSchema = z.ZodObject<{
   snapshot: typeof versionedLayoutSchema;
   places: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
   home: z.ZodOptional<z.ZodString>;
+  repositories: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+  pendingRepositories: z.ZodOptional<z.ZodArray<z.ZodString>>;
 }>;
 export const layoutStreamEventSchema: LayoutStreamEventSchema = z.object({
   kind: z.literal("snapshot"),
@@ -125,6 +127,8 @@ export const layoutStreamEventSchema: LayoutStreamEventSchema = z.object({
   snapshot: versionedLayoutSchema,
   places: z.record(z.string(), z.string().max(4096)).optional(),
   home: z.string().max(4096).optional(),
+  repositories: z.record(z.string(), z.unknown()).optional(),
+  pendingRepositories: z.array(id).optional(),
 });
 export type LayoutStreamEvent = z.infer<typeof layoutStreamEventSchema>;
 

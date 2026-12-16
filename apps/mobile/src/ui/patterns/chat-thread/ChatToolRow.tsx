@@ -42,6 +42,13 @@ export function ChatToolRow({
   const failed = tool.status === "failed";
   const diff = tool.kind === "edit" && onOpenDiff ? tool.block?.open?.file : undefined;
   const counts = tool.counts && `+${tool.counts.added} −${tool.counts.removed}`;
+  // The phone row keeps its board's look (IOSChat): the kind icon, a command by itself, and the outcome in the summary.
+  const label = tool.command ?? tool.label;
+  const summary = (
+    tool.command === undefined ? [tool.summary, tool.outcome] : [tool.outcome, tool.summary]
+  )
+    .filter(Boolean)
+    .join(" · ");
   return (
     <View>
       <Pressable
@@ -49,8 +56,8 @@ export function ChatToolRow({
         accessibilityRole={diff ? "link" : expandable ? "button" : "text"}
         {...(!diff && expandable && { accessibilityState: { expanded } })}
         accessibilityLabel={[
-          tool.label,
-          tool.summary,
+          label,
+          summary,
           counts && `${tool.counts?.added} lines added, ${tool.counts?.removed} removed`,
           tool.status && STATUS_SPOKEN[tool.status],
           diff && "Open in Changes",
@@ -91,7 +98,7 @@ export function ChatToolRow({
                 : "text-body text-fg"
           }
         >
-          {tool.label}
+          {label}
         </Text>
         {tool.kind !== "thinking" && (
           <Text
@@ -102,7 +109,7 @@ export function ChatToolRow({
                 : "min-w-0 flex-1 text-body text-fg-subtle"
             }
           >
-            {tool.summary}
+            {summary}
           </Text>
         )}
         {tool.counts && (

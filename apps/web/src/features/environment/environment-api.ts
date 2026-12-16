@@ -3,13 +3,8 @@ import {
   EnvironmentHelloRefused,
   environmentProtocolSession,
   EnvironmentUpdateRequired,
-  requestEnvironmentHello,
 } from "@sigo/environment/client";
-import {
-  ENVIRONMENT_HELLO_PATH,
-  ENVIRONMENT_STREAM_PATH,
-  environmentHello,
-} from "@sigo/environment/contract";
+import { ENVIRONMENT_STREAM_PATH, environmentHello } from "@sigo/environment/contract";
 import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
@@ -33,6 +28,7 @@ import {
   WebApprovalPending,
   type WebChannelAttachment,
 } from "./channel-worker-bridge.ts";
+import { createProtoLocalProtocolExchange } from "./daemon-protocol.ts";
 import {
   EnvironmentNotInAccountError,
   remoteConnection,
@@ -79,9 +75,19 @@ const METADATA_PATHS: ReadonlySet<string> = new Set([
 
 const localProtocol = environmentProtocolSession(
   environmentHello(import.meta.env.VITE_SIGO_RELEASE_SHA || version),
-  (hello, signal) =>
-    requestEnvironmentHello(fetch, new URL(ENVIRONMENT_HELLO_PATH, pageOrigin()), hello, signal),
+  createProtoLocalProtocolExchange(pageOrigin),
 );
+
+/** Negotiate the Local workbench daemon protocol once per session, mapping 403 to LocalOwnerRequired. */
+export async function ensureLocalProtocolReady(signal?: AbortSignal): Promise<void> {
+  try {
+    await localProtocol.ready(signal);
+  } catch (error) {
+    if (error instanceof EnvironmentHelloRefused && error.status === 403)
+      throw new LocalOwnerRequired();
+    throw error;
+  }
+}
 
 function createClient(target: EnvironmentTarget, verification?: AbortSignal): EnvironmentClient {
   const access =

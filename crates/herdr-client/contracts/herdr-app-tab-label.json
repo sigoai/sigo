@@ -1,0 +1,17 @@
+{
+  "source_commit": "be056017fb72d48012b5c2074abab6e370cf9686",
+  "source_file": "defaults/mods/tabs/main.js",
+  "default_label": "Terminal",
+  "zoom_suffix": " Z",
+  "status_badge_prefixes": ["[ ! ] ", "[ . ] "],
+  "reject_substrings": ["@"],
+  "path_prefixes": ["~", "/"],
+  "spinner": {
+    "braille_start": 10240,
+    "braille_end": 10495,
+    "half_circle_start": 9680,
+    "half_circle_end": 9683,
+    "extra_chars": ["\u00b7", "\u2722", "\u2733", "\u2736", "\u273b", "\u273d"],
+    "max_prefix_chars": 3
+  }
+}

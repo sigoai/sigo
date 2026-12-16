@@ -197,7 +197,7 @@ export function BotDecisionCard({
           ? "bg-surface-card-dim text-fg-muted ring-1 ring-line-hair"
           : card.kind === "guardrail"
             ? "bg-surface-card text-fg ring-1 ring-status-attention-ring"
-            : "bg-surface-card text-fg shadow-rest ring-1 ring-line-hair",
+            : "bg-surface-card text-fg ring-[0.5px] ring-line-hair",
         className,
       )}
     >
@@ -238,7 +238,7 @@ export function BotDecisionCard({
             disabled={disabled}
             data-slot="decision-open-terminal"
             onClick={onOpenTerminal}
-            className="inline-flex h-6.5 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-surface-popover px-3 text-label font-medium text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:text-fg-disabled"
+            className="inline-flex h-6.5 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-regular px-3 text-label font-medium text-fg transition-colors outline-none hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:text-fg-disabled"
           >
             <Terminal aria-hidden="true" className="size-3.5" />
             <span>Open terminal</span>

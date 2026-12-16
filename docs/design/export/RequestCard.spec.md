@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:c64c91b124cfb245`
+- Source hash: `sha256:4433e996cf23af2f`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 300
@@ -113,7 +113,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{answer.key}}”
       - “{{answer.text}}”
   - if `{{open}}`
-    - svg
+    - if `{{isIos}}`
+      - svg
     - “{{waited}}”
     - if `{{isIos}}`
       - a → IOSInbox “{{more}}”
@@ -127,7 +128,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “{{o.text}}”
             - if `{{o.hasDescription}}` “{{o.description}}”
     - if `{{isTerminal}}`
-      - p “The options are in the terminal; check them there, then come back”
+      - p “{{terminalHint}}”
     - if `{{deskTerminal}}`
       - button type=“button” “Open in terminal”
     - if `{{isIos}}`
@@ -150,7 +151,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ask the agent to submit another Request.”
 - “Answered on iPhone · just now”
 - “Options”
-- “The options are in the terminal; check them there, then come back”
 - “Open in terminal”
 - “Handle in terminal”
 
@@ -170,6 +170,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Operation approval”
 - “Answered”
 - “Waiting for reply”
+- “The options are in the terminal; check them there, then come back”
+- “This one can only be answered in the terminal”
 - “Acceptance · Waiting for reply · 4 min”
 - “Waiting for reply · 4 min”
 - “Mark them as "unverified items" and advance to done?”

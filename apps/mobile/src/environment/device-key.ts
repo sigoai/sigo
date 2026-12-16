@@ -1,4 +1,5 @@
 import type { ChannelDeviceSigner } from "@sigo/relay/channel-client";
+import { derToDeviceSignature } from "@sigo/secure-channel/device-signature";
 import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
 
 import { DeviceKeyNative, type NativeDeviceKey } from "../../modules/device-key/index.ts";
@@ -36,32 +37,6 @@ async function aliasFor(scope: string) {
   return `sigo.device.${await digestStringAsync(CryptoDigestAlgorithm.SHA256, scope)}`;
 }
 
-/** Read a DER INTEGER and return a fixed 32-byte big-endian value. */
-function readInteger(der: Uint8Array, offset: number): [Uint8Array, number] {
-  const length = der[offset + 1];
-  if (der[offset] !== 0x02 || length === undefined || length < 1 || length > 33)
-    throw new Error("Invalid device key signature");
-  let value = der.subarray(offset + 2, offset + 2 + length);
-  if (value.length !== length) throw new Error("Invalid device key signature");
-  while (value.length > 32 && value[0] === 0) value = value.subarray(1);
-  if (value.length > 32) throw new Error("Invalid device key signature");
-  const fixed = new Uint8Array(32);
-  fixed.set(value, 32 - value.length);
-  return [fixed, offset + 2 + length];
-}
-
-/** Native signatures use X9.62 DER (SEQUENCE { r, s }); Access and WebCrypto expect r||s (P1363). */
-function derToP1363(der: Uint8Array) {
-  if (der[0] !== 0x30 || der[1] !== der.length - 2) throw new Error("Invalid device key signature");
-  const [r, next] = readInteger(der, 2);
-  const [s, end] = readInteger(der, next);
-  if (end !== der.length) throw new Error("Invalid device key signature");
-  const signature = new Uint8Array(64);
-  signature.set(r);
-  signature.set(s, 32);
-  return signature;
-}
-
 /**
  * Validate native boundary return value: uncompressed P-256 public key, known level, non-exportable private key; otherwise fail closed.
  * The only exception is the iOS simulator: without Secure Enclave, native falls back to a keychain software key (real devices never fall back).
@@ -82,8 +57,9 @@ function signer(alias: string, native: NativeDeviceKey): NativeDeviceSigner {
       x: base64url(publicKey.subarray(1, 33)),
       y: base64url(publicKey.subarray(33)),
     },
+    // Native signatures use X9.62 DER; Access and the Secure channel expect low-S P1363 (r || s).
     sign: async (message) =>
-      derToP1363(fromBase64(await DeviceKeyNative.sign(alias, toBase64(message)))),
+      derToDeviceSignature(fromBase64(await DeviceKeyNative.sign(alias, toBase64(message)))),
   };
 }
 

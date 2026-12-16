@@ -18,6 +18,12 @@ import {
   type TestDevice,
   type TestEnvironmentChannel,
 } from "./environment-client.ts";
+import {
+  connectProtoLoopbackDaemon,
+  defaultProtoBackendRegistry,
+  isProtoTestBackend,
+  openProtoDeviceRecords,
+} from "./proto-backend/index.ts";
 
 // Node-side terminal data channel client (ADR-0028, `/api/terminal/records`): acts as "another viewer" in acceptance tests,
 // mounting terminals, taking control, and sending input through the real Host daemon (since SIGO-295, take control goes exclusively over this channel).
@@ -85,6 +91,9 @@ function recordsClient(transport: {
 
 /** Open the data channel on `origin` using `cookie` (Node's WebSocket supports Cookie and Origin headers). */
 export async function openRecordsChannel(origin: string, cookie: string): Promise<RecordsChannel> {
+  if (isProtoTestBackend()) {
+    return defaultProtoBackendRegistry.openLocalRecords(origin, cookie);
+  }
   const url = new URL(TERMINAL_RECORDS_PATH, origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(url, {
@@ -119,6 +128,9 @@ export async function openDeviceRecords(
   session: TestEnvironmentChannel | null,
   proof?: unknown,
 ): Promise<{ status: number; channel?: RecordsChannel }> {
+  if (isProtoTestBackend()) {
+    return openProtoDeviceRecords(target, device, session);
+  }
   const stream = await openTestStream(
     target,
     device,
@@ -161,6 +173,21 @@ export async function pageCookie(page: Page): Promise<string> {
 
 /** Resolve a terminal address to a full reference via the same-origin terminal directory. */
 export async function referenceFor(page: Page, address: string): Promise<TerminalReference> {
+  if (isProtoTestBackend()) {
+    const origin = new URL(page.url()).origin;
+    const cookie = await pageCookie(page);
+    const client = await connectProtoLoopbackDaemon(origin, cookie);
+    try {
+      const catalog = await client.listCatalog();
+      const target = catalog.targets.find((candidate) =>
+        candidate.terminals.some((item) => item.address === address),
+      );
+      if (!target) throw new Error("Target terminal not found in isolated core.");
+      return { environmentId: catalog.environmentId, coreId: target.id, address };
+    } finally {
+      client.close();
+    }
+  }
   const body: unknown = await page.evaluate(async () => {
     const response = await fetch("/api/terminals", {
       method: "POST",

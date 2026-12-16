@@ -160,7 +160,7 @@ test("local page signs in, opens remote computer over relay, keeps local direct,
     expect((await local.probe()).keys).toBe("");
 
     // 6. Local topics use the loopback owner channel. Only the other Computer uses Relay.
-    expect(localApi).toContain(`${url.origin}/api/protocol/hello`);
+    expect(localApi).toContain(`${url.origin}/api/local/session`);
     expect(localApi).not.toContain(`${url.origin}/api/environment/stream`);
     expect(relay.flights.length).toBeGreaterThan(0);
     expect(new Set(relay.flights.map(({ environmentId }) => environmentId))).toEqual(

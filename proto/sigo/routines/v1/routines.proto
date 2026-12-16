@@ -1,0 +1,298 @@
+syntax = "proto3";
+
+package sigo.routines.v1;
+
+service RoutinesService {
+  rpc ListRoutines(ListRoutinesRequest) returns (ListRoutinesResponse);
+  rpc GetRoutine(GetRoutineRequest) returns (GetRoutineResponse);
+  rpc CreateRoutine(CreateRoutineRequest) returns (CreateRoutineResponse);
+  rpc UpdateRoutine(UpdateRoutineRequest) returns (UpdateRoutineResponse);
+  rpc ToggleRoutine(ToggleRoutineRequest) returns (ToggleRoutineResponse);
+  rpc DeleteRoutine(DeleteRoutineRequest) returns (DeleteRoutineResponse);
+  rpc RunRoutineNow(RunRoutineNowRequest) returns (RunRoutineNowResponse);
+  rpc CheckConditions(CheckConditionsRequest) returns (CheckConditionsResponse);
+  rpc IngestSealedWebhook(IngestSealedWebhookRequest) returns (IngestSealedWebhookResponse);
+  rpc SetBotRoutineMute(SetBotRoutineMuteRequest) returns (SetBotRoutineMuteResponse);
+  rpc ClaimProposalWebhookUrl(ClaimProposalWebhookUrlRequest) returns (ClaimProposalWebhookUrlResponse);
+}
+
+message ScheduleTrigger {
+  string schedule_kind = 1;
+  bool has_interval_ms = 2;
+  int64 interval_ms = 3 [jstype = JS_NUMBER];
+  string cron = 4;
+  string timezone = 5;
+}
+
+message ConditionSource {
+  string source_kind = 1;
+  string repo_path = 2;
+  string metric = 3;
+  string connection_id = 4;
+  string tool_name = 5;
+  string args_json = 6;
+}
+
+message ConditionTrigger {
+  ConditionSource source = 1;
+  string operator = 2;
+  bool has_threshold = 3;
+  double threshold = 4;
+  bool has_rearm_threshold = 5;
+  double rearm_threshold = 6;
+  int64 poll_interval_ms = 7 [jstype = JS_NUMBER];
+}
+
+message WebhookTrigger {
+  string route_id = 1;
+  string masked_url = 2;
+  string hmac_header = 3;
+  string hmac_algorithm = 4;
+  bool has_hmac_secret = 5;
+  bool relay_registered = 6;
+}
+
+message WebhookTriggerInput {
+  string hmac_header = 1;
+  string hmac_secret = 2;
+  string hmac_algorithm = 3;
+  string url_origin = 4;
+}
+
+message RoutineTrigger {
+  oneof trigger {
+    ScheduleTrigger schedule = 1;
+    ConditionTrigger condition = 2;
+    WebhookTrigger webhook = 3;
+  }
+}
+
+message RoutineTriggerInput {
+  oneof trigger {
+    ScheduleTrigger schedule = 1;
+    ConditionTrigger condition = 2;
+    WebhookTriggerInput webhook = 3;
+  }
+}
+
+message ConditionStateSnapshot {
+  string state = 1;
+  bool has_baseline_value = 2;
+  double baseline_value = 3;
+  bool has_last_value = 4;
+  double last_value = 5;
+  bool has_last_fingerprint = 6;
+  string last_fingerprint = 7;
+  bool has_last_checked_at = 8;
+  int64 last_checked_at = 9 [jstype = JS_NUMBER];
+  bool has_triggered_at = 10;
+  int64 triggered_at = 11 [jstype = JS_NUMBER];
+  bool has_rearmed_at = 12;
+  int64 rearmed_at = 13 [jstype = JS_NUMBER];
+  uint32 consecutive_errors = 14;
+  bool has_last_error = 15;
+  string last_error = 16;
+}
+
+message RoutineSummary {
+  string id = 1;
+  string environment_id = 2;
+  string bot_id = 3;
+  string name = 4;
+  string instructions = 5;
+  RoutineTrigger trigger = 6;
+  string model_slot = 7;
+  bool enabled = 8;
+  int64 cooldown_ms = 9 [jstype = JS_NUMBER];
+  bool has_last_notified_at = 10;
+  int64 last_notified_at = 11 [jstype = JS_NUMBER];
+  bool has_last_fired_at = 12;
+  int64 last_fired_at = 13 [jstype = JS_NUMBER];
+  bool has_next_run_at = 14;
+  int64 next_run_at = 15 [jstype = JS_NUMBER];
+  uint32 version = 16;
+  ConditionStateSnapshot condition_state = 17;
+  int64 created_at = 18 [jstype = JS_NUMBER];
+  int64 updated_at = 19 [jstype = JS_NUMBER];
+}
+
+message RoutineOutputRecord {
+  string id = 1;
+  string routine_id = 2;
+  string bot_id = 3;
+  bool has_turn_id = 4;
+  string turn_id = 5;
+  string trigger_kind = 6;
+  string trigger_summary = 7;
+  string output_text = 8;
+  string model_slot = 9;
+  bool tainted = 10;
+  bool has_push_suppressed_reason = 11;
+  string push_suppressed_reason = 12;
+  int64 created_at = 13 [jstype = JS_NUMBER];
+}
+
+message SealedWebhookBox {
+  uint32 version = 1;
+  string epk = 2;
+  string ciphertext = 3;
+}
+
+message SealedWebhookDelivery {
+  string delivery_id = 1;
+  string route_id = 2;
+  string bot_id = 3;
+  int64 received_at = 4 [jstype = JS_NUMBER];
+  SealedWebhookBox box = 5;
+}
+
+message ListRoutinesRequest {
+  string bot_id = 1;
+}
+
+message ListRoutinesResponse {
+  repeated RoutineSummary routines = 1;
+  bool notifications_muted = 2;
+  bool has_next_scheduled_wake_at = 3;
+  int64 next_scheduled_wake_at = 4 [jstype = JS_NUMBER];
+}
+
+message GetRoutineRequest {
+  string routine_id = 1;
+}
+
+message GetRoutineResponse {
+  RoutineSummary routine = 1;
+  repeated RoutineOutputRecord outputs = 2;
+}
+
+message CreateRoutineRequest {
+  string bot_id = 1;
+  string name = 2;
+  string instructions = 3;
+  RoutineTriggerInput trigger = 4;
+  string model_slot = 5;
+  bool has_enabled = 6;
+  bool enabled = 7;
+  bool has_cooldown_ms = 8;
+  int64 cooldown_ms = 9 [jstype = JS_NUMBER];
+}
+
+message CreateRoutineResponse {
+  RoutineSummary routine = 1;
+  string one_time_webhook_url = 2;
+}
+
+message UpdateRoutineRequest {
+  string routine_id = 1;
+  bool has_expected_version = 2;
+  uint32 expected_version = 3;
+  bool has_name = 4;
+  string name = 5;
+  bool has_instructions = 6;
+  string instructions = 7;
+  RoutineTriggerInput trigger = 8;
+  bool has_model_slot = 9;
+  string model_slot = 10;
+  bool has_enabled = 11;
+  bool enabled = 12;
+  bool has_cooldown_ms = 13;
+  int64 cooldown_ms = 14 [jstype = JS_NUMBER];
+  bool rotate_webhook_token = 15;
+}
+
+message UpdateRoutineResponse {
+  RoutineSummary routine = 1;
+  string one_time_webhook_url = 2;
+}
+
+message ToggleRoutineRequest {
+  string routine_id = 1;
+  bool enabled = 2;
+  bool has_expected_version = 3;
+  uint32 expected_version = 4;
+}
+
+message ToggleRoutineResponse {
+  RoutineSummary routine = 1;
+}
+
+message DeleteRoutineRequest {
+  string routine_id = 1;
+  bool has_expected_version = 2;
+  uint32 expected_version = 3;
+}
+
+message DeleteRoutineResponse {
+  bool deleted = 1;
+  string routine_id = 2;
+}
+
+message RunRoutineNowRequest {
+  string routine_id = 1;
+  string trigger_summary = 2;
+}
+
+message RunRoutineNowResponse {
+  bool executed = 1;
+  bool queued = 2;
+  string turn_id = 3;
+  RoutineOutputRecord output = 4;
+  string reason = 5;
+}
+
+message CheckConditionsRequest {
+  string bot_id = 1;
+  string routine_id = 2;
+  bool force = 3;
+}
+
+message ConditionCheckOutcome {
+  string routine_id = 1;
+  string state = 2;
+  bool fired = 3;
+  bool rearmed = 4;
+  bool has_value = 5;
+  double value = 6;
+  bool has_fingerprint = 7;
+  string fingerprint = 8;
+  string error = 9;
+}
+
+message CheckConditionsResponse {
+  repeated ConditionCheckOutcome checked = 1;
+}
+
+message IngestSealedWebhookRequest {
+  SealedWebhookDelivery delivery = 1;
+}
+
+message IngestSealedWebhookResponse {
+  string outcome = 1;
+  bool ack = 2;
+  string routine_id = 3;
+  string turn_id = 4;
+  bool has_coalesced_count = 5;
+  uint32 coalesced_count = 6;
+}
+
+message SetBotRoutineMuteRequest {
+  string bot_id = 1;
+  bool muted = 2;
+}
+
+message SetBotRoutineMuteResponse {
+  string bot_id = 1;
+  bool notifications_muted = 2;
+}
+
+message ClaimProposalWebhookUrlRequest {
+  string card_id = 1;
+}
+
+message ClaimProposalWebhookUrlResponse {
+  bool has_one_time_webhook_url = 1;
+  string one_time_webhook_url = 2;
+  bool has_routine_id = 3;
+  string routine_id = 4;
+}

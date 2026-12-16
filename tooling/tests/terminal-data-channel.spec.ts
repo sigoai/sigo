@@ -1,6 +1,13 @@
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -11,7 +18,7 @@ import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
+import { LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL } from "../../contexts/relay/src/contract.ts";
 import {
   decodeDownstreamRecord,
   encodeTerminalRecords,
@@ -25,14 +32,21 @@ import {
 import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
-import { activeWorkerPids, stageWorkerRelease } from "./worker-upgrade-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/index.ts";
+import { redeemProtoLocalOwnerCookie } from "./proto-backend/local-owner.ts";
+import { openRecordsChannel } from "./records-channel.ts";
+import {
+  activeWorkerPids,
+  stagedReleaseBinary,
+  stageWorkerRelease,
+} from "./worker-upgrade-fixture.ts";
 
 // SIGO-284: Host daemon local binary WebSocket data channel (ADR-0028). `sigo start` launches a real Host daemon,
 // and Node opens `/api/terminal/records` as Local owner to assert wire records and external PTY results:
 // - Handshake auth (cookie, Origin, subprotocol) works with the protocol fixture;
 // - Multiple terminals mounted on one channel match bytes written by programs to PTY byte-for-byte (real core; emit-bytes.py's own file copy is the independent ground truth);
 // - After one take+RESIZE record, input records are written to PTY in order (real core; probe.py's keys and grid).
-// Trusted device observe proof and immediate close on revocation are covered in apps/host-daemon/test/terminal-data-channel.test.ts (real Access).
+// Trusted device observe proof and immediate close on revocation are covered in `crates/sigo-daemon` integration tests (real Access).
 
 test.setTimeout(120_000);
 
@@ -41,22 +55,13 @@ const emitter = fileURLToPath(new URL("./emit-bytes.py", import.meta.url));
 
 /** Redeem a Local owner cookie like `sigo open`. */
 async function ownerCookie(local: LocalEnvironment) {
-  const credential = readLocalCredential(String(local.env.SIGO_STATE_DIR));
-  if (!credential) throw new Error("没有本机凭据。");
-  const response = await fetch(new URL("/api/local/session", local.origin), {
-    method: "POST",
-    headers: { Origin: local.origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-  });
-  const cookie = response.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) throw new Error(`兑换失败：${response.status}`);
-  return cookie;
+  return redeemProtoLocalOwnerCookie(String(local.env.SIGO_STATE_DIR), local.origin);
 }
 
 /** Send a WebSocket upgrade request and check only the handshake result (101 or error status and code). */
-function upgrade(origin: string, headers: Record<string, string>) {
+function upgrade(origin: string, headers: Record<string, string>, path = TERMINAL_RECORDS_PATH) {
   return new Promise<{ status: number; error?: string; protocol?: string }>((resolve, reject) => {
-    const request = httpRequest(new URL(TERMINAL_RECORDS_PATH, origin), {
+    const request = httpRequest(new URL(path, origin), {
       headers: {
         Connection: "Upgrade",
         Upgrade: "websocket",
@@ -91,6 +96,23 @@ function upgrade(origin: string, headers: Record<string, string>) {
 
 /** Node-side data channel client: receives downstream records and concatenates terminal bytes per mount. */
 async function openChannel(origin: string, cookie: string) {
+  if (isProtoTestBackend()) {
+    const channel = await openRecordsChannel(origin, cookie);
+    return {
+      records: channel.records,
+      disconnected: () => channel.closed,
+      send(...upstream: UpstreamRecord[]) {
+        channel.send(...upstream);
+      },
+      output(mountId: number) {
+        return channel.output(mountId);
+      },
+      async close() {
+        channel.close();
+        await channel.closed;
+      },
+    };
+  }
   const url = new URL(TERMINAL_RECORDS_PATH, origin);
   url.protocol = "ws:";
   // Node's WebSocket (undici) accepts extra request headers: Local owner cookie and local page Origin.
@@ -137,26 +159,39 @@ test("数据通道握手：没有本机主人 cookie、跨站 Origin、子协议
   try {
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const cookie = await ownerCookie(local);
-    const protocol = { "Sec-WebSocket-Protocol": TERMINAL_RECORDS_PROTOCOL };
-    expect(await upgrade(local.origin, { ...protocol, Origin: local.origin })).toEqual({
+    const wsPath = isProtoTestBackend() ? LOCAL_CHANNEL_PATH : TERMINAL_RECORDS_PATH;
+    const wsProtocol = isProtoTestBackend() ? LOCAL_CHANNEL_PROTOCOL : TERMINAL_RECORDS_PROTOCOL;
+    const mismatchError = isProtoTestBackend()
+      ? "stream_protocol_mismatch"
+      : "terminal_records_protocol_mismatch";
+    const protocol = { "Sec-WebSocket-Protocol": wsProtocol };
+    expect(await upgrade(local.origin, { ...protocol, Origin: local.origin }, wsPath)).toEqual({
       status: 403,
       error: "local_owner_required",
     });
     expect(
-      await upgrade(local.origin, { ...protocol, Cookie: cookie, Origin: "https://evil.example" }),
+      await upgrade(
+        local.origin,
+        { ...protocol, Cookie: cookie, Origin: "https://evil.example" },
+        wsPath,
+      ),
     ).toEqual({ status: 403, error: "wrong_origin" });
     expect(
-      await upgrade(local.origin, {
-        "Sec-WebSocket-Protocol": "sigo.terminal-records.v0",
-        Cookie: cookie,
-        Origin: local.origin,
-      }),
-    ).toEqual({ status: 426, error: "terminal_records_protocol_mismatch" });
+      await upgrade(
+        local.origin,
+        {
+          "Sec-WebSocket-Protocol": "sigo.terminal-records.v0",
+          Cookie: cookie,
+          Origin: local.origin,
+        },
+        wsPath,
+      ),
+    ).toEqual({ status: 426, error: mismatchError });
     expect(
-      await upgrade(local.origin, { ...protocol, Cookie: cookie, Origin: local.origin }),
+      await upgrade(local.origin, { ...protocol, Cookie: cookie, Origin: local.origin }, wsPath),
     ).toEqual({
       status: 101,
-      protocol: TERMINAL_RECORDS_PROTOCOL,
+      protocol: wsProtocol,
     });
 
     const channel = await openChannel(local.origin, cookie);
@@ -532,7 +567,9 @@ test("compiled full-restart upgrade resumes a live terminal and rolls back broke
       coreSocket: core.socketPath,
       env: { SIGO_DAEMON_MANAGED: "1" },
       ...(updater && {
-        daemonExecutable: realpathSync(join(root, ".sigo", "runtime", "current", "sigo")),
+        daemonExecutable: existsSync(join(root, ".sigo-host", "runtime", "current", "sigo"))
+          ? stagedReleaseBinary(root)
+          : realpathSync(join(root, ".sigo", "runtime", "current", "sigo")),
       }),
     });
     const { hostDaemon, origin, environmentId, env } = local;
@@ -580,20 +617,20 @@ test("compiled full-restart upgrade resumes a live terminal and rolls back broke
       expect(newDaemonPid).not.toBe(beforeDaemonPid);
     } else {
       // Verify a broken candidate fails fast without replacing the serving daemon, then cut over cleanly to the healthy candidate.
-      stageWorkerRelease(root, "broken", false);
+      stageWorkerRelease(root, "broken", false, env);
       const broken = runSigoCapture(
         env,
         ["--internal-rehearse-migrations", join(root, "state")],
         "",
-        realpathSync(join(root, ".sigo", "runtime", "current", "sigo")),
+        stagedReleaseBinary(root, env),
       );
       expect(broken.code).toBe(23);
       expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(
         `"pid":${beforeDaemonPid}`,
       );
 
-      stageWorkerRelease(root, "candidate");
-      const candidateBinary = realpathSync(join(root, ".sigo", "runtime", "current", "sigo"));
+      stageWorkerRelease(root, "candidate", true, env);
+      const candidateBinary = stagedReleaseBinary(root, env);
       await hostDaemon.stop();
       await disconnect;
       restartedDaemon = runHostDaemon({ ...env, SIGO_PORT: port }, 15_000, false, candidateBinary);
@@ -620,13 +657,24 @@ test("compiled full-restart upgrade resumes a live terminal and rolls back broke
       .poll(() => resumed.output(1).toString(), { intervals: [20], timeout: 5_000 })
       .toContain("KEYS[6d0d]");
     const resumedStart = resumed.records.find((record) => record.kind === "resume_started");
-    expect(resumedStart).toMatchObject({
-      kind: "resume_started",
-      mountId: 1,
-      offset: 0,
-      snapshot: true,
-    });
-    expect(resumedStart?.id).not.toBe(cursor.id);
+    if (updater && isProtoTestBackend()) {
+      // Rust seamless PrepareRestart handoff preserves the 256 KiB resume ring with zero snapshot fallback.
+      expect(resumedStart).toMatchObject({
+        kind: "resume_started",
+        mountId: 1,
+        id: cursor.id,
+        offset: cursor.offset,
+        snapshot: false,
+      });
+    } else {
+      expect(resumedStart).toMatchObject({
+        kind: "resume_started",
+        mountId: 1,
+        offset: 0,
+        snapshot: true,
+      });
+      expect(resumedStart?.id).not.toBe(cursor.id);
+    }
 
     await expect.poll(screen, { intervals: [20], timeout: 10_000 }).toContain("KEYS[6d0d]");
     const elapsed = performance.now() - interruptedAt;

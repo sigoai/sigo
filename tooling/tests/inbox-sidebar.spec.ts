@@ -173,19 +173,22 @@ test("Inbox indents a grandchild immediately below its parent", async ({ page })
       "e2e-shard-2",
       "compare-docs",
     ]);
-    const lineColor = await tokenColor(page, "line-hair");
+    // Each helper hangs off its parent on a rounded elbow in `line`; its mark sits under the parent's title (34px),
+    // one 14px step deeper per level (decision 0149).
+    const lineColor = await tokenColor(page, "line");
     const rootFontSize = await page.evaluate(() =>
       Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
     );
-    for (const [title, indent] of [
-      ["run-e2e", 0.5],
-      ["e2e-shard-2", 1.375],
-      ["compare-docs", 0.5],
+    for (const [title, inset] of [
+      ["run-e2e", 34],
+      ["e2e-shard-2", 48],
+      ["compare-docs", 34],
     ] as const) {
       const row = helpers.getByRole("link", { name: new RegExp(title) });
-      await expect(row).toHaveCSS("margin-left", `${indent * rootFontSize}px`);
-      await expect(row).toHaveCSS("border-left-width", "1px");
-      await expect(row).toHaveCSS("border-left-color", lineColor);
+      await expect(row).toHaveCSS("padding-left", `${(inset / 16) * rootFontSize}px`);
+      const elbow = row.locator("[data-slot=nest-guide-elbow]");
+      await expect(elbow).toHaveCSS("border-left-width", "1px");
+      await expect(elbow).toHaveCSS("border-bottom-color", lineColor);
     }
     if (process.env.SIGO_EVIDENCE_DIR)
       await page.screenshot({ path: join(process.env.SIGO_EVIDENCE_DIR, "web-inbox-nested.png") });
@@ -361,10 +364,11 @@ test("侧栏 Inbox 按四色分组、独立折叠、未读加粗、helper 嵌套
     // Terminals that have not reported do not enter Inbox.
     await expect(sidebar.locator(`[data-inbox-entry*='"${plain}"']`)).toHaveCount(0);
 
-    // Active/attention/done colors map to design-tokens status-* slots (red, amber-yellow, green); Idle renders no status indicator (decision 0008 revision).
+    // Attention and done colors map to design-tokens status-* slots; in the sidebar the In progress spinner is
+    // fg-subtle (decision 0149, tabs and pane headers keep status-active); Idle renders no status indicator.
     for (const [region, group, token] of [
       [attention, "attention", "status-attention"],
-      [active, "active", "status-active"],
+      [active, "active", "fg-subtle"],
       [done, "done", "status-done"],
     ] as const) {
       const icon = region.locator(`[data-tone=${group}]`).first();
@@ -372,7 +376,7 @@ test("侧栏 Inbox 按四色分组、独立折叠、未读加粗、helper 嵌套
     }
     await expect(idle.locator("[data-slot=status-dot]")).toHaveCount(0);
     expect(await style(helpers.locator("[data-tone=active]"), "color")).toBe(
-      await tokenColor(page, "status-active"),
+      await tokenColor(page, "fg-subtle"),
     );
     expect(await tokenColor(page, "status-active")).not.toBe(await tokenColor(page, "accent"));
 

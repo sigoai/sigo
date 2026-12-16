@@ -63,8 +63,11 @@ function stop(target: Entry, preserve = false) {
 }
 
 export function createChannelManager(options: ChannelManagerOptions): ChannelManager {
-  const { readTopic, requestTopic, retryTopic } = channelTopics((environmentId, phase) =>
-    options.mark?.(environmentId, phase),
+  const { readTopic, readProtoTopic, requestTopic, retryTopic } = channelTopics(
+    (environmentId, phase) => options.mark?.(environmentId, phase),
+    options.openProtoTopic
+      ? (session, topic, cursor, signal) => options.openProtoTopic?.(session, topic, cursor, signal)
+      : undefined,
   );
   const entries = new Map<string, Entry>();
   let foreground = true;
@@ -206,10 +209,25 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
           );
         signal.addEventListener("abort", () => clearTimeout(earlyTimeout), { once: true });
         session.onStream((stream) => {
-          const route = pathSchema.safeParse(decodeChannelJson(stream.options.metadata));
           const topic = waitingEarly;
-          if (!route.success || !topic || route.data.path !== topic.definition.path)
-            return stream.reset();
+          if (!topic) return stream.reset();
+          if (options.acceptProtoEarlyTopic) {
+            const publications = options.acceptProtoEarlyTopic(
+              stream,
+              topic.definition,
+              topic.state.cursor,
+              signal,
+            );
+            if (publications) {
+              waitingEarly = undefined;
+              clearTimeout(earlyTimeout);
+              stream.close();
+              void readProtoTopic(target, attempt, topic, publications, stream);
+              return;
+            }
+          }
+          const route = pathSchema.safeParse(decodeChannelJson(stream.options.metadata));
+          if (!route.success || route.data.path !== topic.definition.path) return stream.reset();
           waitingEarly = undefined;
           clearTimeout(earlyTimeout);
           stream.close();
@@ -274,7 +292,19 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     stop(target);
   }
 
-  const { openOperation, openRequest } = createChannelOperations(entry, start, retainOperation);
+  const { openOperation, openRequest, openUpgrade } = createChannelOperations(
+    entry,
+    start,
+    retainOperation,
+    options.openProtoRequest
+      ? (session, path, body, requestOptions) =>
+          options.openProtoRequest?.(session, path, body, requestOptions)
+      : undefined,
+    options.openProtoStream
+      ? (session, path, streamOptions, signal) =>
+          options.openProtoStream?.(session, path, streamOptions, signal)
+      : undefined,
+  );
 
   return {
     observe(environmentId, listener) {
@@ -330,6 +360,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     openStream(environmentId, path, options, signal) {
       return openOperation(environmentId, path, options, { method: "UPGRADE" }, signal);
     },
+    openUpgrade,
     probe(environmentId) {
       const target = entries.get(environmentId);
       if (

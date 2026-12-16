@@ -226,7 +226,7 @@ class View extends ViewBase implements TerminalView {
   }
 
   clearSearch(): void {
-    this.assertOpen();
+    if (this.disposed) return;
     this.searchView.clear();
   }
 
