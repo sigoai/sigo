@@ -485,3 +485,6 @@ where
         }),
     })
 }
+
+#[cfg(test)]
+mod prop_tests;
