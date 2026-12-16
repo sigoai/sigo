@@ -36,6 +36,15 @@ export function createWebProtoChannelHandlers(): Pick<
   return {
     openProtoRequest(session, path, body, options) {
       if (path === CHANNEL_PING_PATH) return undefined;
+      if (
+        path === "/api/explainers/compare-sources" ||
+        path === "/api/explainers/read-source-diff"
+      ) {
+        return import("../explainers/source-comparison-proto.ts").then(
+          ({ openSourceComparisonChannelRequest }) =>
+            openSourceComparisonChannelRequest(session, path, body, options.signal),
+        );
+      }
       return (async () => {
         const { openProtoTerminalDirectoryChannelRequest } =
           await import("./terminal-directory-proto-channel.ts");

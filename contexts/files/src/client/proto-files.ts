@@ -413,3 +413,5 @@ export function createProtoFilesChannelClient(
     },
   };
 }
+
+export { mapProtoDiffHunk, mapProtoFileDiffMeta } from "./proto-files-mappers.ts";

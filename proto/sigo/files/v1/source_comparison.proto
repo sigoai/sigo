@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package sigo.files.v1;
+
+import "sigo/files/v1/files.proto";
+
+service SourceComparisonService {
+  rpc CompareSources(CompareSourcesRequest) returns (CompareSourcesResponse);
+  rpc ReadSourceDiff(ReadSourceDiffRequest) returns (ReadSourceDiffResponse);
+}
+
+message SourceComparisonOrigin {
+  string root = 1;
+  string commit = 2;
+  optional string identity = 3;
+  repeated string source_files = 4;
+}
+
+message CompareSourcesRequest {
+  SourceComparisonOrigin origin = 1;
+  string operation_id = 2;
+}
+
+enum SourceChangeKind {
+  SOURCE_CHANGE_KIND_UNSPECIFIED = 0;
+  SOURCE_CHANGE_KIND_MODIFIED = 1;
+  SOURCE_CHANGE_KIND_RENAMED = 2;
+  SOURCE_CHANGE_KIND_DELETED = 3;
+  SOURCE_CHANGE_KIND_TYPE_CHANGED = 4;
+}
+
+message SourceChange {
+  string path = 1;
+  optional string new_path = 2;
+  SourceChangeKind kind = 3;
+  optional uint64 added = 4 [jstype = JS_NUMBER];
+  optional uint64 removed = 5 [jstype = JS_NUMBER];
+}
+
+message CompareSourcesResponse {
+  string target_commit = 1;
+  string branch = 2;
+  repeated SourceChange changes = 3;
+  uint32 total = 4;
+}
+
+message ReadSourceDiffRequest {
+  SourceComparisonOrigin origin = 1;
+  string target_commit = 2;
+  string path = 3;
+  string operation_id = 4;
+}
+
+message ReadSourceDiffResponse {
+  FilesFileDiffMeta meta = 1;
+  repeated FilesDiffHunk hunks = 2;
+}

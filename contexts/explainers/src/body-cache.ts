@@ -2,6 +2,7 @@ import { openDB, type DBSchema } from "idb";
 
 import {
   explainerVersionSchema,
+  type ExplainerSourceComparison,
   type ExplainerVersion,
   type ExplainerVersionKey,
 } from "./contract.ts";
@@ -69,7 +70,18 @@ export async function writeExplainerBody(
   const db = await openCache();
   try {
     const tx = db.transaction("versions", "readwrite");
-    await tx.store.put({ ...scope, content, usedAt: Date.now() });
+    const previous = await tx.store.get([
+      scope.origin,
+      scope.accountId,
+      content.id,
+      content.version,
+    ]);
+    const comparison = previous?.content.sourceComparison;
+    const saved =
+      comparison && comparison.comparedAt > (content.sourceComparison?.comparedAt ?? -1)
+        ? { ...content, sourceComparison: comparison }
+        : content;
+    await tx.store.put({ ...scope, content: saved, usedAt: Date.now() });
     const range = IDBKeyRange.bound(
       [scope.origin, scope.accountId, 0, 0],
       [scope.origin, scope.accountId, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
@@ -118,6 +130,23 @@ export async function retainExplainerBodies(
     await Promise.all(
       keys.filter(([, , id]) => !activeIds.has(id)).map((key) => tx.store.delete(key)),
     );
+    await tx.done;
+  } finally {
+    db.close();
+  }
+}
+
+export async function updateCachedSourceComparison(
+  scope: ExplainerCacheScope,
+  key: ExplainerVersionKey,
+  comparison: ExplainerSourceComparison,
+): Promise<void> {
+  const db = await openCache();
+  try {
+    const tx = db.transaction("versions", "readwrite");
+    const row = await tx.store.get([scope.origin, scope.accountId, key.id, key.version]);
+    if (row && comparison.comparedAt > (row.content.sourceComparison?.comparedAt ?? -1))
+      await tx.store.put({ ...row, content: { ...row.content, sourceComparison: comparison } });
     await tx.done;
   } finally {
     db.close();

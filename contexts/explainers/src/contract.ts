@@ -15,9 +15,19 @@ import {
   explainerThumbnailInputSchema,
   explainerThumbnailSchema,
 } from "./search-contract.ts";
+import {
+  explainerSourceComparisonSchema,
+  type ExplainerSourceComparison,
+} from "./source-comparison-contract.ts";
 
 export * from "./search-contract.ts";
-export { explainerOriginSchema, type ExplainerOrigin } from "./origin-contract.ts";
+export * from "./source-comparison-contract.ts";
+export {
+  explainerCommitSchema,
+  explainerOriginSchema,
+  explainerSourcePathSchema,
+  type ExplainerOrigin,
+} from "./origin-contract.ts";
 
 export const EXPLAINERS_PATH = "/v1/explainers";
 export const EXPLAINER_COLLECTION = "explainers";
@@ -102,6 +112,7 @@ export interface ExplainerVersion extends ExplainerVersionKey {
   html: string;
   sourceNote: string;
   origin?: ExplainerOrigin | undefined;
+  sourceComparison?: ExplainerSourceComparison | undefined;
 }
 
 export const explainerVersionSchema: z.ZodType<ExplainerVersion, ExplainerVersion> = z.object({
@@ -113,6 +124,7 @@ export const explainerVersionSchema: z.ZodType<ExplainerVersion, ExplainerVersio
   html: z.string(),
   sourceNote: z.string(),
   origin: explainerOriginSchema.optional(),
+  sourceComparison: explainerSourceComparisonSchema.optional(),
 });
 
 export interface RecoverExplainer {

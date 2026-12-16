@@ -75,6 +75,14 @@ export const explainerMigrations: NamespaceMigrationSet = {
       name: "record_explainer_publication_terminal",
       sql: "ALTER TABLE explainer_summaries ADD COLUMN publication_terminal TEXT;",
     },
+    {
+      version: 5,
+      name: "record_explainer_source_comparisons",
+      sql: `
+        ALTER TABLE explainer_versions ADD COLUMN source_comparison TEXT;
+        ALTER TABLE explainer_versions ADD COLUMN source_compared_at INTEGER;
+      `,
+    },
   ],
 };
 

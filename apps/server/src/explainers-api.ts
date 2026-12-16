@@ -30,6 +30,10 @@ import type { Database } from "./database.ts";
 import { accountWorkspaceExplainerBytes } from "./explainer-departures.ts";
 import { handlePublicLink, PUBLIC_LINK_PATH } from "./explainer-public-api.ts";
 import { handleExplainerSharing, searchSharedExplainers } from "./explainer-sharing-api.ts";
+import {
+  handleSourceComparison,
+  SOURCE_COMPARISON_PATH,
+} from "./explainer-source-comparison-api.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { rateLimitedResponse } from "./workspaces-api-shared.ts";
@@ -76,7 +80,7 @@ export async function handleExplainersApi(
   if (!deps.enabled) return respond(new Response(null, { status: 404 }));
   if (request.method === "OPTIONS") {
     return cors.preflight(request, {
-      methods: "GET, POST, DELETE",
+      methods: "GET, POST, PUT, DELETE",
       headers: "Authorization, Content-Type",
     });
   }
@@ -144,6 +148,11 @@ export async function handleExplainersApi(
   if (sharing) return respond(sharing);
 
   const store = stores.getByName(accountId);
+  const comparison = SOURCE_COMPARISON_PATH.exec(pathname);
+  if (comparison)
+    return respond(
+      await handleSourceComparison(request, store, comparison, await historyDays(accountId)),
+    );
   if (FOLLOW_UPS_PATH_PATTERN.test(pathname)) {
     let followUpRequest = request;
     if (request.method === "POST") {

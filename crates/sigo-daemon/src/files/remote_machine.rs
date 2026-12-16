@@ -266,6 +266,9 @@ pub fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<String>, Fi
             | "status"
             | "diff"
             | "ls-files"
+            | "ls-tree"
+            | "cat-file"
+            | "config"
             | "check-ignore"
             | "check-ref-format"
             | "symbolic-ref"
@@ -314,6 +317,16 @@ pub fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<String>, Fi
         if !has_no_textconv {
             out.push("--no-textconv".to_owned());
         }
+    } else if subcommand == "cat-file" && !matches!(rest, ["-s", _]) {
+        return Err(FilesError::internal_error("Disallowed git cat-file action."));
+    } else if subcommand == "config"
+        && !matches!(
+            rest,
+            ["--local", "--no-includes", "--get", _]
+                | ["--local", "--no-includes", "--null", "--get-regexp", _]
+        )
+    {
+        return Err(FilesError::internal_error("Disallowed git config action."));
     } else if subcommand == "worktree" && rest.first().copied() != Some("list") {
         return Err(FilesError::internal_error(
             "Disallowed git worktree action.",

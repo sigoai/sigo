@@ -66,13 +66,12 @@ import {
   explainerSearchMigrations,
   searchExplainers,
 } from "./store-search.ts";
+import { ExplainerSourceComparisons } from "./store-source-comparison.ts";
 import type { ExplainerWorkspaceCopyPort } from "./store-workspace-copy.ts";
 
 const HOUR = 60 * 60 * 1000;
 
 const SEARCH_BACKFILL_ALARM = "search-backfill";
-
-type ExplainerResultPromise<T> = Promise<ExplainerResult<T>>;
 
 export class ExplainerKernel {
   private readonly sync: SyncStore;
@@ -82,6 +81,7 @@ export class ExplainerKernel {
   private readonly publicLinks: ExplainerPublicLinks;
   readonly sharing: ExplainerSharing;
   readonly followUps: ExplainerFollowUps;
+  readonly sourceComparisons: ExplainerSourceComparisons;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -122,6 +122,11 @@ export class ExplainerKernel {
       bucket: options.publicBucket,
       read: (id, version) => this.version({ id, version }, null),
     });
+    this.sourceComparisons = new ExplainerSourceComparisons(this.sqlite, {
+      current: (id) => this.current(id),
+      publicVersion: (id) => this.publicLinks.state(id)?.version,
+      ensureMigrated: () => this.sync.ensureMigrated(),
+    });
     this.sharing = new ExplainerSharing({
       sqlite: this.sqlite,
       sync: this.sync,
@@ -135,14 +140,14 @@ export class ExplainerKernel {
   publish(
     accountId: string,
     input: ValidatedPublication,
-  ): ExplainerResultPromise<ExplainerPublishReceipt> {
+  ): Promise<ExplainerResult<ExplainerPublishReceipt>> {
     return this.exclusive(() => this.publishVersion(accountId, input));
   }
 
   private async publishVersion(
     accountId: string,
     input: ValidatedPublication,
-  ): ExplainerResultPromise<ExplainerPublishReceipt> {
+  ): Promise<ExplainerResult<ExplainerPublishReceipt>> {
     this.sync.ensureMigrated();
     if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
     const result = await commitExplainerPublication({
@@ -162,7 +167,7 @@ export class ExplainerKernel {
   search(
     query: string,
     shared?: { workspaceId: string; entries: readonly { id: string; entryId: string }[] },
-  ): ExplainerResultPromise<ExplainerSearchResult> {
+  ): Promise<ExplainerResult<ExplainerSearchResult>> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
@@ -198,7 +203,7 @@ export class ExplainerKernel {
   thumbnail(
     input: ExplainerThumbnailInput,
     days: ExplainerHistoryDays,
-  ): ExplainerResultPromise<ExplainerThumbnail> {
+  ): Promise<ExplainerResult<ExplainerThumbnail>> {
     this.sync.ensureMigrated();
     return readExplainerThumbnail(this.sqlite, this.content, input, days, () => this.isDeleting());
   }
@@ -218,7 +223,7 @@ export class ExplainerKernel {
     accountId: string,
     { id, version, latestVersion }: RestoreExplainerVersion,
     days: ExplainerHistoryDays,
-  ): ExplainerResultPromise<ExplainerVersionKey> {
+  ): Promise<ExplainerResult<ExplainerVersionKey>> {
     return this.exclusive(async () => {
       const prior = await this.version({ id, version }, days);
       if (!prior.ok) return prior;
@@ -242,7 +247,7 @@ export class ExplainerKernel {
   version(
     key: ExplainerVersionKey,
     days: ExplainerHistoryDays,
-  ): ExplainerResultPromise<ExplainerVersion> {
+  ): Promise<ExplainerResult<ExplainerVersion>> {
     this.sync.ensureMigrated();
     return readExplainerVersion(
       this.sqlite,
@@ -289,7 +294,7 @@ export class ExplainerKernel {
     });
   }
 
-  recordUse(id: string): ExplainerResultPromise<ExplainerSummary> {
+  recordUse(id: string): Promise<ExplainerResult<ExplainerSummary>> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       const prior = readExplainerSummary(this.sqlite, id);
@@ -305,7 +310,7 @@ export class ExplainerKernel {
     id: string,
     command?: PublicLinkCommand,
     name: string | null = null,
-  ): ExplainerResultPromise<PublicLinkValue> {
+  ): Promise<ExplainerResult<PublicLinkValue>> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       const summary = this.current(id);
@@ -323,7 +328,7 @@ export class ExplainerKernel {
     });
   }
 
-  delete(id: string): ExplainerResultPromise<ExplainerSummary> {
+  delete(id: string): Promise<ExplainerResult<ExplainerSummary>> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       if (!(await this.publicLinks.revoke(id))) return { ok: false, code: "STORAGE_UNAVAILABLE" };
@@ -337,7 +342,7 @@ export class ExplainerKernel {
     });
   }
 
-  recover(input: RecoverExplainer): ExplainerResultPromise<ExplainerSummary> {
+  recover(input: RecoverExplainer): Promise<ExplainerResult<ExplainerSummary>> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       return recoverExplainer(
