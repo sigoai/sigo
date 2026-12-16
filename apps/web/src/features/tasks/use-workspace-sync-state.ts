@@ -10,6 +10,7 @@ import {
   type CreateTaskResult,
   RESTORE_TASK_MUTATION,
   UNDO_TASK_DISPOSITION_MUTATION,
+  UNDO_TASK_BULK_MUTATION,
   createTaskResultSchema,
   taskParentRecoveryNotice,
   restoreTaskResultSchema,
@@ -142,7 +143,8 @@ export function useWorkspaceSyncState({
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
     undoStackRef.current.remove(rejection.mutationId);
     const copy =
-      rejection.type === UNDO_TASK_DISPOSITION_MUTATION && rejection.code === "CONFLICT"
+      (rejection.type === UNDO_TASK_DISPOSITION_MUTATION && rejection.code === "CONFLICT") ||
+      rejection.type === UNDO_TASK_BULK_MUTATION
         ? { message: "Could not undo", detail: rejection.reason }
         : (formatTaskMoveRejection(rejection) ?? {
             message: formatMutationRejectionMessage(rejection),

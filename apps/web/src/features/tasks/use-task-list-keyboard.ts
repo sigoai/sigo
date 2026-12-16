@@ -20,6 +20,7 @@ interface UseTaskListKeyboardOptions {
   readonly setActivePicker: (
     picker: { readonly taskId: string; readonly kind: ActiveRowPickerKind } | null,
   ) => void;
+  readonly onSelectionShortcut: (event: KeyboardEvent, activeTaskId: string | null) => boolean;
   readonly scrollToTask: (taskId: string) => void;
 }
 
@@ -38,6 +39,7 @@ export function useTaskListKeyboard({
   setSelectedTaskId,
   setActivePicker,
   scrollToTask,
+  onSelectionShortcut,
 }: UseTaskListKeyboardOptions) {
   const handleWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (isTaskComposingKey(event) || event.defaultPrevented) return;
@@ -60,6 +62,10 @@ export function useTaskListKeyboard({
     }
 
     if (layout === "kanban") return;
+    if (canMutate && onSelectionShortcut(event, activeTaskId)) {
+      event.preventDefault();
+      return;
+    }
 
     // List navigation (`ArrowDown`/`J`, `ArrowUp`/`K`, `Enter`).
     if (!hasModifier && !event.shiftKey && (key === "ArrowDown" || lower === "j")) {

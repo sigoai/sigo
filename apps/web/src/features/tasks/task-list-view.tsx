@@ -17,6 +17,7 @@ import {
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
 import { ProjectTaskKanban } from "./project-task-kanban.tsx";
+import { TaskBulkBar } from "./task-bulk-bar.tsx";
 import { useTaskDisplayPreferences } from "./task-display-preferences.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
@@ -25,22 +26,24 @@ import {
   TaskListFirstLoad,
   WorkspaceTaskListEmptyState,
 } from "./task-list-first-load.tsx";
-import { TaskListGroupHeader } from "./task-list-group-header.tsx";
 import {
   buildFallbackVirtualRows,
   formatTaskRefForToast,
   itemRowHeight,
 } from "./task-list-items.ts";
-import { TaskListRow, type ActiveRowPickerKind } from "./task-list-row.tsx";
+import type { ActiveRowPickerKind } from "./task-list-row.tsx";
 import {
   hasActiveTaskFilters,
   TaskListToolbar,
   type TaskGrouping,
   type TaskLayout,
 } from "./task-list-toolbar.tsx";
+import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
+import { useTaskBulkActions } from "./use-task-bulk-actions.ts";
 import { useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { useTaskListRows } from "./use-task-list-rows.ts";
+import { useTaskListSelection } from "./use-task-list-selection.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Virtualized Workspace Task list matching DeskTaskList (Decisions 0071, 0072, 0073, 0124; SIGO-653).
@@ -97,6 +100,7 @@ function TaskListLoaded({
     updateTask,
     deleteTask,
     undoLast,
+    recordWorkspaceUndo,
     dismissToast,
   } = useWorkspaceTasksSession();
 
@@ -176,6 +180,19 @@ function TaskListLoaded({
       members,
     });
 
+  const selection = useTaskListSelection(
+    canMutate && layout === "list",
+    filtered.groups,
+    visibleTaskIds,
+  );
+  const bulk = useTaskBulkActions(
+    selection.selected,
+    session,
+    recordWorkspaceUndo,
+    selection.clear,
+  );
+  const hasSelection = selection.selected.length > 0;
+
   const scrollRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual useVirtualizer returns non-memoizable helpers and is not passed to memoized children
   const virtualizer = useVirtualizer({
@@ -209,6 +226,22 @@ function TaskListLoaded({
     setSelectedTaskId,
     setActivePicker,
     scrollToTask,
+    onSelectionShortcut(event, id) {
+      if (
+        id &&
+        event.key.toLowerCase() === "x" &&
+        !event.shiftKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey
+      ) {
+        if (!event.repeat) selection.toggleRow(id, false);
+        return true;
+      }
+      const handled = bulk.handleShortcut(event);
+      if (handled) setActivePicker(null);
+      return handled;
+    },
   });
 
   function toggleClosedGroup(category: TaskStatusCategory) {
@@ -297,7 +330,10 @@ function TaskListLoaded({
         layout={layout}
         subTasks={display.subTasks}
         onSubTasksChange={display.setSubTasks}
-        onLayoutChange={setLayout}
+        onLayoutChange={(next) => {
+          bulk.clearSelection();
+          setLayout(next);
+        }}
         statuses={filtered.statuses}
         members={members}
         openCount={openTaskCount}
@@ -332,80 +368,62 @@ function TaskListLoaded({
           onShowAll={() => setScope("all")}
         />
       ) : (
-        <section
-          ref={scrollRef}
-          aria-label="Task groups"
-          className="min-h-0 flex-1 overflow-y-auto px-3 pt-0.5 pb-6"
-        >
-          <div className="relative w-full" style={{ height: totalCanvasHeight }}>
-            {virtualRows.map((virtualRow) => {
-              const item = flatItems[virtualRow.index];
-              if (!item) return null;
-
-              return (
-                <div
-                  key={virtualRow.key}
-                  data-index={virtualRow.index}
-                  className="absolute left-0 w-full"
-                  style={{ top: virtualRow.start }}
-                >
-                  {item.kind !== "task" ? (
-                    <TaskListGroupHeader item={item} onToggleClosed={toggleClosedGroup} />
-                  ) : (
-                    <TaskListRow
-                      task={item.task}
-                      hierarchy={{
-                        depth: item.depth,
-                        parent:
-                          item.depth === 0 && item.task.parentTaskId !== null
-                            ? tasksById.get(item.task.parentTaskId)
-                            : undefined,
-                        expanded: item.expanded,
-                        onToggle: () => {
-                          setSelectedTaskId(item.task.id);
-                          display.toggleTask(item.task.id);
-                        },
-                        progress: progressByParent.get(item.task.id),
-                      }}
-                      workspaceKey={workspaceKey}
-                      status={statusById.get(item.task.statusId)}
-                      statuses={filtered.statuses}
-                      members={members}
-                      project={
-                        isProjectList || item.task.projectId === null
-                          ? undefined
-                          : projectsById.get(item.task.projectId)
-                      }
-                      onOpenProject={onOpenProject}
-                      memberNameById={memberNameById}
-                      selected={activeTaskId === item.task.id}
-                      canMutate={canMutate}
-                      labels={labels}
-                      activePicker={
-                        activePicker?.taskId === item.task.id ? activePicker.kind : null
-                      }
-                      onActivePickerChange={(kind) =>
-                        setActivePicker(kind ? { taskId: item.task.id, kind } : null)
-                      }
-                      onSelectRow={() => setSelectedTaskId(item.task.id)}
-                      onOpenTask={() => onOpenTask(item.task)}
-                      onChangeStatus={(statusId) => handleChangeStatus(item.task, statusId)}
-                      onChangePriority={(priority) => handleChangePriority(item.task, priority)}
-                      onChangeOwner={(ownerId) => handleChangeOwner(item.task, ownerId)}
-                      onChangeDueDate={(dueDate) => handleChangeDueDate(item.task, dueDate)}
-                      onDeleteTask={() => deleteTask(item.task)}
-                      now={now}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        <TaskListVirtualRows
+          canvas={{ scrollRef, totalCanvasHeight, virtualRows, flatItems }}
+          selection={selection}
+          display={{
+            tasksById,
+            projectsById,
+            progressByParent,
+            statusById,
+            isProjectList,
+            activeTaskId,
+            activePicker,
+          }}
+          shared={{
+            workspaceKey,
+            statuses: filtered.statuses,
+            members,
+            onOpenProject,
+            memberNameById,
+            canMutate,
+            labels,
+            now,
+          }}
+          actions={{
+            toggleClosedGroup,
+            setSelectedTaskId,
+            setActivePicker,
+            onOpenTask,
+            deleteTask,
+            toggleTask: display.toggleTask,
+            handleChangeStatus,
+            handleChangePriority,
+            handleChangeOwner,
+            handleChangeDueDate,
+          }}
+        />
       )}
 
-      {!isProjectList && toastNotice && (
-        <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
+      {hasSelection && (
+        <TaskBulkBar
+          tasks={selection.selected}
+          statuses={filtered.statuses}
+          members={members}
+          picker={bulk.picker}
+          setPicker={bulk.setPicker}
+          onEdit={bulk.edit}
+          onDelete={bulk.erase}
+          onClear={bulk.clearSelection}
+        />
+      )}
+      {toastNotice && (
+        <TaskUndoToast
+          notice={toastNotice}
+          onUndo={undoLast}
+          onDismiss={dismissToast}
+          aboveSelection={hasSelection}
+        />
       )}
     </div>
   );

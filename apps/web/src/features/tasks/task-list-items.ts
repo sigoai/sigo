@@ -20,6 +20,7 @@ export type VirtualListItem =
       readonly kind: "project-header";
       readonly project: WorkspaceProject | undefined;
       readonly count: number;
+      readonly taskIds: readonly string[];
     }
   | ({ readonly kind: "task" } & TaskListPresentationRow);
 
@@ -43,25 +44,25 @@ export function flattenProjects(
   projects: ReadonlyMap<string, WorkspaceProject>,
   expandedClosed?: ReadonlySet<TaskStatusCategory>,
 ): VirtualListItem[] {
-  const grouped = new Map<string | null, { count: number; rows: TaskListPresentationRow[] }>();
+  const grouped = new Map<string | null, { ids: string[]; rows: TaskListPresentationRow[] }>();
   function projectBucket(task: TaskRow) {
     const id = task.projectId !== null && projects.has(task.projectId) ? task.projectId : null;
     const existing = grouped.get(id);
     if (existing) return existing;
-    const bucket = { count: 0, rows: [] as TaskListPresentationRow[] };
+    const bucket = { ids: [], rows: [] as TaskListPresentationRow[] };
     grouped.set(id, bucket);
     return bucket;
   }
   for (const group of groups) {
     if (group.isClosed && expandedClosed) continue;
-    for (const task of group.tasks) projectBucket(task).count += 1;
+    for (const task of group.tasks) projectBucket(task).ids.push(task.id);
     for (const row of group.listRows ?? []) projectBucket(row.task).rows.push(row);
   }
   const items: VirtualListItem[] = [];
   for (const [id, project] of [...projects, [null, undefined]] as const) {
     const bucket = grouped.get(id);
     if (!bucket) continue;
-    items.push({ kind: "project-header", project, count: bucket.count });
+    items.push({ kind: "project-header", project, count: bucket.ids.length, taskIds: bucket.ids });
     for (const row of bucket.rows) items.push({ kind: "task", ...row });
   }
   if (expandedClosed) {

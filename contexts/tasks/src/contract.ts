@@ -3,6 +3,7 @@ export * from "./contract/task-labels.ts";
 export * from "./contract/task-context.ts";
 export * from "./contract/deleted-tasks.ts";
 export * from "./contract/task-disposition.ts";
+export * from "./contract/task-bulk.ts";
 
 export {
   TASK_DUE_SOON_DAYS,

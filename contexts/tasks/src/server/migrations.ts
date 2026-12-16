@@ -1,6 +1,7 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { TASKS_COLLECTION } from "../contract.ts";
+import { taskBulkMigration } from "./task-bulk-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
 import { taskLabelsSql } from "./task-label-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
@@ -234,5 +235,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       `,
     },
     { version: 13, name: "task_labels_and_assignments", sql: taskLabelsSql },
+    taskBulkMigration,
   ],
 };

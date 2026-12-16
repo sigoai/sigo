@@ -20,7 +20,7 @@ import {
 } from "../contract.ts";
 import { applyTaskLabelDiff } from "./task-label-assignments.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
-import { recordTaskStatusWrite } from "./task-status-writes.ts";
+import { recordTaskFieldWrite } from "./task-status-writes.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   assertActiveProject,
@@ -361,7 +361,11 @@ export function applyTaskUpdate(ctx: WorkspaceMutationContext, input: UpdateTask
   );
 
   if (nextStatusId !== existing.status_id)
-    recordTaskStatusWrite(ctx, existing.id, existing.status_id);
+    recordTaskFieldWrite(ctx, existing.id, "statusId", existing.status_id);
+  if (nextPriority !== existing.priority)
+    recordTaskFieldWrite(ctx, existing.id, "priority", existing.priority);
+  if (nextOwnerId !== existing.owner_id)
+    recordTaskFieldWrite(ctx, existing.id, "ownerId", existing.owner_id);
 
   const previousCategory = nextStatusRow && readStatusById(ctx.tx, existing.status_id)?.category;
   for (const ev of events) {
