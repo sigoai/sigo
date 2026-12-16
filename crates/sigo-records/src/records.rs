@@ -1667,18 +1667,7 @@ impl RecordDecoder<UpstreamRecord> {
     }
 
     pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<UpstreamRecord>, TerminalRecordError> {
-        let payloads = self.push_payloads(bytes)?;
-        let mut out = Vec::with_capacity(payloads.len());
-        for payload in payloads {
-            match decode_upstream_payload(&payload) {
-                Ok(rec) => out.push(rec),
-                Err(err) => {
-                    self.failed = Some(err.clone());
-                    return Err(err);
-                }
-            }
-        }
-        Ok(out)
+        self.push_with(bytes, decode_upstream_payload)
     }
 
     pub fn finish(&mut self) -> Result<(), TerminalRecordError> {
@@ -1697,18 +1686,7 @@ impl RecordDecoder<DownstreamRecord> {
     }
 
     pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<DownstreamRecord>, TerminalRecordError> {
-        let payloads = self.push_payloads(bytes)?;
-        let mut out = Vec::with_capacity(payloads.len());
-        for payload in payloads {
-            match decode_downstream_payload(&payload) {
-                Ok(rec) => out.push(rec),
-                Err(err) => {
-                    self.failed = Some(err.clone());
-                    return Err(err);
-                }
-            }
-        }
-        Ok(out)
+        self.push_with(bytes, decode_downstream_payload)
     }
 
     pub fn finish(&mut self) -> Result<(), TerminalRecordError> {
@@ -1717,13 +1695,19 @@ impl RecordDecoder<DownstreamRecord> {
 }
 
 impl<T> RecordDecoder<T> {
-    fn push_payloads(&mut self, bytes: &[u8]) -> Result<Vec<Vec<u8>>, TerminalRecordError> {
+    /// Decodes each record as soon as it is framed, so the first error in stream order is reported
+    /// no matter how the bytes were chunked.
+    fn push_with(
+        &mut self,
+        bytes: &[u8],
+        decode: fn(&[u8]) -> Result<T, TerminalRecordError>,
+    ) -> Result<Vec<T>, TerminalRecordError> {
         let _ = self.direction;
         if let Some(err) = &self.failed {
             return Err(err.clone());
         }
         self.buf.extend(bytes);
-        let mut payloads = Vec::new();
+        let mut records = Vec::new();
         while self.buf.len() >= 4 {
             let mut len_bytes = [0u8; 4];
             for (i, slot) in len_bytes.iter_mut().enumerate() {
@@ -1745,9 +1729,15 @@ impl<T> RecordDecoder<T> {
             }
             self.buf.drain(..4);
             let payload: Vec<u8> = self.buf.drain(..len).collect();
-            payloads.push(payload);
+            match decode(&payload) {
+                Ok(record) => records.push(record),
+                Err(err) => {
+                    self.failed = Some(err.clone());
+                    return Err(err);
+                }
+            }
         }
-        Ok(payloads)
+        Ok(records)
     }
 
     fn finish_inner(&mut self) -> Result<(), TerminalRecordError> {
