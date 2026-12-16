@@ -32,6 +32,8 @@ class ExplainerReaderModule : Module() {
 
 @SuppressLint("SetJavaScriptEnabled")
 class ExplainerReaderView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  override val shouldUseAndroidLayout = true
+
   private val onUnavailable by EventDispatcher()
   private val onReaderEvent by EventDispatcher()
   private var documentRevision = 0
@@ -75,11 +77,7 @@ class ExplainerReaderView(context: Context, appContext: AppContext) : ExpoView(c
   }
 
   init {
-    addView(webView)
-  }
-
-  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-    webView?.layout(0, 0, right - left, bottom - top)
+    addView(webView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
   }
 
   fun load(next: String) {
