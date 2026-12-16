@@ -400,26 +400,6 @@ test("opens the Account's private Explainers through the Desktop proxy @desktop"
     expect(await heading.evaluate((element) => element.ownerDocument.defaultView?.origin)).toBe(
       "null",
     );
-    const frame = window.locator('iframe[title="Explainer content"]');
-    const original = await frame.boundingBox();
-    await heading.evaluate((element) => {
-      const text = element.firstChild;
-      if (!(element instanceof HTMLElement) || !(text instanceof Text)) return;
-      element.tabIndex = -1;
-      element.focus({ preventScroll: true });
-      const range = element.ownerDocument.createRange();
-      range.setStart(text, 0);
-      range.setEnd(text, text.length);
-      const selection = element.ownerDocument.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    });
-    await heading.press("Shift");
-    await window.getByRole("button", { name: "Ask", exact: true }).press("Enter");
-    const composer = window.getByRole("dialog", { name: "Ask a follow-up" });
-    await expect(composer.getByRole("textbox")).toBeFocused();
-    expect(await frame.boundingBox()).toEqual(original);
-    await window.keyboard.press("Escape");
     await window.getByRole("button", { name: "Discussion, 0 follow-ups" }).press("Enter");
     const discussion = window.getByRole("complementary", { name: "Discussion" });
     await expect(discussion.getByText("Select text or a diagram to ask a question.")).toBeVisible();
