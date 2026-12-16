@@ -385,6 +385,7 @@ pub async fn serve_authenticated_mux_session_with_options(
         SessionCaller::Local(peer.clone()),
     );
     register_conversations_handlers(&server, Arc::clone(&state), peer.clone());
+    crate::explainer_follow_ups::register(&server, Arc::clone(&state), peer.clone());
     register_workspace_replica_handlers(&server, Arc::clone(&state), peer.clone());
     register_live_preview_rpc_handlers(
         &server,

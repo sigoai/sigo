@@ -10246,11 +10246,11 @@
         },
         {
           "state": {
-            "view": "follow-ups|answered|waiting|failed|original-removed"
+            "view": "follow-ups|original-removed"
           },
-          "what": "Answered and in-progress conversations in the same rail",
-          "reason": "The queue shows private questions, destination, withdrawal, and the versioned quote. Agent status and answers arrive with follow-up delivery.",
-          "ticket": "SIGO-919"
+          "what": "Original conversation continuation and agent questions",
+          "reason": "Follow-ups show the new agent, its terminal, and its explicit answer. Continuing the original conversation and replying to agent questions arrive with original conversation delivery.",
+          "ticket": "SIGO-921"
         }
       ]
     },
@@ -10292,11 +10292,11 @@
         },
         {
           "state": {
-            "view": "follow-ups|answered|waiting|failed|original-removed"
+            "view": "follow-ups|original-removed"
           },
-          "what": "Answered and in-progress conversations in the same rail",
-          "reason": "The queue shows private questions, destination, withdrawal, and the versioned quote. Agent status and answers arrive with follow-up delivery.",
-          "ticket": "SIGO-919"
+          "what": "Original conversation continuation and agent questions",
+          "reason": "Follow-ups show the new agent, its terminal, and its explicit answer. Continuing the original conversation and replying to agent questions arrive with original conversation delivery.",
+          "ticket": "SIGO-921"
         }
       ]
     },
@@ -10757,9 +10757,9 @@
           "state": {
             "view": "ask|ask-waiting|follow-ups"
           },
-          "what": "Agent identity and later follow-up states",
-          "reason": "The reader shows available computers and the queue states saved by the Service. Agent delivery and answer provenance arrive with Host processing.",
-          "ticket": "SIGO-919"
+          "what": "Original conversation labels and follow-up revision navigation",
+          "reason": "The reader shows delivery state and New agent answers. It identifies the resulting version by number, and original conversation prediction and continuation arrive separately.",
+          "ticket": "SIGO-921"
         }
       ],
       "fixture": "manual:verify-mobile"
@@ -10819,9 +10819,9 @@
           "state": {
             "view": "ask|ask-waiting|follow-ups"
           },
-          "what": "Agent identity and later follow-up states",
-          "reason": "The reader shows available computers and the queue states saved by the Service. Agent delivery and answer provenance arrive with Host processing.",
-          "ticket": "SIGO-919"
+          "what": "Original conversation labels and follow-up revision navigation",
+          "reason": "The reader shows delivery state and New agent answers. It identifies the resulting version by number, and original conversation prediction and continuation arrive separately.",
+          "ticket": "SIGO-921"
         }
       ],
       "fixture": "manual:verify-mobile"

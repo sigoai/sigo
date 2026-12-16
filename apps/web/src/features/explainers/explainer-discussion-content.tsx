@@ -21,9 +21,11 @@ export function ExplainerDiscussionContent({
   workspaceName,
   inactive,
   searchMatch,
+  openVersion,
 }: {
   displayed: ExplainerVersion;
   inactive: boolean;
+  openVersion: (version: number) => void;
   searchMatch?: string | undefined;
   discussion: ReturnType<typeof useExplainerDiscussion>;
   comments: ReturnType<typeof useExplainerComments>;
@@ -119,6 +121,7 @@ export function ExplainerDiscussionContent({
               items={discussion.items}
               computers={discussion.directory}
               marks={discussion.marks}
+              openVersion={openVersion}
               withdraw={(item) => discussion.mutation.mutate({ kind: "withdraw", item })}
               failed={discussion.failed || (!discussion.activeDraft && discussion.mutation.isError)}
               pending={discussion.pending || discussion.mutation.isPending}
@@ -126,7 +129,9 @@ export function ExplainerDiscussionContent({
                 discussion.retargeting?.followUpId === item.followUpId ? (
                   <div className="flex w-full flex-wrap items-center gap-1">
                     <ComputerPicker
-                      computers={discussion.directory.filter(({ id }) => id !== item.environmentId)}
+                      computers={discussion.directory.filter(
+                        ({ id }) => item.status === "failed" || id !== item.environmentId,
+                      )}
                       selected={discussion.target?.id ?? ""}
                       onSelect={discussion.choose}
                     />
@@ -137,7 +142,7 @@ export function ExplainerDiscussionContent({
                       onClick={discussion.retarget}
                       disabled={discussion.trust !== "trusted" || discussion.mutation.isPending}
                     >
-                      Change
+                      {item.status === "failed" ? "Send" : "Change"}
                     </Button>
                     <Button
                       type="button"
@@ -161,7 +166,7 @@ export function ExplainerDiscussionContent({
                     onClick={() => discussion.startRetarget(item)}
                     disabled={discussion.mutation.isPending}
                   >
-                    Change computer
+                    {item.status === "failed" ? "Try again" : "Change computer"}
                   </Button>
                 )
               }

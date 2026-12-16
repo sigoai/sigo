@@ -1,0 +1,370 @@
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rusqlite::{Connection, OptionalExtension as _, params};
+use serde::{Deserialize, Serialize};
+use sigo_service_client::explainer_delivery::{FollowUpClaim, FollowUpOutcome, FollowUpTerminal};
+use sigo_service_client::explainers::{ExplainerPublication, PublishExplainer};
+
+use super::proof::digest;
+use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(super) struct Provenance {
+    pub repo: PathBuf,
+    pub commit: String,
+    pub agent: String,
+    pub core: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(super) struct Attempt {
+    pub claim: FollowUpClaim,
+    pub phase: Phase,
+    pub core_id: Option<String>,
+    pub pane_created_at: Option<u64>,
+    pub terminal: Option<FollowUpTerminal>,
+    pub outcome: Option<FollowUpOutcome>,
+    pub reported: bool,
+    #[serde(default)]
+    pub bundle_cleaned: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(super) enum Phase {
+    Reserved,
+    LaunchIntent,
+    Active,
+    Settled,
+}
+
+pub(super) fn directory(state: &Path) -> io::Result<PathBuf> {
+    let dir = state.join("explainer-follow-ups");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+        let mut builder = fs::DirBuilder::new();
+        builder.mode(0o700);
+        if let Err(error) = builder.create(&dir)
+            && error.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(error);
+        }
+        let metadata = fs::symlink_metadata(&dir)?;
+        // SAFETY: geteuid has no preconditions.
+        if !metadata.is_dir()
+            || metadata.mode() & 0o077 != 0
+            || metadata.uid() != unsafe { libc::geteuid() }
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Unsafe follow-up directory",
+            ));
+        }
+    }
+    Ok(dir)
+}
+
+pub(super) fn scope(link: &LinkedEnvironmentSnapshot) -> String {
+    serde_json::json!([
+        link.service_origin,
+        link.account_id,
+        link.environment_id,
+        link.linked_at
+    ])
+    .to_string()
+}
+
+pub(super) fn open(state: &Path) -> io::Result<Connection> {
+    let path = directory(state)?.join("ledger.sqlite");
+    let connection = Connection::open(path).map_err(io::Error::other)?;
+    connection
+        .busy_timeout(Duration::from_secs(2))
+        .map_err(io::Error::other)?;
+    connection
+        .execute_batch(
+            "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = FULL;
+         CREATE TABLE IF NOT EXISTS follow_up_provenance (
+           scope TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL,
+           html TEXT NOT NULL, note TEXT NOT NULL, data TEXT NOT NULL,
+           PRIMARY KEY (scope, id, version)
+         );
+         CREATE TABLE IF NOT EXISTS follow_up_attempts (
+           scope TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL,
+           PRIMARY KEY (scope, id, revision),
+           UNIQUE (id, revision)
+         );
+         CREATE INDEX IF NOT EXISTS follow_up_attempt_publish
+           ON follow_up_attempts(scope, json_extract(data, '$.claim.attempt'));
+         CREATE TABLE IF NOT EXISTS follow_up_revisions (
+           scope TEXT NOT NULL, attempt TEXT NOT NULL, claim TEXT NOT NULL,
+           version INTEGER NOT NULL, reported INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY (scope, attempt)
+         );",
+        )
+        .map_err(io::Error::other)?;
+    Ok(connection)
+}
+
+pub fn record_publication(
+    state_dir: &Path,
+    service_origin: &str,
+    account_id: &str,
+    input: &PublishExplainer<'_>,
+    receipt: &ExplainerPublication,
+) -> io::Result<()> {
+    let Some(link) = read_environment_snapshot(state_dir).map_err(io::Error::other)? else {
+        return Ok(());
+    };
+    if link.unlinked_at.is_some()
+        || link.account_id != account_id
+        || link.service_origin != service_origin
+    {
+        return Ok(());
+    }
+    let scope = scope(&link);
+    let db = open(state_dir)?;
+    record_revision(&db, &scope, input.publish_id, receipt)?;
+    let Some(origin) = input.origin else {
+        return Ok(());
+    };
+    let (Some(environment), Some(repo), Some(conversation), Some(terminal)) = (
+        &origin.environment_id,
+        &origin.repository,
+        &origin.conversation,
+        &origin.terminal,
+    ) else {
+        return Ok(());
+    };
+    if link.environment_id != *environment
+        || !matches!(conversation.agent.as_str(), "claude-code" | "codex")
+    {
+        return Ok(());
+    }
+    let repo_root = match fs::canonicalize(&repo.root) {
+        Ok(path) if path.is_dir() => path,
+        _ => return Ok(()),
+    };
+    let provenance = Provenance {
+        repo: repo_root,
+        commit: repo.commit.clone(),
+        agent: conversation.agent.clone(),
+        core: terminal.core_id.clone(),
+    };
+    db.execute(
+        "INSERT OR IGNORE INTO follow_up_provenance(scope, id, version, html, note, data) VALUES (?, ?, ?, ?, ?, ?)",
+        params![scope, receipt.id, receipt.version, digest(input.html), digest(input.source_note), serde_json::to_string(&provenance)?],
+    ).map_err(io::Error::other)?;
+    Ok(())
+}
+
+pub(super) fn provenance(
+    db: &Connection,
+    scope: &str,
+    id: &str,
+    version: u64,
+    html: &str,
+    note: &str,
+) -> io::Result<Option<Provenance>> {
+    let version = i64::try_from(version).map_err(io::Error::other)?;
+    let data: Option<String> = db.query_row(
+        "SELECT data FROM follow_up_provenance WHERE scope = ? AND id = ? AND version = ? AND html = ? AND note = ?",
+        params![scope, id, version, html, note], |row| row.get(0),
+    ).optional().map_err(io::Error::other)?;
+    data.map(|data| serde_json::from_str(&data).map_err(io::Error::other))
+        .transpose()
+}
+
+pub(super) fn reserve(db: &Connection, scope: &str, attempt: &Attempt) -> io::Result<bool> {
+    let revision = i64::try_from(attempt.claim.revision).map_err(io::Error::other)?;
+    let rows = db.execute(
+        "INSERT OR IGNORE INTO follow_up_attempts(scope, id, revision, data) VALUES (?, ?, ?, ?)",
+        params![scope, attempt.claim.follow_up_id, revision, serde_json::to_string(attempt)?],
+    ).map_err(io::Error::other)?;
+    Ok(rows == 1)
+}
+
+pub(super) fn save(
+    db: &Connection,
+    scope: &str,
+    prior: &Attempt,
+    next: &Attempt,
+) -> io::Result<bool> {
+    let revision = i64::try_from(prior.claim.revision).map_err(io::Error::other)?;
+    let rows = db.execute(
+        "UPDATE follow_up_attempts SET data = ? WHERE scope = ? AND id = ? AND revision = ? AND data = ?",
+        params![serde_json::to_string(next)?, scope, prior.claim.follow_up_id, revision, serde_json::to_string(prior)?],
+    ).map_err(io::Error::other)?;
+    Ok(rows == 1)
+}
+
+pub(super) fn outstanding(db: &Connection, scope: &str) -> io::Result<Vec<Attempt>> {
+    let mut query = db
+        .prepare(
+            "SELECT data FROM follow_up_attempts WHERE scope = ? AND NOT (
+          json_extract(data, '$.phase') = 'Settled' AND json_extract(data, '$.reported') = 1
+          AND json_extract(data, '$.bundle_cleaned') = 1
+         ) ORDER BY rowid",
+        )
+        .map_err(io::Error::other)?;
+    let rows = query
+        .query_map([scope], |row| row.get::<_, String>(0))
+        .map_err(io::Error::other)?;
+    rows.map(|row| {
+        let data = row.map_err(io::Error::other)?;
+        serde_json::from_str(&data).map_err(io::Error::other)
+    })
+    .collect()
+}
+
+pub(super) fn for_pane(
+    db: &Connection,
+    scope: &str,
+    core: &str,
+    address: &str,
+    created: u64,
+) -> io::Result<Option<Attempt>> {
+    let created = i64::try_from(created).map_err(io::Error::other)?;
+    let data: Option<String> = db
+        .query_row(
+            "SELECT data FROM follow_up_attempts WHERE scope = ?
+          AND json_extract(data, '$.terminal.coreId') = ?
+          AND json_extract(data, '$.terminal.address') = ?
+          AND json_extract(data, '$.pane_created_at') = ?",
+            params![scope, core, address, created],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(io::Error::other)?;
+    data.map(|value| serde_json::from_str(&value).map_err(io::Error::other))
+        .transpose()
+}
+
+fn record_revision(
+    db: &Connection,
+    scope: &str,
+    publish_id: &str,
+    receipt: &ExplainerPublication,
+) -> io::Result<()> {
+    let data: Option<String> = db.query_row(
+        "SELECT data FROM follow_up_attempts WHERE scope = ? AND json_extract(data, '$.claim.attempt') = ?",
+        params![scope, publish_id], |row| row.get(0),
+    ).optional().map_err(io::Error::other)?;
+    let Some(data) = data else { return Ok(()) };
+    let attempt: Attempt = serde_json::from_str(&data)?;
+    if attempt.claim.id != receipt.id {
+        return Err(io::Error::other("Publication belongs to another Explainer"));
+    }
+    db.execute(
+        "INSERT OR IGNORE INTO follow_up_revisions(scope, attempt, claim, version) VALUES (?, ?, ?, ?)",
+        params![scope, publish_id, serde_json::to_string(&attempt.claim)?, receipt.version],
+    ).map_err(io::Error::other)?;
+    Ok(())
+}
+
+pub(super) fn revisions(db: &Connection, scope: &str) -> io::Result<Vec<(FollowUpClaim, u32)>> {
+    let mut query = db.prepare(
+        "SELECT claim, version FROM follow_up_revisions WHERE scope = ? AND reported = 0 ORDER BY rowid LIMIT 32",
+    ).map_err(io::Error::other)?;
+    let rows = query
+        .query_map([scope], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
+        })
+        .map_err(io::Error::other)?;
+    rows.map(|row| {
+        let (claim, version) = row.map_err(io::Error::other)?;
+        Ok((serde_json::from_str(&claim)?, version))
+    })
+    .collect()
+}
+
+pub(super) fn revision_reported(db: &Connection, scope: &str, attempt: &str) -> io::Result<()> {
+    db.execute(
+        "UPDATE follow_up_revisions SET reported = 1 WHERE scope = ? AND attempt = ?",
+        params![scope, attempt],
+    )
+    .map_err(io::Error::other)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reservation_survives_restart_and_answer_wins_stale_terminal_exit() {
+        let state =
+            std::env::temp_dir().join(format!("sigo-follow-up-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&state).unwrap();
+        let scope = "linked-environment";
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let mut attempt = Attempt {
+            claim: FollowUpClaim {
+                id: uuid::Uuid::new_v4().to_string(),
+                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                revision: 1,
+                attempt: nonce.clone(),
+            },
+            phase: Phase::Reserved,
+            core_id: None,
+            pane_created_at: None,
+            terminal: None,
+            outcome: None,
+            reported: false,
+            bundle_cleaned: false,
+        };
+        {
+            let db = open(&state).unwrap();
+            assert!(reserve(&db, scope, &attempt).unwrap());
+            let initial = attempt.clone();
+            attempt.phase = Phase::LaunchIntent;
+            assert!(save(&db, scope, &initial, &attempt).unwrap());
+        }
+        {
+            let db = open(&state).unwrap();
+            assert!(!reserve(&db, scope, &attempt).unwrap());
+            assert!(!reserve(&db, "relinked-environment", &attempt).unwrap());
+            let prior = outstanding(&db, scope).unwrap().pop().unwrap();
+            assert_eq!(prior.phase, Phase::LaunchIntent);
+            assert_eq!(prior.claim.attempt, nonce);
+
+            let terminal = FollowUpTerminal {
+                core_id: "local".into(),
+                address: "t1".into(),
+            };
+            attempt.phase = Phase::Active;
+            attempt.pane_created_at = Some(42);
+            attempt.terminal = Some(terminal.clone());
+            attempt.outcome = Some(FollowUpOutcome::Active { terminal });
+            assert!(save(&db, scope, &prior, &attempt).unwrap());
+            assert!(for_pane(&db, scope, "local", "t1", 41).unwrap().is_none());
+            assert!(
+                for_pane(&db, "another-account", "local", "t1", 42)
+                    .unwrap()
+                    .is_none()
+            );
+            let mut answered = for_pane(&db, scope, "local", "t1", 42).unwrap().unwrap();
+            answered.phase = Phase::Settled;
+            answered.outcome = Some(FollowUpOutcome::Answered {
+                answer: "Explicit answer".into(),
+            });
+            assert!(save(&db, scope, &attempt, &answered).unwrap());
+            assert!(!save(&db, scope, &attempt, &prior).unwrap());
+
+            let receipt = ExplainerPublication {
+                id: attempt.claim.id.clone(),
+                version: 2,
+                warning: None,
+            };
+            record_revision(&db, scope, &nonce, &receipt).unwrap();
+            record_revision(&db, scope, &nonce, &receipt).unwrap();
+            assert_eq!(revisions(&db, scope).unwrap(), vec![(attempt.claim, 2)]);
+            revision_reported(&db, scope, &nonce).unwrap();
+            assert!(revisions(&db, scope).unwrap().is_empty());
+        }
+        fs::remove_dir_all(state).unwrap();
+    }
+}

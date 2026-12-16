@@ -12,6 +12,8 @@ import { z } from "zod";
 
 import { openDatabase } from "../src/database.ts";
 import { createTestAccount, createTestSession } from "./accounts.ts";
+import { signEnvRequest } from "./cloud-environment-helpers.ts";
+import { createEnvironment } from "./environments.ts";
 import { startService, type TestService } from "./service.ts";
 
 const base = "/v1/explainers";
@@ -176,4 +178,126 @@ it("queues one signed question across retries and devices, then retargets and wi
   expect((await post(`${base}/${id}/restore`, { deletedAt })).status).toBe(200);
   const recovered = await service.fetch(path, { headers: authorization(owner.sessionToken) });
   expect(await recovered.json()).toMatchObject({ items: [{ ...changed, status: "withdrawn" }] });
+});
+
+it("delivers one signed attempt only to its linked Computer and fences the result", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const db = openDatabase(await service.d1());
+  const owner = await createTestAccount(db.$client);
+  const target = createEnvironment();
+  const other = createEnvironment();
+  for (const environment of [target, other]) {
+    expect(
+      await linkEnvironment(db, {
+        environmentId: environment.id,
+        accountId: owner.accountId,
+        publicKey: environment.publicKey,
+      }),
+    ).toBe("linked");
+  }
+  function post(path: string, value: unknown, auth = authorization(owner.sessionToken)) {
+    return service!.fetch(path, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify(value),
+    });
+  }
+  function delivery(environment: typeof target, operation: string, value: unknown) {
+    const path = `${base}/delivery/${environment.id}/${operation}`;
+    return post(path, value, {
+      Authorization: signEnvRequest(environment, "POST", path, JSON.stringify(value)),
+    });
+  }
+  const published = await post(base, { title: "Sync", html, sourceNote });
+  expect(published.status).toBe(201);
+  const { id } = z.object({ id: z.uuid() }).parse(await published.json());
+  const followUpId = crypto.randomUUID();
+  const intent: FollowUpIntent = {
+    id,
+    followUpId,
+    revision: 1,
+    version: 1,
+    environmentId: target.id,
+    htmlDigest: await followUpHash(html),
+    sourceNoteDigest: await followUpHash(sourceNote),
+    anchor: {
+      kind: "text",
+      path: "/p[1]",
+      start: 12,
+      end: 20,
+      quote: "recorded",
+      prefix: "Changes are ",
+      suffix: " in sequence.",
+      uniqueAtCapture: true,
+    },
+    question: "Can the cursor skip changes?",
+  };
+  const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const signed = {
+    ...intent,
+    publicKey: keys.publicKey.export({ format: "jwk" }),
+    signature: normalizeFollowUpSignature(
+      new Uint8Array(
+        signP256("sha256", followUpSigningBytes(owner.accountId, intent), {
+          key: keys.privateKey,
+          dsaEncoding: "ieee-p1363",
+        }),
+      ).buffer,
+    ),
+  };
+  const ownerPath = `${base}/${id}/follow-ups`;
+  expect((await post(ownerPath, signed)).status).toBe(201);
+
+  expect((await post(`${base}/delivery/${target.id}/pull`, {})).status).toBe(401);
+  expect(await (await delivery(other, "pull", {})).json()).toEqual({ job: null });
+  const pulled = await delivery(target, "pull", {});
+  expect(pulled.status).toBe(200);
+  expect(await pulled.json()).toMatchObject({ job: { intent: signed, html, sourceNote } });
+
+  const claim = { id, followUpId, revision: 1, attempt: crypto.randomUUID() };
+  expect((await delivery(other, "claim", claim)).status).toBe(409);
+  expect((await delivery(target, "claim", claim)).status).toBe(200);
+  expect((await delivery(target, "claim", claim)).status).toBe(200);
+  expect((await delivery(target, "claim", { ...claim, attempt: crypto.randomUUID() })).status).toBe(
+    409,
+  );
+  expect((await post(`${ownerPath}/${followUpId}/withdraw`, { revision: 1 })).status).toBe(409);
+  expect(await (await delivery(target, "pull", {})).json()).toEqual({ job: null });
+
+  const outcome = { ...claim, state: "answered", answer: "The cursor is monotonic." };
+  expect((await delivery(other, "outcome", outcome)).status).toBe(409);
+  expect((await delivery(target, "outcome", outcome)).status).toBe(200);
+  expect((await delivery(target, "outcome", outcome)).status).toBe(200);
+  expect(
+    (await delivery(target, "outcome", { ...outcome, answer: "A different answer" })).status,
+  ).toBe(409);
+  const revised = { ...claim, state: "revision", version: 2 };
+  expect((await delivery(target, "outcome", revised)).status).toBe(409);
+  const unrelated = await post(base, { id, title: "Unrelated edit", html, sourceNote });
+  expect(unrelated.status).toBe(201);
+  expect((await delivery(target, "outcome", revised)).status).toBe(409);
+  const linked = await post(base, {
+    id,
+    publishId: claim.attempt,
+    title: "Follow-up clarification",
+    html,
+    sourceNote,
+  });
+  expect(linked.status).toBe(201);
+  expect(await linked.json()).toMatchObject({ id, version: 3 });
+  expect((await delivery(other, "outcome", { ...revised, version: 3 })).status).toBe(409);
+  expect((await delivery(target, "outcome", { ...revised, version: 3 })).status).toBe(200);
+  expect((await delivery(target, "outcome", { ...revised, version: 3 })).status).toBe(200);
+  const read = await service.fetch(ownerPath, { headers: authorization(owner.sessionToken) });
+  expect(await read.json()).toMatchObject({
+    items: [
+      {
+        followUpId,
+        status: "answered",
+        responder: "new-agent",
+        answer: outcome.answer,
+        publishedVersion: 3,
+      },
+    ],
+  });
 });

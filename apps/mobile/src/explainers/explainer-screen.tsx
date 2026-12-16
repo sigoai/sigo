@@ -1,5 +1,6 @@
 import { mobileExplainerDocument } from "@sigo/explainers/client";
 import { EXPLAINER_RETENTION_MS } from "@sigo/explainers/contract";
+import type { TerminalReference } from "@sigo/terminals/contract";
 import { use, useMemo, useState } from "react";
 import {
   Alert,
@@ -202,10 +203,12 @@ function Reader({
   service,
   target,
   onBack,
+  openTerminal,
 }: {
   service: URL;
   target: MobileExplainerTarget;
   onBack: (() => void) | undefined;
+  openTerminal?: ((reference: TerminalReference) => void) | undefined;
 }) {
   const {
     accountId,
@@ -291,6 +294,7 @@ function Reader({
             documentKey={`${body.version.version}:${fontScale}`}
             find={term}
             onUnavailable={() => setUnavailable(true)}
+            openTerminal={openTerminal}
           />
         ) : (
           <NativeExplainerReader
@@ -364,18 +368,20 @@ export function MobileExplainerScreen({
   target,
   onBack,
   onCloseReview,
+  openTerminal,
 }: {
   service: URL;
   target: MobileExplainerTarget | undefined;
   onBack: (() => void) | undefined;
   onCloseReview: () => void;
+  openTerminal?: ((reference: TerminalReference) => void) | undefined;
 }) {
   if (target?.review)
     return (
       <ReviewDestination service={service} id={target.id} onBack={onBack} onClose={onCloseReview} />
     );
   return target ? (
-    <Reader service={service} target={target} onBack={onBack} />
+    <Reader service={service} target={target} onBack={onBack} openTerminal={openTerminal} />
   ) : (
     <List service={service} onBack={onBack} />
   );

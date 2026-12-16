@@ -1155,7 +1155,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 - Comment-to-agent handoff and addressed-version labels. Reason: Workspace discussion supports posting, replies, and resolution. Converting a comment to a follow-up, posting the answer back, and recording the addressed version ship together. (SIGO-922 · Desktop view=ask-about-comment / answer-for-comment / comment-thread, Web view=ask-about-comment / answer-for-comment / comment-thread)
 - Original conversation and agent labels. Reason: The reader identifies the selected Computer and the owner audience. Older and API-published pages have no original conversation or agent metadata. (SIGO-914 · Desktop view=ask / ask-new-agent / ask-untrusted / ask-waiting, Web view=ask / ask-new-agent / ask-untrusted / ask-waiting)
 - Terminal Peek entry. Reason: The private Account reader supports asking. Terminal publishing and the ready card provide the Peek entry. (SIGO-917 · Desktop view=peek-ask, Web view=peek-ask)
-- Answered and in-progress conversations in the same rail. Reason: The queue shows private questions, destination, withdrawal, and the versioned quote. Agent status and answers arrive with follow-up delivery. (SIGO-919 · Desktop view=follow-ups / answered / waiting / failed / original-removed, Web view=follow-ups / answered / waiting / failed / original-removed)
+- Original conversation continuation and agent questions. Reason: Follow-ups show the new agent, its terminal, and its explicit answer. Continuing the original conversation and replying to agent questions arrive with original conversation delivery. (SIGO-921 · Desktop view=follow-ups / original-removed, Web view=follow-ups / original-removed)
 
 ### Desktop · Explainer Workspace (DeskExplainerWorkspace)
 
@@ -1187,7 +1187,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 - Changed source files. Reason: The menu shows version, source note, and find. Source comparison metadata arrives in the source change ticket. (SIGO-918 · iOS view=menu)
 - Repository and activity metadata. Reason: The Explainer list uses the available title, thumbnail, date, and author. Repository and Inbox activity producers arrive in later tickets. (SIGO-913 · iOS view=list / list-shared / search)
 - Inbox request entry. Reason: The Explainer reader destination is ready for the Account Inbox request producer. (SIGO-920 · iOS view=inbox-request)
-- Agent identity and later follow-up states. Reason: The reader shows available computers and the queue states saved by the Service. Agent delivery and answer provenance arrive with Host processing. (SIGO-919 · iOS view=ask / ask-waiting / follow-ups)
+- Original conversation labels and follow-up revision navigation. Reason: The reader shows delivery state and New agent answers. It identifies the resulting version by number, and original conversation prediction and continuation arrive separately. (SIGO-921 · iOS view=ask / ask-waiting / follow-ups)
 
 ### Android · Explainers (AndroidExplainers)
 
@@ -1196,7 +1196,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 - Changed source files. Reason: The menu shows version, source note, and find. Source comparison metadata arrives in the source change ticket. (SIGO-918 · Android view=menu)
 - Repository and activity metadata. Reason: The Explainer list uses the available title, thumbnail, date, and author. Repository and Inbox activity producers arrive in later tickets. (SIGO-913 · Android view=list / list-shared / search)
 - Inbox request entry. Reason: The Explainer reader destination is ready for the Account Inbox request producer. (SIGO-920 · Android view=inbox-request)
-- Agent identity and later follow-up states. Reason: The reader shows available computers and the queue states saved by the Service. Agent delivery and answer provenance arrive with Host processing. (SIGO-919 · Android view=ask / ask-waiting / follow-ups)
+- Original conversation labels and follow-up revision navigation. Reason: The reader shows delivery state and New agent answers. It identifies the resulting version by number, and original conversation prediction and continuation arrive separately. (SIGO-921 · Android view=ask / ask-waiting / follow-ups)
 
 <!-- design:exceptions:end -->
 

@@ -564,6 +564,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand();
     cloud_host.spawn(shutdown_rx.clone());
+    crate::explainer_follow_ups::spawn(Arc::clone(&rpc_state), shutdown_rx.clone());
     spawn_relay_supervisor(rpc_state, shutdown_rx);
 
     // Log only the loopback origin and socket path, never the local owner secret or workbench URL.

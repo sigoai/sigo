@@ -13,6 +13,7 @@ pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;
 pub mod environment_projection;
+pub mod explainer_follow_ups;
 pub mod files;
 pub mod handoff;
 pub mod health;

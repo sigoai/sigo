@@ -3,6 +3,7 @@ pub mod cloud;
 pub mod documents;
 pub mod environments;
 pub mod error;
+pub mod explainer_delivery;
 pub mod explainers;
 pub mod origin;
 pub mod pat;
