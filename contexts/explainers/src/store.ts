@@ -111,7 +111,8 @@ export class ExplainerKernel {
   ): ExplainerResultPromise<ExplainerVersionKey> {
     this.sync.ensureMigrated();
     if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
-    if (input.id && readExplainerSummary(this.sqlite, input.id)?.deletedAt != null)
+    const previous = input.id ? readExplainerSummary(this.sqlite, input.id) : undefined;
+    if (input.id && (!previous || previous.deletedAt != null))
       return { ok: false, code: "NOT_FOUND" };
     const digest = input.publishId ? await publicationDigest(input) : undefined;
     if (input.publishId) {
@@ -128,9 +129,6 @@ export class ExplainerKernel {
           : { ok: false, code: "PUBLISH_ID_CONFLICT" };
       }
     }
-    const previous = input.id ? readExplainerSummary(this.sqlite, input.id) : undefined;
-    if (input.id && (!previous || previous.deletedAt != null))
-      return { ok: false, code: "NOT_FOUND" };
     const id = previous?.id ?? crypto.randomUUID();
     const version = (previous?.version ?? 0) + 1;
     const now = Date.now();
