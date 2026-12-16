@@ -245,6 +245,12 @@ async function sharedEntry(
       liveAuthor: () => liveAuthor(deps, workspaceId, resolvedEntry),
       historyDays: deps.historyDays,
     });
+  const sourceComparison = new URL(request.url).searchParams.get("sourceComparison");
+  if (entry.copyState === "retained" && sourceComparison !== null) {
+    return (await findWorkspace(deps.db, deps.accountId, workspaceId))
+      ? Response.json({ changed: null })
+      : gone();
+  }
   if (entry.copyState === "retained")
     return handleRetainedExplainer(request, deps, workspaceId, entry, roster.rosterVersion);
   if (request.method === "POST") {
@@ -265,6 +271,18 @@ async function sharedEntry(
   async function canReadLive() {
     if (!(await findWorkspace(deps.db, deps.accountId, workspaceId))) return gone();
     return (await liveAuthor(deps, workspaceId, resolvedEntry)) ? null : code(503, "COPY_PENDING");
+  }
+  if (sourceComparison !== null) {
+    if (sourceComparison !== "1" || !key?.success) return code(400, "INVALID_REQUEST");
+    const value = await store.sharedSourceComparison(
+      { id: entry.id, version: key.data },
+      workspaceId,
+      entryId,
+      await deps.historyDays(entry.authorId),
+    );
+    const denial = await canReadLive();
+    if (denial) return denial;
+    return value ? Response.json(value) : gone();
   }
   const thumbnail = params.get("thumbnail");
   if (thumbnail !== null) {
@@ -305,6 +323,7 @@ async function sharedEntry(
     entryId,
     projectId: entry.projectId,
     authorName: name || "Workspace member",
+    ...(entry.authorId === deps.accountId && { ownerExplainerId: entry.id }),
   });
 }
 

@@ -77,3 +77,16 @@ test("proxies authenticated read-only Explainer mention lookups", () => {
   expect(isExplainerProxyPath(`${path}/${id}/thumbnail`, "GET")).toBe(false);
   expect(isPublicAccountProxyPath(path)).toBe(false);
 });
+
+test("allows owner comparison writes and selected Workspace version count reads", () => {
+  const id = "01941234-5678-7abc-8def-0123456789ab";
+  const owner = `/v1/explainers/${id}/versions/2/source-comparison`;
+  const shared = `/v1/explainers/shared/workspace/${id}?version=2&sourceComparison=1`;
+  expect(isExplainerProxyPath(owner, "GET")).toBe(true);
+  expect(isExplainerProxyPath(owner, "PUT")).toBe(true);
+  expect(isExplainerProxyPath(owner, "POST")).toBe(false);
+  expect(isExplainerProxyPath(`${owner}/diff`, "GET")).toBe(false);
+  expect(isExplainerProxyPath(shared, "GET")).toBe(true);
+  expect(isExplainerProxyPath(shared, "PUT")).toBe(false);
+  expect(isExplainerProxyPath(shared.replace("version=2&", ""), "GET")).toBe(false);
+});

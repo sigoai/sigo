@@ -10518,11 +10518,11 @@
       "exceptions": [
         {
           "state": {
-            "view": "sources|sources-unchanged|sources-unavailable|no-sources|checked"
+            "view": "sources|sources-unchanged|no-sources|checked"
           },
-          "what": "Source file comparison",
-          "reason": "Source file status and actions arrive with repository comparison.",
-          "ticket": "SIGO-918"
+          "what": "Agent verification",
+          "reason": "Check against current code starts an explicit agent request and follows the source comparison controls.",
+          "ticket": "SIGO-922"
         },
         {
           "state": {
@@ -10557,7 +10557,7 @@
     {
       "board": "DeskExplainerReader",
       "state": {
-        "view": "private|shared|member|light-page|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
+        "view": "private|shared|member|light-page|new-version|differences|history|history-limited|earlier-version|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
       },
       "platform": "web",
       "target": {
@@ -10568,11 +10568,11 @@
       "exceptions": [
         {
           "state": {
-            "view": "sources|sources-unchanged|sources-unavailable|no-sources|checked"
+            "view": "checked"
           },
-          "what": "Source file comparison",
-          "reason": "Source file status and actions arrive with repository comparison.",
-          "ticket": "SIGO-918"
+          "what": "Agent verification",
+          "reason": "Check against current code starts an explicit agent request and follows the source comparison controls.",
+          "ticket": "SIGO-922"
         },
         {
           "state": {
@@ -10589,6 +10589,28 @@
           "what": "Workspace tab order",
           "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
           "ticket": "SIGO-907"
+        }
+      ]
+    },
+    {
+      "board": "DeskExplainerReader",
+      "state": {
+        "view": "sources|sources-unchanged|sources-unavailable|no-sources"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-source-popover.tsx#ExplainerSourcePopover"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainer-sources.spec.ts#shows source statuses and keeps the last comparison when no Computer is online",
+      "exceptions": [
+        {
+          "state": {
+            "view": "sources|sources-unchanged|no-sources"
+          },
+          "what": "Agent verification",
+          "reason": "Check against current code starts an explicit agent request and follows the source comparison controls.",
+          "ticket": "SIGO-922"
         }
       ]
     },
@@ -10786,7 +10808,7 @@
             "view": "menu"
           },
           "what": "Changed source files",
-          "reason": "The menu shows version, source note, and find. Source comparison metadata arrives in the source change ticket.",
+          "reason": "The phone menu shows version, source note, and find. Source comparison opens in the Web and Desktop reader.",
           "ticket": "SIGO-918"
         },
         {
@@ -10848,7 +10870,7 @@
             "view": "menu"
           },
           "what": "Changed source files",
-          "reason": "The menu shows version, source note, and find. Source comparison metadata arrives in the source change ticket.",
+          "reason": "The phone menu shows version, source note, and find. Source comparison opens in the Web and Desktop reader.",
           "ticket": "SIGO-918"
         },
         {

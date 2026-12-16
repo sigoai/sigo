@@ -23,6 +23,7 @@ import {
   type RestoreExplainerVersion,
   type ExplainerVersion,
   type ExplainerVersionKey,
+  type ExplainerSourceComparison,
 } from "@sigo/explainers/contract";
 import {
   ExplainerKernel,
@@ -224,6 +225,30 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
     });
   }
 
+  async sourceComparison(key: ExplainerVersionKey, days: ExplainerHistoryDays) {
+    return this.kernel.sourceComparisons.read(key, days);
+  }
+
+  async recordSourceComparison(
+    key: ExplainerVersionKey,
+    days: ExplainerHistoryDays,
+    comparison: ExplainerSourceComparison,
+  ) {
+    return this.kernel.sourceComparisons.save(key, days, comparison);
+  }
+
+  async sharedSourceComparison(
+    key: ExplainerVersionKey,
+    workspaceId: string,
+    entryId: string,
+    days: ExplainerHistoryDays,
+  ) {
+    if (!this.kernel.sharing.summary(key.id, workspaceId, entryId)) return;
+    const comparison = this.kernel.sourceComparisons.read(key, days);
+    if (comparison === undefined) return;
+    return { changed: comparison?.changes.length ?? null };
+  }
+
   async sharedVersion(
     id: string,
     workspaceId: string,
@@ -243,6 +268,7 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
       version: content.value.version,
       updatedAt: content.value.publishedAt,
       latestVersion: latest.version,
+      sourceChanged: this.kernel.sourceComparisons.read(content.value, days)?.changes.length,
     };
   }
 
@@ -250,11 +276,16 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
     return this.kernel.list();
   }
 
-  version(
+  async version(
     key: ExplainerVersionKey,
     days: ExplainerHistoryDays,
   ): Promise<ExplainerResult<ExplainerVersion>> {
-    return this.kernel.version(key, days);
+    const version = await this.kernel.version(key, days);
+    if (version.ok) {
+      const sourceComparison = this.kernel.sourceComparisons.read(key, days);
+      if (sourceComparison) return { ok: true, value: { ...version.value, sourceComparison } };
+    }
+    return version;
   }
 
   async history(

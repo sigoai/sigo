@@ -48,6 +48,7 @@ const WORKSPACE_HOME = [
   /^apps\/web\/src\/features\/tasks\//,
   /^apps\/web\/src\/features\/documents\//,
   /^apps\/web\/src\/features\/explainers\/(?:explainer-share-popover|workspace-explainer-view|workspace-explainer-list|workspace-explainer-discussion|workspace-explainer-copy-menu)\.tsx$/,
+  /^apps\/web\/src\/features\/explainers\/use-workspace-explainer-source-count\.ts$/,
   /^apps\/mobile\/src\/workspaces\//,
   /^apps\/server\/src\/workspaces-api(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-explainer-(?:sharing|comments|copies)\.ts$/,
