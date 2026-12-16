@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:2941c1b005a327be`
+- Source hash: `sha256:741ff32513f410e6`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900

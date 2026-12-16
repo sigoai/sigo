@@ -353,6 +353,15 @@ test.describe("Unified contextual Right rail & Bot home (SIGO-816)", () => {
       });
       expect(mediumBox).toEqual({ top: 0, bottom: 900, right: 840, width: 340 });
 
+      await page.setViewportSize({ width: 840, height: 420 });
+      await homePanel.getByRole("button", { name: "Bot settings" }).click();
+      await homePanel.locator('[data-slot="bot-home-scroll"]').hover();
+      const thumb = homePanel.locator('[data-slot="rail-scrollbar-thumb"]');
+      await expect(thumb).toBeVisible();
+      const thumbBox = (await thumb.boundingBox())!;
+      expect(thumbBox.x + thumbBox.width).toBeCloseTo(mediumBox.right);
+      await page.setViewportSize({ width: 840, height: 900 });
+
       await scrim.click({ position: { x: 20, y: 450 } });
       await expect(shell).toHaveAttribute("data-right-rail", "closed");
       await expect(rightToggle).toBeFocused();
