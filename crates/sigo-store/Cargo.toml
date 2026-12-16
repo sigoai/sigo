@@ -14,7 +14,7 @@ thiserror.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
-libc.workspace = true
+sigo-platform = { workspace = true, features = ["host", "process"] }
 
 [lints]
 workspace = true

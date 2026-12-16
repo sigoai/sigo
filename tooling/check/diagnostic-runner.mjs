@@ -75,10 +75,12 @@ export function runCapturedCommand(command, args, { cwd, env } = {}) {
 /**
  * Runs a sequence of check steps, capturing all output.
  * Stops at the first failing step and writes a full log file.
+ * A step's `notices` pattern selects output lines to report even when the step passes.
  */
 export function executeDiagnosticSteps({ name, cwd, steps, packageDirs, now = () => Date.now() }) {
   const startedAt = now();
   const sections = [];
+  const notices = new Set();
   for (const step of steps) {
     const header = `=== ${step.name}: ${step.command} ${step.args.join(" ")} ===\n`;
     const result = runCapturedCommand(step.command, step.args, {
@@ -86,6 +88,11 @@ export function executeDiagnosticSteps({ name, cwd, steps, packageDirs, now = ()
       env: step.env,
     });
     sections.push(`${header}${stripAnsi(result.combined)}\n`);
+    if (step.notices) {
+      for (const line of stripAnsi(result.combined).split("\n")) {
+        if (step.notices.test(line)) notices.add(line);
+      }
+    }
     if (result.status !== 0) {
       const durationMs = now() - startedAt;
       const logPath = writeCheckLog(cwd, name, sections.join("\n"));
@@ -99,6 +106,7 @@ export function executeDiagnosticSteps({ name, cwd, steps, packageDirs, now = ()
         status: result.status,
         failedStep: step.name,
         diagnostics,
+        notices: [...notices],
         durationMs,
         logPath,
       };
@@ -109,6 +117,7 @@ export function executeDiagnosticSteps({ name, cwd, steps, packageDirs, now = ()
     status: 0,
     failedStep: null,
     diagnostics: [],
+    notices: [...notices],
     durationMs: now() - startedAt,
     logPath: null,
   };

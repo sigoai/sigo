@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 #[cfg(unix)]
-use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 
 /// Serializable metadata paired with a transferred `herdr-core` socket file descriptor.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -61,10 +61,9 @@ impl CoreConnectionHandoff {
 
     /// Reconstruct from a received `OwnedFd` and deserialized `CoreHandoffMetadata`.
     pub fn from_fd_and_metadata(fd: OwnedFd, metadata: CoreHandoffMetadata) -> Self {
-        let raw = fd.into_raw_fd();
-        // SAFETY: `fd` is a uniquely owned valid file descriptor representing a Unix stream socket
-        // transferred via `SCM_RIGHTS` or `into_fd_and_metadata`.
-        let stream = unsafe { std::os::unix::net::UnixStream::from_raw_fd(raw) };
-        Self { stream, metadata }
+        Self {
+            stream: fd.into(),
+            metadata,
+        }
     }
 }
