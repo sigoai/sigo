@@ -169,6 +169,14 @@ jobs:
       - run: pnpm proto:gen
       - uses: ./.github/actions/setup-herdr-core
       - run: pnpm rust:check
+      - name: Run property and simulation tests with the deep budget
+        # `pnpm rust:check` already ran them with the fast budget (ADR-0085).
+        if: needs.plan.outputs.force == 'true'
+        env:
+          SIGO_PROPTEST_PROFILE: deep
+        run: >-
+          cargo nextest run --locked --profile ci --workspace
+          -E 'test(/(^|::)(prop|sim)_/) | binary(/^(prop|sim)_/)'
       - name: Run herdr-client real-hc contract tests
         run: cargo test --locked -p herdr-client --test real_hc_contract -- --nocapture
       - name: Build static Linux musl release binary
@@ -199,6 +207,8 @@ jobs:
           target/x86_64-unknown-linux-musl/release/sigo
           --hc "$(command -v hc)"
       - name: Run bidirectional Rust <-> TS Secure channel differential fuzzing
+        env:
+          SIGO_FUZZ_ITERS: ${{ needs.plan.outputs.force == 'true' && '128' || '24' }}
         run: node --conditions=@sigo/source tooling/check/channel-interop.mjs
       - name: Run sigo-service-client contract tests against local Workers
         run: |
