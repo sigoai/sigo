@@ -35,9 +35,7 @@ use sigo_daemon::relay_responder::{
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, RelayHealthState, StatusRequest, StatusResponse,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_PERMISSION_DENIED, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
-};
+use sigo_protocol::{DOMAIN_CODE_OWNER_ONLY, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS};
 use sigo_rpc::RpcClient;
 use sigo_rpc::RpcError;
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
@@ -693,7 +691,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
             .unwrap_err();
         assert!(matches!(
             status_err,
-            RpcError::Status { ref domain_code, .. } if domain_code == DOMAIN_CODE_PERMISSION_DENIED
+            RpcError::Status { ref domain_code, .. } if domain_code == DOMAIN_CODE_OWNER_ONLY
         ));
         session.close("done");
     }
