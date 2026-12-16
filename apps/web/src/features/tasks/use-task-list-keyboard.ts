@@ -103,6 +103,14 @@ export function useTaskListKeyboard({
 
     if (!canMutate || !activeTaskId) return;
 
+    if (!hasModifier && !event.shiftKey && lower === "l") {
+      event.preventDefault();
+      setSelectedTaskId(activeTaskId);
+      scrollToTask(activeTaskId);
+      setActivePicker({ taskId: activeTaskId, kind: "labels" });
+      return;
+    }
+
     // Single-key row property shortcuts (`S`, `P`, `A`, `Shift D`) and Delete (`Meta+Backspace`).
     if (!hasModifier && !event.shiftKey && lower === "s") {
       event.preventDefault();

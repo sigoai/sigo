@@ -19,6 +19,7 @@ import {
 import { ProjectTaskKanban } from "./project-task-kanban.tsx";
 import { useTaskDisplayPreferences } from "./task-display-preferences.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
+import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import {
   TaskListEmptyState,
   TaskListFirstLoad,
@@ -99,6 +100,7 @@ function TaskListLoaded({
     dismissToast,
   } = useWorkspaceTasksSession();
 
+  const labels = useWorkspaceTaskLabels();
   const [scope, setScope] = useState<TaskListScope>(canMutate ? (initialScope ?? "all") : "all");
   const [filters, setFilters] = useState<TaskListFilters>({});
   const [grouping, setGrouping] = useState<TaskGrouping>("status");
@@ -378,6 +380,7 @@ function TaskListLoaded({
                       memberNameById={memberNameById}
                       selected={activeTaskId === item.task.id}
                       canMutate={canMutate}
+                      labels={labels}
                       activePicker={
                         activePicker?.taskId === item.task.id ? activePicker.kind : null
                       }

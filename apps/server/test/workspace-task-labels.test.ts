@@ -1,0 +1,230 @@
+import "fake-indexeddb/auto";
+import {
+  TASK_SYNC_COLLECTIONS,
+  createTaskOptimistically,
+  createTaskLabelOptimistically,
+  updateTaskOptimistically,
+  listTaskEvents,
+  tasksCollectionDescriptor,
+} from "@sigo/tasks/client";
+import { openWorkspaceSyncSession, type WorkspaceSyncSession } from "@sigo/workspaces/client";
+import { IDBFactory } from "fake-indexeddb";
+import { expect, it } from "vitest";
+
+import { createTestAccount } from "./accounts.ts";
+import { startService } from "./service.ts";
+import { createControllableMiniflareNetwork } from "./workspace-sync-test-network.ts";
+import { createWorkspaceViaApi, joinMemberViaInviteLink } from "./workspace-tasks-helpers.ts";
+
+function createLabel(session: WorkspaceSyncSession, id: string, name: string, taskId?: string) {
+  return createTaskLabelOptimistically(session, { id, name, taskId, mutationId: "create-" + id })
+    .confirmed;
+}
+
+function updateLabels(
+  session: WorkspaceSyncSession,
+  mutationId: string,
+  id: string,
+  patch: { addLabelIds?: string[]; removeLabelIds?: string[] },
+) {
+  return updateTaskOptimistically(session, { mutationId, id, ...patch }).confirmed;
+}
+
+it("converges offline labels and keeps concurrent Task additions, alias removals, and Activity names", async () => {
+  const service = await startService();
+  const sessions: WorkspaceSyncSession[] = [];
+  try {
+    const d1 = await service.d1();
+    const owner = await createTestAccount(d1, { name: "Mei", email: "label-owner@example.com" });
+    const member = await createTestAccount(d1, { name: "Leen", email: "label-member@example.com" });
+    const workspace = await createWorkspaceViaApi(service, owner.sessionToken, {
+      name: "Payments",
+      key: "PAY",
+    });
+    await joinMemberViaInviteLink(service, owner.sessionToken, member.sessionToken, workspace.id);
+
+    function open(token: string) {
+      const network = createControllableMiniflareNetwork(service);
+      const session = openWorkspaceSyncSession({
+        workspaceId: workspace.id,
+        serviceOrigin: service.origin.origin,
+        getToken: () => token,
+        collections: TASK_SYNC_COLLECTIONS,
+        indexedDB: new IDBFactory(),
+        broadcastChannel: null,
+        autoReconnect: false,
+        connectWebSocket: network.connectWebSocket,
+        fetch: network.fetch,
+      });
+      sessions.push(session);
+      return { session, network };
+    }
+    const a = open(owner.sessionToken);
+    const b = open(member.sessionToken);
+    await Promise.all([a.session.ready, b.session.ready]);
+    const task = await createTaskOptimistically(a.session, { title: "Verify payments" }).confirmed;
+    const other = await createTaskOptimistically(a.session, { title: "Verify refunds" }).confirmed;
+    const read = (session: WorkspaceSyncSession, id: string) =>
+      session.getCollection(tasksCollectionDescriptor).get(id);
+    await expect.poll(() => read(b.session, other.id)).toBeDefined();
+    expect(read(a.session, task.id)).toMatchObject({ labelIds: [] });
+
+    await createLabel(a.session, "checkout", "Checkout");
+    a.network.setOnline(false);
+    b.network.setOnline(false);
+    await expect
+      .poll(() => [a.session.getStatus(), b.session.getStatus()])
+      .toEqual(["disconnected", "disconnected"]);
+    const first = createLabel(a.session, "bug", "Bug", task.id);
+    const duplicate = createLabel(b.session, "bug-alias", "ＢＵＧ", other.id);
+    const aliasWrite = updateLabels(b.session, "queued-alias", task.id, {
+      addLabelIds: ["bug-alias"],
+    });
+    const checkoutWrite = updateLabels(a.session, "queued-checkout", task.id, {
+      addLabelIds: ["checkout"],
+    });
+    expect(read(a.session, task.id)?.labelIds).toEqual(["bug", "checkout"]);
+    expect(read(b.session, other.id)?.labelIds).toEqual(["bug-alias"]);
+    const writes = Promise.all([first, duplicate, aliasWrite, checkoutWrite]);
+    a.network.setOnline(true);
+    a.session.reconnect();
+    await first;
+    b.network.setOnline(true);
+    b.session.reconnect();
+    const [firstAck, duplicateAck] = await writes;
+    expect(firstAck).toMatchObject({ id: "bug", name: "Bug" });
+    expect(duplicateAck).toMatchObject({ id: "bug", name: "Bug" });
+    await expect
+      .poll(() => read(b.session, task.id)?.labelIds)
+      .toEqual(["bug", "bug-alias", "checkout"]);
+    expect(read(b.session, other.id)?.labelIds).toEqual(["bug-alias"]);
+
+    await updateLabels(a.session, "remove-via-alias", task.id, { removeLabelIds: ["bug-alias"] });
+    await updateLabels(a.session, "remove-via-target", other.id, { removeLabelIds: ["bug"] });
+    await expect
+      .poll(() => read(b.session, task.id)?.labelIds, { timeout: 1_000 })
+      .toEqual(["checkout"]);
+    await expect.poll(() => read(b.session, other.id)?.labelIds).toEqual([]);
+    expect(read(b.session, task.id)?.updatedAt).toBeGreaterThan(task.updatedAt);
+    const events = await listTaskEvents(a.session, task.id);
+    expect(
+      events.filter(({ kind }) => kind === "labels_changed").map(({ payload }) => payload),
+    ).toEqual(
+      expect.arrayContaining([
+        { addedLabels: [{ id: "bug", name: "Bug" }], removedLabels: [] },
+        { addedLabels: [{ id: "checkout", name: "Checkout" }], removedLabels: [] },
+        { addedLabels: [], removedLabels: [{ id: "bug", name: "Bug" }] },
+      ]),
+    );
+
+    b.network.setOnline(false);
+    await expect.poll(() => b.session.getStatus()).toBe("disconnected");
+    const rejected = updateLabels(b.session, "demoted-label", task.id, { addLabelIds: ["bug"] });
+    const outcome = rejected.catch((error: unknown) => error);
+    expect(read(b.session, task.id)?.labelIds).toEqual(["checkout", "bug"]);
+
+    const demotion = await service.fetch(
+      "/v1/workspaces/" + workspace.id + "/members/" + member.accountId + "/role",
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + owner.sessionToken,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ role: "guest" }),
+      },
+    );
+    expect(demotion.status).toBe(200);
+    b.network.setOnline(true);
+    b.session.reconnect();
+    expect(await outcome).toMatchObject({
+      code: "GUEST_READ_ONLY",
+      message: expect.stringContaining("Guests"),
+    });
+    expect(read(b.session, task.id)?.labelIds).toEqual(["checkout"]);
+    expect(b.session.getPendingCount()).toBe(0);
+    await expect(createLabel(b.session, "guest-label", "Guest label")).rejects.toMatchObject({
+      code: "GUEST_READ_ONLY",
+    });
+  } finally {
+    for (const session of sessions) session.close();
+    await service.dispose();
+  }
+});
+
+it("enforces label name, description, Workspace and Task limits with displayable reasons", async () => {
+  const service = await startService();
+  let session: WorkspaceSyncSession | undefined;
+  try {
+    const owner = await createTestAccount(await service.d1(), {
+      name: "Owner",
+      email: "limit-owner@example.com",
+    });
+    const workspace = await createWorkspaceViaApi(service, owner.sessionToken, {
+      name: "Labels",
+      key: "LAB",
+    });
+    const network = createControllableMiniflareNetwork(service);
+    session = openWorkspaceSyncSession({
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => owner.sessionToken,
+      collections: TASK_SYNC_COLLECTIONS,
+      indexedDB: null,
+      broadcastChannel: null,
+      connectWebSocket: network.connectWebSocket,
+      fetch: network.fetch,
+    });
+    await session.ready;
+    const current = session;
+    function write(id: string, name: string, description?: string) {
+      return current.mutate({
+        mutationId: "limit-test-" + id,
+        type: "taskLabels.create",
+        payload: { id, name, ...(description !== undefined && { description }) },
+      });
+    }
+    await expect(write("long-name", "x".repeat(51))).rejects.toMatchObject({
+      message: "A label name can have up to 50 characters.",
+    });
+    await expect(write("long-description", "Valid label", "x".repeat(256))).rejects.toMatchObject({
+      message: "A label description can have up to 255 characters.",
+    });
+    const { result: first } = await write("label-0", "😀".repeat(50), "😀".repeat(255));
+    expect(first).toMatchObject({ label: { color: "label-gray" } });
+    const { result: second } = await write("label-1", "Label 1");
+    expect(second).toMatchObject({ label: { color: "label-red" } });
+    for (let index = 2; index < 500; index++) {
+      await write("label-" + String(index), "Label " + String(index));
+    }
+    await expect(write("overflow", "Another label")).rejects.toMatchObject({
+      message: "This Workspace has 500 labels, the most it can have. Merge or delete some first.",
+    });
+    expect((await write("duplicate-at-capacity", "label 1")).result).toMatchObject({
+      label: { id: "label-1" },
+    });
+
+    const task = await createTaskOptimistically(current, { title: "Verify label limits" })
+      .confirmed;
+    const labelIds = Array.from({ length: 20 }, (_, index) => "label-" + String(index));
+    await updateLabels(current, "twenty-labels", task.id, { addLabelIds: labelIds });
+    await expect(
+      updateLabels(current, "too-many-labels", task.id, {
+        addLabelIds: ["label-20"],
+      }),
+    ).rejects.toMatchObject({ message: "A Task can have up to 20 labels." });
+    await expect(
+      current.mutateOverHttp({
+        mutationId: "replace-labels",
+        type: "tasks.update",
+        payload: { id: task.id, labelIds: [] },
+      }),
+    ).rejects.toMatchObject({ message: "Invalid update task input." });
+    expect(current.getCollection(tasksCollectionDescriptor).get(task.id)?.labelIds).toHaveLength(
+      20,
+    );
+  } finally {
+    session?.close();
+    await service.dispose();
+  }
+}, 60_000);

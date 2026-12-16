@@ -33,6 +33,7 @@ const SAMPLE_TASK: TaskRow = {
   projectId: null,
   parentTaskId: null,
   sortKey: null,
+  labelIds: [],
   createdBy: "acc-mei",
   createdAt: 1_700_000_000_000,
   updatedAt: 1_700_000_100_000,

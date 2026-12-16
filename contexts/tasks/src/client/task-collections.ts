@@ -8,6 +8,9 @@ import {
   TASKS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_STATUSES_COLLECTION,
+  TASK_LABELS_COLLECTION,
+  taskLabelRowSchema,
+  type TaskLabelRow,
   taskCompletionSchema,
   taskRowSchema,
   taskStatusRowSchema,
@@ -41,6 +44,13 @@ function isNullableInt(value: unknown): value is number | null {
   return value === null || (typeof value === "number" && Number.isInteger(value));
 }
 
+function isTaskLabelIds(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((id) => typeof id === "string" && id.length > 0 && id.length <= 64)
+  );
+}
+
 function fastParseTaskRow(raw: unknown): TaskRow | undefined {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const id: unknown = Reflect.get(raw, "id");
@@ -56,6 +66,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
   const projectId: unknown = Reflect.get(raw, "projectId");
   const parentTaskId: unknown = Reflect.get(raw, "parentTaskId");
   const sortKey: unknown = Reflect.get(raw, "sortKey");
+  const labelIds: unknown = Object.hasOwn(raw, "labelIds") ? Reflect.get(raw, "labelIds") : [];
   const createdBy: unknown = Reflect.get(raw, "createdBy");
   const createdAt: unknown = Reflect.get(raw, "createdAt");
   const updatedAt: unknown = Reflect.get(raw, "updatedAt");
@@ -78,6 +89,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     !isNullableString(projectId) ||
     !isNullableString(parentTaskId) ||
     !isNullableString(sortKey) ||
+    !isTaskLabelIds(labelIds) ||
     typeof createdBy !== "string" ||
     typeof createdAt !== "number" ||
     !Number.isInteger(createdAt) ||
@@ -103,6 +115,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     projectId,
     parentTaskId,
     sortKey,
+    labelIds,
     createdBy,
     createdAt,
     updatedAt,
@@ -133,9 +146,17 @@ export const taskCompletionsCollectionDescriptor: WorkspaceSyncCollectionDescrip
     getKey: (event) => event.id,
   });
 
+export const taskLabelsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskLabelRow> =
+  defineWorkspaceCollection({
+    name: TASK_LABELS_COLLECTION,
+    schema: taskLabelRowSchema,
+    getKey: (label) => label.id,
+  });
+
 /** Convenience list of all sync collections owned by `@sigo/tasks` for `openWorkspaceSyncSession`. */
 export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
   taskCompletionsCollectionDescriptor,
+  taskLabelsCollectionDescriptor,
 ];

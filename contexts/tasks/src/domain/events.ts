@@ -13,6 +13,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   owner_cleared: "owner_cleared";
   due_date_changed: "due_date_changed";
   project_changed: "project_changed";
+  labels_changed: "labels_changed";
   parent_task_changed: "parent_task_changed";
   sub_tasks_added: "sub_tasks_added";
   deleted: "deleted";
@@ -26,6 +27,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   "owner_cleared",
   "due_date_changed",
   "project_changed",
+  "labels_changed",
   "parent_task_changed",
   "sub_tasks_added",
   "deleted",
@@ -65,9 +67,30 @@ const taskAddedSubTaskSchema: z.ZodObject<{
 const taskSubTasksAddedPayloadSchema: z.ZodObject<{
   subTasks: z.ZodArray<typeof taskAddedSubTaskSchema>;
 }> = z.object({ subTasks: z.array(taskAddedSubTaskSchema).min(1) });
+const taskLabelEventEntrySchema: z.ZodObject<{ id: z.ZodString; name: z.ZodString }> = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+});
+
+const taskLabelEventPayloadSchema: z.ZodObject<{
+  addedLabels: z.ZodArray<typeof taskLabelEventEntrySchema>;
+  removedLabels: z.ZodArray<typeof taskLabelEventEntrySchema>;
+}> = z.object({
+  addedLabels: z.array(taskLabelEventEntrySchema),
+  removedLabels: z.array(taskLabelEventEntrySchema),
+});
+
 export const taskEventPayloadSchema: z.ZodUnion<
-  [typeof taskParentEventPayloadSchema, typeof taskSubTasksAddedPayloadSchema]
-> = z.union([taskParentEventPayloadSchema, taskSubTasksAddedPayloadSchema]);
+  [
+    typeof taskParentEventPayloadSchema,
+    typeof taskSubTasksAddedPayloadSchema,
+    typeof taskLabelEventPayloadSchema,
+  ]
+> = z.union([
+  taskParentEventPayloadSchema,
+  taskSubTasksAddedPayloadSchema,
+  taskLabelEventPayloadSchema,
+]);
 export type TaskEventPayload = z.infer<typeof taskEventPayloadSchema>;
 export type TaskAddedSubTask = z.infer<typeof taskAddedSubTaskSchema>;
 
@@ -151,6 +174,16 @@ export function formatTaskEventSummary(
     case "project_changed":
       if (event.toValue === null) return `${actor} removed from Project`;
       return event.note ? `${actor} moved to ${event.note}` : `${actor} moved to another Project`;
+    case "labels_changed": {
+      const labels = event.payload && "addedLabels" in event.payload ? event.payload : undefined;
+      const list = new Intl.ListFormat("en");
+      const changes: string[] = [];
+      if (labels?.addedLabels.length)
+        changes.push("added " + list.format(labels.addedLabels.map(({ name }) => name)));
+      if (labels?.removedLabels.length)
+        changes.push("removed " + list.format(labels.removedLabels.map(({ name }) => name)));
+      return changes.length ? actor + " " + changes.join(", ") : actor + " changed labels";
+    }
     case "parent_task_changed": {
       if (event.note) return event.note;
       const parents = event.payload && "nextParent" in event.payload ? event.payload : undefined;

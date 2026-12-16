@@ -1,0 +1,224 @@
+import {
+  createTaskLabelOptimistically,
+  taskLabelsCollectionDescriptor,
+  updateTaskOptimistically,
+} from "@sigo/tasks/client";
+import { resolveTaskLabels, type TaskLabelRow, type TaskRow } from "@sigo/tasks/contract";
+import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
+import { Plus, Tag } from "lucide-react";
+import { useEffect, useRef } from "react";
+
+import {
+  cn,
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+  Popover,
+  PopoverContent,
+} from "../../ui/index.ts";
+import { PopoverAnchor } from "../../ui/popover.tsx";
+import { TASK_LABEL_CHIP_CLASS, TaskLabelChip, TaskLabelDot } from "./task-label-chip.tsx";
+import { TaskLabelPicker } from "./task-label-picker.tsx";
+import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
+
+export interface WorkspaceTaskLabels {
+  readonly vocabulary: readonly TaskLabelRow[];
+  readonly byId: ReadonlyMap<string, TaskLabelRow>;
+  toggle(taskId: string, labelId: string, add: boolean): void;
+  create(taskId: string, name: string): void;
+}
+
+export function useWorkspaceTaskLabels(): WorkspaceTaskLabels {
+  const { session, currentAccountId } = useWorkspaceTasksSession();
+  const { items } = useWorkspaceSyncCollection(session, taskLabelsCollectionDescriptor);
+
+  return {
+    vocabulary: items,
+    byId: new Map(items.map((label) => [label.id, label])),
+    toggle(taskId, labelId, add) {
+      void updateTaskOptimistically(session, {
+        id: taskId,
+        ...(add ? { addLabelIds: [labelId] } : { removeLabelIds: [labelId] }),
+      }).confirmed.catch(() => {
+        // The Workspace sync rejection notice reports the error and rolls back the pending edit.
+      });
+    },
+    create(taskId, name) {
+      void createTaskLabelOptimistically(session, {
+        name,
+        taskId,
+        actorAccountId: currentAccountId ?? undefined,
+      }).confirmed.catch(() => {
+        // The Workspace sync rejection notice reports the error and rolls back the pending edit.
+      });
+    },
+  };
+}
+
+export function TaskLabelControls({
+  task,
+  labels,
+  canMutate,
+  mode,
+  open,
+  onOpenChange,
+}: {
+  readonly task: TaskRow;
+  readonly labels: WorkspaceTaskLabels;
+  readonly canMutate: boolean;
+  readonly mode: "row" | "wide" | "narrow";
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    // Radix can keep the popover mounted during a fast close and reopen.
+    if (open && canMutate) inputRef.current?.focus();
+  }, [open, canMutate]);
+  const assigned = resolveTaskLabels(task.labelIds, labels.byId);
+  const isRow = mode === "row";
+  const isWide = mode === "wide";
+  const shown = isRow ? assigned.slice(0, 2) : assigned;
+  const extra = isRow ? assigned.slice(2) : [];
+  if (shown.length === 0 && !canMutate) return null;
+
+  function openFrom(button: HTMLButtonElement) {
+    opener.current = button;
+    onOpenChange(true);
+  }
+
+  const chips = shown.map((label) => (
+    <TaskLabelChip
+      key={label.id}
+      label={label}
+      narrow={!isRow}
+      {...(canMutate && { open, onClick: openFrom })}
+    />
+  ));
+  const changeButton = canMutate && !isRow && (
+    <button
+      type="button"
+      aria-label="Change labels"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-keyshortcuts="L"
+      title="Change labels (L)"
+      onClick={(event) => openFrom(event.currentTarget)}
+      className={cn(
+        "inline-flex h-6.5 cursor-pointer items-center justify-center gap-1.5 rounded-inner border-0 bg-transparent px-2 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
+        isWide && "size-7",
+        !isWide && TASK_LABEL_CHIP_CLASS,
+      )}
+    >
+      {isWide ? (
+        <Plus aria-hidden="true" className="size-3" />
+      ) : (
+        <Tag aria-hidden="true" className="size-3" />
+      )}
+      {mode === "narrow" && shown.length === 0 && "Labels"}
+    </button>
+  );
+
+  const body = (
+    <span
+      data-slot="task-labels"
+      className={cn(
+        "flex min-w-0 items-center gap-1.5",
+        isRow && "shrink-2",
+        !isRow && "flex-wrap",
+        isWide && "w-full flex-col items-stretch gap-1",
+        isRow && shown.length === 0 && "absolute end-14 size-0",
+      )}
+    >
+      {isWide && (
+        <span className="flex h-7 items-center justify-between text-label text-fg-subtle">
+          Labels
+          {changeButton}
+        </span>
+      )}
+      {isWide ? <span className="flex min-w-0 flex-wrap gap-1.5">{chips}</span> : chips}
+      {!isWide && changeButton}
+      {extra.length > 0 && <MoreTaskLabels labels={extra} />}
+    </span>
+  );
+  if (!canMutate) return body;
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverAnchor asChild>{body}</PopoverAnchor>
+      <PopoverContent
+        variant="bare"
+        aria-label="Labels"
+        side={isWide ? "left" : "bottom"}
+        align={isRow ? "end" : "start"}
+        sideOffset={8}
+        className="w-80 max-w-[calc(100dvw-2rem)]"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (
+            !opener.current &&
+            document.activeElement instanceof HTMLElement &&
+            document.activeElement !== inputRef.current
+          ) {
+            opener.current = document.activeElement;
+          }
+          inputRef.current?.focus();
+        }}
+        onInteractOutside={() => {
+          opener.current = null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (inputRef.current?.isConnected) {
+            event.preventDefault();
+            inputRef.current.focus();
+            return;
+          }
+          if (opener.current?.isConnected) {
+            event.preventDefault();
+            opener.current.focus();
+          }
+          opener.current = null;
+        }}
+      >
+        {open && (
+          <TaskLabelPicker
+            labels={labels.vocabulary}
+            assigned={assigned}
+            inputRef={inputRef}
+            onToggle={(id, add) => labels.toggle(task.id, id, add)}
+            onCreate={(name) => labels.create(task.id, name)}
+            onEscape={() => onOpenChange(false)}
+          />
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function MoreTaskLabels({ labels }: { readonly labels: readonly TaskLabelRow[] }) {
+  return (
+    <HoverCard openDelay={0} closeDelay={0}>
+      <HoverCardTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            TASK_LABEL_CHIP_CLASS,
+            "h-5 flex-none cursor-default px-1.5 tabular-nums outline-none hover:bg-fill-selected focus-visible:ring-2 focus-visible:ring-line-focus",
+          )}
+        >
+          +{labels.length}
+        </button>
+      </HoverCardTrigger>
+      <HoverCardContent align="end" className="w-auto max-w-70 min-w-33 px-3 py-1.5">
+        <ul aria-label="Additional labels" className="m-0 list-none p-0">
+          {labels.map((label) => (
+            <li key={label.id} className="flex items-center gap-2 py-1 text-label">
+              <TaskLabelDot color={label.color} archived={label.archivedAt !== null} />
+              {label.name}
+            </li>
+          ))}
+        </ul>
+      </HoverCardContent>
+    </HoverCard>
+  );
+}

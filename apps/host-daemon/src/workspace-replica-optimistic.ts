@@ -81,6 +81,7 @@ export function optimisticTaskRows(
               : (rows.get(parentTaskId)?.projectId ?? null),
           parentTaskId,
           sortKey,
+          labelIds: [],
           createdBy: accountId,
           createdAt: entry.queued_at,
           updatedAt: entry.queued_at,

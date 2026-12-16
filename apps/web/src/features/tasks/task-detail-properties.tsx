@@ -35,9 +35,10 @@ import {
 // Task Detail Properties column (wide viewport) and folded chips row (narrow viewport)
 // matching DeskTaskDetail (`planned`, `owner-cleared`, `guest`, `width=narrow`; Decision 0066, 0072, 0124).
 
-export type DetailPickerKind = "status" | "priority" | "owner" | "dueDate";
+export type DetailPickerKind = "status" | "priority" | "owner" | "dueDate" | "labels";
 
 export interface TaskDetailPropertiesProps {
+  readonly labelControls: ReactNode;
   readonly task: TaskRow;
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
@@ -71,6 +72,7 @@ export function TaskDetailPropertiesSidebar({
   onChangeOwner,
   onChangeDueDate,
   creatorFallbackName,
+  labelControls,
   ...projectProps
 }: TaskDetailPropertiesProps) {
   const currentStatus = statuses.find((status) => status.id === task.statusId) ?? statuses[0];
@@ -230,6 +232,7 @@ export function TaskDetailPropertiesSidebar({
         )}
       </DetailPropertyRow>
 
+      {labelControls}
       <div className="mt-2 border-t border-line-hair pt-3 text-label leading-5 text-fg-subtle">
         <p className="m-0">Created {createdLabel}</p>
         <p className="m-0">Updated {updatedLabel}</p>
@@ -267,6 +270,7 @@ export function TaskDetailPropertyChips({
   onChangeOwner,
   onChangeDueDate,
   creatorFallbackName: _creatorFallbackName,
+  labelControls,
   ...projectProps
 }: TaskDetailPropertiesProps) {
   const currentStatus = statuses.find((status) => status.id === task.statusId) ?? statuses[0];
@@ -313,6 +317,7 @@ export function TaskDetailPropertyChips({
             Due {dueShort}
           </li>
         )}
+        <li className="contents">{labelControls}</li>
       </ul>
     );
   }
@@ -399,6 +404,7 @@ export function TaskDetailPropertyChips({
           }
         />
       </li>
+      <li className="contents">{labelControls}</li>
     </ul>
   );
 }

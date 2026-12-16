@@ -2,6 +2,7 @@ import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { TASKS_COLLECTION } from "../contract.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
+import { taskLabelsSql } from "./task-label-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
@@ -232,5 +233,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
           ON task_description_conversions (source_task_id);
       `,
     },
+    { version: 13, name: "task_labels_and_assignments", sql: taskLabelsSql },
   ],
 };

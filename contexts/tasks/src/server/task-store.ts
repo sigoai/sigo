@@ -3,6 +3,7 @@ import type { WorkspaceContentModule } from "@sigo/workspaces/server";
 import {
   COMMENT_TASK_MUTATION,
   CREATE_TASK_MUTATION,
+  CREATE_TASK_LABEL_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
   DEFAULT_TASK_STATUSES,
   DELETE_TASK_MUTATION,
@@ -16,6 +17,7 @@ import {
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
   TASK_COMMENTS_COLLECTION,
+  TASK_LABELS_COLLECTION,
   TASK_COMPLETIONS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   UPDATE_TASK_MUTATION,
@@ -28,6 +30,8 @@ import {
   UPDATE_MANY_TASKS_MUTATION,
 } from "../contract/task-disposition.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
+import { readTaskLabels, taskLabelIdsSql } from "./task-label-records.ts";
+import { handleCreateTaskLabel } from "./task-label-store.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
@@ -75,6 +79,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
     migrations: TASKS_DO_MIGRATIONS,
     mutations: {
       [CREATE_TASK_MUTATION]: handleCreateTask,
+      [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
       [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
       [UPDATE_TASK_MUTATION]: handleUpdateTask,
       [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
@@ -155,7 +160,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
          )
          SELECT t.id, t.number, t.title, t.status_id, t.priority, t.owner_id, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
-                t.sort_key, t.delete_root_id, t.position_operation_id,
+                t.sort_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
          FROM tasks t
          LEFT JOIN task_statuses s ON s.id = t.status_id
@@ -167,6 +172,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       );
 
       return [
+        { collection: TASK_LABELS_COLLECTION, items: readTaskLabels(tx) },
         {
           collection: TASK_STATUSES_COLLECTION,
           items: statuses,

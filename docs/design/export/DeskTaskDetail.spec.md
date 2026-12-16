@@ -59,6 +59,10 @@ Manifest records (`docs/design/manifest.json`):
 | state=progress-tip / siblings, width=wide / narrow, platform=web | web | partial | 0 |
 | state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added / agent-labels, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
 | state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added / agent-labels, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=labels / guest-labels, platform=web, width=wide / narrow | web | partial | 0 |
+| state=label-picker, platform=web, width=wide | web | partial | 0 |
+| state=labels, platform=desktop, width=wide / narrow | desktop | partial | 0 |
+| state=label-picker, platform=desktop, width=wide | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 

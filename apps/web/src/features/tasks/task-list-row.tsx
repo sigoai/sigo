@@ -25,6 +25,7 @@ import {
   TaskPriorityIcon,
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
+import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import {
   TaskDueDatePicker,
@@ -39,7 +40,7 @@ import { TaskProjectLabel } from "./task-project-picker.tsx";
 // due date (only within 7 days or overdue), owner avatar, and updated relative time.
 // For Guests, every property renders as plain text with zero pickers, hover affordances, or disabled controls.
 
-export type ActiveRowPickerKind = "status" | "priority" | "owner" | "dueDate";
+export type ActiveRowPickerKind = "status" | "priority" | "owner" | "dueDate" | "labels";
 
 export interface TaskListRowProps {
   readonly task: TaskRow;
@@ -60,6 +61,7 @@ export interface TaskListRowProps {
   readonly selected: boolean;
   readonly canMutate: boolean;
   readonly activePicker: ActiveRowPickerKind | null;
+  readonly labels?: WorkspaceTaskLabels;
   readonly onActivePickerChange: (picker: ActiveRowPickerKind | null) => void;
   readonly onSelectRow: () => void;
   readonly onOpenTask: () => void;
@@ -84,6 +86,7 @@ export function TaskListRow({
   selected,
   canMutate,
   activePicker,
+  labels,
   onActivePickerChange,
   onSelectRow,
   onOpenTask,
@@ -302,6 +305,17 @@ export function TaskListRow({
             <TaskProjectLabel project={project} />
           </span>
         ))}
+
+      {labels && (
+        <TaskLabelControls
+          task={task}
+          labels={labels}
+          mode="row"
+          canMutate={canMutate}
+          open={activePicker === "labels"}
+          onOpenChange={(open) => onActivePickerChange(open ? "labels" : null)}
+        />
+      )}
 
       {/* Owner avatar */}
       {canMutate ? (

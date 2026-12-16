@@ -42,6 +42,7 @@ function task(number: number, title: string, fields: Partial<TaskRow> = {}): Tas
     projectId: null,
     parentTaskId: null,
     sortKey: null,
+    labelIds: [],
     createdBy: "mei",
     createdAt: NOW,
     updatedAt: NOW - 600_000,

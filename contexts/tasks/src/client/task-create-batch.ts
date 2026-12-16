@@ -92,6 +92,7 @@ export function createTasksOptimistically(
       parentTaskId,
       projectId,
       sortKey,
+      labelIds: [...new Set(task.labelIds)],
       createdAt: now,
       updatedAt: now,
       createdBy: input.actorAccountId ?? "",
