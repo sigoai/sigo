@@ -145,7 +145,13 @@ export async function startProtocolFixture(state: FixtureState, socketPath: stri
               exit_code: terminal.exitCode ?? 0,
               ...(terminal.finishedAt != null && { finished_ms: terminal.finishedAt }),
             }),
-            ...(!remote ? terminalAgentFacts(state, terminal) : {}),
+            ...(!remote
+              ? {
+                  // Match real herdr-core's positive `pid` on live local terminals without matching any real OS process.
+                  ...(terminal.state === "live" ? { pid: 999_999 } : {}),
+                  ...terminalAgentFacts(state, terminal),
+                }
+              : {}),
           });
           reply({
             terminals: [
