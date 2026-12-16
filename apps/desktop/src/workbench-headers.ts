@@ -31,27 +31,19 @@ export const CROSS_ORIGIN_ISOLATION_HEADERS: Readonly<Record<string, string>> = 
 };
 
 /**
- * Loopback WebSocket source for the data channel (SIGO-289): when Host daemon is not managed by
- * Desktop (started from CLI or in dev mode), the page's data channel worker connects directly
- * to its local listener `ws://127.0.0.1:<port>/api/terminal/records`. The port changes when
- * Host daemon restarts, so allow by host; the main process injects the Local owner cookie during
- * the handshake so the page never sees it (see `terminal-records.ts`).
- */
-export const RECORDS_CONNECT_SOURCE = "ws://127.0.0.1:*";
-
-/**
  * Security headers for workbench pages and static files (including worker scripts): cross-origin
- * isolated; `connect-src` allows the loopback WebSocket for the data channel, the discovered Relay
- * WebSocket source (`wss://` or `ws://` for local dev, SIGO-167), and when an Account Service origin
+ * isolated; `connect-src` allows the discovered Relay WebSocket source (`wss://` or `ws://` for
+ * local dev, SIGO-167), and when an Account Service origin
  * (`SIGO_SERVICE_ORIGIN` / custom self-host origin) is active, both its HTTP and WebSocket origins
  * so the renderer can connect to `WorkspaceStore` sync WS, `CollabRoom` WS, attachments, revisions,
- * and Task identifier resolution endpoints (ADR-0059, ADR-0060).
+ * and Task identifier resolution endpoints (ADR-0059, ADR-0060). Host daemon is never a connect
+ * source: the page reaches it over the Secure channel port (ADR-0083).
  */
 export function workbenchHeaders(
   relay: URL | undefined,
   service?: URL,
 ): Readonly<Record<string, string>> {
-  const sources = ["'self'", RECORDS_CONNECT_SOURCE];
+  const sources = ["'self'"];
   if (relay) {
     const relaySource = relayConnectSource(relay);
     if (!sources.includes(relaySource)) sources.push(relaySource);

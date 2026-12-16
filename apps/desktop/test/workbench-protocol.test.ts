@@ -76,18 +76,19 @@ describe("serveWorkbench", () => {
 describe("workbenchHeaders", () => {
   const csp = (relay: URL | undefined) => workbenchHeaders(relay)["Content-Security-Policy"] ?? "";
 
-  test("with a discovered Relay origin, connect-src adds only that Relay WebSocket source besides the loopback data channel", () => {
+  test("with a discovered Relay origin, connect-src adds only that Relay WebSocket source", () => {
     expect(csp(new URL("https://relay.example.com"))).toContain(
-      "connect-src 'self' ws://127.0.0.1:* wss://relay.example.com;",
+      "connect-src 'self' wss://relay.example.com;",
     );
     expect(csp(new URL("http://127.0.0.1:8787"))).toContain(
-      "connect-src 'self' ws://127.0.0.1:* ws://127.0.0.1:8787;",
+      "connect-src 'self' ws://127.0.0.1:8787;",
     );
   });
 
-  test("without a Relay origin, only the loopback data channel WebSocket is allowed (SIGO-289)", () => {
-    expect(csp(undefined)).toContain("connect-src 'self' ws://127.0.0.1:*;");
+  test("without a Relay origin, the page connects only to its own origin", () => {
+    expect(csp(undefined)).toContain("connect-src 'self';");
     expect(csp(undefined)).not.toContain("http");
+    expect(csp(undefined)).not.toContain("ws:");
     expect(csp(undefined)).toContain("default-src 'self'");
   });
 
@@ -104,7 +105,7 @@ describe("workbenchHeaders", () => {
         "Content-Security-Policy"
       ] ?? "";
     expect(prod).toContain(
-      "connect-src 'self' ws://127.0.0.1:* wss://relay.sigo.sh https://api.sigo.sh wss://api.sigo.sh;",
+      "connect-src 'self' wss://relay.sigo.sh https://api.sigo.sh wss://api.sigo.sh;",
     );
 
     const local =
@@ -112,7 +113,7 @@ describe("workbenchHeaders", () => {
         "Content-Security-Policy"
       ] ?? "";
     expect(local).toContain(
-      "connect-src 'self' ws://127.0.0.1:* ws://127.0.0.1:8788 http://127.0.0.1:8787 ws://127.0.0.1:8787;",
+      "connect-src 'self' ws://127.0.0.1:8788 http://127.0.0.1:8787 ws://127.0.0.1:8787;",
     );
 
     // Self-host single-origin deduplicates the shared wss:// origin.
@@ -121,7 +122,7 @@ describe("workbenchHeaders", () => {
         "Content-Security-Policy"
       ] ?? "";
     expect(selfHost).toContain(
-      "connect-src 'self' ws://127.0.0.1:* wss://sigo.example.com https://sigo.example.com;",
+      "connect-src 'self' wss://sigo.example.com https://sigo.example.com;",
     );
   });
 });
@@ -131,9 +132,7 @@ describe("开发模式 CSP（SIGO-168 × SIGO-167）", () => {
 
   test("with a discovered Relay origin, connect-src allows Vite HMR and that Relay WebSocket only", () => {
     const policy = devContentSecurityPolicy(VITE, new URL("https://relay.example.com"));
-    expect(policy).toContain(
-      "connect-src 'self' ws://127.0.0.1:* ws://127.0.0.1:5173 wss://relay.example.com;",
-    );
+    expect(policy).toContain("connect-src 'self' ws://127.0.0.1:5173 wss://relay.example.com;");
     expect(policy).not.toContain("https://relay.example.com");
   });
 
@@ -144,13 +143,13 @@ describe("开发模式 CSP（SIGO-168 × SIGO-167）", () => {
       new URL("http://127.0.0.1:8787"),
     );
     expect(policy).toContain(
-      "connect-src 'self' ws://127.0.0.1:* ws://127.0.0.1:5173 ws://127.0.0.1:8788 http://127.0.0.1:8787 ws://127.0.0.1:8787;",
+      "connect-src 'self' ws://127.0.0.1:5173 ws://127.0.0.1:8788 http://127.0.0.1:8787 ws://127.0.0.1:8787;",
     );
   });
 
-  test("without a Relay origin, only the loopback data channel and Vite HMR are allowed", () => {
+  test("without a Relay origin, only Vite HMR is allowed", () => {
     expect(devContentSecurityPolicy(VITE, undefined)).toContain(
-      "connect-src 'self' ws://127.0.0.1:* ws://127.0.0.1:5173;",
+      "connect-src 'self' ws://127.0.0.1:5173;",
     );
   });
 });

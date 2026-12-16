@@ -16,7 +16,7 @@ import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/secure-channel";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { HostDaemonClient } from "../src/host-daemon-client.ts";
+import { DesktopUnixDaemonConnection } from "../src/unix-daemon-connection.ts";
 
 function startLocalMuxProtoServer(setup: (server: DaemonRpcServer) => void): {
   carrier: Carrier;
@@ -86,14 +86,14 @@ describe("desktop Unix socket proto daemon protocol", () => {
     });
     cleanups.push(() => proto.close());
 
-    const client = new HostDaemonClient({
+    const connection = new DesktopUnixDaemonConnection({
       stateDirectory: temp.stateDirectory,
       appVersion: "1.5.0",
-      openProtoCarrier: () => proto.carrier,
+      openCarrier: () => proto.carrier,
     });
-    cleanups.push(() => client.close());
+    cleanups.push(() => connection.close());
     const list = () =>
-      client.unixConnection.unary(
+      connection.unary(
         TerminalDirectoryService.method.listDirectory,
         {},
         AbortSignal.timeout(4_000),
@@ -127,15 +127,15 @@ describe("desktop Unix socket proto daemon protocol", () => {
       });
       cleanups.push(() => proto.close());
 
-      const client = new HostDaemonClient({
+      const connection = new DesktopUnixDaemonConnection({
         stateDirectory: temp.stateDirectory,
         appVersion: "1.0.0",
-        openProtoCarrier: () => proto.carrier,
+        openCarrier: () => proto.carrier,
       });
-      cleanups.push(() => client.close());
+      cleanups.push(() => connection.close());
 
       await expect(
-        client.unixConnection.unary(
+        connection.unary(
           TerminalDirectoryService.method.listDirectory,
           {},
           AbortSignal.timeout(4_000),

@@ -169,13 +169,7 @@ export const channelPortInputSchema = z.discriminatedUnion("kind", [
     compressible: z.boolean().optional(),
     metadata: z.array(z.number().int().min(0).max(255)).max(4096).optional(),
   }),
-  z.object({
-    kind: z.literal("local-carrier"),
-    id,
-    request: id,
-    origin: z.url().optional(),
-    updateRequired: z.boolean().optional(),
-  }),
+  z.object({ kind: z.literal("local-carrier"), id, request: id }),
   z.object({ kind: z.literal("grant"), id, request: id, grant: z.string().optional() }),
   z.object({
     kind: z.literal("credentials"),
