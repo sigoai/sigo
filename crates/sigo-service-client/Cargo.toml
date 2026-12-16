@@ -7,36 +7,27 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
-base64 = "0.22"
-futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
-http = "1"
-reqwest = { version = "0.12", default-features = false, features = [
-  "http2",
-  "json",
-  "rustls-tls-webpki-roots-no-provider",
-] }
-rustls = { version = "0.23", default-features = false, features = [
-  "aws_lc_rs",
-  "logging",
-  "std",
-  "tls12",
-] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha2 = "0.10"
-thiserror = "2"
-tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
-tokio-tungstenite = { version = "0.26", default-features = false, features = [
-  "connect",
-  "rustls-tls-webpki-roots",
-] }
-url = "2"
-uuid = { version = "1", features = ["v4"] }
-webpki-roots = "1"
+aws-lc-rs.workspace = true
+base64.workspace = true
+futures-util = { workspace = true, features = ["sink", "std"] }
+http.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "rustls-tls-webpki-roots-no-provider"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
+# `ws_tls_connector` always supplies its own webpki-roots 1.x store. The public
+# `rustls-tls-webpki-roots` feature would add a second CA bundle crate (webpki-roots 0.26), so
+# enable only the underlying rustls connector.
+tokio-tungstenite = { workspace = true, features = ["connect", "__rustls-tls"] }
+url.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+webpki-roots.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "io-util", "time"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "process", "io-util", "time"] }
 
 [lints]
 workspace = true
