@@ -49,7 +49,7 @@ describe("ChatThread notices", () => {
       />,
     );
     const [error, hook] = screen.getAllByRole("note");
-    expect(error?.textContent).toBe("API error·Overloaded·Retrying");
+    expect(error?.textContent).toBe("API error · Overloaded · Retrying");
     expect([...(error?.querySelectorAll(".text-danger") ?? [])].map((n) => n.textContent)).toEqual([
       "API error",
     ]);

@@ -107,7 +107,7 @@ function ChatToolRow({
         </span>
       )}
       {first}
-      {first && second && <span aria-hidden="true">·</span>}
+      {first && second && <span>{" · "}</span>}
       {second}
       {tool.counts && <ChatDiffCounts added={tool.counts.added} removed={tool.counts.removed} />}
       {tool.status === "running" && <Spinner className="size-3 flex-none" />}

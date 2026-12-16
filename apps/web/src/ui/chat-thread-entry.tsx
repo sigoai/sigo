@@ -146,7 +146,8 @@ function NoticeLine({ parts, time }: { parts: readonly NoticePart[]; time: strin
       {parts.map((part, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- A notice's parts are a fixed snapshot of one record.
         <Fragment key={index}>
-          {index > 0 && <span className="text-fg-subtle">·</span>}
+          {/* The spaces keep the text "a · b" when read or copied; the flex gap draws the space. */}
+          {index > 0 && <span className="text-fg-subtle">{" · "}</span>}
           <span className={cn("min-w-0 break-words", part.className)}>{part.text}</span>
         </Fragment>
       ))}

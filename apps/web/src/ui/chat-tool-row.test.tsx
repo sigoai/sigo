@@ -90,10 +90,10 @@ describe("ChatToolRow", () => {
         command: "pnpm test",
         summary: "3 tests failed",
       }),
-    ).toBe("Ranpnpm testExit 1·3 tests failed, failed");
+    ).toBe("Ranpnpm testExit 1 · 3 tests failed, failed");
     expect(
       words({ ...failed, kind: "file", label: "Read", summary: "a.ts", outcome: "File not found" }),
-    ).toBe("Reada.ts·File not found, failed");
+    ).toBe("Reada.ts · File not found, failed");
   });
 
   test("cuts a long body at twelve lines until Show all", () => {
