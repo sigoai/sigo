@@ -10,9 +10,10 @@ test("keeps mobile Explainer content isolated while allowing reader navigation",
   page.on("request", (request) => networks.push(request.url()));
   await page.exposeFunction("recordExternalLink", (url: string) => externalLinks.push(url));
   const authored = `<main><h1>Responsive fixture</h1>
-    <p style="font-weight:700;padding-bottom:150vh">Page with larger text</p>
+    <p style="font-weight:700">Page with larger text</p>
     <a href="#chapter">Go to chapter</a>
     <a href="https://example.com/">External example</a>
+    <div style="height:150vh"></div>
     <h2 id="chapter">Chapter</h2>
     <script>document.body.textContent="Unexpected authored script"</script>
     <img src="https://example.com/reader-test.png" alt="Remote image">
@@ -34,8 +35,11 @@ test("keeps mobile Explainer content isolated while allowing reader navigation",
   const frame = page.frameLocator("iframe");
   await expect(frame.getByRole("heading", { name: "Responsive fixture" })).toBeVisible();
   await expect(frame.locator("p")).toHaveCSS("font-weight", "700");
-  await expect(frame.locator("html")).toHaveCSS("-webkit-text-size-adjust", "150%");
-  expect(await frame.locator("html").evaluate(() => self.origin)).toBe("null");
+  const readerInfo = await frame.locator("html").evaluate((node) => ({
+    scale: getComputedStyle(node).webkitTextSizeAdjust,
+    origin: self.origin,
+  }));
+  expect(readerInfo).toEqual({ scale: "150%", origin: "null" });
   await frame.getByRole("link", { name: "Go to chapter" }).click();
   await expect(frame.getByRole("heading", { name: "Chapter" })).toBeInViewport();
   await frame.getByRole("link", { name: "External example" }).click();
