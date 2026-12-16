@@ -19,7 +19,11 @@ import {
 import { ProjectTaskKanban } from "./project-task-kanban.tsx";
 import { useTaskDisplayPreferences } from "./task-display-preferences.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
-import { TaskListEmptyState, TaskListFirstLoad } from "./task-list-first-load.tsx";
+import {
+  TaskListEmptyState,
+  TaskListFirstLoad,
+  WorkspaceTaskListEmptyState,
+} from "./task-list-first-load.tsx";
 import { TaskListGroupHeader } from "./task-list-group-header.tsx";
 import {
   buildFallbackVirtualRows,
@@ -111,11 +115,12 @@ function TaskListLoaded({
   const displayFilters = { ...filters, projectIds: projectFilters };
 
   function changeFilters({ projectIds, ...next }: TaskListFilters) {
+    setClosedOverrides(new Map());
     setFilters(next);
     if (!isProjectList) setTaskProjectFilterId(projectIds?.[0]);
   }
-  const [expandedClosed, setExpandedClosed] = useState<ReadonlySet<TaskStatusCategory>>(
-    () => new Set(),
+  const [closedOverrides, setClosedOverrides] = useState<ReadonlyMap<TaskStatusCategory, boolean>>(
+    () => new Map(),
   );
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [activePicker, setActivePicker] = useState<{
@@ -147,6 +152,14 @@ function TaskListLoaded({
   for (const task of filtered.tasks) {
     if (task.deletedAt === null) tasksById.set(task.id, task);
   }
+  const hasFilters = hasActiveTaskFilters(displayFilters);
+  const onlyClosed =
+    hasFilters && filtered.totalCount > 0 && filtered.groups.every((group) => group.isClosed);
+  const expandedClosed = new Set(
+    filtered.groups
+      .filter((group) => group.isClosed && (closedOverrides.get(group.category) ?? onlyClosed))
+      .map((group) => group.category),
+  );
   const progressByParent = selectSubTaskProgress(filtered.tasks, filtered.statuses);
   const statusById = new Map(filtered.statuses.map((status) => [status.id, status]));
   const { flatItems, visibleTaskIds, activeTaskId, memberNameById, openTaskCount } =
@@ -154,6 +167,7 @@ function TaskListLoaded({
       groups: filtered.groups,
       grouping,
       isProjectList,
+      hasFilters,
       expandedClosed,
       projectsById,
       selectedTaskId,
@@ -196,12 +210,9 @@ function TaskListLoaded({
   });
 
   function toggleClosedGroup(category: TaskStatusCategory) {
-    setExpandedClosed((current) => {
-      const next = new Set(current);
-      if (next.has(category)) next.delete(category);
-      else next.add(category);
-      return next;
-    });
+    setClosedOverrides((current) =>
+      new Map(current).set(category, !(current.get(category) ?? onlyClosed)),
+    );
   }
 
   function handleChangeStatus(task: TaskRow, statusId: string) {
@@ -244,46 +255,13 @@ function TaskListLoaded({
 
   // Empty Workspace (no non-deleted Tasks at all).
   if (tasksById.size === 0 && !isProjectList) {
-    const emptyHint =
-      workspace.memberCount === 1
-        ? "Only you can see this Workspace. Capture the work and delegate it to your Bots. Invite people when you want to share it."
-        : "Capture the work for this Workspace and assign Task owners to track progress.";
-
     return (
       <div className="relative flex min-h-0 w-full flex-1 flex-col">
-        <section
-          aria-label="No Tasks"
-          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3.5 px-10 pb-24 text-center"
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true" className="size-10 text-fg-subtle">
-            <circle
-              cx="8"
-              cy="8"
-              r="6.5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="0.6"
-              strokeDasharray="1.4 1.1"
-            />
-          </svg>
-          <div className="flex max-w-100 flex-col gap-1.5">
-            <h2 className="m-0 text-title-lg font-semibold text-fg">
-              No Tasks in {workspace.name} yet
-            </h2>
-            <p className="m-0 text-body text-fg-muted">{emptyHint}</p>
-          </div>
-          {canMutate && (
-            <div className="flex gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => openNewTask(undefined, projectId)}
-                className="h-8.5 cursor-pointer rounded-capsule border-0 bg-accent px-4 text-body font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
-              >
-                New Task
-              </button>
-            </div>
-          )}
-        </section>
+        <WorkspaceTaskListEmptyState
+          workspaceName={workspace.name}
+          solo={workspace.memberCount === 1}
+          onNewTask={canMutate ? () => openNewTask(undefined, projectId) : undefined}
+        />
         {toastNotice && (
           <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
         )}
@@ -298,13 +276,15 @@ function TaskListLoaded({
       : null;
   const virtualRows = fallback ? fallback.rows : measuredRows;
   const totalCanvasHeight = fallback ? fallback.totalHeight : virtualizer.getTotalSize();
-  const hasFilters = hasActiveTaskFilters(displayFilters);
 
   return (
     <div className="relative flex min-h-0 w-full flex-1 flex-col">
       <TaskListToolbar
         scope={effectiveScope}
-        onScopeChange={setScope}
+        onScopeChange={(next) => {
+          setClosedOverrides(new Map());
+          setScope(next);
+        }}
         showViewSwitch={canMutate && !isProjectList}
         filters={displayFilters}
         onFiltersChange={changeFilters}
@@ -321,12 +301,22 @@ function TaskListLoaded({
         openCount={openTaskCount}
       />
 
-      {layout === "kanban" ? (
+      {onlyClosed && (
+        <p className="m-0 px-6 py-1.5 text-body text-fg-muted">
+          No open Tasks match these filters. These are completed or canceled.
+        </p>
+      )}
+      {layout === "kanban" && filtered.totalCount > 0 ? (
         <ProjectTaskKanban
+          key={JSON.stringify([effectiveScope, projectId, filters])}
           groups={filtered.groups}
           tasksById={tasksById}
           progressByParent={progressByParent}
           statuses={filtered.statuses}
+          memberNameById={memberNameById}
+          now={now}
+          hasFilters={hasFilters}
+          onlyClosed={onlyClosed}
           canMutate={canMutate}
           onOpenTask={onOpenTask}
           onChangeStatus={handleChangeStatus}

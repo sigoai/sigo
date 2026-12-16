@@ -261,8 +261,8 @@ describe("TaskDetailView", () => {
     expect(propsAside).toHaveTextContent("High");
     expect(propsAside).toHaveTextContent("Mei");
     expect(propsAside).toHaveTextContent("Dec 12");
-    expect(propsAside).toHaveTextContent("Dec 4 by Mei");
-    expect(propsAside).toHaveTextContent("9m ago");
+    expect(within(propsAside).getByText("Created Dec 4 by Mei")).toBeVisible();
+    expect(within(propsAside).getByText("Updated 9m ago")).toBeVisible();
 
     // Inline title edit -> saves immediately in local collection + Undo toast + Cmd+Z reverts.
     await user.click(screen.getByRole("button", { name: "Fix Safari pay click" }));

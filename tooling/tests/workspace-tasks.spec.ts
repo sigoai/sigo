@@ -245,7 +245,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await page.keyboard.press("Escape");
       await expect(page.getByText("Fix Safari pay click")).toBeVisible();
       await expect(page.getByText("Safari checkout fixes")).toHaveCount(0);
-      await page.getByRole("button", { name: "Clear" }).click();
+      await page.getByRole("button", { name: "Clear the Priority filter" }).click();
 
       // Keyboard shortcuts on selected row: select PAY-1 (first row), press S -> Accepted -> Undo toast + Cmd+Z.
       await page.locator('[data-slot="task-row"]').first().hover();

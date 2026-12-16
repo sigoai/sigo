@@ -8,6 +8,7 @@ export function useTaskListRows({
   groups,
   grouping,
   isProjectList,
+  hasFilters,
   expandedClosed,
   projectsById,
   selectedTaskId,
@@ -16,6 +17,7 @@ export function useTaskListRows({
   readonly groups: Parameters<typeof flattenGroups>[0];
   readonly grouping: TaskGrouping;
   readonly isProjectList: boolean;
+  readonly hasFilters: boolean;
   readonly expandedClosed: ReadonlySet<TaskStatusCategory>;
   readonly projectsById: ReadonlyMap<string, WorkspaceProject>;
   readonly selectedTaskId: string | null;
@@ -23,7 +25,7 @@ export function useTaskListRows({
 }) {
   const flatItems: VirtualListItem[] =
     grouping === "project" && !isProjectList
-      ? flattenProjects(groups, projectsById)
+      ? flattenProjects(groups, projectsById, hasFilters ? expandedClosed : undefined)
       : flattenGroups(groups, expandedClosed);
 
   const visibleTaskIds: string[] = [];

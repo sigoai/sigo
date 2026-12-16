@@ -124,6 +124,8 @@ function TaskListExample({
           statuses={DEFAULT_TASK_STATUSES}
           tasksById={BY_ID}
           progressByParent={PROGRESS}
+          memberNameById={OWNERS}
+          now={NOW}
           canMutate
           onOpenTask={noop}
           onChangeStatus={noop}

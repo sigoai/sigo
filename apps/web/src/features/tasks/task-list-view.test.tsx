@@ -11,7 +11,7 @@ import {
   type WorkspaceMutationRejection,
   type WorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -344,6 +344,45 @@ describe("TaskListView", () => {
     expect(rowTitles.indexOf("Pending local task")).toBeLessThan(rowTitles.indexOf("Planned low"));
   });
 
+  it("opens matching closed Tasks when a filter leaves no open Tasks", async () => {
+    const { session } = await createSeededSession({
+      tasks: [
+        makeTask({ id: "open", number: 1, title: "Open task", priority: "low" }),
+        makeTask({
+          id: "done",
+          number: 2,
+          title: "Accepted task",
+          statusId: "status_accepted",
+          priority: "high",
+        }),
+        makeTask({
+          id: "cancel",
+          number: 3,
+          title: "Canceled task",
+          statusId: "status_canceled",
+          priority: "low",
+        }),
+      ],
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+    renderList({ session });
+
+    await user.click(screen.getByRole("button", { name: "Priority" }));
+    await user.click(screen.getByRole("menuitem", { name: "High" }));
+    await user.keyboard("{Escape}");
+
+    expect(
+      screen.getByText("No open Tasks match these filters. These are completed or canceled."),
+    ).toBeVisible();
+    const completed = screen.getByRole("button", { name: /Completed\s*1/ });
+    expect(completed).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: /Accepted task/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Canceled\s*1/ })).toBeNull();
+    await user.click(completed);
+    expect(screen.queryByRole("link", { name: /Accepted task/ })).toBeNull();
+  });
+
   it("switches between My tasks and All tasks and applies Status, Priority, Owner, and Due date filters", async () => {
     const tasks: TaskRow[] = [
       makeTask({
@@ -388,11 +427,38 @@ describe("TaskListView", () => {
     expect(screen.getByText("Mei planned task")).toBeVisible();
 
     // Clear filter and filter by Due date -> Overdue.
-    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(
+      within(screen.getByRole("toolbar", { name: "Filters" })).getByRole("button", {
+        name: "Priority Low",
+      }),
+    ).toHaveAttribute("aria-haspopup", "menu");
+    await user.click(screen.getByRole("button", { name: "Clear the Priority filter" }));
     await user.click(screen.getByRole("button", { name: "Due date" }));
     await user.click(screen.getByRole("menuitem", { name: "Overdue" }));
     expect(screen.getByText("My urgent task")).toBeVisible();
     expect(screen.queryByText("Mei planned task")).toBeNull();
+  });
+
+  it("keeps closed Kanban columns independently available by keyboard", async () => {
+    const { session } = await createSeededSession({
+      tasks: [
+        makeTask({ id: "done", title: "Accepted task", statusId: "status_accepted" }),
+        makeTask({ id: "canceled", title: "Canceled task", statusId: "status_canceled" }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Kanban" }));
+
+    const accepted = screen.getByRole("button", { name: /Accepted\s*1\s*Task/ });
+    const canceled = screen.getByRole("button", { name: /Canceled\s*1\s*Task/ });
+    expect(accepted).toHaveAttribute("aria-expanded", "false");
+    accepted.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("link", { name: /Accepted task/ })).toBeVisible();
+    expect(canceled).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link", { name: /Canceled task/ })).toBeNull();
   });
 
   it("supports keyboard S/P/A/Shift+D edits, Undo toast, and Cmd+Z revert without spinners", async () => {

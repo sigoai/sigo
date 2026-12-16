@@ -24,8 +24,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=project / project-menu / sub-task, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=project / project-menu / sub-task, width=wide / narrow, platform=web | web | partial | 0 |
+| state=project / project-menu / sub-task, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=project / project-menu / sub-task, width=wide / narrow, platform=web | web | partial | 1 |
 | state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | partial | 1 |
 | state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 1 |
 | state=deleted / owner-cleared / guest, platform=desktop, width=wide | desktop | partial | 1 |
