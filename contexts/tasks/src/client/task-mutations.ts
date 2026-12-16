@@ -30,7 +30,7 @@ import {
 } from "../contract.ts";
 import { taskDeletionRows } from "../domain/task-subtree.ts";
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
-import { optimisticTaskLabelDiff } from "./task-label-mutations.ts";
+import { optimisticTaskLabelDiff, previewTaskLabelIds } from "./task-label-mutations.ts";
 
 export interface CreateTaskOptimisticallyInput {
   readonly title: string;
@@ -105,7 +105,7 @@ export function createTaskOptimistically(
     projectId,
     parentTaskId,
     sortKey,
-    labelIds: [...new Set(input.labelIds)],
+    labelIds: [...previewTaskLabelIds(session, [], { addLabelIds: input.labelIds })],
     createdBy: input.actorAccountId ?? "",
     createdAt: now,
     updatedAt: now,

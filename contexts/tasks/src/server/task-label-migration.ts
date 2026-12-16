@@ -58,3 +58,25 @@ export const taskLabelUndoSql: string = `
       REFERENCES task_label_undo_operations (actor_id, operation_id) ON DELETE CASCADE
   ) WITHOUT ROWID;
 `;
+
+export const taskLabelGroupsSql: string = `
+  CREATE TABLE task_label_groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    name_key TEXT NOT NULL UNIQUE,
+    selection TEXT NOT NULL CHECK (selection IN ('one', 'many'))
+  );
+  CREATE INDEX task_labels_group_idx ON task_labels (group_id) WHERE group_id IS NOT NULL;
+  CREATE TABLE task_label_group_writes (
+    scope TEXT NOT NULL CHECK (scope IN ('group', 'membership')),
+    id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    PRIMARY KEY (scope, id)
+  ) WITHOUT ROWID;
+  CREATE TABLE task_label_group_undo (
+    actor_id TEXT NOT NULL,
+    operation_id TEXT NOT NULL,
+    receipt_json TEXT NOT NULL,
+    PRIMARY KEY (actor_id, operation_id)
+  ) WITHOUT ROWID;
+`;

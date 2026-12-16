@@ -3,6 +3,7 @@ export interface TaskLabelReference {
   readonly nameKey: string;
   readonly mergedIntoId: string | null;
   readonly deletedAt: number | null;
+  readonly groupId?: string | null;
 }
 
 export function taskLabelNameKey(name: string): string {

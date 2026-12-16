@@ -6,8 +6,9 @@ import {
   type TaskLabelRow,
   type TaskLabelChanges,
 } from "../contract/task-labels.ts";
-import { resolveTaskLabel, resolveTaskLabels } from "../domain/task-labels.ts";
-import { readTaskLabels } from "./task-label-records.ts";
+import { planTaskLabelDiff } from "../domain/task-label-diff.ts";
+import { resolveTaskLabels } from "../domain/task-labels.ts";
+import { readTaskLabelGroups, readTaskLabels } from "./task-label-records.ts";
 import { recordTaskLabelWrites } from "./task-label-writes.ts";
 import { recordTaskEvent } from "./task-store-records.ts";
 
@@ -27,21 +28,12 @@ export function applyTaskLabelDiff(
   if (!input.addLabelIds?.length && !input.removeLabelIds?.length) return null;
 
   const labels = new Map(readTaskLabels(ctx.tx).map((label) => [label.id, label]));
-  const removedTargets = new Set(
-    (input.removeLabelIds ?? []).map((id) => resolveTaskLabel(id, labels)?.id ?? id),
-  );
-  const nextIds = new Set(
-    currentIds.filter((id) => !removedTargets.has(resolveTaskLabel(id, labels)?.id ?? id)),
-  );
-
-  for (const id of input.addLabelIds ?? []) {
-    const label = resolveTaskLabel(id, labels);
-    if (!label) {
-      throw new WorkspaceStoreError("INVALID_MUTATION", "This label is no longer available.");
-    }
-    nextIds.add(id);
+  const groups = new Map(readTaskLabelGroups(ctx.tx).map((group) => [group.id, group]));
+  const { nextIds, unknownAdds } = planTaskLabelDiff(currentIds, input, labels, groups);
+  if (unknownAdds.length > 0) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "This label is no longer available.");
   }
-  return writeTaskLabelAssignments(ctx, taskId, currentIds, [...nextIds], labels, {
+  return writeTaskLabelAssignments(ctx, taskId, currentIds, nextIds, labels, {
     operationId: input.labelOperationId,
     onLabelChanges,
   });
