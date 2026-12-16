@@ -17,7 +17,7 @@ import {
   taskSiblings,
   undoCreatedTasksResultSchema,
   type CreateManyTasksResult,
-  type CreateTaskInput,
+  type CreateTaskBatchItem,
   type TaskRow,
   type UndoCreatedTasksResult,
 } from "../contract.ts";
@@ -25,7 +25,7 @@ import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "./t
 
 export interface CreateTasksOptimisticallyInput {
   readonly conversion?: DescriptionConversionSource;
-  readonly tasks: readonly (Omit<CreateTaskInput, "id"> & { readonly id?: string })[];
+  readonly tasks: readonly (Omit<CreateTaskBatchItem, "id"> & { readonly id?: string })[];
   readonly mutationId?: string;
   readonly resume?: boolean;
   readonly actorAccountId?: string;
@@ -92,7 +92,7 @@ export function createTasksOptimistically(
       parentTaskId,
       projectId,
       sortKey,
-      labelIds: [...new Set(task.labelIds)],
+      labelIds: [],
       createdAt: now,
       updatedAt: now,
       createdBy: input.actorAccountId ?? "",

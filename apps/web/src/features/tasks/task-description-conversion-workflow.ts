@@ -7,7 +7,7 @@ import {
   formatTaskDescriptionRoomId,
 } from "@sigo/collab/schema";
 import { createTasksOptimistically } from "@sigo/tasks/client";
-import { createTaskInputSchema, MAX_CREATE_TASK_BATCH_SIZE } from "@sigo/tasks/contract";
+import { createTaskBatchItemSchema, MAX_CREATE_TASK_BATCH_SIZE } from "@sigo/tasks/contract";
 import {
   WorkspaceSyncMutationRejectedError,
   type WorkspaceSyncSession,
@@ -43,7 +43,7 @@ export function planDescriptionConversion(
     title,
     parentTaskId: parentIndex === null ? taskId : ids[parentIndex],
   }));
-  const parsedTasks = createTaskInputSchema.array().safeParse(tasks);
+  const parsedTasks = createTaskBatchItemSchema.array().safeParse(tasks);
   if (!parsedTasks.success)
     throw new Error("Each selected item needs a title of 1 to 500 characters.");
   const source = descriptionConversionSourceSchema.safeParse({

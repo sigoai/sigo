@@ -1,5 +1,14 @@
-import { taskLabelsCollectionDescriptor } from "@sigo/tasks/client";
-import { resolveTaskLabels, type TaskLabelRow, type TaskRow } from "@sigo/tasks/contract";
+import {
+  createTaskLabelOptimistically,
+  taskLabelsCollectionDescriptor,
+  tasksCollectionDescriptor,
+} from "@sigo/tasks/client";
+import {
+  resolveTaskLabel,
+  resolveTaskLabels,
+  type TaskLabelRow,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
 import { Plus, Tag } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -13,25 +22,52 @@ import {
   PopoverContent,
 } from "../../ui/index.ts";
 import { PopoverAnchor } from "../../ui/popover.tsx";
+import { taskLabelRecentStore } from "./task-draft-storage.ts";
 import { TASK_LABEL_CHIP_CLASS, TaskLabelChip, TaskLabelDot } from "./task-label-chip.tsx";
 import { startTaskLabelEdit, type TaskLabelEdit } from "./task-label-edit.ts";
 import { TaskLabelPicker } from "./task-label-picker.tsx";
+import { suggestTaskLabelIds, type TaskLabelSuggestionContext } from "./task-label-suggestions.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export interface WorkspaceTaskLabels {
   readonly vocabulary: readonly TaskLabelRow[];
   readonly byId: ReadonlyMap<string, TaskLabelRow>;
+  suggest(context: TaskLabelSuggestionContext): readonly string[];
+  readonly recent: () => readonly string[];
+  readonly recordRecent: (ids: readonly string[]) => void;
+  create(name: string): string;
   startEdit(task: TaskRow): TaskLabelEdit;
 }
 
 export function useWorkspaceTaskLabels(): WorkspaceTaskLabels {
-  const { session, currentAccountId, workspaceKey, recordWorkspaceUndo } =
+  const { session, currentAccountId, workspaceKey, workspace, serviceOrigin, recordWorkspaceUndo } =
     useWorkspaceTasksSession();
   const { items } = useWorkspaceSyncCollection(session, taskLabelsCollectionDescriptor);
 
+  const recent = taskLabelRecentStore(serviceOrigin, workspace.id, currentAccountId);
+  const byId = new Map(items.map((label) => [label.id, label]));
+
   return {
+    suggest: (context) =>
+      suggestTaskLabelIds(items, session.getCollection(tasksCollectionDescriptor).list(), context),
+    recent: () =>
+      recent.read().flatMap((id) => {
+        const label = resolveTaskLabel(id, byId);
+        return label ? [label.id] : [];
+      }),
+    recordRecent: recent.record,
+    create(name) {
+      const handle = createTaskLabelOptimistically(session, {
+        name,
+        actorAccountId: currentAccountId ?? undefined,
+      });
+      void handle.confirmed.catch(() => {
+        // Workspace sync reports the rejection and removes the optimistic label.
+      });
+      return handle.id;
+    },
     vocabulary: items,
-    byId: new Map(items.map((label) => [label.id, label])),
+    byId,
     startEdit(task) {
       return startTaskLabelEdit({
         session,
@@ -39,6 +75,7 @@ export function useWorkspaceTaskLabels(): WorkspaceTaskLabels {
         currentAccountId,
         workspaceKey,
         recordWorkspaceUndo,
+        recordRecent: recent.record,
       });
     },
   };
@@ -188,6 +225,16 @@ export function TaskLabelControls({
           <TaskLabelPicker
             labels={labels.vocabulary}
             assigned={assigned}
+            getSuggestions={() =>
+              labels.suggest({
+                title: task.title,
+                taskId: task.id,
+                projectId: task.projectId,
+                parentId: task.parentTaskId,
+                selectedIds: assigned.map(({ id }) => id),
+              })
+            }
+            getRecent={labels.recent}
             inputRef={inputRef}
             onToggle={(id, add) => currentEdit().toggle(id, add)}
             onCreate={(name) => currentEdit().create(name)}

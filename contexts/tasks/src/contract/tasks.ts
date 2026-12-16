@@ -148,11 +148,18 @@ export const createTaskResultSchema: z.ZodObject<{
 });
 export type CreateTaskResult = z.infer<typeof createTaskResultSchema>;
 
+export const createTaskBatchItemSchema: z.ZodObject<
+  Omit<typeof createTaskInputSchema.shape, "labelIds"> & { labelIds: z.ZodOptional<z.ZodNever> }
+> = createTaskInputSchema.extend({
+  labelIds: z.never().optional(),
+});
+export type CreateTaskBatchItem = z.infer<typeof createTaskBatchItemSchema>;
+
 const createTaskBatchSchema: z.ZodObject<{
-  tasks: z.ZodArray<typeof createTaskInputSchema>;
+  tasks: z.ZodArray<typeof createTaskBatchItemSchema>;
   conversion: z.ZodOptional<typeof descriptionConversionSourceSchema>;
 }> = z.strictObject({
-  tasks: z.array(createTaskInputSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
+  tasks: z.array(createTaskBatchItemSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
   conversion: descriptionConversionSourceSchema.optional(),
 });
 const undoTaskBatchSchema: z.ZodObject<{ undoOperationId: z.ZodString }> = z.strictObject({

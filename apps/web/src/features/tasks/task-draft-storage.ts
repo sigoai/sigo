@@ -17,6 +17,10 @@ export const WORKSPACE_SYNC_REGISTRY_PREFIX = "sigo:workspace-sync-index:v1:";
 export const WORKSPACES_CACHE_STORAGE_PREFIX = "sigo:workspaces-cache:v1:";
 export const PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX = "sigo:pending-new-task-collab:v1:";
 
+const TASK_LABEL_RECENT_PREFIX = "sigo:task-label-recent:v1:";
+const TASK_LABEL_RECENT_LIMIT = 5;
+const labelIdsSchema = z.array(z.string().min(1).max(64));
+
 const cachedWorkspaceListSchema = z.array(workspaceSchema);
 
 export const newTaskDraftSchema = z.object({
@@ -27,6 +31,7 @@ export const newTaskDraftSchema = z.object({
   ownerId: z.string().min(1).nullable(),
   dueDate: taskDueDateSchema.nullable(),
   projectId: z.string().min(1).nullable().optional(),
+  labelIds: labelIdsSchema.optional(),
 });
 export type NewTaskDraft = z.infer<typeof newTaskDraftSchema>;
 
@@ -66,6 +71,7 @@ export function hasNewTaskDraftContent(
     draft.priority !== "none" ||
     draft.ownerId !== null ||
     draft.dueDate !== null ||
+    Boolean(draft.labelIds?.length) ||
     (draft.projectId ?? null) !== initialProjectId
   );
 }
@@ -119,11 +125,13 @@ export function clearWorkspaceTaskDrafts(serviceOrigin: string, workspaceId: str
   clearDescriptionConversionIntents(serviceOrigin, workspaceId);
   clearNewTaskDraft(serviceOrigin, workspaceId);
   clearTaskDraftsByPrefix(`${newTaskDraftKey(serviceOrigin, workspaceId)}:`);
+  clearTaskDraftsByPrefix(taskLabelRecentPrefix(serviceOrigin, workspaceId));
 }
 
 export function clearAllNewTaskDrafts(serviceOrigin: string): void {
   clearDescriptionConversionIntents(serviceOrigin);
   clearTaskDraftsByPrefix(`${NEW_TASK_DRAFT_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:`);
+  clearTaskDraftsByPrefix(taskLabelRecentPrefix(serviceOrigin));
 }
 
 function clearTaskDraftsByPrefix(prefix: string): void {
@@ -308,4 +316,41 @@ export function clearAllPendingNewTaskCollabIds(serviceOrigin: string): void {
   } catch {
     // Storage unavailable.
   }
+}
+
+function taskLabelRecentPrefix(serviceOrigin: string, workspaceId?: string): string {
+  const origin = `${TASK_LABEL_RECENT_PREFIX}${encodeURIComponent(serviceOrigin)}:`;
+  return workspaceId === undefined ? origin : `${origin}${encodeURIComponent(workspaceId)}:`;
+}
+
+export function taskLabelRecentStore(
+  serviceOrigin: string,
+  workspaceId: string,
+  accountId: string | null,
+) {
+  const key =
+    taskLabelRecentPrefix(serviceOrigin, workspaceId) + encodeURIComponent(accountId ?? "");
+  function read(): readonly string[] {
+    if (!accountId) return [];
+    try {
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? labelIdsSchema.safeParse(JSON.parse(raw)) : undefined;
+      return parsed?.success ? parsed.data.slice(0, TASK_LABEL_RECENT_LIMIT) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  return {
+    read,
+    record: (ids: readonly string[]) => {
+      if (!accountId || ids.length === 0) return;
+      try {
+        const recent = [...new Set([...ids, ...read()])].slice(0, TASK_LABEL_RECENT_LIMIT);
+        localStorage.setItem(key, JSON.stringify(recent));
+      } catch {
+        // Recent labels are optional when local storage is unavailable.
+      }
+    },
+  };
 }

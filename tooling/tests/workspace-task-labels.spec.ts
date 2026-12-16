@@ -206,3 +206,137 @@ test("Task labels from the list and detail in Electron @desktop", async ({ brows
   test.setTimeout(120_000);
   await verifyTaskLabels(browser, "desktop");
 });
+
+async function verifyNewTaskLabels(browser: Browser, platform: ProjectPlatform) {
+  const fixture = await startProjectAcceptance(browser, platform);
+  try {
+    for (const [id, name] of [
+      ["accessibility", "Accessibility"],
+      ["safari", "Safari"],
+      ["checkout", "Checkout"],
+      ["refund", "Refund"],
+    ]) {
+      await fixture.client.mutate({
+        mutationId: crypto.randomUUID(),
+        type: CREATE_TASK_LABEL_MUTATION,
+        payload: { id, name },
+      });
+    }
+    await fixture.client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: CREATE_TASK_MUTATION,
+      payload: {
+        id: "similar-task",
+        title: "Fix Safari pay button",
+        labelIds: ["checkout", "safari"],
+      },
+    });
+    const page = await fixture.openMember();
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await expect(page.getByRole("link", { name: /Fix Safari pay button/ })).toBeVisible();
+    const open = page.getByRole("button", { name: "New Task", exact: true });
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "New Task", exact: true });
+    const title = dialog.getByRole("textbox", { name: "Title", exact: true });
+    const labels = dialog.getByRole("group", { name: "Labels", exact: true });
+    const change = labels.getByRole("button", { name: "Change labels" });
+    const footer = dialog.getByRole("switch", { name: "Create more" });
+    const blankHeight = (await labels.boundingBox())?.height;
+    const blankFooter = (await footer.boundingBox())?.y;
+    const suggestedSafari = labels.getByRole("button", { name: "Add suggested label Safari" });
+
+    await title.fill("Plan Q1 vendor review");
+    await captureProjectDesign(page, platform, "DeskNewTask", { state: "no-suggestions" }, [
+      "wide",
+      "narrow",
+    ]);
+
+    if (platform === "web") {
+      await page.context().setOffline(true);
+      await expect(page.locator('[data-slot="workspace-offline-status"]')).toBeVisible();
+    }
+    const requests: string[] = [];
+    const captureRequest = (request: { url(): string }) => requests.push(request.url());
+    page.on("request", captureRequest);
+    await title.dispatchEvent("compositionstart");
+    await title.fill("Fix Safari pay click");
+    await expect(suggestedSafari).toHaveCount(0);
+    await title.dispatchEvent("compositionend", { data: "click" });
+    await expect(suggestedSafari).toBeVisible();
+    expect((await labels.boundingBox())?.height).toBe(blankHeight);
+    expect((await footer.boundingBox())?.y).toBe(blankFooter);
+    page.off("request", captureRequest);
+    if (platform === "web") {
+      expect(requests).toEqual([]);
+      await page.context().setOffline(false);
+    }
+    await captureProjectDesign(page, platform, "DeskNewTask", { state: "suggested" }, [
+      "wide",
+      "narrow",
+    ]);
+
+    await change.focus();
+    await page.keyboard.press("l");
+    const picker = page.getByRole("dialog", { name: "Labels", exact: true });
+    const field = picker.getByRole("combobox");
+    const safari = picker.getByRole("option", { name: "Safari", exact: true });
+    await expect(field).toBeFocused();
+    expect(await field.getAttribute("aria-activedescendant")).toBe(await safari.getAttribute("id"));
+    const order = await picker.getByRole("option").allTextContents();
+    await field.dispatchEvent("compositionstart");
+    await field.press("Enter");
+    await expect(safari).toHaveAttribute("aria-selected", "false");
+    await field.dispatchEvent("compositionend");
+    await field.press("Enter");
+    await expect(safari).toHaveAttribute("aria-selected", "true");
+    expect(await picker.getByRole("option").allTextContents()).toEqual(order);
+    await captureProjectDesign(page, platform, "DeskNewTask", { state: "label-picker" }, [
+      "wide",
+      "narrow",
+    ]);
+    await field.press("Escape");
+    await expect(field).toHaveCount(0);
+    await labels.getByRole("button", { name: "Add suggested label Checkout" }).click();
+    expect(await labels.getByRole("button").allTextContents()).toEqual(["", "Checkout", "Safari"]);
+
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await open.click();
+    await expect(dialog.getByText("Draft restored")).toBeVisible();
+    await expect(labels.getByRole("button", { name: "Safari", exact: true })).toBeVisible();
+    await footer.click();
+    await dialog.getByRole("button", { name: /^Create Task/ }).click();
+    await expect(dialog.getByRole("status")).toContainText("Created Fix Safari pay click");
+    await expect(labels.getByRole("button", { name: "Safari", exact: true })).toHaveCount(0);
+    await expect(title).toHaveValue("");
+
+    await change.click();
+    await expect(picker.getByText("Recent", { exact: true })).toBeVisible();
+    expect(await picker.getByRole("option").allTextContents()).toEqual([
+      "Checkout",
+      "Safari",
+      "Accessibility",
+      "Refund",
+    ]);
+    await field.press("Escape");
+    const observer = await fixture.openOwner();
+    await observer.getByRole("tab", { name: "Tasks", exact: true }).click();
+    const created = observer
+      .locator('[data-slot="task-row"]')
+      .filter({ hasText: "Fix Safari pay click" });
+    await expect(created.getByRole("button", { name: "Checkout", exact: true })).toBeVisible();
+    await expect(created.getByRole("button", { name: "Safari", exact: true })).toBeVisible();
+  } finally {
+    await fixture.dispose();
+  }
+}
+
+test("New Task labels, drafts, and local suggestions", async ({ browser }) => {
+  test.setTimeout(90_000);
+  await verifyNewTaskLabels(browser, "web");
+});
+
+test("New Task labels, drafts, and local suggestions in Electron @desktop", async ({ browser }) => {
+  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Requires an Electron graphical session.");
+  test.setTimeout(120_000);
+  await verifyNewTaskLabels(browser, "desktop");
+});

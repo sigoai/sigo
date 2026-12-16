@@ -389,6 +389,7 @@ export function TaskDetailView({
                   void queueNewTaskCollabSync(handle.id, description, handle.confirmed);
                 }
               }}
+              labels={labels}
               onCreateBatch={createTaskBatch}
               getToken={getAuthToken}
             />

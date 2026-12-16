@@ -95,6 +95,7 @@ export function SubTaskComposer({
       priority: draft.priority,
       ownerId: draft.ownerId,
       dueDate: draft.dueDate,
+      ...(draft.labelIds?.length && { labelIds: draft.labelIds }),
     });
     if (close) {
       onClose();
