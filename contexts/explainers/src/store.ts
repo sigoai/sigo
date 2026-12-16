@@ -48,7 +48,6 @@ import { readExplainerThumbnail, type ExplainerRenderer } from "./store-preview.
 import {
   cleanStagedContent,
   commitExplainerPublication,
-  STAGED_CONTENT_ALARM,
   type ExplainerContent,
 } from "./store-publication.ts";
 import { readExplainerHistory, readExplainerVersion } from "./store-retention.ts";

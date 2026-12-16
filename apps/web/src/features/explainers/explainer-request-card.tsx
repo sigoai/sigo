@@ -34,11 +34,11 @@ export function TerminalExplainerRequests({
       approval.state === "pending" &&
       sameTerminalReference(approval.terminal, reference),
   );
-  if (approval && owner)
+  if (approval?.explainer && owner)
     return (
       <CornerRequest
         key={approval.id}
-        item={{ ...approval.explainer!, title: approval.target }}
+        item={{ ...approval.explainer, title: approval.target }}
         access={owner.access}
         viewport={viewport}
       >
@@ -123,12 +123,7 @@ function PublicRequest({
   const [reviewOpen, setReviewOpen] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [error, setError] = useState<string>();
-  const agent =
-    request.actor.agent === "claude-code"
-      ? "Claude"
-      : request.actor.agent === "codex"
-        ? "Codex"
-        : "The agent";
+  const agent = agentName(request.actor.agent ?? "The agent");
 
   async function decline() {
     setDeclining(true);
@@ -218,9 +213,10 @@ export function WorkspaceOrDeleteRequest({
   if (!target || settled || approval.state !== "pending") return null;
   const { workspaceName, memberCount, version } = target;
   const share = workspaceName !== undefined;
+  const agent = agentName(approval.agent);
   const title = share
-    ? `${approval.agent} wants to share this with ${workspaceName}`
-    : `${approval.agent} wants to delete this Explainer`;
+    ? `${agent} wants to share this with ${workspaceName}`
+    : `${agent} wants to delete this Explainer`;
   const message = share
     ? `${memberCount === undefined ? "Its members" : memberCount === 1 ? "Its 1 person" : `Its ${memberCount} people`} could read v${version} and comment. Your follow-ups stay private.`
     : "You can restore it for 30 days.";
@@ -279,4 +275,10 @@ export function WorkspaceOrDeleteRequest({
       )}
     </section>
   );
+}
+
+function agentName(agent: string): string {
+  if (agent === "claude-code") return "Claude";
+  if (agent === "codex") return "Codex";
+  return agent;
 }

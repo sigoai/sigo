@@ -5,7 +5,7 @@ use prost::Message;
 use serde_json::{Value, json};
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::conversations::v1::{
-    NativeExplainerAction, NativeExplainerRequest, NativeExplainerResponse,
+    ConversationTerminalRef, NativeExplainerAction, NativeExplainerRequest, NativeExplainerResponse,
 };
 use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, METHOD_NATIVE_EXPLAINER_EXECUTE};
 use sigo_service_client::signing::EnvironmentSigner;
@@ -14,11 +14,12 @@ use uuid::Uuid;
 
 use crate::access::SessionCaller;
 use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
+use crate::conversations::rpc::caller_conversation;
 use crate::operation_approvals::{
     ApprovalExecutionOutcome, ExplainerApprovalTarget, OperationAdmissionError,
     OperationApprovalFacts, account_link_scope, sanitize_display,
 };
-use crate::peer::PeerOrigin;
+use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_server::DaemonRpcState;
 
@@ -45,7 +46,7 @@ pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: S
             if context == AgentContext::Unknown {
                 return Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer());
             }
-            let result = execute(&state, service, request, action, context).await?;
+            let result = execute(&state, service, request, action, context, peer).await?;
             Ok(NativeExplainerResponse {
                 result_json: result.to_string().into_bytes(),
             }
@@ -105,6 +106,7 @@ async fn execute(
     request: NativeExplainerRequest,
     action: NativeExplainerAction,
     context: AgentContext,
+    peer: &PeerCredentials,
 ) -> Result<Value, Trailer> {
     if action == NativeExplainerAction::List {
         if context != AgentContext::Ordinary {
@@ -137,6 +139,14 @@ async fn execute(
         if let Some(pane) = pane {
             let mut identity = actor(pane);
             identity["kind"] = json!("native");
+            let terminal = ConversationTerminalRef {
+                environment_id: pane.terminal.environment_id.clone(),
+                core_id: pane.terminal.core_id.clone(),
+                address: pane.terminal.address.clone(),
+            };
+            if let Some(conversation) = caller_conversation(state, pane, &terminal).await {
+                identity["conversationId"] = json!(conversation.id);
+            }
             command["actor"] = identity;
         }
         return service.send(command).await;
@@ -151,6 +161,9 @@ async fn execute(
         inspect["workspaceId"] = json!(workspace);
     }
     let summary = service.send(inspect).await?;
+    if classify_native_caller(peer, &state.streams, &service.environment_id).await != context {
+        return Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer());
+    }
     let version = summary["version"]
         .as_u64()
         .and_then(|value| u32::try_from(value).ok())

@@ -10629,7 +10629,19 @@
     {
       "board": "DeskExplainerEntry",
       "state": {
-        "view": "share-request|public-request|delete-request|search"
+        "view": "share-request|public-request|delete-request"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-request-card.tsx#TerminalExplainerRequests"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskExplainerEntry",
+      "state": {
+        "view": "search"
       },
       "platform": "desktop",
       "target": {},
@@ -10660,7 +10672,19 @@
     {
       "board": "DeskExplainerEntry",
       "state": {
-        "view": "share-request|public-request|delete-request|search"
+        "view": "share-request|public-request|delete-request"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-request-card.tsx#TerminalExplainerRequests"
+      },
+      "fixture": "e2e:tooling/tests/explainer-agent-access.spec.ts#reviews exact Explainer Requests from a real agent terminal without taking focus",
+      "status": "partial"
+    },
+    {
+      "board": "DeskExplainerEntry",
+      "state": {
+        "view": "search"
       },
       "platform": "web",
       "target": {},

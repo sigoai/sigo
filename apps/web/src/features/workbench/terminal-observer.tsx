@@ -2,7 +2,7 @@ import type { ControlHolder } from "@sigo/terminals/contract";
 import { use, useEffect, useEffectEvent, useState } from "react";
 
 import { ExplainerPublicationConsentCorner } from "../explainers/explainer-publication-consent.tsx";
-import { TerminalExplainerRequests } from "../explainers/explainer-ready-card.tsx";
+import { TerminalExplainerRequests } from "../explainers/explainer-request-card.tsx";
 import { useSeenAgent } from "../inbox/use-seen-agent.ts";
 import { useAppearance, useResolvedTheme } from "../settings/appearance.ts";
 import { terminalFontFamily, terminalLook } from "../settings/terminal-appearance.ts";

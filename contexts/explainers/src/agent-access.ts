@@ -1,13 +1,14 @@
 import type { SqliteStore } from "@sigo/sqlite-store";
 import type { SyncStore } from "@sigo/sync-store";
 
-import type {
-  ExplainerAgentRead,
-  ExplainerPublicRequest,
-  ExplainerPublicRequestInput,
-  ExplainerPublicRequestKey,
-  ExplainerReadActor,
-  ExplainerReadReceipt,
+import {
+  EXPLAINER_AGENT_GUIDANCE,
+  type ExplainerAgentRead,
+  type ExplainerPublicRequest,
+  type ExplainerPublicRequestInput,
+  type ExplainerPublicRequestKey,
+  type ExplainerReadActor,
+  type ExplainerReadReceipt,
 } from "./agent-access-contract.ts";
 import {
   hasPublicRequest,
@@ -123,6 +124,7 @@ export class ExplainerAgentAccess {
             authorship: "ai",
             commit: origin?.repository?.commit ?? null,
             changedFiles: null,
+            guidance: EXPLAINER_AGENT_GUIDANCE,
           },
         },
       };

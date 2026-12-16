@@ -45,7 +45,7 @@ it("authenticates native actor reads and durable requests, and binds approval to
           Authorization: `Bearer ${bearer}`,
           "Content-Type": "application/json",
         },
-        body: input ? JSON.stringify(input) : undefined,
+        ...(input && { body: JSON.stringify(input) }),
       });
     const signed = (input: object, environment = computer, signedInput = input) => {
       const path = `${base}/native/${environment.id}`;

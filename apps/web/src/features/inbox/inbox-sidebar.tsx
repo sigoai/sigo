@@ -182,6 +182,7 @@ export function InboxPanel({
     ((!inbox?.fallback && (inbox?.entries.length ?? 0) > 0) ||
       botTasks.length > 0 ||
       approvals.length > 0 ||
+      requestCount > 0 ||
       publishConsent !== undefined ||
       hasWorkspaceInbox);
   const now = useNow(hasInboxItems);
@@ -239,7 +240,8 @@ export function InboxPanel({
         !disconnected &&
         botTasks.length === 0 &&
         !hasWorkspaceInbox &&
-        !publishConsent && (
+        !publishConsent &&
+        requestCount === 0 && (
           <p aria-live="polite" className="m-0 px-2 text-body-sm text-fg-subtle">
             Loading Inbox…
           </p>

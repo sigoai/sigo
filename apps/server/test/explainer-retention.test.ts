@@ -522,7 +522,12 @@ it("returns an explicitly referenced version with AI provenance and records each
       title: "Architecture draft",
       html,
       receiptId: expect.any(String),
-      provenance: { authorship: "ai", commit, changedFiles: null },
+      provenance: {
+        authorship: "ai",
+        commit,
+        changedFiles: null,
+        guidance: "Check the current code before relying on this Explainer.",
+      },
     });
     expect(second.value.receiptId).not.toBe(first.value.receiptId);
     expect(kernel.agentAccess.listReadReceipts(id)).toEqual(

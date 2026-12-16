@@ -178,7 +178,7 @@ pub(crate) async fn resolve_caller_context(
     response
 }
 
-async fn caller_conversation(
+pub(crate) async fn caller_conversation(
     state: &DaemonRpcState,
     pane: &CallerPane,
     terminal: &ConversationTerminalRef,

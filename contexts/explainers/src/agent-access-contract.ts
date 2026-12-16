@@ -17,21 +17,21 @@ const actorShape = {
   agent: z.enum(["claude-code", "codex"]).optional(),
 };
 
-export interface ExplainerPublicRequestKey {
+export type ExplainerPublicRequestKey = {
   id: string;
   version: number;
   requestId: string;
-}
+};
 
-export interface ExplainerPublicRequestInput extends ExplainerPublicRequestKey {
+export type ExplainerPublicRequestInput = ExplainerPublicRequestKey & {
   actor: ExplainerRequestActor;
-}
+};
 
-export interface ExplainerPublicRequest extends ExplainerPublicRequestInput {
+export type ExplainerPublicRequest = ExplainerPublicRequestInput & {
   title: string;
   thumbnail: boolean;
   createdAt: number;
-}
+};
 
 const publicRequestKeyShape = { id: z.uuid(), version, requestId: z.uuid() };
 const publicRequestInputShape = { ...publicRequestKeyShape, actor: z.strictObject(actorShape) };
@@ -79,6 +79,8 @@ export const explainerReadReceiptSchema: z.ZodType<ExplainerReadReceipt> = z.obj
   readAt: z.number().int().nonnegative(),
 });
 
+export const EXPLAINER_AGENT_GUIDANCE = "Check the current code before relying on this Explainer.";
+
 export interface ExplainerAgentRead {
   id: string;
   version: number;
@@ -89,6 +91,7 @@ export interface ExplainerAgentRead {
     authorship: "ai";
     commit: string | null;
     changedFiles: number | null;
+    guidance: typeof EXPLAINER_AGENT_GUIDANCE;
   };
 }
 
@@ -105,6 +108,7 @@ export const explainerAgentReadSchema: z.ZodType<ExplainerAgentRead> = z.object(
       .regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
       .nullable(),
     changedFiles: z.number().int().nonnegative().nullable(),
+    guidance: z.literal(EXPLAINER_AGENT_GUIDANCE),
   }),
 });
 
