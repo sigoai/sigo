@@ -56,6 +56,7 @@ pub(super) struct Attempt {
 pub(super) enum Phase {
     Reserved,
     WaitingForOriginal,
+    SendingToOriginal,
     LaunchIntent,
     Active,
     Settled,
@@ -266,7 +267,7 @@ pub(super) fn active_for_pane(
     let data: Option<String> = db
         .query_row(
             "SELECT data FROM follow_up_attempts WHERE scope = ?
-          AND json_extract(data, '$.phase') = 'Active'
+          AND json_extract(data, '$.phase') IN ('Active', 'SendingToOriginal')
           AND json_extract(data, '$.terminal.coreId') = ?
           AND json_extract(data, '$.terminal.address') = ?
           AND json_extract(data, '$.pane_created_at') = ?
@@ -294,6 +295,7 @@ pub(super) fn for_pane(
     let data: Option<String> = db
         .query_row(
             "SELECT data FROM follow_up_attempts WHERE scope = ?
+          AND json_extract(data, '$.phase') != 'WaitingForOriginal'
           AND json_extract(data, '$.terminal.coreId') = ?
           AND json_extract(data, '$.terminal.address') = ?
           AND json_extract(data, '$.pane_created_at') = ?
@@ -798,6 +800,106 @@ mod tests {
         let resolved = for_pane(&db, scope, "local", "t1", 99).unwrap().unwrap();
         assert_eq!(resolved.claim.follow_up_id, second.claim.follow_up_id);
         assert_eq!(resolved.phase, Phase::Active);
+        drop(db);
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn waiting_for_original_and_failed_wait_never_shadow_prior_settled_or_normal_publish() {
+        let state = std::env::temp_dir().join(format!(
+            "sigo-follow-up-waiting-pane-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir(&state).unwrap();
+        let scope = "linked-environment";
+        let terminal = FollowUpTerminal {
+            core_id: "local".into(),
+            address: "t1".into(),
+        };
+        let settled_first = Attempt {
+            claim: FollowUpClaim {
+                id: uuid::Uuid::new_v4().to_string(),
+                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                revision: 1,
+                attempt: uuid::Uuid::new_v4().to_string(),
+            },
+            phase: Phase::Settled,
+            core_id: Some("local".into()),
+            pane_created_at: Some(99),
+            terminal: Some(terminal.clone()),
+            outcome: Some(FollowUpOutcome::Answered {
+                answer: "First answer".into(),
+                responder: Some(FollowUpResponder::OriginalConversation),
+            }),
+            reported: true,
+            bundle_cleaned: true,
+            responder: Some(FollowUpResponder::OriginalConversation),
+            original_conversation_id: Some("conv-1".into()),
+            original_agent: Some("claude-code".into()),
+            wait_started_ms: None,
+            device_id: None,
+            source: None,
+        };
+        // Even if a legacy WaitingForOriginal row had terminal/pane_created_at populated, for_pane ignores it.
+        let waiting_second = Attempt {
+            claim: FollowUpClaim {
+                id: settled_first.claim.id.clone(),
+                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                revision: 1,
+                attempt: uuid::Uuid::new_v4().to_string(),
+            },
+            phase: Phase::WaitingForOriginal,
+            core_id: Some("local".into()),
+            pane_created_at: Some(99),
+            terminal: Some(terminal),
+            outcome: None,
+            reported: false,
+            bundle_cleaned: false,
+            responder: None,
+            original_conversation_id: Some("conv-1".into()),
+            original_agent: Some("claude-code".into()),
+            wait_started_ms: Some(1234),
+            device_id: None,
+            source: None,
+        };
+        // New WaitingForOriginal attempts leave terminal/pane_created_at unset, so failing them also never binds the pane.
+        let failed_wait = Attempt {
+            claim: FollowUpClaim {
+                id: settled_first.claim.id.clone(),
+                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                revision: 1,
+                attempt: uuid::Uuid::new_v4().to_string(),
+            },
+            phase: Phase::Settled,
+            core_id: Some("local".into()),
+            pane_created_at: None,
+            terminal: None,
+            outcome: Some(FollowUpOutcome::Failed {
+                failure: sigo_service_client::explainer_delivery::FollowUpFailure::UntrustedDevice,
+            }),
+            reported: true,
+            bundle_cleaned: true,
+            responder: None,
+            original_conversation_id: Some("conv-1".into()),
+            original_agent: Some("claude-code".into()),
+            wait_started_ms: Some(1234),
+            device_id: None,
+            source: None,
+        };
+        let db = open(&state).unwrap();
+        // Before any active follow-up, a waiting or failed-wait attempt never binds the pane (normal publish stays unblocked).
+        assert!(reserve(&db, scope, &waiting_second).unwrap());
+        assert!(reserve(&db, scope, &failed_wait).unwrap());
+        assert!(for_pane(&db, scope, "local", "t1", 99).unwrap().is_none());
+
+        // When follow-up #1 settled on the original pane and follow-up #2 is waiting, idempotent retry still resolves #1.
+        assert!(reserve(&db, scope, &settled_first).unwrap());
+        let resolved = for_pane(&db, scope, "local", "t1", 99).unwrap().unwrap();
+        assert_eq!(
+            resolved.claim.follow_up_id,
+            settled_first.claim.follow_up_id
+        );
+        assert_eq!(resolved.phase, Phase::Settled);
         drop(db);
         fs::remove_dir_all(state).unwrap();
     }

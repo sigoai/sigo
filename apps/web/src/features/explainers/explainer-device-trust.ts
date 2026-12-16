@@ -2,14 +2,65 @@ import { trustedDevicesSchema } from "@sigo/access/contract";
 
 import { WebApprovalPending } from "../environment/channel-worker-bridge.ts";
 import { loadDeviceKey } from "../environment/device-key.ts";
-import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { environmentClient, type EnvironmentClient } from "../environment/environment-api.ts";
 import { remoteRefusal } from "../environment/remote-access.ts";
+import { canUseWebLease, type WebAccessLease } from "../security/access-scopes.ts";
 import {
   clearFollowUpTrust,
   readFollowUpTrust,
   saveFollowUpTrust,
   type FollowUpTrustScope,
 } from "./explainer-device-trust-storage.ts";
+
+export interface FollowUpRelayDirectory {
+  service: Parameters<typeof environmentClient>[0] extends { via: "relay"; service: infer S }
+    ? S | undefined
+    : never;
+  relay: Parameters<typeof environmentClient>[0] extends { via: "relay"; account: infer A }
+    ? A | undefined
+    : never;
+}
+
+export async function resolveFollowUpDevice(
+  access: {
+    origin?: string | undefined;
+    accountId?: string | undefined;
+    lease?: WebAccessLease | undefined;
+  },
+  directory: {
+    service:
+      | Extract<Parameters<typeof environmentClient>[0], { via: "relay" }>["service"]
+      | undefined;
+    relay:
+      | Extract<Parameters<typeof environmentClient>[0], { via: "relay" }>["account"]
+      | undefined;
+  },
+  computer: { id: string; online: boolean; generation?: string | null | undefined; linkedAt: Date },
+  signal: AbortSignal,
+): Promise<CryptoKeyPair | null> {
+  const { origin, accountId, lease } = access;
+  const { service, relay } = directory;
+  if (!service || !relay || !origin || !accountId || !lease || !canUseWebLease(lease)) return null;
+  const client = environmentClient({
+    via: "relay",
+    service,
+    account: relay,
+    environmentId: computer.id,
+  });
+  return (
+    (await followUpDevice(
+      {
+        origin,
+        accountId,
+        environmentId: computer.id,
+        generation: computer.generation ?? computer.linkedAt.toISOString(),
+      },
+      computer.online,
+      client,
+      AbortSignal.any([signal, lease.signal]),
+    )) ?? null
+  );
+}
 
 async function fingerprint(key: CryptoKey): Promise<string> {
   const spki = await crypto.subtle.exportKey("spki", key);

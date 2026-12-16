@@ -15,6 +15,8 @@ import {
   useExplainerFollowUps,
   useFollowUpComputers,
   useFollowUpDevice,
+  useFollowUpReplyDevices,
+  type FollowUpComputer,
 } from "./use-explainer-follow-ups.ts";
 import { useFollowUpResponderProbe } from "./use-follow-up-responder-probe.ts";
 
@@ -23,13 +25,14 @@ export function useExplainerDiscussion(
   id: string,
   displayed: ExplainerVersion | undefined,
   focusedFollowUpId?: string,
+  onClearFocusedFollowUp?: () => void,
 ) {
-  const { list, mutation } = useExplainerFollowUps(access, id);
+  const { list, mutation, markRead: markReadMutation } = useExplainerFollowUps(access, id);
   const [open, setOpen] = useState(Boolean(focusedFollowUpId));
   const [lastFocused, setLastFocused] = useState(focusedFollowUpId);
-  if (focusedFollowUpId && focusedFollowUpId !== lastFocused) {
+  if (focusedFollowUpId !== lastFocused) {
     setLastFocused(focusedFollowUpId);
-    if (!open) setOpen(true);
+    if (focusedFollowUpId && !open) setOpen(true);
   }
   const [frame, setFrame] = useState<{ version: number; page: SelectionPage }>();
   const [selection, setSelection] = useState<ExplainerFrameSelection>();
@@ -48,30 +51,49 @@ export function useExplainerDiscussion(
       ? (originComputer ?? (directory.computers.length === 1 ? directory.computers[0] : undefined))
       : undefined);
   const items = list.isError ? [] : (list.data?.items ?? []);
-  const hasReplyable =
-    open && items.some((item) => item.status === "needs-you" || item.status === "answered");
+  const replyComputers = open
+    ? Array.from(
+        new Map(
+          items
+            .filter((item) => item.status === "needs-you" || item.status === "answered")
+            .map((item) => {
+              const computer =
+                directory.computers.find(({ id: envId }) => envId === item.environmentId) ?? target;
+              return computer ? ([computer.id, computer] as const) : undefined;
+            })
+            .filter((entry): entry is readonly [string, FollowUpComputer] => entry !== undefined),
+        ).values(),
+      )
+    : [];
   const device = useFollowUpDevice(
     access,
     directory,
-    activeDraft || retargeting || hasReplyable ? target : undefined,
+    activeDraft || retargeting ? target : undefined,
   );
+  const replyDevices = useFollowUpReplyDevices(access, directory, replyComputers);
   const trust: "checking" | "trusted" | "untrusted" = device.isFetching
     ? "checking"
     : device.data
       ? "trusted"
       : "untrusted";
+  const originReplyKeys = originComputer ? replyDevices.get(originComputer.id) : undefined;
+  const shouldProbeOrigin = Boolean(
+    originComputer &&
+    ((activeDraft !== undefined && target?.id === originComputer.id && trust === "trusted") ||
+      (replyComputers.some(({ id: envId }) => envId === originComputer.id) && originReplyKeys)),
+  );
   const probe = useFollowUpResponderProbe(
     access,
     directory,
-    target,
+    originComputer,
     displayed?.origin,
-    (activeDraft !== undefined || hasReplyable) && trust === "trusted",
+    shouldProbeOrigin,
+  );
+  const hasOriginConversation = Boolean(
+    displayed?.origin?.terminal && displayed?.origin?.conversation,
   );
   const isOriginTarget = Boolean(
-    target &&
-    originEnvironmentId === target.id &&
-    displayed?.origin?.terminal &&
-    displayed?.origin?.conversation,
+    target && originEnvironmentId === target.id && hasOriginConversation,
   );
   const expectedResponder: FollowUpResponder | undefined = !target
     ? undefined
@@ -106,7 +128,7 @@ export function useExplainerDiscussion(
   const shouldMarkRead =
     focusedItem !== undefined && focusedItem.status === "answered" && focusedItem.readAt == null;
   const markRead = useEffectEvent((followUpId: string) => {
-    mutation.mutate({ kind: "mark-read", followUpId });
+    markReadMutation.mutate(followUpId);
   });
   useEffect(() => {
     if (shouldMarkRead && focusedFollowUpId) markRead(focusedFollowUpId);
@@ -116,6 +138,10 @@ export function useExplainerDiscussion(
     setSelection(undefined);
     setDraft(undefined);
     mutation.reset();
+  }
+  function close() {
+    setOpen(false);
+    if (focusedFollowUpId) onClearFocusedFollowUp?.();
   }
   function onMove(rect: SelectionRect) {
     setSelection((value) => value && { ...value, rect });
@@ -166,10 +192,29 @@ export function useExplainerDiscussion(
       { onSuccess: () => setRetargeting(undefined) },
     );
   }
+  function replyComputerFor(item: FollowUp): FollowUpComputer | undefined {
+    return directory.computers.find(({ id: envId }) => envId === item.environmentId) ?? target;
+  }
+  function replyKeysFor(computer: FollowUpComputer | undefined): CryptoKeyPair | undefined {
+    if (!computer) return undefined;
+    const keys = replyDevices.get(computer.id);
+    if (keys) return keys;
+    return computer.id === target?.id ? (device.data ?? undefined) : undefined;
+  }
+  function canReplyTo(item: FollowUp): boolean {
+    return Boolean(replyKeysFor(replyComputerFor(item)));
+  }
   function replyTo(item: FollowUp, text: string, onSuccess?: () => void) {
     const trimmed = text.trim();
-    const replyComputer = directory.computers.find(({ id }) => id === item.environmentId) ?? target;
-    if (!trimmed || !replyComputer || !device.data) return;
+    const replyComputer = replyComputerFor(item);
+    const replyKeys = replyKeysFor(replyComputer);
+    if (!trimmed || !replyComputer || !replyKeys) return;
+    const replyExpectedResponder: FollowUpResponder =
+      replyComputer.id === originEnvironmentId &&
+      hasOriginConversation &&
+      probe.data?.responder === "original-conversation"
+        ? "original-conversation"
+        : "new-agent";
     mutation.mutate(
       {
         kind: "reply",
@@ -178,8 +223,8 @@ export function useExplainerDiscussion(
         computer: replyComputer,
         directory,
         displayed,
-        keys: device.data,
-        expectedResponder,
+        keys: replyKeys,
+        expectedResponder: replyExpectedResponder,
       },
       ...(onSuccess ? [{ onSuccess }] : []),
     );
@@ -187,8 +232,11 @@ export function useExplainerDiscussion(
   return {
     open,
     focusedFollowUpId,
-    toggle: () => setOpen(!open),
-    close: () => setOpen(false),
+    toggle: () => {
+      if (open) close();
+      else setOpen(true);
+    },
+    close,
     items,
     marks,
     locations: marks ? [...marks.values()] : undefined,
@@ -198,6 +246,7 @@ export function useExplainerDiscussion(
     activeDraft,
     startAsk,
     send,
+    canReplyTo,
     replyTo,
     dismiss,
     frame: { onPage: setFrame, onSelection: setSelection, onMove },

@@ -20,7 +20,7 @@ import {
   type SignedFollowUp,
 } from "@sigo/explainers/contract";
 import { queryKeys } from "@sigo/state/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { useBrowserAccountEnvironments } from "../account/account-session.ts";
@@ -33,7 +33,7 @@ import { environmentClient } from "../environment/environment-api.ts";
 import { browserRelayAccount } from "../environment/remote-connection.ts";
 import { canUseWebLease, type WebAccessLease } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
-import { followUpDevice } from "./explainer-device-trust.ts";
+import { resolveFollowUpDevice } from "./explainer-device-trust.ts";
 
 export function useFollowUpComputers(enabled: boolean) {
   const { host, service } = useAccountScope();
@@ -47,14 +47,14 @@ export function useFollowUpComputers(enabled: boolean) {
 
 export type FollowUpComputer = ReturnType<typeof useFollowUpComputers>["computers"][number];
 
-export function useFollowUpDevice(
+function followUpDeviceQueryOptions(
   access: ReturnType<typeof useExplainerAccess>,
   directory: ReturnType<typeof useFollowUpComputers>,
   computer: FollowUpComputer | undefined,
 ) {
   const { service, relay } = directory;
   const { origin, accountId, lease } = access;
-  return useQuery({
+  return {
     queryKey: queryKeys.service(
       origin ?? "",
       "explainer-follow-up-trust",
@@ -67,38 +67,33 @@ export function useFollowUpDevice(
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }) => {
-      if (
-        !service ||
-        !relay ||
-        !origin ||
-        !accountId ||
-        !computer ||
-        !lease ||
-        !canUseWebLease(lease)
-      )
-        return null;
-      const client = environmentClient({
-        via: "relay",
-        service,
-        account: relay,
-        environmentId: computer.id,
-      });
-      return (
-        (await followUpDevice(
-          {
-            origin,
-            accountId,
-            environmentId: computer.id,
-            generation: computer.generation ?? computer.linkedAt.toISOString(),
-          },
-          computer.online,
-          client,
-          AbortSignal.any([signal, lease.signal]),
-        )) ?? null
-      );
-    },
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      computer ? resolveFollowUpDevice(access, directory, computer, signal) : Promise.resolve(null),
+  };
+}
+
+export function useFollowUpDevice(
+  access: ReturnType<typeof useExplainerAccess>,
+  directory: ReturnType<typeof useFollowUpComputers>,
+  computer: FollowUpComputer | undefined,
+) {
+  return useQuery(followUpDeviceQueryOptions(access, directory, computer));
+}
+
+export function useFollowUpReplyDevices(
+  access: ReturnType<typeof useExplainerAccess>,
+  directory: ReturnType<typeof useFollowUpComputers>,
+  computers: readonly FollowUpComputer[],
+): ReadonlyMap<string, CryptoKeyPair | null> {
+  const results = useQueries({
+    queries: computers.map((computer) => followUpDeviceQueryOptions(access, directory, computer)),
   });
+  const map = new Map<string, CryptoKeyPair | null>();
+  computers.forEach((computer, index) => {
+    const data = results[index]?.data;
+    if (data !== undefined) map.set(computer.id, data);
+  });
+  return map;
 }
 
 interface AccountFollowUpAccess {
@@ -267,8 +262,7 @@ type QueueChange =
       keys: CryptoKeyPair;
       expectedResponder?: FollowUpResponder | undefined;
     }
-  | { kind: "withdraw"; item: FollowUp }
-  | { kind: "mark-read"; followUpId: string };
+  | { kind: "withdraw"; item: FollowUp };
 
 async function writeFollowUp(
   access: AccountFollowUpAccess,
@@ -276,12 +270,7 @@ async function writeFollowUp(
   change: QueueChange,
 ): Promise<FollowUp> {
   let response;
-  if (change.kind === "mark-read") {
-    response = await queueRequest(access, id, {
-      suffix: `/${change.followUpId}/read`,
-      body: {},
-    });
-  } else if (change.kind === "withdraw") {
+  if (change.kind === "withdraw") {
     const { followUpId, revision } = change.item;
     response = await queueRequest(access, id, {
       suffix: `/${followUpId}/withdraw`,
@@ -380,21 +369,34 @@ export function useExplainerFollowUps(access: ReturnType<typeof useExplainerAcce
       return followUpListSchema.parse(await response.json());
     },
   });
+  function updateFollowUpCache(item: FollowUp) {
+    if (!access.lease || !canUseWebLease(access.lease)) return;
+    queryClient.setQueryData(queryKey, (prior: { items: FollowUp[] } | undefined) => {
+      const items = prior?.items ?? [];
+      return {
+        items: [...items.filter(({ followUpId }) => followUpId !== item.followUpId), item].sort(
+          (a, b) => a.createdAt - b.createdAt,
+        ),
+      };
+    });
+    void queryClient.invalidateQueries({ queryKey });
+  }
   const mutation = useMutation({
     mutationFn: (change: QueueChange) => writeFollowUp(authorizedAccess(access), id, change),
-    onSuccess(item) {
-      if (!access.lease || !canUseWebLease(access.lease)) return;
-      queryClient.setQueryData(queryKey, (prior: { items: FollowUp[] } | undefined) => {
-        const items = prior?.items ?? [];
-        return {
-          items: [...items.filter(({ followUpId }) => followUpId !== item.followUpId), item].sort(
-            (a, b) => a.createdAt - b.createdAt,
-          ),
-        };
-      });
-      void queryClient.invalidateQueries({ queryKey });
-    },
+    onSuccess: updateFollowUpCache,
     retry: false,
   });
-  return { list, mutation };
+  const markRead = useMutation({
+    mutationFn: async (followUpId: string) => {
+      const response = await queueRequest(authorizedAccess(access), id, {
+        suffix: `/${followUpId}/read`,
+        body: {},
+      });
+      if (!response.ok) throw new Error("Couldn't mark follow-up as read.");
+      return followUpSchema.parse(await response.json());
+    },
+    onSuccess: updateFollowUpCache,
+    retry: false,
+  });
+  return { list, mutation, markRead };
 }

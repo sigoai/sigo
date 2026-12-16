@@ -29,7 +29,7 @@ use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 use crate::rpc_server::DaemonRpcState;
 use ledger::{Attempt, Phase, Provenance};
 use original::{
-    OriginalDeliveryState, SendOriginalOutcome, inspect_original_delivery,
+    LiveOriginalLookup, OriginalDeliveryState, SendOriginalOutcome, inspect_original_delivery,
     send_to_original_terminal, verify_live_original_conversation,
 };
 
@@ -83,12 +83,33 @@ pub(crate) async fn probe_responder(
     agent: &str,
     conversation_id: &str,
 ) -> (FollowUpResponder, bool) {
-    match inspect_original_delivery(state, core_id, address, None, agent, conversation_id, false)
-        .await
+    let has_active_on_pane = current_link(&state.state_dir)
+        .and_then(|link| {
+            has_active_attempt_on_terminal(
+                &state.state_dir,
+                &ledger::scope(&link),
+                core_id,
+                address,
+            )
+            .ok()
+        })
+        .unwrap_or(false);
+    match inspect_original_delivery(
+        state,
+        core_id,
+        address,
+        None,
+        agent,
+        conversation_id,
+        has_active_on_pane,
+    )
+    .await
     {
         OriginalDeliveryState::Ready { .. } => (FollowUpResponder::OriginalConversation, false),
-        OriginalDeliveryState::Busy { .. } => (FollowUpResponder::OriginalConversation, true),
-        OriginalDeliveryState::Unavailable => (FollowUpResponder::NewAgent, false),
+        OriginalDeliveryState::Busy => (FollowUpResponder::OriginalConversation, true),
+        OriginalDeliveryState::Unavailable | OriginalDeliveryState::TransientError => {
+            (FollowUpResponder::NewAgent, false)
+        }
     }
 }
 
@@ -145,6 +166,14 @@ async fn tick(state: &DaemonRpcState) -> Result<bool, Box<dyn std::error::Error 
     for attempt in &attempts {
         if attempt.phase == Phase::WaitingForOriginal {
             advance_waiting_original(state, &scope, attempt).await?;
+        } else if attempt.phase == Phase::SendingToOriginal {
+            // A previous daemon process crashed mid-send before confirming delivery; settle cleanly.
+            fail(
+                &state.state_dir,
+                &scope,
+                attempt,
+                FollowUpFailure::LaunchUnconfirmed,
+            )?;
         } else if matches!(attempt.phase, Phase::LaunchIntent | Phase::Active) {
             observe_terminal(state, &scope, attempt).await?;
         } else if attempt.phase == Phase::Settled {
@@ -190,10 +219,16 @@ async fn tick(state: &DaemonRpcState) -> Result<bool, Box<dyn std::error::Error 
         deliver(state, &client, &signer, &link, &scope, job).await?;
     }
     let remaining = ledger::outstanding(&ledger::open(&state.state_dir)?, &scope)?;
-    let fast_poll = remaining
-        .iter()
-        .any(|attempt| attempt.phase != Phase::Settled || !attempt.reported);
-    Ok(fast_poll)
+    Ok(should_fast_poll(&remaining, state.allow_remote_writes))
+}
+
+fn should_fast_poll(remaining: &[Attempt], allow_remote_writes: bool) -> bool {
+    remaining.iter().any(|attempt| {
+        if !allow_remote_writes && attempt.phase == Phase::WaitingForOriginal {
+            return false;
+        }
+        attempt.phase != Phase::Settled || !attempt.reported
+    })
 }
 
 fn has_active_attempt_on_terminal(
@@ -204,7 +239,7 @@ fn has_active_attempt_on_terminal(
 ) -> io::Result<bool> {
     let attempts = ledger::outstanding(&ledger::open(state_dir)?, scope)?;
     Ok(attempts.iter().any(|attempt| {
-        attempt.phase == Phase::Active
+        matches!(attempt.phase, Phase::Active | Phase::SendingToOriginal)
             && attempt
                 .terminal
                 .as_ref()
@@ -392,15 +427,13 @@ async fn deliver(
                 .await?;
                 return Ok(());
             }
-            OriginalDeliveryState::Busy { created_ms } => {
+            OriginalDeliveryState::Busy | OriginalDeliveryState::TransientError => {
                 let mut waiting = attempt.clone();
                 waiting.phase = Phase::WaitingForOriginal;
                 waiting.core_id = Some(source.core.clone());
-                waiting.pane_created_at = Some(created_ms);
-                waiting.terminal = Some(FollowUpTerminal {
-                    core_id: source.core.clone(),
-                    address: address.clone(),
-                });
+                waiting.pane_created_at = None;
+                waiting.terminal = None;
+                waiting.responder = None;
                 waiting.original_conversation_id = Some(conversation_id.clone());
                 waiting.original_agent = Some(source.agent.clone());
                 waiting.wait_started_ms = Some(now_ms());
@@ -501,7 +534,7 @@ async fn advance_waiting_original(
             )
             .await?;
         }
-        OriginalDeliveryState::Busy { .. } => {
+        OriginalDeliveryState::Busy | OriginalDeliveryState::TransientError => {
             let started = attempt.wait_started_ms.unwrap_or_else(now_ms);
             if now_ms().saturating_sub(started) >= ORIGINAL_WAIT_TIMEOUT_MS {
                 launch_new_agent(state, scope, attempt, source, device, &bundle).await?;
@@ -544,41 +577,54 @@ async fn deliver_to_original_terminal(
         core_id: source.core.clone(),
         address: address.clone(),
     };
-    let mut active = prior.clone();
-    active.phase = Phase::Active;
-    active.core_id = Some(source.core.clone());
-    active.pane_created_at = Some(created_ms);
-    active.terminal = Some(terminal.clone());
-    active.responder = Some(FollowUpResponder::OriginalConversation);
-    active.original_conversation_id = source.conversation_id.clone();
-    active.original_agent = Some(source.agent.clone());
-    active.device_id = Some(device.to_owned());
-    active.source = Some(source.clone());
-    active.outcome = Some(FollowUpOutcome::Active {
-        terminal: terminal.clone(),
-        responder: Some(FollowUpResponder::OriginalConversation),
-    });
-    active.reported = false;
-    if !ledger::save(&ledger::open(&state.state_dir)?, scope, prior, &active)? {
+    let wait_started_ms = prior.wait_started_ms.or_else(|| Some(now_ms()));
+    let mut sending = prior.clone();
+    sending.phase = Phase::SendingToOriginal;
+    sending.core_id = Some(source.core.clone());
+    sending.pane_created_at = Some(created_ms);
+    sending.terminal = Some(terminal.clone());
+    sending.responder = Some(FollowUpResponder::OriginalConversation);
+    sending.original_conversation_id = source.conversation_id.clone();
+    sending.original_agent = Some(source.agent.clone());
+    sending.wait_started_ms = wait_started_ms;
+    sending.device_id = Some(device.to_owned());
+    sending.source = Some(source.clone());
+    sending.outcome = None;
+    sending.reported = false;
+    if !ledger::save(&ledger::open(&state.state_dir)?, scope, prior, &sending)? {
         return Ok(());
     }
     let prompt = follow_up_prompt(bundle);
     match send_to_original_terminal(session, &terminal.address, status_state, prompt).await {
-        SendOriginalOutcome::Sent | SendOriginalOutcome::Ambiguous => Ok(()),
+        SendOriginalOutcome::Sent | SendOriginalOutcome::Ambiguous => {
+            let mut active = sending.clone();
+            active.phase = Phase::Active;
+            active.outcome = Some(FollowUpOutcome::Active {
+                terminal,
+                responder: Some(FollowUpResponder::OriginalConversation),
+            });
+            active.reported = false;
+            // Ignore CAS miss if the agent already settled the attempt via `sigo explainer answer`.
+            let _ = ledger::save(&ledger::open(&state.state_dir)?, scope, &sending, &active)?;
+            Ok(())
+        }
         SendOriginalOutcome::RetryBusy => {
-            let mut waiting = active.clone();
+            let started = wait_started_ms.unwrap_or_else(now_ms);
+            if now_ms().saturating_sub(started) >= ORIGINAL_WAIT_TIMEOUT_MS {
+                return launch_new_agent(state, scope, &sending, source, device, bundle).await;
+            }
+            let mut waiting = sending.clone();
             waiting.phase = Phase::WaitingForOriginal;
+            waiting.pane_created_at = None;
+            waiting.terminal = None;
             waiting.responder = None;
             waiting.outcome = None;
             waiting.reported = false;
-            if waiting.wait_started_ms.is_none() {
-                waiting.wait_started_ms = Some(now_ms());
-            }
-            let _ = ledger::save(&ledger::open(&state.state_dir)?, scope, &active, &waiting);
+            let _ = ledger::save(&ledger::open(&state.state_dir)?, scope, &sending, &waiting);
             Ok(())
         }
         SendOriginalOutcome::Gone => {
-            launch_new_agent(state, scope, &active, source, device, bundle).await
+            launch_new_agent(state, scope, &sending, source, device, bundle).await
         }
     }
 }
@@ -740,7 +786,7 @@ async fn observe_terminal(
                 FollowUpFailure::AgentExited,
             );
         };
-        if verify_live_original_conversation(
+        match verify_live_original_conversation(
             state,
             &terminal.core_id,
             &terminal.address,
@@ -749,16 +795,17 @@ async fn observe_terminal(
             conversation_id,
         )
         .await
-        .is_none()
         {
-            return fail(
-                &state.state_dir,
-                scope,
-                attempt,
-                FollowUpFailure::AgentExited,
-            );
+            LiveOriginalLookup::Live(_) | LiveOriginalLookup::TransientError => return Ok(()),
+            LiveOriginalLookup::Unavailable => {
+                return fail(
+                    &state.state_dir,
+                    scope,
+                    attempt,
+                    FollowUpFailure::AgentExited,
+                );
+            }
         }
-        return Ok(());
     }
     let Some(core_id) = &attempt.core_id else {
         return Ok(());
@@ -1050,6 +1097,149 @@ mod tests {
             .is_some()
         );
         drop(db);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn transient_core_disconnect_keeps_active_and_waiting_original_attempts_alive() {
+        let base =
+            std::env::temp_dir().join(format!("sigo-followup-transient-core-{}", Uuid::new_v4()));
+        let state_dir = base.join("state");
+        fs::create_dir_all(&state_dir).unwrap();
+        let mut state = crate::files::rpc::tests::make_test_rpc_state(&state_dir);
+        Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
+        let device_id = "trusted-device-1";
+        let (ticket, _exp) = state.access.store().issue_ticket().unwrap();
+        state
+            .access
+            .store()
+            .redeem_ticket(&ticket, device_id, None)
+            .unwrap();
+        let link = LinkedEnvironmentSnapshot {
+            environment_id: "test-env".into(),
+            account_id: "test-account".into(),
+            service_origin: "http://127.0.0.1:1".into(),
+            linked_at: 1000,
+            unlinked_at: None,
+            identity_pkcs8: None,
+            trusted_devices: 1,
+        };
+        {
+            let env_db = rusqlite::Connection::open(state_dir.join("environment.sqlite")).unwrap();
+            env_db
+                .execute_batch(
+                    "CREATE TABLE environment (singleton INTEGER PRIMARY KEY, id TEXT NOT NULL);
+                     CREATE TABLE account_link (singleton INTEGER PRIMARY KEY, service TEXT NOT NULL, account_id TEXT NOT NULL, linked_at INTEGER NOT NULL, unlinked_at INTEGER);
+                     INSERT INTO environment (singleton, id) VALUES (1, 'test-env');
+                     INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at) VALUES (1, 'http://127.0.0.1:1', 'test-account', 1000, NULL);",
+                )
+                .unwrap();
+        }
+        let scope = ledger::scope(&link);
+
+        // 1. Active original-conversation attempt must NOT fail as AgentExited when Core is transiently absent.
+        let active_attempt = Attempt {
+            claim: FollowUpClaim {
+                id: Uuid::new_v4().to_string(),
+                follow_up_id: Uuid::new_v4().to_string(),
+                revision: 1,
+                attempt: Uuid::new_v4().to_string(),
+            },
+            phase: Phase::Active,
+            core_id: Some("disconnected-core".into()),
+            pane_created_at: Some(42),
+            terminal: Some(FollowUpTerminal {
+                core_id: "disconnected-core".into(),
+                address: "t1".into(),
+            }),
+            outcome: Some(FollowUpOutcome::Active {
+                terminal: FollowUpTerminal {
+                    core_id: "disconnected-core".into(),
+                    address: "t1".into(),
+                },
+                responder: Some(FollowUpResponder::OriginalConversation),
+            }),
+            reported: true,
+            bundle_cleaned: false,
+            responder: Some(FollowUpResponder::OriginalConversation),
+            original_conversation_id: Some("conv-1".into()),
+            original_agent: Some("claude-code".into()),
+            wait_started_ms: Some(now_ms()),
+            device_id: Some(device_id.into()),
+            source: None,
+        };
+        let db = ledger::open(&state_dir).unwrap();
+        assert!(ledger::reserve(&db, &scope, &active_attempt).unwrap());
+        drop(db);
+
+        observe_terminal(&state, &scope, &active_attempt)
+            .await
+            .unwrap();
+        let still_active = ledger::outstanding(&ledger::open(&state_dir).unwrap(), &scope)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.claim.follow_up_id == active_attempt.claim.follow_up_id)
+            .unwrap();
+        assert_eq!(still_active.phase, Phase::Active);
+
+        // 2. WaitingForOriginal attempt stays WaitingForOriginal while under timeout during transient Core disconnect.
+        let waiting_attempt_id = Uuid::new_v4().to_string();
+        let bundle_path = ledger::directory(&state_dir)
+            .unwrap()
+            .join(format!("{waiting_attempt_id}.json"));
+        fs::write(&bundle_path, b"{}").unwrap();
+        let waiting_attempt = Attempt {
+            claim: FollowUpClaim {
+                id: Uuid::new_v4().to_string(),
+                follow_up_id: Uuid::new_v4().to_string(),
+                revision: 1,
+                attempt: waiting_attempt_id,
+            },
+            phase: Phase::WaitingForOriginal,
+            core_id: Some("disconnected-core".into()),
+            pane_created_at: None,
+            terminal: None,
+            outcome: None,
+            reported: false,
+            bundle_cleaned: false,
+            responder: None,
+            original_conversation_id: Some("conv-1".into()),
+            original_agent: Some("claude-code".into()),
+            wait_started_ms: Some(now_ms()),
+            device_id: Some(device_id.into()),
+            source: Some(Provenance {
+                repo: base.clone(),
+                commit: "b".repeat(40),
+                agent: "claude-code".into(),
+                core: "disconnected-core".into(),
+                terminal_address: Some("t1".into()),
+                pane_created_at: Some(42),
+                conversation_id: Some("conv-1".into()),
+            }),
+        };
+        let db = ledger::open(&state_dir).unwrap();
+        assert!(ledger::reserve(&db, &scope, &waiting_attempt).unwrap());
+        drop(db);
+
+        advance_waiting_original(&state, &scope, &waiting_attempt)
+            .await
+            .unwrap();
+        let still_waiting = ledger::outstanding(&ledger::open(&state_dir).unwrap(), &scope)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.claim.follow_up_id == waiting_attempt.claim.follow_up_id)
+            .unwrap();
+        assert_eq!(still_waiting.phase, Phase::WaitingForOriginal);
+        assert!(still_waiting.terminal.is_none());
+        assert!(still_waiting.pane_created_at.is_none());
+
+        // 3. WaitingForOriginal does NOT trigger fast_poll when allow_remote_writes is false.
+        assert!(!should_fast_poll(
+            std::slice::from_ref(&still_waiting),
+            false
+        ));
+        assert!(should_fast_poll(std::slice::from_ref(&still_waiting), true));
+
         let _ = fs::remove_dir_all(&base);
     }
 }

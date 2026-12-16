@@ -62,9 +62,10 @@ export class FollowUpQueue {
     mode: FollowUpWriteMode,
     digest: string,
     now: number,
+    originEnvironmentId?: string,
   ): FollowUpResult<FollowUp> & { changed?: true; clearedInbox?: true } {
     const prior = this.read(input.id, input.followUpId);
-    if (prior) return this.updateExisting(prior, input, mode, digest, now);
+    if (prior) return this.updateExisting(prior, input, mode, digest, now, originEnvironmentId);
     if (mode !== "enqueue") return { ok: false, code: "NOT_FOUND" };
     if (
       input.revision !== 1 ||
@@ -111,6 +112,7 @@ export class FollowUpQueue {
     mode: FollowUpWriteMode,
     digest: string,
     now: number,
+    originEnvironmentId?: string,
   ): FollowUpResult<FollowUp> & { changed?: true; clearedInbox?: true } {
     if (digest === (mode === "enqueue" ? prior.originalDigest : prior.digest))
       return { ok: true, value: publicFollowUp(prior) };
@@ -118,14 +120,17 @@ export class FollowUpQueue {
     const priorReceipt = readFollowUpReceipt(prior);
     if (mode === "reply") {
       const priorAnswer = priorReceipt?.answer ?? priorReceipt?.clarification;
+      const targetsNonOrigin =
+        originEnvironmentId !== undefined && input.environmentId !== originEnvironmentId;
+      const dropsPriorLaunch =
+        previous.launch !== undefined &&
+        (!originEnvironmentId || input.environmentId !== originEnvironmentId);
       if (
         prior.status !== "waiting" ||
         !priorReceipt ||
         !priorAnswer ||
         input.revision !== previous.revision + 1 ||
-        (previous.launch !== undefined &&
-          input.launch === undefined &&
-          input.environmentId === previous.environmentId) ||
+        ((targetsNonOrigin || dropsPriorLaunch) && input.launch === undefined) ||
         !sameFollowUpAnchorScope(input, previous)
       )
         return { ok: false, code: "FOLLOW_UP_CONFLICT" };

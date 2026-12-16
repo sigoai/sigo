@@ -148,11 +148,13 @@ pub(super) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: S
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
+        let limit = Arc::clone(&limit);
         server.handle_unary_bytes(
             METHOD_PROBE_EXPLAINER_FOLLOW_UP_RESPONDER,
             move |body, ctx| {
                 let state = Arc::clone(&state);
                 let caller = caller.clone();
+                let limit = Arc::clone(&limit);
                 async move {
                     let request = decode::<ProbeFollowUpResponderRequest>(&body)?;
                     caller.require_workbench_access(&state.access)?;
@@ -179,6 +181,9 @@ pub(super) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: S
                         DEADLINE,
                         move |_cancel| {
                             Box::pin(async move {
+                                let _permit = limit.try_acquire().map_err(|_| {
+                                    FilesError::limit_exceeded("Source comparison is busy.")
+                                })?;
                                 let (responder, busy) = probe_responder(
                                     &machine,
                                     &request.core_id,

@@ -359,11 +359,19 @@ it("records original-conversation responder, needs-you clarification, owner repl
   const db = openDatabase(await service.d1());
   const owner = await createTestAccount(db.$client);
   const target = createEnvironment();
+  const otherComputer = createEnvironment();
   expect(
     await linkEnvironment(db, {
       environmentId: target.id,
       accountId: owner.accountId,
       publicKey: target.publicKey,
+    }),
+  ).toBe("linked");
+  expect(
+    await linkEnvironment(db, {
+      environmentId: otherComputer.id,
+      accountId: owner.accountId,
+      publicKey: otherComputer.publicKey,
     }),
   ).toBe("linked");
   function post(path: string, value: unknown, auth = authorization(owner.sessionToken)) {
@@ -451,6 +459,16 @@ it("records original-conversation responder, needs-you clarification, owner repl
       await delivery("outcome", {
         ...claim1,
         state: "needs-you",
+        question: "   \n\t  ",
+        responder: "original-conversation",
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await delivery("outcome", {
+        ...claim1,
+        state: "needs-you",
         question: "Should the page explain how to turn it on?",
         choices: ["Add a short section", "Just a sentence"],
         responder: "original-conversation",
@@ -474,9 +492,18 @@ it("records original-conversation responder, needs-you clarification, owner repl
     ],
   });
 
-  // Owner replies with a signed revision 2; mismatched anchor or revision is rejected.
+  // Owner replies with a signed revision 2; mismatched anchor, revision, or unlaunched non-origin computer is rejected.
   const badReply = signIntent({ ...baseIntent, revision: 1, question: "Just a sentence" });
   expect((await post(`${ownerPath}/${followUpId}/reply`, badReply)).status).toBe(409);
+  const nonOriginReplyWithoutLaunch = signIntent({
+    ...baseIntent,
+    revision: 2,
+    environmentId: otherComputer.id,
+    question: "Try another computer without launch",
+  });
+  expect((await post(`${ownerPath}/${followUpId}/reply`, nonOriginReplyWithoutLaunch)).status).toBe(
+    409,
+  );
 
   const replyIntent: FollowUpIntent = {
     ...baseIntent,
@@ -511,6 +538,16 @@ it("records original-conversation responder, needs-you clarification, owner repl
   const attempt2 = crypto.randomUUID();
   const claim2 = { id, followUpId, revision: 2, attempt: attempt2 };
   expect((await delivery("claim", claim2)).status).toBe(200);
+  expect(
+    (
+      await delivery("outcome", {
+        ...claim2,
+        state: "answered",
+        answer: "   \t\n ",
+        responder: "new-agent",
+      })
+    ).status,
+  ).toBe(400);
   expect(
     (
       await delivery("outcome", {

@@ -35,9 +35,9 @@ export function ExplainerDiscussionContent({
 }) {
   const [selected, setSelected] = useState("Follow-ups");
   const [lastFocused, setLastFocused] = useState(discussion.focusedFollowUpId);
-  if (discussion.focusedFollowUpId && discussion.focusedFollowUpId !== lastFocused) {
+  if (discussion.focusedFollowUpId !== lastFocused) {
     setLastFocused(discussion.focusedFollowUpId);
-    if (selected !== "Follow-ups") setSelected("Follow-ups");
+    if (discussion.focusedFollowUpId && selected !== "Follow-ups") setSelected("Follow-ups");
   }
   const shared = Boolean(comments.authorized && workspaceName);
   const active = shared ? selected : "Follow-ups";
@@ -143,7 +143,7 @@ export function ExplainerDiscussionContent({
               originAgent={discussion.originAgent}
               openVersion={openVersion}
               onReply={discussion.replyTo}
-              canReply={discussion.trust === "trusted"}
+              canReply={discussion.canReplyTo}
               withdraw={(item) => discussion.mutation.mutate({ kind: "withdraw", item })}
               failed={discussion.failed || (!discussion.activeDraft && discussion.mutation.isError)}
               errorMessage={

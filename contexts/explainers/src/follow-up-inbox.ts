@@ -33,6 +33,7 @@ const deliveryPreviewSchema = z.object({
 
 function truncatePreview(text: string): string {
   const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) return "";
   if (normalized.length <= 280) return normalized;
   return `${normalized.slice(0, 277).trimEnd()}...`;
 }
@@ -44,6 +45,8 @@ function projectInboxRow(raw: unknown): ExplainerFollowUpInboxItem | undefined {
   const status = delivery.clarification ? "needs-you" : delivery.answer ? "answered" : undefined;
   const body = delivery.clarification ?? delivery.answer;
   if (!status || !body) return undefined;
+  const preview = truncatePreview(body);
+  if (!preview) return undefined;
   const payload = signedFollowUpSchema.parse(JSON.parse(row.payload));
   const agent = row.agent === "claude-code" || row.agent === "codex" ? row.agent : undefined;
   return explainerFollowUpInboxItemSchema.parse({
@@ -54,7 +57,7 @@ function projectInboxRow(raw: unknown): ExplainerFollowUpInboxItem | undefined {
     responder: delivery.responder ?? "new-agent",
     ...(agent && { agent }),
     question: payload.question,
-    preview: truncatePreview(body),
+    preview,
     ...(delivery.choices?.length && { choices: delivery.choices }),
     updatedAt: row.updatedAt ?? delivery.updatedAt ?? row.createdAt,
     readAt: row.readAt,

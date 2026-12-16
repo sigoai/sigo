@@ -178,7 +178,7 @@ export const followUpTerminalSchema: z.ZodType<FollowUpTerminal, FollowUpTermina
   coreId: z.string().min(1).max(256),
   address: z.string().min(1).max(256),
 });
-export const followUpAnswerSchema: z.ZodType<string, string> = z.string().min(1).max(8000);
+export const followUpAnswerSchema: z.ZodType<string, string> = z.string().trim().min(1).max(8000);
 
 export interface FollowUpTurn {
   question: string;

@@ -128,9 +128,12 @@ export class ExplainerFollowUps {
       if (!summary) return { ok: false, code: "NOT_FOUND" };
       if (!(await verifyFollowUpProof(accountId, input)))
         return { ok: false, code: "INVALID_FOLLOW_UP_PROOF" };
+      let originEnvironmentId: string | undefined;
       if (mode !== "retarget" || input.launch) {
-        const error = await verifyFollowUpSource(input, await this.deps.version(input, days));
+        const version = await this.deps.version(input, days);
+        const error = await verifyFollowUpSource(input, version);
         if (error) return { ok: false, code: error };
+        if (version.ok) originEnvironmentId = version.value.origin?.environmentId;
       }
       const digest = await followUpHash(followUpSigningBytes(accountId, input));
       const now = Date.now();
@@ -140,6 +143,7 @@ export class ExplainerFollowUps {
           mode,
           digest,
           now,
+          originEnvironmentId,
         );
         if (changed) markExplainerUsed(system, summary, now);
         if (clearedInbox) emitFollowUpInboxDelete(system, input.followUpId);

@@ -43,14 +43,26 @@ pub(crate) async fn assignment_for_caller(
     let Some((_, attempt)) = find_assignment(state, peer).await? else {
         return Ok(None);
     };
-    if attempt.phase == ledger::Phase::Active {
+    assignment_from_attempt(attempt)
+}
+
+fn assignment_from_attempt(
+    attempt: ledger::Attempt,
+) -> Result<Option<ExplainerAssignment>, Trailer> {
+    if matches!(
+        attempt.phase,
+        ledger::Phase::Active | ledger::Phase::SendingToOriginal
+    ) {
         return Ok(Some(ExplainerAssignment {
             explainer_id: attempt.claim.id,
             publish_id: attempt.claim.attempt,
         }));
     }
-    // Original conversation terminals return to normal publishing once the active follow-up settles.
-    if attempt.responder == Some(FollowUpResponder::OriginalConversation) {
+    // Original conversation terminals return to normal publishing once the active follow-up settles
+    // or while a queued follow-up is waiting for the terminal to become ready.
+    if attempt.phase == ledger::Phase::WaitingForOriginal
+        || attempt.responder == Some(FollowUpResponder::OriginalConversation)
+    {
         return Ok(None);
     }
     if matches!(attempt.outcome, Some(FollowUpOutcome::Answered { .. })) {
@@ -164,7 +176,10 @@ pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, peer: Pee
                 {
                     return Ok(response.encode_to_vec());
                 }
-                if attempt.phase != ledger::Phase::Active {
+                if !matches!(
+                    attempt.phase,
+                    ledger::Phase::Active | ledger::Phase::SendingToOriginal
+                ) {
                     return Err(permission_denied());
                 }
                 let responder = Some(attempt.responder.unwrap_or(FollowUpResponder::NewAgent));
@@ -215,4 +230,68 @@ fn unavailable() -> Trailer {
         "",
         "Could not save the answer. Try again.",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sigo_service_client::explainer_delivery::{FollowUpClaim, FollowUpFailure};
+
+    fn base_attempt(phase: ledger::Phase, responder: Option<FollowUpResponder>) -> ledger::Attempt {
+        ledger::Attempt {
+            claim: FollowUpClaim {
+                id: "explainer-1".into(),
+                follow_up_id: "fu-1".into(),
+                revision: 1,
+                attempt: "attempt-1".into(),
+            },
+            phase,
+            core_id: Some("local".into()),
+            pane_created_at: Some(99),
+            terminal: None,
+            outcome: None,
+            reported: false,
+            bundle_cleaned: false,
+            responder,
+            original_conversation_id: None,
+            original_agent: None,
+            wait_started_ms: None,
+            device_id: None,
+            source: None,
+        }
+    }
+
+    #[test]
+    fn original_terminal_publish_is_allowed_while_waiting_or_after_failed_or_settled() {
+        assert!(
+            assignment_from_attempt(base_attempt(ledger::Phase::WaitingForOriginal, None))
+                .unwrap()
+                .is_none()
+        );
+        let mut failed_original = base_attempt(
+            ledger::Phase::Settled,
+            Some(FollowUpResponder::OriginalConversation),
+        );
+        failed_original.outcome = Some(FollowUpOutcome::Failed {
+            failure: FollowUpFailure::AgentExited,
+        });
+        assert!(assignment_from_attempt(failed_original).unwrap().is_none());
+
+        assert!(
+            assignment_from_attempt(base_attempt(
+                ledger::Phase::SendingToOriginal,
+                Some(FollowUpResponder::OriginalConversation),
+            ))
+            .unwrap()
+            .is_some()
+        );
+        assert!(
+            assignment_from_attempt(base_attempt(
+                ledger::Phase::Active,
+                Some(FollowUpResponder::OriginalConversation),
+            ))
+            .unwrap()
+            .is_some()
+        );
+    }
 }

@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, CloudOff, NotebookText, X } from "lucide-react";
 
-import { Button, buttonVariants, cn } from "../../ui/index.ts";
+import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
 import { explainerLink } from "./explainer-links.ts";
 
 export interface InsetReaderControls {
@@ -68,6 +68,23 @@ export function ReaderCloseButton({ inset }: { inset: InsetReaderControls }) {
     >
       <X aria-hidden="true" />
     </Button>
+  );
+}
+
+export function OpeningExplainer() {
+  return (
+    <div
+      role="status"
+      aria-label="Opening Explainer"
+      className="mx-auto mt-16 grid w-[78%] max-w-180 gap-3.5"
+    >
+      <Skeleton className="h-2.5 w-24 bg-fill-regular motion-reduce:animate-none" />
+      <Skeleton className="h-8.5 w-[72%] bg-fill-regular motion-reduce:animate-none" />
+      <Skeleton className="mb-2 h-8.5 w-[52%] bg-fill-regular motion-reduce:animate-none" />
+      <Skeleton className="h-3.5 bg-fill-regular motion-reduce:animate-none" />
+      <Skeleton className="h-3.5 w-[88%] bg-fill-regular motion-reduce:animate-none" />
+      <Skeleton className="mt-5 h-65 rounded-panel bg-fill-regular motion-reduce:animate-none" />
+    </div>
   );
 }
 

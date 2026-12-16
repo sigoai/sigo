@@ -41,7 +41,7 @@ export function FollowUpThreads({
   renderRetarget: (item: FollowUp) => ReactNode;
   openVersion: (version: number) => void;
   onReply?: ((item: FollowUp, text: string, onSuccess: () => void) => void) | undefined;
-  canReply?: boolean | undefined;
+  canReply?: boolean | ((item: FollowUp) => boolean) | undefined;
   failed: boolean;
   errorMessage?: string | undefined;
   pending: boolean;
@@ -63,6 +63,7 @@ export function FollowUpThreads({
         const lost = marks && !marks.has(item.followUpId);
         const name = computers.find(({ id }) => id === item.environmentId)?.name ?? "computer";
         const focused = item.followUpId === focusedFollowUpId;
+        const itemCanReply = typeof canReply === "function" ? canReply(item) : canReply;
         return (
           <FollowUpThreadCard
             key={item.followUpId}
@@ -75,7 +76,7 @@ export function FollowUpThreads({
             renderRetarget={renderRetarget}
             openVersion={openVersion}
             onReply={onReply}
-            canReply={canReply}
+            canReply={itemCanReply}
             pending={pending}
           />
         );

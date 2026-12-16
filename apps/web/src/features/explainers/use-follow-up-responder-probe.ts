@@ -49,6 +49,7 @@ export function useFollowUpResponderProbe(
     enabled: matchesOrigin,
     retry: false,
     staleTime: 0,
+    gcTime: 0,
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }): Promise<FollowUpResponderProbeResponse | null> => {
       if (

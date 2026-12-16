@@ -103,7 +103,7 @@ fn has_bot_label(labels: &BTreeMap<String, String>) -> bool {
         || labels.contains_key("sigo.bot_run")
 }
 
-fn is_bot_owned_terminal(
+pub(crate) fn is_bot_owned_terminal(
     address: &str,
     by_address: &HashMap<&str, (&BTreeMap<String, String>, Option<&str>)>,
 ) -> bool {

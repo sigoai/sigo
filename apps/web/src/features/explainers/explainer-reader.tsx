@@ -3,11 +3,11 @@ import {
   type ExplainerSummary,
   type ExplainerVersion,
 } from "@sigo/explainers/contract";
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { FileText } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { Button, cn, Skeleton } from "../../ui/index.ts";
+import { Button, cn } from "../../ui/index.ts";
 import { useOptionalWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
@@ -24,6 +24,7 @@ import {
 import { readExplainerMatch } from "./explainer-links.ts";
 import { ExplainerReaderActions } from "./explainer-reader-actions.tsx";
 import {
+  OpeningExplainer,
   ReaderTitle,
   ReaderCloseButton,
   ReaderOfflineStatus,
@@ -42,23 +43,6 @@ import {
   useExplainerShareAudiences,
   useLiveExplainerSharing,
 } from "./use-explainer-sharing.ts";
-
-function OpeningExplainer() {
-  return (
-    <div
-      role="status"
-      aria-label="Opening Explainer"
-      className="mx-auto mt-16 grid w-[78%] max-w-180 gap-3.5"
-    >
-      <Skeleton className="h-2.5 w-24 bg-fill-regular motion-reduce:animate-none" />
-      <Skeleton className="h-8.5 w-[72%] bg-fill-regular motion-reduce:animate-none" />
-      <Skeleton className="mb-2 h-8.5 w-[52%] bg-fill-regular motion-reduce:animate-none" />
-      <Skeleton className="h-3.5 bg-fill-regular motion-reduce:animate-none" />
-      <Skeleton className="h-3.5 w-[88%] bg-fill-regular motion-reduce:animate-none" />
-      <Skeleton className="mt-5 h-65 rounded-panel bg-fill-regular motion-reduce:animate-none" />
-    </div>
-  );
-}
 
 export function ExplainerReader({
   id,
@@ -119,7 +103,20 @@ export function ExplainerReader({
     !deleted && summary && result?.kind !== "denied" ? (chosen ?? selected ?? latest) : undefined;
   const ready =
     !chosen && latest && displayed && latest.version > displayed.version ? latest : undefined;
-  const discussion = useExplainerDiscussion(access, id, displayed, followUpId);
+  const navigate = useNavigate();
+  const clearFocusedFollowUp = () =>
+    void navigate({
+      to: ".",
+      replace: true,
+      search: (previous: Record<string, unknown>) => ({ ...previous, followUp: undefined }),
+    });
+  const discussion = useExplainerDiscussion(
+    access,
+    id,
+    displayed,
+    followUpId,
+    clearFocusedFollowUp,
+  );
   const { sharing } = useExplainerShare(access, id);
   const audiences = useExplainerShareAudiences(access, Boolean(sharing.data));
   const workspaceName = audiences.data?.find((target) => target.id === id)?.workspaceName;
