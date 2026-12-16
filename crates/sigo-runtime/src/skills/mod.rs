@@ -8,11 +8,11 @@ pub mod store;
 
 use std::collections::BTreeMap;
 
-use sigo_channel::rpc::{StatusCode, Trailer};
 use sigo_protocol::{
     DOMAIN_CODE_CHECKOUT_SKILL_READ_ONLY, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_INVALID_SKILL,
     DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY, DOMAIN_CODE_SKILL_NOT_FOUND, DOMAIN_CODE_SLUG_CONFLICT,
 };
+use sigo_rpc::{StatusCode, Trailer};
 use thiserror::Error;
 
 pub use catalog::{

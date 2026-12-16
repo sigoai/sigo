@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, params};
 use serde_json::Value;
-use sigo_channel::rpc::RpcClient;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar,
@@ -27,6 +26,7 @@ use sigo_protocol::{
     METHOD_BOTS_REPLY_DECISION, METHOD_BOTS_UPDATE_POLICY, METHOD_BOTS_UPDATE_TASK,
     METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
 };
+use sigo_rpc::RpcClient;
 use sigo_runtime::{
     RuntimeDrainResponse, RuntimeHostConfig, RuntimeIdleCheckResponse, serve_runtime_unix_stream,
 };

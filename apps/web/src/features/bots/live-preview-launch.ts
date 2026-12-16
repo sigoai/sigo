@@ -33,7 +33,8 @@ export async function resolveAuthenticatedPreviewRedeemUrl(options: {
 
 /**
  * Open an authenticated Live Preview using the platform's credential handoff (Decision 0050):
- * - Desktop: opens a separate isolated BrowserWindow via the Electron host bridge.
+ * - Desktop: opens a separate isolated BrowserWindow via the Electron host bridge. It needs the absolute
+ *   redeem URL from Host daemon or Relay; there is no other local origin to fall back to (ADR-0083).
  * - Web: opens a new browser tab to either Host daemon's isolated loopback origin (local) or
  *   Relay's proxied `/v1/environments/:id/preview/redeem?grant=...` endpoint (remote/cloud).
  */
@@ -45,11 +46,8 @@ export async function launchAuthenticatedPreview(options: {
 }): Promise<void> {
   const redeemUrl = await resolveAuthenticatedPreviewRedeemUrl(options);
   if (options.bridge?.livePreview) {
-    await options.bridge.livePreview.open({
-      title: options.grant.title,
-      grantToken: options.grant.grantToken,
-      ...(redeemUrl.startsWith("http://") || redeemUrl.startsWith("https://") ? { redeemUrl } : {}),
-    });
+    if (!URL.canParse(redeemUrl)) throw new Error("This computer returned no Live Preview origin.");
+    await options.bridge.livePreview.open({ title: options.grant.title, redeemUrl });
     return;
   }
   window.open(redeemUrl, "_blank", "noopener,noreferrer");

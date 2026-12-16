@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use sigo_channel::rpc::{StatusCode, Trailer};
 use sigo_protocol::bots::v1::{
     GetProofDiffRequest, GetProofDiffResponse, ListDeliveryProofsRequest,
     ListDeliveryProofsResponse, SubmitDeliveryProofRequest, SubmitDeliveryProofResponse,
@@ -18,6 +17,7 @@ use sigo_protocol::{
     DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_PROOF_NOT_FOUND,
     DOMAIN_CODE_TASK_NOT_FOUND,
 };
+use sigo_rpc::{StatusCode, Trailer};
 
 use self::store::{CommitDeliveryProofError, CommitDeliveryProofInput, ProofStore};
 use crate::presets::is_valid_bot_id;

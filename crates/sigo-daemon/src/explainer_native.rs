@@ -3,12 +3,12 @@ use std::sync::Arc;
 
 use prost::Message;
 use serde_json::{Value, json};
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::conversations::v1::{
     ConversationTerminalRef, NativeExplainerAction, NativeExplainerServiceExecuteRequest,
     NativeExplainerServiceExecuteResponse,
 };
 use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, METHOD_NATIVE_EXPLAINER_EXECUTE};
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use uuid::Uuid;
@@ -321,8 +321,8 @@ fn service_error(error: ServiceError) -> Trailer {
 
 #[cfg(test)]
 mod tests {
-    use sigo_channel::rpc::StatusCode;
     use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
+    use sigo_rpc::StatusCode;
 
     use super::check_caller_context;
     use crate::agent_context::{AgentContext, CallerPane};

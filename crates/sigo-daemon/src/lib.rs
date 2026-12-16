@@ -51,7 +51,6 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use sigo_channel::rpc::{RpcClient, RpcServer};
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::environment::v1::{
         DegradedCapabilityCode, HelloRequest, HelloResponse, StatusRequest,
@@ -59,6 +58,7 @@ mod tests {
     use sigo_protocol::{
         DOMAIN_CODE_PERMISSION_DENIED, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
     };
+    use sigo_rpc::{RpcClient, RpcServer};
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
@@ -348,15 +348,12 @@ mod tests {
             .await
             .unwrap_err();
         match status_err {
-            sigo_channel::error::RpcError::Status {
+            sigo_rpc::RpcError::Status {
                 status,
                 domain_code,
                 ..
             } => {
-                assert_eq!(
-                    status,
-                    sigo_channel::rpc::StatusCode::PermissionDenied as i32
-                );
+                assert_eq!(status, sigo_rpc::StatusCode::PermissionDenied as i32);
                 assert_eq!(domain_code, DOMAIN_CODE_PERMISSION_DENIED);
             }
             other => panic!("expected PermissionDenied, got {other:?}"),

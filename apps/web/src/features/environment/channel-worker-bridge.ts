@@ -185,8 +185,6 @@ export function attachWebChannel(
           (link) => {
             const reply = { kind: "local-carrier", id, request } as const;
             if (link.kind === "port") send(reply, [link.port]);
-            else if (link.kind === "websocket") send({ ...reply, origin: link.origin });
-            else if (link.kind === "update-required") send({ ...reply, updateRequired: true });
             else send(reply);
           },
           () => send({ kind: "local-carrier", id, request }),

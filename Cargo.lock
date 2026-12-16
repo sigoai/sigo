@@ -2292,6 +2292,7 @@ dependencies = [
  "sigo-protocol",
  "sigo-records",
  "sigo-release",
+ "sigo-rpc",
  "sigo-runtime",
  "sigo-service-client",
  "sigo-store",
@@ -2310,7 +2311,6 @@ dependencies = [
  "aws-lc-rs",
  "flate2",
  "hex",
- "prost",
  "serde",
  "serde_json",
  "thiserror",
@@ -2336,6 +2336,7 @@ dependencies = [
  "sigo-protocol",
  "sigo-records",
  "sigo-release",
+ "sigo-rpc",
  "sigo-service-client",
  "sigo-store",
  "thiserror",
@@ -2382,6 +2383,7 @@ dependencies = [
  "prost-types",
  "protox",
  "serde_json",
+ "sigo-rpc",
 ]
 
 [[package]]
@@ -2413,6 +2415,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-rpc"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "prost",
+ "prost-build",
+ "protox",
+ "serde",
+ "serde_json",
+ "sigo-channel",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "sigo-runtime"
 version = "0.1.0"
 dependencies = [
@@ -2429,6 +2447,7 @@ dependencies = [
  "sha2",
  "sigo-channel",
  "sigo-protocol",
+ "sigo-rpc",
  "sigo-service-client",
  "sigo-store",
  "thiserror",

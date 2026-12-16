@@ -18,11 +18,11 @@ use herdr_client::types::{
     Terminal as CoreTerminal, TerminalInterruptParams, TerminalKeysParams, TerminalListParams,
     TerminalSendParams,
 };
-use sigo_channel::rpc::{RpcContext, RpcResponseWriter, StatusCode, Trailer};
 use sigo_protocol::terminals::v1::{
     ListAgentsResponse, ReplyAgentRequest, ReplyAgentResponse, ReplyInputKind, StopAgentRequest,
     StopAgentResponse, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
 };
+use sigo_rpc::{RpcContext, RpcResponseWriter, StatusCode, Trailer};
 use tokio::sync::{Mutex, Notify, broadcast, watch};
 
 use crate::agents::cache::{

@@ -10,8 +10,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcClient, StatusCode};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse};
 use sigo_protocol::routines::v1::{
@@ -33,6 +31,7 @@ use sigo_protocol::{
     METHOD_ROUTINES_TOGGLE, METHOD_ROUTINES_UPDATE, METHOD_RUNTIME_INTERNAL_DRAIN,
     METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_WAKE,
 };
+use sigo_rpc::{RpcClient, RpcError, StatusCode};
 use sigo_runtime::routines::crypto::{WebhookPlaintextEnvelope, seal_webhook_payload};
 use sigo_runtime::{
     BotStore, RuntimeDrainResponse, RuntimeHostConfig, RuntimeIdleCheckResponse,

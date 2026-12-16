@@ -3,7 +3,7 @@ let workerPort: MessagePort | undefined;
 /** The page's one port to the channel Worker, created on first use. */
 export function portForPage(desktop: boolean): MessagePort {
   if (workerPort) return workerPort;
-  // Electron's single workbench uses a dedicated Worker so loopback requests remain bound to its WebContents.
+  // Electron's single workbench uses a dedicated Worker because the window owns its Host daemon port.
   if (!desktop && typeof SharedWorker === "function") {
     try {
       const shared = new SharedWorker(new URL("./channel.worker.ts", import.meta.url), {

@@ -4,7 +4,6 @@
 use std::path::Path;
 use std::time::Duration;
 
-use sigo_channel::rpc::RpcCallStream;
 use sigo_channel::session::MuxStream;
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::environment::v1::call_remote_workbench_request::Operation as WorkbenchOp;
@@ -27,6 +26,7 @@ use sigo_protocol::terminals::v1::{
     WorkbenchTarget, WorkbenchTerminal,
 };
 use sigo_records::records::TerminalReference;
+use sigo_rpc::RpcCallStream;
 
 use crate::codes::ErrorCode;
 use crate::computer::{CatalogEntry, ComputerCatalog, require_generation};

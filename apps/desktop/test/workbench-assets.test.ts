@@ -14,9 +14,9 @@ import { WorkbenchAssets } from "../src/workbench-assets.ts";
 const SHELL = "<!doctype html><title>Sigo</title>";
 const SCRIPT = "console.log('asset')";
 const SECRET = "outside the build output";
-// Pages and static files (including worker scripts) allow loopback WebSocket: data channel workers connect directly when Host daemon is not managed by Desktop (SIGO-289).
+// Without a Relay or Account Service, pages and static files (including worker scripts) connect only to their own origin.
 const CSP =
-  "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=' 'sha256-GZaDvQqe7HN8xDq72RijckVKlF3u0b+7aKQO+6k/F6w=' 'sha256-r8ZpELWxYY/C9VyWCH0y3fEU40DHx5vtDvGvUSn7S3w='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; connect-src 'self' ws://127.0.0.1:*;";
+  "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=' 'sha256-GZaDvQqe7HN8xDq72RijckVKlF3u0b+7aKQO+6k/F6w=' 'sha256-r8ZpELWxYY/C9VyWCH0y3fEU40DHx5vtDvGvUSn7S3w='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; connect-src 'self';";
 
 let root: string;
 let assets: WorkbenchAssets;

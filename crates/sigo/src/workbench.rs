@@ -8,7 +8,6 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use sigo_channel::error::RpcError;
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::loopback::{issue_local_owner_token, now_unix_ms, read_local_owner_info};
 use sigo_daemon::workbench::{DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_TERMINAL_UNAVAILABLE};
@@ -18,6 +17,7 @@ use sigo_records::reference::{
     ReferenceSpace, ReferenceTab, ReferenceTarget, ResourceKind, is_reference_control_char,
     parse_reference, reference_selector, resolve_reference,
 };
+use sigo_rpc::RpcError;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::read_instance_holder;
 use url::Url;
@@ -445,7 +445,7 @@ fn map_screen_rpc_error(err: RpcError) -> CliError {
             ..
         } => {
             if domain_code == DOMAIN_CODE_CORE_UNAVAILABLE
-                || status == sigo_channel::rpc::StatusCode::Unavailable as i32
+                || status == sigo_rpc::StatusCode::Unavailable as i32
             {
                 CliError::new(
                     ErrorCode::ComputerOffline,
@@ -453,7 +453,7 @@ fn map_screen_rpc_error(err: RpcError) -> CliError {
                     "sigo status",
                 )
             } else if domain_code == DOMAIN_CODE_TERMINAL_UNAVAILABLE
-                || status == sigo_channel::rpc::StatusCode::NotFound as i32
+                || status == sigo_rpc::StatusCode::NotFound as i32
             {
                 CliError::new(
                     ErrorCode::Failed,

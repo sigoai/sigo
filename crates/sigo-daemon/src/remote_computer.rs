@@ -13,13 +13,10 @@ use prost::Message;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sigo_channel::crypto::{AwsLcCryptoProvider, CryptoProvider, DeviceSigner};
-use sigo_channel::error::{HandshakeError, MuxError, RpcError};
+use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EarlyIntent, EnvironmentKey, InitiatorConfig};
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
-use sigo_channel::rpc::{
-    OpenHeader, RpcCallOptions, RpcClient, RpcServer, StatusCode, Trailer, encode_open_header,
-};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions};
 use sigo_protocol::access::v1::{
     ApprovalState, DeviceLabel, GetApprovalStatusRequest, GetApprovalStatusResponse,
@@ -72,6 +69,10 @@ use sigo_protocol::{
 use sigo_records::records::{
     DownstreamRecord, MAX_TERMINAL_INPUT_CHUNK_BYTES, RecordDecoder, TakeResult, UpstreamRecord,
     encode_upstream,
+};
+use sigo_rpc::{
+    OpenHeader, RpcCallOptions, RpcClient, RpcError, RpcServer, StatusCode, Trailer,
+    encode_open_header,
 };
 use sigo_service_client::environments::{AccountEnvironment, EnvironmentLinkStatusRequest};
 use sigo_service_client::relay::RelayDataChannel;
@@ -3692,9 +3693,9 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use sigo_channel::rpc::{RpcClient, RpcServer, StatusCode};
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::{DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY};
+    use sigo_rpc::{RpcClient, RpcServer, StatusCode};
     use tokio::net::UnixStream;
     use uuid::Uuid;
 

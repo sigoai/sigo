@@ -3,14 +3,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_channel::carrier::memory_carrier_pair;
-use sigo_channel::error::RpcError;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::mux_frames::StreamPriority;
-use sigo_channel::rpc::{
-    OpenHeader, RpcCallOptions, RpcClient, RpcServer, StatusCode, Trailer, decode_open_header,
-    decode_response_frame, encode_message_frame, encode_open_header, encode_trailer_frame,
-};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_rpc::{
+    OpenHeader, RpcCallOptions, RpcClient, RpcError, RpcRouter, RpcServer, StatusCode, Trailer,
+    decode_open_header, decode_response_frame, encode_message_frame, encode_open_header,
+    encode_trailer_frame,
+};
 use tokio::sync::oneshot;
 
 #[test]
@@ -28,7 +28,7 @@ fn open_header_and_trailer_wire_framing_round_trip() {
     assert_eq!(msg_frame[0], 0x00);
     assert_eq!(
         decode_response_frame(&msg_frame).unwrap(),
-        sigo_channel::ResponseFrame::Message(b"\x08\x01".to_vec())
+        sigo_rpc::ResponseFrame::Message(b"\x08\x01".to_vec())
     );
 
     let mut details = HashMap::new();
@@ -43,7 +43,7 @@ fn open_header_and_trailer_wire_framing_round_trip() {
     assert_eq!(trailer_frame[0], 0x01);
     assert_eq!(
         decode_response_frame(&trailer_frame).unwrap(),
-        sigo_channel::ResponseFrame::Trailer(trailer)
+        sigo_rpc::ResponseFrame::Trailer(trailer)
     );
 }
 
@@ -274,4 +274,43 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
     );
     assert!(received_push.recv_response_bytes().await.unwrap().is_none());
     push_task.await.unwrap();
+}
+
+#[tokio::test]
+async fn one_router_serves_streams_from_independent_sessions() {
+    let router = RpcRouter::new();
+    router.handle_unary_bytes(
+        "/sigo.test.v1.Test/Echo",
+        |req, _ctx| async move { Ok(req) },
+    );
+
+    for payload in [b"first".to_vec(), b"second".to_vec()] {
+        let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
+        let client = RpcClient::new(MuxSession::open_local(
+            client_carrier,
+            SessionRole::Initiator,
+            SessionOptions::default(),
+        ));
+        let server_session = MuxSession::open_local(
+            server_carrier,
+            SessionRole::Responder,
+            SessionOptions::default(),
+        );
+        let router = router.clone();
+        let serving = tokio::spawn(async move {
+            let stream = server_session.accept_stream().await.unwrap();
+            router.dispatch_stream(stream).await;
+            server_session
+        });
+        let reply = client
+            .unary_bytes(
+                "/sigo.test.v1.Test/Echo",
+                payload.clone(),
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reply, payload);
+        serving.await.unwrap();
+    }
 }

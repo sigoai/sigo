@@ -5,7 +5,6 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use prost::Message;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, BotDocument, BotSummary, CompactBotContextRequest,
     CorrectDelegatedAnswerRequest, CreateBotRequest, CreateBotResponse, CreateBotTaskRequest,
@@ -29,6 +28,7 @@ use sigo_protocol::{
     METHOD_BOTS_SUBMIT_DELIVERY_PROOF, METHOD_BOTS_UPDATE, METHOD_BOTS_UPDATE_POLICY,
     METHOD_BOTS_UPDATE_TASK, METHOD_BOTS_WAKE_LIVE_PREVIEW,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 

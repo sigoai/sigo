@@ -22,7 +22,6 @@ use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::Value;
-use sigo_channel::rpc::RpcCallOptions;
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CompactBotContextRequest,
@@ -38,6 +37,7 @@ use sigo_protocol::{
     METHOD_BOTS_SEND_MESSAGE, METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS,
     METHOD_MODEL_ACCESS_UPDATE_SLOTS,
 };
+use sigo_rpc::RpcCallOptions;
 use sigo_store::ensure_private_dir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;

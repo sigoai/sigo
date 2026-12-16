@@ -34,7 +34,6 @@ export * from "./inbox-arrangement.ts";
 export * from "./records/format.ts";
 export * from "./records/reader.ts";
 export * from "./records/writer.ts";
-export * from "./record-port.ts";
 
 /** Local-owner staging for a native Desktop screenshot. The path only ever goes to the pending terminal action. */
 export const TERMINAL_SCREENSHOT_STAGE_PATH = "/api/terminal/stage-screenshot";

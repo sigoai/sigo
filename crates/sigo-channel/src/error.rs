@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use thiserror::Error;
 
 /// Error returned when validating, normalizing, or converting an ECDSA P-256 device signature.
@@ -179,24 +178,4 @@ impl MuxError {
             Self::Transport(err) => err.code(),
         }
     }
-}
-
-/// Error returned by ADR-0072 RPC calls over mux streams.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum RpcError {
-    #[error("RPC failed with status {status:?} ({domain_code}): {message}")]
-    Status {
-        status: i32,
-        domain_code: String,
-        message: String,
-        details: HashMap<String, String>,
-    },
-    #[error("RPC call cancelled.")]
-    Cancelled,
-    #[error("RPC deadline exceeded.")]
-    DeadlineExceeded,
-    #[error("RPC protocol error: {0}")]
-    Protocol(String),
-    #[error(transparent)]
-    Mux(#[from] MuxError),
 }
