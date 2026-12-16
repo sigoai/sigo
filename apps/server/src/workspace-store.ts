@@ -5,6 +5,7 @@ import { readAccountProfiles } from "@sigo/accounts/server";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
 import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
+import type { ExplainerCommentThread } from "@sigo/explainers/contract";
 import type { ExplainerShareProjection } from "@sigo/explainers/server";
 import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
 import { readTaskDescriptionConversion } from "@sigo/tasks/server";
@@ -33,6 +34,7 @@ import {
 import { openDatabase } from "./database.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage } from "./sync-store-durable-object.ts";
+import type { WorkspaceExplainerCommentResult } from "./workspace-explainer-comments.ts";
 import {
   accessWorkspaceExplainerComments,
   projectWorkspaceExplainerShare,
@@ -221,7 +223,9 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     await projectWorkspaceExplainerShare(this.kernel, authorId, projection);
   }
 
-  async explainerComments(input: WorkspaceExplainerCommentAccess) {
+  async explainerComments(
+    input: WorkspaceExplainerCommentAccess,
+  ): Promise<{ items: ExplainerCommentThread[] } | WorkspaceExplainerCommentResult | null> {
     await this.ensureReady(input.workspaceId, input.rosterVersion);
     return accessWorkspaceExplainerComments(this.kernel, this.store, input);
   }
