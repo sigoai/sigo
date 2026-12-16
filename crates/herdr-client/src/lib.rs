@@ -1,5 +1,7 @@
 //! Rust client for `herdr-core` (`hc`) and pinned `herdr-app` shared contracts (ADR-0072).
 
+#![forbid(unsafe_code)]
+
 pub mod backoff;
 pub mod error;
 pub mod events;
