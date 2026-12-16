@@ -116,6 +116,15 @@ async function checkPublicReviewStates(
     suspicious.frameLocator('iframe[title="Public preview"]').locator("[data-sigo-finding='1']"),
   ).toHaveAttribute("data-sigo-finding-current", "");
   await capture(page, "DeskExplainerPublicReview", "suspicious");
+  const hostFinding = suspicious.getByRole("listitem").filter({ hasText: "Internal host name" });
+  const askToRemove = hostFinding.getByRole("button", { name: "Ask agent to remove" });
+  await expect(askToRemove).toBeVisible();
+  await askToRemove.click();
+  const advisoryDraft = suspicious.getByRole("textbox", { name: "Draft for your agent" });
+  await expect(advisoryDraft).toHaveValue(/Remove the flagged information from Explainer/);
+  await expect(advisoryDraft).toHaveValue(/Finding 1: Internal host name/);
+  await expect(advisoryDraft).not.toHaveValue(/relay-02\.corp\.internal/);
+  await suspicious.getByRole("button", { name: "Close draft" }).click();
   await suspicious.getByRole("button", { name: "Changes since v1" }).click();
   const diff = suspicious.frameLocator('iframe[title="Public preview"]');
   const modified = diff.locator('[data-sigo-change-kind="modified"]');

@@ -37,17 +37,19 @@ export function ExplainerReviewFindings({
   const [draft, setDraft] = useState<string>();
   const desktop = useDesktopBridge();
 
-  function startDraft() {
-    const references = findings
-      .filter(({ blocking }) => blocking)
-      .map(
-        (finding) =>
-          `- Finding ${finding.id}: ${labels[finding.kind]} (${locations[finding.location]})`,
-      );
+  function startDraft(finding: PublicReviewFinding) {
+    const selected = finding.blocking ? findings.filter(({ blocking }) => blocking) : [finding];
+    const references = selected.map(
+      ({ id, kind, location }) => `- Finding ${id}: ${labels[kind]} (${locations[location]})`,
+    );
+    const subject = finding.blocking ? "credentials" : "the flagged information";
+    const instruction = finding.blocking
+      ? "Inspect the original source locally. Do not repeat the credential values."
+      : "Inspect the original source locally. Do not repeat the flagged value.";
     setDraft(
       [
-        `Remove credentials from Explainer ${id}, version ${version}, and publish a new private version for review.`,
-        "Inspect the original source locally. Do not repeat the credential values.",
+        `Remove ${subject} from Explainer ${id}, version ${version}, and publish a new private version for review.`,
+        instruction,
         ...references,
       ].join("\n"),
     );
@@ -101,8 +103,13 @@ export function ExplainerReviewFindings({
                 </code>
               )}
               <div className="flex flex-wrap gap-2">
-                {finding === firstBlock && (
-                  <Button type="button" size="small" variant="accent" onClick={startDraft}>
+                {(!finding.blocking || finding === firstBlock) && (
+                  <Button
+                    type="button"
+                    size="small"
+                    variant={finding.blocking ? "accent" : "secondary"}
+                    onClick={() => startDraft(finding)}
+                  >
                     Ask agent to remove
                   </Button>
                 )}
