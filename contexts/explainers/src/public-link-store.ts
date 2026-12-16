@@ -80,6 +80,7 @@ const columns =
   "id, slug, version, byline, preview_digest AS digest, pending, previous_slug AS previousSlug, acknowledged_slug AS acknowledgedSlug, acknowledged_version AS acknowledgedVersion";
 
 export interface PublicExplainerBucket {
+  get(slug: string): Promise<PublicExplainerCopy | undefined>;
   put(slug: string, value: PublicExplainerCopy, explainerId: string): Promise<void>;
   remove(id: string, slugs: string[]): Promise<void>;
   delete(slug: string): Promise<void>;
@@ -211,16 +212,23 @@ export class ExplainerPublicLinks {
         if (!(await this.revoke(id, true)))
           return { ok: false, code: "STORAGE_UNAVAILABLE" } as const;
       } else {
-        const source = await this.checkedSource(id, command.version, row.byline);
-        if (!source.ok) return source;
-        await this.enqueue(
-          id,
-          crypto.randomUUID(),
-          command.version,
-          row.byline,
-          source.value,
-          row.slug,
-        );
+        try {
+          const copy = await this.bucket.get(row.slug);
+          if (!copy) return { ok: false, code: "VERSION_CONFLICT" } as const;
+          const source = await this.checkedSource(id, command.version, row.byline, copy);
+          if (!source.ok) return source;
+          if (source.value !== row.digest) return { ok: false, code: "VERSION_CONFLICT" };
+          await this.enqueue(
+            id,
+            crypto.randomUUID(),
+            command.version,
+            row.byline,
+            row.digest,
+            row.slug,
+          );
+        } catch {
+          return { ok: false, code: "STORAGE_UNAVAILABLE" };
+        }
       }
     }
     const next = this.row(id);
@@ -263,13 +271,16 @@ export class ExplainerPublicLinks {
     id: string,
     version: number,
     byline: string | null,
+    copy?: PublicExplainerCopy,
   ): Promise<ExplainerResult<string>> {
     const source = await this.read(id, version);
     if (!source.ok) return source;
     try {
       const scan = checkPublicReview(source.value.html, source.value.title, byline);
       if (scan.blocked) return { ok: false, code: "PUBLIC_REVIEW_BLOCKED" };
-      return { ok: true, value: await reviewDigest(source.value, byline) };
+      if (copy && !this.matchesVersion(copy, source.value, byline))
+        return { ok: false, code: "VERSION_CONFLICT" };
+      return { ok: true, value: await reviewDigest(source.value, byline, copy?.html) };
     } catch {
       return { ok: false, code: "STORAGE_UNAVAILABLE" };
     }
@@ -374,9 +385,14 @@ export class ExplainerPublicLinks {
       const version = await this.read(row.id, row.version);
       if (!version.ok) return false;
       const scan = checkPublicReview(version.value.html, version.value.title, row.byline);
-      if (scan.blocked || (await reviewDigest(version.value, row.byline)) !== row.digest)
-        return this.revoke(row.id, true);
-      await this.bucket.put(row.slug, this.copy(version.value, row.byline), row.id);
+      if (scan.blocked) return this.revoke(row.id, true);
+      const copy = row.previousSlug
+        ? ((await this.bucket.get(row.previousSlug)) ?? (await this.bucket.get(row.slug)))
+        : this.copy(version.value, row.byline);
+      if (!copy || !this.matchesVersion(copy, version.value, row.byline)) return false;
+      if ((await reviewDigest(version.value, row.byline, copy.html)) !== row.digest)
+        return row.previousSlug ? false : this.revoke(row.id, true);
+      await this.bucket.put(row.slug, copy, row.id);
       if (row.previousSlug) await this.bucket.delete(row.previousSlug);
     } catch {
       return false;
@@ -386,6 +402,19 @@ export class ExplainerPublicLinks {
       row.id,
     );
     return true;
+  }
+
+  private matchesVersion(
+    copy: PublicExplainerCopy,
+    version: ExplainerVersion,
+    byline: string | null,
+  ) {
+    return (
+      copy.version === version.version &&
+      copy.title === version.title &&
+      copy.publishedAt === version.publishedAt &&
+      copy.byline === byline
+    );
   }
 
   private copy(version: ExplainerVersion, byline: string | null): PublicExplainerCopy {

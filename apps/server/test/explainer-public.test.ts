@@ -166,10 +166,16 @@ it("requires review of the current version before making an Explainer public", a
   expect((await publicPage(v3.slug, "/thumbnail/3")).status).toBe(404);
   expect(await (await publicPage(v3.slug)).text()).not.toContain("og:image");
 
+  await bucket.put(v3.slug, JSON.stringify({ ...storedCopy, html: "<p>Unreviewed copy</p>" }));
+  expect((await post(path, { action: "reset", ...v3 })).status).toBe(409);
+  await bucket.put(v3.slug, JSON.stringify({ ...storedCopy, thumbnail: "AQID" }));
+
   const rotated = linkSchema.parse(await (await post(path, { action: "reset", ...v3 })).json());
   expect(rotated.slug).not.toBe(v3.slug);
   expect(rotated.version).toBe(v3.version);
-  expect(await (await bucket.get(rotated.slug))?.json()).not.toHaveProperty("thumbnail");
+  const rotatedCopy = await (await bucket.get(rotated.slug))?.json();
+  expect(rotatedCopy).toMatchObject({ html: storedCopy.html });
+  expect(rotatedCopy).not.toHaveProperty("thumbnail");
   expect((await publicPage(v3.slug, "/content/3")).status).toBe(404);
   expect(await (await publicPage(v3.slug)).text()).toContain("This link is turned off");
   expect(await (await publicPage(rotated.slug, "/content/3")).text()).toContain("Changed version");
