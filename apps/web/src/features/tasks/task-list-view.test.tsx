@@ -111,7 +111,6 @@ async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
   readonly labels?: readonly TaskLabelRow[];
   readonly role?: WorkspaceRole;
-  readonly fixedProjectId?: string;
 }): Promise<{
   readonly session: WorkspaceSyncSession;
   readonly emitRejection: (rejection: WorkspaceMutationRejection) => void;
@@ -223,6 +222,7 @@ async function createSeededSession(options: {
 
 function renderList(options: {
   readonly session: WorkspaceSyncSession;
+  readonly fixedProjectId?: string;
   readonly role?: WorkspaceRole;
   readonly onOpenTask?: (task: TaskRow) => void;
   readonly initialFirstLoad?: boolean;
