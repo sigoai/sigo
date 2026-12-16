@@ -19,7 +19,8 @@ export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
     return segments.length ? "/" + segments.join("/") : "";
   };
   const isVisible = (element) =>
-    element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    element.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ??
+    (getComputedStyle(element).visibility === "visible" && element.getClientRects().length > 0);
   const textScope = (node) => node.parentElement?.closest(scopeSelector) ?? document.body;
   function readDocument() {
     if (ledger) return ledger;
@@ -89,7 +90,7 @@ export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
     return { kind: "text", path, start, end };
   }
   function marks(locations) {
-    const highlight = new Highlight();
+    const highlight = typeof Highlight === "function" ? new Highlight() : null;
     const diagrams = [];
     for (const location of locations) {
       if (!location || typeof location.path !== "string") continue;
@@ -106,15 +107,17 @@ export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
       const range = new Range();
       range.setStart(start.node, location.start - start.start);
       range.setEnd(end.node, location.end - end.start);
-      highlight.add(range);
+      highlight?.add(range);
     }
-    CSS.highlights.set("sigo-follow-up", highlight);
+    if (highlight) CSS.highlights.set("sigo-follow-up", highlight);
     for (const prior of document.querySelectorAll("[data-sigo-follow-up-mark]")) prior.removeAttribute("data-sigo-follow-up-mark");
     for (const element of diagrams) element.setAttribute("data-sigo-follow-up-mark", "");
   }
-  const selectionStyle = new CSSStyleSheet();
-  selectionStyle.replaceSync("::highlight(sigo-follow-up) { background-color: color-mix(in srgb, Highlight 25%, transparent); text-decoration: underline Highlight; } [data-sigo-follow-up-mark] { outline: 2px solid Highlight; }");
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, selectionStyle];
+  if (typeof CSSStyleSheet.prototype.replaceSync === "function" && "adoptedStyleSheets" in document) {
+    const selectionStyle = new CSSStyleSheet();
+    selectionStyle.replaceSync("::highlight(sigo-follow-up) { background-color: color-mix(in srgb, Highlight 25%, transparent); text-decoration: underline Highlight; } [data-sigo-follow-up-mark] { outline: 2px solid Highlight; }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, selectionStyle];
+  }
   function refreshModel() {
     ledger = undefined;
     parts.clear();
@@ -143,6 +146,16 @@ export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
       parent.postMessage({ kind: "explainer-selection-clear" }, "*");
     }
   }
+  if (document.querySelector("meta[name=sigo-text-scale]")) document.addEventListener("selectionchange", () => {
+    if (priorSelected?.kind === "svg" && getSelection()?.isCollapsed) return;
+    const selection = selectedText();
+    if (selection) {
+      shipSelection(selection, getSelection().getRangeAt(0).getBoundingClientRect());
+    } else if (priorSelected) {
+      priorSelected = undefined;
+      parent.postMessage({ kind: "explainer-selection-clear" }, "*");
+    }
+  });
   document.addEventListener("pointerup", reportSelection);
   document.addEventListener("keyup", reportSelection);
   addEventListener("scroll", () => {

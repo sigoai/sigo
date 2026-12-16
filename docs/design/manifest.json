@@ -10589,10 +10589,10 @@
       "exceptions": [
         {
           "state": {
-            "view": "reader|reader-shared|offline"
+            "view": "offline"
           },
-          "what": "Discussion and sharing controls",
-          "reason": "The reader shows the audience and the available follow-up or Workspace comment count. Mobile discussion and sharing actions arrive with the next reader ticket.",
+          "what": "Offline reader actions",
+          "reason": "The cached reader keeps the page available and hides discussion and sharing until the Service can verify the current audience and discussion.",
           "ticket": "SIGO-915"
         },
         {
@@ -10621,11 +10621,11 @@
         },
         {
           "state": {
-            "view": "selected|ask|ask-waiting|follow-ups|comments|share|share-private|review|review-secret|review-suspicious|review-update"
+            "view": "ask|ask-waiting|follow-ups"
           },
-          "what": "Selection, discussion, sharing, and review states",
-          "reason": "Mobile authoring and actions arrive in the follow-up ticket.",
-          "ticket": "SIGO-915"
+          "what": "Agent identity and later follow-up states",
+          "reason": "The reader shows available computers and the queue states saved by the Service. Agent delivery and answer provenance arrive with Host processing.",
+          "ticket": "SIGO-919"
         }
       ],
       "fixture": "manual:verify-mobile"
@@ -10643,10 +10643,10 @@
       "exceptions": [
         {
           "state": {
-            "view": "reader|reader-shared|offline"
+            "view": "offline"
           },
-          "what": "Discussion and sharing controls",
-          "reason": "The reader shows the audience and the available follow-up or Workspace comment count. Mobile discussion and sharing actions arrive with the next reader ticket.",
+          "what": "Offline reader actions",
+          "reason": "The cached reader keeps the page available and hides discussion and sharing until the Service can verify the current audience and discussion.",
           "ticket": "SIGO-915"
         },
         {
@@ -10675,11 +10675,11 @@
         },
         {
           "state": {
-            "view": "selected|ask|ask-waiting|follow-ups|comments|share|share-private|review|review-secret|review-suspicious|review-update"
+            "view": "ask|ask-waiting|follow-ups"
           },
-          "what": "Selection, discussion, sharing, and review states",
-          "reason": "Mobile authoring and actions arrive in the follow-up ticket.",
-          "ticket": "SIGO-915"
+          "what": "Agent identity and later follow-up states",
+          "reason": "The reader shows available computers and the queue states saved by the Service. Agent delivery and answer provenance arrive with Host processing.",
+          "ticket": "SIGO-919"
         }
       ],
       "fixture": "manual:verify-mobile"

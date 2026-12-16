@@ -35,7 +35,11 @@ export const EXPLAINER_READER_BRIDGE: string = `(() => {
     addEventListener("message", (event) => {
       if (event.source !== parent || event.data?.kind !== "explainer-change" ||
         !Number.isSafeInteger(event.data.order) || event.data.order < 1 || event.data.order > changes.length) return;
-      changes[event.data.order - 1]?.scrollIntoView({ block: "center" });
+      for (const mark of changes) {
+        if (Number(mark.getAttribute("data-sigo-change")) !== event.data.order) continue;
+        mark.scrollIntoView({ block: "center" });
+        break;
+      }
     });
   }
   const reportPosition = () => parent.postMessage({ kind: "explainer-position", y: scrollY }, "*");
@@ -72,4 +76,4 @@ ${EXPLAINER_SEARCH_BRIDGE}
 ${EXPLAINER_SELECTION_BRIDGE}
 })();`;
 
-export const EXPLAINER_READER_HASH = "sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=";
+export const EXPLAINER_READER_HASH = "sha256-KbX2OMSrYKP5jzyxW2HA5JHZM6CW6jKrDeOEwqevxOA=";

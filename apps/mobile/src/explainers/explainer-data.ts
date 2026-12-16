@@ -3,16 +3,11 @@ import {
   EXPLAINER_AVAILABILITY_PATH,
   EXPLAINER_SEARCH_PATH,
   EXPLAINERS_PATH,
-  explainerCommentsPath,
-  explainerCommentsSchema,
   explainerListSchema,
   explainerSearchResultSchema,
-  explainerSharePath,
-  explainerShareSchema,
   explainerSummarySchema,
   explainerThumbnailSchema,
   explainerVersionSchema,
-  followUpListSchema,
   sharedExplainerListSchema,
   sharedExplainerVersionSchema,
   sharedExplainersPath,
@@ -31,7 +26,8 @@ import {
   readMobileOfflineSnapshot,
   writeMobileOfflineSnapshot,
 } from "../storage/offline-snapshot-db.ts";
-import { explainerAccountScope, isExplainerTransportFailure } from "./explainer-reader-account.ts";
+import { isExplainerTransportFailure } from "./explainer-reader-account.ts";
+import { explainerAccountScope } from "./explainer-request.ts";
 const cachedBody = z.discriminatedUnion("audience", [
   z.object({ audience: z.literal("owner"), version: explainerVersionSchema }),
   z.object({ audience: z.literal("workspace"), version: sharedExplainerVersionSchema }),
@@ -234,45 +230,4 @@ export function useExplainerBody(
     retry: false,
     gcTime: 0,
   });
-}
-
-export function useExplainerDiscussionCount(
-  service: URL,
-  accountId: string | undefined,
-  target: MobileExplainerTarget,
-  enabled: boolean,
-) {
-  const path = target.workspaceId
-    ? explainerCommentsPath(target.workspaceId, target.id)
-    : `${EXPLAINERS_PATH}/${target.id}/follow-ups`;
-  return useQuery({
-    queryKey: queryKeys.service(service.origin, "explainer-discussion-count", accountId, path),
-    queryFn: async ({ signal }) => {
-      const response = await request(service, path, signal);
-      if (!response.ok) return null;
-      const schema = target.workspaceId ? explainerCommentsSchema : followUpListSchema;
-      return schema.parse(await response.json()).items.length;
-    },
-    enabled: !!accountId && enabled,
-  });
-}
-
-export function useExplainerAudience(
-  service: URL,
-  accountId: string | undefined,
-  target: MobileExplainerTarget,
-  visible: boolean,
-) {
-  const share = useQuery({
-    queryKey: queryKeys.service(service.origin, "explainer-audience", accountId, target.id),
-    queryFn: async ({ signal }) => {
-      const response = await request(service, explainerSharePath(target.id), signal);
-      if (!response.ok) throw new Error("Could not load Explainer audience");
-      return explainerShareSchema.nullable().parse(await response.json());
-    },
-    enabled: visible && !!accountId && !target.workspaceId,
-  });
-  if (target.workspaceId || share.data) return "Shared with Workspace";
-  if (share.data === null) return "Only you";
-  return "Audience unavailable";
 }

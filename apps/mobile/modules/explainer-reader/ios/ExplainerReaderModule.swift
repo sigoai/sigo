@@ -6,8 +6,9 @@ public class ExplainerReaderModule: Module {
   public func definition() -> ModuleDefinition {
     Name("SigoExplainerReader")
     View(ExplainerReaderView.self) {
-      Events("onUnavailable")
+      Events("onUnavailable", "onReaderEvent")
       Prop("document") { (view: ExplainerReaderView, document: String) in view.load(document) }
+      Prop("command") { (view: ExplainerReaderView, command: String?) in view.command(command) }
       Prop("find") { (view: ExplainerReaderView, term: String) in view.find(term) }
     }
   }
@@ -15,9 +16,13 @@ public class ExplainerReaderModule: Module {
 
 final class ExplainerReaderView: ExpoView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
   let onUnavailable = EventDispatcher()
+  let onReaderEvent = EventDispatcher()
   private let webView: WKWebView
   private var document = ""
   private var policyInstalled = false
+  private var readerReady = false
+  private var navigation: WKNavigation?
+  private var latestCommand: String?
 
   required init(appContext: AppContext? = nil) {
     let configuration = WKWebViewConfiguration()
@@ -30,7 +35,9 @@ final class ExplainerReaderView: ExpoView, WKNavigationDelegate, WKUIDelegate, W
     webView.isOpaque = false
     webView.backgroundColor = .clear
     addSubview(webView)
-    configuration.userContentController.add(ReaderMessageHandler(self), name: "sigoExternalLink")
+    let handler = ReaderMessageHandler(self)
+    configuration.userContentController.add(handler, name: "sigoExternalLink")
+    configuration.userContentController.add(handler, name: "sigoReaderEvent")
     WKContentRuleListStore.default().compileContentRuleList(
       forIdentifier: "sigo-explainer-offline-v1",
       encodedContentRuleList: #"[{"trigger":{"url-filter":"^(https?|wss?|file|ftp):"},"action":{"type":"block"}}]"#
@@ -61,7 +68,21 @@ final class ExplainerReaderView: ExpoView, WKNavigationDelegate, WKUIDelegate, W
 
   private func loadDocument() {
     guard policyInstalled, !document.isEmpty else { return }
-    webView.loadHTMLString(document, baseURL: nil)
+    readerReady = false
+    navigation = webView.loadHTMLString(document, baseURL: nil)
+  }
+
+  func command(_ command: String?) {
+    latestCommand = command
+    deliverCommand()
+  }
+
+  private func deliverCommand() {
+    guard readerReady, let command = latestCommand, command.utf8.count <= 300_000,
+      let data = try? JSONEncoder().encode(command),
+      let argument = String(data: data, encoding: .utf8)
+    else { return }
+    webView.evaluateJavaScript("window.sigoReaderCommand?.(\(argument))")
   }
 
   func find(_ term: String) {
@@ -81,13 +102,23 @@ final class ExplainerReaderView: ExpoView, WKNavigationDelegate, WKUIDelegate, W
     decisionHandler(local && action.targetFrame != nil ? .allow : .cancel)
   }
 
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard self.navigation === navigation else { return }
+    readerReady = true
+    deliverCommand()
+  }
+
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     onUnavailable([:])
   }
 
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-    guard message.frameInfo.isMainFrame, message.name == "sigoExternalLink",
-      let text = message.body as? String, text.utf8.count <= 4096,
+    guard message.frameInfo.isMainFrame, let text = message.body as? String else { return }
+    if message.name == "sigoReaderEvent" {
+      if text.utf8.count <= 4_194_304 { onReaderEvent(["data": text]) }
+      return
+    }
+    guard message.name == "sigoExternalLink", text.utf8.count <= 4096,
       let url = URL(string: text), let scheme = url.scheme?.lowercased(),
       scheme == "https" || scheme == "http", url.host != nil
     else { return }

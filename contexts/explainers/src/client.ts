@@ -116,5 +116,8 @@ export {
 } from "./reader-document.ts";
 export { captureAnchor, locateSelectionAnchor, resolveAnchor } from "./selection-anchor.ts";
 
-export { mobileExplainerDocument } from "./mobile-reader-document.ts";
+export {
+  mobileExplainerDocument,
+  mobileExplainerReviewDocument,
+} from "./mobile-reader-document.ts";
 export { EXPLAINER_READER_HASH } from "./reader-bridge.ts";

@@ -4,7 +4,8 @@ import { act, createElement } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { useExplainerBody, useExplainerDiscussionCount } from "./explainer-data.ts";
+import { useMobileExplainerComments } from "./explainer-comments.ts";
+import { useExplainerBody } from "./explainer-data.ts";
 import { useExplainerReaderAccount } from "./explainer-reader-account.ts";
 
 const snapshots = vi.hoisted(() => ({
@@ -228,10 +229,17 @@ it("reads shared discussion through the Workspace comments endpoint", async () =
   );
   vi.stubGlobal("fetch", fetch);
   const probe = await mountProbe(() =>
-    useExplainerDiscussionCount(service, "account", target, true),
+    useMobileExplainerComments(
+      {
+        service,
+        accountId: "account",
+        bearerHash: "3f3af1ecebbd1410ab417ec0d27bbfcb5d340e177ae159b59fc8626c2dfd9175",
+      },
+      target,
+    ),
   );
   try {
-    await settle(() => expect(probe.read()?.data).toBe(1));
+    await settle(() => expect(probe.read()?.list.data).toHaveLength(1));
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
       `https://sigo.example/v1/explainers/shared/${target.workspaceId}/${target.id}/comments`,
       expect.objectContaining({ method: "GET" }),

@@ -81,6 +81,7 @@ export function DetailContent(props: DetailContentProps) {
           service={explainerService}
           target={entry.target}
           onBack={split ? onPopDetail : undefined}
+          onCloseReview={onPopDetail}
         />
       </Suspense>
     ) : null;

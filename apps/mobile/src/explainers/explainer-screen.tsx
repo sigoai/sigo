@@ -18,16 +18,16 @@ import type { MobileExplainerTarget } from "../mobile-launch.ts";
 import { PageHeaderDeclaration } from "../page-header/page-header-slot.tsx";
 import { backItem, type PageHeaderItem } from "../page-header/page-header.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, EmptyState, Icon, LoadingPanel, Segmented } from "../ui/index.ts";
+import { Button, EmptyState, LoadingPanel, Segmented } from "../ui/index.ts";
 import { MobileExplainerContext } from "./explainer-context.ts";
 import {
   useExplainerAccount,
-  useExplainerAudience,
   useExplainerBody,
-  useExplainerDiscussionCount,
   useExplainerList,
   useExplainerThumbnail,
 } from "./explainer-data.ts";
+import { MobileExplainerInteractions } from "./explainer-interactions.tsx";
+import { MobileExplainerPublicReview } from "./explainer-public-review.tsx";
 import { useExplainerReaderAccount } from "./explainer-reader-account.ts";
 import { ExplainerSearchResults } from "./explainer-search.tsx";
 import { NativeExplainerReader } from "./native-explainer-reader.tsx";
@@ -209,6 +209,7 @@ function Reader({
 }) {
   const {
     accountId,
+    bearerHash,
     offline,
     loading: accountLoading,
     retry: retryAccount,
@@ -216,20 +217,8 @@ function Reader({
   const query = useExplainerBody(service, accountId, target, offline);
   const queryData = query.isError ? undefined : query.data;
   const body = queryData?.body;
-  const audience = useExplainerAudience(service, accountId, target, !!body && !queryData?.offline);
-  const formerAuthor =
-    body?.audience === "workspace" && body.version.formerMember
-      ? `by ${body.version.authorName}, former member`
-      : undefined;
   const { fontScale } = useWindowDimensions();
   const colors = useThemeColors();
-  const discussion = useExplainerDiscussionCount(
-    service,
-    accountId,
-    target,
-    !!body && !queryData?.offline,
-  );
-  const count = body && !queryData?.offline ? discussion.data : null;
   const [finding, setFinding] = useState(false);
   const [term, setTerm] = useState("");
   const [unavailable, setUnavailable] = useState(false);
@@ -293,29 +282,24 @@ function Reader({
       {accountLoading || (accountId && query.isPending) ? (
         <LoadingPanel label="Opening Explainer" />
       ) : document && !unavailable ? (
-        <>
+        body && accountId && bearerHash && !queryData?.offline ? (
+          <MobileExplainerInteractions
+            key={`${service.origin}:${accountId}:${body.version.version}`}
+            access={{ service, accountId, bearerHash }}
+            body={body}
+            document={document}
+            documentKey={`${body.version.version}:${fontScale}`}
+            find={term}
+            onUnavailable={() => setUnavailable(true)}
+          />
+        ) : (
           <NativeExplainerReader
             style={styles.fill}
             document={document}
             find={term}
             onUnavailable={() => setUnavailable(true)}
           />
-          <View className="absolute bottom-3 right-4 flex-row items-center gap-4 rounded-full border border-line-hair bg-surface-card px-4 py-3">
-            {count != null && (
-              <View
-                accessible
-                accessibilityLabel={`Discussion, ${count}`}
-                className="flex-row items-center gap-2"
-              >
-                <Icon name="chatbubble-outline" size={16} color={colors.fg} />
-                <Text className="text-label text-fg">{count}</Text>
-              </View>
-            )}
-            <Text className="text-label text-fg">
-              {formerAuthor ? `${audience} · ${formerAuthor}` : audience}
-            </Text>
-          </View>
-        </>
+        )
       ) : (
         <View className="flex-1 items-center justify-center gap-3 p-4">
           <EmptyState
@@ -343,15 +327,53 @@ function Reader({
   );
 }
 
+function ReviewDestination({
+  service,
+  id,
+  onBack,
+  onClose,
+}: {
+  service: URL;
+  id: string;
+  onBack: (() => void) | undefined;
+  onClose: () => void;
+}) {
+  const account = useExplainerReaderAccount(service);
+  if (account.loading) return <LoadingPanel label="Opening public review" />;
+  if (!account.accountId || !account.bearerHash || account.offline)
+    return (
+      <EmptyState
+        icon="alert-circle-outline"
+        title="Public review is unavailable"
+        text="Connect to the Service and try again."
+      />
+    );
+  return (
+    <MobileExplainerPublicReview
+      key={`${service.origin}:${account.accountId}:${id}`}
+      access={{ service, accountId: account.accountId, bearerHash: account.bearerHash }}
+      id={id}
+      onBack={onBack}
+      onDone={onClose}
+    />
+  );
+}
+
 export function MobileExplainerScreen({
   service,
   target,
   onBack,
+  onCloseReview,
 }: {
   service: URL;
   target: MobileExplainerTarget | undefined;
   onBack: (() => void) | undefined;
+  onCloseReview: () => void;
 }) {
+  if (target?.review)
+    return (
+      <ReviewDestination service={service} id={target.id} onBack={onBack} onClose={onCloseReview} />
+    );
   return target ? (
     <Reader service={service} target={target} onBack={onBack} />
   ) : (

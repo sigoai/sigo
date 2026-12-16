@@ -9,6 +9,7 @@ export interface MobileExplainerTarget {
   readonly id: string;
   readonly workspaceId?: string | undefined;
   readonly match?: string | undefined;
+  readonly review?: true | undefined;
 }
 
 const explainerId = z.uuid();

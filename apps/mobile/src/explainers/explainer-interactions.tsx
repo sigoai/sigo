@@ -1,0 +1,197 @@
+import type {
+  ExplainerVersion,
+  SelectionAnchor,
+  SharedExplainerVersion,
+} from "@sigo/explainers/contract";
+import { setStringAsync } from "expo-clipboard";
+import { use } from "react";
+import { View } from "react-native";
+
+import { Button, Sheet, useSheet, useSheetWith } from "../ui/index.ts";
+import { ExplainerAsk, type AskSubject } from "./explainer-ask.tsx";
+import { useMobileExplainerComments } from "./explainer-comments.ts";
+import { MobileExplainerContext } from "./explainer-context.ts";
+import { ExplainerDiscussion, type DiscussionSubject } from "./explainer-discussion.tsx";
+import { useMobileFollowUpComputers, useMobileFollowUps } from "./explainer-follow-ups.ts";
+import { MobileExplainerReaderContent } from "./explainer-reader-content.tsx";
+import type { MobileExplainerAccess } from "./explainer-request.ts";
+import { ExplainerShareSheet, workspaceExplainerLink } from "./explainer-share-sheet.tsx";
+import {
+  useMobileExplainerShare,
+  useMobilePublicLink,
+  useMobileShareAudiences,
+} from "./explainer-sharing.ts";
+
+type Body =
+  | { audience: "owner"; version: ExplainerVersion }
+  | { audience: "workspace"; version: SharedExplainerVersion };
+
+export function MobileExplainerInteractions({
+  access,
+  body,
+  document,
+  documentKey,
+  find,
+  onUnavailable,
+}: {
+  access: MobileExplainerAccess;
+  body: Body;
+  document: string;
+  documentKey: string;
+  find: string;
+  onUnavailable: () => void;
+}) {
+  const navigation = use(MobileExplainerContext);
+  const ask = useSheetWith<AskSubject>();
+  const discussion = useSheetWith<DiscussionSubject, AskSubject>();
+  const shareSheet = useSheet<"review">();
+  const owner = body.audience === "owner" ? body.version : undefined;
+  const shared = body.audience === "workspace" ? body.version : undefined;
+  const id = owner?.id ?? shared?.entryId ?? "";
+  const workspace = useMobileExplainerShare(access, id, !!owner);
+  const currentShare = workspace.share.isSuccess ? workspace.share.data : undefined;
+  const share = shared ?? currentShare;
+  const followUps = useMobileFollowUps(access, id, !!owner);
+  const comments = useMobileExplainerComments(
+    access,
+    share ? { id: share.entryId, workspaceId: share.workspaceId } : undefined,
+  );
+  const directory = useMobileFollowUpComputers(access, !!owner);
+  const audiences = useMobileShareAudiences(access, !!owner);
+  const publicLink = useMobilePublicLink(access, id, !!owner);
+  const workspaceName =
+    audiences.data?.find((item) => item.id === share?.workspaceId)?.workspaceName ?? "Workspace";
+  const questions = owner && followUps.list.isSuccess ? followUps.list.data : [];
+  const threads = share && comments.list.isSuccess ? comments.list.data : [];
+  const availableComputers = directory.isSuccess ? directory.data : [];
+  const count =
+    questions.filter(({ status }) => status === "waiting").length +
+    threads.filter(({ resolvedAt }) => resolvedAt === null).length;
+  const audience = share
+    ? workspaceName
+    : publicLink.status.data?.link
+      ? "Public link"
+      : "Only you";
+
+  function askQuestion(anchor: SelectionAnchor) {
+    if (owner) void openAsk({ body: owner, anchor });
+  }
+
+  async function openDiscussion(subject: DiscussionSubject) {
+    const outcome = await discussion.present(subject);
+    if (outcome.status === "confirmed") void openAsk(outcome.value);
+  }
+
+  async function openAsk(subject: AskSubject) {
+    const outcome = await ask.present(subject);
+    if (outcome.status === "confirmed") void openDiscussion({ tab: "follow-ups" });
+  }
+
+  async function openShare() {
+    const outcome = await shareSheet.present();
+    if (outcome.status === "confirmed" && owner) navigation?.open({ id: owner.id, review: true });
+  }
+
+  return (
+    <>
+      <MobileExplainerReaderContent
+        key={documentKey}
+        document={document}
+        find={find}
+        version={body.version.version}
+        threads={[...questions.filter(({ status }) => status === "waiting"), ...threads]}
+        onUnavailable={onUnavailable}
+        onAsk={owner ? askQuestion : undefined}
+        onComment={share ? (anchor) => void openDiscussion({ tab: "comments", anchor }) : undefined}
+      >
+        <View className="absolute bottom-3 right-4 flex-row items-center gap-4 rounded-full border border-line-hair bg-surface-card px-4">
+          {(owner || share) && (
+            <Button
+              variant="ghost"
+              accessibilityLabel={`Discussion, ${count} open`}
+              leftIcon="chatbubble-outline"
+              onPress={() => void openDiscussion({ tab: owner ? "follow-ups" : "comments" })}
+            >
+              {count}
+            </Button>
+          )}
+          {owner ? (
+            <Button
+              variant="ghost"
+              accessibilityLabel={`Visible to ${audience}. Share`}
+              onPress={() => void openShare()}
+            >
+              {audience}
+            </Button>
+          ) : (
+            shared && (
+              <Button
+                variant="ghost"
+                accessibilityLabel="Copy Workspace link"
+                onPress={() =>
+                  void setStringAsync(
+                    workspaceExplainerLink(access.service, shared.workspaceId, shared.entryId),
+                  )
+                }
+              >
+                {shared.formerMember ? `By ${shared.authorName}, former member` : workspaceName}
+              </Button>
+            )
+          )}
+        </View>
+      </MobileExplainerReaderContent>
+      {owner && (
+        <>
+          <Sheet controller={ask.controller} testID="explainer-ask-sheet">
+            {ask.subject && (
+              <ExplainerAsk
+                subject={ask.subject}
+                directory={directory}
+                change={followUps.change}
+                onSaved={() => ask.controller.confirm(undefined)}
+              />
+            )}
+          </Sheet>
+          <Sheet controller={shareSheet} testID="explainer-share-sheet">
+            <ExplainerShareSheet
+              service={access.service}
+              workspace={workspace}
+              publicLink={publicLink}
+              audiences={audiences}
+              openReview={() => shareSheet.confirm("review")}
+            />
+          </Sheet>
+        </>
+      )}
+      <Sheet controller={discussion.controller} size="large" testID="explainer-discussion-sheet">
+        {discussion.subject && (owner || share) && (
+          <ExplainerDiscussion
+            subject={discussion.subject}
+            followUps={owner ? followUps : undefined}
+            comments={share ? comments : undefined}
+            computers={availableComputers}
+            workspace={workspaceName}
+            version={body.version.version}
+            onRetarget={(followUp) => discussion.controller.confirm({ followUp })}
+            onAskAboutComment={
+              owner &&
+              ((thread) =>
+                discussion.controller.confirm({
+                  body: owner,
+                  anchor: thread.anchor,
+                  question: thread.messages
+                    .map(
+                      (message) =>
+                        `${message.authorName}: ${message.text.split("\n").join("\n> ")}`,
+                    )
+                    .map((line) => `> ${line}`)
+                    .join("\n")
+                    .slice(0, 3800),
+                }))
+            }
+          />
+        )}
+      </Sheet>
+    </>
+  );
+}

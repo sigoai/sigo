@@ -1,0 +1,54 @@
+import { generateKeyPairSync, sign, verify } from "node:crypto";
+
+import { followUpHash, followUpSigningBytes } from "@sigo/explainers/contract";
+import { expect, it } from "vitest";
+
+import { signMobileExplainerFollowUp } from "./explainer-follow-up-signing.ts";
+
+it("signs the selected CJK text and question for the intended Computer and revision", async () => {
+  const accountId = "owner";
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const { x, y } = privateKey.export({ format: "jwk" });
+  if (!x || !y) throw new Error("Missing P-256 coordinates");
+  const key = { kty: "EC", crv: "P-256", x, y } as const;
+  const intent = {
+    id: "8d0663ba-312b-4f43-960a-5ca775f8eb27",
+    followUpId: "554abf46-3dbe-4cfe-9e2c-1fe7a94e9083",
+    environmentId: "computer",
+    revision: 1,
+    version: 3,
+    anchor: {
+      kind: "text",
+      path: "/p[1]",
+      quote: "中🌱文",
+      prefix: "甲",
+      suffix: "乙",
+      uniqueAtCapture: true,
+      start: 1,
+      end: 5,
+    } as const,
+    question: "这是什么意思？",
+    htmlDigest: await followUpHash("<p>甲中🌱文乙</p>"),
+    sourceNoteDigest: await followUpHash("Check the repository."),
+  };
+  let signedBytes;
+  const result = await signMobileExplainerFollowUp(accountId, intent, {
+    key,
+    async sign(bytes) {
+      signedBytes = bytes;
+      return Uint8Array.from(sign("sha256", bytes, { key: privateKey, dsaEncoding: "ieee-p1363" }));
+    },
+  });
+  expect(signedBytes).toEqual(followUpSigningBytes(accountId, intent));
+  const signature = Buffer.from(result.signature, "base64url");
+  const keyInfo = { key: publicKey, dsaEncoding: "ieee-p1363" } as const;
+  expect(verify("sha256", followUpSigningBytes(accountId, result), keyInfo, signature)).toBe(true);
+  expect(
+    verify(
+      "sha256",
+      followUpSigningBytes(accountId, { ...result, environmentId: "other" }),
+      keyInfo,
+      signature,
+    ),
+  ).toBe(false);
+});

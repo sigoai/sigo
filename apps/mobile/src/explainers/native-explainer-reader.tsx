@@ -5,5 +5,7 @@ export const NativeExplainerReader = requireNativeView<{
   style: StyleProp<ViewStyle>;
   document: string;
   find: string;
+  command?: string | undefined;
+  onReaderEvent?: ((event: { nativeEvent: { data: string } }) => void) | undefined;
   onUnavailable: () => void;
 }>("SigoExplainerReader");

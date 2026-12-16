@@ -34,7 +34,10 @@ export const EMPTY_DETAIL_HEADER: PageHeader = { title: "", hideBackButton: true
  */
 export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
   if (entry.kind === "explainer" || entry.kind === "explainer-list")
-    return { title: "Explainers", contentBehindBar: false };
+    return {
+      title: entry.target?.review ? "What readers will see" : "Explainers",
+      contentBehindBar: false,
+    };
   if (entry.kind === "bot") return { title: "Bot" };
   if (entry.kind === "changes")
     return terminalPageHeader({

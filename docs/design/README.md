@@ -1171,19 +1171,19 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 
 ### iOS · Explainers (IOSExplainers)
 
-- Discussion and sharing controls. Reason: The reader shows the audience and the available follow-up or Workspace comment count. Mobile discussion and sharing actions arrive with the next reader ticket. (SIGO-915 · iOS view=reader / reader-shared / offline)
+- Offline reader actions. Reason: The cached reader keeps the page available and hides discussion and sharing until the Service can verify the current audience and discussion. (SIGO-915 · iOS view=offline)
 - Changed source files. Reason: The menu shows version, source note, and find. Source comparison metadata arrives in the source change ticket. (SIGO-918 · iOS view=menu)
 - Repository and activity metadata. Reason: The Explainer list uses the available title, thumbnail, date, and author. Repository and Inbox activity producers arrive in later tickets. (SIGO-913 · iOS view=list / list-shared / search)
 - Inbox request entry. Reason: The Explainer reader destination is ready for the Account Inbox request producer. (SIGO-920 · iOS view=inbox-request)
-- Selection, discussion, sharing, and review states. Reason: Mobile authoring and actions arrive in the follow-up ticket. (SIGO-915 · iOS view=selected / ask / ask-waiting / follow-ups / comments / share / share-private / review / review-secret / review-suspicious / review-update)
+- Agent identity and later follow-up states. Reason: The reader shows available computers and the queue states saved by the Service. Agent delivery and answer provenance arrive with Host processing. (SIGO-919 · iOS view=ask / ask-waiting / follow-ups)
 
 ### Android · Explainers (AndroidExplainers)
 
-- Discussion and sharing controls. Reason: The reader shows the audience and the available follow-up or Workspace comment count. Mobile discussion and sharing actions arrive with the next reader ticket. (SIGO-915 · Android view=reader / reader-shared / offline)
+- Offline reader actions. Reason: The cached reader keeps the page available and hides discussion and sharing until the Service can verify the current audience and discussion. (SIGO-915 · Android view=offline)
 - Changed source files. Reason: The menu shows version, source note, and find. Source comparison metadata arrives in the source change ticket. (SIGO-918 · Android view=menu)
 - Repository and activity metadata. Reason: The Explainer list uses the available title, thumbnail, date, and author. Repository and Inbox activity producers arrive in later tickets. (SIGO-913 · Android view=list / list-shared / search)
 - Inbox request entry. Reason: The Explainer reader destination is ready for the Account Inbox request producer. (SIGO-920 · Android view=inbox-request)
-- Selection, discussion, sharing, and review states. Reason: Mobile authoring and actions arrive in the follow-up ticket. (SIGO-915 · Android view=selected / ask / ask-waiting / follow-ups / comments / share / share-private / review / review-secret / review-suspicious / review-update)
+- Agent identity and later follow-up states. Reason: The reader shows available computers and the queue states saved by the Service. Agent delivery and answer provenance arrive with Host processing. (SIGO-919 · Android view=ask / ask-waiting / follow-ups)
 
 <!-- design:exceptions:end -->
 

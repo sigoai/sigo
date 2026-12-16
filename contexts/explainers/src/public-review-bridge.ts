@@ -28,4 +28,4 @@ export const PUBLIC_REVIEW_BRIDGE: string =
   });
 })();`;
 
-export const PUBLIC_REVIEW_BRIDGE_HASH = "sha256-r8ZpELWxYY/C9VyWCH0y3fEU40DHx5vtDvGvUSn7S3w=";
+export const PUBLIC_REVIEW_BRIDGE_HASH = "sha256-VDt8lkya8DsyQDg393TEKtvoC+WqyQ1oxzjLExPgmDs=";

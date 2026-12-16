@@ -14,8 +14,7 @@ import {
   readMobileOfflineSnapshot,
   writeMobileOfflineSnapshot,
 } from "../storage/offline-snapshot-db.ts";
-
-export const explainerAccountScope = "@account:explainers";
+import { explainerAccountScope } from "./explainer-request.ts";
 const locatorTopic = "explainer-reader-account";
 const locatorSchema = z.object({
   accountId: z.string().min(1),
@@ -23,6 +22,9 @@ const locatorSchema = z.object({
   bearerHash: z.string().regex(/^[a-f0-9]{64}$/u),
 });
 type Locator = z.infer<typeof locatorSchema>;
+type ReaderAccount =
+  | (Locator & { offline: false })
+  | (Omit<Locator, "bearerHash"> & { offline: true });
 
 export function isExplainerTransportFailure(error: unknown): boolean {
   return error instanceof TypeError || (error instanceof Error && error.name === "TimeoutError");
@@ -53,7 +55,10 @@ async function readLiveAccount(service: URL, bearer: string, signal: AbortSignal
   return { accountId: session.user.id, expiresAt: session.session.expiresAt.getTime() };
 }
 
-async function readReaderAccount(service: URL, signal: AbortSignal) {
+async function readReaderAccount(
+  service: URL,
+  signal: AbortSignal,
+): Promise<ReaderAccount | undefined> {
   const scope = {
     origin: service.origin,
     accountId: "",
@@ -61,7 +66,7 @@ async function readReaderAccount(service: URL, signal: AbortSignal) {
   };
   const lease = mobileAccess.lease(scope);
   const combined = AbortSignal.any([signal, lease.signal]);
-  return mobileAccess.run(lease, async () => {
+  return mobileAccess.run<ReaderAccount | undefined>(lease, async () => {
     const bearer = await readBearer(service);
     combined.throwIfAborted();
     if (!bearer) {
@@ -102,7 +107,7 @@ async function readReaderAccount(service: URL, signal: AbortSignal) {
       JSON.stringify({ ...identity, bearerHash }),
     ).catch(() => undefined);
     combined.throwIfAborted();
-    return { ...identity, offline: false };
+    return { ...identity, bearerHash, offline: false };
   });
 }
 
@@ -119,6 +124,7 @@ export function useExplainerReaderAccount(service: URL) {
     !query.isError && query.data && query.data.expiresAt > now ? query.data : undefined;
   return {
     accountId: account?.accountId,
+    bearerHash: account?.offline === false ? account.bearerHash : undefined,
     offline: account?.offline === true,
     loading: query.isLoading,
     retry: query.refetch,
