@@ -45,7 +45,8 @@ test("keeps mobile Explainer content isolated while allowing reader navigation",
     const canAdjust =
       CSS.supports("text-size-adjust", "150%") || CSS.supports("-webkit-text-size-adjust", "150%");
     return {
-      declared: document.querySelector<HTMLMetaElement>("meta[name=sigo-text-scale]")?.content,
+      declared: node.ownerDocument.querySelector<HTMLMetaElement>("meta[name=sigo-text-scale]")
+        ?.content,
       canAdjust,
       scale:
         style.getPropertyValue("text-size-adjust") ||
@@ -161,7 +162,22 @@ test("navigates immutable public review findings and version differences inside 
     null,
     earlier,
   );
+  const events: unknown[] = [];
+  await page.exposeFunction("recordReviewEvent", (encoded: string) =>
+    events.push(JSON.parse(encoded)),
+  );
+  await page.evaluate(() => {
+    Object.defineProperty(window, "webkit", {
+      value: {
+        messageHandlers: {
+          sigoReaderEvent: { postMessage: Reflect.get(window, "recordReviewEvent") },
+        },
+      },
+      configurable: true,
+    });
+  });
   await page.setContent(mobileExplainerReviewDocument(review.html, 1));
+  await expect.poll(() => events).toEqual([{ kind: "explainer-review-ready" }]);
   const preview = page.frameLocator("iframe");
   await expect(preview.getByText("Email team@example.test about the change.")).toBeVisible();
   const finding = preview.locator("[data-sigo-finding]").first();
@@ -175,6 +191,9 @@ test("navigates immutable public review findings and version differences inside 
   await expect(finding).toHaveAttribute("data-sigo-finding-current", "");
   if (!review.comparison) throw new Error("Missing comparison");
   await page.setContent(mobileExplainerReviewDocument(review.comparison.html, 1));
+  await expect
+    .poll(() => events)
+    .toEqual([{ kind: "explainer-review-ready" }, { kind: "explainer-review-ready" }]);
   const comparison = page.frameLocator("iframe");
   const edited = comparison.locator('[data-sigo-change-kind="modified"]');
   await expect(edited).toContainText("Email team@example.test about the change.");
