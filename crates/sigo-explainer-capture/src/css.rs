@@ -318,7 +318,7 @@ fn parse_import(
                 skip_balanced_block(lexer, BlockEnd::Bracket, depth + 1)?;
             }
             TokenKind::OpenBrace => {
-                skip_balanced_block(lexer, BlockEnd::Brace, depth + 1)?;
+                return Err("invalid CSS import syntax");
             }
             _ => {}
         }
@@ -1269,6 +1269,30 @@ mod tests {
             imported.contains("stylesheet contains an HTML raw text terminator"),
             "{imported}"
         );
+    }
+
+    #[tokio::test]
+    async fn rejects_import_with_block_so_following_rules_cannot_bypass_capture() {
+        let source = MapSource::new(&[
+            ("/a.css", "text/css", b"h1 { color: black; }"),
+            ("/a.png", "image/png", b"a"),
+            ("/b.png", "image/png", b"b"),
+        ]);
+        for malformed in [
+            r##"@import "#x" {} body { background: url(https://cdn.example/a.png); }"##,
+            r#"@import "https://cdn.example/a.css" {} body { background: url(https://cdn.example/b.png); }"#,
+            r#"@import "https://cdn.example/a.css" body { background: url(https://cdn.example/b.png); }"#,
+        ] {
+            let err = run_rewrite(malformed, None, "", &source)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("invalid CSS import syntax"),
+                "expected invalid CSS import syntax for `{malformed}`, got: {err}"
+            );
+        }
+        assert!(source.requests.borrow().is_empty());
     }
 
     #[tokio::test]
