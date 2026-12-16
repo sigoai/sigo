@@ -7,7 +7,19 @@ const frameMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("explainer-link"), url: z.string().max(4096) }),
 ]);
 
-export function ExplainerContentFrame({ html, version }: { html: string; version: number }) {
+export function ExplainerContentFrame({
+  html,
+  version,
+  source,
+  changeOrder,
+  inactive = false,
+}: {
+  html: string;
+  version: number;
+  source?: string;
+  changeOrder?: number;
+  inactive?: boolean;
+}) {
   const frame = useRef<HTMLIFrameElement>(null);
   const lastPosition = useRef(0);
   const [document, setDocument] = useState<{ version: number; source: string }>();
@@ -32,16 +44,32 @@ export function ExplainerContentFrame({ html, version }: { html: string; version
     setDocument({ version, source: staticExplainerDocument(html, lastPosition.current) });
   }, [html, version]);
 
-  if (!document) return null;
+  useEffect(() => {
+    if (changeOrder !== undefined)
+      frame.current?.contentWindow?.postMessage(
+        { kind: "explainer-change", order: changeOrder },
+        "*",
+      );
+  }, [changeOrder]);
+
+  if (!source && !document) return null;
   return (
     <iframe
-      key={document.version}
+      key={document?.version ?? version}
       ref={frame}
-      title="Explainer content"
+      title={inactive ? "Stored reading position" : "Explainer content"}
+      hidden={inactive}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      srcDoc={document.source}
-      className="min-h-0 w-full flex-1 border-0 bg-surface-ground"
+      srcDoc={source ?? document?.source}
+      onLoad={() => {
+        if (changeOrder !== undefined)
+          frame.current?.contentWindow?.postMessage(
+            { kind: "explainer-change", order: changeOrder },
+            "*",
+          );
+      }}
+      className={inactive ? "hidden" : "min-h-0 w-full flex-1 border-0 bg-surface-ground"}
     />
   );
 }

@@ -3,6 +3,11 @@ import { RPCHandler } from "@orpc/server/websocket";
 import {
   EXPLAINER_SYNC_PROTOCOL,
   type ExplainerList,
+  type ExplainerHistory,
+  type ExplainerHistoryDays,
+  type ExplainerSummary,
+  type RecoverExplainer,
+  type RestoreExplainerVersion,
   type ExplainerVersion,
   type ExplainerVersionKey,
 } from "@sigo/explainers/contract";
@@ -31,6 +36,13 @@ function privateContent(bucket: R2Bucket): ExplainerContent {
       return (await bucket.get(key))?.text();
     },
     delete: (keys) => bucket.delete(keys),
+    async purgePrefix(prefix) {
+      while (true) {
+        const page = await bucket.list({ prefix, limit: 1000 });
+        if (page.objects.length === 0) return;
+        await bucket.delete(page.objects.map(({ key }) => key));
+      }
+    },
   };
 }
 
@@ -61,22 +73,55 @@ export class ExplainerStore extends DurableObject<{ EXPLAINER_CONTENT: R2Bucket 
   }
 
   publish(input: ValidatedPublication): Promise<ExplainerResult<ExplainerVersionKey>> {
-    const accountId = this.ctx.id.name;
-    if (!accountId) throw new Error("ExplainerStore requires an Account name");
-    return this.kernel.publish(accountId, input);
+    return this.kernel.publish(this.accountId(), input);
   }
 
   async list(): Promise<ExplainerResult<ExplainerList>> {
     return this.kernel.list();
   }
 
-  version(key: ExplainerVersionKey): Promise<ExplainerResult<ExplainerVersion>> {
-    return this.kernel.version(key);
+  version(
+    key: ExplainerVersionKey,
+    days: ExplainerHistoryDays,
+  ): Promise<ExplainerResult<ExplainerVersion>> {
+    return this.kernel.version(key, days);
+  }
+
+  async history(
+    id: string,
+    days: ExplainerHistoryDays,
+  ): Promise<ExplainerResult<ExplainerHistory>> {
+    return this.kernel.history(id, days);
+  }
+
+  restoreVersion(
+    input: RestoreExplainerVersion,
+    days: ExplainerHistoryDays,
+  ): Promise<ExplainerResult<ExplainerVersionKey>> {
+    return this.kernel.restoreVersion(this.accountId(), input, days);
+  }
+
+  recordUse(id: string): Promise<ExplainerResult<ExplainerSummary>> {
+    return this.kernel.recordUse(id);
+  }
+
+  delete(id: string): Promise<ExplainerResult<ExplainerSummary>> {
+    return this.kernel.delete(id);
+  }
+
+  recover(input: RecoverExplainer): Promise<ExplainerResult<ExplainerSummary>> {
+    return this.kernel.recover(input);
+  }
+
+  private accountId(): string {
+    const accountId = this.ctx.id.name;
+    if (!accountId) throw new Error("ExplainerStore requires an Account name");
+    return accountId;
   }
 
   async purge(): Promise<void> {
     for (const socket of this.ctx.getWebSockets()) socket.close(4403, "account_deleted");
-    await this.kernel.purge();
+    await this.kernel.purge(this.accountId());
   }
 
   override fetch(request: Request): Response {
@@ -119,6 +164,6 @@ export class ExplainerStore extends DurableObject<{ EXPLAINER_CONTENT: R2Bucket 
   }
 
   override async alarm(): Promise<void> {
-    await this.kernel.alarm();
+    await this.kernel.alarm(this.accountId());
   }
 }

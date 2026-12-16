@@ -34,10 +34,27 @@ export function isAccountProxyPath(path: string): boolean {
   );
 }
 
-/** Explainer reads may carry the Account bearer. Publishing is available through the external API. */
-export function isExplainerProxyPath(path: string): boolean {
-  return (
-    path === "/v1/explainers/availability" ||
-    /^\/v1\/explainers\/[0-9a-f-]{36}\/versions\/[1-9][0-9]*$/i.test(path)
-  );
+/** Explainer owner controls may carry the Account bearer through the Workbench. */
+export function isExplainerProxyPath(
+  path: string,
+  method: "GET" | "POST" | "PUT" | "DELETE",
+): boolean {
+  if (method === "GET" && path === "/v1/explainers/availability") return true;
+  const match = /^\/v1\/explainers\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(.*)$/i.exec(path);
+  if (!match) return false;
+  const suffix = match[1];
+  switch (method) {
+    case "GET":
+      return suffix === "/history" || /^\/versions\/[1-9][0-9]*$/.test(suffix ?? "");
+    case "POST":
+      return (
+        suffix === "/open" ||
+        suffix === "/restore" ||
+        /^\/versions\/[1-9][0-9]*\/restore$/.test(suffix ?? "")
+      );
+    case "DELETE":
+      return suffix === "";
+    case "PUT":
+      return false;
+  }
 }

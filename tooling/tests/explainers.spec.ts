@@ -33,12 +33,23 @@ type ExplainerView =
   | "offline-uncached"
   | "error"
   | "loading"
-  | "light-page";
+  | "light-page"
+  | "history"
+  | "history-limited"
+  | "earlier-version"
+  | "differences"
+  | "card-menu"
+  | "delete-confirm"
+  | "after-delete"
+  | "recently-deleted"
+  | "older";
 
 async function captureDesignStates(page: Page, view: ExplainerView) {
   if (!process.env.SIGO_DESIGN_SHOTS) return;
   await page.setViewportSize({ width: 1440, height: 900 });
-  const list = view === "mine" || view === "empty";
+  const list = ["mine", "empty", "card-menu", "after-delete", "recently-deleted", "older"].includes(
+    view,
+  );
   const board = list ? "DeskExplainerList" : "DeskExplainerReader";
   await page.evaluate(axeSource);
   for (const theme of ["light", "dark"] as const) {
@@ -365,7 +376,7 @@ test("opens the Account's private Explainers through the Desktop proxy @desktop"
     site = await startAccountSite({ github, bindings: enabled });
     const { service } = site;
     const token = await signInOnWeb(service, github);
-    await publish(service, token, {
+    const initial = await publish(service, token, {
       title: "How retry works",
       html: "<style>h1 { color: seagreen }</style><h1>How retry works</h1><p>Use the same request ID.</p><script>document.body.dataset.scriptRan = 'yes'</script>",
     });
@@ -389,9 +400,136 @@ test("opens the Account's private Explainers through the Desktop proxy @desktop"
     expect(await heading.evaluate((element) => element.ownerDocument.defaultView?.origin)).toBe(
       "null",
     );
+    await publish(service, token, {
+      id: initial.id,
+      title: "How retry works",
+      html: "<h1>Revised retries</h1><p>Retain the receipt.</p>",
+    });
+    await expect(window.getByText("v2 is ready", { exact: true })).toBeVisible();
+    await window.getByRole("button", { name: /version history/i }).click();
+    await expect(window.getByText("Published an update")).toBeVisible();
+    await captureDesignStates(window, "history");
+    await window.getByRole("button", { name: /v1 First publication/ }).click();
+    await window.getByRole("button", { name: "Compare with v2" }).click();
+    await expect(content(window).locator("ins").first()).toHaveText("Revised retries");
+    await captureDesignStates(window, "differences");
+    await window.getByRole("button", { name: "Done", exact: true }).click();
+    await window.getByRole("button", { name: "Restore as v3" }).click();
+    await expect(window.getByRole("button", { name: /version history/i })).toHaveText("v3");
+    await window.getByRole("button", { name: "More actions" }).click();
+    await window.getByRole("menuitem", { name: /Delete/ }).click();
+    await captureDesignStates(window, "delete-confirm");
+    await window
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
+    await window.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(window.getByRole("link", { name: /How retry works/ })).toBeVisible();
   } finally {
     await app?.close();
     await site?.dispose();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("compares and restores a version before deleting and recovering the Explainer", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const site = await startAccountSite({ bindings: enabled });
+  try {
+    const { service } = site;
+    const owner = await createTestAccount(await service.d1());
+    const title = "Explainer lifecycle";
+    const first = await publish(service, owner.sessionToken, {
+      title,
+      html: "<h1>Architecture</h1><p>The original passage.</p><p>A shared passage.</p>",
+    });
+    await publish(service, owner.sessionToken, {
+      id: first.id,
+      title,
+      html: "<h1>Architecture</h1><p>The revised passage.</p><p>A shared passage.</p>",
+    });
+    await signInAs(page, service, owner.sessionToken);
+    await page.goto(site.entry);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await page.getByRole("link", { name: new RegExp(title) }).click();
+    await expect(content(page).getByText("The revised passage.")).toBeVisible();
+    await page.getByRole("button", { name: /version history/i }).click();
+    await expect(page.getByText("First publication")).toBeVisible();
+    await captureDesignStates(page, "history");
+    await page.getByRole("button", { name: /v1 First publication/ }).click();
+    await expect(content(page).getByText("The original passage.")).toBeVisible();
+    await captureDesignStates(page, "earlier-version");
+    await page.getByRole("button", { name: "Compare with v2" }).click();
+    await expect(content(page).locator("del")).toHaveText("The original passage.");
+    await expect(content(page).locator("ins")).toHaveText("The revised passage.");
+    await captureDesignStates(page, "differences");
+    await page.getByRole("button", { name: "Next change" }).click();
+    await expect(page.getByText("2 of 2")).toBeVisible();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByRole("button", { name: "Restore as v3" }).click();
+    await expect(content(page).getByText("The original passage.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /version history/i })).toHaveText("v3");
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: /Delete/ }).click();
+    await captureDesignStates(page, "delete-confirm");
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
+    await expect(page.getByRole("link", { name: new RegExp(title) })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
+    await captureDesignStates(page, "after-delete");
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+    await page.getByRole("button", { name: `Actions for ${title}` }).click();
+    await captureDesignStates(page, "card-menu");
+    await page.getByRole("menuitem", { name: /Delete/ }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
+    await page.getByRole("button", { name: "More Explainer list actions" }).click();
+    await page.getByRole("menuitem", { name: "Recently deleted" }).click();
+    await expect(page.getByText("30 days left")).toBeVisible();
+    await captureDesignStates(page, "recently-deleted");
+    await page.getByRole("button", { name: `Restore ${title}` }).click();
+    await page.getByRole("button", { name: "Back to Explainers" }).click();
+    await expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+  } finally {
+    await site.dispose();
+  }
+});
+
+test("opens a 30-day-old Explainer from Older and returns it to Mine", async ({ page }) => {
+  const site = await startAccountSite({ bindings: enabled });
+  try {
+    const { service } = site;
+    const owner = await createTestAccount(await service.d1());
+    const title = "An older explanation";
+    await publish(service, owner.sessionToken, { title, html: "<p>Previously published.</p>" });
+    const list = await service.fetch("/v1/explainers", {
+      headers: { Authorization: `Bearer ${owner.sessionToken}` },
+    });
+    const time = z
+      .object({
+        items: z.tuple([z.object({ createdAt: z.number() })]),
+      })
+      .parse(await list.json()).items[0].createdAt;
+    await signInAs(page, service, owner.sessionToken);
+    await page.goto(site.entry);
+    await page.clock.setFixedTime(new Date(time + 30 * 24 * 60 * 60 * 1000));
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await expect(page.getByRole("link", { name: new RegExp(title) })).toHaveCount(0);
+    await page.getByRole("button", { name: /Older/ }).click();
+    await expect(page.getByRole("list", { name: "Older" }).getByRole("link")).toContainText(title);
+    await captureDesignStates(page, "older");
+    await page.getByRole("link", { name: new RegExp(title) }).click();
+    await expect(content(page).getByText("Previously published.")).toBeVisible();
+    await page.getByRole("link", { name: "Back to Explainers" }).click();
+    await expect(page.getByRole("list", { name: "Mine" }).getByRole("link")).toContainText(title);
+  } finally {
+    await site.dispose();
   }
 });

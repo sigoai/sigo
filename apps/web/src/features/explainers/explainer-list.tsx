@@ -1,13 +1,17 @@
-import type { ExplainerSummary } from "@sigo/explainers/contract";
+import { EXPLAINER_RETENTION_MS, type ExplainerSummary } from "@sigo/explainers/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, CloudOff, Copy, LockKeyhole } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button, buttonVariants, cn, toast } from "../../ui/index.ts";
+import {
+  ExplainerCardMenu,
+  ExplainerListMenu,
+  RecentlyDeletedExplainers,
+} from "./explainer-deletion.tsx";
 import { closeExplainerLink, explainerLink } from "./explainer-links.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
 
-const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
 const EMPTY_ROWS: readonly ExplainerSummary[] = [];
 const EXAMPLE_PROMPT = "Explain how sign-in works in this repo";
 
@@ -20,14 +24,19 @@ function UpdatedDate({ timestamp }: { timestamp: number }) {
   );
 }
 
-function ExplainerCards({ items }: { items: readonly ExplainerSummary[] }) {
+type ExplainerItems = {
+  items: readonly ExplainerSummary[];
+  onDelete: ((item: ExplainerSummary) => void) | undefined;
+};
+
+function ExplainerCards({ items, onDelete }: ExplainerItems) {
   return (
     <ul
       aria-label="Mine"
       className="m-0 grid list-none grid-cols-1 gap-x-section-gap gap-y-explainer-grid-row-gap p-0 @min-[36rem]:grid-cols-2 @min-[55rem]:grid-cols-3"
     >
       {items.map((item) => (
-        <li key={item.id} className="min-w-0">
+        <li key={item.id} className="relative min-w-0">
           <Link
             {...explainerLink(item.id)}
             className="group block rounded-card text-fg no-underline focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
@@ -51,20 +60,24 @@ function ExplainerCards({ items }: { items: readonly ExplainerSummary[] }) {
               </span>
             </span>
           </Link>
+          {onDelete && <ExplainerCardMenu title={item.title} onDelete={() => onDelete(item)} />}
         </li>
       ))}
     </ul>
   );
 }
 
-function ExplainerRows({ items }: { items: readonly ExplainerSummary[] }) {
+function ExplainerRows({ items, onDelete }: ExplainerItems) {
   return (
     <ul aria-label="Older" className="m-0 list-none p-0">
       {items.map((item) => (
-        <li key={item.id}>
+        <li key={item.id} className="relative">
           <Link
             {...explainerLink(item.id)}
-            className="flex min-h-15 items-center gap-4 rounded-row px-3 text-fg no-underline hover:bg-fill-hover"
+            className={cn(
+              "flex min-h-15 items-center gap-4 rounded-row px-3 text-fg no-underline hover:bg-fill-hover",
+              onDelete && "pe-12",
+            )}
           >
             <span
               aria-hidden="true"
@@ -75,6 +88,7 @@ function ExplainerRows({ items }: { items: readonly ExplainerSummary[] }) {
             <span className="min-w-0 flex-1 truncate text-body-lg font-medium">{item.title}</span>
             <UpdatedDate timestamp={item.updatedAt} />
           </Link>
+          {onDelete && <ExplainerCardMenu title={item.title} onDelete={() => onDelete(item)} />}
         </li>
       ))}
     </ul>
@@ -142,16 +156,35 @@ function EmptyExplainers() {
 export function ExplainerList({
   replica,
   standalone,
+  onDelete,
+  onRestore,
+  restoring,
 }: {
   replica: ReturnType<typeof useExplainerReplica>;
   standalone: boolean;
+  onDelete: (item: ExplainerSummary) => void;
+  onRestore: (item: ExplainerSummary) => void;
+  restoring: boolean;
 }) {
   const [olderOpen, setOlderOpen] = useState(false);
-  const [cutoff] = useState(() => Date.now() - RECENT_MS);
-  const items = (replica?.rows ?? EMPTY_ROWS).toSorted((a, b) => b.updatedAt - a.updatedAt);
-  const recent = items.filter((item) => item.updatedAt > cutoff);
-  const older = items.filter((item) => item.updatedAt <= cutoff);
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const clock = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(clock);
+  }, []);
+  const cutoff = now - EXPLAINER_RETENTION_MS;
+  const all = replica?.rows ?? EMPTY_ROWS;
+  const items = all
+    .filter(({ deletedAt }) => deletedAt == null)
+    .toSorted((a, b) => b.updatedAt - a.updatedAt);
+  const recent = items.filter((item) => (item.lastUsedAt ?? item.createdAt) > cutoff);
+  const older = items.filter((item) => (item.lastUsedAt ?? item.createdAt) <= cutoff);
+  const deleted = all
+    .filter(({ deletedAt }) => deletedAt != null && deletedAt > cutoff)
+    .toSorted((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
   const offline = replica?.status === "disconnected";
+  const deleteAction = offline ? undefined : onDelete;
 
   return (
     <>
@@ -179,23 +212,30 @@ export function ExplainerList({
             </span>
           </div>
         </div>
+        <div className="flex-1" />
         {offline && (
-          <span
-            role="status"
-            className="ms-auto flex items-center gap-1.5 text-body-sm text-fg-muted"
-          >
+          <span role="status" className="flex items-center gap-1.5 text-body-sm text-fg-muted">
             <CloudOff className="size-3.5" aria-hidden="true" />
             Offline
           </span>
         )}
+        <ExplainerListMenu onRecentlyDeleted={() => setShowDeleted(true)} />
       </header>
       <main
         aria-label="Explainers"
         className="ring-hairline @container m-0 min-h-0 max-w-none flex-1 overflow-y-auto rounded-panel bg-surface-card px-4 py-section-gap shadow-rest ring-line-hair sm:px-explainer-grid-inset"
       >
-        {items.length > 0 ? (
+        {showDeleted ? (
+          <RecentlyDeletedExplainers
+            items={deleted}
+            now={now}
+            pending={restoring || offline}
+            onRestore={onRestore}
+            onBack={() => setShowDeleted(false)}
+          />
+        ) : items.length > 0 ? (
           <>
-            {recent.length > 0 && <ExplainerCards items={recent} />}
+            {recent.length > 0 && <ExplainerCards items={recent} onDelete={deleteAction} />}
             {older.length > 0 && (
               <>
                 <button
@@ -211,7 +251,7 @@ export function ExplainerList({
                   Older
                   <span className="text-body-sm font-normal">{older.length}</span>
                 </button>
-                {olderOpen && <ExplainerRows items={older} />}
+                {olderOpen && <ExplainerRows items={older} onDelete={deleteAction} />}
               </>
             )}
           </>

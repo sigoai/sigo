@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=mine / older / card-menu / after-delete / recently-deleted / shared / search / empty / workspace | desktop | partial | 5 |
-| view=mine / older / card-menu / after-delete / recently-deleted / shared / search / empty / workspace | web | partial | 5 |
+| view=mine / older / card-menu / after-delete / recently-deleted / shared / search / empty / workspace | desktop | partial | 4 |
+| view=mine / older / card-menu / after-delete / recently-deleted / shared / search / empty / workspace | web | partial | 4 |
 
 State screenshots (run `pnpm design:render DeskExplainerList` into `docs/design/export/DeskExplainerList/`, 2×, not committed):
 
