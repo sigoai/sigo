@@ -42,7 +42,7 @@ export function TaskListGroupHeader({
         ) : (
           <span
             aria-hidden="true"
-            className="size-2.5 rounded-full border border-dashed border-fg-subtle"
+            className="size-2.5 rounded-capsule border border-dashed border-fg-subtle"
           />
         )}
         <span className="truncate">{label}</span>
