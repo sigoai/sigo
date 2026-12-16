@@ -289,16 +289,23 @@ impl TerminalControlGroup {
 
     fn presence_for(viewers: &[ViewerEntry], exclude_presence_key: &str) -> Vec<ControlHolder> {
         let mut seen = HashSet::new();
+        let mut seen_computer = false;
         let mut out = Vec::new();
         for v in viewers {
-            if v.visible
-                && v.presence_key != exclude_presence_key
-                && seen.insert(v.presence_key.as_str())
-            {
-                out.push(v.holder.clone());
-                if out.len() >= MAX_RECORD_VIEWERS {
-                    break;
+            if !v.visible || v.presence_key == exclude_presence_key {
+                continue;
+            }
+            if matches!(v.holder, ControlHolder::Computer) {
+                if seen_computer {
+                    continue;
                 }
+                seen_computer = true;
+            } else if !seen.insert(v.presence_key.as_str()) {
+                continue;
+            }
+            out.push(v.holder.clone());
+            if out.len() >= MAX_RECORD_VIEWERS {
+                break;
             }
         }
         out
@@ -1697,7 +1704,7 @@ impl TerminalStreamManager {
             .inner
             .next_channel_session_id
             .fetch_add(1, Ordering::Relaxed);
-        let presence_key = if resume_scope.starts_with("device:") || resume_scope == "local" {
+        let presence_key = if resume_scope.starts_with("device:") {
             resume_scope.clone()
         } else {
             format!("session:{channel_session_id}")
