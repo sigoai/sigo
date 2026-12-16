@@ -7,6 +7,7 @@ import { app, session, type BrowserWindow, type Session } from "electron";
 
 import { DesktopAccount } from "./account.ts";
 import { createTerminalClipboard } from "./clipboard-files.ts";
+import { serializeDaemonState } from "./daemon-connection-state.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
 import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
 import { LoginItem } from "./login-item.ts";
@@ -15,6 +16,7 @@ import { deviceName, testRestartDelay, type AgentRuntime } from "./main-agent.ts
 import { isWorkbench } from "./main-agent.ts";
 import {
   accountChannels,
+  daemonStateChannels,
   hostDaemonChangedChannel,
   loginItemChannels,
   scheme,
@@ -105,8 +107,14 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
       offlineAssets = false;
       assets = undefined;
     }
-    if (hostDaemon.serving && presence) reportPresence(presence);
   }
+  unixConnection.onStateChange((state) => {
+    deps
+      .getWindow()
+      ?.view.webContents.send(daemonStateChannels.changed, serializeDaemonState(state));
+    // Host daemon does not persist presence, so every new connection reports it again, even after a silent restart.
+    if (state.status === "connected" && presence) reportPresence(presence);
+  });
   // Every main-process call to Host daemon: the main process never reads or writes the Environment state directory directly (ADR-0014).
   const environment = new HostDaemonEnvironment(unixConnection);
   /** Latest computer away state (from powerMonitor); re-reported after Host daemon restarts. */
@@ -133,6 +141,10 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
           .catch(() => undefined);
     },
     beforeNormalQuit: () => deps.getUpdates()?.applyDownloadedUpdateOnQuit() ?? false,
+    onUpdateFailed: () => {
+      hostDaemon.launch();
+      if (presence && hostDaemon.serving) reportPresence(presence);
+    },
   });
 
   const account = new DesktopAccount({

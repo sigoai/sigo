@@ -4,11 +4,10 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
-import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { captureScreen, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { findLocalTerminal, terminalPagePath } from "./desktop-daemon-client.ts";
+import { findLocalTerminal, terminalPagePath, readServingHolder } from "./desktop-daemon-client.ts";
 import { launchDesktop, trayStatus } from "./desktop-fixture.ts";
 import { runHostDaemon, runHostDaemonToExit, runLogin, runStatus } from "./host-daemon-fixture.ts";
 
@@ -44,9 +43,7 @@ test.afterEach(async () => {
 /** Host daemon process managed by the Desktop main process (Rust daemon in proto mode). */
 async function hostDaemonPids(_electron: ElectronApplication): Promise<number[]> {
   if (!root) return [];
-  const holder = await findServingHostDaemon(join(root, "state"), AbortSignal.timeout(1_500)).catch(
-    () => undefined,
-  );
+  const holder = await readServingHolder(join(root, "state"));
   return holder?.host === "desktop" ? [holder.pid] : [];
 }
 

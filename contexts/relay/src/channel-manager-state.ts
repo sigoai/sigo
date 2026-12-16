@@ -151,6 +151,7 @@ export interface ChannelManager {
     options: StreamOptions,
     signal?: AbortSignal,
   ): Promise<Stream>;
+  /** Check that the channel is alive, and retry its waiting topics now instead of after their backoff. */
   probe(environmentId: string): void;
   setForeground(active: boolean): void;
   pause(environmentId: string): void;

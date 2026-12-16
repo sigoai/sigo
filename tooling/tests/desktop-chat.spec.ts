@@ -4,9 +4,9 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { FAKE_CLAUDE, FAKE_CLAUDE_SESSION_ID } from "./conversations-channel.ts";
 import { layoutRpc } from "./core-fixture.ts";
+import { readServingHolder } from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
 // Chat view in Desktop (SIGO-490): the Chat channel reaches Host daemon over the Secure channel port,
@@ -129,8 +129,7 @@ test("Desktop Chat reads a Claude transcript over the hosted channel and survive
 
     // Kill the managed Host daemon; Desktop restarts it and Chat reads the transcript again over a fresh channel.
     // The workbench remounts panes after a restart, so the view returns to Terminal (remembering it is SIGO-495).
-    const hostDaemonPid = async () =>
-      (await findServingHostDaemon(join(root, "state"), AbortSignal.timeout(5_000)))?.pid;
+    const hostDaemonPid = async () => (await readServingHolder(join(root, "state")))?.pid;
     const before = await hostDaemonPid();
     if (!before) throw new Error("No Host daemon is serving this Desktop.");
     process.kill(before, "SIGKILL");

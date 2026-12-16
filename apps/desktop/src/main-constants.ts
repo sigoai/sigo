@@ -27,6 +27,12 @@ export const accountChannels = {
 /** Host daemon lifecycle event (Host capability): pushed to the window when serving state changes so it reconnects terminal streams and re-reports focus. */
 export const hostDaemonChangedChannel = "host-daemon-changed";
 
+/** State of the single Host daemon connection: read once by the window, then pushed on every change (ADR-0083). */
+export const daemonStateChannels = {
+  state: "desktop-daemon-state",
+  changed: "daemon-state-changed",
+} as const;
+
 export const loginItemChannels = {
   state: "login-item-state",
   set: "login-item-set",

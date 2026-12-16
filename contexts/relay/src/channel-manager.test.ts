@@ -432,6 +432,64 @@ test("a temporarily unavailable Inbox retries without interrupting other Environ
   }
 });
 
+test("a probe retries a waiting topic at once from its applied cursor", async () => {
+  const cursors: unknown[] = [];
+  let topicStream: Stream | undefined;
+  const manager = createChannelManager({
+    async connect() {
+      const [client, host] = createMemoryCarrierPair();
+      const [session, server] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      server.onStream((stream) => {
+        void (async () => {
+          const { path } = metadata.parse(decode(stream.options.metadata));
+          let body: unknown;
+          for await (const bytes of stream.messages) body = decode(bytes);
+          if (path !== topicPath) {
+            await stream.send(encode({ status: 204, headers: {} }));
+            stream.close();
+            return;
+          }
+          cursors.push(z.object({ cursor: topicCursorSchema.optional() }).parse(body).cursor);
+          topicStream = stream;
+          await stream.send(encode({ status: 200, headers: {} }));
+          const frames = [
+            { kind: "snapshot", cursor, value: "Ready" },
+            { kind: "caught-up", cursor },
+          ];
+          const sent = cursors.length === 1 ? frames : frames.slice(1);
+          await stream.send(
+            new TextEncoder().encode(sent.map((frame) => JSON.stringify(frame) + "\n").join("")),
+          );
+        })().catch(() => stream.reset());
+      });
+      return { session, earlyAccepted: false };
+    },
+  });
+  try {
+    const live: boolean[] = [];
+    let closedAt = 0;
+    let resumedAfter = Number.POSITIVE_INFINITY;
+    manager.subscribe("computer", topic, (state) => {
+      live.push(state.live);
+      if (closedAt && !state.live) queueMicrotask(() => manager.probe("computer"));
+      if (closedAt && state.live) resumedAfter = performance.now() - closedAt;
+    });
+    await expect.poll(() => live.at(-1)).toBe(true);
+    closedAt = performance.now();
+    topicStream?.reset();
+    await expect.poll(() => cursors.length, { interval: 5 }).toBe(2);
+    await expect.poll(() => live.at(-1)).toBe(true);
+    expect(cursors[1]).toEqual(cursor);
+    // Without the probe, the topic waits at least 150 ms before it subscribes again.
+    expect(resumedAfter).toBeLessThan(140);
+  } finally {
+    manager.dispose();
+  }
+});
+
 test("Mobile reuses a background channel, probes immediately, and resumes an expired cursor", async () => {
   const requests: unknown[] = [];
   const heartbeats: unknown[] = [];

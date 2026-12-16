@@ -4,10 +4,10 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
-import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { captureScreen, readProbe, startCore } from "./core-fixture.ts";
+import { readServingHolder } from "./desktop-daemon-client.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { isProtoTestBackend } from "./proto-backend/switch.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
@@ -35,10 +35,7 @@ test.afterEach(async () => {
 async function hostDaemonPids(electron: ElectronApplication): Promise<number[]> {
   if (isProtoTestBackend()) {
     if (!root) return [];
-    const holder = await findServingHostDaemon(
-      join(root, "state"),
-      AbortSignal.timeout(1_500),
-    ).catch(() => undefined);
+    const holder = await readServingHolder(join(root, "state"));
     return holder?.host === "desktop" ? [holder.pid] : [];
   }
   return electron.evaluate(({ app: electronApp }) =>
