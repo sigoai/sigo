@@ -145,7 +145,7 @@ function PublicRequest({
     >
       {corner && (
         <p className="m-0 flex items-center gap-1.5 text-body-sm font-medium text-status-attention">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-status-attention" />
+          <span aria-hidden="true" className="size-1.5 rounded-capsule bg-status-attention" />
           Needs you
         </p>
       )}
@@ -240,7 +240,7 @@ export function WorkspaceOrDeleteRequest({
     >
       {corner && (
         <p className="m-0 flex items-center gap-1.5 text-body-sm font-medium text-status-attention">
-          <span aria-hidden="true" className="size-1.5 rounded-full bg-status-attention" />
+          <span aria-hidden="true" className="size-1.5 rounded-capsule bg-status-attention" />
           Needs you
         </p>
       )}
