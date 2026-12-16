@@ -64,8 +64,10 @@ The one label picker behind a Task row, the Task page, New Task, and a selection
 
 ## Accessibility
 
-- The field is a `combobox` that keeps focus and points at the highlighted option with `aria-activedescendant`; the list is a `listbox`.
-- Each row is an `option` with `aria-checked` (`mixed` for a selection that only partly has the label). Its name includes the group, `one per Task`, and the description.
+- The field is a `combobox` that keeps focus and points at the highlighted option with `aria-activedescendant`; the list is a multiselectable `listbox`.
+- Each row is an `option` with `aria-checked` (`mixed` for a selection that only partly has the label). Its name includes the group and `one per Task`. The highlighted option is described by the line under the list, through `aria-describedby`.
+- In `empty` there is no list: the field is collapsed, without `aria-controls` or `aria-activedescendant`, and `Tab` reaches `Add starter labels`.
+- In `merge` one label is chosen and that is the action, so the `listbox` is not multiselectable and its options have no checked state.
 - Round and square marks tell single-select from multi-select without color; the name always sits beside the dot.
 - Up and Down move the highlight, `Enter` toggles, `Esc` closes and returns focus to the trigger, `Tab` reaches `Manage labels…`. An `Enter` that ends IME composition does nothing else.
 

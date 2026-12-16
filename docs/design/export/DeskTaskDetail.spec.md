@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:fe3f38a9bd98f5a8`
+- Source hash: `sha256:bb726ed2e8e57b80`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -575,6 +575,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - svg
                   - “{{p.chipText}}”
                   - if `{{p.hasChipNote}}` “{{p.chipNote}}”
+              - if `{{p.isFact}}` “{{p.chipText}}”
               - if `{{p.readOnly}}` “{{p.readText}} {{p.chipNote}}”
       - section aria-label=“Description”
         - if `{{history}}`
@@ -819,8 +820,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - each `{{props}}` as `p`
           - if `{{p.isRow}}`
             - “{{p.label}}”
-            - if `{{p.hasMain}}`
-              - span role=“{{p.role}}” aria-label=“{{p.aria}}”
+            - if `{{p.isButton}}`
+              - button aria-label=“{{p.aria}}” type=“button”
                 - if `{{p.isGlyph}}`
                   - svg
                 - if `{{p.isPriority}}`
@@ -839,6 +840,25 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - svg
                 - “{{p.value}}”
                 - if `{{p.hasNote}}` “{{p.note}}”
+            - if `{{p.isText}}`
+              - if `{{p.isGlyph}}`
+                - svg
+              - if `{{p.isPriority}}`
+                - svg
+              - if `{{p.isPerson}}` “{{p.letter}}”
+              - if `{{p.isNobody}}`
+              - if `{{p.isBot}}`
+                - svg
+              - if `{{p.isCalendar}}`
+                - svg
+              - if `{{p.isPlay}}`
+                - svg
+              - if `{{p.isLink}}`
+                - svg
+              - if `{{p.isProject}}`
+                - svg
+              - “{{p.value}}”
+              - if `{{p.hasNote}}` “{{p.note}}”
             - each `{{p.subs}}` as `u`
               - if `{{u.isDot}}`
               - if `{{u.isLock}}`

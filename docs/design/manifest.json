@@ -7057,7 +7057,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "label-picker|labels-more|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-group|filter-no-labels|filter-search|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-off|bulk-labels",
+        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off|bulk-labels",
         "width": "wide|narrow",
         "platform": "desktop"
       },
@@ -7069,7 +7069,7 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "label-picker|labels-more|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-group|filter-no-labels|filter-search|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-off|bulk-labels",
+        "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-on|label-board-drag-off|bulk-labels",
         "width": "wide|narrow",
         "platform": "web"
       },
