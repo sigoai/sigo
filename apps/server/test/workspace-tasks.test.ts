@@ -19,11 +19,13 @@ import {
 } from "@sigo/tasks/client";
 import {
   CREATE_MANY_TASKS_MUTATION,
+  CREATE_TASK_LABEL_MUTATION,
   CREATE_TASK_MUTATION,
   DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   TASKS_RESOLVE_PATH,
+  UNDO_TASK_LABELS_MUTATION,
   UPDATE_TASK_MUTATION,
   createManyTasksResultSchema,
 } from "@sigo/tasks/contract";
@@ -256,6 +258,50 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
           }),
         ]),
       );
+
+      await session.mutate({
+        mutationId: "create-bug-label",
+        type: CREATE_TASK_LABEL_MUTATION,
+        payload: { id: "bug", name: "Bug" },
+      });
+      await session.mutate({
+        mutationId: "add-bug-label",
+        type: UPDATE_TASK_MUTATION,
+        payload: {
+          id: "checkout",
+          addLabelIds: ["bug"],
+          labelOperationId: "attribute-label-edit",
+          via,
+          reason: "This looks like a regression.",
+        },
+      });
+      await session.mutate({
+        mutationId: "undo-bug-label",
+        type: UNDO_TASK_LABELS_MUTATION,
+        payload: {
+          operationId: "attribute-label-edit",
+          via,
+          reason: "It also happens in the previous release.",
+        },
+      });
+      const labelEvents = (await listTaskEvents(session, "checkout")).filter(
+        ({ kind }) => kind === "labels_changed",
+      );
+      const bug = { id: "bug", name: "Bug" };
+      expect(labelEvents).toMatchObject([
+        {
+          actorAccountId: mei.accountId,
+          via,
+          reason: "This looks like a regression.",
+          payload: { addedLabels: [bug], removedLabels: [] },
+        },
+        {
+          actorAccountId: mei.accountId,
+          via,
+          reason: "It also happens in the previous release.",
+          payload: { addedLabels: [], removedLabels: [bug] },
+        },
+      ]);
     } finally {
       session.close();
     }

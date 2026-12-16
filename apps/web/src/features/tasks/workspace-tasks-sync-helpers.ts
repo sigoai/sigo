@@ -254,7 +254,7 @@ export interface WorkspaceTasksContextValue {
     label: string,
     undo: () => void,
     detail?: string,
-  ) => void;
+  ) => () => void;
   readonly showInfoToast: (message: string) => void;
   readonly dismissToast: () => void;
   readonly getAuthToken: () => Promise<string>;

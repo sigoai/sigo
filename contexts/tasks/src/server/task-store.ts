@@ -1,4 +1,8 @@
-import type { WorkspaceContentModule } from "@sigo/workspaces/server";
+import {
+  WorkspaceStoreError,
+  type WorkspaceContentModule,
+  type WorkspaceMutationContext,
+} from "@sigo/workspaces/server";
 
 import {
   COMMENT_TASK_MUTATION,
@@ -21,9 +25,13 @@ import {
   TASK_COMPLETIONS_COLLECTION,
   TASK_STATUSES_COLLECTION,
   UPDATE_TASK_MUTATION,
+  UNDO_TASK_LABELS_MUTATION,
   formatOwnerClearedNote,
   taskCommentSchema,
   taskCompletionSchema,
+  updateTaskInputSchema,
+  type TaskLabelChanges,
+  type UpdateTaskResult,
 } from "../contract.ts";
 import {
   UNDO_TASK_DISPOSITION_MUTATION,
@@ -32,13 +40,14 @@ import {
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { readTaskLabels, taskLabelIdsSql } from "./task-label-records.ts";
 import { handleCreateTaskLabel } from "./task-label-store.ts";
+import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleUndoTaskDisposition, handleUpdateManyTasks } from "./task-store-disposition.ts";
 import { handleMoveTask } from "./task-store-move.ts";
-import { handleCreateTask, handleUpdateTask } from "./task-store-mutations.ts";
+import { applyTaskUpdate, handleCreateTask } from "./task-store-mutations.ts";
 import { purgeExpiredTaskBatches } from "./task-store-purge.ts";
 import {
   handleGetDeletedInfoQuery,
@@ -69,6 +78,19 @@ import { withTaskWriteAttribution } from "./task-write-attribution.ts";
 
 export { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 
+function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): UpdateTaskResult {
+  const parsed = updateTaskInputSchema.safeParse(rawPayload);
+  if (!parsed.success) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid update task input.");
+  }
+  if (!parsed.data.labelOperationId) return { task: applyTaskUpdate(ctx, parsed.data) };
+  let labelChanges: TaskLabelChanges | undefined;
+  const task = applyTaskUpdate(ctx, parsed.data, (changes) => {
+    labelChanges = changes;
+  });
+  return { task, ...(labelChanges && { labelChanges }) };
+}
+
 // Full Task content module for `WorkspaceStore` (SIGO-652, ADR-0059, ADR-0060, Decision 0124).
 // Executes mutations inside single SQLite transactions, emits entity lifecycle events through the kernel hook bus,
 // never calls `CollabRoom` directly, and handles member departure & 30-day permanent purge alarms.
@@ -82,6 +104,7 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       Object.entries({
         [CREATE_TASK_MUTATION]: handleCreateTask,
         [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
+        [UNDO_TASK_LABELS_MUTATION]: handleUndoTaskLabels,
         [CREATE_MANY_TASKS_MUTATION]: handleCreateManyTasks,
         [UPDATE_TASK_MUTATION]: handleUpdateTask,
         [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,

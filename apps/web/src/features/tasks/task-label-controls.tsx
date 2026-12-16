@@ -1,8 +1,4 @@
-import {
-  createTaskLabelOptimistically,
-  taskLabelsCollectionDescriptor,
-  updateTaskOptimistically,
-} from "@sigo/tasks/client";
+import { taskLabelsCollectionDescriptor } from "@sigo/tasks/client";
 import { resolveTaskLabels, type TaskLabelRow, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
 import { Plus, Tag } from "lucide-react";
@@ -18,38 +14,31 @@ import {
 } from "../../ui/index.ts";
 import { PopoverAnchor } from "../../ui/popover.tsx";
 import { TASK_LABEL_CHIP_CLASS, TaskLabelChip, TaskLabelDot } from "./task-label-chip.tsx";
+import { startTaskLabelEdit, type TaskLabelEdit } from "./task-label-edit.ts";
 import { TaskLabelPicker } from "./task-label-picker.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export interface WorkspaceTaskLabels {
   readonly vocabulary: readonly TaskLabelRow[];
   readonly byId: ReadonlyMap<string, TaskLabelRow>;
-  toggle(taskId: string, labelId: string, add: boolean): void;
-  create(taskId: string, name: string): void;
+  startEdit(task: TaskRow): TaskLabelEdit;
 }
 
 export function useWorkspaceTaskLabels(): WorkspaceTaskLabels {
-  const { session, currentAccountId } = useWorkspaceTasksSession();
+  const { session, currentAccountId, workspaceKey, recordWorkspaceUndo } =
+    useWorkspaceTasksSession();
   const { items } = useWorkspaceSyncCollection(session, taskLabelsCollectionDescriptor);
 
   return {
     vocabulary: items,
     byId: new Map(items.map((label) => [label.id, label])),
-    toggle(taskId, labelId, add) {
-      void updateTaskOptimistically(session, {
-        id: taskId,
-        ...(add ? { addLabelIds: [labelId] } : { removeLabelIds: [labelId] }),
-      }).confirmed.catch(() => {
-        // The Workspace sync rejection notice reports the error and rolls back the pending edit.
-      });
-    },
-    create(taskId, name) {
-      void createTaskLabelOptimistically(session, {
-        name,
-        taskId,
-        actorAccountId: currentAccountId ?? undefined,
-      }).confirmed.catch(() => {
-        // The Workspace sync rejection notice reports the error and rolls back the pending edit.
+    startEdit(task) {
+      return startTaskLabelEdit({
+        session,
+        task,
+        currentAccountId,
+        workspaceKey,
+        recordWorkspaceUndo,
       });
     },
   };
@@ -72,6 +61,11 @@ export function TaskLabelControls({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const edit = useRef<TaskLabelEdit | null>(null);
+  useEffect(() => {
+    if (!open || !canMutate) return;
+    return () => finishTaskLabelEdit(edit);
+  }, [open, canMutate, task.id]);
   useEffect(() => {
     // Radix can keep the popover mounted during a fast close and reopen.
     if (open && canMutate) inputRef.current?.focus();
@@ -86,6 +80,16 @@ export function TaskLabelControls({
   function openFrom(button: HTMLButtonElement) {
     opener.current = button;
     onOpenChange(true);
+  }
+
+  function changeOpen(next: boolean) {
+    if (!next) finishTaskLabelEdit(edit);
+    onOpenChange(next);
+  }
+
+  function currentEdit() {
+    edit.current ??= labels.startEdit(task);
+    return edit.current;
   }
 
   const chips = shown.map((label) => (
@@ -144,7 +148,7 @@ export function TaskLabelControls({
   );
   if (!canMutate) return body;
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={changeOpen}>
       <PopoverAnchor asChild>{body}</PopoverAnchor>
       <PopoverContent
         variant="bare"
@@ -185,14 +189,20 @@ export function TaskLabelControls({
             labels={labels.vocabulary}
             assigned={assigned}
             inputRef={inputRef}
-            onToggle={(id, add) => labels.toggle(task.id, id, add)}
-            onCreate={(name) => labels.create(task.id, name)}
-            onEscape={() => onOpenChange(false)}
+            onToggle={(id, add) => currentEdit().toggle(id, add)}
+            onCreate={(name) => currentEdit().create(name)}
+            onEscape={() => changeOpen(false)}
           />
         )}
       </PopoverContent>
     </Popover>
   );
+}
+
+function finishTaskLabelEdit(edit: { current: TaskLabelEdit | null }): void {
+  const current = edit.current;
+  edit.current = null;
+  current?.finish();
 }
 
 function MoreTaskLabels({ labels }: { readonly labels: readonly TaskLabelRow[] }) {

@@ -10,10 +10,10 @@ import {
   createTaskInputSchema,
   formatTaskIdentifier,
   resolveSubTaskDefaults,
-  updateTaskInputSchema,
   type CreateTaskInput,
   type CreateTaskResult,
   type TaskEventKind,
+  type TaskLabelChanges,
   type TaskRow,
   type UpdateTaskInput,
   type TaskStatusRow,
@@ -210,18 +210,11 @@ export function createTask(
   return { task, ...(recovery && { recovery }) };
 }
 
-export function handleUpdateTask(
+export function applyTaskUpdate(
   ctx: WorkspaceMutationContext,
-  rawPayload: unknown,
-): { task: TaskRow } {
-  const parsed = updateTaskInputSchema.safeParse(rawPayload);
-  if (!parsed.success) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid update task input.");
-  }
-  return { task: applyTaskUpdate(ctx, parsed.data) };
-}
-
-export function applyTaskUpdate(ctx: WorkspaceMutationContext, input: UpdateTaskInput): TaskRow {
+  input: UpdateTaskInput,
+  onLabelChanges?: (changes: TaskLabelChanges) => void,
+): TaskRow {
   const hasField =
     input.title !== undefined ||
     input.statusId !== undefined ||
@@ -340,7 +333,13 @@ export function applyTaskUpdate(ctx: WorkspaceMutationContext, input: UpdateTask
     });
   }
   const taskBeforeUpdate = toTaskRow(existing, ctx.workspaceKey, previousProjectId);
-  const changedLabelIds = applyTaskLabelDiff(ctx, existing.id, taskBeforeUpdate.labelIds, input);
+  const changedLabelIds = applyTaskLabelDiff(
+    ctx,
+    existing.id,
+    taskBeforeUpdate.labelIds,
+    input,
+    onLabelChanges,
+  );
   if (events.length === 0 && changedLabelIds === null) {
     return taskBeforeUpdate;
   }

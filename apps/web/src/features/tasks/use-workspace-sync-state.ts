@@ -10,6 +10,7 @@ import {
   type CreateTaskResult,
   RESTORE_TASK_MUTATION,
   UNDO_TASK_DISPOSITION_MUTATION,
+  UNDO_TASK_LABELS_MUTATION,
   createTaskResultSchema,
   taskParentRecoveryNotice,
   restoreTaskResultSchema,
@@ -99,7 +100,7 @@ export function useWorkspaceSyncState({
   );
   const activeState = useStore(store, (state) => state);
 
-  function showToast(notice: Omit<TaskToastNotice, "id">): void {
+  function showToast(notice: Omit<TaskToastNotice, "id">): () => void {
     if (toastTimerRef.current !== null) {
       clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
@@ -113,6 +114,9 @@ export function useWorkspaceSyncState({
         store.setState({ toastNotice: null });
       }
     }, TOAST_AUTO_DISMISS_MS);
+    return () => {
+      if (store.getState().toastNotice?.id === id) dismissToast();
+    };
   }
 
   function dismissToast(): void {
@@ -141,13 +145,16 @@ export function useWorkspaceSyncState({
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
     undoStackRef.current.remove(rejection.mutationId);
+    const labelUndoConflict =
+      rejection.type === UNDO_TASK_LABELS_MUTATION && rejection.code === "CONFLICT";
     const copy =
-      rejection.type === UNDO_TASK_DISPOSITION_MUTATION && rejection.code === "CONFLICT"
+      labelUndoConflict ||
+      (rejection.type === UNDO_TASK_DISPOSITION_MUTATION && rejection.code === "CONFLICT")
         ? { message: "Could not undo", detail: rejection.reason }
         : (formatTaskMoveRejection(rejection) ?? {
             message: formatMutationRejectionMessage(rejection),
           });
-    showToast({ kind: "rejected", ...copy, undoable: false });
+    showToast({ kind: labelUndoConflict ? "info" : "rejected", ...copy, undoable: false });
   });
 
   const handleAcknowledged = useEffectEvent((type: string, result: unknown) => {

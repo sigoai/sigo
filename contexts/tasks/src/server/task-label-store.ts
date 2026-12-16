@@ -9,6 +9,7 @@ import {
   leastUsedTaskLabelColor,
   type CreateTaskLabelResult,
   type TaskLabelRow,
+  type TaskLabelChanges,
 } from "../contract/task-labels.ts";
 import { taskLabelNameKey } from "../domain/task-labels.ts";
 import { readTaskLabels } from "./task-label-records.ts";
@@ -27,7 +28,7 @@ export function handleCreateTaskLabel(
         : "Invalid label input.";
     throw new WorkspaceStoreError("INVALID_MUTATION", message);
   }
-  const { id, name, description, taskId } = parsed.data;
+  const { id, name, description, taskId, labelOperationId } = parsed.data;
   const nameKey = taskLabelNameKey(name);
   if (!nameKey) throw new WorkspaceStoreError("INVALID_MUTATION", "Enter a label name.");
 
@@ -76,6 +77,11 @@ export function handleCreateTaskLabel(
     entityId: id,
     payload: label,
   });
-  if (taskId !== undefined) applyTaskUpdate(ctx, { id: taskId, addLabelIds: [id] });
-  return { label: existing ?? label };
+  let labelChanges: TaskLabelChanges | undefined;
+  if (taskId !== undefined) {
+    applyTaskUpdate(ctx, { id: taskId, addLabelIds: [id], labelOperationId }, (changes) => {
+      labelChanges = changes;
+    });
+  }
+  return { label: existing ?? label, ...(labelOperationId && labelChanges && { labelChanges }) };
 }
