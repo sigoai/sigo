@@ -7,6 +7,7 @@ import {
   createTaskLabelInputSchema,
   isCanonicalTaskLabel,
   leastUsedTaskLabelColor,
+  updateTaskLabelInputSchema,
   type CreateTaskLabelResult,
   type TaskLabelRow,
   type TaskLabelChanges,
@@ -28,7 +29,7 @@ export function handleCreateTaskLabel(
         : "Invalid label input.";
     throw new WorkspaceStoreError("INVALID_MUTATION", message);
   }
-  const { id, name, description, taskId, labelOperationId } = parsed.data;
+  const { id, name, description, color, taskId, labelOperationId } = parsed.data;
   const nameKey = taskLabelNameKey(name);
   if (!nameKey) throw new WorkspaceStoreError("INVALID_MUTATION", "Enter a label name.");
 
@@ -46,7 +47,7 @@ export function handleCreateTaskLabel(
     name,
     nameKey,
     description: description ?? "",
-    color: existing?.color ?? leastUsedTaskLabelColor(canonical),
+    color: existing?.color ?? color ?? leastUsedTaskLabelColor(canonical),
     groupId: null,
     mergedIntoId: existing?.id ?? null,
     archivedAt: null,
@@ -84,4 +85,50 @@ export function handleCreateTaskLabel(
     });
   }
   return { label: existing ?? label, ...(labelOperationId && labelChanges && { labelChanges }) };
+}
+
+export function handleUpdateTaskLabel(ctx: WorkspaceMutationContext, raw: unknown): TaskLabelRow {
+  const parsed = updateTaskLabelInputSchema.safeParse(raw);
+  if (!parsed.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid label input.");
+  const { id, name, description, color } = parsed.data;
+  const labels = readTaskLabels(ctx.tx).filter(isCanonicalTaskLabel);
+  const current = labels.find((label) => label.id === id);
+  if (!current) throw new WorkspaceStoreError("NOT_FOUND", "This label no longer exists.");
+  const nameKey = name === undefined ? current.nameKey : taskLabelNameKey(name);
+  if (!nameKey) throw new WorkspaceStoreError("INVALID_MUTATION", "Enter a label name.");
+  const existing = labels.find((label) => label.id !== id && label.nameKey === nameKey);
+  if (existing) throw new WorkspaceStoreError("CONFLICT", `${existing.name} already exists.`);
+  const label: TaskLabelRow = {
+    ...current,
+    name: name ?? current.name,
+    nameKey,
+    description: description ?? current.description,
+    color: color ?? current.color,
+  };
+  if (
+    label.name === current.name &&
+    label.description === current.description &&
+    label.color === current.color
+  ) {
+    return current;
+  }
+  label.updatedAt = ctx.now;
+  label.updatedBy = ctx.actorAccountId;
+  ctx.tx.run(
+    "UPDATE task_labels SET name = ?, name_key = ?, description = ?, color = ?, updated_by = ?, updated_at = ? WHERE id = ?",
+    label.name,
+    label.nameKey,
+    label.description,
+    label.color,
+    label.updatedBy,
+    label.updatedAt,
+    id,
+  );
+  ctx.emitChange({
+    collection: TASK_LABELS_COLLECTION,
+    op: "upsert",
+    entityId: id,
+    payload: label,
+  });
+  return label;
 }

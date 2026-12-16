@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const TASK_LABELS_COLLECTION = "task_labels";
 export const CREATE_TASK_LABEL_MUTATION = "taskLabels.create";
+export const UPDATE_TASK_LABEL_MUTATION = "taskLabels.update";
 export const UNDO_TASK_LABELS_MUTATION = "tasks.undoLabels";
 export const taskLabelOperationIdSchema: z.ZodString = z.string().min(1).max(64);
 export const undoTaskLabelsInputSchema: z.ZodObject<{ operationId: z.ZodString }> = z.strictObject({
@@ -88,16 +89,31 @@ export const createTaskLabelInputSchema: z.ZodType<{
   id: string;
   name: string;
   description?: string | undefined;
+  color?: TaskLabelColor | undefined;
   taskId?: string | undefined;
   labelOperationId?: string | undefined;
 }> = z.strictObject({
   id: labelIdSchema,
   name: taskLabelNameSchema,
   description: taskLabelDescriptionSchema.optional(),
+  color: taskLabelColorSchema.optional(),
   taskId: labelIdSchema.optional(),
   labelOperationId: taskLabelOperationIdSchema.optional(),
 });
 export type CreateTaskLabelInput = z.infer<typeof createTaskLabelInputSchema>;
+
+export const updateTaskLabelInputSchema: z.ZodType<{
+  id: string;
+  name?: string | undefined;
+  description?: string | undefined;
+  color?: TaskLabelColor | undefined;
+}> = z.strictObject({
+  id: labelIdSchema,
+  name: taskLabelNameSchema.optional(),
+  description: taskLabelDescriptionSchema.optional(),
+  color: taskLabelColorSchema.optional(),
+});
+export type UpdateTaskLabelInput = z.infer<typeof updateTaskLabelInputSchema>;
 
 export const createTaskLabelResultSchema: z.ZodObject<{
   label: typeof taskLabelRowSchema;

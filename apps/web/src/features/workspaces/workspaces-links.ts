@@ -9,13 +9,13 @@ import { z } from "zod";
 // The shared Workspaces view (ADR-0033, decision 0069) opens over the workbench main area through the `workspaces` search param,
 // so the sidebar and the open computer stay mounted. `?workspaces=open` shows the first Workspace; `?workspaces=<id>` a given one.
 // Kept apart from `space`, which names the local Space in the workbench. `workspaceSettings` opens the Workspace
-// settings dialog (decision 0074) for the shown Workspace on its General or Members page.
+// settings dialog (decision 0074) for the shown Workspace on the selected settings page.
 
 /** `workspaces` value that opens the view without naming a Workspace. */
 export const WORKSPACES_OPEN = "open";
 
-/** Workspace settings pages that can be opened; Statuses and Labels arrive with later tickets. */
-export const WORKSPACE_SETTINGS_PAGES = ["general", "members"] as const;
+/** Workspace settings pages that can be opened; Statuses arrive with later tickets. */
+export const WORKSPACE_SETTINGS_PAGES = ["general", "members", "labels"] as const;
 export type WorkspaceSettingsPage = (typeof WORKSPACE_SETTINGS_PAGES)[number];
 
 function withoutWorkspaceContent(previous: Record<string, unknown>): Record<string, unknown> {

@@ -29,8 +29,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=groups / search-group / restore / selection / merge | desktop | not-started | 0 |
 | state=groups / search-group / restore / selection / merge | web | not-started | 0 |
-| state=open / search / create / create-new / empty / full | web | partial | 2 |
-| state=open / search / create / create-new / empty / full | desktop | partial | 2 |
+| state=open / search / create / create-new / empty / full | web | partial | 1 |
+| state=open / search / create / create-new / empty / full | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export/LabelPicker/`, 2×, not committed):
 
