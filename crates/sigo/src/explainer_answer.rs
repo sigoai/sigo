@@ -57,7 +57,7 @@ fn save(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
         .map_err(|error| {
             CliError::new(
                 ErrorCode::Failed,
-                &error.to_string(),
+                error.to_string(),
                 "Answer from the assigned terminal.",
             )
         })?;

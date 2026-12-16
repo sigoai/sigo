@@ -134,7 +134,7 @@ fn scan(
                         nested.reset(&original);
                         if needed {
                             scan(nested, characters, Kind::Font, false, depth + 1, edits)
-                                .map_err(|message| ParseError::custom(message))?;
+                                .map_err(ParseError::custom)?;
                         } else {
                             while nested.next().is_ok() {}
                         }
@@ -168,7 +168,7 @@ fn scan(
                 parser
                     .parse_nested_block(|nested| {
                         scan(nested, characters, asset_kind, image_set, depth + 1, edits)
-                            .map_err(|message| ParseError::custom(message))
+                            .map_err(ParseError::custom)
                     })
                     .map_err(css_error)?;
             }

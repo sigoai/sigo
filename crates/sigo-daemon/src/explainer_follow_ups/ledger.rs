@@ -54,10 +54,8 @@ pub(super) fn directory(state: &Path) -> io::Result<PathBuf> {
         }
         let metadata = fs::symlink_metadata(&dir)?;
         // SAFETY: geteuid has no preconditions.
-        if !metadata.is_dir()
-            || metadata.mode() & 0o077 != 0
-            || metadata.uid() != unsafe { libc::geteuid() }
-        {
+        let effective_uid = unsafe { libc::geteuid() };
+        if !metadata.is_dir() || metadata.mode() & 0o077 != 0 || metadata.uid() != effective_uid {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "Unsafe follow-up directory",
