@@ -100,7 +100,7 @@ export function NewTaskLabelRow({
         side="bottom"
         align="start"
         sideOffset={8}
-        className="w-80 max-w-[calc(100dvw-2rem)]"
+        className="task-label-picker-panel max-w-[calc(100dvw-2rem)]"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           inputRef.current?.focus();

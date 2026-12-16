@@ -11,6 +11,7 @@ export function TaskLabelDot({
 }) {
   return (
     <span
+      data-slot="task-label-dot"
       aria-hidden="true"
       className={cn(
         "size-2 flex-none rounded-capsule",
