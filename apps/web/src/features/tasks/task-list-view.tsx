@@ -121,11 +121,7 @@ function TaskListLoaded({
       setClosedOverrides(new Map());
     }
   }
-  const {
-    filter: labelFilter,
-    index: labelIndex,
-    save: saveLabelFilter,
-  } = useTaskListLabelFilter({
+  const labelState = useTaskListLabelFilter({
     accountId: currentAccountId,
     workspaceId: workspace.id,
     projectId: fixedProjectId,
@@ -147,12 +143,12 @@ function TaskListLoaded({
   const projectId = fixedProjectId ?? filterId;
   const projectFilters = filterId && !fixedProjectId ? [filterId] : undefined;
   const isProjectList = fixedProjectId !== undefined;
-  const displayFilters = { ...filters, labels: labelFilter, projectIds: projectFilters };
+  const displayFilters = { ...filters, labels: labelState.filter, projectIds: projectFilters };
 
   function changeFilters({ projectIds, labels: nextLabels, ...next }: TaskListFilters) {
     setClosedOverrides(new Map());
     setFilters(next);
-    saveLabelFilter(nextLabels ?? EMPTY_TASK_LABEL_FILTER);
+    labelState.save(nextLabels ?? EMPTY_TASK_LABEL_FILTER);
     onClearLinkedLabel?.();
     if (!isProjectList) setTaskProjectFilterId(projectIds?.[0]);
   }
@@ -179,7 +175,8 @@ function TaskListLoaded({
       collapsedTaskIds: display.collapsedTaskIds,
     },
     currentAccountId,
-    labelIndex,
+    labelIndex: labelState.index,
+    countLabelOptions: labelState.open,
     filters: { ...displayFilters, projectIds: projectId ? [projectId] : undefined },
     now,
   });
@@ -338,7 +335,9 @@ function TaskListLoaded({
         members={members}
         openCount={openTaskCount}
         labelFilter={{
-          value: labelFilter,
+          value: labelState.filter,
+          open: labelState.open,
+          onOpenChange: labelState.setOpen,
           labels: labels.vocabulary,
           counts: filtered.labelCounts,
           onChange: (value) => changeFilters({ ...displayFilters, labels: value }),
@@ -348,7 +347,7 @@ function TaskListLoaded({
 
       {onlyClosed && (
         <p className="m-0 px-6 py-1.5 text-body text-fg-muted">
-          {closedTaskFilterMessage(labelFilter, labels.byId)}
+          {closedTaskFilterMessage(labelState.filter, labels.byId)}
         </p>
       )}
       {layout === "kanban" && filtered.totalCount > 0 ? (

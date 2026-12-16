@@ -5,7 +5,7 @@ import {
   type TaskLabelFilter,
   type TaskLabelRow,
 } from "@sigo/tasks/contract";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useSavedTaskLabelFilter } from "./task-display-preferences.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
@@ -23,10 +23,15 @@ export function useTaskListLabelFilter({
   readonly linkedLabelId: string | undefined;
   readonly labels: WorkspaceTaskLabels;
 }) {
+  const [open, setOpen] = useState(false);
   const { value, setValue } = useSavedTaskLabelFilter(accountId, workspaceId, projectId);
+  const needsIndex =
+    open ||
+    linkedLabelId !== undefined ||
+    value.any.length + value.all.length + value.none.length > 0;
   const index = useMemo(
-    () => (labels.isReady ? buildTaskLabelIndex(labels.vocabulary) : undefined),
-    [labels.isReady, labels.vocabulary],
+    () => (needsIndex && labels.isReady ? buildTaskLabelIndex(labels.vocabulary) : undefined),
+    [needsIndex, labels.isReady, labels.vocabulary],
   );
   const normalized = useMemo(() => index && normalizeTaskLabelFilter(value, index), [index, value]);
   useEffect(() => {
@@ -42,7 +47,13 @@ export function useTaskListLabelFilter({
     index && linkedLabelId !== undefined
       ? normalizeTaskLabelFilter({ ...EMPTY_TASK_LABEL_FILTER, any: [linkedLabelId] }, index)
       : undefined;
-  return { filter: linked ?? normalized ?? EMPTY_TASK_LABEL_FILTER, index, save: setValue };
+  return {
+    filter: linked ?? normalized ?? EMPTY_TASK_LABEL_FILTER,
+    index,
+    save: setValue,
+    open,
+    setOpen,
+  };
 }
 
 export function closedTaskFilterMessage(

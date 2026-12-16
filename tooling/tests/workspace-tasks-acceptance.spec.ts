@@ -776,6 +776,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
             cachedFirstPaintMs,
             cachedSkeletonSeen: cachedReloadProbe.skeletonSeen,
             filterMs: Math.round(filterMs * 10) / 10,
+            labelFilterMs: Math.round(labelFilterMs * 10) / 10,
             groupSwitchMs: Math.round(groupSwitchMs * 10) / 10,
             searchMs: Math.round(searchMs * 10) / 10,
             remoteEditVisibleMs,

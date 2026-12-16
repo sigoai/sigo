@@ -10,7 +10,7 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Check, Columns3, List, ListFilter } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
 import {
   cn,
@@ -74,7 +74,6 @@ export function TaskListToolbar({
   onLayoutChange,
   labelFilter,
 }: TaskListToolbarProps) {
-  const [labelOpen, setLabelOpen] = useState(false);
   const openedFromMenu = useRef(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const ownerNames = (filters.ownerIds ?? []).map((id) =>
@@ -275,8 +274,6 @@ export function TaskListToolbar({
           {labelFilter && (
             <TaskLabelFilterButton
               options={labelFilter}
-              open={labelOpen}
-              onOpenChange={setLabelOpen}
               restoreFocus={() => {
                 if (!openedFromMenu.current) return false;
                 openedFromMenu.current = false;
@@ -321,7 +318,7 @@ export function TaskListToolbar({
               <DropdownMenuItem
                 onSelect={() => {
                   openedFromMenu.current = true;
-                  setLabelOpen(true);
+                  labelFilter.onOpenChange(true);
                 }}
               >
                 Labels

@@ -26,6 +26,8 @@ type LabelOption = TaskLabelRow | typeof noLabels;
 
 export interface TaskLabelFilterOptions {
   readonly value: TaskLabelFilter;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
   readonly labels: readonly TaskLabelRow[];
   readonly counts: ReadonlyMap<TaskLabelFilterOption, number>;
   readonly onChange: (value: TaskLabelFilter) => void;
@@ -34,16 +36,12 @@ export interface TaskLabelFilterOptions {
 
 export function TaskLabelFilterButton({
   options,
-  open,
-  onOpenChange,
   restoreFocus,
 }: {
   readonly options: TaskLabelFilterOptions;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
   readonly restoreFocus: () => boolean;
 }) {
-  const { value, labels, onClear } = options;
+  const { value, labels, onClear, open, onOpenChange } = options;
   const labelsById = new Map(labels.map((label) => [label.id, label]));
   const summary: ReactNode[] = [];
   const modeTitles: string[] = [];

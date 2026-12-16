@@ -426,30 +426,6 @@ describe("Task local query engine", () => {
       });
     });
 
-    const label = { id: "bug", nameKey: "bug", mergedIntoId: null, deletedAt: null };
-    const labelIndex = buildTaskLabelIndex([
-      label,
-      { ...label, id: "bugs", mergedIntoId: "bug" },
-      { ...label, id: "safari" },
-    ]);
-    const labeled = tasks.map((task, index) => ({
-      ...task,
-      labelIds: index % 4 === 0 ? ["bug", "bugs", "safari"] : index % 4 === 1 ? ["bugs"] : [],
-    }));
-    const labelOptions = {
-      tasks: labeled,
-      labelIndex,
-      filters: { labels: { any: ["bugs"], all: [], none: ["safari"] } },
-    };
-    const startLabels = performance.now();
-    const labelResults = queryTasks(labelOptions);
-    const elapsedLabels = performance.now() - startLabels;
-    expect(labelResults.totalCount).toBe(2_500);
-    expect(
-      labelResults.groups.flatMap(({ tasks }) => tasks).some(({ id }) => id === "task-2"),
-    ).toBe(true);
-    expect(elapsedLabels).toBeLessThanOrEqual(50);
-
     // Warm up JIT once before measuring.
     queryTasks({
       tasks,
@@ -488,5 +464,29 @@ describe("Task local query engine", () => {
     const filterSearchMs = performance.now() - t1;
     expect(filteredAndSearched.totalCount).toBeGreaterThan(0);
     expect(filterSearchMs).toBeLessThanOrEqual(50);
+
+    const label = { id: "bug", nameKey: "bug", mergedIntoId: null, deletedAt: null };
+    const labelIndex = buildTaskLabelIndex([
+      label,
+      { ...label, id: "bugs", mergedIntoId: "bug" },
+      { ...label, id: "safari" },
+    ]);
+    const labeled = tasks.map((task, index) => ({
+      ...task,
+      labelIds: index % 4 === 0 ? ["bug", "bugs", "safari"] : index % 4 === 1 ? ["bugs"] : [],
+    }));
+    const labelOptions = {
+      tasks: labeled,
+      labelIndex,
+      filters: { labels: { any: ["bugs"], all: [], none: ["safari"] } },
+    };
+    const startLabels = performance.now();
+    const labelResults = queryTasks(labelOptions);
+    const elapsedLabels = performance.now() - startLabels;
+    expect(labelResults.totalCount).toBe(2_500);
+    expect(
+      labelResults.groups.flatMap(({ tasks }) => tasks).some(({ id }) => id === "task-2"),
+    ).toBe(true);
+    expect(elapsedLabels).toBeLessThanOrEqual(50);
   });
 });

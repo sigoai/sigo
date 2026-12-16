@@ -67,6 +67,7 @@ export interface QueryTasksOptions {
   readonly currentAccountId?: string | null | undefined;
   readonly filters?: TaskListFilters | undefined;
   readonly labelIndex?: TaskLabelIndex | undefined;
+  readonly countLabelOptions?: boolean | undefined;
   readonly search?: string | undefined;
   readonly list?: TaskListPresentationOptions | undefined;
   readonly now?: number | undefined;
@@ -324,6 +325,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   const matchesByTaskId = new Map<string, TaskSearchMatch>();
   const labelCounts = new Map<TaskLabelFilterOption, number>();
   const labelIndex = options.labelIndex;
+  const countLabelOptions = options.countLabelOptions ?? true;
   const selectedLabels =
     labelIndex && filters?.labels
       ? normalizeTaskLabelFilter(filters.labels, labelIndex)
@@ -364,9 +366,10 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     if (hasSearch && match === null) continue;
 
     const open = !isStatusCategoryClosed(category);
-    if (labelIndex && (open || matchesLabels)) {
+    const countLabels = open && countLabelOptions;
+    if (labelIndex && (countLabels || matchesLabels)) {
       const membership = taskLabelMembership(task.labelIds, labelIndex);
-      if (open) addTaskLabelCounts(labelCounts, membership);
+      if (countLabels) addTaskLabelCounts(labelCounts, membership);
       if (matchesLabels && !matchesLabels(membership)) continue;
     }
     if (match) matchesByTaskId.set(task.id, match);

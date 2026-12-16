@@ -71,6 +71,7 @@ export interface UseFilteredWorkspaceTasksOptions {
   readonly currentAccountId?: string | null | undefined;
   readonly filters?: TaskListFilters | undefined;
   readonly labelIndex?: TaskLabelIndex | undefined;
+  readonly countLabelOptions?: boolean | undefined;
   readonly search?: string | undefined;
   readonly list?: TaskListPresentationOptions | undefined;
   readonly now?: number | undefined;
@@ -100,6 +101,7 @@ export function useFilteredWorkspaceTasks(
     currentAccountId: options.currentAccountId,
     filters: options.filters,
     labelIndex: options.labelIndex,
+    countLabelOptions: options.countLabelOptions,
     search: options.search,
     list: options.list,
     now: options.now,
