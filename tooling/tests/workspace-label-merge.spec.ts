@@ -89,7 +89,15 @@ async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
     );
     await row("Bug").getByRole("link", { name: "3 Tasks with Bug" }).click();
     await expect(settings).toBeHidden();
-    await expect(page.getByRole("link", { name: /Source only/ })).toBeVisible();
+    const sourceTask = page.getByRole("link", { name: /Source only/ });
+    await expect(sourceTask).toBeVisible();
+    const taskRow = page.locator('[data-slot="task-row"]').filter({ has: sourceTask });
+    await expect(taskRow.getByRole("button", { name: "Bug", exact: true })).toBeVisible();
+    await sourceTask.focus();
+    await page.keyboard.press("l");
+    const assignmentPicker = page.getByRole("dialog", { name: "Labels" });
+    await expect(assignmentPicker.getByRole("option", { name: "Bug", exact: true })).toBeVisible();
+    await expect(assignmentPicker.getByRole("option", { name: "Bugs", exact: true })).toBeVisible();
   } finally {
     await fixture.dispose();
   }

@@ -10,7 +10,11 @@ import {
   tasksCollectionDescriptor,
 } from "@sigo/tasks/client";
 import { CREATE_MANY_TASKS_MUTATION } from "@sigo/tasks/contract";
-import { openWorkspaceSyncSession, type WorkspaceSyncSession } from "@sigo/workspaces/client";
+import {
+  createWorkspaceHttpClient,
+  openWorkspaceSyncSession,
+  type WorkspaceSyncSession,
+} from "@sigo/workspaces/client";
 import { IDBFactory } from "fake-indexeddb";
 import { expect, it } from "vitest";
 
@@ -402,6 +406,69 @@ it("searches unopened Workspace labels, with alias-aware open counts and current
     expect(await (await request()).json()).toEqual({ hits: [] });
   } finally {
     for (const session of sessions) session.close();
+    await service.dispose();
+  }
+});
+
+it("replays an offline source reference onto the target and keeps it there after merge Undo", async () => {
+  const service = await startService();
+  let session: WorkspaceSyncSession | undefined;
+  try {
+    const account = await createTestAccount(await service.d1(), {
+      name: "Mei",
+      email: "merge-replay@example.com",
+    });
+    const workspace = await createWorkspaceViaApi(service, account.sessionToken, {
+      name: "Replay",
+      key: "RPL",
+    });
+    const connection = {
+      workspaceId: workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => account.sessionToken,
+    };
+    const direct = createWorkspaceHttpClient({
+      ...connection,
+      fetch: createControllableMiniflareNetwork(service).fetch,
+    });
+    const network = createControllableMiniflareNetwork(service);
+    session = openWorkspaceSyncSession({
+      ...connection,
+      collections: TASK_SYNC_COLLECTIONS,
+      indexedDB: new IDBFactory(),
+      broadcastChannel: null,
+      autoReconnect: false,
+      connectWebSocket: network.connectWebSocket,
+      fetch: network.fetch,
+    });
+    await session.ready;
+    await createLabel(session, "bugs", "Bugs");
+    await createLabel(session, "bug", "Bug");
+    const task = await createTaskOptimistically(session, { title: "Replay this label" }).confirmed;
+    const tasks = session.getCollection(tasksCollectionDescriptor);
+    network.setOnline(false);
+    const replica = session;
+    await expect.poll(() => replica.getStatus()).toBe("disconnected");
+    const replay = updateLabels(session, "offline-label-add", task.id, { addLabelIds: ["bugs"] });
+    expect(tasks.get(task.id)?.labelIds).toEqual(["bugs"]);
+    await direct.mutate({
+      type: "taskLabels.merge",
+      mutationId: "merge-before-replay",
+      payload: { sourceId: "bugs", targetId: "bug" },
+    });
+    network.setOnline(true);
+    session.reconnect();
+    expect((await replay).labelIds).toEqual(["bug"]);
+    await direct.mutate({
+      type: "taskLabels.undoMerge",
+      mutationId: "undo-after-replay",
+      payload: { sourceId: "bugs", operationId: "merge-before-replay" },
+    });
+    const labels = session.getCollection(taskLabelsCollectionDescriptor);
+    await expect.poll(() => labels.get("bugs")?.mergedIntoId).toBe(null);
+    expect(tasks.get(task.id)?.labelIds).toEqual(["bug"]);
+  } finally {
+    session?.close();
     await service.dispose();
   }
 });

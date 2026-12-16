@@ -143,3 +143,25 @@ it("keeps merge chains, checks ownership and active targets, and refuses a reuse
     f.store.close();
   }
 });
+
+it("preserves multiple labels when a merge resolves into a one-per-Task group", async () => {
+  const f = await fixture();
+  try {
+    await f.mutate("taskLabelGroups.edit", {
+      kind: "starter",
+      groupId: "type",
+      labelIds: ["bug", "feature", "improvement"],
+    });
+    await f.createLabel("bugs", "Bugs");
+    await f.createTask("issue", ["bugs", "feature"]);
+    const before = await f.tasks();
+    const merge = await f.merge("bugs", "bug");
+    expect(await f.effective()).toEqual({ issue: ["bug", "feature"] });
+    expect(await f.tasks()).toEqual(before);
+    await f.undo("bugs", merge.mutationId);
+    expect(await f.effective()).toEqual({ issue: ["bugs", "feature"] });
+    expect(await f.tasks()).toEqual(before);
+  } finally {
+    f.store.close();
+  }
+});
