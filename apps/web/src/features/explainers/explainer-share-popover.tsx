@@ -74,15 +74,9 @@ function SharePanel({
       }}
     >
       <PopoverTrigger asChild>
-        <Button
-          type="button"
-          size="small"
-          variant="secondary"
-          aria-label={sharing.isSuccess ? `${audience} Share` : "Share"}
-          className="shrink-0 rounded-capsule"
-        >
+        <Button type="button" size="small" variant="secondary" className="shrink-0 rounded-capsule">
           {share ? <Building2 aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}
-          {sharing.isSuccess && <span>{audience}</span>}
+          {sharing.isSuccess && <span>{audience} </span>}
           <span className="rounded-capsule bg-surface-popover px-2 text-body-sm">Share</span>
         </Button>
       </PopoverTrigger>
