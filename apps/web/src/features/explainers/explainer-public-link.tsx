@@ -1,5 +1,5 @@
 import { Ellipsis, Globe2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog.tsx";
 import {
@@ -201,6 +201,7 @@ function PublicReview({
   returnFocus: () => void;
 }) {
   const { status, review, change } = publicLink;
+  const blockerDescription = useId();
   const [phone, setPhone] = useState(false);
   const [showChanges, setShowChanges] = useState(true);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -306,12 +307,20 @@ function PublicReview({
           <DialogTitle>
             {status.data?.link ? "Update the public page" : "Make this page public"}
           </DialogTitle>
-          <DialogDescription>
-            Anyone with the link can read this page and forward it.
-            {status.data?.link
-              ? ` They keep seeing v${status.data.link.version} until you approve an update.`
-              : " They keep seeing this version until you review a newer one."}
+          <DialogDescription className="flex items-start gap-2">
+            <Globe2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              Anyone with the link can read this page and forward it.
+              {status.data?.link
+                ? ` They keep seeing v${status.data.link.version} until you approve an update.`
+                : " They keep seeing this version until you review a newer one."}
+            </span>
           </DialogDescription>
+          {comparison && showChanges && (
+            <p className="m-0 border-t border-line pt-3 text-body-sm text-fg-muted">
+              {comparison.added} added, {comparison.removed} removed, {comparison.modified} modified
+            </p>
+          )}
           {preview && (
             <ExplainerReviewFindings
               key={preview.token}
@@ -320,11 +329,6 @@ function PublicReview({
               findings={preview.findings}
               show={showFinding}
             />
-          )}
-          {comparison && showChanges && (
-            <p className="m-0 border-t border-line pt-3 text-body-sm text-fg-muted">
-              {comparison.added} added, {comparison.removed} removed, {comparison.modified} modified
-            </p>
           )}
           {preview && (
             <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
@@ -362,14 +366,21 @@ function PublicReview({
               Review the latest version
             </Button>
           )}
-          <div className="mt-auto flex flex-wrap justify-end gap-2 pt-3">
-            <Button type="button" size="small" variant="secondary" onClick={onClose}>
+          {preview?.blocked && (
+            <p id={blockerDescription} className="mt-auto mb-0 text-body-sm text-fg-muted">
+              Remove the credentials to continue.
+            </p>
+          )}
+          <div className={`flex flex-wrap gap-2 ${preview?.blocked ? "" : "mt-auto pt-3"}`}>
+            <Button type="button" variant="secondary" onClick={onClose}>
               Not now
             </Button>
             {preview && (
               <Button
                 type="button"
-                size="small"
+                variant={preview.blocked ? "secondary" : "accent"}
+                className="grow"
+                aria-describedby={preview.blocked ? blockerDescription : undefined}
                 disabled={
                   preview.blocked ||
                   review.isPending ||
