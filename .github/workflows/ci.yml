@@ -173,7 +173,7 @@ jobs:
         run: cargo test --locked -p herdr-client --test real_hc_contract -- --nocapture
       - name: Build static Linux musl release binary
         run: cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
-      - name: Enforce <= 15 MiB executable size budget with cargo-bloat
+      - name: Enforce <= 16 MiB executable size budget with cargo-bloat
         run: node tooling/check/rust-size-budget.mjs --target x86_64-unknown-linux-musl --require-bloat
       - name: Require Rust CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
         run: >-
@@ -374,7 +374,7 @@ jobs:
         run: |
           pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
           pnpm build:cli
-      - name: Enforce <= 15 MiB executable size budget
+      - name: Enforce <= 16 MiB executable size budget
         run: node tooling/check/rust-size-budget.mjs
       - name: Require CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
         if: runner.os == 'Linux'

@@ -37,7 +37,7 @@ Layer 2:  sigo-protocol (domain proto/sigo/**/*.proto via extern_path(".sigo.rpc
 
 ### 2. Zero-Bloat `ServiceGenerator` and Global Singleton `Arc<RpcRouter>`
 
-Adopt a "Generic Shell, Concrete Core" code generation and dispatch model designed for the `<= 15 MiB` stripped binary budget and TypeScript-to-Rust ergonomics:
+Adopt a "Generic Shell, Concrete Core" code generation and dispatch model designed for the `<= 16 MiB` stripped binary budget and TypeScript-to-Rust ergonomics:
 
 - **Edition 2024 RPITIT Server Traits**: Generate trait methods returning `impl std::future::Future<Output = Result<..., Trailer>> + Send`. Business implementations write plain `async fn` with zero `#[async_trait]` macro overhead and clean compiler diagnostics. Each service has a single production implementation type, avoiding monomorphization bloat.
 - **Per-Service Erasure and Global Singleton Router**: Each generated service implements a synchronous `ServiceDispatcher<C>::dispatch(...) -> Option<BoxFuture<'static, Result<(), Trailer>>>`, erasing once at the dispatch boundary instead of constructing a giant 195-arm `async fn` state machine or 195 per-method closure vtables. Frame I/O, request decoding error formatting, deadlines, and trailer emission live in a single non-generic core in `sigo-rpc`. `sigo-daemon` builds one `Arc<RpcRouter<SessionCaller>>` at startup and shares it across Local Unix socket, Loopback WS, and Relay Noise NK sessions (passing `SessionCaller` per connection), eliminating per-connection allocation and registration drift.

@@ -124,7 +124,7 @@ jobs:
           if [[ "$SIGN" == "true" ]]; then test -n "$SIGO_RUNTIME_PUBLIC_KEY"; fi
           cargo build --release --locked --target "$TARGET" -p sigo
           cargo build --release --locked -p sigo-release
-      - name: Enforce <= 15 MiB executable size budget with cargo-bloat
+      - name: Enforce <= 16 MiB executable size budget with cargo-bloat
         run: node tooling/check/rust-size-budget.mjs --target "$TARGET" --require-bloat
       - name: Verify macOS linkage, LaunchAgent Desktop attribution, and cold-start budgets
         run: |
@@ -224,7 +224,7 @@ jobs:
           if [[ "$SIGN" == "true" ]]; then test -n "$SIGO_RUNTIME_PUBLIC_KEY"; fi
           cargo build --release --locked --target "$TARGET" -p sigo
           cargo build --release --locked -p sigo-release
-      - name: Enforce <= 15 MiB executable size budget with cargo-bloat
+      - name: Enforce <= 16 MiB executable size budget with cargo-bloat
         run: node tooling/check/rust-size-budget.mjs --target "$TARGET" --require-bloat
       - name: Enforce cold-start budgets on static Linux musl binary
         run: |

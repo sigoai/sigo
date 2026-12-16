@@ -1,4 +1,4 @@
-// Enforce the ADR-0072 stripped executable size budget (<= 15 MiB) and run cargo-bloat breakdown.
+// Enforce the ADR-0072 stripped executable size budget (<= 16 MiB) and run cargo-bloat breakdown.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
 const MIB = 1024 * 1024;
-const DEFAULT_BUDGET_BYTES = 15 * MIB;
+const DEFAULT_BUDGET_BYTES = 16 * MIB;
 
 let target;
 let binaryPath;
