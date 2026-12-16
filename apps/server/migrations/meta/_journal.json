@@ -176,6 +176,13 @@
       "when": 1797169784349,
       "tag": "0024_environment_channel_key_certificate",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797391772212,
+      "tag": "0025_workspace_explainer_departures",
+      "breakpoints": true
     }
   ]
 }

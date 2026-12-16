@@ -134,3 +134,7 @@ export { handleFollowUpRequest } from "./follow-up-api.ts";
 export type { ExplainerShareProjection } from "./share-store.ts";
 
 export type { PublicExplainerCopy } from "./public-link-store.ts";
+
+export type { ExplainerWorkspaceCopy } from "./store-workspace-copy.ts";
+export { encodeThumbnail, extractExplainerText } from "./store-preview.ts";
+export { explainerSearchTerms, searchExplainerIndex } from "./store-search.ts";

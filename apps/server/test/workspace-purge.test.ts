@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import { afterEach, describe, test } from "vitest";
+import { z } from "zod";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
 import { startService, type TestService } from "./service.ts";
@@ -193,6 +194,96 @@ describe("Workspace purge: cron sweep and Account deletion", () => {
     });
     assert.equal(kept.status, 200);
     assert.equal((await json(kept)).memberCount, 1);
+  });
+
+  test("retains the newest Workspace Explainer before purging its Account and public link", async () => {
+    service = await startService({
+      bindings: {
+        SIGO_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ORIGIN: "https://pages.sigo.sh",
+      },
+    });
+    const svc = service;
+    const d1 = await svc.d1();
+    const [owner, author, successor] = await Promise.all([
+      createTestAccount(d1),
+      createTestAccount(d1, { name: "Ana" }),
+      createTestAccount(d1),
+    ]);
+    const { id: workspaceId } = z.object({ id: z.uuid() }).parse(await create(svc, owner, "PAY"));
+    await addMember(svc, workspaceId, author);
+    await addMember(svc, workspaceId, successor);
+    const req = (account: TestAccount, path = "", input?: unknown) =>
+      svc.fetch(`/v1/explainers${path}`, {
+        headers: headers(account.sessionToken),
+        ...(input === undefined ? {} : { method: "POST", body: JSON.stringify(input) }),
+      });
+    const first = {
+      title: "Older page",
+      html: "<h1>Older page</h1>",
+      sourceNote: "Private context",
+    };
+    const { id } = z.object({ id: z.uuid() }).parse(await (await req(author, "", first)).json());
+    const publicPath = `/${id}/public-link`;
+    const review = await req(author, publicPath, { action: "review", author: false });
+    const approval = z.object({ token: z.uuid(), version: z.number() }).parse(await review.json());
+    const published = await req(author, publicPath, { action: "approve", ...approval });
+    const { slug } = z.object({ slug: z.uuid() }).parse(await published.json());
+    const publicWorker = await svc.miniflare.getWorker("sigo-explainer-public");
+    const publicPage = () => publicWorker.fetch(`https://pages.sigo.sh/e/${slug}`);
+    assert.equal((await publicPage()).status, 200);
+    const share = await req(author, `/${id}/share`, { workspaceId });
+    const { entryId } = z.object({ entryId: z.uuid() }).parse(await share.json());
+    const path = `/shared/${workspaceId}/${entryId}`;
+    const html = "<h1>Surviving page</h1>";
+    assert.equal(
+      (await req(author, "", { ...first, id, title: "Surviving page", html })).status,
+      201,
+    );
+
+    const deleted = await svc.fetch("/api/auth/delete-user", {
+      method: "POST",
+      headers: headers(author.sessionToken),
+      body: "{}",
+    });
+    assert.equal(deleted.status, 200, await deleted.text());
+    assert.equal((await publicPage()).status, 404);
+    const content = await svc.miniflare.getR2Bucket("EXPLAINER_CONTENT", "sigo-server");
+    assert.equal((await content.list({ prefix: `${author.accountId}/` })).objects.length, 0);
+    assert.equal(
+      (await content.list({ prefix: `workspace-copies/${workspaceId}/` })).objects.length,
+      1,
+    );
+    const copy = await req(successor, path);
+    assert.equal(copy.status, 200);
+    const body = await json(copy);
+    assert.equal(body.html, html);
+    assert.equal(body.version, 2);
+    assert.equal(body.authorName, "Ana");
+    assert.equal(body.formerMember, true);
+    assert.equal(body.sourceNote, undefined);
+    assert.equal(body.publicLink, undefined);
+    assert.equal((await req(successor, `${path}?version=1`)).status, 404);
+    assert.equal((await json(await req(owner))).bytes, Buffer.byteLength(html));
+    assert.equal((await json(await req(successor))).bytes, 0);
+
+    const transfer = await svc.fetch(`/v1/workspaces/${workspaceId}/transfer`, {
+      method: "POST",
+      headers: headers(owner.sessionToken),
+      body: JSON.stringify({ toAccountId: successor.accountId }),
+    });
+    assert.equal(transfer.status, 201);
+    const { id: transferId } = await json(transfer);
+    const accepted = await svc.fetch(`/v1/workspaces/${workspaceId}/transfer/accept`, {
+      method: "POST",
+      headers: headers(successor.sessionToken),
+      body: JSON.stringify({ transferId }),
+    });
+    assert.equal(accepted.status, 200);
+    assert.equal((await json(await req(owner))).bytes, 0);
+    assert.equal((await json(await req(successor))).bytes, Buffer.byteLength(html));
+    assert.equal((await json(await req(successor, path))).html, html);
   });
 
   test("deleting an Owner Account with multi-member Workspaces is rejected with blocking Workspaces until each is transferred or deleted", async () => {

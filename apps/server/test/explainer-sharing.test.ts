@@ -280,3 +280,157 @@ it("lets Guests discuss a shared selection and restricts resolution and revoked 
   expect((await signedIn(guest, path)).status).toBe(404);
   expect((await signedIn(guest, path, comment)).status).toBe(404);
 });
+
+it.each(["leave", "remove"] as const)(
+  "keeps the exact latest shared entry when the author departs by %s",
+  async (departure) => {
+    service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+    const d1 = await service.d1();
+    const [owner, author, guest] = await Promise.all([
+      createTestAccount(d1),
+      createTestAccount(d1, { name: "Ana" }),
+      createTestAccount(d1),
+    ]);
+    await seedWorkspaces(d1, owner, [{ id: workspaceId, name: "Payments", key: "PAY" }]);
+    await addWorkspaceMember(d1, workspaceId, author);
+    await addWorkspaceMember(d1, workspaceId, guest, { role: "guest" });
+    const id = await publish(author, "Older design");
+    const shared = await signedIn(author, `/${id}/share`, { workspaceId });
+    const { entryId } = z.object({ entryId: z.uuid() }).parse(await shared.json());
+    const path = `/shared/${workspaceId}/${entryId}`;
+    const threadId = randomUUID();
+    expect(
+      (
+        await signedIn(guest, `${path}/comments`, {
+          kind: "create",
+          id: threadId,
+          version: 1,
+          anchor: {
+            kind: "text",
+            path: "h1:nth-of-type(1)",
+            start: 0,
+            end: 5,
+            quote: "Older",
+            prefix: "",
+            suffix: " design",
+            uniqueAtCapture: true,
+          },
+          text: "Keep this discussion",
+        })
+      ).status,
+    ).toBe(204);
+    await publish(author, "Retained retry design", id);
+    expect((await signedIn(guest, `${path}?known=2`)).status).toBe(204);
+
+    const route = departure === "leave" ? "leave" : `members/${author.accountId}`;
+    const actor = departure === "leave" ? author : owner;
+    expect(
+      (
+        await service.fetch(`/v1/workspaces/${workspaceId}/${route}`, {
+          method: departure === "leave" ? "POST" : "DELETE",
+          headers: { Authorization: `Bearer ${actor.sessionToken}` },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await signedIn(author, path)).status).toBe(404);
+
+    const copy = await signedIn(guest, `${path}?known=2`);
+    expect(copy.status).toBe(200);
+    expect(await copy.json()).toEqual({
+      workspaceId,
+      entryId,
+      projectId: null,
+      authorName: "Ana",
+      formerMember: true,
+      title: "Retained retry design",
+      html: "<h1>Retained retry design</h1>",
+      version: 2,
+      latestVersion: 2,
+      updatedAt: expect.any(Number),
+    });
+    expect((await signedIn(guest, `${path}?version=1`)).status).toBe(404);
+    expect(
+      (
+        await signedIn(guest, `${path}/comments`, {
+          kind: "reply",
+          id: randomUUID(),
+          threadId,
+          text: "Still here",
+        })
+      ).status,
+    ).toBe(204);
+    expect(await (await signedIn(guest, `${path}/comments`)).json()).toMatchObject({
+      items: [
+        { id: threadId, messages: [{ text: "Keep this discussion" }, { text: "Still here" }] },
+      ],
+    });
+    expect((await signedIn(guest, path, {})).status).toBe(403);
+    expect(await (await signedIn(guest, "/search?q=Retained")).json()).toMatchObject({
+      hits: [{ id: entryId, title: "Retained retry design", version: 2 }],
+    });
+
+    await publish(author, "Original only", id);
+    await addWorkspaceMember(d1, workspaceId, author);
+    const next = await signedIn(author, `/${id}/share`, { workspaceId });
+    expect(z.object({ entryId: z.uuid() }).parse(await next.json()).entryId).not.toBe(entryId);
+    expect(await (await signedIn(guest, path)).json()).toMatchObject({
+      title: "Retained retry design",
+      formerMember: true,
+    });
+    expect((await signedIn(owner, path, {})).status).toBe(204);
+    expect((await signedIn(guest, path)).status).toBe(404);
+    expect(await (await signedIn(author, `/${id}/versions/3`)).json()).toMatchObject({
+      title: "Original only",
+    });
+  },
+);
+
+it("retries a failed Workspace copy through the scheduled sweep after the author rejoins", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const d1 = await service.d1();
+  const [owner, author] = await Promise.all([
+    createTestAccount(d1),
+    createTestAccount(d1, { name: "Ana at departure" }),
+  ]);
+  await seedWorkspaces(d1, owner, [{ id: workspaceId, name: "Payments", key: "PAY" }]);
+  await addWorkspaceMember(d1, workspaceId, author);
+  const id = await publish(author, "Retry before copying");
+  const share = await signedIn(author, `/${id}/share`, { workspaceId });
+  const { entryId } = z.object({ entryId: z.uuid() }).parse(await share.json());
+  const path = `/shared/${workspaceId}/${entryId}`;
+  const content = await service.miniflare.getR2Bucket("EXPLAINER_CONTENT", "sigo-server");
+  const originalPrefix = `${author.accountId}/${id}/`;
+  const copyPrefix = `workspace-copies/${workspaceId}/${entryId}/`;
+  const [object] = (await content.list({ prefix: originalPrefix })).objects;
+  if (!object) throw new Error("Expected the published Explainer object");
+  const original = await (await content.get(object.key))?.text();
+  if (!original) throw new Error("Expected the published Explainer HTML");
+  await content.delete(object.key);
+  const left = await service.fetch(`/v1/workspaces/${workspaceId}/leave`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${author.sessionToken}` },
+  });
+  expect(left.status).toBe(200);
+  const pending = await signedIn(owner, path);
+  expect(pending.status).toBe(503);
+  expect(await pending.json()).toEqual({ code: "COPY_PENDING" });
+  await d1
+    .prepare("UPDATE accounts SET name = ? WHERE id = ?")
+    .bind("Ana after rejoin", author.accountId)
+    .run();
+  await addWorkspaceMember(d1, workspaceId, author);
+  expect((await signedIn(owner, path)).status).toBe(503);
+  expect((await content.list({ prefix: copyPrefix })).objects).toHaveLength(0);
+  await content.put(object.key, original);
+  const worker = await service.miniflare.getWorker();
+  const sweep = await worker.scheduled({ cron: "*/5 * * * *" });
+  expect(sweep.outcome).toBe("ok");
+  expect((await content.list({ prefix: copyPrefix })).objects).toHaveLength(1);
+  expect(await (await signedIn(owner, path)).json()).toMatchObject({
+    authorName: "Ana at departure",
+    formerMember: true,
+    title: "Retry before copying",
+  });
+  await worker.scheduled({ cron: "*/5 * * * *" });
+  expect((await content.list({ prefix: copyPrefix })).objects).toHaveLength(1);
+});

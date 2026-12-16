@@ -5,7 +5,6 @@ import { readAccountProfiles } from "@sigo/accounts/server";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
 import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
-import type { ExplainerShareProjection } from "@sigo/explainers/server";
 import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
 import { readTaskDescriptionConversion } from "@sigo/tasks/server";
 import {
@@ -24,7 +23,6 @@ import {
   type WorkspaceRosterSnapshot,
   type WorkspaceStoreKernel,
 } from "@sigo/workspaces/server";
-import { DurableObject } from "cloudflare:workers";
 
 import {
   createCollabAttachmentRefStore,
@@ -33,11 +31,6 @@ import {
 import { openDatabase } from "./database.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage } from "./sync-store-durable-object.ts";
-import {
-  accessWorkspaceExplainerComments,
-  projectWorkspaceExplainerShare,
-  type WorkspaceExplainerCommentAccess,
-} from "./workspace-explainer-sharing.ts";
 import {
   applyCollabBodySnapshot,
   evaluateCollabAdmission,
@@ -48,6 +41,7 @@ import {
   type RecordCollabRevisionInput,
   type TaskDescriptionWrite,
 } from "./workspace-store-collab.ts";
+import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
 import {
   createWorkspaceStoreKernel,
   defaultWorkspaceContentModules,
@@ -71,9 +65,9 @@ export {
 // Lives in `sigo-server` (never `sigo-relay`). Single writer, change log (`seq`), `mutationId` idempotency store,
 // member roster mirror, and hibernating WebSocket broadcast hub for one Workspace.
 
-export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
-  private readonly kernel: WorkspaceStoreKernel;
-  private readonly store: SqliteStore;
+export class WorkspaceStore extends WorkspaceStoreWithExplainers {
+  protected readonly kernel: WorkspaceStoreKernel;
+  protected readonly store: SqliteStore;
   private readonly sockets: SyncSocketTransport<SocketAttachment>;
   private readonly revisions: CollabRevisionStore;
   private readonly attachmentRefs: CollabAttachmentRefStore;
@@ -138,7 +132,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
    * Ensures migrations have run and reconciles the local roster against D1 when waking cold
    * or when the caller reports a newer `expectedRosterVersion`.
    */
-  private async ensureReady(workspaceId: string, expectedRosterVersion?: number): Promise<void> {
+  protected async ensureReady(workspaceId: string, expectedRosterVersion?: number): Promise<void> {
     await this.ensureMigrated();
     const localVersion = this.kernel.getRosterVersion();
     const needsSync =
@@ -175,7 +169,7 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
 
   async notifyWorkspacePurged(): Promise<void> {
     await this.ensureMigrated();
-    await this.kernel.purgeWorkspace();
+    await this.exclusiveExplainerStorage(() => this.kernel.purgeWorkspace());
   }
 
   async syncRosterFromD1(workspaceId: string): Promise<boolean> {
@@ -213,20 +207,6 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     }
   }
 
-  async projectExplainerShare(
-    authorId: string,
-    projection: ExplainerShareProjection,
-  ): Promise<void> {
-    await this.ensureReady(projection.workspaceId);
-    await projectWorkspaceExplainerShare(this.kernel, authorId, projection);
-  }
-
-  async explainerComments(input: WorkspaceExplainerCommentAccess) {
-    await this.ensureReady(input.workspaceId, input.rosterVersion);
-    return accessWorkspaceExplainerComments(this.kernel, this.store, input);
-  }
-
-  /** Query member role and canonical key for peer DOs (e.g. `CollabRoom` in SIGO-651). */
   async getMemberState(
     workspaceId: string,
     accountId: string,
@@ -451,6 +431,6 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
 
   override async alarm(): Promise<void> {
     await this.ensureMigrated();
-    await this.kernel.onAlarm();
+    await this.exclusiveExplainerStorage(() => this.kernel.onAlarm());
   }
 }

@@ -135,6 +135,8 @@ export function useSharedExplainers(access: Access, workspaceId?: string, enable
   });
 }
 
+export class ExplainerCopyPending extends Error {}
+
 export function useSharedExplainer(
   access: Access,
   workspaceId: string,
@@ -151,11 +153,18 @@ export function useSharedExplainer(
       const url = version
         ? `${path}?version=${version}`
         : cached
-          ? `${path}?known=${cached.version}`
+          ? `${path}?${new URLSearchParams({
+              known: String(cached.version),
+              ...(cached.formerMember && { copy: "1", project: cached.projectId ?? "" }),
+            })}`
           : path;
       const response = await requestExplainerSharing(access, url, signal);
       if (response.status === 204 && cached) return cached;
       if (response.status === 404) return null;
+      if (response.status === 503) {
+        const result = z.object({ code: z.string() }).safeParse(await response.json());
+        if (result.success && result.data.code === "COPY_PENDING") throw new ExplainerCopyPending();
+      }
       if (!response.ok) throw new Error("Could not open this Explainer");
       return sharedExplainerVersionSchema.parse(await response.json());
     },
@@ -184,6 +193,22 @@ export function useRemoveSharedExplainer(access: Access, workspaceId: string, en
   });
 }
 
+export function useSetExplainerCopyProject(access: Access, workspaceId: string, entryId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (projectId: string | null) => {
+      const response = await requestExplainerSharing(
+        access,
+        sharedExplainersPath(workspaceId, entryId),
+        undefined,
+        { projectId },
+      );
+      if (!response.ok) throw new Error("Could not change Project");
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: explainerSharingScope(access) }),
+  });
+}
+
 export function useLiveExplainerSharing(
   access: Access,
   session: WorkspaceSyncSession | null | undefined,
@@ -204,7 +229,7 @@ export function useLiveExplainerSharing(
         queryClient.setQueriesData({ queryKey: [...key, "body", workspaceId, entryId] }, null);
       }
       present = next;
-      void queryClient.invalidateQueries({ queryKey: key });
+      void queryClient.invalidateQueries({ queryKey: key }, { cancelRefetch: false });
     });
   }, [accountId, entryId, origin, queryClient, session, workspaceId]);
 }

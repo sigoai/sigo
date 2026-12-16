@@ -1,6 +1,7 @@
 import type { ExplainerSearchHit } from "@sigo/explainers/contract";
 import { z } from "zod";
 
+import { pageHrefOr } from "../account/page-location.ts";
 import { workspaceExplainersLink } from "../workspaces/workspaces-links.ts";
 
 export const EXPLAINER_LIST = "list";
@@ -22,6 +23,20 @@ export function explainerLink(id: string = EXPLAINER_LIST) {
       explainers: id,
     }),
   } as const;
+}
+
+export function workspaceExplainerHref(
+  workspaceId: string,
+  entryId: string,
+  service?: string,
+): string {
+  const url = new URL("/", pageHrefOr("https://sigo.sh/"));
+  if (url.protocol !== "https:" && url.protocol !== "http:") url.href = "https://sigo.sh/";
+  if (service) url.searchParams.set("service", service);
+  url.searchParams.set("workspaces", workspaceId);
+  url.searchParams.set("tab", "explainers");
+  url.searchParams.set("sharedExplainer", entryId);
+  return url.href;
 }
 
 export function closeExplainerLink() {

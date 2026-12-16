@@ -10177,7 +10177,7 @@
     {
       "board": "DeskExplainerWorkspace",
       "state": {
-        "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|workspace-copy|copy-menu|no-longer-shared"
+        "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|no-longer-shared"
       },
       "platform": "desktop",
       "target": {
@@ -10196,14 +10196,6 @@
         },
         {
           "state": {
-            "view": "workspace-copy|copy-menu"
-          },
-          "what": "Workspace-owned copies",
-          "reason": "A Workspace keeps a copy when the author leaves in the follow-up for membership changes.",
-          "ticket": "SIGO-911"
-        },
-        {
-          "state": {
             "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task"
           },
           "what": "Document and Task mentions",
@@ -10215,7 +10207,7 @@
     {
       "board": "DeskExplainerWorkspace",
       "state": {
-        "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|workspace-copy|copy-menu|no-longer-shared"
+        "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|no-longer-shared"
       },
       "platform": "web",
       "target": {
@@ -10234,14 +10226,6 @@
         },
         {
           "state": {
-            "view": "workspace-copy|copy-menu"
-          },
-          "what": "Workspace-owned copies",
-          "reason": "A Workspace keeps a copy when the author leaves in the follow-up for membership changes.",
-          "ticket": "SIGO-911"
-        },
-        {
-          "state": {
             "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task"
           },
           "what": "Document and Task mentions",
@@ -10249,6 +10233,26 @@
           "ticket": "SIGO-912"
         }
       ]
+    },
+    {
+      "board": "DeskExplainerWorkspace",
+      "state": { "view": "workspace-copy|copy-menu" },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainer-workspace-copy.spec.ts#opens the retained Workspace Explainer through the Desktop proxy @desktop"
+    },
+    {
+      "board": "DeskExplainerWorkspace",
+      "state": { "view": "workspace-copy|copy-menu" },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainer-workspace-copy.spec.ts#keeps an open Workspace Explainer reader on the same link after its author leaves"
     },
     {
       "board": "DeskExplainerList",

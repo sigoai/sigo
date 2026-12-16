@@ -3,10 +3,10 @@ import { Building2, Copy, Globe2, LockKeyhole } from "lucide-react";
 import { useState } from "react";
 
 import { Button, Popover, PopoverContent, PopoverTrigger, Switch, toast } from "../../ui/index.ts";
-import { pageHrefOr } from "../account/page-location.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
+import { workspaceExplainerHref } from "./explainer-links.ts";
 import { ExplainerPublicLinkRow } from "./explainer-public-link.tsx";
 import { useExplainerPublicLink } from "./use-explainer-public-link.ts";
 import { useExplainerShare, useShareProjects } from "./use-explainer-sharing.ts";
@@ -55,16 +55,10 @@ function SharePanel({
 
   async function copyLink() {
     if (!share) return;
-    const url = new URL("/", pageHrefOr("https://sigo.sh/"));
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      url.href = "https://sigo.sh/";
-    }
-    if (access.origin) url.searchParams.set("service", access.origin);
-    url.searchParams.set("workspaces", share.workspaceId);
-    url.searchParams.set("tab", "explainers");
-    url.searchParams.set("sharedExplainer", share.entryId);
     try {
-      await (desktop?.clipboard ?? navigator.clipboard).writeText(url.href);
+      await (desktop?.clipboard ?? navigator.clipboard).writeText(
+        workspaceExplainerHref(share.workspaceId, share.entryId, access.origin),
+      );
       toast.success("Link copied");
     } catch {
       toast.error("Could not copy link");

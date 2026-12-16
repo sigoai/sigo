@@ -5,6 +5,10 @@ import { z } from "zod";
 import type { ExplainerSummary } from "./contract.ts";
 import { explainerShareSchema, type ExplainerShare } from "./share-contract.ts";
 import { markExplainerUsed } from "./store-lifecycle.ts";
+import {
+  readExplainerWorkspaceCopy,
+  type ExplainerWorkspaceCopyPort,
+} from "./store-workspace-copy.ts";
 
 export const SHARE_PROJECTION_ALARM = "workspace-sharing";
 
@@ -30,6 +34,11 @@ export const explainerSharingMigrations: NamespaceMigrationSet = {
         );
       `,
     },
+    {
+      version: 2,
+      name: "record_share_membership_generation",
+      sql: "ALTER TABLE sharing_entries ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;",
+    },
   ],
 };
 
@@ -38,6 +47,7 @@ interface ShareProjectionPayload extends ExplainerShare {
   title: string;
   version: number;
   updatedAt: number;
+  generation?: number | undefined;
 }
 
 const projectionPayloadSchema: z.ZodType<ShareProjectionPayload> = z.object({
@@ -48,6 +58,7 @@ const projectionPayloadSchema: z.ZodType<ShareProjectionPayload> = z.object({
   title: z.string(),
   version: z.number().int().positive(),
   updatedAt: z.number().int().nonnegative(),
+  generation: z.number().int().nonnegative().optional(),
 });
 
 const projectionRowSchema = z.object({
@@ -84,21 +95,33 @@ export function saveExplainerShare(
   context: SyncWriteContext,
   summary: ExplainerSummary,
   share: ExplainerShare,
+  generation: number,
 ): void {
   context.tx.run(
-    `INSERT INTO sharing_entries VALUES (?, ?, ?, ?)
+    `INSERT INTO sharing_entries (id, entry_id, workspace_id, project_id, generation) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET project_id = excluded.project_id`,
     summary.id,
     share.entryId,
     share.workspaceId,
     share.projectId,
+    generation,
   );
-  enqueueProjection(context, share, { ...summary, ...share });
+  enqueueProjection(context, share, { ...summary, ...share, generation });
+}
+
+function shareGeneration(tx: SqliteExecutor, id: string): number {
+  const row = tx.get("SELECT generation FROM sharing_entries WHERE id = ?", id);
+  return row ? z.object({ generation: z.number() }).parse(row).generation : 0;
 }
 
 export function refreshExplainerShare(context: SyncWriteContext, summary: ExplainerSummary): void {
   const share = readExplainerShare(context.tx, summary.id);
-  if (share) enqueueProjection(context, share, { ...summary, ...share });
+  if (share)
+    enqueueProjection(context, share, {
+      ...summary,
+      ...share,
+      generation: shareGeneration(context.tx, summary.id),
+    });
 }
 
 export function stopExplainerShare(
@@ -156,6 +179,7 @@ interface SharingOptions {
   current: (id: string) => ExplainerSummary | undefined;
   exclusive: <T>(operation: () => Promise<T>) => Promise<T>;
   project: (projection: ExplainerShareProjection) => Promise<void>;
+  workspaceCopies?: ExplainerWorkspaceCopyPort | undefined;
 }
 
 export class ExplainerSharing {
@@ -181,12 +205,13 @@ export class ExplainerSharing {
     id: string,
     target: Pick<ExplainerShare, "workspaceId" | "projectId"> | null,
     expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId">,
-  ): Promise<ExplainerShare | null | "not_found" | "conflict" | "pending"> {
+  ): Promise<ExplainerShare | null | "not_found" | "conflict" | "pending" | "forbidden"> {
     const { sync, sqlite, current, exclusive } = this.options;
     return exclusive(async () => {
       sync.ensureMigrated();
       const summary = current(id);
       if (!summary) return "not_found";
+      await this.retainDeparted({ id });
       const existing = readExplainerShare(sqlite, id);
       if (
         expectedEntry &&
@@ -195,11 +220,29 @@ export class ExplainerSharing {
       )
         return "not_found";
       if (target && existing && existing.workspaceId !== target.workspaceId) return "conflict";
+      const membership =
+        target && this.options.workspaceCopies
+          ? await this.options.workspaceCopies.membership(target.workspaceId, 0)
+          : undefined;
+      if (
+        membership === null ||
+        (membership &&
+          (membership.deleting ||
+            membership.deletedAt !== null ||
+            !membership.role ||
+            membership.role === "guest"))
+      )
+        return "forbidden";
       const next = target ? { ...target, entryId: existing?.entryId ?? crypto.randomUUID() } : null;
       const now = Date.now();
       await sync.write(now, (context) => {
         if (next) {
-          saveExplainerShare(context, summary, next);
+          saveExplainerShare(
+            context,
+            summary,
+            next,
+            existing ? shareGeneration(context.tx, id) : (membership?.generation ?? 0),
+          );
           markExplainerUsed(context, summary, now);
         } else if (existing) stopExplainerShare(context, id, existing);
       });
@@ -209,6 +252,47 @@ export class ExplainerSharing {
         ? "pending"
         : next;
     });
+  }
+
+  reconcileDeparted(workspaceId: string): Promise<void> {
+    return this.options.exclusive(() => this.retainDeparted({ workspaceId }));
+  }
+
+  async retainDeparted(filter: {
+    id?: string;
+    workspaceId?: string;
+    accountPurge?: boolean;
+  }): Promise<void> {
+    const { sync, sqlite, workspaceCopies } = this.options;
+    if (!workspaceCopies) return;
+    sync.ensureMigrated();
+    for (const { id, workspaceId } of readExplainerShareTargets(sqlite)) {
+      if (
+        (filter.id && id !== filter.id) ||
+        (filter.workspaceId && workspaceId !== filter.workspaceId)
+      )
+        continue;
+      const share = readExplainerShare(sqlite, id);
+      if (!share) continue;
+      const generation = shareGeneration(sqlite, id);
+      const membership = await workspaceCopies.membership(workspaceId, generation);
+      const accountPurge = filter.accountPurge || membership?.deleting;
+      if (membership && membership.role && membership.generation === generation && !accountPurge)
+        continue;
+      if (membership && (!accountPurge || membership.role !== "owner")) {
+        const copy = readExplainerWorkspaceCopy(
+          sqlite,
+          id,
+          share,
+          membership.departureName || membership.profileName || "Workspace member",
+        );
+        if (copy) await workspaceCopies.deliver(copy);
+      }
+      await sync.write(Date.now(), ({ tx }) => {
+        tx.run("DELETE FROM sharing_entries WHERE entry_id = ?", share.entryId);
+        tx.run("DELETE FROM sharing_outbox WHERE entry_id = ?", share.entryId);
+      });
+    }
   }
 
   withActiveShare<T>(

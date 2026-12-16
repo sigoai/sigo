@@ -101,6 +101,12 @@ function List({ service, onBack }: { service: URL; onBack: (() => void) | undefi
     const target =
       "entryId" in item ? { id: item.entryId, workspaceId: item.workspaceId } : { id: item.id };
     const date = new Date(item.updatedAt).toLocaleDateString();
+    const author =
+      "authorName" in item
+        ? item.formerMember
+          ? `by ${item.authorName}, former member`
+          : item.authorName
+        : undefined;
     return (
       <ExplainerCard
         key={JSON.stringify(target)}
@@ -110,7 +116,7 @@ function List({ service, onBack }: { service: URL; onBack: (() => void) | undefi
         title={item.title}
         version={item.version}
         thumbnail={item.thumbnail}
-        byline={"authorName" in item ? `${item.authorName} · ${date}` : date}
+        byline={author ? `${author} · ${date}` : date}
         compact={compact}
         onOpen={() => context?.open(target)}
       />
@@ -205,6 +211,10 @@ function Reader({
   const queryData = query.isError ? undefined : query.data;
   const body = queryData?.body;
   const audience = useExplainerAudience(service, accountId, target, !!body);
+  const formerAuthor =
+    body?.audience === "workspace" && body.version.formerMember
+      ? `by ${body.version.authorName}, former member`
+      : undefined;
   const { fontScale } = useWindowDimensions();
   const colors = useThemeColors();
   const followUps = useExplainerDiscussionCount(
@@ -294,7 +304,9 @@ function Reader({
                 <Text className="text-label text-fg">{followUps.data}</Text>
               </View>
             )}
-            <Text className="text-label text-fg">{audience}</Text>
+            <Text className="text-label text-fg">
+              {formerAuthor ? `${audience} · ${formerAuthor}` : audience}
+            </Text>
           </View>
         </>
       ) : (

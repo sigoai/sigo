@@ -27,6 +27,7 @@ import {
 } from "./account-sync-auth.ts";
 import { isActiveAccountLink, readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
+import { accountWorkspaceExplainerBytes } from "./explainer-departures.ts";
 import { handlePublicLink, PUBLIC_LINK_PATH } from "./explainer-public-api.ts";
 import { handleExplainerSharing, searchSharedExplainers } from "./explainer-sharing-api.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
@@ -187,7 +188,16 @@ export async function handleExplainersApi(
   }
   return respond(
     await handleExplainersRequest(boundedRequest, {
-      list: () => store.list(),
+      async list() {
+        const own = await store.list();
+        if (!own.ok) return own;
+        const workspaceBytes = await accountWorkspaceExplainerBytes(
+          db.$client,
+          deps.workspaceStore,
+          accountId,
+        );
+        return { ok: true, value: { ...own.value, bytes: own.value.bytes + workspaceBytes } };
+      },
       async search(query) {
         const [own, shared] = await Promise.all([
           store.search(query),

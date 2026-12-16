@@ -44,14 +44,12 @@ import {
   type EmailRateLimiter,
   type EmailSender,
 } from "@sigo/notifications/email";
-import { sweepLiveActivities } from "@sigo/notifications/gateway";
 import { ENVIRONMENT_LINK_STATUS_PATH, readBootstrapGrantPath } from "@sigo/relay/contract";
 import { readEnvironmentQuota } from "@sigo/relay/server";
 import { isWorkspacesPath } from "@sigo/workspaces/contract";
 import {
   alwaysAllowWorkspaceEntitlement,
   listAccountDeletionBlockingWorkspaces,
-  purgeExpiredWorkspaces,
   type WorkspaceEntitlement,
 } from "@sigo/workspaces/server";
 
@@ -96,9 +94,10 @@ import {
   handleWebhookIngress,
   handleWebhookRouteAction,
 } from "./webhook-api.ts";
-import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store.ts";
+import type { WorkspaceStore } from "./workspace-store.ts";
 import { handleWorkspacesApi } from "./workspaces-api.ts";
 
+export { sweepApi } from "./api-sweep.ts";
 export { CloudEnvironmentDO } from "./cloud-environment.ts";
 export { CollabRoom } from "./collab-room.ts";
 export { ExplainerStore } from "./explainer-store.ts";
@@ -428,33 +427,4 @@ export async function handleApiRequest(
   )
     return withResourcePolicy(new Response(null, { status: 403 }));
   return withResourcePolicy(await route(request, env, relay, options));
-}
-
-async function logFailure(job: string, run: Promise<void>): Promise<void> {
-  try {
-    await run;
-  } catch (error) {
-    console.error(`${job} failed`, error);
-    throw error;
-  }
-}
-
-/**
- * Periodic sweep: zeroed Live Activities ending after 30 minutes, 8-hour expirations, and stale reports do not generate
- * requests on their own, and Workspaces past their 7-day restore window are purged for good (ADR-0045).
- */
-export async function sweepApi(env: ApiEnv): Promise<void> {
-  const db = openDatabase(env.DB);
-  // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
-  const results = await Promise.allSettled([
-    logFailure("Live Activity sweep", sweepLiveActivities({ db, apns: readApns(env) })),
-    logFailure(
-      "Workspace purge",
-      purgeExpiredWorkspaces(db, Date.now(), createWorkspaceStorePort(env.WORKSPACE_STORE)),
-    ),
-  ]);
-  const failures = results.flatMap((result) =>
-    result.status === "rejected" ? [result.reason] : [],
-  );
-  if (failures.length > 0) throw new AggregateError(failures, "API sweep failed");
 }
