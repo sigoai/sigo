@@ -2,14 +2,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createAccountService } from "@sigo/accounts/server";
 import { expect, it } from "vitest";
 import { z } from "zod";
 
+import { openDatabase } from "../src/database.ts";
 import { createTestAccount, createTestSession } from "./accounts.ts";
 import { signEnvRequest } from "./cloud-environment-helpers.ts";
 import { createEnvironment, link } from "./environments.ts";
-import { created } from "./personal-access-tokens.ts";
-import { startService } from "./service.ts";
+import { created, revokeToken } from "./personal-access-tokens.ts";
+import { startService, TEST_AUTH_SECRET } from "./service.ts";
 
 it("authenticates native actor reads and durable requests, and binds approval to the current request", async () => {
   const persistRoot = await mkdtemp(join(tmpdir(), "sigo-agent-access-"));
@@ -144,11 +146,60 @@ it("authenticates native actor reads and durable requests, and binds approval to
     });
     const pat = await created(service, owner.sessionToken, { name: "Agent", expiresInDays: 7 });
     expect((await web("/search?q=Architecture", undefined, pat.token)).status).toBe(403);
+    // Double-space Authorization header must not bypass PAT search denial.
+    const doubleSpaceSearch = await service.fetch(`${base}/search?q=Architecture`, {
+      headers: {
+        Origin: "https://web.test",
+        Authorization: `Bearer  ${pat.token}`,
+      },
+    });
+    expect(doubleSpaceSearch.status).toBe(403);
     expect(await (await web("/search?q=Architecture")).json()).toMatchObject({
       hits: [{ id, version: 1 }],
     });
     expect((await web(`/${id}/read-receipts`, undefined, pat.token)).status).toBe(403);
     expect((await web(`/${id}/read-receipts`, undefined, legacy)).status).toBe(403);
+    // Direct authenticateAppSession must treat invalid/revoked PATs as unauthenticated (undefined), not throw APIError.
+    const revokedPat = await created(service, owner.sessionToken, {
+      name: "Revoked",
+      expiresInDays: 7,
+    });
+    expect((await revokeToken(service, owner.sessionToken, revokedPat.id)).status).toBe(200);
+    const directAccounts = createAccountService(
+      openDatabase(db),
+      {
+        secret: TEST_AUTH_SECRET,
+        serviceOrigin: service.origin.origin,
+        webOrigin: service.webOrigin,
+        relayOrigin: "https://relay.service.test",
+        providers: {},
+      },
+      {
+        blockingWorkspacesBeforeDelete: async () => [],
+        beforeDeleteAccount: async () => undefined,
+      },
+    );
+    expect(
+      await directAccounts.authenticateAppSession(
+        new Request(service.origin, {
+          headers: { Authorization: `Bearer sigo_pat_${"0".repeat(36)}` },
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      await directAccounts.authenticateAppSession(
+        new Request(service.origin, {
+          headers: { Authorization: `Bearer ${revokedPat.token}` },
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      await directAccounts.authenticateAppSession(
+        new Request(service.origin, {
+          headers: { Authorization: `Bearer ${owner.sessionToken}` },
+        }),
+      ),
+    ).toBe(owner.accountId);
     expect(await (await web(`/${id}/read-receipts`)).json()).toMatchObject({
       items: [
         { id, version: 1, actor: read.actor },
@@ -167,6 +218,10 @@ it("authenticates native actor reads and durable requests, and binds approval to
     const unbound = await web(reviewPath, { action: "approve", ...unaffiliated });
     expect(unbound.status).toBe(409);
     expect((await web("", { ...draft, id, html: "<p>New draft.</p>" })).status).toBe(201);
+    // Publishing v2 must settle the stale pending v1 public request immediately.
+    expect(
+      (await web(reviewPath, { action: "decline", requestId: first.requestId, version: 1 })).status,
+    ).toBe(409);
     expect(await (await signed(read)).json()).toMatchObject({
       version: 2,
       provenance: { authorship: "ai", changedFiles: null, commit: draft.origin.repository.commit },

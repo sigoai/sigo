@@ -400,25 +400,28 @@ export function createAuthRuntime(
 ): AuthRuntime {
   const appHandOff = new AsyncLocalStorage<AppHandOffSource>();
   const auth = createAuth(db, config, lifecycle, created, appleSecret, runtime, appHandOff);
+  async function readSession(headers: Headers) {
+    try {
+      return await auth.api.getSession({ headers });
+    } catch (error) {
+      // An unusable personal access token is rejected with 401; callers treat it like a missing session.
+      if (error instanceof APIError && error.status === "UNAUTHORIZED") return undefined;
+      if (error instanceof APIError && error.status === "TOO_MANY_REQUESTS")
+        throw new PersonalAccessTokenRateLimited();
+      throw error;
+    }
+  }
   return {
     async handler(request) {
       const source = await appHandOffSource(db, request);
       return source ? appHandOff.run(source, () => auth.handler(request)) : auth.handler(request);
     },
     async appSessionAccount(headers) {
-      const session = await auth.api.getSession({ headers });
+      const session = await readSession(headers);
       return session?.session.appSession === true ? session.user.id : undefined;
     },
     async sessionAccount(headers) {
-      try {
-        return (await auth.api.getSession({ headers }))?.user.id;
-      } catch (error) {
-        // An unusable personal access token is rejected with 401; callers treat it like a missing session.
-        if (error instanceof APIError && error.status === "UNAUTHORIZED") return undefined;
-        if (error instanceof APIError && error.status === "TOO_MANY_REQUESTS")
-          throw new PersonalAccessTokenRateLimited();
-        throw error;
-      }
+      return (await readSession(headers))?.user.id;
     },
     async verifyAccountToken(token) {
       return (await auth.api.verifyJWT({ body: { token } })).payload?.sub;

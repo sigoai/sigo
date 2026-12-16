@@ -44,9 +44,7 @@ pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: S
             let service = NativeExplainerService::new(&state.state_dir, &request)?;
             let context =
                 classify_native_caller(peer, &state.streams, &service.environment_id).await;
-            if context == AgentContext::Unknown {
-                return Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer());
-            }
+            check_caller_context(&context)?;
             let result = execute(&state, service, request, action, context, peer).await?;
             Ok(NativeExplainerServiceExecuteResponse {
                 result_json: result.to_string().into_bytes(),
@@ -280,6 +278,20 @@ fn link_unavailable() -> Trailer {
     )
 }
 
+fn check_caller_context(context: &AgentContext) -> Result<(), Trailer> {
+    match context {
+        AgentContext::Unknown => {
+            Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer())
+        }
+        AgentContext::Bot => Err(Trailer::error(
+            StatusCode::PermissionDenied,
+            DOMAIN_CODE_PERMISSION_DENIED,
+            "Unbound Bots cannot access Explainers.",
+        )),
+        AgentContext::Ordinary | AgentContext::Agent(_) => Ok(()),
+    }
+}
+
 fn service_error(error: ServiceError) -> Trailer {
     match error {
         ServiceError::Status { status: 404, .. } => Trailer::error(
@@ -304,5 +316,45 @@ fn service_error(error: ServiceError) -> Trailer {
             "explainer_service_unavailable",
             "The Explainer service is unavailable.",
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sigo_channel::rpc::StatusCode;
+    use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
+
+    use super::check_caller_context;
+    use crate::agent_context::{AgentContext, CallerPane};
+    use crate::agents::inbox::TerminalReference;
+
+    #[test]
+    fn check_caller_context_denies_bot_and_unknown_callers_fail_closed() {
+        let bot = check_caller_context(&AgentContext::Bot).expect_err("bot must be denied");
+        assert_eq!(bot.status, StatusCode::PermissionDenied as i32);
+        assert_eq!(bot.domain_code, DOMAIN_CODE_PERMISSION_DENIED);
+
+        let unknown =
+            check_caller_context(&AgentContext::Unknown).expect_err("unknown must fail closed");
+        assert_eq!(unknown.status, StatusCode::FailedPrecondition as i32);
+
+        assert!(check_caller_context(&AgentContext::Ordinary).is_ok());
+        assert!(
+            check_caller_context(&AgentContext::Agent(CallerPane {
+                terminal: TerminalReference {
+                    environment_id: "env-1".to_owned(),
+                    core_id: "core-1".to_owned(),
+                    address: "t1".to_owned(),
+                },
+                root_pid: 100,
+                foreground_pid: Some(200),
+                reported: true,
+                bot_owned: false,
+                parent_address: None,
+                agent: Some("codex".to_owned()),
+                created_at: Some(1_700_000_000_000),
+            }))
+            .is_ok()
+        );
     }
 }

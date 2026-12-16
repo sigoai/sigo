@@ -457,6 +457,8 @@ it("keeps one durable public request per Explainer and fences stale decisions", 
     expect(kernel.agentAccess.listPublicRequests()).toMatchObject([first]);
 
     await request("", "POST", { ...draft, id, html: "<p>Second</p>" });
+    // Publishing v2 settles the stale pending v1 public request immediately.
+    expect(kernel.agentAccess.listPublicRequests()).toEqual([]);
     const second = { ...first, version: 2, requestId: crypto.randomUUID() };
     expect(await kernel.agentAccess.requestPublicLink(second)).toMatchObject({
       ok: true,
@@ -471,11 +473,21 @@ it("keeps one durable public request per Explainer and fences stale decisions", 
       ok: false,
       code: "VERSION_CONFLICT",
     });
-    expect(await kernel.agentAccess.declinePublicRequest(second)).toEqual({
+    // Restoring v1 as v3 also settles the pending v2 public request.
+    expect((await request(`/${id}/versions/1/restore`, "POST", { latestVersion: 2 })).status).toBe(
+      201,
+    );
+    expect(kernel.agentAccess.listPublicRequests()).toEqual([]);
+    const third = { ...first, version: 3, requestId: crypto.randomUUID() };
+    expect(await kernel.agentAccess.requestPublicLink(third)).toMatchObject({
+      ok: true,
+      value: third,
+    });
+    expect(await kernel.agentAccess.declinePublicRequest(third)).toEqual({
       ok: true,
       value: null,
     });
-    expect(await kernel.agentAccess.requestPublicLink(second)).toEqual({
+    expect(await kernel.agentAccess.requestPublicLink(third)).toEqual({
       ok: false,
       code: "VERSION_CONFLICT",
     });

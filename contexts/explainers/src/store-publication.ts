@@ -2,6 +2,7 @@ import type { SqliteStore } from "@sigo/sqlite-store";
 import type { SyncStore } from "@sigo/sync-store";
 import { z } from "zod";
 
+import { settlePublicRequest } from "./agent-access-store.ts";
 import {
   EXPLAINER_COLLECTION,
   explainerThumbnailWidths,
@@ -249,6 +250,7 @@ export async function commitExplainerPublication({
       thumbnail: Number(hasDesktop),
       publicationTerminal,
     };
+    if (previous) settlePublicRequest(context, id);
     refreshExplainerShare(context, summary);
     context.emitChange({
       collection: EXPLAINER_COLLECTION,

@@ -95,7 +95,8 @@ export function redirectDesktopSignIn(request: Request, config: AccountServiceCo
   const query = new URL(request.url).searchParams;
   const state = desktopSignInParamSchema.safeParse(query.get("state"));
   const challenge = desktopSignInParamSchema.safeParse(query.get("code_challenge"));
-  if (!state.success || !challenge.success) return new Response(null, { status: 404 });
+  if (!state.success || !challenge.success || cliLoopbackOrigin(state.data))
+    return new Response(null, { status: 404 });
   if (config.webOrigin) {
     const target = new URL("/login", config.webOrigin);
     target.searchParams.set("service", config.serviceOrigin);
@@ -180,7 +181,7 @@ export function startDesktopSignIn(
   const query = new URL(request.url).searchParams;
   const state = desktopSignInParamSchema.safeParse(query.get("state"));
   const challenge = desktopSignInParamSchema.safeParse(query.get("code_challenge"));
-  if (!state.success || !challenge.success)
+  if (!state.success || !challenge.success || cliLoopbackOrigin(state.data))
     return Promise.resolve(new Response(null, { status: 404 }));
   const parsedProvider = accountProviderSchema.safeParse(provider);
   if (!parsedProvider.success) return Promise.resolve(new Response(null, { status: 404 }));

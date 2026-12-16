@@ -23,6 +23,7 @@ import { sql } from "drizzle-orm";
 import {
   authenticateAccountSyncToken,
   isAllowedAccountSyncOrigin,
+  readBearerToken,
   readWebSocketCredential,
 } from "./account-sync-auth.ts";
 import { isActiveAccountLink, readBoundedText } from "./cloud-api-support.ts";
@@ -128,7 +129,7 @@ export async function handleExplainersApi(
       }),
     );
 
-  const bearer = /^Bearer (.+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const bearer = readBearerToken(request);
   if (pathname === EXPLAINER_SEARCH_PATH && bearer && isPersonalAccessTokenBearer(bearer))
     return respond(new Response(null, { status: 403 }));
 

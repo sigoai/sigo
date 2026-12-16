@@ -476,7 +476,9 @@ impl OperationApprovals {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }
         match context {
-            AgentContext::Unknown => Err(OperationAdmissionError::CallerIdentityUnavailable),
+            AgentContext::Unknown | AgentContext::Bot => {
+                Err(OperationAdmissionError::CallerIdentityUnavailable)
+            }
             AgentContext::Ordinary => Ok(immediate().await),
             AgentContext::Agent(pane) => {
                 let id = Uuid::new_v4().to_string();
@@ -676,6 +678,8 @@ mod tests {
             root_pid: 100,
             foreground_pid: Some(200),
             reported: true,
+            bot_owned: false,
+            parent_address: None,
             agent: Some("claude-code".to_owned()),
             created_at: Some(1_700_000_000_000),
         }

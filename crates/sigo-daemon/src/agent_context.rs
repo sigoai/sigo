@@ -5,11 +5,12 @@
 //! in the chain after querying core to defeat TOCTOU PID reuse, and classifies the caller as
 //! `Ordinary`, `Agent(CallerPane)`, or `Unknown` (fail closed).
 
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use herdr_client::types::{TerminalListParams, TerminalState};
 
-use crate::agents::inbox::TerminalReference;
+use crate::agents::inbox::{BOT_OWNED_TERMINAL_LABEL, TerminalReference};
 use crate::peer::{PeerCredentials, PeerOrigin, ProcessIdentity, read_process_identity};
 use crate::streams::TerminalStreamManager;
 
@@ -24,6 +25,8 @@ pub struct CallerPane {
     pub root_pid: u32,
     pub foreground_pid: Option<u32>,
     pub reported: bool,
+    pub bot_owned: bool,
+    pub parent_address: Option<String>,
     pub agent: Option<String>,
     pub created_at: Option<u64>,
 }
@@ -31,10 +34,12 @@ pub struct CallerPane {
 /// Classification of a local Unix socket caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentContext {
-    /// Confirmed ordinary local process (outside any reported coding-agent pane).
+    /// Confirmed ordinary local process (outside any reported coding-agent or Bot pane).
     Ordinary,
     /// Confirmed process running inside a reported coding-agent pane in local `herdr-core`.
     Agent(CallerPane),
+    /// Confirmed process running inside a Bot-owned terminal (`sigo.bot`) or its descendants.
+    Bot,
     /// Attribution failed or was ambiguous; protected writes MUST fail closed.
     Unknown,
 }
@@ -92,6 +97,59 @@ fn same_process(expected: &ProcessIdentity, current: Option<&ProcessIdentity>) -
         && current.started == expected.started
 }
 
+fn has_bot_label(labels: &BTreeMap<String, String>) -> bool {
+    labels.contains_key(BOT_OWNED_TERMINAL_LABEL)
+        || labels.contains_key("sigo.bot_task")
+        || labels.contains_key("sigo.bot_run")
+}
+
+fn is_bot_owned_terminal(
+    address: &str,
+    by_address: &HashMap<&str, (&BTreeMap<String, String>, Option<&str>)>,
+) -> bool {
+    let mut visited = HashSet::new();
+    let mut current = Some(address);
+    while let Some(addr) = current {
+        if visited.len() >= MAX_ANCESTRY_DEPTH || !visited.insert(addr) {
+            return false;
+        }
+        let Some(&(labels, parent)) = by_address.get(addr) else {
+            return false;
+        };
+        if has_bot_label(labels) {
+            return true;
+        }
+        current = parent;
+    }
+    false
+}
+
+fn pane_is_bot_owned(pane: &CallerPane, panes: &[CallerPane]) -> bool {
+    if pane.bot_owned {
+        return true;
+    }
+    let mut visited = HashSet::new();
+    visited.insert(pane.terminal.address.as_str());
+    let mut current = pane.parent_address.as_deref();
+    while let Some(parent_addr) = current {
+        if visited.len() >= MAX_ANCESTRY_DEPTH || !visited.insert(parent_addr) {
+            return false;
+        }
+        let Some(parent) = panes.iter().find(|candidate| {
+            candidate.terminal.environment_id == pane.terminal.environment_id
+                && candidate.terminal.core_id == pane.terminal.core_id
+                && candidate.terminal.address == parent_addr
+        }) else {
+            return false;
+        };
+        if parent.bot_owned {
+            return true;
+        }
+        current = parent.parent_address.as_deref();
+    }
+    false
+}
+
 /// Classifies an already-verified process ancestry against fresh local `herdr-core` panes.
 pub fn classify_lineage(
     processes: &[ProcessIdentity],
@@ -104,6 +162,10 @@ pub fn classify_lineage(
         .collect();
     if matching.is_empty() {
         return AgentContext::Ordinary;
+    }
+    // Fail closed for Bot-owned terminals (and their descendants) before considering Ordinary or Agent.
+    if matching.iter().any(|pane| pane_is_bot_owned(pane, panes)) {
+        return AgentContext::Bot;
     }
     if matching.len() != 1 {
         return AgentContext::Unknown;
@@ -170,7 +232,17 @@ pub async fn read_caller_panes(
             .await
             .map_err(|_| "Local core directory read failed.")?;
 
-        for term in list.terminals {
+        let by_address: HashMap<&str, (&BTreeMap<String, String>, Option<&str>)> = list
+            .terminals
+            .iter()
+            .filter(|term| !term.address.contains('/'))
+            .map(|term| {
+                let parent = term.parent.as_deref().filter(|p| !p.contains('/'));
+                (term.address.as_str(), (&term.labels, parent))
+            })
+            .collect();
+
+        for term in &list.terminals {
             // Exclude remote Machine targets; their PIDs belong to another host.
             if term.address.contains('/') {
                 continue;
@@ -178,9 +250,10 @@ pub async fn read_caller_panes(
             if term.state != TerminalState::Live {
                 continue;
             }
+            let bot_owned = is_bot_owned_terminal(&term.address, &by_address);
             let root_pid = term.pid.filter(|&p| p > 0);
-            if term.reported && root_pid.is_none() {
-                return Err("Local core is missing a reported pane process.");
+            if (term.reported || bot_owned) && root_pid.is_none() {
+                return Err("Local core is missing a reported or bot-owned pane process.");
             }
             let Some(root_pid) = root_pid else {
                 continue;
@@ -198,15 +271,22 @@ pub async fn read_caller_panes(
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned);
             let created_at = (term.created_ms > 0).then_some(term.created_ms);
+            let parent_address = term
+                .parent
+                .as_deref()
+                .filter(|p| !p.contains('/'))
+                .map(ToOwned::to_owned);
             panes.push(CallerPane {
                 terminal: TerminalReference {
                     environment_id: environment_id.to_owned(),
                     core_id: core_id.clone(),
-                    address: term.address,
+                    address: term.address.clone(),
                 },
                 root_pid,
                 foreground_pid,
                 reported: term.reported,
+                bot_owned,
+                parent_address,
                 agent,
                 created_at,
             });
@@ -302,6 +382,8 @@ mod tests {
             root_pid,
             foreground_pid,
             reported,
+            bot_owned: false,
+            parent_address: None,
             agent: Some("claude-code".to_owned()),
             created_at,
         }
@@ -410,5 +492,70 @@ mod tests {
             classify_lineage(&chain, &[agent_pane, dup], &read),
             AgentContext::Unknown
         );
+    }
+
+    #[test]
+    fn classify_lineage_denies_bot_owned_panes_and_descendants_regardless_of_reported_state() {
+        let mut table = HashMap::new();
+        let root = proc_entry(100, 1, 501, 1_700_000_000_000_000, 200);
+        let agent = proc_entry(200, 100, 501, 1_700_000_001_000_000, 200);
+        let cli = proc_entry(300, 200, 501, 1_700_000_002_000_000, 200);
+        table.insert(100, root.clone());
+        table.insert(200, agent.clone());
+        table.insert(300, cli.clone());
+        let chain = vec![cli, agent, root];
+        let read = |pid: u32| table.get(&pid).cloned();
+
+        // Unreported Bot terminal -> Bot (never Ordinary).
+        let mut unreported_bot = sample_pane(100, Some(200), false, Some(1_700_000_000_500));
+        unreported_bot.bot_owned = true;
+        assert_eq!(
+            classify_lineage(&chain, &[unreported_bot], &read),
+            AgentContext::Bot
+        );
+
+        // Reported Bot terminal -> Bot (never native Agent).
+        let mut reported_bot = sample_pane(100, Some(200), true, Some(1_700_000_000_500));
+        reported_bot.bot_owned = true;
+        assert_eq!(
+            classify_lineage(&chain, &[reported_bot], &read),
+            AgentContext::Bot
+        );
+
+        // Child terminal whose herdr-core parent is Bot-owned -> Bot even when unlabeled and unreported.
+        let mut bot_parent = sample_pane(999, None, false, Some(1_700_000_000_000));
+        bot_parent.terminal.address = "t-bot".to_owned();
+        bot_parent.bot_owned = true;
+        let mut child_pane = sample_pane(100, Some(200), false, Some(1_700_000_000_500));
+        child_pane.terminal.address = "t-child".to_owned();
+        child_pane.parent_address = Some("t-bot".to_owned());
+        assert_eq!(
+            classify_lineage(&chain, &[bot_parent, child_pane], &read),
+            AgentContext::Bot
+        );
+
+        // Child process inside a nested pane whose OS ancestor is a Bot pane -> Bot.
+        let mut os_bot_ancestor = sample_pane(100, None, false, Some(1_700_000_000_000));
+        os_bot_ancestor.terminal.address = "t-bot-os".to_owned();
+        os_bot_ancestor.bot_owned = true;
+        let mut nested_pane = sample_pane(200, Some(200), true, Some(1_700_000_001_000));
+        nested_pane.terminal.address = "t-nested".to_owned();
+        assert_eq!(
+            classify_lineage(&chain, &[os_bot_ancestor, nested_pane], &read),
+            AgentContext::Bot
+        );
+
+        // Core label inheritance handles exited Bot parent -> live child terminal.
+        let mut bot_labels = BTreeMap::new();
+        bot_labels.insert(BOT_OWNED_TERMINAL_LABEL.to_owned(), "bot-123".to_owned());
+        let empty_labels = BTreeMap::new();
+        let mut by_address: HashMap<&str, (&BTreeMap<String, String>, Option<&str>)> =
+            HashMap::new();
+        by_address.insert("t-bot-exited", (&bot_labels, None));
+        by_address.insert("t-live-child", (&empty_labels, Some("t-bot-exited")));
+        by_address.insert("t-normal", (&empty_labels, None));
+        assert!(is_bot_owned_terminal("t-bot-exited", &by_address));
+        assert!(is_bot_owned_terminal("t-live-child", &by_address));
+        assert!(!is_bot_owned_terminal("t-normal", &by_address));
     }
 }
