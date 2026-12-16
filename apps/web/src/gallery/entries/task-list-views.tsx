@@ -11,7 +11,7 @@ import { useState } from "react";
 import { ProjectTaskKanban } from "../../features/tasks/project-task-kanban.tsx";
 import { TaskDisplayMenu } from "../../features/tasks/task-display-menu.tsx";
 import { TaskListGroupHeader } from "../../features/tasks/task-list-group-header.tsx";
-import { flattenGroups } from "../../features/tasks/task-list-items.ts";
+import { flattenGroups, virtualItemKey } from "../../features/tasks/task-list-items.ts";
 import { TaskListRow } from "../../features/tasks/task-list-row.tsx";
 import { cn } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
@@ -132,7 +132,7 @@ function TaskListExample({
           onChangeStatus={noop}
         />
       ) : (
-        flattenGroups(groups, new Set()).map((item) =>
+        flattenGroups(groups, new Set()).map((item, index) =>
           item.kind === "task" ? (
             <TaskListRow
               key={item.task.id}
@@ -172,7 +172,7 @@ function TaskListExample({
             />
           ) : (
             <TaskListGroupHeader
-              key={item.kind === "project-header" ? item.project?.id : item.group.category}
+              key={virtualItemKey(item, index)}
               item={item}
               onToggleClosed={noop}
             />

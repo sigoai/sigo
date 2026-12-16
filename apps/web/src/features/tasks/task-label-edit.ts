@@ -12,6 +12,10 @@ import { formatTaskRef, type WorkspaceTasksContextValue } from "./workspace-task
 
 export interface TaskLabelEdit {
   toggle(id: string, add: boolean): void;
+  replace(changes: {
+    readonly added: readonly string[];
+    readonly removed: readonly string[];
+  }): void;
   create(name: string): void;
   finish(): void;
 }
@@ -84,17 +88,29 @@ export function startTaskLabelEdit({
     });
   }
 
+  function replace({
+    added,
+    removed,
+  }: {
+    readonly added: readonly string[];
+    readonly removed: readonly string[];
+  }) {
+    write(
+      (onLabelChanges) =>
+        updateTaskOptimistically(session, {
+          id: task.id,
+          labelOperationId,
+          onLabelChanges,
+          addLabelIds: added,
+          removeLabelIds: removed,
+        }).confirmed,
+    );
+  }
+
   return {
+    replace,
     toggle(id, add) {
-      write(
-        (onLabelChanges) =>
-          updateTaskOptimistically(session, {
-            id: task.id,
-            labelOperationId,
-            onLabelChanges,
-            ...(add ? { addLabelIds: [id] } : { removeLabelIds: [id] }),
-          }).confirmed,
-      );
+      replace({ added: add ? [id] : [], removed: add ? [] : [id] });
     },
     create(name) {
       write(

@@ -1,45 +1,35 @@
 import {
   EMPTY_TASK_LABEL_FILTER,
-  selectSubTaskProgress,
   type TaskListFilters,
   type TaskListScope,
   type TaskRow,
   type TaskStatusCategory,
 } from "@sigo/tasks/contract";
-import { useFilteredWorkspaceTasks } from "@sigo/tasks/headless";
-import { sortWorkspaceProjects, type WorkspaceProject } from "@sigo/workspaces/contract";
-import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useRef, useState } from "react";
+import type { WorkspaceProject } from "@sigo/workspaces/contract";
+import { useEffect, useMemo, useState } from "react";
 
-import {
-  isActiveProject,
-  useWorkspaceProjects,
-} from "../workspaces/projects/workspace-projects.ts";
-import { ProjectTaskKanban } from "./project-task-kanban.tsx";
 import { TaskBulkBar } from "./task-bulk-bar.tsx";
-import { useTaskDisplayPreferences } from "./task-display-preferences.ts";
+import { useTaskGrouping, useTaskDisplayPreferences } from "./task-display-preferences.ts";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
+import { useTaskLabelSections } from "./task-label-grouping.ts";
 import {
   TaskListEmptyState,
   TaskListFirstLoad,
   WorkspaceTaskListEmptyState,
 } from "./task-list-first-load.tsx";
-import { buildFallbackVirtualRows, itemRowHeight } from "./task-list-items.ts";
+import { TaskListKanban } from "./task-list-kanban.tsx";
 import { taskListRowActions } from "./task-list-row-actions.ts";
 import type { ActiveRowPickerKind } from "./task-list-row.tsx";
-import {
-  hasActiveTaskFilters,
-  TaskListToolbar,
-  type TaskGrouping,
-  type TaskLayout,
-} from "./task-list-toolbar.tsx";
+import { hasActiveTaskFilters, TaskListToolbar, type TaskLayout } from "./task-list-toolbar.tsx";
 import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskBulkActions } from "./use-task-bulk-actions.ts";
 import { useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
+import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
 import { useTaskListRows } from "./use-task-list-rows.ts";
 import { useTaskListSelection } from "./use-task-list-selection.ts";
+import { useTaskListVirtualizer } from "./use-task-list-virtualizer.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Virtualized Workspace Task list matching DeskTaskList (Decisions 0071, 0072, 0073, 0124; SIGO-653).
@@ -131,19 +121,23 @@ function TaskListLoaded({
   useEffect(() => {
     if (linkedLabelId !== undefined) setTaskProjectFilterId(undefined);
   }, [linkedLabelId, setTaskProjectFilterId]);
-  const [grouping, setGrouping] = useState<TaskGrouping>("status");
+  const { grouping, labelGroup, groupByLabel, availableLabelGroups, showCompleted, saveGrouping } =
+    useTaskGrouping(currentAccountId, workspace.id, fixedProjectId, labels.groups);
   const display = useTaskDisplayPreferences();
-  const { items: projectRows } = useWorkspaceProjects(session);
-  const projects = sortWorkspaceProjects(projectRows.filter(isActiveProject));
-  const projectsById = new Map(projects.map((project) => [project.id, project]));
-  const filterId =
-    linkedLabelId === undefined && taskProjectFilterId && projectsById.has(taskProjectFilterId)
-      ? taskProjectFilterId
-      : undefined;
+  const { projects, projectsById, filterId } = useTaskListProjects(
+    session,
+    linkedLabelId === undefined ? taskProjectFilterId : undefined,
+  );
   const projectId = fixedProjectId ?? filterId;
-  const projectFilters = filterId && !fixedProjectId ? [filterId] : undefined;
   const isProjectList = fixedProjectId !== undefined;
-  const displayFilters = { ...filters, labels: labelState.filter, projectIds: projectFilters };
+  const displayFilters = useMemo(
+    () => ({
+      ...filters,
+      labels: labelState.filter,
+      projectIds: filterId && !fixedProjectId ? [filterId] : undefined,
+    }),
+    [filters, labelState.filter, filterId, fixedProjectId],
+  );
 
   function changeFilters({ projectIds, labels: nextLabels, ...next }: TaskListFilters) {
     setClosedOverrides(new Map());
@@ -168,43 +162,50 @@ function TaskListLoaded({
     return () => clearInterval(timer);
   }, [fixedNow]);
   const now = fixedNow ?? clockNow;
-  const filtered = useFilteredWorkspaceTasks(session, {
+  const filtered = useTaskListQuery(session, {
     scope: effectiveScope,
-    list: {
-      subTasks: layout === "kanban" && display.subTasks === "nested" ? "flat" : display.subTasks,
-      collapsedTaskIds: display.collapsedTaskIds,
-    },
+    groupByLabel,
+    layout,
+    display,
     currentAccountId,
-    labelIndex: labelState.index,
-    countLabelOptions: labelState.open,
-    filters: { ...displayFilters, projectIds: projectId ? [projectId] : undefined },
+    labelState,
+    filters: displayFilters,
+    projectId,
     now,
   });
-
-  const tasksById = new Map<string, TaskRow>();
-  for (const task of filtered.tasks) {
-    if (task.deletedAt === null) tasksById.set(task.id, task);
-  }
+  const { tasksById, progressByParent, statusById } = filtered;
   const hasFilters = hasActiveTaskFilters(displayFilters);
   const onlyClosed = hasFilters && filtered.totalCount > 0 && filtered.openCount === 0;
-  const expandedClosed = new Set(
-    filtered.groups
-      .filter((group) => group.isClosed && (closedOverrides.get(group.category) ?? onlyClosed))
-      .map((group) => group.category),
+  const expandedClosed = useMemo(
+    () =>
+      new Set(
+        filtered.groups
+          .filter((group) => group.isClosed && (closedOverrides.get(group.category) ?? onlyClosed))
+          .map((group) => group.category),
+      ),
+    [filtered.groups, closedOverrides, onlyClosed],
   );
-  const progressByParent = selectSubTaskProgress(filtered.tasks, filtered.statuses);
-  const statusById = new Map(filtered.statuses.map((status) => [status.id, status]));
-  const { flatItems, visibleTaskIds, activeTaskId, memberNameById, openTaskCount } =
-    useTaskListRows({
-      groups: filtered.groups,
-      grouping,
-      isProjectList,
-      hasFilters,
-      expandedClosed,
-      projectsById,
-      selectedTaskId,
-      members,
-    });
+  const labelSections = useTaskLabelSections(
+    filtered.groups,
+    labels,
+    labelGroup,
+    groupByLabel,
+    showCompleted,
+    layout === "kanban",
+  );
+  const closedCount = filtered.totalCount - filtered.openCount;
+  const rows = useTaskListRows({
+    groups: filtered.groups,
+    grouping,
+    labelSections: layout === "list" ? labelSections : undefined,
+    isProjectList,
+    hasFilters,
+    expandedClosed,
+    projectsById,
+    selectedTaskId,
+    members,
+  });
+  const { flatItems, activeTaskId, memberNameById } = rows;
 
   const rowActions = taskListRowActions({
     updateTask,
@@ -217,7 +218,8 @@ function TaskListLoaded({
   const selection = useTaskListSelection(
     canMutate && layout === "list",
     filtered.groups,
-    visibleTaskIds,
+    rows.visibleTaskIds,
+    rows.visibleOccurrences,
   );
   const bulk = useTaskBulkActions(
     selection.selected,
@@ -225,35 +227,17 @@ function TaskListLoaded({
     recordWorkspaceUndo,
     selection.clear,
   );
-  const hasSelection = selection.selected.length > 0;
 
-  const scrollRef = useRef<HTMLDivElement>(null);
-  // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual useVirtualizer returns non-memoizable helpers and is not passed to memoized children
-  const virtualizer = useVirtualizer({
-    count: flatItems.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: (index) => itemRowHeight(flatItems[index]),
-    overscan: 12,
-    initialRect: { width: 960, height: 640 },
-  });
-
-  function scrollToTask(taskId: string) {
-    const flatIndex = flatItems.findIndex(
-      (item) => item.kind === "task" && item.task.id === taskId,
-    );
-    if (flatIndex >= 0) {
-      virtualizer.scrollToIndex(flatIndex, { align: "auto" });
-    }
-  }
-
+  const { canvas, scrollToTask } = useTaskListVirtualizer(flatItems, groupByLabel);
   useTaskListKeyboard({
     canMutate,
     newTaskOpen,
     layout,
     projectId,
     flatItems,
-    visibleTaskIds,
+    visibleTaskIds: rows.visibleOccurrences,
     activeTaskId,
+    idsByOccurrence: rows.idsByOccurrence,
     onOpenTask,
     openNewTask,
     deleteTask,
@@ -269,7 +253,7 @@ function TaskListLoaded({
         !event.ctrlKey &&
         !event.altKey
       ) {
-        if (!event.repeat) selection.toggleRow(id, false);
+        if (!event.repeat) selection.toggleRow(id, false, activeTaskId ?? id);
         return true;
       }
       const handled = bulk.handleShortcut(event);
@@ -300,14 +284,6 @@ function TaskListLoaded({
     );
   }
 
-  const measuredRows = virtualizer.getVirtualItems();
-  const fallback =
-    measuredRows.length === 0 && flatItems.length > 0
-      ? buildFallbackVirtualRows(flatItems, 40)
-      : null;
-  const virtualRows = fallback ? fallback.rows : measuredRows;
-  const totalCanvasHeight = fallback ? fallback.totalHeight : virtualizer.getTotalSize();
-
   return (
     <div className="relative flex min-h-0 w-full flex-1 flex-col">
       <TaskListToolbar
@@ -322,7 +298,10 @@ function TaskListLoaded({
         onFiltersChange={changeFilters}
         projects={projects}
         grouping={grouping}
-        onGroupingChange={setGrouping}
+        onGroupingChange={(next) => saveGrouping({ grouping: next })}
+        labelGroups={availableLabelGroups}
+        showCompleted={groupByLabel ? showCompleted : undefined}
+        onShowCompletedChange={(next) => saveGrouping({ showCompleted: next })}
         isProjectList={isProjectList}
         layout={layout}
         subTasks={display.subTasks}
@@ -333,7 +312,7 @@ function TaskListLoaded({
         }}
         statuses={filtered.statuses}
         members={members}
-        openCount={openTaskCount}
+        openCount={filtered.openCount}
         labelFilter={{
           value: labelState.filter,
           open: labelState.open,
@@ -347,15 +326,18 @@ function TaskListLoaded({
         }}
       />
 
-      {onlyClosed && (
+      {onlyClosed && !groupByLabel && (
         <p className="m-0 px-6 py-1.5 text-body text-fg-muted">
           {closedTaskFilterMessage(labelState.filter, labels.byId, labels.groups)}
         </p>
       )}
       {layout === "kanban" && filtered.totalCount > 0 ? (
-        <ProjectTaskKanban
-          key={JSON.stringify([effectiveScope, projectId, displayFilters])}
+        <TaskListKanban
+          viewKey={JSON.stringify([effectiveScope, projectId, displayFilters])}
+          groupKey={grouping}
           groups={filtered.groups}
+          labelSections={labelSections}
+          scopeId={labelGroup?.id}
           tasksById={tasksById}
           progressByParent={progressByParent}
           statuses={filtered.statuses}
@@ -364,10 +346,11 @@ function TaskListLoaded({
           hasFilters={hasFilters}
           onlyClosed={onlyClosed}
           canMutate={canMutate}
+          labels={labels}
           onOpenTask={onOpenTask}
           onChangeStatus={rowActions.handleChangeStatus}
         />
-      ) : flatItems.length === 0 ? (
+      ) : flatItems.length === 0 && !(groupByLabel && closedCount > 0) ? (
         <TaskListEmptyState
           isProjectList={isProjectList}
           hasFilters={hasFilters}
@@ -377,8 +360,17 @@ function TaskListLoaded({
         />
       ) : (
         <TaskListVirtualRows
-          canvas={{ scrollRef, totalCanvasHeight, virtualRows, flatItems }}
+          canvas={canvas}
           selection={selection}
+          completedFooter={
+            groupByLabel && closedCount > 0
+              ? {
+                  count: closedCount,
+                  shown: showCompleted,
+                  toggle: () => saveGrouping({ showCompleted: !showCompleted }),
+                }
+              : undefined
+          }
           display={{
             tasksById,
             projectsById,
@@ -410,7 +402,7 @@ function TaskListLoaded({
         />
       )}
 
-      {hasSelection && (
+      {selection.selected.length > 0 && (
         <TaskBulkBar
           tasks={selection.selected}
           statuses={filtered.statuses}
@@ -427,7 +419,7 @@ function TaskListLoaded({
           notice={toastNotice}
           onUndo={undoLast}
           onDismiss={dismissToast}
-          aboveSelection={hasSelection}
+          aboveSelection={selection.selected.length > 0}
         />
       )}
     </div>

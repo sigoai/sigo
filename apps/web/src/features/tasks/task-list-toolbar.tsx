@@ -27,12 +27,12 @@ import { TaskDisplayMenu } from "./task-display-menu.tsx";
 import { TaskFilterButton, type FilterChoice } from "./task-filter-button.tsx";
 import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskLabelFilterButton, type TaskLabelFilterOptions } from "./task-label-filter.tsx";
+import { type TaskGrouping } from "./task-label-grouping.ts";
 import { DUE_DATE_OPTIONS, FILTER_CHIP_CLASS, toggleInArray } from "./task-list-filters.ts";
 import { TaskProjectOptions } from "./task-project-picker.tsx";
 
 export { hasActiveTaskFilters } from "./task-list-filters.ts";
 
-export type TaskGrouping = "status" | "project";
 export type TaskLayout = "list" | "kanban";
 
 export interface TaskListToolbarProps {
@@ -46,6 +46,9 @@ export interface TaskListToolbarProps {
   readonly openCount: number;
   readonly projects: readonly WorkspaceProject[];
   readonly grouping: TaskGrouping;
+  readonly labelGroups?: Parameters<typeof TaskDisplayMenu>[0]["groups"];
+  readonly showCompleted?: boolean | undefined;
+  readonly onShowCompletedChange?: ((next: boolean) => void) | undefined;
   readonly onGroupingChange: (grouping: TaskGrouping) => void;
   readonly isProjectList: boolean;
   readonly layout: TaskLayout;
@@ -66,6 +69,9 @@ export function TaskListToolbar({
   openCount,
   projects,
   grouping,
+  labelGroups,
+  showCompleted,
+  onShowCompletedChange,
   onGroupingChange,
   isProjectList,
   layout,
@@ -352,11 +358,13 @@ export function TaskListToolbar({
           ))}
         </div>
         <TaskDisplayMenu
-          grouping={
+          grouping={grouping === "project" && layout === "kanban" ? "status" : grouping}
+          groups={labelGroups}
+          showProject={
             !isProjectList && layout === "list" && (projects.length > 0 || grouping === "project")
-              ? grouping
-              : undefined
           }
+          showCompleted={showCompleted}
+          onShowCompletedChange={onShowCompletedChange}
           onGroupingChange={onGroupingChange}
           subTasks={subTasks}
           onSubTasksChange={onSubTasksChange}

@@ -106,6 +106,7 @@ export function TaskLabelControls({
   labels,
   canMutate,
   mode,
+  excludedLabelId,
   open,
   onOpenChange,
 }: {
@@ -113,6 +114,7 @@ export function TaskLabelControls({
   readonly labels: WorkspaceTaskLabels;
   readonly canMutate: boolean;
   readonly mode: "row" | "wide" | "narrow";
+  readonly excludedLabelId?: string | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
@@ -130,8 +132,11 @@ export function TaskLabelControls({
   const assigned = resolveTaskLabels(task.labelIds, labels.byId, labels.groups);
   const isRow = mode === "row";
   const isWide = mode === "wide";
-  const shown = isRow ? assigned.slice(0, 2) : assigned;
-  const extra = isRow ? assigned.slice(2) : [];
+  const displayLabels = excludedLabelId
+    ? assigned.filter(({ id }) => id !== excludedLabelId)
+    : assigned;
+  const shown = isRow ? displayLabels.slice(0, 2) : displayLabels;
+  const extra = isRow ? displayLabels.slice(2) : [];
   if (shown.length === 0 && !canMutate) return null;
 
   function openFrom(button: HTMLButtonElement) {
@@ -203,7 +208,7 @@ export function TaskLabelControls({
       {extra.length > 0 && <MoreTaskLabels labels={extra} />}
     </span>
   );
-  if (!canMutate) return body;
+  if (!canMutate || (isRow && shown.length === 0 && !open)) return body;
   return (
     <Popover open={open} onOpenChange={changeOpen}>
       <PopoverAnchor asChild>{body}</PopoverAnchor>
@@ -274,7 +279,7 @@ function finishTaskLabelEdit(edit: { current: TaskLabelEdit | null }): void {
   current?.finish();
 }
 
-function MoreTaskLabels({ labels }: { readonly labels: readonly TaskLabelRow[] }) {
+export function MoreTaskLabels({ labels }: { readonly labels: readonly TaskLabelRow[] }) {
   return (
     <HoverCard openDelay={0} closeDelay={0}>
       <HoverCardTrigger asChild>

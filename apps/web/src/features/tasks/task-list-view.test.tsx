@@ -1,265 +1,17 @@
-import { TASK_SYNC_COLLECTIONS, tasksCollectionDescriptor } from "@sigo/tasks/client";
-import {
-  DEFAULT_TASK_STATUSES,
-  TASKS_COLLECTION,
-  TASK_STATUSES_COLLECTION,
-  TASK_LABELS_COLLECTION,
-  type TaskLabelRow,
-  type TaskRow,
-} from "@sigo/tasks/contract";
-import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
-import {
-  openWorkspaceSyncSession,
-  type WorkspaceMutationRejection,
-  type WorkspaceSyncSession,
-} from "@sigo/workspaces/headless";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { tasksCollectionDescriptor } from "@sigo/tasks/client";
+import type { TaskRow } from "@sigo/tasks/contract";
+import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { TaskListView } from "./task-list-view.tsx";
-import { WorkspaceNewTaskButton, WorkspaceOfflineStatus } from "./workspace-task-bar-controls.tsx";
-import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
-
-const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
-
-const WORKSPACE: Workspace = {
-  id: "ws-pay",
-  name: "Payments",
-  key: "PAY",
-  color: "tile-1",
-  role: "owner",
-  memberCount: 3,
-  membersCanInvite: true,
-  canInvite: true,
-  version: 1,
-  createdAt: NOW - 86_400_000,
-  updatedAt: NOW - 86_400_000,
-};
-
-const MEMBERS: readonly WorkspaceMember[] = [
-  {
-    accountId: "acc-zio",
-    name: "Zio",
-    role: "owner",
-    joinedAt: NOW - 86_400_000,
-    via: "created",
-    you: true,
-  },
-  {
-    accountId: "acc-mei",
-    name: "Mei",
-    role: "member",
-    joinedAt: NOW - 50_000,
-    via: "invitation",
-    you: false,
-  },
-  {
-    accountId: "acc-sam",
-    name: "Sam Guest",
-    role: "guest",
-    joinedAt: NOW - 40_000,
-    via: "link",
-    you: false,
-  },
-];
-
-function makeLabel(id: string, name: string, description = ""): TaskLabelRow {
-  return {
-    id,
-    name,
-    nameKey: name.toLowerCase(),
-    description,
-    color: "label-gray",
-    groupId: null,
-    mergedIntoId: null,
-    archivedAt: null,
-    deletedAt: null,
-    createdBy: "acc-zio",
-    updatedBy: "acc-zio",
-    createdAt: NOW,
-    updatedAt: NOW,
-  };
-}
-
-function makeTask(
-  overrides: Partial<TaskRow> & { readonly id: string; readonly title: string },
-): TaskRow {
-  return {
-    number: 1,
-    identifier: "PAY-1",
-    statusId: "status_planned",
-    priority: "none",
-    ownerId: null,
-    dueDate: null,
-    descriptionMarkdown: "",
-    descriptionSource: "client",
-    projectId: null,
-    parentTaskId: null,
-    sortKey: null,
-    labelIds: [],
-    createdBy: "acc-zio",
-    createdAt: NOW - 3_600_000,
-    updatedAt: NOW - 600_000,
-    deletedAt: null,
-    deletedBy: null,
-    ...overrides,
-  };
-}
-
-async function createSeededSession(options: {
-  readonly tasks: readonly TaskRow[];
-  readonly labels?: readonly TaskLabelRow[];
-  readonly role?: WorkspaceRole;
-}): Promise<{
-  readonly session: WorkspaceSyncSession;
-  readonly emitRejection: (rejection: WorkspaceMutationRejection) => void;
-}> {
-  const rejectionListeners = new Set<(rejection: WorkspaceMutationRejection) => void>();
-  const session = openWorkspaceSyncSession({
-    workspaceId: WORKSPACE.id,
-    serviceOrigin: "https://api.sigo.sh",
-    getToken: () => "test-token",
-    collections: TASK_SYNC_COLLECTIONS,
-    indexedDB: null,
-    broadcastChannel: null,
-    autoReconnect: false,
-    connectWebSocket: () => new Promise(() => undefined),
-    storage: {
-      loadInitialState: async () => ({
-        seq: 5,
-        workspaceKey: WORKSPACE.key,
-        role: options.role ?? "owner",
-        collections: {
-          [TASK_STATUSES_COLLECTION]: DEFAULT_TASK_STATUSES,
-          [TASKS_COLLECTION]: options.tasks,
-          [TASK_LABELS_COLLECTION]: options.labels ?? [],
-        },
-      }),
-      saveSnapshot: async () => undefined,
-      saveDelta: async () => undefined,
-      clear: async () => undefined,
-    },
-    outbox: {
-      enqueue: async (input) => {
-        const rawPayload =
-          input.payload && typeof input.payload === "object"
-            ? (input.payload as Record<string, unknown>)
-            : {};
-        const taskId = typeof rawPayload["id"] === "string" ? rawPayload["id"] : "t-1";
-        if (input.type === "tasks.delete") {
-          return {
-            mutationId: input.mutationId,
-            seq: 6,
-            deduplicated: false,
-            changes: [
-              {
-                seq: 6,
-                collection: TASKS_COLLECTION,
-                entityId: taskId,
-                op: "delete",
-                payload: null,
-                actorAccountId: "acc-zio",
-                createdAt: NOW,
-              },
-            ],
-            result: {
-              deleted: true,
-              deletedAt: NOW,
-              restoreDeadline: NOW + 30 * 86_400_000,
-            },
-          };
-        }
-        const existing =
-          session.getCollection(tasksCollectionDescriptor).get(taskId) ??
-          options.tasks.find((task) => task.id === taskId) ??
-          makeTask({ id: taskId, title: "Updated" });
-        return {
-          mutationId: input.mutationId,
-          seq: 6,
-          deduplicated: false,
-          changes: [
-            {
-              seq: 6,
-              collection: TASKS_COLLECTION,
-              entityId: taskId,
-              op: "upsert",
-              payload: existing,
-              actorAccountId: "acc-zio",
-              createdAt: NOW,
-            },
-          ],
-          result: {
-            task: existing,
-          },
-        };
-      },
-      pendingCount: () => 0,
-    },
-  });
-  await session.localReady;
-
-  const originalOnRejected = session.onMutationRejected.bind(session);
-  const patchedSession: WorkspaceSyncSession = {
-    ...session,
-    onMutationRejected: (listener) => {
-      rejectionListeners.add(listener);
-      const unsub = originalOnRejected(listener);
-      return () => {
-        rejectionListeners.delete(listener);
-        unsub();
-      };
-    },
-  };
-
-  return {
-    session: patchedSession,
-    emitRejection: (rejection) => {
-      for (const listener of rejectionListeners) listener(rejection);
-    },
-  };
-}
-
-function renderList(options: {
-  readonly session: WorkspaceSyncSession;
-  readonly fixedProjectId?: string;
-  readonly role?: WorkspaceRole;
-  readonly onOpenTask?: (task: TaskRow) => void;
-  readonly initialFirstLoad?: boolean;
-  readonly initialProgress?: { loaded: number; total: number } | null;
-  readonly initialOffline?: boolean;
-  readonly initialPendingCount?: number;
-}) {
-  const workspace: Workspace = {
-    ...WORKSPACE,
-    role: options.role ?? "owner",
-    canInvite: (options.role ?? "owner") !== "guest",
-  };
-  return render(
-    <WorkspaceTasksSyncProvider
-      workspace={workspace}
-      members={MEMBERS}
-      currentAccountId="acc-zio"
-      sessionOverride={options.session}
-      {...(options.initialFirstLoad !== undefined && {
-        initialFirstLoad: options.initialFirstLoad,
-      })}
-      {...(options.initialProgress !== undefined && { initialProgress: options.initialProgress })}
-      {...(options.initialOffline !== undefined && { initialOffline: options.initialOffline })}
-      {...(options.initialPendingCount !== undefined && {
-        initialPendingCount: options.initialPendingCount,
-      })}
-    >
-      <WorkspaceOfflineStatus />
-      <WorkspaceNewTaskButton />
-      <TaskListView
-        onOpenTask={options.onOpenTask ?? vi.fn()}
-        now={NOW}
-        fixedProjectId={options.fixedProjectId}
-      />
-    </WorkspaceTasksSyncProvider>,
-  );
-}
+import {
+  createSeededSession,
+  makeLabel,
+  makeTask,
+  NOW,
+  renderList,
+} from "./task-list-test-fixture.tsx";
 
 describe("TaskListView", () => {
   const sessions: WorkspaceSyncSession[] = [];
@@ -674,6 +426,61 @@ describe("TaskListView", () => {
     await user.click(screen.getByRole("menuitem", { name: "Overdue" }));
     expect(screen.getByText("My urgent task")).toBeVisible();
     expect(screen.queryByText("Mei planned task")).toBeNull();
+  });
+
+  it("groups repeated Tasks by label and counts hidden closed Tasks once", async () => {
+    const { session } = await createSeededSession({
+      labels: [makeLabel("bug", "Bug"), makeLabel("copy", "Copy")],
+      tasks: [
+        makeTask({ id: "both", title: "Update copy", labelIds: ["bug", "copy"] }),
+        makeTask({ id: "bare", title: "New task" }),
+        makeTask({
+          id: "done",
+          title: "Completed copy",
+          statusId: "status_accepted",
+          labelIds: ["bug", "copy"],
+        }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Label$/ }));
+    await user.keyboard("{Escape}");
+    expect(screen.getAllByRole("link", { name: /Update copy/ })).toHaveLength(2);
+    expect(screen.getByText("2 open")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /No labels\s*1/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Completed copy/ })).toBeNull();
+    expect(screen.getByText(/1 completed or canceled Task/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show completed" }));
+    expect(screen.getAllByRole("link", { name: /Completed copy/ })).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
+  });
+
+  it("moves a Kanban card with the keyboard and offers one Undo", async () => {
+    const { session } = await createSeededSession({
+      labels: [makeLabel("bug", "Bug"), makeLabel("copy", "Copy")],
+      tasks: [makeTask({ id: "t-1", title: "Improve error", labelIds: ["bug"] })],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: "Kanban" }));
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Label$/ }));
+    const move = screen.getByRole("button", { name: "Move Improve error to another label column" });
+    move.focus();
+    await user.keyboard("{Enter}");
+    const swap = screen.getByRole("menuitem", { name: "Swap Bug for Copy" });
+    swap.focus();
+    await user.keyboard("{Enter}");
+    expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.labelIds).toEqual(["copy"]);
+    await user.click(screen.getByRole("button", { name: /^Undo/ }));
+    expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.labelIds).toEqual(["bug"]);
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
   });
 
   it("keeps closed Kanban columns independently available by keyboard", async () => {
