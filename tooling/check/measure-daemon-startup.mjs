@@ -9,7 +9,7 @@ import { connectProtoLocalDaemon } from "../tests/proto-backend/index.ts";
 
 let executableArg;
 let budgetP95Ms = 50;
-let sampleCount = 10;
+let sampleCount = 30;
 let warmupCount = 1;
 
 const cliArgs = process.argv.slice(2);
