@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { reportEvidenceKey } from "./explainer-report-intake.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
 
 export const reportDecisionSchema = z.enum(["dismiss", "take_down"]);
@@ -26,11 +27,12 @@ const fields =
   "created_at AS createdAt, operator_id AS operatorId, decision, decided_at AS decidedAt, " +
   "completed_at AS completedAt";
 const queueLimit = 100;
+const INTAKE_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export async function listExplainerReports(db: D1Database): Promise<ReportRow[]> {
   const result = await db
     .prepare(
-      `SELECT ${fields} FROM explainer_reports WHERE completed_at IS NULL ORDER BY created_at, id LIMIT ?`,
+      `SELECT ${fields} FROM explainer_reports WHERE intake_completed_at > 0 AND completed_at IS NULL ORDER BY created_at, id LIMIT ?`,
     )
     .bind(queueLimit)
     .all();
@@ -39,7 +41,7 @@ export async function listExplainerReports(db: D1Database): Promise<ReportRow[]>
 
 export async function readExplainerReport(db: D1Database, id: string): Promise<ReportRow | null> {
   const report = await db
-    .prepare(`SELECT ${fields} FROM explainer_reports WHERE id = ?`)
+    .prepare(`SELECT ${fields} FROM explainer_reports WHERE id = ? AND intake_completed_at > 0`)
     .bind(id)
     .first();
   return report ? reportRowSchema.parse(report) : null;
@@ -93,7 +95,7 @@ export async function decideExplainerReport(
   await db
     .prepare(
       `UPDATE explainer_reports SET decision = ?, operator_id = ?, decided_at = ?, completed_at = ?
-     WHERE id = ? AND decision IS NULL`,
+     WHERE id = ? AND intake_completed_at > 0 AND decision IS NULL`,
     )
     .bind(decision, operatorId, now, decision === "dismiss" ? now : null, id)
     .run();
@@ -106,13 +108,42 @@ export async function decideExplainerReport(
   return completed ? { status: "done", report: completed } : { status: "missing" };
 }
 
+async function purgeInterruptedIntakes(db: D1Database, evidence: R2Bucket): Promise<void> {
+  const cutoff = Date.now() - INTAKE_RETRY_WINDOW_MS;
+  const rows = await db
+    .prepare(
+      `SELECT id FROM explainer_reports
+     WHERE intake_completed_at = 0 OR (intake_completed_at IS NULL AND created_at <= ?)
+     ORDER BY created_at LIMIT ?`,
+    )
+    .bind(cutoff, queueLimit)
+    .all();
+  for (const { id } of z.array(z.object({ id: z.uuid() })).parse(rows.results)) {
+    const fenced = await db
+      .prepare(
+        `UPDATE explainer_reports SET intake_completed_at = 0
+       WHERE id = ? AND (intake_completed_at IS NULL OR intake_completed_at = 0)
+       RETURNING id`,
+      )
+      .bind(id)
+      .first();
+    if (!fenced) continue;
+    await evidence.delete(reportEvidenceKey(id));
+    await db
+      .prepare("DELETE FROM explainer_reports WHERE id = ? AND intake_completed_at = 0")
+      .bind(id)
+      .run();
+  }
+}
+
 export async function sweepExplainerReports(
   db: D1Database,
   stores: DurableObjectNamespace<ExplainerStore>,
+  evidence: R2Bucket | undefined,
 ): Promise<void> {
   const result = await db
     .prepare(
-      `SELECT ${fields} FROM explainer_reports WHERE completed_at IS NULL AND decision = 'take_down'
+      `SELECT ${fields} FROM explainer_reports WHERE intake_completed_at > 0 AND completed_at IS NULL AND decision = 'take_down'
      ORDER BY created_at, id LIMIT ?`,
     )
     .bind(queueLimit)
@@ -129,5 +160,6 @@ export async function sweepExplainerReports(
     .prepare("DELETE FROM explainer_report_limits WHERE expires_at <= ?")
     .bind(Date.now())
     .run();
+  if (evidence) await purgeInterruptedIntakes(db, evidence);
   if (retry) throw new Error("Public Explainer removals are pending retry");
 }

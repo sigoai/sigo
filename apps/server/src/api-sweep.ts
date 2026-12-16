@@ -27,7 +27,10 @@ export async function sweepApi(env: ApiEnv): Promise<void> {
   const results = await Promise.allSettled([
     logFailure("Live Activity sweep", sweepLiveActivities({ db, apns: readApns(env) })),
     logFailure("Explainer departure sweep", sweepExplainerDepartures(env.DB, env.EXPLAINER_STORE)),
-    logFailure("Explainer moderation sweep", sweepExplainerReports(env.DB, env.EXPLAINER_STORE)),
+    logFailure(
+      "Explainer moderation sweep",
+      sweepExplainerReports(env.DB, env.EXPLAINER_STORE, env.EXPLAINER_CONTENT),
+    ),
     logFailure(
       "Workspace purge",
       purgeExpiredWorkspaces(db, Date.now(), createWorkspaceStorePort(env.WORKSPACE_STORE)),

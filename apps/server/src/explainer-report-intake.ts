@@ -94,7 +94,6 @@ export class ExplainerReportIntake
 
       const id = crypto.randomUUID();
       const { accountId, explainerId } = route.data;
-      await evidence.put(reportEvidenceKey(id), JSON.stringify(copy.data));
       await db
         .prepare(
           `INSERT INTO explainer_reports (id, owner_id, explainer_id, slug, version, reason, details, created_at)
@@ -102,6 +101,17 @@ export class ExplainerReportIntake
         )
         .bind(id, accountId, explainerId, slug, copy.data.version, reason, details, Date.now())
         .run();
+      await evidence.put(reportEvidenceKey(id), JSON.stringify(copy.data));
+      const result = await db
+        .prepare(
+          "UPDATE explainer_reports SET intake_completed_at = ? WHERE id = ? AND intake_completed_at IS NULL",
+        )
+        .bind(Date.now(), id)
+        .run();
+      if (result.meta.changes === 0) {
+        await evidence.delete(reportEvidenceKey(id));
+        return "unavailable";
+      }
       return "accepted";
     } catch {
       return "unavailable";

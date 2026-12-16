@@ -11,6 +11,7 @@ export const explainerReports = sqliteTable(
     reason: text().notNull(),
     details: text().notNull(),
     createdAt: integer("created_at").notNull(),
+    intakeCompletedAt: integer("intake_completed_at"),
     operatorId: text("operator_id"),
     decision: text(),
     decidedAt: integer("decided_at"),

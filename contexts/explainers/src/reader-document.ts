@@ -11,6 +11,7 @@ import {
   type ComparedPassages,
   type PassageChange,
 } from "./compare-passages.ts";
+import { PUBLIC_REVIEW_BRIDGE, PUBLIC_REVIEW_BRIDGE_HASH } from "./public-review-bridge.ts";
 import { EXPLAINER_READER_BRIDGE, EXPLAINER_READER_HASH } from "./reader-bridge.ts";
 
 const HTML_TAGS = new Set(
@@ -61,6 +62,15 @@ const SVG_ATTRIBUTES = new Set(
 const EMBEDDED_IMAGE = /^data:image\/(?:png|gif|jpeg|webp|avif|svg\+xml|x-icon)[;,]/i;
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
+
+interface ReviewMarkers {
+  byNode: ReadonlyMap<Node, readonly number[]>;
+  ids: ReadonlySet<number>;
+}
+
+function findingMarker(id: number): string {
+  return `<mark data-sigo-finding="${id}" role="note" aria-label="Finding ${id}" tabindex="-1">${id}</mark>`;
+}
 
 function escape(value: string): string {
   return value
@@ -113,7 +123,7 @@ interface StaticDocument {
 }
 
 function changeMarker({ order, kind }: PassageChange): string {
-  const tag = kind === "added" ? "ins" : "del";
+  const tag = kind === "removed" ? "del" : "ins";
   return `<${tag} data-sigo-change="${order}" data-sigo-change-kind="${kind}">`;
 }
 
@@ -125,12 +135,20 @@ function renderStaticNodes(
   nodes: readonly Node[],
   comparison?: ComparedPassages,
   expandDetails = false,
+  review?: ReviewMarkers,
 ): StaticDocument {
   const pieces: string[] = [];
   const stack: (Node | string)[] = nodes.toReversed();
   let htmlAttributes = "";
   let bodyAttributes = "";
   let colorScheme = "";
+  const placed = new Set<number>();
+  function place(node: Node) {
+    for (const id of review?.byNode.get(node) ?? []) {
+      placed.add(id);
+      pieces.push(findingMarker(id));
+    }
+  }
   while (stack.length) {
     const node = stack.pop();
     if (!node) continue;
@@ -145,6 +163,12 @@ function renderStaticNodes(
       stack.push("</ins>");
     }
     if (tree.isTextNode(node)) {
+      if (
+        !node.parentNode ||
+        !tree.isElementNode(node.parentNode) ||
+        node.parentNode.namespaceURI !== parserHtml.NS.SVG
+      )
+        place(node);
       pieces.push(escape(node.value));
       continue;
     }
@@ -181,11 +205,22 @@ function renderStaticNodes(
       .filter(
         ({ namespace }) => namespace === undefined || namespace === "http://www.w3.org/1999/xlink",
       )
-      .map(({ name, value }) => safeAttribute(tagName, name, value, svg))
+      .map(({ name, value }) =>
+        expandDetails && name === "hidden" && !svg
+          ? " hidden"
+          : safeAttribute(tagName, name, value, svg),
+      )
       .join("");
     if (tagName === "html" && namespaceURI === parserHtml.NS.HTML) htmlAttributes = attributes;
     if (tagName === "body" && namespaceURI === parserHtml.NS.HTML) bodyAttributes = attributes;
     if (allowed) {
+      if (
+        !svg &&
+        !["td", "th", "tr", "tbody", "thead", "tfoot", "col", "colgroup", "source"].includes(
+          tagName,
+        )
+      )
+        place(node);
       pieces.push(
         `<${tagName}${attributes}${expandDetails && !svg && tagName === "details" ? " open" : ""}>`,
       );
@@ -204,6 +239,11 @@ function renderStaticNodes(
     }
   }
   if (comparison) for (const change of comparison.trailing) pieces.push(removedMarkup(change));
+  const unplaced = [...(review?.ids ?? [])].filter((id) => !placed.has(id));
+  if (unplaced.length)
+    pieces.unshift(
+      `<aside aria-label="Other findings">${unplaced.map(findingMarker).join(" ")}</aside>`,
+    );
   return { markup: pieces.join(""), htmlAttributes, bodyAttributes, colorScheme };
 }
 
@@ -235,6 +275,38 @@ export function staticExplainerDocument(html: string, y: number, match?: string)
   );
 }
 
+export function publicReviewDocument(
+  document: DefaultTreeAdapterTypes.Document,
+  markers: ReviewMarkers,
+): string {
+  return readerDocument(
+    renderStaticNodes(document.childNodes, undefined, true, markers),
+    0,
+    undefined,
+    undefined,
+    true,
+  );
+}
+
+export function publicReviewComparison(
+  earlier: string,
+  later: string,
+): { html: string; added: number; removed: number; modified: number } {
+  const passages = comparePassages(earlier, later, true);
+  return {
+    html: readerDocument(
+      renderStaticNodes(passages.document.childNodes, passages, true),
+      0,
+      undefined,
+      undefined,
+      true,
+    ),
+    added: passages.additionCount,
+    removed: passages.removalCount,
+    modified: passages.modificationCount,
+  };
+}
+
 export function publicExplainerDocument(html: string): string {
   const nodes = parse(html, { scriptingEnabled: false }).childNodes;
   return readerDocument(renderStaticNodes(nodes, undefined, true), 0);
@@ -245,10 +317,11 @@ function readerDocument(
   y: number,
   colors?: ExplainerComparisonColors,
   match?: string,
+  review = false,
 ): string {
   const policy = [
     "default-src 'none'",
-    `script-src '${EXPLAINER_READER_HASH}'`,
+    `script-src '${review ? PUBLIC_REVIEW_BRIDGE_HASH : EXPLAINER_READER_HASH}'`,
     "img-src data:",
     "font-src data:",
     "media-src data:",
@@ -265,5 +338,5 @@ function readerDocument(
   const diffMeta = colors
     ? `<meta name="sigo-diff-added"${attr("content", colors.added)}><meta name="sigo-diff-removed"${attr("content", colors.removed)}>`
     : "";
-  return `<!doctype html><html${htmlAttributes}><head><meta charset="utf-8">${colorSchemeMeta}${diffMeta}${searchMeta}<meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="sigo-position" content="${position}"></head><body${bodyAttributes}>${markup}<script>${EXPLAINER_READER_BRIDGE}</script></body></html>`;
+  return `<!doctype html><html${htmlAttributes}><head><meta charset="utf-8">${colorSchemeMeta}${diffMeta}${searchMeta}<meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="sigo-position" content="${position}"></head><body${bodyAttributes}>${markup}<script>${review ? PUBLIC_REVIEW_BRIDGE : EXPLAINER_READER_BRIDGE}</script></body></html>`;
 }

@@ -14,6 +14,7 @@ CREATE TABLE `explainer_reports` (
 	`reason` text NOT NULL,
 	`details` text NOT NULL,
 	`created_at` integer NOT NULL,
+	`intake_completed_at` integer,
 	`operator_id` text,
 	`decision` text,
 	`decided_at` integer,

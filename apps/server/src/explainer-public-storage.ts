@@ -18,9 +18,6 @@ export function publicExplainerStorage(
   accountId: () => string,
 ) {
   return {
-    async get(slug: string) {
-      return (await publicBucket.get(slug))?.json<PublicExplainerCopy>();
-    },
     async put(slug: string, copy: PublicExplainerCopy, explainerId: string) {
       await privateBucket.put(
         publicRoutingKey(slug),

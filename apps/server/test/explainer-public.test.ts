@@ -33,6 +33,47 @@ it("requires review of the current version before making an Explainer public", a
       body: JSON.stringify(payload),
     });
   }
+  const credential = ["ghp", "A".repeat(36)].join("_");
+  const encodedCredential = credential.replace("_", "&#95;");
+  const apiKey = ["sk", "live", "D".repeat(32)].join("_");
+  const privateKey = [
+    ["-----BEGIN", "PRIVATE KEY-----"].join(" "),
+    "generated-test-key-data",
+    ["-----END", "PRIVATE KEY-----"].join(" "),
+  ].join("\n");
+  const blockedPublication = await post("", {
+    title: "Sensitive draft",
+    html: `<!-- ${credential} --><script>const example = "${credential}"</script>
+      <details><summary>Details</summary><p data-credential="${apiKey}">${encodedCredential}</p></details>
+      <template><pre>${privateKey}</pre></template>`,
+    sourceNote: "Based on the published source.",
+  });
+  expect(blockedPublication.status).toBe(201);
+  const blocked = z.object({ id: z.uuid() }).parse(await blockedPublication.json());
+  const blockedPath = `/${blocked.id}/public-link`;
+  const blockedReview = await post(blockedPath, { action: "review", author: false });
+  const blockedPayload = await blockedReview.text();
+  for (const value of [credential, apiKey, "generated-test-key-data"]) {
+    expect(blockedPayload.includes(value)).toBe(false);
+  }
+  const blockedToken = z
+    .object({
+      token: z.uuid(),
+      findings: z.array(z.object({ blocking: z.boolean(), kind: z.string() })),
+    })
+    .parse(JSON.parse(blockedPayload));
+  expect(blockedToken.findings.filter(({ blocking }) => blocking).map(({ kind }) => kind)).toEqual(
+    expect.arrayContaining(["access-token", "api-key", "private-key"]),
+  );
+  expect(blockedToken.findings.filter(({ kind }) => kind === "access-token")).toHaveLength(3);
+  const rejected = await post(blockedPath, {
+    action: "approve",
+    version: 1,
+    token: blockedToken.token,
+  });
+  expect(rejected.status).toBe(422);
+  expect(await rejected.text()).not.toContain(credential);
+
   const input = {
     title: "Replica design",
     html: "<details><summary>Details</summary><p>Immutable version</p></details>",
@@ -91,7 +132,22 @@ it("requires review of the current version before making an Explainer public", a
   const direct = await publicPage(v2.slug, "/content/2");
   expect(direct.headers.get("Content-Security-Policy")).toContain("sandbox allow-scripts");
   expect(await direct.text()).toContain("Immutable version");
-  await post("", { ...input, id, html: "<p>Changed version</p>" });
+  await post("", {
+    ...input,
+    id,
+    html: `<p>Changed version</p><p>Owner: Jane Doe at jane@example.com</p>
+      <p>relay.corp.internal, /home/demo/reader</p><style>.off{display:none}</style><p class="off">Hidden note</p>`,
+  });
+  const uncertain = await post(path, { action: "review", author: true });
+  expect(await uncertain.json()).toMatchObject({
+    blocked: false,
+    findings: expect.arrayContaining(
+      ["email", "internal-host", "local-path", "person-name", "hidden-text"].map((kind) =>
+        expect.objectContaining({ kind, blocking: false }),
+      ),
+    ),
+    comparison: expect.objectContaining({ version: 2 }),
+  });
   expect(await (await publicPage(v2.slug, "/content/2")).text()).toContain("Immutable version");
   const v3 = await approve(3, true);
   expect(v3.slug).toBe(v2.slug);

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "db487a5f-054c-414d-9980-457a3977052c",
+  "id": "85d3fc26-7e9b-4ebc-bb7b-e2ce0babb626",
   "prevId": "d32fb713-b893-48a3-bd56-b234d8006454",
   "tables": {
     "explainer_report_limits": {
@@ -100,6 +100,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "intake_completed_at": {
+          "name": "intake_completed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "operator_id": {

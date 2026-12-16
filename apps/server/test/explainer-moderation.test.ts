@@ -243,3 +243,41 @@ it.each([null, -60_000])(
     expect(response.status).toBe(403);
   },
 );
+
+it("keeps interrupted intake out of the queue and purges its evidence after the retry window", async () => {
+  const operatorId = crypto.randomUUID();
+  const secret = crypto.randomUUID();
+  const { running, worker, url, form, send } = await fixture({
+    SIGO_EXPLAINER_MODERATION_CREDENTIAL: JSON.stringify({
+      operatorId,
+      secret,
+      expiresAt: Date.now() + 60_000,
+    }),
+  });
+  const db = await running.d1();
+  const operator = await createTestAccount(db, { accountId: operatorId });
+  const evidence = await running.miniflare.getR2Bucket("EXPLAINER_CONTENT");
+  const queueResponse = () =>
+    running.fetch(queue, {
+      headers: {
+        Authorization: `Bearer ${operator.sessionToken}`,
+        "X-Sigo-Moderation-Credential": secret,
+      },
+    });
+  await db
+    .prepare(
+      `CREATE TRIGGER reject_report_finalization BEFORE UPDATE OF intake_completed_at ON explainer_reports
+     WHEN NEW.intake_completed_at > 0 BEGIN SELECT RAISE(ABORT, 'Fixture outage'); END`,
+    )
+    .run();
+  const projection = await form();
+  expect((await send(projection!)).status).toBe(503);
+  expect((await evidence.list({ prefix: "moderation-evidence/" })).objects).toHaveLength(1);
+  expect(await (await queueResponse()).json()).toEqual([]);
+
+  await db.prepare("UPDATE explainer_reports SET created_at = 1").run();
+  const api = await running.miniflare.getWorker();
+  expect((await api.scheduled({ cron: "*/5 * * * *" })).outcome).toBe("ok");
+  expect((await evidence.list({ prefix: "moderation-evidence/" })).objects).toHaveLength(0);
+  expect((await worker.fetch(url)).status).toBe(200);
+});

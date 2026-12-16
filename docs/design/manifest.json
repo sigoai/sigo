@@ -10519,17 +10519,15 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/explainers/explainer-public-link.tsx#ExplainerPublicLinkRow"
+        "component": "apps/web/src/features/explainers/explainer-public-link.tsx#ExplainerPublicReview"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
+      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#approves a reviewed version through the Desktop Account proxy @desktop",
       "exceptions": [
         {
-          "state": {
-            "view": "clean|named|secret|suspicious|update"
-          },
-          "what": "Check results and change findings",
-          "reason": "The exact public preview and signed-in approval are wired. Scan results, finding markers, comparison and server enforcement arrive with content checks.",
+          "state": { "view": "clean|named|secret|suspicious|update" },
+          "what": "Live authored preview and review markers",
+          "reason": "The isolated Account fixture supplies its own page and shell. Review markers use the preview's contrast colors, mask credentials completely, and group source-only findings at the top.",
           "ticket": "SIGO-908"
         }
       ]
@@ -10541,17 +10539,15 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/explainers/explainer-public-link.tsx#ExplainerPublicLinkRow"
+        "component": "apps/web/src/features/explainers/explainer-public-link.tsx#ExplainerPublicReview"
       },
       "status": "partial",
       "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
       "exceptions": [
         {
-          "state": {
-            "view": "clean|named|secret|suspicious|update"
-          },
-          "what": "Check results and change findings",
-          "reason": "The exact public preview and signed-in approval are wired. Scan results, finding markers, comparison and server enforcement arrive with content checks.",
+          "state": { "view": "clean|named|secret|suspicious|update" },
+          "what": "Live authored preview and review markers",
+          "reason": "The isolated Account fixture supplies its own page and shell. Review markers use the preview's contrast colors, mask credentials completely, and group source-only findings at the top.",
           "ticket": "SIGO-908"
         }
       ]

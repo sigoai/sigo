@@ -1,4 +1,5 @@
 import type { NamespaceMigrationSet, SqliteStore } from "@sigo/sqlite-store";
+import type { SyncStore } from "@sigo/sync-store";
 import { z } from "zod";
 
 export const publicRemovalMigrations: NamespaceMigrationSet = {
@@ -55,4 +56,54 @@ export function pendingPublicRemovals(sqlite: SqliteStore): PublicRemoval[] {
   return z
     .array(removalSchema)
     .parse(sqlite.all(`SELECT ${columns} FROM explainerremoval_state WHERE applied = 0`));
+}
+
+export async function beginPublicRemoval(
+  sqlite: SqliteStore,
+  sync: SyncStore,
+  request: PublicRemovalCommand,
+  alarm: string,
+  retryMs: number,
+): Promise<PublicRemoval> {
+  const { id, decisionId, reportedSlug } = request;
+  const prior = readPublicRemoval(sqlite, id);
+  if (prior) return prior;
+  const now = Date.now();
+  await sync.write(now, (system) => {
+    system.tx.run(
+      "INSERT INTO explainerremoval_state (id, decision_id, reported_slug, removed_at) VALUES (?, ?, ?, ?)",
+      id,
+      decisionId,
+      reportedSlug,
+      now,
+    );
+    system.tx.run("DELETE FROM explainerpublic_reviews WHERE id = ?", id);
+    system.scheduleAlarm(alarm, now + retryMs);
+  });
+  return { ...request, removedAt: now, applied: 0 };
+}
+
+export async function applyPublicRemoval(
+  sqlite: SqliteStore,
+  bucket: { remove(id: string, slugs: string[]): Promise<void> } | undefined,
+  removal: PublicRemoval,
+  aliases: readonly (string | null | undefined)[],
+): Promise<number | null> {
+  if (!bucket) return null;
+  const slugs = [...new Set(aliases.filter((slug) => typeof slug === "string"))];
+  try {
+    await bucket.remove(removal.id, slugs);
+  } catch {
+    return null;
+  }
+  const appliedAt = Date.now();
+  sqlite.transaction((tx) => {
+    tx.run(
+      "UPDATE explainerremoval_state SET applied = 1, removed_at = ? WHERE id = ?",
+      appliedAt,
+      removal.id,
+    );
+    tx.run("DELETE FROM explainerpublic_links WHERE id = ?", removal.id);
+  });
+  return appliedAt;
 }

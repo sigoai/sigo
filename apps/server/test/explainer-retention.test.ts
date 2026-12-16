@@ -78,6 +78,7 @@ function fixture(render?: ExplainerRenderer, options?: Partial<KernelOptions>) {
     request,
     kernel,
     objects,
+    store,
     thumbnails,
     setDays: (value: ExplainerHistoryDays) => {
       days = value;
@@ -213,7 +214,6 @@ it("publishes the reviewed document without its private thumbnail", async () => 
     }),
     {
       publicBucket: {
-        get: async (slug) => copies.get(slug),
         put: async (slug, copy) => {
           copies.set(slug, copy);
         },
@@ -257,6 +257,70 @@ it("publishes the reviewed document without its private thumbnail", async () => 
     });
     expect([...copies.values()]).toEqual([review]);
   } finally {
+    dispose();
+  }
+});
+
+it("rejects a legacy review and cancels an unverified public projection on alarm", async () => {
+  const copies = new Map<string, PublicExplainerCopy>();
+  let failWrite = true;
+  const { request, kernel, store, alarm, dispose, objects } = fixture(undefined, {
+    publicBucket: {
+      put: async (slug, copy) => {
+        if (failWrite) throw new Error("Public storage unavailable");
+        copies.set(slug, copy);
+      },
+      delete: async (slug) => {
+        copies.delete(slug);
+      },
+      remove: async (_id, slugs) => {
+        for (const slug of slugs) copies.delete(slug);
+      },
+    },
+  });
+  try {
+    vi.setSystemTime(start);
+    const input = {
+      title: "Public guide",
+      html: "<p>Approved body</p>",
+      sourceNote: "Based on the source.",
+    };
+    const { id } = idSchema.parse(await (await request("", "POST", input)).json());
+    async function review() {
+      const result = await kernel.publicLink(id, { action: "review", author: false });
+      if (!result.ok) throw new Error("Review failed");
+      return z.object({ token: z.uuid(), version: z.number() }).parse(result.value);
+    }
+    const legacy = await review();
+    store.run("UPDATE explainerpublic_reviews SET preview_digest = ? WHERE id = ?", "legacy", id);
+    expect(await kernel.publicLink(id, { action: "approve", ...legacy })).toMatchObject({
+      ok: false,
+      code: "VERSION_CONFLICT",
+    });
+    expect(await kernel.publicLink(id, { action: "approve", ...(await review()) })).toMatchObject({
+      ok: false,
+      code: "STORAGE_UNAVAILABLE",
+    });
+    const sourceKey = [...objects.keys()][0];
+    if (!sourceKey) throw new Error("Missing Explainer version");
+    const token = ["ghp", "C".repeat(36)].join("_");
+    objects.set(sourceKey, `<!-- ${token} --><p>Approved body</p>`);
+    failWrite = false;
+    vi.setSystemTime(start + 60_000);
+    await alarm();
+    expect(copies.size).toBe(0);
+    expect(await kernel.publicLink(id)).toMatchObject({ ok: true, value: { link: null } });
+    expect(await kernel.publicLink(id, { action: "approve", ...(await review()) })).toMatchObject({
+      ok: false,
+      code: "PUBLIC_REVIEW_BLOCKED",
+    });
+    await request("", "POST", { ...input, id });
+    expect(await kernel.publicLink(id, { action: "approve", ...(await review()) })).toMatchObject({
+      ok: true,
+      value: { version: 2 },
+    });
+  } finally {
+    vi.useRealTimers();
     dispose();
   }
 });

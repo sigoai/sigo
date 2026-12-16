@@ -18,8 +18,60 @@ export interface PublicExplainerCopy {
   byline: string | null;
 }
 
+export interface PublicReviewFinding {
+  id: number;
+  kind:
+    | "api-key"
+    | "private-key"
+    | "access-token"
+    | "email"
+    | "internal-host"
+    | "local-path"
+    | "person-name"
+    | "hidden-text";
+  location: "page" | "source" | "title" | "byline";
+  blocking: boolean;
+  display: string | null;
+}
+
+const publicReviewFindingSchema: z.ZodType<PublicReviewFinding> = z.object({
+  id: z.number().int().positive(),
+  kind: z.enum([
+    "api-key",
+    "private-key",
+    "access-token",
+    "email",
+    "internal-host",
+    "local-path",
+    "person-name",
+    "hidden-text",
+  ]),
+  location: z.enum(["page", "source", "title", "byline"]),
+  blocking: z.boolean(),
+  display: z.string().max(96).nullable(),
+});
+
+export interface PublicReviewComparison {
+  version: number;
+  html: string;
+  added: number;
+  removed: number;
+  modified: number;
+}
+
+const publicReviewComparisonSchema: z.ZodType<PublicReviewComparison> = z.object({
+  version: z.number().int().positive(),
+  html: z.string(),
+  added: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative(),
+  modified: z.number().int().nonnegative(),
+});
+
 export interface PublicLinkReview extends PublicExplainerCopy {
   token: string;
+  blocked: boolean;
+  findings: PublicReviewFinding[];
+  comparison: PublicReviewComparison | null;
 }
 export interface PublicLinkStatus extends PublicLinkSummary {
   origin: string;
@@ -48,6 +100,9 @@ export const publicExplainerCopySchema: z.ZodType<PublicExplainerCopy> = z.objec
 export const publicLinkReviewSchema: z.ZodType<PublicLinkReview> = z.object({
   ...publicCopyShape,
   token: z.uuid(),
+  blocked: z.boolean(),
+  findings: z.array(publicReviewFindingSchema),
+  comparison: publicReviewComparisonSchema.nullable(),
 });
 
 export type PublicLinkCommand =
