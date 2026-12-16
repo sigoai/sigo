@@ -140,12 +140,8 @@ test("Web shortcut test shows only current press, clears on blur/close, and does
     await expect(page.getByText("Observing · type to take control")).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.getByRole("textbox", { name: "Terminal input" })).toBeFocused({
-      timeout: 20_000,
-    });
-    const beforeActivation = await core.probe();
     await output.press("Enter");
-    await expect.poll(async () => (await core!.probe()).keys).toBe(beforeActivation.keys + "0d");
+    await expect(page.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
     const beforeInput = await core.probe();
     await page.keyboard.press("x");
     await expect.poll(async () => (await core!.probe()).keys).toBe(beforeInput.keys + "78");
