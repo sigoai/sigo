@@ -120,7 +120,8 @@ export async function startProjectAcceptance(
       const page = await app.firstWindow();
       await page.setViewportSize(projectViewport);
       await page.emulateMedia({ colorScheme: "light" });
-      await signInDesktop(app, page, server, github);
+      // Keyboard activation keeps the normal authorization flow independent of Electron window focus.
+      await signInDesktop(app, page, server, github, "keyboard");
       await expect(page.getByRole("region", { name: "Account" })).toContainText("Mei");
       await page.goto(workspaceUrl(page.url()));
       return page;

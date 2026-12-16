@@ -12,11 +12,13 @@ import {
   type TaskLabelGroupFilterOption,
   type TaskLabelRow,
 } from "@sigo/tasks/contract";
-import { Check, ChevronDown, X } from "lucide-react";
-import { Fragment, useId, useRef, useState, type ReactNode } from "react";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import { ChevronDown, X } from "lucide-react";
+import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { cn, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.ts";
 import { TaskLabelDot } from "./task-label-chip.tsx";
+import { FilterOptionRow, type LabelOption } from "./task-label-filter-option.tsx";
 import { FILTER_CHIP_CLASS } from "./task-list-filters.ts";
 import { isTaskComposingKey } from "./task-undo-stack.ts";
 
@@ -26,11 +28,6 @@ const matches: Record<TaskLabelMatchMode, string> = {
   none: "none of",
 };
 const noLabels = { id: null, name: "No labels", nameKey: "no labels" } as const;
-type LabelOption =
-  | TaskLabelRow
-  | typeof noLabels
-  | { readonly name: string; readonly id: TaskLabelGroupFilterOption };
-
 export interface TaskLabelFilterOptions {
   readonly value: TaskLabelFilter;
   readonly open: boolean;
@@ -159,39 +156,94 @@ function TaskLabelFilterPicker({
 }: TaskLabelFilterOptions) {
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<TaskLabelMatchMode>("any");
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState<string>();
   const key = taskLabelNameKey(query);
-  const matchingLabels = labels
-    .filter(
-      (label) =>
-        isCanonicalTaskLabel(label) &&
-        (label.nameKey.includes(key) ||
-          taskLabelNameKey(label.description).includes(key) ||
-          (label.groupId !== null && groups.get(label.groupId)?.nameKey.includes(key))),
-    )
-    .sort((a, b) => compareGroupedTaskLabels(a, b, groups));
-  const archived = matchingLabels.filter(({ archivedAt }) => archivedAt !== null);
-  const activeLabels = matchingLabels.filter(({ archivedAt }) => archivedAt === null);
-  const groupRows: LabelOption[] = [];
-  for (const group of [...groups.values()].sort(compareTaskLabels)) {
-    const id = groupOptions?.get(group.id);
-    if (id && (!key || group.nameKey.includes(key))) groupRows.push({ name: group.name, id });
-    groupRows.push(...activeLabels.filter(({ groupId }) => groupId === group.id));
-  }
-  const visible: LabelOption[] = [
-    ...(noLabels.nameKey.includes(key) ? [noLabels] : []),
-    ...groupRows,
-    ...activeLabels.filter(({ groupId }) => groupId === null || !groups.has(groupId)),
-    ...archived,
-  ];
+  const { visible, firstArchivedId } = useMemo(() => {
+    const matchingLabels = labels
+      .filter(
+        (label) =>
+          isCanonicalTaskLabel(label) &&
+          (label.nameKey.includes(key) ||
+            taskLabelNameKey(label.description).includes(key) ||
+            (label.groupId !== null && groups.get(label.groupId)?.nameKey.includes(key))),
+      )
+      .sort((a, b) => compareGroupedTaskLabels(a, b, groups));
+    const archived = matchingLabels.filter(({ archivedAt }) => archivedAt !== null);
+    const activeLabels = matchingLabels.filter(({ archivedAt }) => archivedAt === null);
+    const groupRows: LabelOption[] = [];
+    for (const group of [...groups.values()].sort(compareTaskLabels)) {
+      const id = groupOptions?.get(group.id);
+      if (id && (!key || group.nameKey.includes(key))) groupRows.push({ name: group.name, id });
+      groupRows.push(...activeLabels.filter(({ groupId }) => groupId === group.id));
+    }
+    const options: LabelOption[] = [
+      ...(noLabels.nameKey.includes(key) ? [noLabels] : []),
+      ...groupRows,
+      ...activeLabels.filter(({ groupId }) => groupId === null || !groups.has(groupId)),
+      ...archived,
+    ];
+    return { visible: options, firstArchivedId: archived[0]?.id };
+  }, [key, labels, groups, groupOptions]);
   const heldBy = new Map<string, TaskLabelMatchMode>();
   for (const candidate of TASK_LABEL_MATCH_MODES) {
     for (const id of value[candidate]) heldBy.set(taskLabelFilterOptionKey(id), candidate);
   }
   const active = visible.find(({ id }) => taskLabelFilterOptionKey(id) === activeId) ?? visible[0];
   const optionId = (id: TaskLabelFilterOption) => listId + "-" + taskLabelFilterOptionKey(id);
+  const activeIndex = active ? visible.indexOf(active) : -1;
+  const virtual = visible.length > 60;
+  // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- The virtualizer is read in this component only.
+  const virtualizer = useVirtualizer({
+    enabled: virtual,
+    count: visible.length,
+    getScrollElement: () => list.current,
+    getItemKey: (index) => taskLabelFilterOptionKey(visible[index]?.id ?? null),
+    estimateSize: (index) => (visible[index]?.id === firstArchivedId ? 50 : 30),
+    initialRect: { width: 300, height: 315 },
+    overscan: 5,
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      if (activeIndex >= 0 && !indexes.includes(activeIndex)) {
+        indexes.push(activeIndex);
+        indexes.sort((left, right) => left - right);
+      }
+      return indexes;
+    },
+  });
+
+  const renderOption = (index: number) => {
+    const label = visible[index];
+    if (!label) return null;
+    const holder = heldBy.get(taskLabelFilterOptionKey(label.id));
+    const id = optionId(label.id);
+    return (
+      <Fragment key={id}>
+        {label.id === firstArchivedId && (
+          <div role="presentation" className="px-2.5 pt-2 text-label font-semibold text-fg-subtle">
+            Archived
+          </div>
+        )}
+        <FilterOptionRow
+          label={label}
+          id={id}
+          index={index}
+          optionCount={virtual ? visible.length : undefined}
+          count={counts.get(label.id) ?? 0}
+          active={active?.id === label.id}
+          checked={holder === mode}
+          heldElsewhere={holder && holder !== mode ? matches[holder] : undefined}
+          groupName={
+            "groupId" in label && label.groupId !== null
+              ? groups.get(label.groupId)?.name
+              : undefined
+          }
+        />
+      </Fragment>
+    );
+  };
 
   function toggle(id: TaskLabelFilterOption) {
     const itemKey = taskLabelFilterOptionKey(id);
@@ -223,6 +275,7 @@ function TaskLabelFilterPicker({
           onChange={(event) => {
             setQuery(event.currentTarget.value);
             setActiveId(undefined);
+            if (list.current) list.current.scrollTop = 0;
           }}
           onKeyDown={(event) => {
             if (isTaskComposingKey(event)) return;
@@ -232,11 +285,15 @@ function TaskLabelFilterPicker({
             }
             if ((event.key === "ArrowDown" || event.key === "ArrowUp") && active) {
               event.preventDefault();
-              const index = visible.indexOf(active) + (event.key === "ArrowDown" ? 1 : -1);
+              const index = activeIndex + (event.key === "ArrowDown" ? 1 : -1);
               const next = visible[index];
               if (next) {
                 setActiveId(taskLabelFilterOptionKey(next.id));
-                document.getElementById(optionId(next.id))?.scrollIntoView?.({ block: "nearest" });
+                if (virtual) virtualizer.scrollToIndex(index, { align: "auto" });
+                else
+                  document
+                    .getElementById(optionId(next.id))
+                    ?.scrollIntoView?.({ block: "nearest" });
               }
             }
           }}
@@ -249,6 +306,7 @@ function TaskLabelFilterPicker({
             onClick={() => {
               setQuery("");
               setActiveId(undefined);
+              if (list.current) list.current.scrollTop = 0;
               input.current?.focus();
             }}
           >
@@ -306,76 +364,40 @@ function TaskLabelFilterPicker({
       </div>
       <div
         id={listId}
+        ref={list}
         role="listbox"
         aria-label="Labels"
         aria-multiselectable="true"
         className="max-h-84 overflow-y-auto p-1"
+        onClick={(event) => {
+          if (!(event.target instanceof Element)) return;
+          const target = event.target.closest<HTMLElement>("[data-label-filter-option]");
+          const item = visible[Number(target?.dataset.labelFilterOption)];
+          if (item) toggle(item.id);
+        }}
       >
-        {visible.map((label) => {
-          const isArchived = "archivedAt" in label && label.archivedAt !== null;
-          const holder = heldBy.get(taskLabelFilterOptionKey(label.id));
-          const checked = holder === mode;
-          const count = counts.get(label.id) ?? 0;
-          const heldElsewhere = holder && holder !== mode ? matches[holder] : undefined;
-          return (
-            <Fragment key={optionId(label.id)}>
-              {label.id === archived[0]?.id && (
-                <div
-                  role="presentation"
-                  className="px-2.5 pt-2 text-label font-semibold text-fg-subtle"
-                >
-                  Archived
-                </div>
-              )}
-              <button
-                id={optionId(label.id)}
-                type="button"
-                role="option"
-                tabIndex={-1}
-                aria-selected={checked}
-                aria-label={
-                  label.name +
-                  (isArchived ? ", archived" : "") +
-                  (heldElsewhere ? ", " + heldElsewhere : "") +
-                  ", " +
-                  count +
-                  (count === 1 ? " open Task" : " open Tasks")
-                }
-                className={cn(
-                  "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2.5 text-left text-body text-fg-on-popover hover:bg-fill-hover",
-                  active?.id === label.id && "bg-fill-hover",
-                )}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => toggle(label.id)}
+        {virtual ? (
+          <div
+            role="presentation"
+            className="relative"
+            style={{ height: virtualizer.getTotalSize() }}
+          >
+            {virtualizer.getVirtualItems().map(({ index, start, key: itemKey }) => (
+              <div
+                key={itemKey}
+                role="presentation"
+                data-index={index}
+                ref={virtualizer.measureElement}
+                className="absolute inset-x-0 top-0"
+                style={{ transform: `translateY(${start}px)` }}
               >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "grid size-4 flex-none place-items-center rounded-inner",
-                    checked ? "bg-fill-primary text-fg-on-primary" : "border border-line-control",
-                  )}
-                >
-                  {checked && <Check className="size-2.5" />}
-                </span>
-                {"color" in label && <TaskLabelDot color={label.color} archived={isArchived} />}
-                <span className="min-w-0 flex-1 truncate" title={label.name}>
-                  {label.name}
-                </span>
-                {"groupId" in label && label.groupId !== null && groups.has(label.groupId) && (
-                  <span className="min-w-0 truncate text-label text-fg-subtle">
-                    {groups.get(label.groupId)?.name}
-                  </span>
-                )}
-                {heldElsewhere && (
-                  <span className="flex-none text-label text-fg-muted">{heldElsewhere}</span>
-                )}
-                <span className="min-w-4 flex-none text-right text-label text-fg-subtle tabular-nums">
-                  {count}
-                </span>
-              </button>
-            </Fragment>
-          );
-        })}
+                {renderOption(index)}
+              </div>
+            ))}
+          </div>
+        ) : (
+          visible.map((_, index) => renderOption(index))
+        )}
         {visible.length === 0 && <p className="m-0 p-2 text-body text-fg-muted">No labels match</p>}
       </div>
     </>

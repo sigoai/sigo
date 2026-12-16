@@ -218,8 +218,7 @@ function TaskListLoaded({
   const selection = useTaskListSelection(
     canMutate && layout === "list",
     filtered.groups,
-    rows.visibleTaskIds,
-    rows.visibleOccurrences,
+    rows.getRowOrder,
   );
   const bulk = useTaskBulkActions(
     selection.selected,
@@ -236,9 +235,9 @@ function TaskListLoaded({
     layout,
     projectId,
     flatItems,
-    visibleTaskIds: rows.visibleOccurrences,
+    getRowOrder: rows.getRowOrder,
     activeTaskId,
-    idsByOccurrence: rows.idsByOccurrence,
+    activeRowId: rows.activeRowId,
     onOpenTask,
     openNewTask,
     deleteTask,

@@ -124,32 +124,12 @@ export function TaskLabelKanban(props: LabelBoardProps) {
           moveMenu={
             canMutate
               ? (task) => (
-                  <DropdownMenu modal={false}>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label={`Move ${task.title} to another label column`}
-                        className="relative z-10 grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-muted outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
-                      >
-                        <Ellipsis aria-hidden="true" className="size-4" />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent aria-label="Move to label column" align="end">
-                      {sections.map((destination) => {
-                        const move = getMove(task.id, column, destination);
-                        return (
-                          move && (
-                            <DropdownMenuItem
-                              key={destination.label?.id ?? "no-labels"}
-                              onSelect={() => commit(task.id, column, destination)}
-                            >
-                              {move.preview}
-                            </DropdownMenuItem>
-                          )
-                        );
-                      })}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <LabelColumnMoveMenu
+                    title={task.title}
+                    destinations={sections}
+                    planMove={(destination) => getMove(task.id, column, destination)}
+                    onMove={(destination) => commit(task.id, column, destination)}
+                  />
                 )
               : undefined
           }
@@ -168,6 +148,50 @@ export function TaskLabelKanban(props: LabelBoardProps) {
       </div>
       {last && renderColumn(last)}
     </section>
+  );
+}
+
+function LabelColumnMoveMenu({
+  title,
+  destinations,
+  planMove,
+  onMove,
+}: {
+  readonly title: string;
+  readonly destinations: readonly TaskLabelSection[];
+  readonly planMove: (destination: TaskLabelSection) => ReturnType<typeof planLabelColumnMove>;
+  readonly onMove: (destination: TaskLabelSection) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const seenMoves = new Set<string>();
+  return (
+    <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Move ${title} to another label column`}
+          className="relative z-10 grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-muted outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+        >
+          <Ellipsis aria-hidden="true" className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent aria-label="Move to label column" align="end">
+        {open &&
+          destinations.map((destination) => {
+            const move = planMove(destination);
+            if (!move) return null;
+            // A card already in another column can reach the same labels through several drop targets.
+            const key = JSON.stringify([move.added, move.removed]);
+            if (seenMoves.has(key)) return null;
+            seenMoves.add(key);
+            return (
+              <DropdownMenuItem key={key} onSelect={() => onMove(destination)}>
+                {move.preview}
+              </DropdownMenuItem>
+            );
+          })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

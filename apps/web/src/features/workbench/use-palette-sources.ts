@@ -53,7 +53,7 @@ export interface PaletteSources {
 export function usePaletteSources(input: PaletteSourcesInput): PaletteSources {
   const { open, computers, query, scope, accountId, memory } = input;
   const computerItems = useComputerPaletteItems(computers, open);
-  const tasks = useTaskPaletteSource();
+  const tasks = useTaskPaletteSource(open);
   const workspaceItems = useWorkspacePaletteItems();
   // Settings pages this shell shows, the same list as the Settings dialog navigation.
   const local = useWorkbench().localEnvironmentId !== undefined;

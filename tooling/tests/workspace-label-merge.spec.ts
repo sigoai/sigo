@@ -13,11 +13,23 @@ async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
       groupId: "type",
       labelIds: ["bug", "feature", "improvement"],
     });
-    await mutate("taskLabels.create", { id: "bugs", name: "Bugs" });
-    await mutate("taskLabels.create", { id: "checkout", name: "Checkout" });
+    await mutate("taskLabels.create", { id: "bugs", name: "Bugs", color: "label-yellow" });
+    await mutate("taskLabels.create", { id: "checkout", name: "Checkout", color: "label-blue" });
     await mutate("tasks.create", { id: "a", title: "Source only", labelIds: ["bugs"] });
     await mutate("tasks.create", { id: "b", title: "Target only", labelIds: ["bug"] });
     await mutate("tasks.create", { id: "ab", title: "Both labels", labelIds: ["bug", "bugs"] });
+    for (const [labelId, count] of [
+      ["bugs", 2],
+      ["bug", 7],
+    ] as const) {
+      for (let index = 1; index <= count; index += 1) {
+        await mutate("tasks.create", {
+          id: `${labelId}-${index}`,
+          title: `Payment regression ${labelId} ${index}`,
+          labelIds: [labelId],
+        });
+      }
+    }
 
     const page = await fixture.openMember();
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
@@ -34,6 +46,8 @@ async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
       "Change color",
       "Move to group",
       "Merge into…",
+      "Archive",
+      "Delete",
     ]);
     await page.getByRole("menuitem", { name: "Merge into…" }).click();
     const picker = page.getByRole("dialog", { name: "Merge Bugs into" });
@@ -48,16 +62,16 @@ async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
     await expect(suggested).not.toHaveAttribute("aria-selected", /.+/);
     await expect(picker.getByRole("option", { name: "Bugs", exact: true })).toHaveCount(0);
     await expect(
-      picker.getByText("2 Tasks with Bugs will show Bug.", { exact: true }),
+      picker.getByText("4 Tasks with Bugs will show Bug.", { exact: true }),
     ).toBeVisible();
     await captureProjectDesign(page, platform, "DeskWorkspaceLabels", { state: "merge" });
     await captureProjectDesign(picker, platform, "LabelPicker", { state: "merge" });
     await input.press("Enter");
     await expect(picker).toBeHidden();
     await expect(row("Bugs")).toHaveCount(0);
-    await expect(row("Bug").getByRole("link", { name: "3 Tasks with Bug" })).toBeVisible();
+    await expect(row("Bug").getByRole("link", { name: "12 Tasks with Bug" })).toBeVisible();
     await expect(notice).toContainText("Bugs merged into Bug");
-    await expect(notice).toContainText("3 Tasks now show Bug.");
+    await expect(notice).toContainText("12 Tasks now show Bug.");
     await captureProjectDesign(
       page,
       platform,
@@ -67,7 +81,7 @@ async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
       { includeTaskToast: true },
     );
     await notice.getByRole("button", { name: /^Undo/ }).click();
-    await expect(row("Bugs").getByRole("link", { name: "2 Tasks with Bugs" })).toBeVisible();
+    await expect(row("Bugs").getByRole("link", { name: "4 Tasks with Bugs" })).toBeVisible();
 
     await row("Bugs").getByRole("button", { name: "Bugs", exact: true }).click();
     await settings.getByRole("textbox", { name: "Name", exact: true }).fill("bug");
@@ -97,7 +111,7 @@ async function verifyLabelMerge(browser: Browser, platform: ProjectPlatform) {
       undefined,
       { includeTaskToast: true },
     );
-    await row("Bug").getByRole("link", { name: "3 Tasks with Bug" }).click();
+    await row("Bug").getByRole("link", { name: "12 Tasks with Bug" }).click();
     await expect(settings).toBeHidden();
     const sourceTask = page.getByRole("link", { name: /Source only/ });
     await expect(sourceTask).toBeVisible();

@@ -2660,7 +2660,17 @@
         "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result in Electron @desktop"
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "labels-mixed|labels-similar|labels-long|labels-empty"
+          },
+          "what": "The shared footer shows Keyboard shortcuts. The search field keeps the Computer scope control.",
+          "reason": "Keyboard shortcuts remain discoverable from the shared footer, and the Computer scope remains available when the results span Workspaces and Computers.",
+          "ticket": "SIGO-940"
+        }
+      ]
     },
     {
       "board": "DeskPalette",
@@ -2672,7 +2682,17 @@
         "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result"
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result",
+      "exceptions": [
+        {
+          "state": {
+            "view": "labels-mixed|labels-similar|labels-long|labels-empty"
+          },
+          "what": "The shared footer shows Keyboard shortcuts.",
+          "reason": "Keyboard shortcuts remain discoverable from the shared footer in every result state.",
+          "ticket": "SIGO-940"
+        }
+      ]
     },
     {
       "board": "DeskWorktrees",
@@ -8431,17 +8451,7 @@
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels in Electron @desktop",
-      "exceptions": [
-        {
-          "state": {
-            "state": "restore"
-          },
-          "what": "The Restore option uses the shared picker row and displays the runtime archive date from the fixture.",
-          "reason": "The picker uses the anchored popover frame and the fixture archives a real label during the test.",
-          "ticket": "SIGO-937"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels in Electron @desktop"
     },
     {
       "board": "LabelPicker",
@@ -8477,17 +8487,7 @@
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels",
-      "exceptions": [
-        {
-          "state": {
-            "state": "restore"
-          },
-          "what": "The Restore option uses the shared picker row and displays the runtime archive date from the fixture.",
-          "reason": "The picker uses the anchored popover frame and the fixture archives a real label during the test.",
-          "ticket": "SIGO-937"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-label-lifecycle.spec.ts#archives, deletes, and restores Workspace labels"
     },
     {
       "board": "LabelPicker",

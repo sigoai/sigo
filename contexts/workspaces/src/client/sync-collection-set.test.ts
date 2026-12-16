@@ -3,6 +3,8 @@ import { EventEmitter, on } from "node:events";
 
 import {
   defineSyncCollection,
+  getInternalTanStackCollection,
+  isSyncCollectionReady,
   openSyncSession,
   syncEventSchema,
   type SyncEvent,
@@ -164,6 +166,52 @@ describe("Sync client optimistic set changes", () => {
       expect(rows.get(rowId)).toEqual({ id: rowId, title: "Remote title", members: remote });
     },
   );
+
+  it("opens the collection mirror on an optimistic cached replica and follows remote changes and rollback", async () => {
+    const response = Promise.withResolvers<Awaited<ReturnType<Mutate>>>();
+    const server = createTestServer(["Initial member"], () => response.promise);
+    const db = new IDBFactory();
+    const first = openSession(server.transport, db);
+    await first.ready;
+    server.setOnline(false);
+    await expect.poll(() => first.getStatus()).toBe("disconnected");
+    const queued = editMembers(first, "cached-members", { add: ["Pending member"] });
+    void queued.catch(() => undefined);
+    await expect.poll(() => first.getPendingCount()).toBe(1);
+    first.close();
+
+    const restarted = openSession(server.transport, db);
+    await restarted.localReady;
+    const rows = restarted.getCollection(descriptor);
+    const cached = { id: rowId, title: "Initial", members: ["Initial member", "Pending member"] };
+    expect(isSyncCollectionReady(rows)).toBe(true);
+    expect(rows.get(rowId)).toEqual(cached);
+    const mirror = getInternalTanStackCollection(rows);
+    if (!mirror) throw new Error("Expected a collection mirror.");
+    expect(mirror.isReady()).toBe(true);
+    expect(mirror.get(rowId)).toMatchObject(cached);
+
+    const observed: unknown[] = [];
+    const subscription = mirror.subscribeChanges(() => observed.push(mirror.get(rowId)));
+    try {
+      server.setOnline(true);
+      await expect.poll(() => restarted.isLeader()).toBe(true);
+      restarted.reconnect();
+      await restarted.ready;
+      const remote = { id: rowId, title: "Remote title", members: ["Remote member"] };
+      const delta = server.change(remote);
+      await expect.poll(() => restarted.getSeq()).toBe(delta.seq);
+      const rebased = { ...remote, members: ["Remote member", "Pending member"] };
+      expect(rows.get(rowId)).toEqual(rebased);
+      await expect.poll(() => observed.at(-1)).toMatchObject(rebased);
+      response.reject(Object.assign(new Error("Rejected fixture mutation"), { code: "REJECTED" }));
+      await expect.poll(() => rows.get(rowId)).toEqual(remote);
+      await expect.poll(() => observed.at(-1)).toMatchObject(remote);
+      expect(mirror.get(rowId)).toMatchObject(remote);
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
 
   it("restores mixed pending operations in FIFO order and settles them across tabs after a retry", async () => {
     const fieldsByMutation = new Map<string, Partial<Row>>([
