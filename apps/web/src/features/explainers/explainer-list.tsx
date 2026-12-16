@@ -24,7 +24,7 @@ function ExplainerCards({ items }: { items: readonly ExplainerSummary[] }) {
   return (
     <ul
       aria-label="Mine"
-      className="gap-y-explainer-grid-row-gap m-0 grid list-none grid-cols-1 gap-x-section-gap p-0 @min-[36rem]:grid-cols-2 @min-[55rem]:grid-cols-3"
+      className="m-0 grid list-none grid-cols-1 gap-x-section-gap gap-y-explainer-grid-row-gap p-0 @min-[36rem]:grid-cols-2 @min-[55rem]:grid-cols-3"
     >
       {items.map((item) => (
         <li key={item.id} className="min-w-0">
@@ -34,7 +34,7 @@ function ExplainerCards({ items }: { items: readonly ExplainerSummary[] }) {
           >
             <span
               aria-hidden="true"
-              className="h-explainer-preview-h flex items-end overflow-hidden rounded-card bg-fill-faint p-page-x ring-1 ring-line group-hover:ring-line-focus"
+              className="flex h-explainer-preview-h items-end overflow-hidden rounded-card bg-fill-faint p-page-x ring-1 ring-line group-hover:ring-line-focus"
             >
               <span className="line-clamp-4 text-display-sm leading-7.5 font-semibold tracking-tight text-balance wrap-anywhere">
                 {item.title}
@@ -191,7 +191,7 @@ export function ExplainerList({
       </header>
       <main
         aria-label="Explainers"
-        className="ring-hairline sm:px-explainer-grid-inset @container m-0 min-h-0 max-w-none flex-1 overflow-y-auto rounded-panel bg-surface-card px-4 py-section-gap shadow-rest ring-line-hair"
+        className="ring-hairline @container m-0 min-h-0 max-w-none flex-1 overflow-y-auto rounded-panel bg-surface-card px-4 py-section-gap shadow-rest ring-line-hair sm:px-explainer-grid-inset"
       >
         {items.length > 0 ? (
           <>
