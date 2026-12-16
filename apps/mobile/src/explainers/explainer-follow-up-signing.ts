@@ -6,8 +6,8 @@ import {
   type SignedFollowUp,
 } from "@sigo/explainers/contract";
 
-export function mobileFollowUpDigest(text: string): string {
-  const hashed = sha256(new TextEncoder().encode(text));
+export function mobileFollowUpDigest(input: string | Uint8Array): string {
+  const hashed = sha256(typeof input === "string" ? new TextEncoder().encode(input) : input);
   return btoa(String.fromCharCode(...hashed))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
@@ -16,7 +16,7 @@ export function mobileFollowUpDigest(text: string): string {
 
 export async function signMobileExplainerFollowUp(
   accountId: string,
-  intent: FollowUpIntent,
+  intent: FollowUpIntent & Pick<SignedFollowUp, "launch">,
   device: {
     key: SignedFollowUp["publicKey"];
     sign: (bytes: Uint8Array<ArrayBuffer>) => Promise<Uint8Array>;

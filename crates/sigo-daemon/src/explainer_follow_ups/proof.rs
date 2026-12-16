@@ -13,7 +13,7 @@ pub(super) fn digest(value: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(value.as_bytes()))
 }
 
-fn signing_bytes(account: &str, intent: &FollowUpIntent) -> Vec<u8> {
+fn authorization_bytes(account: &str, intent: &FollowUpIntent) -> Vec<u8> {
     let anchor = &intent.anchor;
     let (kind, selection) = match &anchor.location {
         AnchorLocation::Text { start, end } => ("text", json!([start, end])),
@@ -47,6 +47,29 @@ fn signing_bytes(account: &str, intent: &FollowUpIntent) -> Vec<u8> {
     .into_bytes()
 }
 
+pub(super) fn authorization_digest(account: &str, intent: &FollowUpIntent) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(authorization_bytes(account, intent)))
+}
+
+fn signing_bytes(account: &str, intent: &FollowUpIntent) -> Vec<u8> {
+    let base = authorization_bytes(account, intent);
+    let Some(launch) = &intent.launch else {
+        return base;
+    };
+    json!([
+        "Sigo Explainer follow-up v2 selection",
+        String::from_utf8(base).expect("JSON is UTF-8"),
+        [
+            &launch.capability,
+            &launch.repository_identity,
+            &launch.commit,
+            &launch.agent
+        ],
+    ])
+    .to_string()
+    .into_bytes()
+}
+
 pub(super) fn verify_job(job: &FollowUpJob, account: &str, environment: &str) -> Option<String> {
     let intent = &job.intent;
     let valid_id = |value: &str| uuid::Uuid::parse_str(value).is_ok();
@@ -64,6 +87,20 @@ pub(super) fn verify_job(job: &FollowUpJob, account: &str, environment: &str) ->
         || utf16_len(&job.source_note) > 4000
         || intent.html_digest != digest(&job.html)
         || intent.source_note_digest != digest(&job.source_note)
+        || intent.launch.as_ref().is_some_and(|launch| {
+            !valid_id(&launch.capability)
+                || launch.repository_identity.len() != 64
+                || !launch
+                    .repository_identity
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+                || !matches!(launch.commit.len(), 40 | 64)
+                || !launch
+                    .commit
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+                || !matches!(launch.agent.as_str(), "claude-code" | "codex")
+        })
     {
         return None;
     }
@@ -110,5 +147,60 @@ mod tests {
         assert!(verify_job(&job, "test-account", "another-environment").is_none());
         job.source_note.push('!');
         assert!(verify_job(&job, "test-account", "test-environment").is_none());
+    }
+
+    #[test]
+    fn verifies_v2_launch_selection_and_rejects_tampering_or_downgrade() {
+        use aws_lc_rs::rand::SystemRandom;
+        use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
+        use sigo_service_client::explainer_delivery::FollowUpLaunch;
+
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let key_pair =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref()).unwrap();
+        let pub_bytes = key_pair.public_key().as_ref();
+        assert_eq!(pub_bytes.len(), 65);
+        assert_eq!(pub_bytes[0], 4);
+
+        let mut job: FollowUpJob =
+            serde_json::from_str(include_str!("proof-fixture.json")).unwrap();
+        job.intent.public_key.x = URL_SAFE_NO_PAD.encode(&pub_bytes[1..33]);
+        job.intent.public_key.y = URL_SAFE_NO_PAD.encode(&pub_bytes[33..65]);
+        job.intent.launch = Some(FollowUpLaunch {
+            capability: "11111111-1111-4111-8111-111111111111".into(),
+            repository_identity: "a".repeat(64),
+            commit: "b".repeat(40),
+            agent: "codex".into(),
+        });
+
+        let bytes = signing_bytes("test-account", &job.intent);
+        let raw_sig = key_pair.sign(&rng, &bytes).unwrap();
+        let mut sig: [u8; 64] = raw_sig.as_ref().try_into().unwrap();
+        normalize_p256_low_s(&mut sig);
+        job.intent.signature = URL_SAFE_NO_PAD.encode(sig);
+
+        let expected_device = identify_channel_device(pub_bytes.try_into().unwrap());
+        assert_eq!(
+            verify_job(&job, "test-account", "test-environment").as_deref(),
+            Some(expected_device.as_str())
+        );
+
+        let mut tampered_agent =
+            serde_json::from_str::<FollowUpJob>(include_str!("proof-fixture.json")).unwrap();
+        tampered_agent.intent.public_key = job.intent.public_key.clone();
+        tampered_agent.intent.signature = job.intent.signature.clone();
+        tampered_agent.intent.launch = Some(FollowUpLaunch {
+            agent: "claude-code".into(),
+            ..job.intent.launch.clone().unwrap()
+        });
+        assert!(verify_job(&tampered_agent, "test-account", "test-environment").is_none());
+
+        let mut stripped =
+            serde_json::from_str::<FollowUpJob>(include_str!("proof-fixture.json")).unwrap();
+        stripped.intent.public_key = job.intent.public_key;
+        stripped.intent.signature = job.intent.signature;
+        stripped.intent.launch = None;
+        assert!(verify_job(&stripped, "test-account", "test-environment").is_none());
     }
 }

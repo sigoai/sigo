@@ -1493,7 +1493,7 @@ async fn handle_search_stream(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -1526,7 +1526,7 @@ mod tests {
     use crate::supervisor::SupervisionRegistry;
     use crate::workspace_replica::WorkspaceReplicaManager;
 
-    fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
+    pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         let core_config = CoreConfig {
             source: CoreSourceKind::Scanned,
             sockets: vec![],

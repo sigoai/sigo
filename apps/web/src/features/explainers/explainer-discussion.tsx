@@ -147,6 +147,7 @@ export function FollowUpComposer({
   trust,
   pending,
   error,
+  errorMessage,
   send,
 }: {
   computers: FollowUpComputer[];
@@ -155,6 +156,7 @@ export function FollowUpComposer({
   trust: "checking" | "trusted" | "untrusted";
   pending: boolean;
   error: boolean;
+  errorMessage?: string | undefined;
   send: (question: string) => void;
 }) {
   const [question, setQuestion] = useState("");
@@ -171,7 +173,7 @@ export function FollowUpComposer({
       : `Connect to ${computer.name} to verify whether it trusts this device.`;
   if (computer && trust === "trusted" && !computer.online)
     note = `${computer.name} is offline. Your question will wait here.`;
-  if (error) note = "Couldn't save your question. Try again.";
+  if (error) note = errorMessage || "Couldn't save your question. Try again.";
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (allowed && event.nativeEvent.isTrusted) send(question.trim());
@@ -224,6 +226,7 @@ export function FollowUpThreads({
   renderRetarget,
   openVersion,
   failed,
+  errorMessage,
   pending,
 }: {
   items: FollowUp[];
@@ -233,6 +236,7 @@ export function FollowUpThreads({
   renderRetarget: (item: FollowUp) => ReactNode;
   openVersion: (version: number) => void;
   failed: boolean;
+  errorMessage?: string | undefined;
   pending: boolean;
 }) {
   return (
@@ -240,7 +244,7 @@ export function FollowUpThreads({
       <p className="my-2 text-body-sm text-fg-muted">Only you can see these.</p>
       {failed && (
         <p role="status" className="text-body-sm text-fg-muted">
-          Couldn't load or update follow-ups. Try again.
+          {errorMessage || "Couldn't load or update follow-ups. Try again."}
         </p>
       )}
       {!items.length && !failed && (

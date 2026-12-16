@@ -68,6 +68,42 @@ pub async fn registered_checkout(
     (expected == actual).then_some(root)
 }
 
+/// List recently registered local checkouts whose git common directory markers still match.
+pub async fn registered_checkouts(
+    state_dir: &Path,
+    limit: usize,
+    cancel: &mut watch::Receiver<bool>,
+) -> Vec<PathBuf> {
+    let db_path = state_dir.join(FILENAME);
+    let limit = i64::try_from(limit).unwrap_or(MAX_REGISTERED);
+    let entries: Vec<(String, String)> = tokio::task::spawn_blocking(move || {
+        let Ok(db) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) =
+            db.prepare("SELECT root, marker FROM checkouts ORDER BY seen_at DESC, root LIMIT ?1")
+        else {
+            return Vec::new();
+        };
+        let Ok(rows) = stmt.query_map([limit], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        }) else {
+            return Vec::new();
+        };
+        rows.filter_map(Result::ok).collect()
+    })
+    .await
+    .unwrap_or_default();
+    let mut verified = Vec::new();
+    for (root, marker) in entries {
+        let path = PathBuf::from(root);
+        if checkout_marker(&path, cancel).await.ok().as_deref() == Some(marker.as_str()) {
+            verified.push(path);
+        }
+    }
+    verified
+}
+
 async fn checkout_marker(
     root: &Path,
     cancel: &mut watch::Receiver<bool>,

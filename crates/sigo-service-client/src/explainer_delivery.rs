@@ -29,6 +29,16 @@ pub struct FollowUpIntent {
     pub question: String,
     pub public_key: DeviceKeyJwk,
     pub signature: String,
+    pub launch: Option<FollowUpLaunch>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowUpLaunch {
+    pub capability: String,
+    pub repository_identity: String,
+    pub commit: String,
+    pub agent: String,
 }
 
 #[derive(Deserialize, Serialize)]

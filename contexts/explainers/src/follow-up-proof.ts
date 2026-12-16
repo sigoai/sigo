@@ -21,7 +21,7 @@ export function followUpQuestion(input: FollowUpIntent): string {
   ]);
 }
 
-export function followUpSigningBytes(
+export function followUpAuthorizationBytes(
   accountId: string,
   intent: FollowUpIntent,
 ): Uint8Array<ArrayBuffer> {
@@ -33,6 +33,20 @@ export function followUpSigningBytes(
     followUpQuestion(intent),
   ]);
   return new Uint8Array(new TextEncoder().encode(json));
+}
+
+export function followUpSigningBytes(
+  accountId: string,
+  intent: FollowUpIntent & Pick<SignedFollowUp, "launch">,
+): Uint8Array<ArrayBuffer> {
+  const { launch } = intent;
+  if (!launch) return followUpAuthorizationBytes(accountId, intent);
+  const proof = JSON.stringify([
+    "Sigo Explainer follow-up v2 selection",
+    new TextDecoder().decode(followUpAuthorizationBytes(accountId, intent)),
+    [launch.capability, launch.repositoryIdentity, launch.commit, launch.agent],
+  ]);
+  return new Uint8Array(new TextEncoder().encode(proof));
 }
 
 export function followUpBase64(bytes: Uint8Array): string {

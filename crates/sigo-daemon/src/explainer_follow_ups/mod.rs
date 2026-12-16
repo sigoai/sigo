@@ -62,6 +62,47 @@ fn current_link(state_dir: &Path) -> Option<LinkedEnvironmentSnapshot> {
         .filter(|link| link.unlinked_at.is_none())
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn save_authorization(
+    state_dir: &Path,
+    account_id: &str,
+    device_id: &str,
+    intent_digest: &str,
+    repository_identity: &str,
+    commit: &str,
+    agent: &str,
+    repo: PathBuf,
+    core: String,
+) -> io::Result<Option<String>> {
+    let Some(link) = current_link(state_dir) else {
+        return Ok(None);
+    };
+    if link.account_id != account_id {
+        return Ok(None);
+    }
+    let scope = ledger::scope(&link);
+    let capability = Uuid::new_v4().to_string();
+    let provenance = Provenance {
+        repo,
+        commit: commit.to_owned(),
+        agent: agent.to_owned(),
+        core,
+    };
+    let mut db = ledger::open(state_dir)?;
+    ledger::authorize(
+        &mut db,
+        &scope,
+        &capability,
+        device_id,
+        intent_digest,
+        repository_identity,
+        commit,
+        agent,
+        &provenance,
+    )?;
+    Ok(Some(capability))
+}
+
 async fn tick(state: &DaemonRpcState) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let Some(link) = current_link(&state.state_dir) else {
         return Ok(());
@@ -106,6 +147,9 @@ async fn tick(state: &DaemonRpcState) -> Result<(), Box<dyn std::error::Error + 
             result?;
         }
     }
+    if !state.allow_remote_writes {
+        return Ok(());
+    }
     if let Some(job) = client
         .pull_explainer_follow_up(&link.environment_id, &signer)
         .await?
@@ -123,6 +167,9 @@ async fn deliver(
     scope: &str,
     job: FollowUpJob,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    if !state.allow_remote_writes {
+        return Ok(());
+    }
     let intent = &job.intent;
     if intent.environment_id != link.environment_id
         || Uuid::parse_str(&intent.id).is_err()
@@ -172,32 +219,77 @@ async fn deliver(
         )
         .map_err(Into::into);
     }
-    let Some(source) = ledger::provenance(
-        &ledger::open(&state.state_dir)?,
-        scope,
-        &intent.id,
-        intent.version,
-        &intent.html_digest,
-        &intent.source_note_digest,
-    )?
-    else {
-        return fail(
-            &state.state_dir,
+    let source = if let Some(launch) = &intent.launch {
+        let intent_digest = proof::authorization_digest(&link.account_id, intent);
+        let mut db = ledger::open(&state.state_dir)?;
+        let Some(source) = ledger::consume_authorization(
+            &mut db,
             scope,
-            &attempt,
-            FollowUpFailure::RepositoryUnavailable,
+            &launch.capability,
+            &device,
+            &intent_digest,
+            &launch.repository_identity,
+            &launch.commit,
+            &launch.agent,
+        )?
+        else {
+            return fail(
+                &state.state_dir,
+                scope,
+                &attempt,
+                FollowUpFailure::InvalidProof,
+            )
+            .map_err(Into::into);
+        };
+        let (_cancel, mut receiver) = watch::channel(false);
+        if crate::explainer_sources::verify_repository_checkout(
+            &source.repo,
+            &launch.repository_identity,
+            &launch.commit,
+            &mut receiver,
         )
-        .map_err(Into::into);
+        .await
+        .ok()
+            != Some(source.repo.clone())
+        {
+            return fail(
+                &state.state_dir,
+                scope,
+                &attempt,
+                FollowUpFailure::RepositoryUnavailable,
+            )
+            .map_err(Into::into);
+        }
+        source
+    } else {
+        let Some(source) = ledger::provenance(
+            &ledger::open(&state.state_dir)?,
+            scope,
+            &intent.id,
+            intent.version,
+            &intent.html_digest,
+            &intent.source_note_digest,
+        )?
+        else {
+            return fail(
+                &state.state_dir,
+                scope,
+                &attempt,
+                FollowUpFailure::RepositoryUnavailable,
+            )
+            .map_err(Into::into);
+        };
+        if !check_repository(&source).await {
+            return fail(
+                &state.state_dir,
+                scope,
+                &attempt,
+                FollowUpFailure::RepositoryUnavailable,
+            )
+            .map_err(Into::into);
+        }
+        source
     };
-    if !check_repository(&source).await {
-        return fail(
-            &state.state_dir,
-            scope,
-            &attempt,
-            FollowUpFailure::RepositoryUnavailable,
-        )
-        .map_err(Into::into);
-    }
     let program = match source.agent.as_str() {
         "claude-code" => trusted_executable("claude"),
         "codex" => trusted_executable("codex"),
@@ -527,4 +619,96 @@ async fn check_repository(source: &Provenance) -> bool {
                         Path::new(root) == source.repo && commit == source.commit
                     })
             })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aws_lc_rs::rand::SystemRandom;
+    use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+    use sigo_service_client::explainer_delivery::FollowUpLaunch;
+
+    #[tokio::test]
+    async fn deliver_skips_queued_follow_up_and_preserves_capability_when_remote_writes_disabled() {
+        let base =
+            std::env::temp_dir().join(format!("sigo-followup-rw-disabled-{}", Uuid::new_v4()));
+        let state_dir = base.join("state");
+        fs::create_dir_all(&state_dir).unwrap();
+        let state = crate::files::rpc::tests::make_test_rpc_state(&state_dir);
+        assert!(!state.allow_remote_writes);
+
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let signer = EnvironmentSigner::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let client = ServiceClient::with_timeout(
+            ServiceOrigin::parse("http://127.0.0.1:1").unwrap(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        let link = LinkedEnvironmentSnapshot {
+            environment_id: "test-environment".into(),
+            account_id: "test-account".into(),
+            service_origin: "http://127.0.0.1:1".into(),
+            linked_at: 1000,
+            unlinked_at: None,
+            identity_pkcs8: None,
+            trusted_devices: 1,
+        };
+        let scope = ledger::scope(&link);
+        let mut job: FollowUpJob =
+            serde_json::from_str(include_str!("proof-fixture.json")).unwrap();
+        let capability = Uuid::new_v4().to_string();
+        let repo_id = "a".repeat(64);
+        let commit = "b".repeat(40);
+        let intent_digest = proof::authorization_digest(&link.account_id, &job.intent);
+        job.intent.launch = Some(FollowUpLaunch {
+            capability: capability.clone(),
+            repository_identity: repo_id.clone(),
+            commit: commit.clone(),
+            agent: "codex".into(),
+        });
+        {
+            let mut db = ledger::open(&state_dir).unwrap();
+            ledger::authorize(
+                &mut db,
+                &scope,
+                &capability,
+                "device-a",
+                &intent_digest,
+                &repo_id,
+                &commit,
+                "codex",
+                &Provenance {
+                    repo: PathBuf::from("/tmp/repo-b"),
+                    commit: commit.clone(),
+                    agent: "codex".into(),
+                    core: "core-b".into(),
+                },
+            )
+            .unwrap();
+        }
+
+        deliver(&state, &client, &signer, &link, &scope, job)
+            .await
+            .unwrap();
+
+        let mut db = ledger::open(&state_dir).unwrap();
+        assert!(ledger::outstanding(&db, &scope).unwrap().is_empty());
+        assert!(
+            ledger::consume_authorization(
+                &mut db,
+                &scope,
+                &capability,
+                "device-a",
+                &intent_digest,
+                &repo_id,
+                &commit,
+                "codex",
+            )
+            .unwrap()
+            .is_some()
+        );
+        drop(db);
+        let _ = fs::remove_dir_all(&base);
+    }
 }

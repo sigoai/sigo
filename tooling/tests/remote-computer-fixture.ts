@@ -69,6 +69,7 @@ interface Computers {
   id: string;
   sourceSocket: string;
   sourceOrigin: string;
+  sourceDaemonOrigin(): Promise<string>;
   browserAccountSession: string;
   destinationSocket: string;
   destinationOrigin(): Promise<string>;
@@ -78,7 +79,7 @@ interface Computers {
   run: Run;
   runNew: Run;
   runAsync(env: NodeJS.ProcessEnv, ...args: string[]): ReturnType<typeof startSigoCapture>;
-  restartSource(env?: NodeJS.ProcessEnv, executable?: string): Promise<void>;
+  restartSource(env?: NodeJS.ProcessEnv, executable?: string, fixtureInput?: string): Promise<void>;
   stopSource(): Promise<void>;
   restartDestination(
     env?: NodeJS.ProcessEnv,
@@ -524,6 +525,10 @@ export async function withComputers(
       id,
       sourceSocket: sourceCore.socketPath,
       sourceOrigin,
+      async sourceDaemonOrigin() {
+        if (!source) throw new Error("Source Host daemon is unavailable.");
+        return source.origin;
+      },
       browserAccountSession: account.sessionToken,
       destinationSocket: destinationCore.socketPath,
       async destinationOrigin() {
@@ -539,9 +544,9 @@ export async function withComputers(
       runNew,
       runAsync: (env, ...args) =>
         startSigoCapture({ ...env, SIGO_TOKEN: token }, ["--json", ...args]),
-      async restartSource(env = from, executable) {
+      async restartSource(env = from, executable, fixtureInput) {
         await source?.stop();
-        source = runHostDaemon(env, 15_000, false, executable);
+        source = runHostDaemon(env, 15_000, false, executable, fixtureInput);
         await source.origin;
       },
       async stopSource() {

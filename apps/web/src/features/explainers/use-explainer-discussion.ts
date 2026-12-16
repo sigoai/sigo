@@ -89,7 +89,8 @@ export function useExplainerDiscussion(
         body: displayed,
         keys: device.data,
         followUpId: activeDraft.followUpId,
-        environmentId: target.id,
+        computer: target,
+        directory,
       },
       { onSuccess: dismiss },
     );
@@ -103,7 +104,14 @@ export function useExplainerDiscussion(
     if (!retargeting || !target || !device.data) return;
     if (retargeting.status !== "failed" && target.id === retargeting.environmentId) return;
     mutation.mutate(
-      { kind: "retarget", item: retargeting, environmentId: target.id, keys: device.data },
+      {
+        kind: "retarget",
+        item: retargeting,
+        computer: target,
+        directory,
+        displayed,
+        keys: device.data,
+      },
       { onSuccess: () => setRetargeting(undefined) },
     );
   }

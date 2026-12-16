@@ -5,6 +5,10 @@ import {
   mapProtoAccessError,
 } from "../../../contexts/environment/src/client/proto-access.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
+import {
+  followUpAuthorizationPath,
+  followUpAuthorizationRequestSchema,
+} from "../../../contexts/explainers/src/contract.ts";
 import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "../../../contexts/terminals/src/contract.ts";
 import {
   CoreManagementService,
@@ -14,6 +18,7 @@ import {
   EnvironmentStreamService,
   isDaemonRpcError,
   LayoutService,
+  SourceComparisonService,
   StatusCode,
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
@@ -155,6 +160,31 @@ async function dispatchProtoRouteOnSession(
           return { status: 400, body: { error: code || "invalid_request" } };
         }
         return { status: 500, body: { error: code || "internal" } };
+      }
+      return mapProtoAccessError(error);
+    } finally {
+      rpc.dispose();
+    }
+  }
+  if (path === followUpAuthorizationPath) {
+    const parsed = followUpAuthorizationRequestSchema.safeParse(body);
+    if (!parsed.success) return { status: 400, body: { code: "invalid_request" } };
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const result = await rpc.unary(
+        SourceComparisonService.method.authorizeFollowUp,
+        { operationId: crypto.randomUUID(), ...parsed.data },
+        { ...(signal && { signal }), deadlineMs: 15_000 },
+      );
+      return { status: 200, body: { capability: result.capability } };
+    } catch (error) {
+      if (isDaemonRpcError(error)) {
+        const code = error.domainCode || "follow_up_authorization_unavailable";
+        if (error.status === StatusCode.UNAUTHENTICATED) return { status: 401, body: { code } };
+        if (error.status === StatusCode.PERMISSION_DENIED) return { status: 403, body: { code } };
+        if (error.status === StatusCode.NOT_FOUND) return { status: 404, body: { code } };
+        if (error.status === StatusCode.INVALID_ARGUMENT) return { status: 400, body: { code } };
+        return { status: 503, body: { code } };
       }
       return mapProtoAccessError(error);
     } finally {
