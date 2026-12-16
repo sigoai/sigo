@@ -145,6 +145,58 @@ test("a failing check fails the gate and stops later checks", () => {
   assert.equal(commands.at(-1), "cargo nextest run --locked --workspace");
 });
 
+test("-p scopes every crate-level check and skips the workspace-level ones", () => {
+  const { status, output, commands } = rustCheck({ args: ["-p", "sigo", "-p", "sigo-daemon"] });
+  assert.equal(status, 0, output);
+  assert.deepEqual(commands, [
+    "cargo fmt -p sigo -p sigo-daemon --check",
+    "cargo clippy --locked -p sigo -p sigo-daemon --all-targets -- -D warnings",
+    "cargo nextest run --locked -p sigo -p sigo-daemon --no-tests=pass",
+    "cargo test --doc --locked -p sigo -p sigo-daemon",
+  ]);
+});
+
+test("the wasm32 check and its target are required only when the terminal renderer is in scope", () => {
+  const unaffected = rustCheck({ missing: ["wasm32"], args: ["-p", "sigo"] });
+  assert.equal(unaffected.status, 0, unaffected.output);
+
+  const missing = rustCheck({ missing: ["wasm32"], args: ["-p", "sigo-terminal-renderer"] });
+  assert.equal(missing.status, 1);
+  assert.ok(missing.output.includes(REMEDIES.wasm32), missing.output);
+
+  const { commands } = rustCheck({ args: ["-p", "sigo-terminal-renderer"] });
+  assert.ok(
+    commands.includes(
+      "cargo clippy --locked -p sigo-terminal-renderer --target wasm32-unknown-unknown -- -D warnings",
+    ),
+  );
+});
+
+test("a scoped run falls back to scoped cargo test without cargo-nextest", () => {
+  const { status, output, commands } = rustCheck({ missing: ["nextest"], args: ["-p", "sigo"] });
+  assert.equal(status, 0, output);
+  assert.match(output, /\[WARNING\] cargo-nextest/);
+  assert.ok(commands.includes("cargo test --locked -p sigo"));
+});
+
+test("a scoped run ignores missing tools that only workspace-level checks use", () => {
+  const { status, output } = rustCheck({
+    missing: ["deny", "machete"],
+    args: ["--strict", "-p", "sigo"],
+  });
+  assert.equal(status, 0, output);
+  assert.doesNotMatch(output, /SKIP/);
+});
+
+test("-p without a crate name is rejected", () => {
+  for (const args of [["-p"], ["-p", "--strict"]]) {
+    const { status, output, commands } = rustCheck({ args });
+    assert.equal(status, 2);
+    assert.match(output, /Usage:/);
+    assert.deepEqual(commands, []);
+  }
+});
+
 test("unknown arguments are rejected instead of silently weakening the gate", () => {
   const { status, output, commands } = rustCheck({ args: ["--stict"] });
   assert.equal(status, 2);
