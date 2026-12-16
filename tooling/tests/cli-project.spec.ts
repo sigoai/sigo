@@ -254,6 +254,7 @@ test("compiled CLI upgrades Project history, replays offline writes, and keeps G
         db.exec(`
           DELETE FROM replica_entities WHERE collection = 'project_events';
           ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
+          ALTER TABLE replica_outbox DROP COLUMN archived;
           DROP TABLE IF EXISTS replica_snapshot_staging;
           DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;
         `);
@@ -531,19 +532,19 @@ test("compiled CLI and the Workspace Task query expose inherited Project context
       project: { color: "tile-4", briefMarkdown },
       progress: { completed: 1, total: 2, ratio: 0.5 },
     });
-    await mutate(DELETE_TASK_MUTATION, { id: parentTaskId });
+    await mutate(DELETE_TASK_MUTATION, { id: parentTaskId, subtree: true });
     await expect
       .poll(() => JSON.parse(readProject(env).stdout))
       .toMatchObject({
-        progress: { completed: 0, total: 1, ratio: 0 },
+        progress: { completed: 0, total: 0, ratio: null },
       });
-    expect(JSON.parse(readTask(env).stdout)).toMatchObject(expected);
     await mutate(RESTORE_TASK_MUTATION, { id: parentTaskId });
     await expect
       .poll(() => JSON.parse(readProject(env).stdout))
       .toMatchObject({
         progress: { completed: 1, total: 2, ratio: 0.5 },
       });
+    expect(JSON.parse(readTask(env).stdout)).toMatchObject(expected);
     await mutate(DELETE_PROJECT_MUTATION, { id: projectId });
     expect(JSON.parse(readTask(live).stdout)).toMatchObject({ project: null });
     await expect.poll(() => JSON.parse(readTask(env).stdout)).toMatchObject({ project: null });
