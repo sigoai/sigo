@@ -310,6 +310,8 @@ export function TaskListRow({
             )
           }
         />
+      ) : canMutate ? (
+        <span aria-hidden="true" className="size-0 flex-none" />
       ) : showDue ? (
         <span
           title="Due date"
