@@ -3,7 +3,7 @@
 # Component · ChatComposer chat composer (ChatComposer)
 
 - Source: [ChatComposer.dc.html](../ChatComposer.dc.html)
-- Source hash: `sha256:0f9761b050dd4a00`
+- Source hash: `sha256:a66e22363075bdf3`
 - Page title: Component · Chat composer
 - Group: Shared components
 - Preview size: 640 × 380

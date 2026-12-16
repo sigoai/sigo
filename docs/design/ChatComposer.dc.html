@@ -88,9 +88,9 @@ body{margin:0}
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
         </button>
         <sc-if value="{{isIdle}}" hint-placeholder-val="{{ true }}">
-          <label style="flex: 1; min-width: 0; display: flex; padding: 5px 4px">
+          <label style="flex: 1; min-width: 0; display: flex; padding: 4px">
             <span style="{{s.srOnly}}">Message {{agentName}}</span>
-            <textarea rows="1" placeholder="Message {{agentName}}" style="flex: 1; height: 22px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 22px"></textarea>
+            <textarea rows="1" placeholder="Message {{agentName}}" style="flex: 1; height: 24px; padding: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 24px"></textarea>
           </label>
         </sc-if>
         <sc-if value="{{isTyping}}" hint-placeholder-val="{{ false }}">
@@ -192,7 +192,7 @@ class Component extends DCLogic {
       ],
       s: {
         box: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer);',
-        text: 'flex: 1; min-width: 0; min-height: 22px; padding: 5px 4px; font-size: 14px; line-height: 22px; color: var(--fg); white-space: normal;',
+        text: 'flex: 1; min-width: 0; min-height: 24px; padding: 4px; font-size: 15px; line-height: 24px; color: var(--fg); white-space: normal;',
         plus: 'width: 28px; height: 28px; margin: 2px 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted);',
         // Selector look from decision 0109: caption text, fg-muted, at most 160px
         selector: 'height: 28px; max-width: 160px; min-width: 0; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px;',
