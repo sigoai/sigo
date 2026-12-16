@@ -367,4 +367,62 @@ mod tests {
         }
         fs::remove_dir_all(state).unwrap();
     }
+    #[test]
+    fn exit_without_an_answer_cleans_bundle_before_service_ack_and_only_new_revision_can_retry() {
+        let state =
+            std::env::temp_dir().join(format!("sigo-follow-up-exit-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&state).unwrap();
+        let scope = "linked-environment";
+        let terminal = FollowUpTerminal {
+            core_id: "local".into(),
+            address: "t1".into(),
+        };
+        let mut attempt = Attempt {
+            claim: FollowUpClaim {
+                id: uuid::Uuid::new_v4().to_string(),
+                follow_up_id: uuid::Uuid::new_v4().to_string(),
+                revision: 1,
+                attempt: uuid::Uuid::new_v4().to_string(),
+            },
+            phase: Phase::Active,
+            core_id: Some(terminal.core_id.clone()),
+            pane_created_at: Some(42),
+            terminal: Some(terminal.clone()),
+            outcome: Some(FollowUpOutcome::Active { terminal }),
+            reported: false,
+            bundle_cleaned: false,
+        };
+        let bundle = directory(&state)
+            .unwrap()
+            .join(format!("{}.json", attempt.claim.attempt));
+        fs::write(&bundle, "{}").unwrap();
+        assert!(reserve(&open(&state).unwrap(), scope, &attempt).unwrap());
+        super::super::fail(
+            &state,
+            scope,
+            &attempt,
+            sigo_service_client::explainer_delivery::FollowUpFailure::AgentExited,
+        )
+        .unwrap();
+        assert!(!bundle.exists());
+
+        // Simulate daemon restart without any Service acknowledgment.
+        let db = open(&state).unwrap();
+        let failed = outstanding(&db, scope).unwrap().pop().unwrap();
+        assert_eq!(failed.phase, Phase::Settled);
+        assert!(failed.bundle_cleaned);
+        assert!(!failed.reported);
+        assert_eq!(
+            failed.outcome,
+            Some(FollowUpOutcome::Failed {
+                failure: sigo_service_client::explainer_delivery::FollowUpFailure::AgentExited,
+            })
+        );
+        assert!(!reserve(&db, scope, &attempt).unwrap());
+        attempt.claim.revision += 1;
+        attempt.claim.attempt = uuid::Uuid::new_v4().to_string();
+        assert!(reserve(&db, scope, &attempt).unwrap());
+        drop(db);
+        fs::remove_dir_all(state).unwrap();
+    }
 }
