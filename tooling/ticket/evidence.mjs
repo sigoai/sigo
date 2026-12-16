@@ -19,6 +19,7 @@ const CAPABILITY_LABELS = {
   playwright: "Web / Browser E2E (playwright)",
   canvasSync: "Canvas sync (canvasSync)",
   designRender: "Design render (designRender)",
+  rust: "Rust toolchain (rust)",
 };
 
 const capabilityStatusSchema = z.object({
