@@ -137,7 +137,9 @@ Description conversion reserves selected source identities in `task_description_
 
 `sigo:task-description-conversion:v1:<encoded serviceOrigin>:<encoded workspaceId>:<encoded accountId>:<operationId>` stores the source, Task IDs, and retry phase before enqueueing the batch. It keeps the confirmed mapping through replacement or Undo. Workspace revocation and Account sign-out clear these entries with the other Task drafts.
 
-`task_status_writes` stores each live or soft-deleted Task's latest status mutation, its actor, and the previous status. A grouped status Undo checks every target against that ownership in the WorkspaceStore transaction. Unrelated edits leave status ownership intact. Permanent Task purge removes the ownership row.
+`task_field_writes` stores the latest effective status, priority, and owner writes for each Task. It holds the mutation ID, actor, and previous value for each field. Migration 15 carries existing status ownership forward from `task_status_writes`. Leaving a Workspace invalidates owner ownership when the owner field is cleared. Deletion and restoration clear field ownership, and permanent purge removes it through the Task foreign key.
+
+`task_bulk_operations` stores the applying actor, the prior values for changed fields or the normalized roots of a batch deletion, and whether Undo has been consumed. WorkspaceStore checks both the receipt and current field or deletion ownership before committing the inverse and marking the receipt consumed in the same transaction.
 
 `task_deletion_recovery` stores the deletion root, deletion mutation ID, former parent number, and effective Project until restore or purge. `task_purged_ids` retains only the Task ID, number, and former Project ID until Workspace purge. The marker lets WorkspaceStore distinguish a known former parent from an invalid Task ID after the Task and its Description are gone. The Web and Desktop outbox retains `parentRecovery.projectId` on pending child creation when the local replica contains its parent. WorkspaceStore validates the Project in the destination Workspace before attaching a recovered Task.
 

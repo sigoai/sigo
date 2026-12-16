@@ -32,9 +32,11 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks, state=mine / all / empty, platform=desktop | desktop | partial | 1 |
 | tab=tasks, state=mine / all / empty, platform=web | web | partial | 1 |
 | tab=tasks, state=board, platform=desktop, width=wide / narrow | desktop | partial | 1 |
-| tab=tasks, state=members / switcher / switcherDeleted / display / bulk, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=members / switcher / switcherDeleted / display, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=bulk, platform=desktop | desktop | partial | 1 |
 | tab=tasks, state=board, platform=web, width=wide / narrow | web | partial | 1 |
-| tab=tasks, state=members / switcher / switcherDeleted / display / bulk, platform=web | web | not-started | 0 |
+| tab=tasks, state=members / switcher / switcherDeleted / display, platform=web | web | not-started | 0 |
+| tab=tasks, state=bulk, platform=web | web | partial | 1 |
 | tab=documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
 | tab=documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
 | tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=desktop | desktop | implemented | 0 |

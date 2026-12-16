@@ -1,6 +1,7 @@
 import type { NamespaceMigrationSet } from "@sigo/sqlite-store";
 
 import { TASKS_COLLECTION } from "../contract.ts";
+import { taskBulkMigration } from "./task-bulk-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
 import { taskLabelsSql, taskLabelUndoSql } from "./task-label-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
@@ -242,6 +243,7 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         ALTER TABLE task_events ADD COLUMN reason TEXT;
       `,
     },
+    taskBulkMigration,
     { version: 16, name: "task_label_undo", sql: taskLabelUndoSql },
   ],
 };

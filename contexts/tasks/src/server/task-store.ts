@@ -33,6 +33,7 @@ import {
   type TaskLabelChanges,
   type UpdateTaskResult,
 } from "../contract.ts";
+import { DELETE_MANY_TASKS_MUTATION, UNDO_TASK_BULK_MUTATION } from "../contract/task-bulk.ts";
 import {
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
@@ -42,6 +43,7 @@ import { readTaskLabels, taskLabelIdsSql } from "./task-label-records.ts";
 import { handleCreateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
+import { handleDeleteManyTasks, handleUndoTaskBulk } from "./task-store-bulk.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
@@ -109,6 +111,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         [UPDATE_TASK_MUTATION]: handleUpdateTask,
         [UPDATE_MANY_TASKS_MUTATION]: handleUpdateManyTasks,
         [UNDO_TASK_DISPOSITION_MUTATION]: handleUndoTaskDisposition,
+        [DELETE_MANY_TASKS_MUTATION]: handleDeleteManyTasks,
+        [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
         [MOVE_TASK_MUTATION]: handleMoveTask,
         [DELETE_TASK_MUTATION]: handleDeleteTask,
         [RESTORE_TASK_MUTATION]: handleRestoreTask,

@@ -38,6 +38,11 @@ export {
   type CreateTasksOptimisticallyHandle,
   type CreateTasksOptimisticallyInput,
 } from "./client/task-create-batch.ts";
+export {
+  deleteTaskBatch,
+  updateTaskBatch,
+  type TaskBulkMutationHandle,
+} from "./client/task-bulk-mutations.ts";
 export { taskDeletionRows } from "./domain/task-subtree.ts";
 
 export {

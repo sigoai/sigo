@@ -15,8 +15,10 @@ export function TaskUndoToast({
   notice,
   onUndo,
   onDismiss,
+  aboveSelection = false,
 }: {
   readonly notice: TaskToastNotice;
+  readonly aboveSelection?: boolean;
   readonly onUndo: () => void;
   readonly onDismiss: () => void;
 }) {
@@ -29,7 +31,8 @@ export function TaskUndoToast({
       data-slot="task-toast"
       data-toast-kind={notice.kind}
       className={cn(
-        "pointer-events-auto absolute bottom-6 left-1/2 z-(--z-overlay) flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-card bg-surface-popover py-2 pr-2 pl-4 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay",
+        "pointer-events-auto absolute left-1/2 z-(--z-overlay) flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-card bg-surface-popover py-2 pr-2 pl-4 text-body text-fg-on-popover shadow-overlay ring-1 ring-line-overlay",
+        aboveSelection ? "bottom-19" : "bottom-6",
         notice.kind === "rejected" && "ring-danger/40",
       )}
     >

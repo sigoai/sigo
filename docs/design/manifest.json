@@ -6978,12 +6978,36 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "members|switcher|switcherDeleted|display|bulk",
+        "state": "members|switcher|switcherDeleted|display",
         "platform": "desktop"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "bulk",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#bulk Task selection and Undo in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bulk"
+          },
+          "what": "The selection toolbar has Status, Priority, Owner, and Delete. The reference also shows a Labels action.",
+          "reason": "Labels on a selection are implemented in the follow-up bulk label ticket.",
+          "ticket": "SIGO-939"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -7014,12 +7038,36 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
-        "state": "members|switcher|switcherDeleted|display|bulk",
+        "state": "members|switcher|switcherDeleted|display",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "bulk",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#bulk Task selection and Undo on the Web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bulk"
+          },
+          "what": "The selection toolbar has Status, Priority, Owner, and Delete. The reference also shows a Labels action.",
+          "reason": "Labels on a selection are implemented in the follow-up bulk label ticket.",
+          "ticket": "SIGO-939"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
