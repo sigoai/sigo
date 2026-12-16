@@ -34,3 +34,19 @@ export function planTaskLabelDiff(
   }
   return { nextIds: [...next.keys()], unknownAdds };
 }
+
+export function planTaskLabelEdits(
+  currentIds: readonly string[],
+  edits: readonly TaskLabelDiff[],
+  labels: ReadonlyMap<string, TaskLabelReference>,
+  groups: ReadonlyMap<string, { readonly selection: "one" | "many" }>,
+): { nextIds: readonly string[]; unknownAdds: string[] } {
+  let nextIds = currentIds;
+  const unknownAdds: string[] = [];
+  for (const edit of edits) {
+    const step = planTaskLabelDiff(nextIds, edit, labels, groups);
+    nextIds = step.nextIds;
+    unknownAdds.push(...step.unknownAdds);
+  }
+  return { nextIds, unknownAdds };
+}

@@ -45,6 +45,7 @@ export {
   updateTaskBatch,
   type TaskBulkMutationHandle,
 } from "./client/task-bulk-mutations.ts";
+export { updateTaskBatchLabels } from "./client/task-bulk-label-mutations.ts";
 export { taskDeletionRows } from "./domain/task-subtree.ts";
 
 export {

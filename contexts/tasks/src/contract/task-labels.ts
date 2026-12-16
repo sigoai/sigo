@@ -85,6 +85,17 @@ export const taskLabelRowSchema: z.ZodType<{
 });
 export type TaskLabelRow = z.infer<typeof taskLabelRowSchema>;
 
+export const createBatchTaskLabelSchema: z.ZodType<{
+  id: string;
+  name: string;
+  color?: TaskLabelColor | undefined;
+}> = z.strictObject({
+  id: labelIdSchema,
+  name: taskLabelNameSchema,
+  color: taskLabelColorSchema.optional(),
+});
+export type CreateBatchTaskLabel = z.infer<typeof createBatchTaskLabelSchema>;
+
 export const createTaskLabelInputSchema: z.ZodType<{
   id: string;
   name: string;

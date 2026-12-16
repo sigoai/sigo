@@ -1,4 +1,4 @@
-import { expect, test, type Browser } from "@playwright/test";
+import { expect, test, type Browser, type Locator } from "@playwright/test";
 import axe from "axe-core";
 
 import {
@@ -167,4 +167,199 @@ test("bulk Task selection and Undo on the Web", async ({ browser }) => {
 test("bulk Task selection and Undo in Electron @desktop", async ({ browser }) => {
   test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
   await verifySelection(browser, "desktop");
+});
+
+async function verifySelectionLabels(browser: Browser, platform: ProjectPlatform) {
+  const fixture = await startProjectAcceptance(browser, platform);
+  const activate = (button: Locator) =>
+    platform === "desktop" ? button.press("Enter") : button.click();
+  try {
+    async function mutate(type: string, payload: unknown) {
+      await fixture.client.mutate({ mutationId: crypto.randomUUID(), type, payload });
+    }
+    for (const [id, name, selection] of [
+      ["type", "Type", "one"],
+      ["area", "Area", "many"],
+    ]) {
+      await mutate("taskLabelGroups.edit", { kind: "create", id, name, selection });
+    }
+    for (const [id, name, color, groupId, description] of [
+      ["bug", "Bug", "label-red", "type", "Something that should work does not."],
+      [
+        "checkout",
+        "Checkout",
+        "label-blue",
+        "area",
+        "The cart, the payment form, and the pay button.",
+      ],
+      ["safari", "Safari", "label-teal"],
+      ["feature", "Feature", "label-violet", "type"],
+      ["payouts", "Payouts", "label-green", "area"],
+      ["reproduction", "Needs reproduction on a physical iPhone or iPad", "label-red"],
+      ["refund", "Refund", "label-green"],
+      ["copy", "Copy", "label-orange"],
+      ["tech-debt", "Tech debt", "label-gray"],
+    ]) {
+      await mutate("taskLabels.create", { id, name, color, groupId, description });
+    }
+    const originals = await Promise.all([
+      createTask(fixture, {
+        title: "Fix Safari pay click",
+        statusId: "status_in_review",
+        priority: "high",
+        ownerId: fixture.member.accountId,
+        labelIds: ["bug", "safari"],
+      }),
+      createTask(fixture, {
+        title: "Safari checkout fixes",
+        statusId: "status_in_progress",
+        priority: "high",
+        ownerId: fixture.member.accountId,
+        labelIds: ["bug", "checkout", "safari"],
+      }),
+      createTask(fixture, {
+        title: "Refund flow for partial captures",
+        statusId: "status_in_progress",
+        priority: "high",
+        ownerId: fixture.owner.accountId,
+        labelIds: ["feature", "checkout", "payouts", "refund"],
+      }),
+      createTask(fixture, {
+        title: "Apple Pay on web checkout",
+        priority: "high",
+        ownerId: fixture.member.accountId,
+        labelIds: ["feature", "checkout"],
+      }),
+      createTask(fixture, {
+        title: "Safari 16 Apple Pay sheet fallback",
+        priority: "medium",
+        ownerId: fixture.member.accountId,
+        labelIds: ["bug", "reproduction", "safari"],
+      }),
+      createTask(fixture, {
+        title: "Reconcile failed payouts",
+        priority: "medium",
+        ownerId: fixture.member.accountId,
+        labelIds: ["bug", "payouts"],
+      }),
+      createTask(fixture, {
+        title: "Remove the legacy coupon table",
+        priority: "low",
+        ownerId: fixture.member.accountId,
+      }),
+      createTask(fixture, {
+        title: "Saved cards for returning customers",
+        statusId: "status_backlog",
+      }),
+    ]);
+    const page = await fixture.openMember();
+    await activate(page.getByRole("tab", { name: "Tasks", exact: true }));
+    const list = page.getByRole("region", { name: "Task groups" });
+    await list.getByRole("link", { name: /Fix Safari pay click/ }).focus();
+    await page.keyboard.press("x");
+    for (const task of originals.slice(1)) {
+      const checkbox = list.getByRole("checkbox", { name: `Select ${task.identifier}` });
+      await checkbox.press("Space");
+      await expect(checkbox).toBeChecked();
+    }
+    const bar = page.getByRole("toolbar", { name: "Selected Tasks" });
+    const trigger = bar.getByRole("button", { name: "Labels", exact: true });
+    const notice = page.locator('[data-slot="task-toast"]');
+    await page.keyboard.press("l");
+    const picker = page.getByRole("dialog", { name: "Labels on 8 Tasks" });
+    const search = picker.getByRole("combobox");
+    const checkout = picker.getByRole("option", { name: /Checkout\s*, on 3 of 8 Tasks/ });
+    const techDebt = picker.getByRole("option", { name: /Tech debt\s*, on 0 of 8 Tasks/ });
+    await expect(checkout).toHaveAttribute("aria-checked", "mixed");
+    await activate(techDebt);
+    await search.press("ArrowDown");
+    await expect(checkout).toHaveText(/Adds to 5.*3\/8/);
+    await expect(notice).toHaveCount(0);
+    for (const original of originals)
+      expect((await readTask(fixture, original)).labelIds).toEqual(original.labelIds);
+
+    await page.evaluate(axe.source);
+    expect(
+      await page.evaluate(async () => {
+        const engine = Reflect.get(window, "axe") as typeof import("axe-core");
+        return (await engine.run('[role="dialog"][aria-label="Labels on 8 Tasks"]')).violations;
+      }),
+    ).toEqual([]);
+    if (platform === "web") await page.mouse.move(1, 1);
+    await captureProjectDesign(picker, platform, "LabelPicker", { state: "selection" });
+    await captureProjectDesign(
+      page,
+      platform,
+      "DeskTaskList",
+      { tab: "tasks", state: "bulk-labels" },
+      ["wide", "narrow"],
+    );
+
+    await search.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(notice).toContainText("Labels changed on 8 Tasks");
+    await captureProjectDesign(
+      page,
+      platform,
+      "DeskTaskList",
+      { tab: "tasks", state: "labels-changed-many" },
+      ["wide", "narrow"],
+      { includeTaskToast: true },
+    );
+    for (const original of originals) {
+      await expect
+        .poll(async () => (await readTask(fixture, original)).labelIds)
+        .toEqual([...original.labelIds, "tech-debt"].sort());
+    }
+    await page.keyboard.press(`${projectMod}+z`);
+    for (const original of originals) {
+      await expect
+        .poll(async () => (await readTask(fixture, original)).labelIds)
+        .toEqual(original.labelIds);
+    }
+
+    await activate(trigger);
+    await search.fill("Bug");
+    await search.press("Enter");
+    const allBug = picker.getByRole("option", { name: /Bug\s*, on 8 of 8 Tasks/ });
+    await expect(allBug).toHaveAttribute("aria-checked", "true");
+    await search.fill("Bug");
+    await expect(allBug).toContainText("Removes from 8");
+    await search.fill("Subscriptions");
+    await search.press("Enter");
+    await expect(
+      picker.getByRole("option", { name: /Subscriptions\s*, on 8 of 8 Tasks/ }),
+    ).toBeVisible();
+    await search.press("Escape");
+    await expect(notice).toContainText("Labels changed on 8 Tasks");
+    for (const original of originals) {
+      await expect.poll(async () => (await readTask(fixture, original)).labelIds).toContain("bug");
+      expect((await readTask(fixture, original)).labelIds).not.toContain("feature");
+    }
+    await activate(notice.getByRole("button", { name: /^Undo/ }));
+    for (const original of originals) {
+      await expect
+        .poll(async () => (await readTask(fixture, original)).labelIds)
+        .toEqual(original.labelIds);
+    }
+    await activate(trigger);
+    await search.fill("Subscriptions");
+    await expect(
+      picker.getByRole("option", { name: /Subscriptions\s*, on 0 of 8 Tasks/ }),
+    ).toBeVisible();
+    await search.press("Escape");
+  } finally {
+    await fixture.dispose();
+  }
+}
+
+test("changes labels on selected Tasks and undoes once on the Web", async ({ browser }) => {
+  await verifySelectionLabels(browser, "web");
+});
+
+test("changes labels on selected Tasks and undoes once in Electron @desktop", async ({
+  browser,
+}) => {
+  test.skip(process.env.SIGO_TEST_DESKTOP !== "1", "Set SIGO_TEST_DESKTOP=1 to run Electron.");
+  await verifySelectionLabels(browser, "desktop");
 });

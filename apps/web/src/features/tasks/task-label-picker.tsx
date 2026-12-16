@@ -25,6 +25,11 @@ import { useOptionalWorkspaceTasksSession } from "./workspace-tasks-sync-context
 
 const CREATE_OPTION = "create";
 
+export interface TaskLabelPickerSelection {
+  readonly counts: ReadonlyMap<string, number>;
+  readonly total: number;
+}
+
 export function TaskLabelPicker({
   labels,
   groups,
@@ -34,6 +39,7 @@ export function TaskLabelPicker({
   getSuggestions,
   getRecent,
   mergePreview,
+  selection,
   onToggle,
   onCreate,
   onEscape,
@@ -47,6 +53,7 @@ export function TaskLabelPicker({
   readonly getRecent?: (() => readonly string[]) | undefined;
   readonly onToggle: (id: string, add: boolean) => void;
   readonly onCreate?: ((name: string) => void) | undefined;
+  readonly selection?: TaskLabelPickerSelection | undefined;
   readonly mergePreview?: { readonly name: string; readonly taskCount: number };
   readonly onEscape: () => void;
 }) {
@@ -54,7 +61,10 @@ export function TaskLabelPicker({
   const manageLabels = useOptionalWorkspaceTasksSession()?.onManageLabels;
   const listId = useId();
   const descriptionId = useId();
-  const [openingAssignments] = useState(() => new Set(assigned.map(({ id }) => id)));
+  const [openingCoverage] = useState(() => selection?.counts);
+  const [openingAssignments] = useState(
+    () => new Set(openingCoverage?.keys() ?? assigned.map(({ id }) => id)),
+  );
   const [{ suggested, recent, openingOrder }] = useState(() => ({
     suggested: getSuggestions?.() ?? [],
     recent: getRecent?.() ?? [],
@@ -79,6 +89,7 @@ export function TaskLabelPicker({
     suggested,
     recent,
     openingOrder,
+    openingCoverage,
   );
   const showCreate = !mergePreview && canCreate;
   const assignmentIds = new Set(assigned.map(({ id }) => id));
@@ -199,7 +210,9 @@ export function TaskLabelPicker({
         className={cn(
           "task-label-picker-list",
           !empty && "task-label-picker-list-inset",
-          mergePreview && !query.trim() && "task-label-picker-list-preview",
+          (mergePreview || (selection && !empty)) &&
+            !query.trim() &&
+            "task-label-picker-list-preview",
         )}
       >
         <TaskLabelPickerRows
@@ -207,6 +220,7 @@ export function TaskLabelPicker({
           assigned={assigned}
           assignmentIds={assignmentIds}
           merge={!!mergePreview}
+          selection={selection}
           focusedKey={focusedKey}
           optionId={optionId}
           queryName={name}

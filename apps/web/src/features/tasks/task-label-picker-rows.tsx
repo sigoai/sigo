@@ -1,10 +1,11 @@
 import { taskLabelNameKey, type TaskLabelRow } from "@sigo/tasks/contract";
-import { Check } from "lucide-react";
+import { Check, Minus } from "lucide-react";
 import { Fragment } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { TaskLabelDot } from "./task-label-chip.tsx";
 import type { TaskLabelOption } from "./task-label-picker-options.ts";
+import type { TaskLabelPickerSelection } from "./task-label-picker.tsx";
 
 export const taskLabelPickerRowClass =
   "task-label-picker-row flex w-full items-center rounded-row border-0 bg-transparent text-left text-body text-fg-on-popover outline-none";
@@ -18,6 +19,7 @@ export function TaskLabelPickerRows({
   assigned,
   assignmentIds,
   merge,
+  selection,
   focusedKey,
   optionId,
   queryName,
@@ -27,6 +29,7 @@ export function TaskLabelPickerRows({
   readonly assigned: readonly TaskLabelRow[];
   readonly assignmentIds: ReadonlySet<string>;
   readonly merge: boolean;
+  readonly selection: TaskLabelPickerSelection | undefined;
   readonly focusedKey: string | null;
   readonly optionId: (key: string) => string;
   readonly queryName: string;
@@ -37,6 +40,14 @@ export function TaskLabelPickerRows({
       {options.map(({ label, match, section, group }, index) => {
         const key = labelPickerOptionKey(label.id);
         const checked = assignmentIds.has(label.id);
+        const count = selection?.counts.get(label.id) ?? 0;
+        const mixed = !!selection && count > 0 && count < selection.total;
+        const effect =
+          selection && focusedKey === key
+            ? checked
+              ? `Removes from ${String(selection.total)}`
+              : `Adds to ${String(selection.total - count)}`
+            : undefined;
         const previous = options[index - 1];
         const heading =
           section &&
@@ -45,17 +56,18 @@ export function TaskLabelPickerRows({
             (section === "Group" && group?.id !== previous?.group?.id));
         const single = group?.selection === "one";
         const replaced =
-          single && !checked && focusedKey === key
+          !selection && single && !checked && focusedKey === key
             ? assigned.filter((current) => current.groupId === group.id).map(({ name }) => name)
             : [];
         const trail =
-          replaced.length > 0
+          effect ??
+          (replaced.length > 0
             ? "Replaces " + new Intl.ListFormat("en").format(replaced)
             : match === "similar"
               ? "Similar name"
-              : section !== "Group"
+              : section !== "Group" && count === 0
                 ? group?.name
-                : undefined;
+                : undefined);
         return (
           <Fragment key={label.id}>
             {heading && (
@@ -72,9 +84,10 @@ export function TaskLabelPickerRows({
               role="option"
               tabIndex={-1}
               id={optionId(key)}
-              aria-selected={merge ? undefined : checked}
+              aria-selected={merge || selection ? undefined : checked}
+              aria-checked={selection ? (mixed ? "mixed" : checked) : undefined}
               aria-label={
-                group
+                group && !selection
                   ? [
                       label.name,
                       group.name,
@@ -86,7 +99,7 @@ export function TaskLabelPickerRows({
               className={cn(
                 taskLabelPickerRowClass,
                 "cursor-pointer hover:bg-fill-hover",
-                focusedKey === key && (merge ? "bg-fill-selected" : "bg-fill-hover"),
+                focusedKey === key && (merge || selection ? "bg-fill-selected" : "bg-fill-hover"),
               )}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onChoose(key)}
@@ -97,15 +110,19 @@ export function TaskLabelPickerRows({
                   className={cn(
                     "task-label-picker-mark grid flex-none place-items-center border border-line-control",
                     single ? "rounded-capsule" : "rounded-inner",
-                    checked && "border-fill-primary bg-fill-primary text-fg-on-primary",
+                    (checked || mixed) && "border-fill-primary bg-fill-primary text-fg-on-primary",
                   )}
                 >
-                  {checked &&
+                  {mixed ? (
+                    <Minus className="size-2.5" />
+                  ) : (
+                    checked &&
                     (single ? (
                       <span className="task-label-picker-selection-dot rounded-capsule bg-surface-popover" />
                     ) : (
                       <Check className="size-2.5" />
-                    ))}
+                    ))
+                  )}
                 </span>
               )}
               <TaskLabelDot color={label.color} />
@@ -116,6 +133,13 @@ export function TaskLabelPickerRows({
                 )}
               >
                 {label.name}
+                {selection && (
+                  <span className="sr-only">
+                    {`, on ${String(count)} of ${String(selection.total)} Tasks`}
+                    {group && group.name !== trail && `, ${group.name}`}
+                    {single && ", one per Task"}
+                  </span>
+                )}
               </span>
               {match === "description" && (
                 <span className="min-w-0 flex-1 truncate text-label text-fg-subtle">
@@ -126,11 +150,22 @@ export function TaskLabelPickerRows({
                 <span
                   className={cn(
                     "ml-auto min-w-0 truncate text-label text-fg-subtle",
-                    replaced.length > 0 && "text-fg-muted",
+                    (effect || replaced.length > 0) && "text-fg-muted",
                     match === "group" && replaced.length === 0 && "text-accent",
                   )}
                 >
                   {trail}
+                </span>
+              )}
+              {selection && count > 0 && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "task-label-picker-count shrink-0 text-right text-label text-fg-subtle tabular-nums",
+                    !trail && "ml-auto",
+                  )}
+                >
+                  {count}/{selection.total}
                 </span>
               )}
             </button>

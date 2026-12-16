@@ -18,7 +18,7 @@ import {
   type UpdateTaskInput,
   type TaskStatusRow,
 } from "../contract.ts";
-import { applyTaskLabelDiff } from "./task-label-assignments.ts";
+import { applyTaskLabelDiff, type TaskLabelBatchPlan } from "./task-label-assignments.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
 import { recordTaskFieldWrite } from "./task-status-writes.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
@@ -214,8 +214,10 @@ export function applyTaskUpdate(
   ctx: WorkspaceMutationContext,
   input: UpdateTaskInput,
   onLabelChanges?: (changes: TaskLabelChanges) => void,
+  labelBatch?: TaskLabelBatchPlan,
 ): TaskRow {
   const hasField =
+    labelBatch !== undefined ||
     input.title !== undefined ||
     input.statusId !== undefined ||
     input.priority !== undefined ||
@@ -339,6 +341,7 @@ export function applyTaskUpdate(
     taskBeforeUpdate.labelIds,
     input,
     onLabelChanges,
+    labelBatch && { ...labelBatch, taskRef: taskBeforeUpdate.identifier ?? taskBeforeUpdate.title },
   );
   if (events.length === 0 && changedLabelIds === null) {
     return taskBeforeUpdate;

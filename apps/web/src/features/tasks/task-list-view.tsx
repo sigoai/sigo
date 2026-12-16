@@ -16,7 +16,7 @@ import {
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
 import { ProjectTaskKanban } from "./project-task-kanban.tsx";
-import { TaskBulkBar } from "./task-bulk-bar.tsx";
+import { projectBulkTaskLabels, TaskBulkBar } from "./task-bulk-bar.tsx";
 import { useTaskDisplayPreferences } from "./task-display-preferences.ts";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import {
@@ -226,6 +226,7 @@ function TaskListLoaded({
     selection.clear,
   );
   const hasSelection = selection.selected.length > 0;
+  const preview = projectBulkTaskLabels(flatItems, selection.selected, labels, bulk.labelDraft);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line react-hooks-js/incompatible-library, react/incompatible-library -- TanStack Virtual useVirtualizer returns non-memoizable helpers and is not passed to memoized children
@@ -377,7 +378,7 @@ function TaskListLoaded({
         />
       ) : (
         <TaskListVirtualRows
-          canvas={{ scrollRef, totalCanvasHeight, virtualRows, flatItems }}
+          canvas={{ scrollRef, totalCanvasHeight, virtualRows, flatItems: preview.items }}
           selection={selection}
           display={{
             tasksById,
@@ -395,7 +396,7 @@ function TaskListLoaded({
             onOpenProject,
             memberNameById,
             canMutate,
-            labels,
+            labels: preview.bar.labels,
             now,
           }}
           actions={{
@@ -413,13 +414,11 @@ function TaskListLoaded({
       {hasSelection && (
         <TaskBulkBar
           tasks={selection.selected}
+          {...preview.bar}
+          currentAccountId={currentAccountId}
           statuses={filtered.statuses}
           members={members}
-          picker={bulk.picker}
-          setPicker={bulk.setPicker}
-          onEdit={bulk.edit}
-          onDelete={bulk.erase}
-          onClear={bulk.clearSelection}
+          bulk={bulk}
         />
       )}
       {toastNotice && (
