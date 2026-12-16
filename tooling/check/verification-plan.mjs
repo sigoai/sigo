@@ -4,6 +4,7 @@ import process from "node:process";
 import { artifactTestFiles } from "./artifact-test-files.ts";
 import { ciBaseRef, isDocsOnly } from "./ci-diff.mjs";
 import { git } from "./git.mjs";
+import { isCheckOnlyRustInput, isExternalRustInput, rustAffectedAt } from "./rust-affected.mjs";
 
 const WORKSPACE_MANIFEST = /^(?:apps|contexts|packages|tooling)\/[^/]+\/package\.json$/;
 const DEPENDENCY_FIELDS = [
@@ -18,14 +19,12 @@ const SHARED_INPUT =
   /^(?:\.github\/|patches\/|tooling\/check\/|tooling\/typescript-config\/|tooling\/(?:state-test-setup|boundaries|oxlint-plugin-sigo)\.|(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json)$)/;
 const DESIGN_INPUT =
   /^docs\/(?:design|design-system)\/|^tooling\/tests\/(?:playwright-)?gallery[.-]/;
-const RUST_INPUT =
-  /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|rustfmt\.toml$|deny\.toml$|\.config\/nextest\.toml$|crates\/)/;
 // Playwright partitions tests by tag. Specs and helpers can be loaded in multiple projects.
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
 const WEB_CHANNEL_BROWSER_INPUT =
   /^apps\/web\/(?:test\/|vitest\.browser\.config\.ts$|src\/features\/environment\/channel[.-]|src\/features\/inbox\/secure-inbox\.)/;
-const CORE_INPUT = /^(?:crates\/|apps\/relay\/|apps\/web\/src\/features\/workbench\/)/;
+const CORE_INPUT = /^(?:apps\/relay\/|apps\/web\/src\/features\/workbench\/)/;
 const SEND_TO_TERMINAL = "apps/web/src/features/files/files-send-to-terminal.ts";
 const CORE_PACKAGES = [
   "@sigo/access",
@@ -43,7 +42,6 @@ const CORE_PACKAGES = [
 // Desktop embeds Web assets and talks to the Rust Host daemon over its local Unix socket.
 const DESKTOP_INPUTS = [
   /^apps\/desktop\//,
-  /^crates\/(?:sigo|sigo-daemon|sigo-protocol|sigo-release|sigo-runtime|herdr-client)\//,
   /^apps\/web\/(?:package\.json$|vite\.config\.|src\/vite-env\.d\.ts$)/,
   /^apps\/web\/src\/features\/(?:desktop\/|(?:devices|settings)\/desktop-|settings\/clipboard-settings\.)/,
   /^apps\/web\/src\/features\/workbench\/(?:local-vt\/|(?:core-link|desktop-shortcuts|shortcuts|(?:user-|use-)?terminal-clipboard|use-terminal-(?:connection|keyboard-access))\.)/,
@@ -55,13 +53,13 @@ const DESKTOP_INPUTS = [
   /^tooling\/test-fixtures\//,
 ];
 
+// `packages` and `crates` select a check when the named member or anything it depends on changes.
 const CHECKS = {
   static: { prerequisites: [] },
   types: { prerequisites: [] },
   rust: {
     prerequisites: ["rustfmt", "clippy"],
-    packages: ["@sigo/terminal-renderer"],
-    matches: (file) => RUST_INPUT.test(file),
+    anyCrate: true,
   },
   test: { prerequisites: ["turbo:test:ordinary"] },
   "test-discovery": { prerequisites: ["static:prepare"] },
@@ -73,8 +71,9 @@ const CHECKS = {
   },
   "cli-binary": {
     prerequisites: ["build:e2e", "herdr-core"],
+    crates: ["sigo"],
     matches: (file) =>
-      /^(?:crates\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-(?:startup|completion)\.)/.test(
+      /^(?:tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-(?:startup|completion)\.)/.test(
         file,
       ),
   },
@@ -84,6 +83,7 @@ const CHECKS = {
   },
   "test-browser": {
     prerequisites: ["turbo:terminal-browser-build", "playwright:chromium", "playwright:webkit"],
+    crates: ["sigo-terminal-renderer"],
     matches: (file) => WEB_CHANNEL_BROWSER_INPUT.test(file),
     packages: [
       "@sigo/relay",
@@ -109,11 +109,13 @@ const CHECKS = {
   "renderer-gpu": {
     prerequisites: ["@sigo/terminal-renderer#build", "playwright:chromium", "playwright:webkit"],
     packages: ["@sigo/terminal-renderer"],
+    crates: ["sigo-terminal-renderer"],
     releaseRisk: true,
   },
   "e2e-real-core": {
     prerequisites: ["build:e2e", "playwright:chromium", "herdr-core"],
     packages: [...CORE_PACKAGES, "@sigo/test-fixtures"],
+    crates: ["sigo"],
     matches: (file) =>
       CORE_INPUT.test(file) ||
       file === SEND_TO_TERMINAL ||
@@ -122,6 +124,7 @@ const CHECKS = {
   },
   desktop: {
     prerequisites: ["build:e2e", "playwright:chromium", "electron", "herdr-core"],
+    crates: ["sigo"],
     matches: (file) =>
       DESKTOP_INPUTS.some((input) => input.test(file)) ||
       (BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file)),
@@ -182,20 +185,35 @@ function affectedPackages(files, graphs) {
   );
 }
 
-function describePlan({ base, candidate, files, affected = {}, fallbackReasons = [] }) {
+function describePlan({
+  base,
+  candidate,
+  files,
+  affected = {},
+  rustReasons = {},
+  fallbackReasons = [],
+}) {
   const docsOnly = files !== null && isDocsOnly(files);
   const checks = {};
   const releaseRisk = [];
-  for (const [id, { prerequisites, packages, matches, releaseRisk: risk }] of Object.entries(
-    CHECKS,
-  )) {
+  for (const [id, check] of Object.entries(CHECKS)) {
+    const { prerequisites, packages, crates, anyCrate, matches, releaseRisk: risk } = check;
     const reasons = new Set(fallbackReasons);
     if (fallbackReasons.length === 0) {
-      if (id === "static" || (!docsOnly && !packages && !matches)) {
+      if (id === "static" || (!docsOnly && !packages && !crates && !anyCrate && !matches)) {
         for (const file of files) reasons.add(file);
       }
       for (const name of packages ?? []) {
         for (const file of affected[name] ?? []) reasons.add(file);
+      }
+      if (anyCrate) {
+        for (const file of Object.values(rustReasons).flat()) reasons.add(file);
+      }
+      // These checks run a compiled crate, so inputs of the Rust checks alone do not select them.
+      for (const name of crates ?? []) {
+        for (const file of rustReasons[name] ?? []) {
+          if (!isCheckOnlyRustInput(file)) reasons.add(file);
+        }
       }
       if (matches) {
         for (const file of files.filter(matches)) reasons.add(file);
@@ -275,11 +293,26 @@ export function planVerification({ cwd = process.cwd(), base, candidate }) {
       fallbackReasons: [`Incomplete workspace graph: ${error.message}`],
     });
   }
+  let rustReasons;
+  try {
+    rustReasons = rustAffectedAt({ cwd, commit: candidateCommit, files }).reasons;
+  } catch (error) {
+    return describePlan({
+      ...range,
+      fallbackReasons: [`Incomplete crate graph: ${error.message}`],
+    });
+  }
+  // Other code also reads the external Rust inputs, so they need an owner of their own.
+  const rustOnly = new Set(
+    Object.values(rustReasons)
+      .flat()
+      .filter((file) => !isExternalRustInput(file)),
+  );
   const unknown = files.filter(
     (file) =>
       !isDocsOnly([file]) &&
       !DESIGN_INPUT.test(file) &&
-      !RUST_INPUT.test(file) &&
+      !rustOnly.has(file) &&
       !TEST_INPUT.test(file) &&
       graphs.every(({ directories }) => !directories.has(file.split("/").slice(0, 2).join("/"))),
   );
@@ -287,6 +320,7 @@ export function planVerification({ cwd = process.cwd(), base, candidate }) {
   return describePlan({
     ...range,
     affected,
+    rustReasons,
     fallbackReasons: unknown.map((file) => `Unknown input: ${file}`),
   });
 }

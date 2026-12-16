@@ -1,0 +1,26 @@
+[package]
+name = "sigo-platform"
+description = "Layer 0b quarantine for every production OS/FFI unsafe block, behind opt-in features (ADR-0079)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Leaf crates enable only the zero-weight POSIX primitives below. Subsystems with heavier
+# dependencies get their own opt-in features and must never be reachable from these three.
+[features]
+default = []
+fd = ["dep:libc", "dep:sigo-types"]
+host = ["dep:libc"]
+process = ["dep:libc"]
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true, optional = true }
+sigo-types = { workspace = true, optional = true }
+
+[dev-dependencies]
+# Enables the optional features for this crate's own tests only.
+sigo-platform = { workspace = true, features = ["fd", "host", "process"] }
+
+[lints]
+workspace = true

@@ -1,4 +1,5 @@
 // Root Rust quality gate (invoked by `pnpm rust:check`). Add a check by appending to CHECKS.
+// `-p <crate>` limits the run to those crates; `pnpm check:affected` passes the affected ones.
 // Missing tools fail the gate under CI or --strict. Local runs degrade only where LOCAL_FALLBACKS allows it (ADR-0080).
 import { execFile, spawnSync } from "node:child_process";
 import process from "node:process";
@@ -9,29 +10,61 @@ import { inspectRustTools, WASM_TARGET } from "./rust-toolchain.mjs";
 
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
 const ci = process.env.CI !== undefined;
-const args = process.argv.slice(2).filter((arg) => arg !== "--");
-if (args.some((arg) => arg !== "--strict")) {
-  console.error("Usage: pnpm rust:check [--strict]");
-  process.exit(2);
-}
-const strict = ci || args.includes("--strict");
 
-/** Each check runs `cargo <args>` in order; `fallback` replaces the args when a local run lacks the tool. */
+function parseArgs(argv) {
+  const packages = [];
+  let strict = false;
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index];
+    if (arg === "--") continue;
+    if (arg === "--strict") {
+      strict = true;
+    } else if (arg === "-p" && argv[index + 1] && !argv[index + 1].startsWith("-")) {
+      packages.push(argv[++index]);
+    } else {
+      console.error("Usage: pnpm rust:check [--strict] [-p <crate>]...");
+      process.exit(2);
+    }
+  }
+  return { packages, strict };
+}
+
+const { packages, strict: strictFlag } = parseArgs(process.argv.slice(2));
+const strict = ci || strictFlag;
+const scoped = packages.length > 0;
+/** Crate selection for this run. Every crate-level check, including a script guard, spreads it into its args. */
+const scope = scoped ? packages.flatMap((name) => ["-p", name]) : ["--workspace"];
+
+/**
+ * Each check runs `<command> <args>` in order; `command` defaults to cargo.
+ * - `fallback` replaces the args when a local run lacks the tool.
+ * - `crate` limits the check to runs that include that crate.
+ * - `workspaceOnly` drops the check from a `-p` run.
+ */
 const CHECKS = [
-  { tool: "rustfmt", args: ["fmt", "--all", "--check"] },
+  { tool: "rustfmt", args: ["fmt", ...(scoped ? scope : ["--all"]), "--check"] },
   {
     tool: "clippy",
-    args: ["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"],
+    args: ["clippy", "--locked", ...scope, "--all-targets", "--", "-D", "warnings"],
   },
   {
     tool: "cargo-nextest",
-    args: ["nextest", "run", "--locked", "--workspace", ...(ci ? ["--profile", "ci"] : [])],
-    fallback: ["test", "--locked", "--workspace"],
+    args: [
+      "nextest",
+      "run",
+      "--locked",
+      ...scope,
+      // A single crate may have no tests; the whole workspace must have some.
+      ...(scoped ? ["--no-tests=pass"] : []),
+      ...(ci ? ["--profile", "ci"] : []),
+    ],
+    fallback: ["test", "--locked", ...scope],
   },
   // nextest does not run doctests.
-  { tool: "cargo", args: ["test", "--doc", "--locked", "--workspace"] },
+  { tool: "cargo", args: ["test", "--doc", "--locked", ...scope] },
   {
     tool: WASM_TARGET,
+    crate: "sigo-terminal-renderer",
     args: [
       "clippy",
       "--locked",
@@ -44,10 +77,13 @@ const CHECKS = [
       "warnings",
     ],
   },
-  { tool: "cargo-deny", args: ["deny", "check"] },
+  { tool: "cargo-deny", workspaceOnly: true, args: ["deny", "check"] },
   // --with-metadata resolves renamed library targets; ignores live in [workspace.metadata.cargo-machete].
-  { tool: "cargo-machete", args: ["machete", "--with-metadata"] },
-];
+  { tool: "cargo-machete", workspaceOnly: true, args: ["machete", "--with-metadata"] },
+].filter(
+  ({ crate, workspaceOnly }) =>
+    !scoped || (!workspaceOnly && (crate === undefined || packages.includes(crate))),
+);
 
 /** Tools a local run may lack; every other required tool is a hard error. */
 const LOCAL_FALLBACKS = {
@@ -57,9 +93,7 @@ const LOCAL_FALLBACKS = {
   "cargo-machete": "[SKIP] cargo-machete not found: unused dependencies are NOT checked.",
 };
 
-const REQUIRED_TOOLS = [
-  ...new Set(["cargo", ...CHECKS.map(({ tool }) => tool), ...Object.keys(LOCAL_FALLBACKS)]),
-];
+const REQUIRED_TOOLS = [...new Set(["cargo", ...CHECKS.map(({ tool }) => tool)])];
 
 const execFileAsync = promisify(execFile);
 const tools = await inspectRustTools(REQUIRED_TOOLS, {
@@ -81,11 +115,11 @@ function printDegraded() {
 
 printDegraded();
 const missingNames = new Set(missing.map(({ name }) => name));
-for (const { tool, args: checkArgs, fallback } of CHECKS) {
-  const cargoArgs = missingNames.has(tool) ? fallback : checkArgs;
-  if (!cargoArgs) continue;
-  console.error(`$ cargo ${cargoArgs.join(" ")}`);
-  const { status, error } = spawnSync("cargo", cargoArgs, {
+for (const { tool, command = "cargo", args, fallback } of CHECKS) {
+  const commandArgs = missingNames.has(tool) ? fallback : args;
+  if (!commandArgs) continue;
+  console.error(`$ ${command} ${commandArgs.join(" ")}`);
+  const { status, error } = spawnSync(command, commandArgs, {
     cwd: workspaceRoot,
     stdio: "inherit",
   });
