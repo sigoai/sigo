@@ -69,6 +69,8 @@ export function useExplainerPublicLink(access: Access, id: string) {
       const response = await request(access, id, undefined, command);
       if (response.status === 409)
         throw new Error("The Explainer changed. Review the latest version.");
+      if (response.status === 422)
+        throw new Error("Remove secrets before making this Explainer public.");
       if (!response.ok) throw new Error("Could not confirm the public link change.");
       return publicLinkStateSchema.nullable().parse(await response.json());
     },
@@ -79,5 +81,5 @@ export function useExplainerPublicLink(access: Access, id: string) {
       ),
     onSettled: () => client.invalidateQueries({ queryKey }),
   });
-  return { status, review, change };
+  return { id, status, review, change };
 }

@@ -20,15 +20,26 @@ const bindings = {
   SIGO_PUBLIC_EXPLAINERS_ORIGIN: origin,
 };
 const title = "Public retry contract";
-const html = `<h1>Retry contract</h1><details><summary>Receipts</summary><p>Use the same request ID.</p></details>
+const previewStyle =
+  '<meta name="color-scheme" content="light dark"><style>body{font:16px system-ui;padding:2rem}p,details{line-height:1.6}</style>';
+const html = `${previewStyle}<h1>Retry contract</h1><details><summary>Receipts</summary><p>Use the same request ID.</p></details>
   <script>document.body.dataset.scriptRan='yes'</script><a href="https://outside.example/escape">Outside</a>
   <form method="post" action="https://outside.example/submit"><button>Send</button></form>`;
 
-async function createExplainer(service: TestService, token: string) {
+async function publishExplainer(
+  service: TestService,
+  token: string,
+  version: { id?: string; html?: string } = {},
+) {
   const response = await service.fetch("/v1/explainers", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ title, html, sourceNote: "Based on the server retry contract." }),
+    body: JSON.stringify({
+      title,
+      html,
+      sourceNote: "Based on the server retry contract.",
+      ...version,
+    }),
   });
   expect(response.status).toBe(201);
   return z.object({ id: z.uuid() }).parse(await response.json()).id;
@@ -39,6 +50,7 @@ async function openReview(page: Page) {
   const panel = page.getByRole("dialog", { name: "Share" });
   await panel.getByRole("button", { name: "Review and turn on…" }).click();
   const review = page.getByRole("dialog", { name: "Make this page public" });
+  await expect(panel).not.toBeVisible();
   await expect(
     review.frameLocator('iframe[title="Public preview"]').getByText("Use the same request ID."),
   ).toBeVisible();
@@ -54,6 +66,65 @@ async function capture(page: Page, board: string, view: string) {
   await page.emulateMedia({ colorScheme: "light" });
 }
 
+async function checkPublicReviewStates(
+  page: Page,
+  service: TestService,
+  token: string,
+  id: string,
+) {
+  const credential = ["ghp", "B".repeat(36)].join("_");
+  const panel = page.getByRole("dialog", { name: "Share" });
+  const share = page.getByRole("button", { name: "Public v1 Share" });
+  async function updateReview(nextHtml: string, version: number) {
+    await publishExplainer(service, token, { id, html: nextHtml });
+    await page.reload();
+    if (!(await panel.isVisible())) await share.click();
+    await panel.getByRole("button", { name: `Review v${version}…` }).click();
+    const review = page.getByRole("dialog", { name: "Update the public page" });
+    await expect(panel).not.toBeVisible();
+    await expect(review.getByRole("button", { name: `Make v${version} public` })).toBeVisible();
+    return review;
+  }
+  const secret = await updateReview(
+    `${previewStyle}<h1>Retry contract</h1><!-- ${credential} --><p>${credential}</p>`,
+    2,
+  );
+  await expect(secret.getByRole("button", { name: "Make v2 public" })).toBeDisabled();
+  await secret.getByRole("button", { name: "Show on page, finding 2" }).click();
+  const frame = secret.frameLocator('iframe[title="Public preview"]');
+  await expect(frame.locator("[data-sigo-finding='2']")).toHaveAttribute(
+    "data-sigo-finding-current",
+    "",
+  );
+  await expect(frame.locator("body")).not.toContainText(credential);
+  await capture(page, "DeskExplainerPublicReview", "secret");
+  await secret.getByRole("button", { name: "Ask agent to remove" }).click();
+  const draft = secret.getByRole("textbox", { name: "Draft for your agent" });
+  await expect(draft).toHaveValue(new RegExp(`Explainer ${id}, version 2`));
+  await expect(draft).not.toHaveValue(new RegExp(credential));
+  await secret.getByRole("button", { name: "Not now" }).click();
+
+  const suspicious = await updateReview(
+    "<h1>Updated retry contract</h1><p>Review relay-02.corp.internal</p><p hidden>Hidden note</p>",
+    3,
+  );
+  await expect(suspicious.getByText("Internal host name")).toBeVisible();
+  await expect(suspicious.getByText("Hidden text")).toBeVisible();
+  await expect(suspicious.getByRole("button", { name: "Make v3 public" })).toBeEnabled();
+  await suspicious.getByRole("button", { name: "Show on page, finding 1" }).click();
+  await expect(
+    suspicious.frameLocator('iframe[title="Public preview"]').locator("[data-sigo-finding='1']"),
+  ).toHaveAttribute("data-sigo-finding-current", "");
+  await capture(page, "DeskExplainerPublicReview", "suspicious");
+  await suspicious.getByRole("button", { name: "Changes since v1" }).click();
+  const diff = suspicious.frameLocator('iframe[title="Public preview"]');
+  await expect(diff.locator('[data-sigo-change-kind="modified"]')).toHaveCount(1);
+  await expect(diff.locator('[data-sigo-change-kind="added"]').first()).toBeVisible();
+  await expect(diff.locator('[data-sigo-change-kind="removed"]').first()).toBeVisible();
+  await capture(page, "DeskExplainerPublicReview", "update");
+  await suspicious.getByRole("button", { name: "Not now" }).click();
+}
+
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 
 test("reviews and turns off an isolated public Explainer", async ({ page, browser }) => {
@@ -66,13 +137,19 @@ test("reviews and turns off an isolated public Explainer", async ({ page, browse
   try {
     const { service } = site;
     const account = await createTestAccount(await service.d1());
-    const id = await createExplainer(service, account.sessionToken);
+    const id = await publishExplainer(service, account.sessionToken);
     const entry = new URL(site.entry);
     entry.searchParams.set("explainers", id);
     await signInAs(page, service, account.sessionToken);
     await page.goto(entry.href);
     const review = await openReview(page);
+    await expect(review.getByText("No secrets found by automatic check")).toBeVisible();
     await capture(page, "DeskExplainerPublicReview", "clean");
+    await review.getByRole("switch", { name: "Show my name" }).click();
+    await expect(review.getByText(`By ${account.name}`, { exact: true })).toBeVisible();
+    await capture(page, "DeskExplainerPublicReview", "named");
+    await review.getByRole("switch", { name: "Show my name" }).click();
+    await expect(review.getByText("Readers see no author")).toBeVisible();
     await review.getByRole("button", { name: "Phone", exact: true }).click();
     await expect(review.getByRole("button", { name: "Phone", exact: true })).toHaveAttribute(
       "aria-pressed",
@@ -120,6 +197,7 @@ test("reviews and turns off an isolated public Explainer", async ({ page, browse
     await expect(reader.getByRole("contentinfo")).toBeInViewport();
     await capture(reader, "WebExplainerPublicPhone", "published");
     await page.bringToFront();
+    await checkPublicReviewStates(page, service, account.sessionToken, id);
     if (!(await panel.isVisible())) await publicButton.click();
     await panel.getByRole("switch", { name: "Public link" }).click();
     await capture(page, "DeskExplainerShare", "turn-off");
@@ -149,7 +227,7 @@ test("approves a reviewed version through the Desktop Account proxy @desktop", a
   let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
   try {
     const token = await signInOnWeb(site.service, github);
-    const id = await createExplainer(site.service, token);
+    const id = await publishExplainer(site.service, token);
     app = await launchDesktop(root, site.service.origin, {
       env: { HC_SOCKET: join(root, "unused.sock") },
     });
@@ -158,8 +236,14 @@ test("approves a reviewed version through the Desktop Account proxy @desktop", a
     await signInDesktop(app, page, site.service, github, "keyboard");
     await page.goto(new URL(`/?explainers=${id}`, page.url()).href);
     const review = await openReview(page);
+    await expect(review.getByText("No secrets found by automatic check")).toBeVisible();
+    await capture(page, "DeskExplainerPublicReview", "clean");
+    await review.getByRole("switch", { name: "Show my name" }).click();
+    await expect(review.getByText("Readers see no author")).toHaveCount(0);
+    await capture(page, "DeskExplainerPublicReview", "named");
     await review.getByRole("button", { name: "Make v1 public" }).press("Enter");
     await expect(page.getByRole("button", { name: "Public v1 Share" })).toBeVisible();
+    await checkPublicReviewStates(page, site.service, token, id);
   } finally {
     await app?.close();
     await site.dispose();

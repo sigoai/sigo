@@ -138,6 +138,7 @@ const restoreVersionSchema: z.ZodType<
 
 export type ExplainerErrorCode =
   | "NOT_FOUND"
+  | "PUBLIC_REVIEW_BLOCKED"
   | "VERSION_CONFLICT"
   | "DELETION_CONFLICT"
   | "PUBLISH_ID_CONFLICT"
@@ -150,6 +151,10 @@ export type ExplainerErrorCode =
 const errors: Record<ExplainerErrorCode, { status: number; message: string }> = {
   NOT_FOUND: { status: 404, message: "Explainer not found" },
   DELETION_CONFLICT: { status: 409, message: "The Explainer deletion changed" },
+  PUBLIC_REVIEW_BLOCKED: {
+    status: 422,
+    message: "Remove secrets before making this Explainer public",
+  },
   VERSION_CONFLICT: { status: 409, message: "The latest Explainer version changed" },
   PUBLISH_ID_CONFLICT: { status: 409, message: "This publish ID was used with different content" },
   SOURCE_NOTE_REQUIRED: { status: 400, message: "A source note is required" },

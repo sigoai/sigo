@@ -1,16 +1,22 @@
 import type { NamespaceMigrationSet, SqliteStore } from "@sigo/sqlite-store";
 import type { SyncStore } from "@sigo/sync-store";
+import { serialize } from "parse5";
 import { z } from "zod";
 
 import type { ExplainerVersion } from "./contract.ts";
 import {
-  publicExplainerCopySchema,
+  type PublicReviewComparison,
   type PublicExplainerCopy,
   type PublicLinkCommand,
   type PublicLinkReview,
   type PublicLinkState,
 } from "./public-link-contract.ts";
-import { publicExplainerDocument } from "./reader-document.ts";
+import { checkPublicReview } from "./public-review-check.ts";
+import {
+  publicExplainerDocument,
+  publicReviewComparison,
+  publicReviewDocument,
+} from "./reader-document.ts";
 import type { ExplainerResult } from "./server.ts";
 
 export const PUBLIC_LINK_ALARM = "public-link-projection";
@@ -69,12 +75,23 @@ const reviewSchema = z.object({
 const columns =
   "id, slug, version, byline, preview_digest AS digest, pending, previous_slug AS previousSlug, acknowledged_slug AS acknowledgedSlug, acknowledged_version AS acknowledgedVersion";
 
-async function previewDigest(copy: PublicExplainerCopy): Promise<string> {
+const PROOF_PREFIX = "public-review-v1:";
+
+async function reviewDigest(version: ExplainerVersion, byline: string | null): Promise<string> {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(JSON.stringify(copy)),
+    new TextEncoder().encode(
+      JSON.stringify([
+        version.version,
+        version.publishedAt,
+        version.title,
+        version.html,
+        byline,
+        publicExplainerDocument(version.html),
+      ]),
+    ),
   );
-  return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+  return PROOF_PREFIX + btoa(String.fromCharCode(...new Uint8Array(bytes)));
 }
 
 export interface PublicExplainerBucket {
@@ -126,28 +143,14 @@ export class ExplainerPublicLinks {
     command: PublicLinkCommand,
     name: string | null,
   ): Promise<ExplainerResult<PublicLinkReview | PublicLinkState | null>> {
-    if (!this.bucket) return { ok: false, code: "STORAGE_UNAVAILABLE" } as const;
-    if (command.action === "review") {
-      const body = await this.read(id, latest);
-      if (!body.ok) return body;
-      const token = crypto.randomUUID();
-      const byline = command.author ? name : null;
-      const copy = this.copy(body.value, byline);
-      const digest = await previewDigest(copy);
-      this.sqlite.run(
-        "INSERT OR REPLACE INTO explainerpublic_reviews VALUES (?, ?, ?, ?, ?)",
-        id,
-        token,
-        latest,
-        byline,
-        digest,
-      );
-      return { ok: true, value: { token, ...copy } } as const;
-    }
+    if (!this.bucket) return { ok: false, code: "STORAGE_UNAVAILABLE" };
     let row = this.row(id);
     if (row?.pending && command.action !== "off") {
-      if (!(await this.reconcile(row))) return { ok: false, code: "STORAGE_UNAVAILABLE" } as const;
+      if (!(await this.reconcile(row))) return { ok: false, code: "STORAGE_UNAVAILABLE" };
       row = this.row(id);
+    }
+    if (command.action === "review") {
+      return this.review(id, latest, command.author ? name : null, this.state(id));
     }
     if (command.action === "approve") {
       const stored = this.sqlite.get(
@@ -157,11 +160,15 @@ export class ExplainerPublicLinks {
       const review = stored && reviewSchema.parse(stored);
       if (
         !review ||
+        !review.digest.startsWith(PROOF_PREFIX) ||
         review.token !== command.token ||
         review.version !== command.version ||
         latest !== command.version
       )
         return { ok: false, code: "VERSION_CONFLICT" } as const;
+      const source = await this.checkedSource(id, latest, review.byline);
+      if (!source.ok) return source;
+      if (source.value !== review.digest) return { ok: false, code: "VERSION_CONFLICT" };
       await this.enqueue(
         id,
         row?.slug ?? crypto.randomUUID(),
@@ -181,13 +188,94 @@ export class ExplainerPublicLinks {
         if (!(await this.revoke(id, true)))
           return { ok: false, code: "STORAGE_UNAVAILABLE" } as const;
       } else {
-        await this.enqueue(id, crypto.randomUUID(), row.version, row.byline, row.digest, row.slug);
+        const source = await this.checkedSource(id, command.version, row.byline);
+        if (!source.ok) return source;
+        await this.enqueue(
+          id,
+          crypto.randomUUID(),
+          command.version,
+          row.byline,
+          source.value,
+          row.slug,
+        );
       }
     }
     const next = this.row(id);
     if (next?.pending && !(await this.reconcile(next)))
       return { ok: false, code: "STORAGE_UNAVAILABLE" } as const;
     return { ok: true, value: this.state(id) } as const;
+  }
+
+  private async review(
+    id: string,
+    latest: number,
+    byline: string | null,
+    acknowledged: PublicLinkState | null,
+  ): Promise<ExplainerResult<PublicLinkReview>> {
+    const version = await this.read(id, latest);
+    if (!version.ok) return version;
+    try {
+      const source = version.value;
+      const scan = checkPublicReview(source.html, source.title, byline);
+      let comparison: PublicReviewComparison | null = null;
+      if (acknowledged && acknowledged.version !== latest) {
+        const prior = await this.read(id, acknowledged.version);
+        if (!prior.ok) return prior;
+        const safePrior = checkPublicReview(prior.value.html, prior.value.title, null);
+        comparison = {
+          version: acknowledged.version,
+          ...publicReviewComparison(serialize(safePrior.document), serialize(scan.document)),
+        };
+      }
+      const token = crypto.randomUUID();
+      const html =
+        scan.findings.length === 0
+          ? publicExplainerDocument(source.html)
+          : publicReviewDocument(scan.document, {
+              byNode: scan.markers,
+              ids: new Set(scan.findings.map(({ id }) => id)),
+            });
+      this.sqlite.run(
+        "INSERT OR REPLACE INTO explainerpublic_reviews VALUES (?, ?, ?, ?, ?)",
+        id,
+        token,
+        latest,
+        byline,
+        await reviewDigest(source, byline),
+      );
+      return {
+        ok: true,
+        value: {
+          token,
+          html,
+          version: latest,
+          publishedAt: source.publishedAt,
+          title: scan.title,
+          byline: scan.byline,
+          findings: scan.findings,
+          blocked: scan.blocked,
+          comparison,
+        },
+      };
+    } catch {
+      return { ok: false, code: "STORAGE_UNAVAILABLE" };
+    }
+  }
+
+  private async checkedSource(
+    id: string,
+    version: number,
+    byline: string | null,
+  ): Promise<ExplainerResult<string>> {
+    const source = await this.read(id, version);
+    if (!source.ok) return source;
+    try {
+      const scan = checkPublicReview(source.value.html, source.value.title, byline);
+      if (scan.blocked) return { ok: false, code: "PUBLIC_REVIEW_BLOCKED" };
+      return { ok: true, value: await reviewDigest(source.value, byline) };
+    } catch {
+      return { ok: false, code: "STORAGE_UNAVAILABLE" };
+    }
   }
 
   async revoke(id: string, keepAddress = false): Promise<boolean> {
@@ -277,19 +365,15 @@ export class ExplainerPublicLinks {
 
   private async project(row: z.infer<typeof rowSchema>): Promise<boolean> {
     if (!this.bucket) return false;
+    if (!row.digest.startsWith(PROOF_PREFIX)) return this.revoke(row.id, true);
     try {
-      if (row.previousSlug) {
-        const copy = (await this.bucket.get(row.previousSlug)) ?? (await this.bucket.get(row.slug));
-        if (!copy) return false;
-        await this.bucket.put(row.slug, publicExplainerCopySchema.parse(copy));
-        await this.bucket.delete(row.previousSlug);
-      } else {
-        const version = await this.read(row.id, row.version);
-        if (!version.ok) return false;
-        const copy = this.copy(version.value, row.byline);
-        if ((await previewDigest(copy)) !== row.digest) return false;
-        await this.bucket.put(row.slug, copy);
-      }
+      const version = await this.read(row.id, row.version);
+      if (!version.ok) return false;
+      const scan = checkPublicReview(version.value.html, version.value.title, row.byline);
+      if (scan.blocked || (await reviewDigest(version.value, row.byline)) !== row.digest)
+        return this.revoke(row.id, true);
+      await this.bucket.put(row.slug, this.copy(version.value, row.byline));
+      if (row.previousSlug) await this.bucket.delete(row.previousSlug);
     } catch {
       return false;
     }

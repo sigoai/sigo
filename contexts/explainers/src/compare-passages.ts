@@ -62,7 +62,7 @@ function identity(node: PassageNode): string {
 
 export interface PassageChange {
   order: number;
-  kind: "added" | "removed";
+  kind: "added" | "removed" | "modified";
   node: PassageNode;
 }
 
@@ -73,9 +73,14 @@ export interface ComparedPassages {
   trailing: PassageChange[];
   additionCount: number;
   removalCount: number;
+  modificationCount: number;
 }
 
-export function comparePassages(earlierHtml: string, laterHtml: string): ComparedPassages {
+export function comparePassages(
+  earlierHtml: string,
+  laterHtml: string,
+  pairEdits = false,
+): ComparedPassages {
   const earlier = readPassages(parse(earlierHtml, { scriptingEnabled: false }));
   const document = parse(laterHtml, { scriptingEnabled: false });
   const later = readPassages(document);
@@ -93,6 +98,7 @@ export function comparePassages(earlierHtml: string, laterHtml: string): Compare
   let oldIndex = 0;
   let newIndex = 0;
   let removalCount = 0;
+  let modificationCount = 0;
   for (const part of diff) {
     if (part.removed) {
       const next = later[newIndex];
@@ -107,7 +113,21 @@ export function comparePassages(earlierHtml: string, laterHtml: string): Compare
       removalCount += part.count;
     } else if (part.added) {
       for (const node of later.slice(newIndex, newIndex + part.count)) {
-        added.set(node, { order: ++order, kind: "added", node });
+        const removed = before.get(later[newIndex] ?? node);
+        const first = removed?.[0];
+        const matches =
+          first &&
+          tree.isElementNode(first.node) &&
+          tree.isElementNode(node) &&
+          first.node.tagName === node.tagName;
+        if (pairEdits && matches) {
+          removed?.shift();
+          removalCount -= 1;
+          modificationCount += 1;
+          added.set(node, { order: first.order, kind: "modified", node });
+        } else {
+          added.set(node, { order: ++order, kind: "added", node });
+        }
       }
       newIndex += part.count;
     } else {
@@ -115,7 +135,15 @@ export function comparePassages(earlierHtml: string, laterHtml: string): Compare
       newIndex += part.count;
     }
   }
-  return { document, before, added, trailing, additionCount: added.size, removalCount };
+  return {
+    document,
+    before,
+    added,
+    trailing,
+    additionCount: added.size - modificationCount,
+    removalCount,
+    modificationCount,
+  };
 }
 
 export function changesAtNode(

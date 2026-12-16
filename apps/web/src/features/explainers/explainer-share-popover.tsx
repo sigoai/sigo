@@ -1,13 +1,13 @@
 import { useWorkspaces } from "@sigo/workspaces/headless";
 import { Building2, Copy, Globe2, LockKeyhole } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button, Popover, PopoverContent, PopoverTrigger, Switch, toast } from "../../ui/index.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { workspaceExplainerHref } from "./explainer-links.ts";
-import { ExplainerPublicLinkRow } from "./explainer-public-link.tsx";
+import { ExplainerPublicLinkRow, ExplainerPublicReview } from "./explainer-public-link.tsx";
 import { useExplainerPublicLink } from "./use-explainer-public-link.ts";
 import { useExplainerShare, useShareProjects } from "./use-explainer-sharing.ts";
 
@@ -35,6 +35,8 @@ function SharePanel({
   const publicLink = useExplainerPublicLink(access, id);
   const { sharing, update } = useExplainerShare(access, id);
   const [open, setOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const shareTrigger = useRef<HTMLButtonElement>(null);
   const [choice, setChoice] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [addingProject, setAddingProject] = useState(false);
@@ -65,7 +67,14 @@ function SharePanel({
     }
   }
 
-  return (
+  function openReview() {
+    publicLink.change.reset();
+    publicLink.review.mutate(false);
+    setOpen(false);
+    setReviewOpen(true);
+  }
+
+  const panel = (
     <Popover
       open={open}
       onOpenChange={(next) => {
@@ -78,7 +87,13 @@ function SharePanel({
       }}
     >
       <PopoverTrigger asChild>
-        <Button type="button" size="small" variant="secondary" className="shrink-0 rounded-capsule">
+        <Button
+          ref={shareTrigger}
+          type="button"
+          size="small"
+          variant="secondary"
+          className="shrink-0 rounded-capsule"
+        >
           {publicVersion !== undefined ? (
             <Globe2 aria-hidden="true" />
           ) : share ? (
@@ -225,7 +240,7 @@ function SharePanel({
                 </div>
               </div>
             )}
-            <ExplainerPublicLinkRow publicLink={publicLink} />
+            <ExplainerPublicLinkRow publicLink={publicLink} openReview={openReview} />
             {update.isError && (
               <p role="alert" className="m-0 text-danger">
                 Could not confirm the change. Check the sharing status and try again.
@@ -235,5 +250,17 @@ function SharePanel({
         )}
       </PopoverContent>
     </Popover>
+  );
+
+  return (
+    <>
+      {panel}
+      <ExplainerPublicReview
+        publicLink={publicLink}
+        open={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        returnFocus={() => shareTrigger.current?.focus()}
+      />
+    </>
   );
 }
