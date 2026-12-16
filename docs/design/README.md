@@ -1183,7 +1183,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 
 ### iOS · Explainers (IOSExplainers)
 
-- Discussion and sharing controls. Reason: The reader shows the Workspace audience and available owner follow-up count. Mobile discussion and sharing actions arrive with the next reader ticket. (SIGO-915 · iOS view=reader / reader-shared / offline)
+- Discussion and sharing controls. Reason: The reader shows the audience and the available follow-up or Workspace comment count. Mobile discussion and sharing actions arrive with the next reader ticket. (SIGO-915 · iOS view=reader / reader-shared / offline)
 - Changed source files. Reason: The menu shows version, source note, and find. Source comparison metadata arrives in the source change ticket. (SIGO-918 · iOS view=menu)
 - Repository and activity metadata. Reason: The Explainer list uses the available title, thumbnail, date, and author. Repository and Inbox activity producers arrive in later tickets. (SIGO-913 · iOS view=list / list-shared / search)
 - Inbox request entry. Reason: The Explainer reader destination is ready for the Account Inbox request producer. (SIGO-920 · iOS view=inbox-request)
@@ -1191,7 +1191,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 
 ### Android · Explainers (AndroidExplainers)
 
-- Discussion and sharing controls. Reason: The reader shows the Workspace audience and available owner follow-up count. Mobile discussion and sharing actions arrive with the next reader ticket. (SIGO-915 · Android view=reader / reader-shared / offline)
+- Discussion and sharing controls. Reason: The reader shows the audience and the available follow-up or Workspace comment count. Mobile discussion and sharing actions arrive with the next reader ticket. (SIGO-915 · Android view=reader / reader-shared / offline)
 - Changed source files. Reason: The menu shows version, source note, and find. Source comparison metadata arrives in the source change ticket. (SIGO-918 · Android view=menu)
 - Repository and activity metadata. Reason: The Explainer list uses the available title, thumbnail, date, and author. Repository and Inbox activity producers arrive in later tickets. (SIGO-913 · Android view=list / list-shared / search)
 - Inbox request entry. Reason: The Explainer reader destination is ready for the Account Inbox request producer. (SIGO-920 · Android view=inbox-request)

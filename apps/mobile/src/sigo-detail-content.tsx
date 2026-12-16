@@ -74,10 +74,11 @@ export function DetailContent(props: DetailContentProps) {
 
   const explainers = use(MobileExplainerContext);
   if (entry.kind === "explainer" || entry.kind === "explainer-list") {
-    return explainers ? (
+    const explainerService = entry.kind === "explainer" ? service : explainers?.service;
+    return explainerService ? (
       <Suspense fallback={null}>
         <MobileExplainerScreen
-          service={explainers.service}
+          service={explainerService}
           target={entry.target}
           onBack={split ? onPopDetail : undefined}
         />

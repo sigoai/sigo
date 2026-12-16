@@ -10,12 +10,14 @@ import {
   type SharedExplainerVersion,
 } from "@sigo/explainers/contract";
 import { queryKeys } from "@sigo/state/react";
-import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
+import { openWorkspaceSyncSession, type WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { z } from "zod";
 
-import { canUseWebLease } from "../security/access-scopes.ts";
+import { createAccountTokenProvider } from "../account/account-credential.ts";
+import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { canUseWebLease, webAccess } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { explainerShareCollection } from "./explainer-share-replica.ts";
 
@@ -212,24 +214,52 @@ export function useSetExplainerCopyProject(access: Access, workspaceId: string, 
 export function useLiveExplainerSharing(
   access: Access,
   session: WorkspaceSyncSession | null | undefined,
-  workspaceId: string,
+  workspaceId: string | undefined,
   entryId: string | undefined,
+  connect = false,
 ) {
   const queryClient = useQueryClient();
-  const { origin, accountId } = access;
+  const bridge = useDesktopBridge();
+  const { origin, accountId, lease } = access;
   useEffect(() => {
-    if (!session || !origin || !accountId) return;
-    const collection = session.getCollection(explainerShareCollection);
+    if (!origin || !accountId || !workspaceId) return;
     const key = queryKeys.service(origin, "explainer-shares", accountId);
+    const invalidate = () =>
+      void queryClient.invalidateQueries({ queryKey: key }, { cancelRefetch: false });
+
+    // The Account reader may be outside a Workspace view. Its read-only session
+    // leaves the Workspace replica, outbox, and tab leadership to the Workspace shell.
+    const owned =
+      !session && connect && lease && canUseWebLease(lease)
+        ? openWorkspaceSyncSession({
+            serviceOrigin: origin,
+            workspaceId,
+            accountId,
+            getToken: createAccountTokenProvider(new URL(origin), bridge),
+            collections: [explainerShareCollection],
+            indexedDB: null,
+            broadcastChannel: null,
+            onAccessRevoked: invalidate,
+          })
+        : undefined;
+    const live = session ?? owned;
+    if (!live) return;
+    const untrack = owned && lease && webAccess.track(lease, () => owned.close());
+    const collection = live.getCollection(explainerShareCollection);
     let present = Boolean(entryId && collection.list().some(({ id }) => id === entryId));
-    return collection.subscribe(() => {
+    const unsubscribe = collection.subscribe(() => {
       const next = Boolean(entryId && collection.list().some(({ id }) => id === entryId));
       if (present && !next) {
         queryClient.setQueryData([...key, "comments", workspaceId, entryId], null);
         queryClient.setQueriesData({ queryKey: [...key, "body", workspaceId, entryId] }, null);
       }
       present = next;
-      void queryClient.invalidateQueries({ queryKey: key }, { cancelRefetch: false });
+      invalidate();
     });
-  }, [accountId, entryId, origin, queryClient, session, workspaceId]);
+    return () => {
+      unsubscribe();
+      untrack?.();
+      owned?.close();
+    };
+  }, [accountId, bridge, connect, entryId, lease, origin, queryClient, session, workspaceId]);
 }

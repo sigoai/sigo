@@ -3,6 +3,8 @@ import {
   EXPLAINER_AVAILABILITY_PATH,
   EXPLAINER_SEARCH_PATH,
   EXPLAINERS_PATH,
+  explainerCommentsPath,
+  explainerCommentsSchema,
   explainerListSchema,
   explainerSearchResultSchema,
   explainerSharePath,
@@ -29,8 +31,7 @@ import {
   readMobileOfflineSnapshot,
   writeMobileOfflineSnapshot,
 } from "../storage/offline-snapshot-db.ts";
-
-const accountScope = "@account:explainers";
+import { explainerAccountScope, isExplainerTransportFailure } from "./explainer-reader-account.ts";
 const cachedBody = z.discriminatedUnion("audience", [
   z.object({ audience: z.literal("owner"), version: explainerVersionSchema }),
   z.object({ audience: z.literal("workspace"), version: sharedExplainerVersionSchema }),
@@ -139,6 +140,12 @@ export function useExplainerThumbnail(
   });
 }
 
+function bodyAccessLost(response: Response): boolean {
+  if (response.ok) return false;
+  if ([401, 403, 404, 410].includes(response.status)) return true;
+  throw new Error("Could not load Explainer");
+}
+
 async function readLiveBody(
   service: URL,
   target: MobileExplainerTarget,
@@ -150,27 +157,39 @@ async function readLiveBody(
       sharedExplainersPath(target.workspaceId, target.id),
       signal,
     );
-    if (!response.ok) return;
+    if (bodyAccessLost(response)) return;
     const version = sharedExplainerVersionSchema.parse(await response.json());
     if (version.entryId !== target.id || version.workspaceId !== target.workspaceId) return;
     return { audience: "workspace", version };
   }
   const path = `${EXPLAINERS_PATH}/${target.id}`;
   const opened = await request(service, `${path}/open`, signal, "POST");
-  if (!opened.ok) return;
+  if (bodyAccessLost(opened)) return;
   const summary = explainerSummarySchema.parse(await opened.json());
   if (summary.id !== target.id || summary.deletedAt != null) return;
   const response = await request(service, `${path}/versions/${summary.version}`, signal);
-  if (!response.ok) return;
+  if (bodyAccessLost(response)) return;
   const version = explainerVersionSchema.parse(await response.json());
   if (version.id !== target.id || version.version !== summary.version) return;
   return { audience: "owner", version };
+}
+
+async function readOfflineBody(
+  scope: Parameters<typeof readMobileOfflineSnapshot>[0],
+  topic: string,
+  signal: AbortSignal,
+) {
+  const encoded = await readMobileOfflineSnapshot(scope, topic).catch(() => undefined);
+  const parsed = cachedBody.safeParse(encoded ? JSON.parse(encoded) : undefined);
+  signal.throwIfAborted();
+  return { body: parsed.success ? parsed.data : undefined, offline: true };
 }
 
 export function useExplainerBody(
   service: URL,
   accountId: string | undefined,
   target: MobileExplainerTarget,
+  offlineOnly = false,
 ) {
   return useQuery({
     queryKey: queryKeys.service(
@@ -179,30 +198,25 @@ export function useExplainerBody(
       accountId,
       target.workspaceId,
       target.id,
+      offlineOnly,
     ),
     queryFn: async ({ signal }): Promise<{ body?: Body | undefined; offline: boolean }> => {
       if (!accountId) return { offline: false };
-      const scope = { origin: service.origin, accountId, environmentId: accountScope };
+      const scope = { origin: service.origin, accountId, environmentId: explainerAccountScope };
       const lease = mobileAccess.lease(scope);
       const combined = AbortSignal.any([signal, lease.signal]);
       const topic = `explainer:${JSON.stringify([target.workspaceId, target.id])}`;
       return (
         (await mobileAccess.run(lease, async () => {
           combined.throwIfAborted();
+          if (offlineOnly) return readOfflineBody(scope, topic, combined);
           let body: Body | undefined;
           try {
             body = await readLiveBody(service, target, combined);
           } catch (error) {
             combined.throwIfAborted();
-            if (
-              !(error instanceof TypeError) &&
-              !(error instanceof Error && error.name === "TimeoutError")
-            )
-              throw error;
-            const encoded = await readMobileOfflineSnapshot(scope, topic).catch(() => undefined);
-            const parsed = cachedBody.safeParse(encoded ? JSON.parse(encoded) : undefined);
-            combined.throwIfAborted();
-            return { body: parsed.success ? parsed.data : undefined, offline: true };
+            if (!isExplainerTransportFailure(error)) throw error;
+            return readOfflineBody(scope, topic, combined);
           }
           combined.throwIfAborted();
           if (body)
@@ -225,15 +239,19 @@ export function useExplainerBody(
 export function useExplainerDiscussionCount(
   service: URL,
   accountId: string | undefined,
-  id: string,
+  target: MobileExplainerTarget,
   enabled: boolean,
 ) {
+  const path = target.workspaceId
+    ? explainerCommentsPath(target.workspaceId, target.id)
+    : `${EXPLAINERS_PATH}/${target.id}/follow-ups`;
   return useQuery({
-    queryKey: queryKeys.service(service.origin, "explainer-discussion-count", accountId, id),
+    queryKey: queryKeys.service(service.origin, "explainer-discussion-count", accountId, path),
     queryFn: async ({ signal }) => {
-      const response = await request(service, `${EXPLAINERS_PATH}/${id}/follow-ups`, signal);
+      const response = await request(service, path, signal);
       if (!response.ok) return null;
-      return followUpListSchema.parse(await response.json()).items.length;
+      const schema = target.workspaceId ? explainerCommentsSchema : followUpListSchema;
+      return schema.parse(await response.json()).items.length;
     },
     enabled: !!accountId && enabled,
   });

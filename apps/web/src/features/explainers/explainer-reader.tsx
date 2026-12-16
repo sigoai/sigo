@@ -8,6 +8,8 @@ import { ChevronLeft, CloudOff, FileText } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
+import { useOptionalWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
+import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { ExplainerComparison } from "./explainer-comparison.tsx";
 import { explainerShortDate } from "./explainer-deletion.tsx";
@@ -27,7 +29,11 @@ import { useExplainerBody } from "./use-explainer-body.ts";
 import { useExplainerComments } from "./use-explainer-comments.ts";
 import { useExplainerDiscussion } from "./use-explainer-discussion.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
-import { useExplainerShare, useExplainerShareAudiences } from "./use-explainer-sharing.ts";
+import {
+  useExplainerShare,
+  useExplainerShareAudiences,
+  useLiveExplainerSharing,
+} from "./use-explainer-sharing.ts";
 
 function OpeningExplainer() {
   return (
@@ -106,6 +112,15 @@ export function ExplainerReader({
   const workspaceName = audiences.data?.find((target) => target.id === id)?.workspaceName;
   const audience =
     sharing.data && workspaceName ? { ...sharing.data, name: workspaceName } : undefined;
+  const workspaceApi = useWorkspacesApi();
+  const workspaceSession = useOptionalWorkspaceTasksSession()?.session;
+  useLiveExplainerSharing(
+    access,
+    workspaceSession?.workspaceId === audience?.workspaceId ? workspaceSession : undefined,
+    audience?.workspaceId,
+    audience?.entryId,
+    Boolean(workspaceApi && displayed),
+  );
   const comments = useExplainerComments(access, audience, displayed?.version);
   const offline =
     result?.kind === "offline" ||

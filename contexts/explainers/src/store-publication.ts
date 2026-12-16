@@ -58,6 +58,7 @@ export async function commitExplainerPublication({
   sync,
   getSummary,
   render,
+  beforeCommit,
 }: {
   accountId: string;
   input: ValidatedPublication;
@@ -66,6 +67,7 @@ export async function commitExplainerPublication({
   sync: SyncStore;
   getSummary: (id: string) => ExplainerSummary | undefined;
   render: ExplainerRenderer | undefined;
+  beforeCommit: (id: string) => Promise<void>;
 }): Promise<ExplainerResult<ExplainerPublishReceipt>> {
   if (input.id && getSummary(input.id)?.deletedAt != null) return { ok: false, code: "NOT_FOUND" };
   const digest = input.publishId ? await publicationDigest(input) : undefined;
@@ -126,6 +128,9 @@ export async function commitExplainerPublication({
     }
   }
 
+  // Order publication against the Workspace departure generation after the external content writes.
+  // The Account queue keeps departure reconciliation and other publications behind this commit.
+  if (previous) await beforeCommit(id);
   await sync.write(now, (context) => {
     const { tx } = context;
     const createdAt = previous?.createdAt ?? now;

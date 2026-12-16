@@ -21,6 +21,7 @@ class ExplainerReaderModule : Module() {
       Events("onUnavailable")
       Prop("document") { view: ExplainerReaderView, document: String -> view.load(document) }
       Prop("find") { view: ExplainerReaderView, term: String -> view.find(term) }
+      OnViewDestroys { view: ExplainerReaderView -> view.destroy() }
     }
   }
 }
@@ -48,10 +49,10 @@ class ExplainerReaderView(context: Context, appContext: AppContext) : ExpoView(c
       }
 
       override fun onRenderProcessGone(view: WebView, details: RenderProcessGoneDetail): Boolean {
-        removeView(view)
-        view.destroy()
-        webView = null
-        onUnavailable(emptyMap<String, Any>())
+        if (webView === view) {
+          destroyWebView(view)
+          onUnavailable(emptyMap<String, Any>())
+        }
         return true
       }
     }
@@ -73,6 +74,18 @@ class ExplainerReaderView(context: Context, appContext: AppContext) : ExpoView(c
 
   fun find(term: String) {
     if (term.isEmpty()) webView?.clearMatches() else webView?.findAllAsync(term)
+  }
+
+  fun destroy() {
+    val view = webView ?: return
+    view.stopLoading()
+    destroyWebView(view)
+  }
+
+  private fun destroyWebView(view: WebView) {
+    webView = null
+    removeView(view)
+    view.destroy()
   }
 
   private fun openExternalLink(text: String) {

@@ -9,9 +9,9 @@ export { AccountSessionExpired, GrantRefused, type ServiceProbe } from "@sigo/ac
 // The app uses the session token saved by expoClient as a Bearer token; there is no browser Origin and no CORS.
 
 /** Account API for a Service; throws AccountSessionExpired when the session is missing or returns 401. */
-export function accountApi(service: URL): AccountApi {
+export function accountApi(service: URL, bearer = () => readBearer(service)): AccountApi {
   return new AccountApi(service, {
-    bearer: () => readBearer(service),
+    bearer,
     onSessionExpired(bearer) {
       void readBearer(service)
         .then((current) => {

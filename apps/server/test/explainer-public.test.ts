@@ -99,9 +99,21 @@ it("requires review of the current version before making an Explainer public", a
   expect((await publicPage(v3.slug, "/content/2")).status).toBe(404);
   expect(await (await publicPage(v3.slug, "/content/3")).text()).toContain("Changed version");
 
+  const bucket = await service.miniflare.getR2Bucket(
+    "EXPLAINER_PUBLIC_CONTENT",
+    "sigo-explainer-public",
+  );
+  const storedCopy = z
+    .record(z.string(), z.unknown())
+    .parse(await (await bucket.get(v3.slug))?.json());
+  await bucket.put(v3.slug, JSON.stringify({ ...storedCopy, thumbnail: "AQID" }));
+  expect((await publicPage(v3.slug, "/thumbnail/3")).status).toBe(404);
+  expect(await (await publicPage(v3.slug)).text()).not.toContain("og:image");
+
   const rotated = linkSchema.parse(await (await post(path, { action: "reset", ...v3 })).json());
   expect(rotated.slug).not.toBe(v3.slug);
   expect(rotated.version).toBe(v3.version);
+  expect(await (await bucket.get(rotated.slug))?.json()).not.toHaveProperty("thumbnail");
   expect((await publicPage(v3.slug, "/content/3")).status).toBe(404);
   expect(await (await publicPage(v3.slug)).text()).toContain("This link is turned off");
   expect(await (await publicPage(rotated.slug, "/content/3")).text()).toContain("Changed version");

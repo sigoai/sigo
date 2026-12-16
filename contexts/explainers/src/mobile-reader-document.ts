@@ -1,4 +1,5 @@
-import { EXPLAINER_READER_HASH, staticExplainerDocument } from "@sigo/explainers/client";
+import { EXPLAINER_READER_HASH } from "./reader-bridge.ts";
+import { staticExplainerDocument } from "./reader-document.ts";
 
 const externalLinkRelay = `addEventListener("message", (event) => {
   const child = document.querySelector("iframe");
@@ -20,7 +21,7 @@ export function mobileExplainerDocument(
   html: string,
   match: string | undefined,
   fontScale: number,
-) {
+): string {
   const size = Math.min(3, Math.max(1, fontScale)) * 100;
   const document = staticExplainerDocument(html, 0, match).replace(
     "</head>",

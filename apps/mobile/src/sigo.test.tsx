@@ -19,6 +19,7 @@ import {
 const SERVICE = new URL("https://sigo.example");
 
 interface MockState {
+  signedIn: boolean;
   urlListeners: ((event: { url: string }) => void)[];
   backHandlers: { handler: () => boolean; active: boolean }[];
   splitLayout: { split: false } | { split: true; sidebarWidth: number };
@@ -34,6 +35,7 @@ interface MockState {
 }
 
 const mocks = vi.hoisted((): MockState => ({
+  signedIn: true,
   urlListeners: [],
   backHandlers: [],
   splitLayout: { split: false },
@@ -239,10 +241,15 @@ vi.mock("./account/account-home.tsx", () => ({
   AccountHome: (props: Record<string, unknown>) => {
     const onSignedIn = props.onSignedIn as (signedIn: boolean) => void;
     useEffect(() => {
-      onSignedIn(true);
+      onSignedIn(mocks.signedIn);
     }, [onSignedIn]);
     return createElement("MockAccountHome", props);
   },
+}));
+
+vi.mock("./explainers/explainer-screen.tsx", () => ({
+  MobileExplainerScreen: (props: Record<string, unknown>) =>
+    createElement("MockExplainerScreen", props),
 }));
 
 vi.mock("./bots/bot-chat-screen.tsx", () => ({
@@ -301,6 +308,7 @@ vi.mock("./terminal-chat.tsx", () => ({
 }));
 
 beforeEach(() => {
+  mocks.signedIn = true;
   mocks.urlListeners.length = 0;
   mocks.backHandlers.length = 0;
   mocks.splitLayout = { split: false };
@@ -320,6 +328,24 @@ afterEach(() => {
 });
 
 describe("MobileScreen navigation stack (SIGO-615)", () => {
+  it("mounts the Explainer reader from a cold link while the Account home is offline", async () => {
+    mocks.signedIn = false;
+    const target = { workspaceId: "workspace", id: crypto.randomUUID() };
+    const { renderer } = renderShell({
+      destination: { kind: "explainer", target },
+      fromLink: true,
+    });
+    try {
+      await act(async () => {
+        await import("./explainers/explainer-screen.tsx");
+      });
+      const reader = renderer.container.queryAll((el) => el.type === "MockExplainerScreen")[0];
+      expect(reader?.props).toMatchObject({ service: SERVICE, target });
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
   it("never renders Back to terminal header on Home and unmounts TerminalScreen on pop while keeping drafts", () => {
     const { renderer } = renderShell();
     expect(accountHome(renderer).props.tab).toBe("inbox");

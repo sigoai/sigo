@@ -119,10 +119,6 @@ export class ExplainerKernel {
       sync: this.sync,
       bucket: options.publicBucket,
       read: (id, version) => this.version({ id, version }, null),
-      thumbnail: async (id, version) => {
-        const thumbnail = await this.thumbnail({ id, version, width: "desktop" }, null);
-        return thumbnail.ok ? thumbnail.value.png : undefined;
-      },
     });
     this.sharing = new ExplainerSharing({
       sqlite: this.sqlite,
@@ -147,7 +143,6 @@ export class ExplainerKernel {
   ): ExplainerResultPromise<ExplainerPublishReceipt> {
     this.sync.ensureMigrated();
     if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
-    if (input.id) await this.sharing.retainDeparted({ id: input.id });
     const result = await commitExplainerPublication({
       accountId,
       input,
@@ -156,6 +151,7 @@ export class ExplainerKernel {
       sync: this.sync,
       getSummary: (id) => readExplainerSummary(this.sqlite, id),
       render: this.render,
+      beforeCommit: (id) => this.sharing.retainDeparted({ id }),
     });
     if (result.ok) await this.sharing.flush();
     return result;

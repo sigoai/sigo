@@ -67,6 +67,8 @@ The `READY` line prints the service origin, the Web URL with `?service=` attache
 
 Web uses path routing ([ADR-0011](../adr/0011-web-on-tanstack-start-spa.md)): `/` (`My computers`), `/computers/<environmentId>` (workbench, with `?core=` and `?space=` query state), `/computers/<environmentId>/terminals/<coreId>/<address>` (legacy terminal link that focuses the existing pane if already pinned, otherwise opens an observing Peek, and canonicalizes to the workbench URL), `/settings/<section>`, `/devices`, `/login`, and `/device?user_code=`. `?service=` is preserved across in-app links.
 
+Android opens Workspace Explainer links through the scoped `sigo:` route. A copied HTTPS link opens in a browser. Verify native HTTPS handoff after the link domain serves a [Digital Asset Links statement](https://developer.android.com/training/app-links/configure-assetlinks) for the signed Android package.
+
 When mobile builds require a fixed port, set `MOBILE_SERVICE_PORT` as documented in `verify-mobile`. For multi-core scenarios, pass `SIGO_CORE_SOCKETS='["/abs/other.sock"]'` with every socket belonging to the isolated environment. Real production deployments (Cloudflare Worker, HTTPS static site, real OAuth) follow [README.md](../../README.md) and [docs/self-host.md](../self-host.md); mark them unverified when unavailable.
 
 ## Takeover & Sizing Criteria

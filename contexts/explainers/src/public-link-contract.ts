@@ -9,13 +9,16 @@ export interface PublicLinkSummary {
   latest: number;
   link: PublicLinkState | null;
 }
-export interface PublicLinkReview {
-  token: string;
+export interface PublicExplainerCopy {
   version: number;
   title: string;
   publishedAt: number;
   html: string;
   byline: string | null;
+}
+
+export interface PublicLinkReview extends PublicExplainerCopy {
+  token: string;
 }
 export interface PublicLinkStatus extends PublicLinkSummary {
   origin: string;
@@ -32,14 +35,19 @@ export const publicLinkStatusSchema: z.ZodType<PublicLinkStatus> = z.object({
   latest: z.number().int().positive(),
   link: publicLinkStateSchema.nullable(),
 });
-export const publicLinkReviewSchema: z.ZodType<PublicLinkReview> = z.object({
-  token: z.uuid(),
+const publicCopyShape = {
   version: z.number().int().positive(),
   title: z.string(),
   publishedAt: z.number(),
   html: z.string(),
   byline: z.string().nullable(),
+};
+export const publicExplainerCopySchema: z.ZodType<PublicExplainerCopy> = z.object(publicCopyShape);
+export const publicLinkReviewSchema: z.ZodType<PublicLinkReview> = z.object({
+  ...publicCopyShape,
+  token: z.uuid(),
 });
+
 export type PublicLinkCommand =
   | { action: "review"; author: boolean }
   | { action: "approve"; version: number; token: string }

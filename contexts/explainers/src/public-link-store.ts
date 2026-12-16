@@ -3,10 +3,12 @@ import type { SyncStore } from "@sigo/sync-store";
 import { z } from "zod";
 
 import type { ExplainerVersion } from "./contract.ts";
-import type {
-  PublicLinkCommand,
-  PublicLinkReview,
-  PublicLinkState,
+import {
+  publicExplainerCopySchema,
+  type PublicExplainerCopy,
+  type PublicLinkCommand,
+  type PublicLinkReview,
+  type PublicLinkState,
 } from "./public-link-contract.ts";
 import { publicExplainerDocument } from "./reader-document.ts";
 import type { ExplainerResult } from "./server.ts";
@@ -75,15 +77,6 @@ async function previewDigest(copy: PublicExplainerCopy): Promise<string> {
   return btoa(String.fromCharCode(...new Uint8Array(bytes)));
 }
 
-export interface PublicExplainerCopy {
-  title: string;
-  html: string;
-  version: number;
-  publishedAt: number;
-  byline: string | null;
-  thumbnail?: string;
-}
-
 export interface PublicExplainerBucket {
   get(slug: string): Promise<PublicExplainerCopy | undefined>;
   put(slug: string, value: PublicExplainerCopy): Promise<void>;
@@ -97,26 +90,22 @@ export class ExplainerPublicLinks {
   private readonly sync: SyncStore;
   private readonly bucket: PublicExplainerBucket | undefined;
   private readonly read: ReadVersion;
-  private readonly thumbnail: (id: string, version: number) => Promise<string | undefined>;
 
   constructor({
     sqlite,
     sync,
     bucket,
     read,
-    thumbnail,
   }: {
     sqlite: SqliteStore;
     sync: SyncStore;
     bucket: PublicExplainerBucket | undefined;
     read: ReadVersion;
-    thumbnail: (id: string, version: number) => Promise<string | undefined>;
   }) {
     this.sqlite = sqlite;
     this.sync = sync;
     this.bucket = bucket;
     this.read = read;
-    this.thumbnail = thumbnail;
   }
 
   private row(id: string) {
@@ -292,15 +281,14 @@ export class ExplainerPublicLinks {
       if (row.previousSlug) {
         const copy = (await this.bucket.get(row.previousSlug)) ?? (await this.bucket.get(row.slug));
         if (!copy) return false;
-        await this.bucket.put(row.slug, copy);
+        await this.bucket.put(row.slug, publicExplainerCopySchema.parse(copy));
         await this.bucket.delete(row.previousSlug);
       } else {
         const version = await this.read(row.id, row.version);
         if (!version.ok) return false;
         const copy = this.copy(version.value, row.byline);
         if ((await previewDigest(copy)) !== row.digest) return false;
-        const thumbnail = await this.thumbnail(row.id, row.version);
-        await this.bucket.put(row.slug, { ...copy, ...(thumbnail && { thumbnail }) });
+        await this.bucket.put(row.slug, copy);
       }
     } catch {
       return false;

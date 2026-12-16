@@ -1,3 +1,4 @@
+import { mobileExplainerDocument } from "@sigo/explainers/client";
 import { EXPLAINER_RETENTION_MS } from "@sigo/explainers/contract";
 import { use, useMemo, useState } from "react";
 import {
@@ -27,7 +28,7 @@ import {
   useExplainerList,
   useExplainerThumbnail,
 } from "./explainer-data.ts";
-import { mobileExplainerDocument } from "./explainer-document.ts";
+import { useExplainerReaderAccount } from "./explainer-reader-account.ts";
 import { ExplainerSearchResults } from "./explainer-search.tsx";
 import { NativeExplainerReader } from "./native-explainer-reader.tsx";
 
@@ -206,23 +207,29 @@ function Reader({
   target: MobileExplainerTarget;
   onBack: (() => void) | undefined;
 }) {
-  const { accountId } = useExplainerAccount(service);
-  const query = useExplainerBody(service, accountId, target);
+  const {
+    accountId,
+    offline,
+    loading: accountLoading,
+    retry: retryAccount,
+  } = useExplainerReaderAccount(service);
+  const query = useExplainerBody(service, accountId, target, offline);
   const queryData = query.isError ? undefined : query.data;
   const body = queryData?.body;
-  const audience = useExplainerAudience(service, accountId, target, !!body);
+  const audience = useExplainerAudience(service, accountId, target, !!body && !queryData?.offline);
   const formerAuthor =
     body?.audience === "workspace" && body.version.formerMember
       ? `by ${body.version.authorName}, former member`
       : undefined;
   const { fontScale } = useWindowDimensions();
   const colors = useThemeColors();
-  const followUps = useExplainerDiscussionCount(
+  const discussion = useExplainerDiscussionCount(
     service,
     accountId,
-    target.id,
-    !!body && body.audience === "owner",
+    target,
+    !!body && !queryData?.offline,
   );
+  const count = body && !queryData?.offline ? discussion.data : null;
   const [finding, setFinding] = useState(false);
   const [term, setTerm] = useState("");
   const [unavailable, setUnavailable] = useState(false);
@@ -283,7 +290,7 @@ function Reader({
           </Button>
         </View>
       )}
-      {query.isPending ? (
+      {accountLoading || (accountId && query.isPending) ? (
         <LoadingPanel label="Opening Explainer" />
       ) : document && !unavailable ? (
         <>
@@ -294,14 +301,14 @@ function Reader({
             onUnavailable={() => setUnavailable(true)}
           />
           <View className="absolute bottom-3 right-4 flex-row items-center gap-4 rounded-full border border-line-hair bg-surface-card px-4 py-3">
-            {followUps.data != null && (
+            {count != null && (
               <View
                 accessible
-                accessibilityLabel={`Discussion, ${followUps.data}`}
+                accessibilityLabel={`Discussion, ${count}`}
                 className="flex-row items-center gap-2"
               >
                 <Icon name="chatbubble-outline" size={16} color={colors.fg} />
-                <Text className="text-label text-fg">{followUps.data}</Text>
+                <Text className="text-label text-fg">{count}</Text>
               </View>
             )}
             <Text className="text-label text-fg">
@@ -324,7 +331,8 @@ function Reader({
             variant="ghost"
             onPress={() => {
               setUnavailable(false);
-              void query.refetch();
+              if (accountId && !offline) void query.refetch();
+              else void retryAccount();
             }}
           >
             Try again

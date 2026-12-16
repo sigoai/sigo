@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
+import { mobileExplainerDocument } from "../../contexts/explainers/src/mobile-reader-document.ts";
+
 test("keeps mobile Explainer content isolated while allowing reader navigation", async ({
   page,
 }) => {
-  const { mobileExplainerDocument } =
-    await import("../../apps/mobile/src/explainers/explainer-document.ts");
   const externalLinks: string[] = [];
   const networks: string[] = [];
   page.on("request", (request) => networks.push(request.url()));

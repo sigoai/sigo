@@ -10636,7 +10636,7 @@
             "view": "reader|reader-shared|offline"
           },
           "what": "Discussion and sharing controls",
-          "reason": "The reader shows the Workspace audience and available owner follow-up count. Mobile discussion and sharing actions arrive with the next reader ticket.",
+          "reason": "The reader shows the audience and the available follow-up or Workspace comment count. Mobile discussion and sharing actions arrive with the next reader ticket.",
           "ticket": "SIGO-915"
         },
         {
@@ -10690,7 +10690,7 @@
             "view": "reader|reader-shared|offline"
           },
           "what": "Discussion and sharing controls",
-          "reason": "The reader shows the Workspace audience and available owner follow-up count. Mobile discussion and sharing actions arrive with the next reader ticket.",
+          "reason": "The reader shows the audience and the available follow-up or Workspace comment count. Mobile discussion and sharing actions arrive with the next reader ticket.",
           "ticket": "SIGO-915"
         },
         {

@@ -3,6 +3,7 @@ import {
   ExplainerKernel,
   handleExplainersRequest,
   type ExplainerRenderer,
+  type PublicExplainerCopy,
 } from "@sigo/explainers/server";
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import { expect, it, vi } from "vitest";
@@ -14,7 +15,9 @@ const day = 24 * 60 * 60 * 1000;
 const start = Date.UTC(2026, 11, 1);
 const idSchema = z.object({ id: z.uuid() });
 
-function fixture(render?: ExplainerRenderer) {
+type KernelOptions = ConstructorParameters<typeof ExplainerKernel>[1];
+
+function fixture(render?: ExplainerRenderer, options?: Partial<KernelOptions>) {
   const store = openNodeSqliteStore(":memory:");
   const objects = new Map<string, string>();
   const thumbnails = new Map<string, ArrayBuffer>();
@@ -45,6 +48,7 @@ function fixture(render?: ExplainerRenderer) {
       store,
       render,
       projectShare: () => Promise.reject(new Error("No Workspace share in this fixture")),
+      ...options,
     },
   );
   let days: ExplainerHistoryDays = 7;
@@ -72,6 +76,7 @@ function fixture(render?: ExplainerRenderer) {
     );
   return {
     request,
+    kernel,
     objects,
     thumbnails,
     setDays: (value: ExplainerHistoryDays) => {
@@ -196,3 +201,141 @@ it("keeps rendered thumbnails and the phone warning immutable across publication
     dispose();
   }
 });
+
+it("publishes the reviewed document without its private thumbnail", async () => {
+  const copies = new Map<string, PublicExplainerCopy>();
+  const { request, kernel, dispose } = fixture(
+    async () => ({
+      desktop: Uint8Array.of(1, 2, 3).buffer,
+      phone: new ArrayBuffer(0),
+      text: "Private preview",
+      overflow: false,
+    }),
+    {
+      publicBucket: {
+        get: async (slug) => copies.get(slug),
+        put: async (slug, copy) => {
+          copies.set(slug, copy);
+        },
+        delete: async (slug) => {
+          copies.delete(slug);
+        },
+      },
+    },
+  );
+  try {
+    const { id } = idSchema.parse(
+      await (
+        await request("", "POST", {
+          title: "Public guide",
+          html: "<p>Approved body</p>",
+          sourceNote: "Based on the source.",
+        })
+      ).json(),
+    );
+    expect(await (await request(`/${id}/versions/1/thumbnail?width=desktop`)).json()).toEqual({
+      png: "AQID",
+    });
+    const result = await kernel.publicLink(id, { action: "review", author: false });
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Review failed");
+    const { token, ...review } = z
+      .object({
+        token: z.uuid(),
+        title: z.string(),
+        version: z.number(),
+        publishedAt: z.number(),
+        html: z.string(),
+        byline: z.null(),
+      })
+      .parse(result.value);
+    expect(await kernel.publicLink(id, { action: "approve", token, version: 1 })).toMatchObject({
+      ok: true,
+    });
+    expect([...copies.values()]).toEqual([review]);
+  } finally {
+    dispose();
+  }
+});
+
+function deferredSignal() {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+it.each(["publish", "restore"])(
+  "retains the previous Workspace version after a departure during %s",
+  async (action) => {
+    const preparing = deferredSignal();
+    const resume = deferredSignal();
+    let blockRender = false;
+    let departed = false;
+    const retained = vi.fn(async () => undefined);
+    const { kernel, request, dispose } = fixture(
+      async () => {
+        if (blockRender) {
+          preparing.resolve();
+          await resume.promise;
+        }
+        return {
+          desktop: new ArrayBuffer(0),
+          phone: new ArrayBuffer(0),
+          text: "Rendered content",
+          overflow: false,
+        };
+      },
+      {
+        projectShare: async () => undefined,
+        workspaceCopies: {
+          membership: async () => ({
+            role: departed ? null : "member",
+            generation: departed ? 1 : 0,
+            departureName: departed ? "Former author" : null,
+            profileName: "Author",
+            ownerId: "workspace-owner",
+            deleting: 0,
+            deletedAt: null,
+          }),
+          deliver: retained,
+        },
+      },
+    );
+    const input = {
+      title: "First version",
+      html: "<p>First body</p>",
+      sourceNote: "Based on the source.",
+    };
+    try {
+      const { id } = idSchema.parse(await (await request("", "POST", input)).json());
+      const workspaceId = crypto.randomUUID();
+      expect(await kernel.sharing.update(id, { workspaceId, projectId: null })).toMatchObject({
+        workspaceId,
+      });
+      expect((await request("", "POST", { ...input, id, title: "Second version" })).status).toBe(
+        201,
+      );
+      blockRender = true;
+      const publication =
+        action === "restore"
+          ? request(`/${id}/versions/1/restore`, "POST", { latestVersion: 2 })
+          : request("", "POST", { ...input, id, title: "Third version" });
+      await preparing.promise;
+      departed = true;
+      const departure = kernel.sharing.reconcileDeparted(workspaceId);
+      resume.resolve();
+      expect((await publication).ok).toBe(true);
+      await departure;
+      expect(retained).toHaveBeenCalledTimes(1);
+      expect(retained).toHaveBeenCalledWith(
+        expect.objectContaining({ version: 2, title: "Second version" }),
+      );
+      expect(await (await request(`/${id}/versions/3`)).json()).toMatchObject({ version: 3 });
+    } finally {
+      resume.resolve();
+      dispose();
+    }
+  },
+);

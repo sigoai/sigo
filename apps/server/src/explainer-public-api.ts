@@ -20,6 +20,10 @@ export function publicExplainersOrigin(value: string | undefined): string | unde
   }
 }
 
+function fail(status: number, code: string) {
+  return Response.json({ code }, { status });
+}
+
 export async function handlePublicLink(
   request: Request,
   {
@@ -38,9 +42,6 @@ export async function handlePublicLink(
     accountId: string;
   },
 ): Promise<Response> {
-  function fail(status: number, code: string) {
-    return Response.json({ code }, { status });
-  }
   if (!origin || !z.uuid().safeParse(id).success) return fail(404, "NOT_FOUND");
   const requestOrigin = request.headers.get("Origin");
   const bearer = readBearerToken(request);

@@ -1,5 +1,9 @@
 import { FONT_SANS, tokenColor } from "@sigo/design-tokens";
-import { EXPLAINER_READER_HASH } from "@sigo/explainers/contract";
+import {
+  EXPLAINER_READER_HASH,
+  publicExplainerCopySchema,
+  type PublicExplainerCopy,
+} from "@sigo/explainers/contract";
 import { z } from "zod";
 
 interface Env {
@@ -7,18 +11,8 @@ interface Env {
   SIGO_PUBLIC_EXPLAINERS_ENABLED?: string;
 }
 
-const copySchema = z.object({
-  title: z.string(),
-  html: z.string(),
-  version: z.number().int().positive(),
-  publishedAt: z.number(),
-  byline: z.string().nullable(),
-  thumbnail: z.base64().optional(),
-});
-type PublicCopy = z.infer<typeof copySchema>;
-
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
-const route = /^\/e\/([a-f0-9-]{36})(?:\/(content|thumbnail)\/([1-9]\d*))?$/;
+const route = /^\/e\/([a-f0-9-]{36})(?:\/content\/([1-9]\d*))?$/;
 const colorNames = ["surface-canvas", "surface-card", "line-hair", "fg", "fg-muted"] as const;
 const basePolicy =
   "default-src 'none'; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
@@ -80,13 +74,11 @@ function respond(
   });
 }
 
-function shell(request: Request, slug?: string, copy?: PublicCopy): Response {
+export function shell(request: Request, slug?: string, copy?: PublicExplainerCopy): Response {
   const origin = new URL(request.url).origin;
   const content = copy && slug && `/e/${slug}/content/${copy.version}`;
   const title = copy ? escape(copy.title) : "This link is turned off";
-  const thumbnail =
-    copy?.thumbnail && slug ? `${origin}/e/${slug}/thumbnail/${copy.version}` : undefined;
-  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>${title}</title>${copy ? `<meta property="og:title" content="${title}">` : ""}${thumbnail ? `<meta property="og:image" content="${escape(thumbnail)}">` : ""}<style>${css}</style></head><body>${content ? `<main aria-label="Page content"><iframe title="Explainer content" src="${content}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></main>` : '<main class="off"><h1>This link is turned off</h1><p>Ask the person who sent it to you for a new one.</p></main>'}<footer aria-label="Sigo"><a href="https://sigo.sh/"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"/><path d="M5.5 6h5M5.5 9h5"/></svg>Made with Sigo</a>${copy ? `<span>${copy.byline ? `By ${escape(copy.byline)}, ` : ""}${date.format(copy.publishedAt)}</span><span class="verify">Content is not verified by Sigo</span>` : ""}</footer></body></html>`;
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>${title}</title>${copy ? `<meta property="og:title" content="${title}">` : ""}<style>${css}</style></head><body>${content ? `<main aria-label="Page content"><iframe title="Explainer content" src="${content}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></main>` : '<main class="off"><h1>This link is turned off</h1><p>Ask the person who sent it to you for a new one.</p></main>'}<footer aria-label="Sigo"><a href="https://sigo.sh/"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"/><path d="M5.5 6h5M5.5 9h5"/></svg>Made with Sigo</a>${copy ? `<span>${copy.byline ? `By ${escape(copy.byline)}, ` : ""}${date.format(copy.publishedAt)}</span><span class="verify">Content is not verified by Sigo</span>` : ""}</footer></body></html>`;
   return respond(
     request,
     body,
@@ -107,26 +99,16 @@ export default {
       env.SIGO_PUBLIC_EXPLAINERS_ENABLED !== "true"
     )
       return shell(request);
-    const [, slug, resource, version] = match;
+    const [, slug, version] = match;
     if (!slug) return shell(request);
     try {
       const object = await env.EXPLAINER_PUBLIC_CONTENT.get(slug);
-      const parsed = copySchema.safeParse(await object?.json());
-      if (!parsed.success || (resource && Number(version) !== parsed.data.version))
+      const parsed = publicExplainerCopySchema.safeParse(await object?.json());
+      if (!parsed.success || (version && Number(version) !== parsed.data.version))
         return shell(request);
       const copy = parsed.data;
-      if (resource === "content")
+      if (version)
         return respond(request, copy.html, 200, "text/html; charset=utf-8", contentPolicy);
-      if (resource === "thumbnail")
-        return copy.thumbnail
-          ? respond(
-              request,
-              Uint8Array.from(atob(copy.thumbnail), (character) => character.charCodeAt(0)),
-              200,
-              "image/png",
-              basePolicy,
-            )
-          : shell(request);
       return shell(request, slug, copy);
     } catch {
       return respond(request, null, 503, "text/plain", basePolicy);
