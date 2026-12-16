@@ -34,6 +34,31 @@ it("retries transient reads twice and immediately rejects deterministic failures
   }
 });
 
+it("retries a daemon RPC deadline but not other daemon RPC failures", async () => {
+  vi.useFakeTimers();
+  try {
+    const client = createSigoQueryClient();
+    const rpcError = (status: number) =>
+      Object.assign(new Error("RPC failed"), { name: "DaemonRpcError", status });
+    const expired = vi.fn().mockRejectedValue(rpcError(4));
+    const denied = vi.fn().mockRejectedValue(rpcError(7));
+    await Promise.all([
+      expect(client.fetchQuery({ queryKey: ["expired"], queryFn: expired })).rejects.toThrow(
+        "RPC failed",
+      ),
+      expect(client.fetchQuery({ queryKey: ["denied"], queryFn: denied })).rejects.toThrow(
+        "RPC failed",
+      ),
+      vi.runAllTimersAsync(),
+    ]);
+    expect(expired).toHaveBeenCalledTimes(3);
+    expect(denied).toHaveBeenCalledTimes(1);
+    client.clear();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("dispatches an offline mutation once and never replays it on reconnect", async () => {
   const client = createSigoQueryClient();
   const online = onlineManager.isOnline();

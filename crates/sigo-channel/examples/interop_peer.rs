@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use prost::Message;
 use serde::Deserialize;
 use sigo_channel::carrier::framed_stream_carrier;
 use sigo_channel::crypto::{AwsLcCryptoProvider, AwsLcDeviceSigner, CryptoProvider};
@@ -12,7 +13,10 @@ use sigo_channel::handshake::{
 };
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
-use sigo_channel::rpc::{RpcCallOptions, RpcClient, RpcServer, StatusCode, Trailer};
+use sigo_channel::rpc::{
+    OpenHeader, ResponseFrame, RpcCallOptions, RpcClient, RpcServer, StatusCode, Trailer,
+    decode_response_frame, encode_open_header,
+};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_channel::transport::RekeyConfig;
 
@@ -540,6 +544,62 @@ async fn run_responder_workload(cfg: &InteropConfig, session: MuxSession) -> Res
     }
 }
 
+/// `sigo.environment.v1.HelloRequest` fields used by the RPC interop calls.
+#[derive(Clone, PartialEq, Message)]
+struct HelloRequest {
+    #[prost(string, tag = "2")]
+    app_version: String,
+}
+
+/// `sigo.environment.v1.HelloResponse` fields used by the RPC interop calls.
+#[derive(Clone, PartialEq, Message)]
+struct HelloResponse {
+    #[prost(uint32, tag = "1")]
+    protocol_version: u32,
+    #[prost(string, tag = "2")]
+    app_version: String,
+    #[prost(string, repeated, tag = "3")]
+    features: Vec<String>,
+}
+
+fn hello_request(app_version: &str) -> HelloRequest {
+    HelloRequest {
+        app_version: app_version.into(),
+    }
+}
+
+/// Calls the TS server's never-settling handler on a raw stream. `RpcClient` would enforce the
+/// deadline locally, so it could not tell whether the server sent the trailer.
+async fn expect_peer_deadline_trailer(session: &MuxSession) -> Result<(), String> {
+    let metadata = encode_open_header(&OpenHeader {
+        method: "/sigo.interop.v1.Test/Hang".into(),
+        deadline_ms: 100,
+        trace_id: "rust-deadline".into(),
+    });
+    let stream = session
+        .open_stream(StreamOptions::new(StreamPriority::Control).with_metadata(metadata))
+        .map_err(|e| format!("open Hang failed: {e}"))?;
+    stream
+        .send(hello_request("hang").encode_to_vec())
+        .await
+        .map_err(|e| format!("send Hang failed: {e}"))?;
+    stream.close();
+    let raw = stream
+        .recv()
+        .await
+        .map_err(|e| format!("recv Hang failed: {e}"))?
+        .ok_or("Hang closed without a trailer")?;
+    match decode_response_frame(&raw).map_err(|e| e.to_string())? {
+        ResponseFrame::Trailer(trailer)
+            if trailer.status_code() == StatusCode::DeadlineExceeded => {}
+        other => return Err(format!("expected DeadlineExceeded trailer, got {other:?}")),
+    }
+    if stream.recv().await.map_err(|e| e.to_string())?.is_some() {
+        return Err("expected EOF after the deadline trailer".into());
+    }
+    Ok(())
+}
+
 async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), String> {
     if cfg.role == "responder" {
         session
@@ -548,9 +608,14 @@ async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), St
             .map_err(|e| format!("rpc responder auth failed: {e}"))?;
         let server = RpcServer::new(session.clone());
         server.handle_unary_bytes("/sigo.interop.v1.Test/Echo", |req, ctx| async move {
-            let mut out = format!("trace={}:", ctx.trace_id).into_bytes();
-            out.extend_from_slice(&req);
-            Ok(out)
+            let request = HelloRequest::decode(req.as_slice())
+                .map_err(|e| Trailer::error(StatusCode::InvalidArgument, "", e.to_string()))?;
+            Ok(HelloResponse {
+                app_version: request.app_version,
+                features: vec![ctx.trace_id],
+                ..Default::default()
+            }
+            .encode_to_vec())
         });
         server.handle_unary_bytes("/sigo.interop.v1.Test/Fail", |_req, _ctx| async move {
             let mut details = HashMap::new();
@@ -566,17 +631,19 @@ async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), St
             "/sigo.interop.v1.Test/Stream",
             Arc::new(|req, resp, _ctx| {
                 Box::pin(async move {
-                    let body = req
-                        .recv_bytes()
+                    let request = req
+                        .recv::<HelloRequest>()
                         .await
                         .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?
                         .unwrap_or_default();
-                    for i in 0..3u8 {
-                        let mut chunk = vec![i];
-                        chunk.extend_from_slice(&body);
-                        resp.send_bytes(&chunk)
-                            .await
-                            .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?;
+                    for protocol_version in 0..3 {
+                        resp.send(&HelloResponse {
+                            protocol_version,
+                            app_version: request.app_version.clone(),
+                            ..Default::default()
+                        })
+                        .await
+                        .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?;
                     }
                     Ok(())
                 })
@@ -593,7 +660,12 @@ async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), St
             )
             .map_err(|e| e.to_string())?;
         let push_task = tokio::spawn(async move {
-            let _ = push.send_bytes(b"early-push-payload").await;
+            let _ = push
+                .send(&HelloResponse {
+                    app_version: "early-push-payload".into(),
+                    ..Default::default()
+                })
+                .await;
             let _ = push.finish_ok().await;
         });
 
@@ -605,10 +677,10 @@ async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), St
         let client = RpcClient::new(session.clone());
 
         // 1. Unary OK.
-        let reply = client
-            .unary_bytes(
+        let reply: HelloResponse = client
+            .unary(
                 "/sigo.interop.v1.Test/Echo",
-                b"hello-ts".to_vec(),
+                &hello_request("hello-ts"),
                 RpcCallOptions {
                     deadline_ms: 5000,
                     trace_id: "rust-trace".into(),
@@ -617,11 +689,8 @@ async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), St
             )
             .await
             .map_err(|e| format!("rpc unary echo failed: {e}"))?;
-        if reply != b"trace=rust-trace:hello-ts" {
-            return Err(format!(
-                "rpc echo mismatch: {:?}",
-                String::from_utf8_lossy(&reply)
-            ));
+        if reply.app_version != "hello-ts" || reply.features != ["rust-trace"] {
+            return Err(format!("rpc echo mismatch: {reply:?}"));
         }
 
         // 2. Structured error trailer.
@@ -657,20 +726,20 @@ async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), St
         let mut stream = client
             .server_stream_bytes(
                 "/sigo.interop.v1.Test/Stream",
-                b"ok".to_vec(),
+                hello_request("ok").encode_to_vec(),
                 RpcCallOptions::default(),
             )
             .await
             .map_err(|e| format!("rpc server stream failed: {e}"))?;
         let mut chunks = Vec::new();
-        while let Some(c) = stream
-            .recv_response_bytes()
+        while let Some(reply) = stream
+            .recv_response::<HelloResponse>()
             .await
             .map_err(|e| format!("rpc stream recv failed: {e}"))?
         {
-            chunks.push(c);
+            chunks.push((reply.protocol_version, reply.app_version));
         }
-        if chunks != vec![b"\x00ok".to_vec(), b"\x01ok".to_vec(), b"\x02ok".to_vec()] {
+        if chunks != [(0, "ok".into()), (1, "ok".into()), (2, "ok".into())] {
             return Err(format!("rpc stream chunks mismatch: {chunks:?}"));
         }
 
@@ -679,19 +748,22 @@ async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), St
             .accept_server_stream()
             .await
             .ok_or("missing server push stream")?;
-        if push.stream_id() % 2 != 0 || push.header().method != "/sigo.interop.v1.Test/Push" {
+        if push.stream_id() % 2 != 0
+            || push.header().method != "/sigo.interop.v1.Test/Push"
+            || push.header().trace_id != "push-trace"
+        {
             return Err(format!(
-                "unexpected push stream id={} method={}",
+                "unexpected push stream id={} header={:?}",
                 push.stream_id(),
-                push.header().method
+                push.header()
             ));
         }
         let payload = push
-            .recv_response_bytes()
+            .recv_response::<HelloResponse>()
             .await
             .map_err(|e| e.to_string())?
             .ok_or("missing push payload")?;
-        if payload != b"early-push-payload" {
+        if payload.app_version != "early-push-payload" {
             return Err("push payload mismatch".into());
         }
         if push
@@ -702,6 +774,9 @@ async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), St
         {
             return Err("expected push EOF".into());
         }
+
+        // 5. Hard deadline enforced by the TS server.
+        expect_peer_deadline_trailer(&session).await?;
 
         session.close("done");
         Ok(())
