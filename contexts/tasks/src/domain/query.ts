@@ -11,6 +11,15 @@ import {
   type TaskStatusRow,
 } from "./statuses.ts";
 import {
+  addTaskLabelCounts,
+  compileTaskLabelFilter,
+  normalizeTaskLabelFilter,
+  taskLabelMembership,
+  type TaskLabelFilter,
+  type TaskLabelFilterOption,
+  type TaskLabelIndex,
+} from "./task-label-filter.ts";
+import {
   buildTaskListRows,
   type TaskListPresentationOptions,
   type TaskListPresentationRow,
@@ -31,6 +40,7 @@ export interface TaskListFilters {
   readonly projectIds?: readonly string[] | undefined;
   readonly ownerIds?: readonly (string | null)[] | undefined;
   readonly dueDate?: TaskDueDateFilter | undefined;
+  readonly labels?: TaskLabelFilter | undefined;
 }
 
 export interface TaskSearchMatch {
@@ -56,6 +66,7 @@ export interface QueryTasksOptions {
   readonly scope?: TaskListScope | undefined;
   readonly currentAccountId?: string | null | undefined;
   readonly filters?: TaskListFilters | undefined;
+  readonly labelIndex?: TaskLabelIndex | undefined;
   readonly search?: string | undefined;
   readonly list?: TaskListPresentationOptions | undefined;
   readonly now?: number | undefined;
@@ -65,6 +76,8 @@ export interface QueryTasksOptions {
 export interface QueryTasksResult {
   readonly groups: readonly TaskCategoryGroup[];
   readonly totalCount: number;
+  readonly openCount: number;
+  readonly labelCounts: ReadonlyMap<TaskLabelFilterOption, number>;
   readonly matchesByTaskId: ReadonlyMap<string, TaskSearchMatch>;
 }
 
@@ -309,7 +322,19 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     canceled: [],
   };
   const matchesByTaskId = new Map<string, TaskSearchMatch>();
+  const labelCounts = new Map<TaskLabelFilterOption, number>();
+  const labelIndex = options.labelIndex;
+  const selectedLabels =
+    labelIndex && filters?.labels
+      ? normalizeTaskLabelFilter(filters.labels, labelIndex)
+      : undefined;
+  const matchesLabels =
+    selectedLabels &&
+    selectedLabels.any.length + selectedLabels.all.length + selectedLabels.none.length > 0
+      ? compileTaskLabelFilter(selectedLabels)
+      : undefined;
   let totalCount = 0;
+  let openCount = 0;
 
   const tasks = options.tasks;
   for (let i = 0; i < tasks.length; i += 1) {
@@ -335,14 +360,19 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     const category: TaskStatusCategory = categoryByStatusId.get(task.statusId) ?? "unstarted";
     if (categorySet !== null && !categorySet.has(category)) continue;
 
-    if (hasSearch) {
-      const match = matchTaskSearch(task, normalizedSearch, searchTokens);
-      if (match === null) continue;
-      matchesByTaskId.set(task.id, match);
-    }
+    const match = hasSearch ? matchTaskSearch(task, normalizedSearch, searchTokens) : null;
+    if (hasSearch && match === null) continue;
 
+    const open = !isStatusCategoryClosed(category);
+    if (labelIndex && (open || matchesLabels)) {
+      const membership = taskLabelMembership(task.labelIds, labelIndex);
+      if (open) addTaskLabelCounts(labelCounts, membership);
+      if (matchesLabels && !matchesLabels(membership)) continue;
+    }
+    if (match) matchesByTaskId.set(task.id, match);
     buckets[category].push(task);
     totalCount += 1;
+    if (open) openCount += 1;
   }
 
   const includeEmptyOpenGroups = options.includeEmptyOpenGroups ?? false;
@@ -371,6 +401,8 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   return {
     groups,
     totalCount,
+    openCount,
+    labelCounts,
     matchesByTaskId,
   };
 }

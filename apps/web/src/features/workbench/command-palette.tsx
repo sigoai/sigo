@@ -404,7 +404,7 @@ export function CommandPalette({
               switching={quickSwitch.switching}
               spacesHint={spacesHint}
               actionsOpen={!!actionTarget}
-              hasSelection={!!selectedResult}
+              selectedItem={selectedResult?.item}
               alternate={alternate}
               escape={escapeHint({ query, stack: search.stack, actionsOpen: !!actionTarget })}
               onKeyboardShortcuts={() =>

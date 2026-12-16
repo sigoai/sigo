@@ -18,6 +18,8 @@ export interface PaletteItemAccessories {
   readonly shortcut?: readonly string[];
   /** Parent context displayed before the item's searchable title. */
   readonly parent?: { readonly title: string; readonly identifier: string | null };
+  /** Label color token and open Task count, rendered as metadata outside matching. */
+  readonly label?: { readonly color: string; readonly openCount: number };
   /** Why the item's primary Command cannot run now (for example `Computer offline`); the row is disabled. */
   readonly unavailable?: string;
 }

@@ -145,6 +145,8 @@ function matchLocalTask(
 
 export interface WorkspaceTasksCardContentProps {
   readonly selectedTaskKey?: string | undefined;
+  readonly linkedLabelId?: string | undefined;
+  readonly onClearLinkedLabel?: (() => void) | undefined;
   readonly onOpenTask: (taskKey: string) => void;
   readonly onCloseTask: () => void;
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
@@ -159,6 +161,8 @@ export function WorkspaceTasksCardContent(props: WorkspaceTasksCardContentProps)
 
 function WorkspaceTasksCardLoaded({
   selectedTaskKey,
+  linkedLabelId,
+  onClearLinkedLabel,
   onOpenTask,
   onCloseTask,
   onOpenProject,
@@ -371,6 +375,9 @@ function WorkspaceTasksCardLoaded({
         )
       ) : (
         <TaskListView
+          initialScope={linkedLabelId ? "all" : undefined}
+          linkedLabelId={linkedLabelId}
+          onClearLinkedLabel={onClearLinkedLabel}
           onOpenTask={(task) => onOpenTask(task.identifier ?? task.id)}
           onOpenProject={onOpenProject}
         />

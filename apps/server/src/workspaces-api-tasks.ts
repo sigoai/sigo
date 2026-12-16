@@ -2,11 +2,16 @@ import { WebCors, type AccountService } from "@sigo/accounts/server";
 import {
   RESOLVE_TASK_BY_NUMBER_QUERY,
   SEARCH_TASKS_QUERY,
+  SEARCH_TASK_LABELS_QUERY,
+  TASK_SEARCH_RESULT_LIMIT,
+  TASK_SEARCH_WORKSPACE_LIMIT,
+  taskLabelSearchQuerySchema,
+  workspaceLabelSearchResultSchema,
   parseTaskIdentifier,
   parseTaskSearchRequest,
   resolveTaskByNumberResultSchema,
 } from "@sigo/tasks/contract";
-import { searchAcrossWorkspaces } from "@sigo/tasks/server";
+import { compareTaskLabelHits, searchAcrossWorkspaces } from "@sigo/tasks/server";
 import { findWorkspacesByKeyOrAlias, listMemberWorkspaceRosters } from "@sigo/workspaces/server";
 
 import { authenticateAccountSyncToken, readBearerToken } from "./account-sync-auth.ts";
@@ -145,4 +150,64 @@ export async function handleSearchTasksApi(
       new Set((await listMemberWorkspaceRosters(db, accountId)).map(({ id }) => id)),
   });
   return respond(result, 200);
+}
+
+/** Search active label names across the caller's current Workspaces through their individual roster gates. */
+export async function handleSearchTaskLabelsApi(
+  request: Request,
+  deps: Parameters<typeof handleSearchTasksApi>[1],
+  cors: WebCors,
+): Promise<Response> {
+  const respond = (value: unknown, status: number) =>
+    cors.apply(request, Response.json(value, { status, headers: { "Cache-Control": "no-store" } }));
+  if (request.method !== "GET") return cors.apply(request, new Response(null, { status: 405 }));
+  const { db, accounts, workspaceStore } = deps;
+  if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
+    return rateLimitedResponse(cors, request);
+  }
+  const token = readBearerToken(request);
+  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
+  if (!accountId) return respond({ error: "unauthorized" }, 401);
+
+  const query = taskLabelSearchQuerySchema.safeParse(new URL(request.url).searchParams.get("q"));
+  if (!query.success) return respond({ error: "invalid_request" }, 400);
+  const workspaces = await listMemberWorkspaceRosters(db, accountId);
+  const hits = [];
+  for (let start = 0; start < workspaces.length; start += TASK_SEARCH_WORKSPACE_LIMIT) {
+    const settled = await Promise.allSettled(
+      workspaces.slice(start, start + TASK_SEARCH_WORKSPACE_LIMIT).map(async (workspace) => {
+        const raw = await workspaceStore.getByName(workspace.id).queryJson({
+          workspaceId: workspace.id,
+          accountId,
+          type: SEARCH_TASK_LABELS_QUERY,
+          payloadJson: JSON.stringify(query.data),
+          expectedRosterVersion: workspace.rosterVersion,
+        });
+        return workspaceLabelSearchResultSchema.parse(JSON.parse(raw) as unknown).map((hit) => ({
+          labelId: hit.labelId,
+          name: hit.name,
+          color: hit.color,
+          groupName: hit.groupName,
+          openCount: hit.openCount,
+          tier: hit.tier,
+          score: hit.score,
+          workspaceId: workspace.id,
+          workspaceName: workspace.name,
+        }));
+      }),
+    );
+    for (const response of settled)
+      if (response.status === "fulfilled") hits.push(...response.value);
+  }
+  const current = new Set((await listMemberWorkspaceRosters(db, accountId)).map(({ id }) => id));
+  return respond(
+    {
+      hits: hits
+        .filter(({ workspaceId }) => current.has(workspaceId))
+        .sort(compareTaskLabelHits)
+        .slice(0, TASK_SEARCH_RESULT_LIMIT)
+        .map(({ score: _score, tier: _tier, ...hit }) => hit),
+    },
+    200,
+  );
 }

@@ -111,6 +111,7 @@ async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
   readonly labels?: readonly TaskLabelRow[];
   readonly role?: WorkspaceRole;
+  readonly fixedProjectId?: string;
 }): Promise<{
   readonly session: WorkspaceSyncSession;
   readonly emitRejection: (rejection: WorkspaceMutationRejection) => void;
@@ -251,7 +252,11 @@ function renderList(options: {
     >
       <WorkspaceOfflineStatus />
       <WorkspaceNewTaskButton />
-      <TaskListView onOpenTask={options.onOpenTask ?? vi.fn()} now={NOW} />
+      <TaskListView
+        onOpenTask={options.onOpenTask ?? vi.fn()}
+        now={NOW}
+        fixedProjectId={options.fixedProjectId}
+      />
     </WorkspaceTasksSyncProvider>,
   );
 }
@@ -263,6 +268,79 @@ describe("TaskListView", () => {
     cleanup();
     for (const session of sessions) session.close();
     sessions.length = 0;
+  });
+
+  async function openLabelFilter(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "Filter" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Labels" }));
+    return within(await screen.findByRole("dialog", { name: "Filter by label" }));
+  }
+
+  it("lets a Guest filter offline by independent modes and shows closed-only matches", async () => {
+    const { session } = await createSeededSession({
+      labels: ["Bug", "Safari", "Unused"].map((name) => makeLabel(name.toLowerCase(), name)),
+      tasks: [
+        makeTask({ id: "open", title: "Open Bug", labelIds: ["bug", "safari"] }),
+        makeTask({ id: "b", title: "Closed Bug", statusId: "status_accepted", labelIds: ["bug"] }),
+        makeTask({ id: "empty", title: "Needs classification" }),
+      ],
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+    renderList({ session, role: "guest", initialOffline: true });
+
+    const options = await openLabelFilter(user);
+    expect(options.getAllByRole("option")[0]).toHaveAccessibleName("No labels, 1 open Task");
+    expect(options.getByRole("option", { name: "Unused, 0 open Tasks" })).toBeVisible();
+    await user.click(options.getByRole("option", { name: "Bug, 1 open Task" }));
+    await user.click(options.getByRole("radio", { name: "none of" }));
+    await user.click(options.getByRole("option", { name: "Bug, any of, 1 open Task" }));
+    expect(options.getByRole("radio", { name: "none of, 1 label" })).toBeChecked();
+    await user.click(options.getByRole("radio", { name: "any of" }));
+    await user.click(options.getByRole("option", { name: "Bug, none of, 1 open Task" }));
+    expect(options.getByRole("radio", { name: "any of, 1 label" })).toBeChecked();
+    await user.click(options.getByRole("radio", { name: "none of" }));
+    await user.click(options.getByRole("option", { name: "Safari, 1 open Task" }));
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("button", { name: "Labels any of Bug, none of Safari" })).toBeVisible();
+    expect(screen.queryByText("Open Bug")).toBeNull();
+    expect(screen.getByText("Closed Bug")).toBeVisible();
+    expect(
+      screen.getByText("No open Tasks match these filters. These are completed or canceled."),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Clear the Labels filter" }));
+    expect(screen.getByText("Needs classification")).toBeVisible();
+  });
+
+  it("keeps a Project's saved matching modes when its Task list remounts", async () => {
+    const projectId = "p";
+    const { session } = await createSeededSession({
+      labels: [makeLabel("bug", "Bug"), makeLabel("checkout", "Checkout")],
+      tasks: [
+        makeTask({ id: "a", title: "Project fix", projectId, labelIds: ["bug", "checkout"] }),
+        makeTask({ id: "b", title: "Project other", projectId, labelIds: ["bug"] }),
+        makeTask({ id: "outside", title: "Outside the Project", labelIds: ["bug", "checkout"] }),
+      ],
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+    const first = renderList({ session, fixedProjectId: projectId });
+    const options = await openLabelFilter(user);
+    await user.click(options.getByRole("radio", { name: "all of" }));
+    await user.click(options.getByRole("option", { name: "Bug, 2 open Tasks" }));
+    await user.click(options.getByRole("option", { name: "Checkout, 1 open Task" }));
+    await user.keyboard("{Escape}");
+    first.unmount();
+
+    renderList({ session, fixedProjectId: projectId });
+    expect(await screen.findByRole("button", { name: "Labels all of Bug Checkout" })).toBeVisible();
+    expect(screen.getByText("Project fix")).toBeVisible();
+    expect(screen.queryByText("Project other")).toBeNull();
+    expect(screen.queryByText("Outside the Project")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear the Labels filter" }));
+    expect(screen.getByText("Project other")).toBeVisible();
   });
 
   it("toggles rows and groups separately from the active row", async () => {

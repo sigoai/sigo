@@ -10,7 +10,11 @@ import {
 import { readCollabRoomRoute, readWorkspaceAttachmentRoute } from "@sigo/collab/schema";
 import { DOCUMENTS_SEARCH_PATH } from "@sigo/documents/contract";
 import type { EmailSender } from "@sigo/notifications/email";
-import { TASKS_RESOLVE_PATH, TASKS_SEARCH_PATH } from "@sigo/tasks/contract";
+import {
+  TASKS_RESOLVE_PATH,
+  TASKS_SEARCH_PATH,
+  TASK_LABEL_SEARCH_PATH,
+} from "@sigo/tasks/contract";
 import { PROJECTS_RESOLVE_PATH, readWorkspaceSyncRoute } from "@sigo/workspaces/contract";
 import { handleWorkspacesRequest, type WorkspaceEntitlement } from "@sigo/workspaces/server";
 
@@ -31,7 +35,11 @@ import {
   workspaceTransferPushSender,
 } from "./workspaces-api-shared.ts";
 import { handleWorkspaceSyncApi } from "./workspaces-api-sync.ts";
-import { handleResolveTaskApi, handleSearchTasksApi } from "./workspaces-api-tasks.ts";
+import {
+  handleResolveTaskApi,
+  handleSearchTaskLabelsApi,
+  handleSearchTasksApi,
+} from "./workspaces-api-tasks.ts";
 
 // Mounts the contract-first Workspace API (ADR-0044) and `WorkspaceStore` sync routes (ADR-0059) under `/v1/workspaces`:
 // resolves the Account from the Bearer session or Desktop Account JWT, applies Web CORS and the per-IP rate limit,
@@ -75,6 +83,9 @@ export async function handleWorkspacesApi(
   const pathname = new URL(request.url).pathname;
   if (pathname === TASKS_RESOLVE_PATH) {
     return handleResolveTaskApi(request, { db, accounts, workspaceStore }, cors);
+  }
+  if (pathname === TASK_LABEL_SEARCH_PATH) {
+    return handleSearchTaskLabelsApi(request, { db, accounts, workspaceStore }, cors);
   }
   if (pathname === TASKS_SEARCH_PATH) {
     return handleSearchTasksApi(request, { db, accounts, workspaceStore }, cors);

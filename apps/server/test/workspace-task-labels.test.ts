@@ -17,7 +17,11 @@ import { expect, it } from "vitest";
 import { createTestAccount } from "./accounts.ts";
 import { startService } from "./service.ts";
 import { createControllableMiniflareNetwork } from "./workspace-sync-test-network.ts";
-import { createWorkspaceViaApi, joinMemberViaInviteLink } from "./workspace-tasks-helpers.ts";
+import {
+  accountFetch,
+  createWorkspaceViaApi,
+  joinMemberViaInviteLink,
+} from "./workspace-tasks-helpers.ts";
 
 function createLabel(session: WorkspaceSyncSession, id: string, name: string, taskId?: string) {
   return createTaskLabelOptimistically(session, { id, name, taskId, mutationId: "create-" + id })
@@ -318,3 +322,88 @@ it("enforces label name, description, Workspace and Task limits with displayable
     await service.dispose();
   }
 }, 60_000);
+
+it("searches unopened Workspace labels, with alias-aware open counts and current membership", async () => {
+  const service = await startService();
+  const sessions: WorkspaceSyncSession[] = [];
+  try {
+    const d1 = await service.d1();
+    const owner = await createTestAccount(d1, {
+      name: "Mei",
+      email: "label-search-owner@example.com",
+    });
+    const guest = await createTestAccount(d1, {
+      name: "Leen",
+      email: "label-search-reader@example.com",
+    });
+    const payments = await createWorkspaceViaApi(service, owner.sessionToken, {
+      name: "Payments",
+      key: "PAY",
+    });
+    const ops = await createWorkspaceViaApi(service, owner.sessionToken, {
+      name: "Ops",
+      key: "OPS",
+    });
+    await joinMemberViaInviteLink(service, owner.sessionToken, guest.sessionToken, payments.id);
+    for (const workspace of [payments, ops]) {
+      const network = createControllableMiniflareNetwork(service);
+      const session = openWorkspaceSyncSession({
+        workspaceId: workspace.id,
+        serviceOrigin: service.origin.origin,
+        getToken: () => owner.sessionToken,
+        collections: TASK_SYNC_COLLECTIONS,
+        indexedDB: new IDBFactory(),
+        broadcastChannel: null,
+        autoReconnect: false,
+        connectWebSocket: network.connectWebSocket,
+        fetch: network.fetch,
+      });
+      sessions.push(session);
+      await session.ready;
+      await createLabel(session, "bug", "Bug");
+      await createLabel(session, "bug-alias", "ＢＵＧ");
+      await createLabel(session, "bugs", "Bugs");
+      await createTaskOptimistically(session, { title: "Open fix", labelIds: ["bug", "bug-alias"] })
+        .confirmed;
+      await createTaskOptimistically(session, {
+        title: "Closed fix",
+        statusId: "status_accepted",
+        labelIds: ["bug"],
+      }).confirmed;
+    }
+    const endpoint = new URL("/v1/workspaces/tasks/labels/search?q=Bug", service.origin);
+    const request = () => accountFetch(service, guest.sessionToken)(new Request(endpoint));
+    const response = await request();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      hits: [
+        expect.objectContaining({
+          workspaceId: payments.id,
+          workspaceName: "Payments",
+          labelId: "bug",
+          name: "Bug",
+          openCount: 1,
+        }),
+        expect.objectContaining({
+          workspaceId: payments.id,
+          labelId: "bugs",
+          name: "Bugs",
+          openCount: 0,
+        }),
+      ],
+    });
+    const left = await service.fetch(`/v1/workspaces/${payments.id}/leave`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${guest.sessionToken}`,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    });
+    expect(left.status).toBe(200);
+    expect(await (await request()).json()).toEqual({ hits: [] });
+  } finally {
+    for (const session of sessions) session.close();
+    await service.dispose();
+  }
+});

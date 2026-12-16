@@ -11,7 +11,11 @@ import {
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
 import { useDocumentSearchSource } from "../documents/index.ts";
 import { settingsPaletteItems, settingsSections } from "../settings/settings-links.ts";
-import { useTaskPaletteSource, useTaskSearchSource } from "../tasks/index.ts";
+import {
+  useTaskLabelPaletteSource,
+  useTaskPaletteSource,
+  useTaskSearchSource,
+} from "../tasks/index.ts";
 import { useWorkspacePaletteItems } from "../workspaces/workspace-palette-items.ts";
 import { useCachedWorkspaceMembershipList } from "../workspaces/workspaces-api.ts";
 import type { Computer } from "./computers.ts";
@@ -56,6 +60,7 @@ export function usePaletteSources(input: PaletteSourcesInput): PaletteSources {
   const tokens = useAccessTokensAvailable();
   const memberships = useCachedWorkspaceMembershipList();
   // Tasks and Documents of Workspaces (local MiniSearch offline + remote FTS5/Task search while typing).
+  const labelSearch = useTaskLabelPaletteSource({ open, query, scope, accountId });
   const taskSearch = useTaskSearchSource({ open, query, scope, accountId, memory });
   const documentSearch = useDocumentSearchSource({ open, query, scope, accountId, memory });
   // When full-text Document search matches a Document, supersede its bare title-only local entry so
@@ -69,6 +74,7 @@ export function usePaletteSources(input: PaletteSourcesInput): PaletteSources {
         [
           ...computerItems.items,
           ...tasks.items,
+          ...labelSearch.items,
           ...baseWorkspaceItems,
           ...documentSearch.items,
           ...settingsPaletteItems(settingsSections({ local, tokens })),
@@ -77,7 +83,11 @@ export function usePaletteSources(input: PaletteSourcesInput): PaletteSources {
       )
     : [];
   const vouchedWorkspaceIds = [
-    ...new Set([...taskSearch.workspaceIds, ...documentSearch.workspaceIds]),
+    ...new Set([
+      ...taskSearch.workspaceIds,
+      ...labelSearch.workspaceIds,
+      ...documentSearch.workspaceIds,
+    ]),
   ];
   return {
     items,

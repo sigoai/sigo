@@ -5,6 +5,7 @@ export const ITEM_KINDS = [
   "bot",
   "bot-conversation",
   "task",
+  "label",
   "project",
   "workspace",
   "document",
@@ -36,6 +37,7 @@ export type ItemRef =
   /** A Bot's single, continuous Bot conversation (GLOSSARY), so the Bot's ids identify it. */
   | { readonly kind: "bot-conversation"; readonly environmentId: string; readonly botId: string }
   | { readonly kind: "task"; readonly workspaceId: string; readonly taskId: string }
+  | { readonly kind: "label"; readonly workspaceId: string; readonly labelId: string }
   | { readonly kind: "project"; readonly workspaceId: string; readonly projectId: string }
   | { readonly kind: "workspace"; readonly workspaceId: string }
   | { readonly kind: "document"; readonly workspaceId: string; readonly documentId: string }
@@ -56,6 +58,8 @@ function refIds(ref: ItemRef): readonly string[] {
       return [ref.environmentId, ref.botId];
     case "task":
       return [ref.workspaceId, ref.taskId];
+    case "label":
+      return [ref.workspaceId, ref.labelId];
     case "project":
       return [ref.workspaceId, ref.projectId];
     case "workspace":

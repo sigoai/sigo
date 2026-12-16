@@ -152,3 +152,27 @@ export {
   type TaskWriteAttribution,
 } from "./domain/task-write-attribution.ts";
 export { mergeTaskLabelActivity, type TaskActivityEvent } from "./domain/task-activity.ts";
+
+export {
+  EMPTY_TASK_LABEL_FILTER,
+  TASK_LABEL_MATCH_MODES,
+  buildTaskLabelIndex,
+  countOpenTaskLabels,
+  normalizeTaskLabelFilter,
+  taskLabelMembership,
+  type TaskLabelFilter,
+  type TaskLabelFilterOption,
+  type TaskLabelIndex,
+  type TaskLabelMatchMode,
+} from "./domain/task-label-filter.ts";
+
+export {
+  OPEN_LABEL_TASKS_COMMAND,
+  SEARCH_TASK_LABELS_QUERY,
+  TASK_LABEL_SEARCH_PATH,
+  taskLabelPaletteItem,
+  taskLabelSearchQuerySchema,
+  taskLabelSearchResponseSchema,
+  workspaceLabelSearchResultSchema,
+  type TaskLabelSearchHit,
+} from "./task-label-search.ts";

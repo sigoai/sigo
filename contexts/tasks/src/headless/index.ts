@@ -11,6 +11,7 @@ import {
   type QueryTasksResult,
   type TaskListPresentationOptions,
   type TaskListFilters,
+  type TaskLabelIndex,
   type TaskListScope,
   type TaskRow,
   type TaskStatusRow,
@@ -69,6 +70,7 @@ export interface UseFilteredWorkspaceTasksOptions {
   readonly scope?: TaskListScope | undefined;
   readonly currentAccountId?: string | null | undefined;
   readonly filters?: TaskListFilters | undefined;
+  readonly labelIndex?: TaskLabelIndex | undefined;
   readonly search?: string | undefined;
   readonly list?: TaskListPresentationOptions | undefined;
   readonly now?: number | undefined;
@@ -97,6 +99,7 @@ export function useFilteredWorkspaceTasks(
     scope: options.scope,
     currentAccountId: options.currentAccountId,
     filters: options.filters,
+    labelIndex: options.labelIndex,
     search: options.search,
     list: options.list,
     now: options.now,
