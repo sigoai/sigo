@@ -10,6 +10,15 @@ import {
   type ExplainerVersion,
   type ExplainerVersionKey,
 } from "./contract.ts";
+import type {
+  FollowUp,
+  FollowUpList,
+  FollowUpResult,
+  SignedFollowUp,
+  WithdrawFollowUp,
+} from "./follow-up-contract.ts";
+import { followUpHash, verifyFollowUpProof } from "./follow-up-proof.ts";
+import { followUpMigrations, FollowUpQueue } from "./follow-up-store.ts";
 import type { ExplainerResult, ValidatedPublication } from "./server.ts";
 
 const HOUR = 60 * 60 * 1000;
@@ -93,6 +102,7 @@ export class ExplainerKernel {
   private readonly sync: SyncStore;
   private readonly sqlite: SqliteStore;
   private readonly content: ExplainerContent;
+  private readonly followUps: FollowUpQueue;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -101,9 +111,10 @@ export class ExplainerKernel {
   ) {
     this.content = content;
     this.sqlite = options.store;
+    this.followUps = new FollowUpQueue(this.sqlite);
     this.sync = new SyncStore({
       ...options,
-      migrations: [migrations],
+      migrations: [migrations, followUpMigrations],
       changeLogRetentionMs: RETENTION_MS,
       mutationRetentionMs: RETENTION_MS,
     });
@@ -229,6 +240,55 @@ export class ExplainerKernel {
           .parse(tx.get("SELECT COALESCE(SUM(bytes), 0) AS total FROM explainer_versions")).total,
       })),
     };
+  }
+
+  listFollowUps(id: string): FollowUpResult<FollowUpList> {
+    this.sync.ensureMigrated();
+    if (!this.acceptsFollowUps(id)) return { ok: false, code: "NOT_FOUND" };
+    return { ok: true, value: this.followUps.list(id) };
+  }
+
+  enqueueFollowUp(
+    accountId: string,
+    input: SignedFollowUp,
+    retarget: boolean,
+  ): Promise<FollowUpResult<FollowUp>> {
+    return this.exclusive(async () => {
+      this.sync.ensureMigrated();
+      if (!this.acceptsFollowUps(input.id)) return { ok: false, code: "NOT_FOUND" };
+      if (!(await verifyFollowUpProof(accountId, input)))
+        return { ok: false, code: "INVALID_FOLLOW_UP_PROOF" };
+      if (!retarget) {
+        const source = await this.version(input);
+        if (!source.ok)
+          return {
+            ok: false,
+            code: source.code === "STORAGE_UNAVAILABLE" ? source.code : "NOT_FOUND",
+          };
+        const [html, note] = await Promise.all([
+          followUpHash(source.value.html),
+          followUpHash(source.value.sourceNote),
+        ]);
+        if (input.htmlDigest !== html || input.sourceNoteDigest !== note)
+          return { ok: false, code: "INVALID_FOLLOW_UP_PROOF" };
+      }
+      return this.followUps.write(accountId, input, retarget);
+    });
+  }
+
+  withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
+    return this.exclusive(async () => {
+      this.sync.ensureMigrated();
+      if (!this.acceptsFollowUps(input.id)) return { ok: false, code: "NOT_FOUND" };
+      return this.followUps.withdraw(input);
+    });
+  }
+
+  private acceptsFollowUps(id: string): boolean {
+    return (
+      !this.isDeleting() &&
+      this.sqlite.get("SELECT id FROM explainer_summaries WHERE id = ?", id) !== undefined
+    );
   }
 
   subscribe(

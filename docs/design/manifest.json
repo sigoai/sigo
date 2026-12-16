@@ -10088,8 +10088,45 @@
         "view": "select-text|select-diagram|select-guest|ask|ask-new-agent|ask-waiting|ask-untrusted|comment|ask-about-comment|peek-ask|follow-ups|answered|waiting|failed|answer-for-comment|original-removed|comments|comment-thread|empty"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-discussion-content.tsx#ExplainerDiscussionContent"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "select-guest|comment|ask-about-comment|answer-for-comment|comments|comment-thread"
+          },
+          "what": "Workspace comments and comment-to-agent flow",
+          "reason": "The queue serves private owner follow-ups. Workspace discussion and Guest controls arrive with Explainer comments.",
+          "ticket": "SIGO-910"
+        },
+        {
+          "state": {
+            "view": "ask|ask-new-agent|ask-untrusted|ask-waiting"
+          },
+          "what": "Original conversation and agent labels",
+          "reason": "The reader identifies the selected Computer and the owner audience. Older and API-published pages have no original conversation or agent metadata.",
+          "ticket": "SIGO-914"
+        },
+        {
+          "state": {
+            "view": "peek-ask"
+          },
+          "what": "Terminal Peek entry",
+          "reason": "The private Account reader supports asking. Terminal publishing and the ready card provide the Peek entry.",
+          "ticket": "SIGO-917"
+        },
+        {
+          "state": {
+            "view": "follow-ups|answered|waiting|failed|original-removed"
+          },
+          "what": "Answered and in-progress conversations in the same rail",
+          "reason": "The queue shows private questions, destination, withdrawal, and the versioned quote. Agent status and answers arrive with follow-up delivery.",
+          "ticket": "SIGO-919"
+        }
+      ]
     },
     {
       "board": "DeskExplainerDiscussion",
@@ -10097,8 +10134,45 @@
         "view": "select-text|select-diagram|select-guest|ask|ask-new-agent|ask-waiting|ask-untrusted|comment|ask-about-comment|peek-ask|follow-ups|answered|waiting|failed|answer-for-comment|original-removed|comments|comment-thread|empty"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-discussion-content.tsx#ExplainerDiscussionContent"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainer-discussion.spec.ts#opens the selection and composer over the static frame, and only the discussion button opens the rail",
+      "exceptions": [
+        {
+          "state": {
+            "view": "select-guest|comment|ask-about-comment|answer-for-comment|comments|comment-thread"
+          },
+          "what": "Workspace comments and comment-to-agent flow",
+          "reason": "The queue serves private owner follow-ups. Workspace discussion and Guest controls arrive with Explainer comments.",
+          "ticket": "SIGO-910"
+        },
+        {
+          "state": {
+            "view": "ask|ask-new-agent|ask-untrusted|ask-waiting"
+          },
+          "what": "Original conversation and agent labels",
+          "reason": "The reader identifies the selected Computer and the owner audience. Older and API-published pages have no original conversation or agent metadata.",
+          "ticket": "SIGO-914"
+        },
+        {
+          "state": {
+            "view": "peek-ask"
+          },
+          "what": "Terminal Peek entry",
+          "reason": "The private Account reader supports asking. Terminal publishing and the ready card provide the Peek entry.",
+          "ticket": "SIGO-917"
+        },
+        {
+          "state": {
+            "view": "follow-ups|answered|waiting|failed|original-removed"
+          },
+          "what": "Answered and in-progress conversations in the same rail",
+          "reason": "The queue shows private questions, destination, withdrawal, and the versioned quote. Agent status and answers arrive with follow-up delivery.",
+          "ticket": "SIGO-919"
+        }
+      ]
     },
     {
       "board": "DeskExplainerWorkspace",

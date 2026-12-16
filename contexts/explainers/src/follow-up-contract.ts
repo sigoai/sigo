@@ -1,0 +1,134 @@
+import {
+  oc,
+  type ContractProcedure,
+  type ErrorMapItem,
+  type Meta,
+  type Schema,
+} from "@orpc/contract";
+import { z } from "zod";
+
+import { selectionAnchorSchema, type SelectionAnchor } from "./selection-contract.ts";
+
+const digest = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
+const signature = z.string().regex(/^[A-Za-z0-9_-]{85}[AQgw]$/);
+const deviceKeySchema = z.object({
+  kty: z.literal("EC"),
+  crv: z.literal("P-256"),
+  x: digest,
+  y: digest,
+});
+const keyFields = { id: z.uuid(), followUpId: z.uuid() };
+const revision = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
+const questionFields = {
+  version: revision,
+  htmlDigest: digest,
+  sourceNoteDigest: digest,
+  anchor: selectionAnchorSchema,
+  question: z
+    .string()
+    .min(1)
+    .max(4000)
+    .refine((value) => value === value.trim()),
+};
+
+const followUpIntentSchema = z.object({
+  ...keyFields,
+  ...questionFields,
+  revision,
+  environmentId: z.string().min(1).max(128),
+});
+
+export const signedFollowUpSchema: z.ZodType<SignedFollowUp, SignedFollowUp> =
+  followUpIntentSchema.extend({
+    publicKey: deviceKeySchema,
+    signature,
+  });
+
+export const followUpSchema: z.ZodType<FollowUp, FollowUp> = followUpIntentSchema.extend({
+  createdAt: z.number().int().nonnegative(),
+  status: z.enum(["waiting", "withdrawn"]),
+});
+export const followUpListSchema: z.ZodType<FollowUpList, FollowUpList> = z.object({
+  items: z.array(followUpSchema),
+});
+const withdrawFollowUpSchema = z.object({ ...keyFields, revision });
+
+export interface FollowUpIntent {
+  id: string;
+  followUpId: string;
+  version: number;
+  htmlDigest: string;
+  sourceNoteDigest: string;
+  anchor: SelectionAnchor;
+  question: string;
+  revision: number;
+  environmentId: string;
+}
+export interface SignedFollowUp extends FollowUpIntent {
+  publicKey: { kty: "EC"; crv: "P-256"; x: string; y: string };
+  signature: string;
+}
+export interface FollowUp extends FollowUpIntent {
+  createdAt: number;
+  status: "waiting" | "withdrawn";
+}
+export interface FollowUpList {
+  items: FollowUp[];
+}
+export interface WithdrawFollowUp {
+  id: string;
+  followUpId: string;
+  revision: number;
+}
+
+type FollowUpError =
+  | "NOT_FOUND"
+  | "FOLLOW_UP_CONFLICT"
+  | "INVALID_FOLLOW_UP_PROOF"
+  | "COMPUTER_UNAVAILABLE"
+  | "FOLLOW_UP_LIMIT"
+  | "STORAGE_UNAVAILABLE";
+const followUpErrors: Record<FollowUpError, { status: number; message: string }> = {
+  NOT_FOUND: { status: 404, message: "Explainer or follow-up not found" },
+  FOLLOW_UP_CONFLICT: { status: 409, message: "The follow-up has changed" },
+  INVALID_FOLLOW_UP_PROOF: { status: 403, message: "Could not verify this follow-up" },
+  COMPUTER_UNAVAILABLE: { status: 403, message: "Choose a linked Computer" },
+  FOLLOW_UP_LIMIT: { status: 409, message: "This Explainer has reached its follow-up limit" },
+  STORAGE_UNAVAILABLE: { status: 503, message: "Explainer storage is unavailable" },
+};
+export type FollowUpResult<T> = { ok: true; value: T } | { ok: false; code: FollowUpError };
+
+type Procedure<I, O> = ContractProcedure<
+  z.ZodType<I, I>,
+  z.ZodType<O, O>,
+  Record<FollowUpError, ErrorMapItem<Schema<unknown, unknown>>>,
+  Meta
+>;
+const api = oc.errors(followUpErrors);
+export const followUpContract: {
+  list: Procedure<{ id: string }, FollowUpList>;
+  enqueue: Procedure<SignedFollowUp, FollowUp>;
+  retarget: Procedure<SignedFollowUp, FollowUp>;
+  withdraw: Procedure<WithdrawFollowUp, FollowUp>;
+} = {
+  list: api
+    .route({ method: "GET", path: "/{id}/follow-ups" })
+    .input(z.object({ id: z.uuid() }))
+    .output(followUpListSchema),
+  enqueue: api
+    .route({ method: "POST", path: "/{id}/follow-ups", successStatus: 201 })
+    .input(signedFollowUpSchema)
+    .output(followUpSchema),
+  retarget: api
+    .route({ method: "POST", path: "/{id}/follow-ups/{followUpId}/retarget" })
+    .input(signedFollowUpSchema)
+    .output(followUpSchema),
+  withdraw: api
+    .route({ method: "POST", path: "/{id}/follow-ups/{followUpId}/withdraw" })
+    .input(withdrawFollowUpSchema)
+    .output(followUpSchema),
+};
+
+export const FOLLOW_UPS_PATH_PATTERN: RegExp =
+  /^\/v1\/explainers\/[\da-f-]{36}\/follow-ups(?:\/[\da-f-]{36}\/(?:retarget|withdraw))?$/i;

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 
-import { isAccountProxyPath, isPublicAccountProxyPath } from "../src/account-proxy.ts";
+import {
+  isAccountProxyPath,
+  isExplainerFollowUpProxyPath,
+  isPublicAccountProxyPath,
+} from "../src/account-proxy.ts";
 
 // Paths the renderer may send through the main-process Account proxy (ADR-0014): the Account bearer never reaches the
 // renderer, so the proxy only forwards the routes the workbench needs.
@@ -46,4 +50,19 @@ describe("isPublicAccountProxyPath", () => {
     expect(isPublicAccountProxyPath("/v1/workspaces/invite-link/preview/extra")).toBe(false);
     expect(isPublicAccountProxyPath("/v1/workspaces/invite-link/preview?token=x")).toBe(false);
   });
+});
+
+test("allows only the reader's exact follow-up routes and methods", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const followUp = "00000000-0000-4000-8000-000000000002";
+  const path = `/v1/explainers/${id}/follow-ups`;
+  expect(isExplainerFollowUpProxyPath("GET", path)).toBe(true);
+  expect(isExplainerFollowUpProxyPath("POST", path)).toBe(true);
+  expect(isExplainerFollowUpProxyPath("POST", `${path}/${followUp}/retarget`)).toBe(true);
+  expect(isExplainerFollowUpProxyPath("POST", `${path}/${followUp}/withdraw`)).toBe(true);
+  expect(isExplainerFollowUpProxyPath("GET", `${path}/${followUp}/withdraw`)).toBe(false);
+  expect(isExplainerFollowUpProxyPath("DELETE", path)).toBe(false);
+  expect(isExplainerFollowUpProxyPath("POST", `${path}?q=other`)).toBe(false);
+  expect(isExplainerFollowUpProxyPath("POST", `/v1/explainers/${id}/versions/1`)).toBe(false);
+  expect(isExplainerFollowUpProxyPath("POST", "/v1/explainers")).toBe(false);
 });

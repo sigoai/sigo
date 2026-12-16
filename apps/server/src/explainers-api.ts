@@ -11,9 +11,10 @@ import {
   EXPLAINER_SYNC_PATH,
   EXPLAINER_SYNC_PROTOCOL,
   EXPLAINERS_PATH,
+  FOLLOW_UPS_PATH_PATTERN,
   MAX_EXPLAINER_HTML_BYTES,
 } from "@sigo/explainers/contract";
-import { handleExplainersRequest } from "@sigo/explainers/server";
+import { handleExplainersRequest, handleFollowUpRequest } from "@sigo/explainers/server";
 import { sql } from "drizzle-orm";
 
 import {
@@ -21,7 +22,7 @@ import {
   isAllowedAccountSyncOrigin,
   readWebSocketCredential,
 } from "./account-sync-auth.ts";
-import { readBoundedText } from "./cloud-api-support.ts";
+import { isActiveAccountLink, readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
 import { rateLimitedResponse } from "./workspaces-api-shared.ts";
@@ -107,6 +108,28 @@ export async function handleExplainersApi(
   if (request.method === "GET" && pathname === EXPLAINER_AVAILABILITY_PATH)
     return respond(new Response(null, { status: 204 }));
 
+  const store = stores.getByName(accountId);
+  if (FOLLOW_UPS_PATH_PATTERN.test(pathname)) {
+    let followUpRequest = request;
+    if (request.method === "POST") {
+      const body = await readBoundedText(request, 48 * 1024);
+      if (body === undefined)
+        return respond(Response.json({ code: "PAYLOAD_TOO_LARGE" }, { status: 413 }));
+      followUpRequest = new Request(request, { method: "POST", body });
+    }
+    return respond(
+      await handleFollowUpRequest(followUpRequest, {
+        list: (id) => store.listFollowUps(id),
+        async enqueue(input, retarget) {
+          if (!(await isActiveAccountLink(db, input.environmentId, accountId)))
+            return { ok: false, code: "COMPUTER_UNAVAILABLE" };
+          return store.enqueueFollowUp(input, retarget);
+        },
+        withdraw: (input) => store.withdrawFollowUp(input),
+      }),
+    );
+  }
+
   let boundedRequest = request;
   if (request.method === "POST" && pathname === EXPLAINERS_PATH) {
     const body = await readBoundedText(request, MAX_JSON_PUBLICATION_BYTES);
@@ -123,7 +146,6 @@ export async function handleExplainersApi(
     }
     boundedRequest = new Request(request, { method: "POST", body });
   }
-  const store = stores.getByName(accountId);
   return respond(
     await handleExplainersRequest(boundedRequest, {
       list: () => store.list(),

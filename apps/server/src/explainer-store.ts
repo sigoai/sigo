@@ -2,6 +2,11 @@ import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler } from "@orpc/server/websocket";
 import {
   EXPLAINER_SYNC_PROTOCOL,
+  type FollowUp,
+  type FollowUpList,
+  type FollowUpResult,
+  type SignedFollowUp,
+  type WithdrawFollowUp,
   type ExplainerList,
   type ExplainerVersion,
   type ExplainerVersionKey,
@@ -72,6 +77,20 @@ export class ExplainerStore extends DurableObject<{ EXPLAINER_CONTENT: R2Bucket 
 
   version(key: ExplainerVersionKey): Promise<ExplainerResult<ExplainerVersion>> {
     return this.kernel.version(key);
+  }
+
+  async listFollowUps(id: string): Promise<FollowUpResult<FollowUpList>> {
+    return this.kernel.listFollowUps(id);
+  }
+
+  enqueueFollowUp(input: SignedFollowUp, retarget: boolean): Promise<FollowUpResult<FollowUp>> {
+    const accountId = this.ctx.id.name;
+    if (!accountId) throw new Error("ExplainerStore requires an Account name");
+    return this.kernel.enqueueFollowUp(accountId, input, retarget);
+  }
+
+  withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
+    return this.kernel.withdrawFollowUp(input);
   }
 
   async purge(): Promise<void> {

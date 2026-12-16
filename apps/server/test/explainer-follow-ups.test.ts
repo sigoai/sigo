@@ -1,0 +1,160 @@
+import { generateKeyPairSync, sign as signP256 } from "node:crypto";
+
+import {
+  followUpHash,
+  followUpSigningBytes,
+  normalizeFollowUpSignature,
+} from "@sigo/explainers/contract";
+import type { FollowUpIntent } from "@sigo/explainers/contract";
+import { linkEnvironment } from "@sigo/relay/server";
+import { afterEach, expect, it } from "vitest";
+import { z } from "zod";
+
+import { openDatabase } from "../src/database.ts";
+import { createTestAccount, createTestSession } from "./accounts.ts";
+import { startService, type TestService } from "./service.ts";
+
+const base = "/v1/explainers";
+const sourceNote = "Based on the current synchronization contract.";
+const html = "<!doctype html><p>Changes are recorded in sequence.</p>";
+let service: TestService | undefined;
+
+afterEach(async () => {
+  await service?.dispose();
+  service = undefined;
+});
+
+const authorization = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+it("lists the follow-up queue only to the owner of the Explainer", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const db = await service.d1();
+  const owner = await createTestAccount(db);
+  const other = await createTestAccount(db);
+  const published = await service.fetch(base, {
+    method: "POST",
+    headers: { ...authorization(owner.sessionToken), "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "Sync", html, sourceNote }),
+  });
+  expect(published.status).toBe(201);
+  const { id } = z.object({ id: z.uuid() }).parse(await published.json());
+  const path = `${base}/${id}/follow-ups`;
+  const owned = await service.fetch(path, { headers: authorization(owner.sessionToken) });
+  expect(owned.status).toBe(200);
+  expect(await owned.json()).toEqual({ items: [] });
+  const denied = await service.fetch(path, { headers: authorization(other.sessionToken) });
+  expect(denied.status).toBe(404);
+  const missing = await service.fetch(`${base}/${crypto.randomUUID()}/follow-ups`, {
+    headers: authorization(other.sessionToken),
+  });
+  expect(await denied.text()).toBe(await missing.text());
+  expect((await service.fetch(path)).status).toBe(401);
+});
+
+it("queues one signed question across retries and devices, then retargets and withdraws it", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const db = await service.d1();
+  const owner = await createTestAccount(db);
+  const secondDevice = await createTestSession(db, owner.accountId);
+  const firstComputer = crypto.randomUUID();
+  const secondComputer = crypto.randomUUID();
+  const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const publicKey = keys.publicKey.export({ format: "jwk" });
+  const coordinates = z.object({ x: z.string(), y: z.string() }).parse(publicKey);
+  const environmentKey = Buffer.concat([
+    Buffer.of(4),
+    Buffer.from(coordinates.x, "base64url"),
+    Buffer.from(coordinates.y, "base64url"),
+  ]).toString("base64url");
+  for (const environmentId of [firstComputer, secondComputer]) {
+    expect(
+      await linkEnvironment(openDatabase(db), {
+        environmentId,
+        accountId: owner.accountId,
+        publicKey: environmentKey,
+      }),
+    ).toBe("linked");
+  }
+  function post(path: string, body: unknown, token = owner.sessionToken) {
+    return service!.fetch(path, {
+      method: "POST",
+      headers: { ...authorization(token), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+  const published = await post(base, { title: "Sync", html, sourceNote });
+  const { id } = z.object({ id: z.uuid() }).parse(await published.json());
+  const followUpId = crypto.randomUUID();
+  const intent: FollowUpIntent = {
+    id,
+    followUpId,
+    version: 1,
+    revision: 1,
+    environmentId: firstComputer,
+    htmlDigest: await followUpHash(html),
+    sourceNoteDigest: await followUpHash(sourceNote),
+    anchor: {
+      kind: "text",
+      path: "/p[1]",
+      start: 12,
+      end: 20,
+      quote: "recorded",
+      prefix: "Changes are ",
+      suffix: " in sequence.",
+      uniqueAtCapture: true,
+    },
+    question: "Can a cursor skip any changes?",
+  };
+  function sign(input: FollowUpIntent) {
+    const bytes = signP256("sha256", followUpSigningBytes(owner.accountId, input), {
+      key: keys.privateKey,
+      dsaEncoding: "ieee-p1363",
+    });
+    return {
+      ...input,
+      publicKey,
+      signature: normalizeFollowUpSignature(new Uint8Array(bytes).buffer),
+    };
+  }
+  const path = `${base}/${id}/follow-ups`;
+  const payload = sign(intent);
+  for (const tampered of [
+    { ...payload, question: "Another question" },
+    { ...payload, environmentId: secondComputer },
+    { ...payload, anchor: { ...intent.anchor, path: "/p[2]" } },
+    sign({ ...intent, htmlDigest: await followUpHash("different page") }),
+    sign({ ...intent, sourceNoteDigest: await followUpHash("different note") }),
+  ]) {
+    const denied = await post(path, tampered);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: "INVALID_FOLLOW_UP_PROOF" });
+  }
+  const unlinked = await post(path, sign({ ...intent, environmentId: crypto.randomUUID() }));
+  expect(unlinked.status).toBe(403);
+  expect(await unlinked.json()).toMatchObject({ code: "COMPUTER_UNAVAILABLE" });
+  const [first, duplicate] = await Promise.all([post(path, payload), post(path, sign(intent))]);
+  expect(first.status).toBe(201);
+  expect(duplicate.status).toBe(201);
+  const stored = await first.json();
+  expect(await duplicate.json()).toEqual(stored);
+  expect(stored).toMatchObject({ ...intent, status: "waiting" });
+  expect(stored).not.toHaveProperty("signature");
+  expect((await post(path, sign({ ...intent, question: "Another question" }))).status).toBe(409);
+  const read = await service.fetch(path, { headers: authorization(secondDevice) });
+  expect(await read.json()).toEqual({ items: [stored] });
+  const retargetPath = `${path}/${followUpId}/retarget`;
+  const changed = { ...intent, revision: 2, environmentId: secondComputer };
+  expect(
+    (await post(retargetPath, sign({ ...changed, question: "A changed question" }))).status,
+  ).toBe(409);
+  const retargeted = await post(retargetPath, sign(changed), secondDevice);
+  expect(retargeted.status).toBe(200);
+  expect(await retargeted.json()).toMatchObject({ ...changed, status: "waiting" });
+  const withdrawPath = `${path}/${followUpId}/withdraw`;
+  expect((await post(withdrawPath, { revision: 1 })).status).toBe(409);
+  const withdrawn = await post(withdrawPath, { revision: 2 });
+  expect(withdrawn.status).toBe(200);
+  expect(await withdrawn.json()).toMatchObject({ ...changed, status: "withdrawn" });
+  const retry = await post(path, payload);
+  expect(await retry.json()).toMatchObject({ ...changed, status: "withdrawn" });
+});

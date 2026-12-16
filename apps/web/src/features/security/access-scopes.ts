@@ -33,6 +33,7 @@ import {
   clearExpandedDocumentIds,
 } from "../documents/document-tree-storage.ts";
 import { readRemoteRefusal, RemoteAccessRefused } from "../environment/remote-refusal.ts";
+import { eraseExplainerDeviceTrust } from "../explainers/explainer-device-trust-storage.ts";
 import { clearExplainerAvailability } from "../explainers/explainer-local-availability.ts";
 import { getBrowserFilesSnapshotCache } from "../files/files-snapshot-idb.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
@@ -141,6 +142,7 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
     if (restoredAuthorization(scope)) return;
     const results = await Promise.allSettled([
       eraseFilesSnapshots(scope),
+      Promise.resolve().then(() => eraseExplainerDeviceTrust(scope)),
       eraseWebOfflineSnapshots(scope),
       eraseWorkspaceTaskReplicas(scope),
       scope.kind === "service" ? eraseSyncReplicas(scope.origin) : undefined,

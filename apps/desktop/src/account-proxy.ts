@@ -41,3 +41,15 @@ export function isExplainerProxyPath(path: string): boolean {
     /^\/v1\/explainers\/[0-9a-f-]{36}\/versions\/[1-9][0-9]*$/i.test(path)
   );
 }
+
+export function isExplainerFollowUpProxyPath(method: string, path: string): boolean {
+  const collection = /^\/v1\/explainers\/[0-9a-f-]{36}\/follow-ups$/i.test(path);
+  if (method === "GET") return collection;
+  return (
+    method === "POST" &&
+    (collection ||
+      /^\/v1\/explainers\/[0-9a-f-]{36}\/follow-ups\/[0-9a-f-]{36}\/(retarget|withdraw)$/i.test(
+        path,
+      ))
+  );
+}

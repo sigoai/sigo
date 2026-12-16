@@ -17,9 +17,11 @@ import {
   Skeleton,
 } from "../../ui/index.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
-import { ExplainerContentFrame } from "./explainer-content-frame.tsx";
+import { ExplainerDiscussionContent } from "./explainer-discussion-content.tsx";
+import { DiscussionButton } from "./explainer-discussion.tsx";
 import { explainerLink } from "./explainer-links.ts";
 import { useExplainerBody } from "./use-explainer-body.ts";
+import { useExplainerDiscussion } from "./use-explainer-discussion.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
 
 function ReaderActions({ sourceNote }: { sourceNote: string }) {
@@ -115,6 +117,7 @@ export function ExplainerReader({
   const [selected, setSelected] = useState<ExplainerVersion>();
   if (!selected && latest) setSelected(latest);
   const displayed = selected ?? latest;
+  const discussion = useExplainerDiscussion(access, id, displayed);
   const ready = latest && displayed && latest.version > displayed.version ? latest : undefined;
   const offline =
     result?.kind === "offline" ||
@@ -173,6 +176,11 @@ export function ExplainerReader({
         )}
         {displayed && (
           <>
+            <DiscussionButton
+              count={discussion.items.length}
+              open={discussion.open}
+              toggle={discussion.toggle}
+            />
             <span className="flex h-7.5 shrink-0 items-center gap-1.5 rounded-capsule bg-fill-regular px-3 text-body text-fg-muted">
               <LockKeyhole className="size-3.5" aria-hidden="true" />
               Only you
@@ -184,7 +192,7 @@ export function ExplainerReader({
       <div className="ring-hairline relative flex min-h-0 flex-1 overflow-hidden rounded-panel bg-surface-card shadow-rest ring-line-hair">
         {displayed ? (
           <>
-            <ExplainerContentFrame html={displayed.html} version={displayed.version} />
+            <ExplainerDiscussionContent displayed={displayed} discussion={discussion} />
             {ready && (
               <div className="absolute start-1/2 top-3 flex h-9 -translate-x-1/2 items-center gap-2.5 rounded-capsule bg-surface-popover ps-3.5 pe-1.5 text-body font-medium text-fg-on-popover shadow-overlay ring-1 ring-line-overlay">
                 <span role="status" className="flex items-center gap-2.5 whitespace-nowrap">

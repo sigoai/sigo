@@ -109,3 +109,4 @@ export {
   type ExplainerCacheScope,
 } from "./body-cache.ts";
 export { explainerExternalLink, staticExplainerDocument } from "./reader-document.ts";
+export { captureAnchor, locateSelectionAnchor, resolveAnchor } from "./selection-anchor.ts";
