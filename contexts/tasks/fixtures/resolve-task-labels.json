@@ -1,0 +1,25 @@
+{
+  "labels": [
+    { "id": "z", "nameKey": "zebra", "mergedIntoId": null, "deletedAt": null },
+    { "id": "a", "nameKey": "apple", "mergedIntoId": null, "deletedAt": null },
+    { "id": "alias", "nameKey": "apples", "mergedIntoId": "a", "deletedAt": null },
+    { "id": "old-alias", "nameKey": "old apple", "mergedIntoId": "alias", "deletedAt": null },
+    { "id": "deleted", "nameKey": "deleted", "mergedIntoId": null, "deletedAt": 1 },
+    { "id": "dangling", "nameKey": "dangling", "mergedIntoId": "missing", "deletedAt": null },
+    {
+      "id": "deleted-alias",
+      "nameKey": "deleted alias",
+      "mergedIntoId": "deleted",
+      "deletedAt": null
+    },
+    { "id": "cycle-a", "nameKey": "cycle a", "mergedIntoId": "cycle-b", "deletedAt": null },
+    { "id": "cycle-b", "nameKey": "cycle b", "mergedIntoId": "cycle-a", "deletedAt": null }
+  ],
+  "cases": [
+    {
+      "labelIds": ["z", "old-alias", "a", "alias", "a", "deleted", "missing"],
+      "resolvedIds": ["a", "z"]
+    },
+    { "labelIds": ["dangling", "deleted-alias", "cycle-a"], "resolvedIds": [] }
+  ]
+}

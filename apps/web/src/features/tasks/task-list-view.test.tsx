@@ -3,6 +3,8 @@ import {
   DEFAULT_TASK_STATUSES,
   TASKS_COLLECTION,
   TASK_STATUSES_COLLECTION,
+  TASK_LABELS_COLLECTION,
+  type TaskLabelRow,
   type TaskRow,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
@@ -62,6 +64,24 @@ const MEMBERS: readonly WorkspaceMember[] = [
   },
 ];
 
+function makeLabel(id: string, name: string, description = ""): TaskLabelRow {
+  return {
+    id,
+    name,
+    nameKey: name.toLowerCase(),
+    description,
+    color: "label-gray",
+    groupId: null,
+    mergedIntoId: null,
+    archivedAt: null,
+    deletedAt: null,
+    createdBy: "acc-zio",
+    updatedBy: "acc-zio",
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+}
+
 function makeTask(
   overrides: Partial<TaskRow> & { readonly id: string; readonly title: string },
 ): TaskRow {
@@ -77,6 +97,7 @@ function makeTask(
     projectId: null,
     parentTaskId: null,
     sortKey: null,
+    labelIds: [],
     createdBy: "acc-zio",
     createdAt: NOW - 3_600_000,
     updatedAt: NOW - 600_000,
@@ -88,6 +109,7 @@ function makeTask(
 
 async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
+  readonly labels?: readonly TaskLabelRow[];
   readonly role?: WorkspaceRole;
 }): Promise<{
   readonly session: WorkspaceSyncSession;
@@ -111,6 +133,7 @@ async function createSeededSession(options: {
         collections: {
           [TASK_STATUSES_COLLECTION]: DEFAULT_TASK_STATUSES,
           [TASKS_COLLECTION]: options.tasks,
+          [TASK_LABELS_COLLECTION]: options.labels ?? [],
         },
       }),
       saveSnapshot: async () => undefined,
@@ -240,6 +263,86 @@ describe("TaskListView", () => {
     cleanup();
     for (const session of sessions) session.close();
     sessions.length = 0;
+  });
+
+  it("opens the shared label picker with L and ignores the Enter that confirms IME text", async () => {
+    const tasks = [
+      makeTask({ id: "labels", title: "Verify checkout", labelIds: ["bug", "checkout", "safari"] }),
+    ];
+    const labels = [
+      makeLabel("bug", "Bug"),
+      makeLabel("checkout", "Checkout"),
+      makeLabel(
+        "refund",
+        "Refund",
+        "Money can be returned to a card or sent by bank transfer when the customer requests it",
+      ),
+      makeLabel("safari", "Safari"),
+    ];
+    const { session } = await createSeededSession({ tasks, labels });
+    sessions.push(session);
+    renderList({ session });
+
+    const overflow = screen.getByRole("button", { name: "+1" });
+    expect(overflow.closest("a")).toBeNull();
+    fireEvent.focus(overflow);
+
+    fireEvent.keyDown(window, { key: "l" });
+    const search = await screen.findByRole("combobox", { name: "Search or create a label" });
+    const refund = screen.getByRole("option", { name: "Refund" });
+    expect(search).toHaveAttribute("aria-activedescendant", refund.id);
+
+    fireEvent.change(search, { target: { value: "ＣＵＳＴＯＭＥＲ" } });
+    expect(screen.getByRole("option", { name: /Refund.*customer/ })).toBeVisible();
+    expect(
+      screen.getByText(/Money can be returned to a card or sent by bank transfer/),
+    ).toBeVisible();
+    fireEvent.change(search, { target: { value: "Refunds" } });
+    expect(screen.getByRole("option", { name: /Refund\s*Similar name/ })).toHaveAttribute(
+      "id",
+      refund.id,
+    );
+    expect(screen.getByRole("option", { name: 'Create "Refunds"' })).toBeVisible();
+
+    fireEvent.compositionStart(search);
+    fireEvent.change(search, { target: { value: "返金" } });
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229, isComposing: true });
+    fireEvent.compositionEnd(search);
+    expect(search).toHaveValue("返金");
+    expect(session.getCollection(tasksCollectionDescriptor).get("labels")?.labelIds).toEqual([
+      "bug",
+      "checkout",
+      "safari",
+    ]);
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    await waitFor(() => expect(search).not.toBeInTheDocument());
+  });
+
+  it("keeps creation visible and disabled at the 500-label limit", async () => {
+    const { session } = await createSeededSession({
+      tasks: [makeTask({ id: "full", title: "Workspace at capacity" })],
+      labels: Array.from({ length: 500 }, (_, index) =>
+        makeLabel(String(index), "Existing " + String(index)),
+      ),
+    });
+    sessions.push(session);
+    renderList({ session });
+    fireEvent.keyDown(window, { key: "l" });
+    const search = await screen.findByRole("combobox", { name: "Search or create a label" });
+    fireEvent.change(search, { target: { value: "A new label" } });
+    expect(screen.getByRole("option", { name: 'Create "A new label"' })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(
+      screen.getByText(
+        "This Workspace has 500 labels, the most it can have. Merge or delete some first.",
+      ),
+    ).toBeVisible();
+    expect(search).not.toHaveAttribute("aria-activedescendant");
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(search).toHaveValue("A new label");
   });
 
   it("groups by Started, Unstarted, Backlog, folds Completed and Canceled, and sorts by priority", async () => {

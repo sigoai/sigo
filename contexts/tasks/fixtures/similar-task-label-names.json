@@ -1,0 +1,10 @@
+[
+  { "left": "Refund", "right": " Ｒｅｆｕｎｄｓ ", "similar": true },
+  { "left": "Feature Request", "right": "feature-requests", "similar": true },
+  { "left": "Policy", "right": "Policies", "similar": true },
+  { "left": "Checkout", "right": "Checkot", "similar": true },
+  { "left": "Safari", "right": "Safary", "similar": true },
+  { "left": "Straße", "right": "STRASSE", "similar": true },
+  { "left": "Improvement", "right": "Safari", "similar": false },
+  { "left": "Apple Pay", "right": "Payouts", "similar": false }
+]

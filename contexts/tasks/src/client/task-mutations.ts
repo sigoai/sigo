@@ -29,6 +29,7 @@ import {
 } from "../contract.ts";
 import { taskDeletionRows } from "../domain/task-subtree.ts";
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
+import { optimisticTaskLabelDiff } from "./task-label-mutations.ts";
 
 export interface CreateTaskOptimisticallyInput {
   readonly title: string;
@@ -39,6 +40,7 @@ export interface CreateTaskOptimisticallyInput {
   readonly projectId?: string | null | undefined;
   readonly parentTaskId?: string | null | undefined;
   readonly beforeTaskId?: string | undefined;
+  readonly labelIds?: readonly string[] | undefined;
   readonly id?: string | undefined;
   readonly mutationId?: string | undefined;
   readonly actorAccountId?: string | undefined;
@@ -102,6 +104,7 @@ export function createTaskOptimistically(
     projectId,
     parentTaskId,
     sortKey,
+    labelIds: [...new Set(input.labelIds)],
     createdBy: input.actorAccountId ?? "",
     createdAt: now,
     updatedAt: now,
@@ -120,6 +123,7 @@ export function createTaskOptimistically(
     ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
     ...(parent && parent.deletedAt === null && { parentRecovery: { projectId: parent.projectId } }),
     ...(input.beforeTaskId !== undefined && { beforeTaskId: input.beforeTaskId }),
+    ...(input.labelIds !== undefined && { labelIds: input.labelIds }),
   };
 
   const confirmed = session
@@ -151,6 +155,8 @@ export interface UpdateTaskOptimisticallyInput {
   readonly ownerId?: string | null | undefined;
   readonly dueDate?: string | null | undefined;
   readonly projectId?: string | null | undefined;
+  readonly addLabelIds?: readonly string[] | undefined;
+  readonly removeLabelIds?: readonly string[] | undefined;
   readonly mutationId?: string | undefined;
   readonly now?: number | undefined;
 }
@@ -186,8 +192,9 @@ function optimisticProjectMoves(
       if (child.projectId !== projectId) {
         moved.push({
           collection: TASKS_COLLECTION,
-          op: "upsert" as const,
-          item: { ...child, projectId },
+          op: "patch" as const,
+          id: child.id,
+          patch: { projectId },
         });
       }
     }
@@ -209,14 +216,19 @@ export function updateTaskOptimistically(
   const current = collection.get(input.id);
 
   const trimmedTitle = input.title !== undefined ? input.title.trim() : undefined;
-  const payload: Record<string, unknown> = {
-    id: input.id,
+  const fields = {
     ...(trimmedTitle !== undefined && { title: trimmedTitle }),
     ...(input.statusId !== undefined && { statusId: input.statusId }),
     ...(input.priority !== undefined && { priority: input.priority }),
     ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
     ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
     ...(input.projectId !== undefined && { projectId: input.projectId }),
+  };
+  const payload = {
+    id: input.id,
+    ...fields,
+    ...(input.addLabelIds !== undefined && { addLabelIds: input.addLabelIds }),
+    ...(input.removeLabelIds !== undefined && { removeLabelIds: input.removeLabelIds }),
   };
 
   let projectId = current?.projectId ?? null;
@@ -230,18 +242,11 @@ export function updateTaskOptimistically(
     ? [
         {
           collection: TASKS_COLLECTION,
-          op: "upsert" as const,
-          item: {
-            ...current,
-            ...(trimmedTitle !== undefined && { title: trimmedTitle }),
-            ...(input.statusId !== undefined && { statusId: input.statusId }),
-            ...(input.priority !== undefined && { priority: input.priority }),
-            ...(input.ownerId !== undefined && { ownerId: input.ownerId }),
-            ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
-            projectId,
-            updatedAt: now,
-          } satisfies TaskRow,
+          op: "patch",
+          id: current.id,
+          patch: { ...fields, ...(input.projectId !== undefined && { projectId }), updatedAt: now },
         },
+        ...optimisticTaskLabelDiff(session, current, input),
         ...(current.projectId !== projectId
           ? optimisticProjectMoves(collection.list(), input.id, projectId)
           : []),

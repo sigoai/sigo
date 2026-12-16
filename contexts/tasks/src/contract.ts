@@ -1,4 +1,5 @@
 export * from "./contract/tasks.ts";
+export * from "./contract/task-labels.ts";
 export * from "./contract/task-context.ts";
 export * from "./contract/deleted-tasks.ts";
 export * from "./contract/task-disposition.ts";
@@ -134,3 +135,12 @@ export {
   selectTaskDisposition,
   selectVisibleSubTasks,
 } from "./domain/task-subtree.ts";
+
+export {
+  areTaskLabelNamesSimilar,
+  compareTaskLabels,
+  resolveTaskLabel,
+  resolveTaskLabels,
+  taskLabelNameKey,
+  type TaskLabelReference,
+} from "./domain/task-labels.ts";

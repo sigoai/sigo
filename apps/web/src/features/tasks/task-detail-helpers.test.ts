@@ -34,6 +34,7 @@ function makeTask(
     projectId: null,
     parentTaskId: null,
     sortKey: null,
+    labelIds: [],
     createdBy: "acc-mei",
     createdAt: NOW - 86_400_000,
     updatedAt: NOW - 540_000,

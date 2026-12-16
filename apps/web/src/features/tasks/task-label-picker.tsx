@@ -1,0 +1,265 @@
+import {
+  WORKSPACE_TASK_LABEL_LIMIT_MESSAGE,
+  leastUsedTaskLabelColor,
+  taskLabelNameKey,
+  type TaskLabelRow,
+} from "@sigo/tasks/contract";
+import { Check, Plus, X } from "lucide-react";
+import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+
+import { cn } from "../../ui/index.ts";
+import { TaskLabelDot } from "./task-label-chip.tsx";
+import { taskLabelPickerOptions } from "./task-label-picker-options.ts";
+import { isTaskComposingKey } from "./task-undo-stack.ts";
+
+const CREATE_OPTION = "create";
+const LABEL_OPTION_PREFIX = "label-";
+const ROW_CLASS =
+  "flex min-h-8 w-full items-center gap-2.5 rounded-row border-0 bg-transparent px-2.5 text-left text-body leading-4.5 text-fg-on-popover outline-none";
+
+export function TaskLabelPicker({
+  labels,
+  assigned,
+  inputRef,
+  onToggle,
+  onCreate,
+  onEscape,
+}: {
+  readonly labels: readonly TaskLabelRow[];
+  readonly assigned: readonly TaskLabelRow[];
+  readonly inputRef: RefObject<HTMLInputElement | null>;
+  readonly onToggle: (id: string, add: boolean) => void;
+  readonly onCreate: (name: string) => void;
+  readonly onEscape: () => void;
+}) {
+  const listId = useId();
+  const descriptionId = useId();
+  const [openingAssignments] = useState(() => new Set(assigned.map(({ id }) => id)));
+  const [query, setQuery] = useState("");
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const composing = useRef(false);
+  const { options, name, showCreate, atCapacity, invalidName } = taskLabelPickerOptions(
+    labels,
+    openingAssignments,
+    query,
+  );
+  const assignmentIds = new Set(assigned.map(({ id }) => id));
+  const createDisabled = atCapacity || invalidName;
+  const keys = options.map(({ label }) => LABEL_OPTION_PREFIX + label.id);
+  if (showCreate && !createDisabled) keys.push(CREATE_OPTION);
+  const defaultOption = query.trim()
+    ? options[0]?.label
+    : options.find(({ label }) => !assignmentIds.has(label.id))?.label;
+  const defaultKey = defaultOption
+    ? LABEL_OPTION_PREFIX + defaultOption.id
+    : options.length === 0 && showCreate && !createDisabled
+      ? CREATE_OPTION
+      : null;
+  const focusedKey = selectedKey && keys.includes(selectedKey) ? selectedKey : defaultKey;
+  const activeLabel = options.find(
+    ({ label }) => LABEL_OPTION_PREFIX + label.id === focusedKey,
+  )?.label;
+  const optionId = (key: string) => listId + "-" + key;
+
+  function clearSearch() {
+    setQuery("");
+    setSelectedKey(null);
+    inputRef.current?.focus();
+  }
+
+  function choose(key: string) {
+    if (key === CREATE_OPTION) {
+      if (!showCreate || createDisabled) return;
+      onCreate(name);
+    } else {
+      const option = options.find(({ label }) => LABEL_OPTION_PREFIX + label.id === key);
+      if (!option) return;
+      onToggle(option.label.id, !assignmentIds.has(option.label.id));
+    }
+    clearSearch();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (composing.current || isTaskComposingKey(event)) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onEscape();
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (focusedKey) choose(focusedKey);
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const current = focusedKey ? keys.indexOf(focusedKey) : -1;
+      const next =
+        event.key === "ArrowDown"
+          ? Math.min(current + 1, keys.length - 1)
+          : current === -1
+            ? keys.length - 1
+            : Math.max(current - 1, 0);
+      const key = keys[next];
+      if (key) {
+        setSelectedKey(key);
+        document.getElementById(optionId(key))?.scrollIntoView?.({ block: "nearest" });
+      }
+    }
+  }
+
+  return (
+    <>
+      <div className="flex h-11 items-center gap-2 border-b border-line px-3.5">
+        <input
+          ref={inputRef}
+          role="combobox"
+          aria-label="Search or create a label"
+          aria-expanded="true"
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={focusedKey ? optionId(focusedKey) : undefined}
+          aria-describedby={descriptionId}
+          placeholder="Search or create a label"
+          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-body-lg text-fg-on-popover outline-none placeholder:text-fg-subtle"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.currentTarget.value);
+            setSelectedKey(null);
+          }}
+          onKeyDown={handleKeyDown}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+        />
+        {query && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={clearSearch}
+            className="grid size-5 cursor-pointer place-items-center rounded-capsule border-0 bg-fill-regular p-0 text-fg-muted outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
+          >
+            <X aria-hidden="true" className="size-2.5" />
+          </button>
+        )}
+      </div>
+      <div
+        id={listId}
+        role="listbox"
+        aria-label="Task labels"
+        aria-multiselectable="true"
+        className="max-h-84 overflow-y-auto p-1"
+      >
+        {options.map(({ label, match }) => {
+          const key = LABEL_OPTION_PREFIX + label.id;
+          const checked = assignmentIds.has(label.id);
+          return (
+            <button
+              type="button"
+              role="option"
+              tabIndex={-1}
+              key={label.id}
+              id={optionId(key)}
+              aria-selected={checked}
+              className={cn(
+                ROW_CLASS,
+                "cursor-pointer hover:bg-fill-hover",
+                focusedKey === key && "bg-fill-hover",
+              )}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(key)}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "grid size-4 flex-none place-items-center rounded-inner",
+                  checked ? "bg-fill-primary text-fg-on-primary" : "border border-line-control",
+                )}
+              >
+                {checked && <Check className="size-2.5" />}
+              </span>
+              <TaskLabelDot color={label.color} />
+              <span
+                className={cn(
+                  "truncate",
+                  (match === "name" || match === "similar") && "text-accent",
+                )}
+              >
+                {label.name}
+              </span>
+              {match === "description" && (
+                <span className="min-w-0 flex-1 truncate text-label text-fg-subtle">
+                  {descriptionMatch(label.description, name)}
+                </span>
+              )}
+              {match === "similar" && (
+                <span className="ml-auto flex-none text-label text-fg-subtle">Similar name</span>
+              )}
+            </button>
+          );
+        })}
+        {showCreate && (
+          <button
+            type="button"
+            role="option"
+            tabIndex={-1}
+            id={optionId(CREATE_OPTION)}
+            aria-selected={false}
+            aria-disabled={createDisabled}
+            aria-describedby={createDisabled ? listId + "-limit" : undefined}
+            className={cn(
+              ROW_CLASS,
+              createDisabled ? "text-fg-subtle" : "cursor-pointer hover:bg-fill-hover",
+              focusedKey === CREATE_OPTION && "bg-fill-hover",
+            )}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => choose(CREATE_OPTION)}
+          >
+            <Plus aria-hidden="true" className="size-4 flex-none" />
+            <TaskLabelDot color={leastUsedTaskLabelColor(labels)} />
+            <span className="truncate">{'Create "' + name + '"'}</span>
+          </button>
+        )}
+      </div>
+      {showCreate && createDisabled && (
+        <p id={listId + "-limit"} className="m-0 px-3.5 pb-2 text-label text-fg-muted">
+          {atCapacity
+            ? WORKSPACE_TASK_LABEL_LIMIT_MESSAGE
+            : "A label name can have up to 50 characters."}
+        </p>
+      )}
+      {!query && labels.length === 0 && (
+        <div className="px-3.5 py-3 text-label text-fg-muted">
+          <p className="m-0 font-semibold text-fg-on-popover">No labels yet</p>
+          <p className="m-0">Type a name to create one.</p>
+        </div>
+      )}
+      <div
+        id={descriptionId}
+        className="flex h-12 flex-none items-center border-t border-line px-3.5 text-label leading-4 text-fg-muted"
+      >
+        <span className="line-clamp-2">{activeLabel?.description}</span>
+      </div>
+    </>
+  );
+}
+
+function descriptionMatch(description: string, query: string): string {
+  const offset = taskLabelNameKey(description).indexOf(taskLabelNameKey(query));
+  if (offset < 20) return description;
+
+  // Map the folded offset back to the displayed text before selecting a word boundary.
+  let from = 0;
+  let to = description.length;
+  while (from < to) {
+    const middle = Math.floor((from + to) / 2);
+    if (taskLabelNameKey(description.slice(0, middle)).length >= offset) to = middle;
+    else from = middle + 1;
+  }
+  const start = description.lastIndexOf(" ", Math.max(0, from - 6));
+  if (start >= 0) return "…" + description.slice(start);
+  return from >= 20 ? "…" + description.slice(from) : description;
+}

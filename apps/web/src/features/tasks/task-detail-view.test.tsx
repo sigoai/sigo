@@ -81,6 +81,7 @@ function makeTask(
     projectId: null,
     parentTaskId: null,
     sortKey: null,
+    labelIds: [],
     createdBy: "acc-mei",
     createdAt: Date.UTC(2026, 11, 4, 10, 0, 0),
     updatedAt: NOW - 9 * 60_000,
@@ -263,6 +264,7 @@ describe("TaskDetailView", () => {
     expect(propsAside).toHaveTextContent("Dec 12");
     expect(within(propsAside).getByText("Created Dec 4 by Mei")).toBeVisible();
     expect(within(propsAside).getByText("Updated 9m ago")).toBeVisible();
+    expect(within(propsAside).getByRole("button", { name: "Change labels" })).toBeVisible();
 
     // Inline title edit -> saves immediately in local collection + Undo toast + Cmd+Z reverts.
     await user.click(screen.getByRole("button", { name: "Fix Safari pay click" }));
@@ -305,6 +307,7 @@ describe("TaskDetailView", () => {
     expect(within(chipList).getByRole("button", { name: /Priority: High/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: /Owner: Mei/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: /Due date: Dec 12/ })).toBeVisible();
+    expect(within(chipList).getByRole("button", { name: "Change labels" })).toBeVisible();
   });
 
   it("renders all Activity event types, collapses > 3 consecutive system lines, and marks departed members as Former member", async () => {
@@ -461,6 +464,7 @@ describe("TaskDetailView", () => {
     const user = userEvent.setup();
 
     renderDetail({ session, task, role: "guest", eventsOverride: [] });
+    expect(screen.queryByRole("button", { name: "Change labels" })).toBeNull();
 
     // Heading is plain text (not a button/input).
     const heading = screen.getByRole("heading", { level: 1, name: "Fix Safari pay click" });

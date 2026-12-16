@@ -1,6 +1,7 @@
 export {
   TASK_SYNC_COLLECTIONS,
   taskCompletionsCollectionDescriptor,
+  taskLabelsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
 } from "./client/task-collections.ts";
@@ -43,3 +44,8 @@ export {
   closeTaskDescendantsOptimistically,
   undoTaskDispositionOptimistically,
 } from "./client/task-disposition-mutations.ts";
+
+export {
+  createTaskLabelOptimistically,
+  type CreateTaskLabelOptimisticallyInput,
+} from "./client/task-label-mutations.ts";

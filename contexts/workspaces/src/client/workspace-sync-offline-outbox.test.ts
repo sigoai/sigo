@@ -1,12 +1,16 @@
 import "fake-indexeddb/auto";
+import { createIndexedDbSyncStorage } from "@sigo/sync-client";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { createTestHarness, itemsDescriptor } from "./testing/workspace-sync-harness.ts";
 import {
+  defineWorkspaceCollection,
   openWorkspaceSyncSession,
   type WorkspaceMutationRejection,
 } from "./workspace-sync-client.ts";
+import { workspaceSyncMetadataFields } from "./workspace-sync-idb.ts";
 
 describe("WorkspaceSyncClient offline outbox and rejections", () => {
   it("queues offline mutations in IndexedDB, survives restart, replays FIFO on reconnect, and deduplicates lost-ack retries", async () => {
@@ -407,6 +411,111 @@ it("rehydrates the legacy offline outbox for one Account and replays it after re
     expect(harness.sentMutationCounts.get("legacy-draft")).toBe(1);
   } finally {
     for (const session of sessions) session.close();
+    harness.close();
+  }
+});
+
+it("upgrades a v2 Task replica, refreshes its labels, and resumes its queued write exactly once", async () => {
+  const descriptor = defineWorkspaceCollection({
+    name: "tasks",
+    schema: z.object({ id: z.string(), title: z.string(), labelIds: z.array(z.string()) }),
+    getKey: (task) => task.id,
+  });
+  const task = { id: "task-1", title: "Cached title", labelIds: ["bug"] };
+  const harness = createTestHarness({
+    modules: [
+      {
+        name: "tasks",
+        readSnapshot: () => [{ collection: "tasks", items: [task] }],
+        mutations: {
+          "tasks.update"(ctx, raw) {
+            const patch = z.object({ id: z.string(), title: z.string() }).parse(raw);
+            task.title = patch.title;
+            ctx.emitChange({ collection: "tasks", op: "upsert", entityId: task.id, payload: task });
+            return { task };
+          },
+        },
+      },
+    ],
+  });
+  const indexedDB = new IDBFactory();
+  const options = {
+    workspaceId: "old-task-replica",
+    serviceOrigin: "https://api.test",
+    dbName: "task-replica-v2-fixture",
+    indexedDB,
+    broadcastChannel: null,
+    autoReconnect: false,
+    getToken: () => "tok-alice",
+    collections: [descriptor],
+    connectWebSocket: harness.connectAs("alice"),
+    fetch: harness.fetchAs("alice"),
+  } as const;
+  const v2Store = createIndexedDbSyncStorage({
+    ...options,
+    scopeId: options.workspaceId,
+    metadataFields: workspaceSyncMetadataFields,
+    version: 2,
+  });
+  const sessions: ReturnType<typeof openWorkspaceSyncSession>[] = [];
+  try {
+    await harness.kernel.applyRosterSnapshot({
+      workspaceId: options.workspaceId,
+      workspaceKey: "PAY",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [{ accountId: "alice", role: "owner" }],
+    });
+    const anchor = await harness.kernel.executeMutation({
+      accountId: "alice",
+      type: "items.create",
+      mutationId: "anchor",
+      payload: { id: "i-1", title: "Established cursor" },
+    });
+    await v2Store.saveSnapshot({
+      seq: anchor.seq,
+      scopeKey: "PAY",
+      role: "owner",
+      collections: { tasks: [{ id: task.id, title: task.title, sortKey: null }] },
+    });
+    harness.setOnline(false);
+    const first = openWorkspaceSyncSession(options);
+    sessions.push(first);
+    await first.localReady;
+    expect(first.getCollection(descriptor).get(task.id)?.labelIds).toEqual([]);
+    const queued = first
+      .mutate({
+        mutationId: "original-task-update-id",
+        type: "tasks.update",
+        payload: { id: task.id, title: "Offline edit" },
+        optimistic: [
+          { collection: "tasks", op: "patch", id: task.id, patch: { title: "Offline edit" } },
+        ],
+      })
+      .catch(() => undefined);
+    await expect.poll(() => first.getPendingCount()).toBe(1);
+    first.close();
+    await queued;
+
+    const reopened = openWorkspaceSyncSession(options);
+    sessions.push(reopened);
+    await reopened.localReady;
+    expect(reopened.getCollection(descriptor).get(task.id)?.title).toBe("Offline edit");
+    expect(reopened.getPendingCount()).toBe(1);
+    harness.setOnline(true);
+    reopened.reconnect();
+    await reopened.ready;
+    await reopened.waitForOutboxIdle();
+    expect(reopened.getCollection(descriptor).get(task.id)).toMatchObject({
+      id: task.id,
+      title: "Offline edit",
+      labelIds: ["bug"],
+    });
+    expect(harness.sentMutationCounts.get("original-task-update-id")).toBe(1);
+    await expect.poll(async () => (await v2Store.loadInitialState())?.replicaVersion).toBe(3);
+  } finally {
+    for (const session of sessions) session.close();
+    v2Store.close();
     harness.close();
   }
 });
