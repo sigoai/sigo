@@ -28,7 +28,6 @@ import {
   INBOX_SUBSCRIPTION_PATH,
   TERMINAL_RECORDS_PATH,
 } from "@sigo/terminals/contract";
-import { randomUUID } from "expo-crypto";
 
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
@@ -85,9 +84,11 @@ const protoMobileHandlers = {
         if (!parsed.success) return encodeJson(400, { code: "invalid_request" });
         const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
         try {
+          const operationId =
+            globalThis.crypto?.randomUUID?.() ?? (await import("expo-crypto")).randomUUID();
           const result = await rpc.unary(
             SourceComparisonService.method.authorizeFollowUp,
-            { operationId: randomUUID(), ...parsed.data },
+            { operationId, ...parsed.data },
             { ...(options.signal && { signal: options.signal }), deadlineMs: 11_000 },
           );
           return encodeJson(200, { capability: result.capability });
