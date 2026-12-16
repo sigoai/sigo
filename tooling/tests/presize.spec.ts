@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { requireScreenText } from "./canvas-probes.ts";
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import {
   localPresizes,
@@ -15,6 +14,7 @@ import {
   type LocalEnvironment,
 } from "./local-environment.ts";
 import { decodePng } from "./png-pixels.ts";
+import { openRecordsChannel } from "./records-channel.ts";
 import {
   cdpSampler,
   launchHeaded,
@@ -338,62 +338,40 @@ async function openSigo(page: Page, bench: Bench) {
     .toBeGreaterThanOrEqual(4);
 }
 
-/** A second browser holds C in a dedicated single-pane Space with its own viewport. */
-async function holdOnOtherDevice(page: Page, bench: Bench): Promise<Grid> {
-  await bench.local.signIn(page);
-  // Limit this client's layout projection to C, leaving the real terminal and control transport shared.
-  // Otherwise this second workbench could independently presize A and B.
-  await page.route("**/api/layout/watch", (route) => route.abort());
-  await page.route("**/api/layout", async (route) => {
-    const response = await route.fetch();
-    const { version } = (await response.json()) as { version: number };
-    await route.fulfill({
-      response,
-      json: {
-        version,
-        value: {
-          spaces: [
-            {
-              id: "controller",
-              name: "Controller",
-              folder: "",
-              tabs: [
-                {
-                  id: "controller",
-                  name: "Controller",
-                  root: pane("controller-c", bench.addresses.c),
-                },
-              ],
-            },
-          ],
-        },
-      },
-    });
-  });
+/** Another device holds C through the same Host daemon data channel, at its own 75x23 viewport. */
+async function holdOnOtherDevice(bench: Bench): Promise<{ readonly grid: Grid; close(): void }> {
   const owner = await bench.local.owner();
   const directory = (await (await owner("/api/terminals")).json()) as {
-    cores: { coreId: string }[];
+    cores: { coreId: string; terminals: { address: string }[] }[];
   };
-  const coreId = directory.cores[0]?.coreId;
-  if (!coreId) throw new Error("找不到本机 core");
-  const bookmark = new URL(
-    `/computers/${bench.local.environmentId}/terminals/${coreId}/${bench.addresses.c}`,
-    bench.local.href,
+  const core = directory.cores.find(({ terminals }) =>
+    terminals.some(({ address }) => address === bench.addresses.c),
   );
-  bookmark.searchParams.set("core", coreId);
-  bookmark.searchParams.set("space", "controller");
-  await page.goto(bookmark.href);
-  // Take-control instrumentation must be enabled in this build.
-  await requireScreenText(page);
-  const controller = page.locator('[data-layout-pane="controller-c"] textarea');
-  await expect(controller).toBeFocused();
-  const controllerTake = async () =>
-    (await localTakes(page)).findLast(({ address }) => address === bench.addresses.c);
-  await expect.poll(controllerTake).toBeDefined();
-  const take = (await controllerTake())!;
-  const grid: Grid = [take.cols, take.rows];
-  await expect.poll(() => bench.state("c").grid).toEqual(grid);
-  return grid;
+  const coreId = core?.coreId;
+  if (!coreId) throw new Error("找不到本机 core");
+  const channel = await openRecordsChannel(bench.local.origin, owner.cookie);
+  try {
+    channel.send({
+      kind: "mount",
+      mountId: 1,
+      visible: true,
+      reference: {
+        environmentId: bench.local.environmentId,
+        coreId,
+        address: bench.addresses.c,
+      },
+    });
+    await channel.control(1, 0);
+    channel.send({ kind: "take", mountId: 1, takeId: 1, cols: 75, rows: 23 });
+    const taken = await channel.control(1, 1);
+    expect(taken).toMatchObject({ take: "taken", owner: "self" });
+    const grid: Grid = [75, 23];
+    await expect.poll(() => bench.state("c").grid).toEqual(grid);
+    return { grid, close: () => channel.close() };
+  } catch (error) {
+    channel.close();
+    throw error;
+  }
 }
 
 async function scenario(
@@ -403,96 +381,101 @@ async function scenario(
   makeSampler: () => Promise<FrameSampler>,
 ) {
   // Another Sigo device holds C first.
-  const held = await holdOnOtherDevice(other, bench);
+  const holder = await holdOnOtherDevice(bench);
+  const held = holder.grid;
   const heldWinches = bench.state("c").winches;
 
-  // 1. Open workbench (tab A1 in foreground); after geometry settles, background A and B presize to this device's layout while C stays untouched.
-  await openSigo(page, bench);
-  await page.bringToFront();
-  await page.waitForTimeout(SETTLE_MS);
-  const presizes = await localPresizes(page);
-  const sized = (address: string) => {
-    const entry = presizes.findLast((item) => item.address === address);
-    return entry && ([entry.cols, entry.rows] as Grid);
-  };
-  const gridA = sized(bench.addresses.a);
-  const gridB = sized(bench.addresses.b);
-  expect(gridA, "A 预定了尺寸").toBeDefined();
-  expect(gridB, "B 预定了尺寸").toBeDefined();
-  expect(gridA).not.toEqual(HERDR);
-  await expect.poll(() => bench.state("a").grid).toEqual(gridA);
-  await expect.poll(() => bench.state("b").grid).toEqual(gridB);
-  expect(sized(bench.addresses.c), "他设备持有的 C 不预定").toBeUndefined();
-  expect(bench.state("c").grid, "C 的 PTY 仍是持有方的尺寸").toEqual(held);
-  expect(bench.state("c").winches).toBe(heldWinches);
-
-  // 2. herdr-app clicks B (reclaiming dimensions); then Sigo window blurs and focuses repeatedly without clicking terminals: background PTY sizes stay unchanged.
-  bench.viewers.b.stdin.write("reclaim\n");
-  await expect.poll(() => bench.state("b").grid).toEqual(HERDR);
-  const before = {
-    a: bench.state("a"),
-    b: bench.state("b"),
-    c: bench.state("c"),
-    presizes: (await localPresizes(page)).length,
-    takes: (await localTakes(page)).length,
-  };
-  for (let index = 0; index < 3; index += 1) {
-    await other.bringToFront();
-    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-    await page.waitForTimeout(200);
+  try {
+    // 1. Open workbench (tab A1 in foreground); after geometry settles, background A and B presize to this device's layout while C stays untouched.
+    await openSigo(page, bench);
     await page.bringToFront();
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(SETTLE_MS);
+    const presizes = await localPresizes(page);
+    const sized = (address: string) => {
+      const entry = presizes.findLast((item) => item.address === address);
+      return entry && ([entry.cols, entry.rows] as Grid);
+    };
+    const gridA = sized(bench.addresses.a);
+    const gridB = sized(bench.addresses.b);
+    expect(gridA, "A 预定了尺寸").toBeDefined();
+    expect(gridB, "B 预定了尺寸").toBeDefined();
+    expect(gridA).not.toEqual(HERDR);
+    await expect.poll(() => bench.state("a").grid).toEqual(gridA);
+    await expect.poll(() => bench.state("b").grid).toEqual(gridB);
+    expect(sized(bench.addresses.c), "他设备持有的 C 不预定").toBeUndefined();
+    expect(bench.state("c").grid, "C 的 PTY 仍是持有方的尺寸").toEqual(held);
+    expect(bench.state("c").winches).toBe(heldWinches);
+
+    // 2. herdr-app clicks B (reclaiming dimensions); then Sigo window blurs and focuses repeatedly without clicking terminals: background PTY sizes stay unchanged.
+    bench.viewers.b.stdin.write("reclaim\n");
+    await expect.poll(() => bench.state("b").grid).toEqual(HERDR);
+    const before = {
+      a: bench.state("a"),
+      b: bench.state("b"),
+      c: bench.state("c"),
+      presizes: (await localPresizes(page)).length,
+      takes: (await localTakes(page)).length,
+    };
+    for (let index = 0; index < 3; index += 1) {
+      await other.bringToFront();
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await page.waitForTimeout(200);
+      await page.bringToFront();
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.waitForTimeout(200);
+    }
+    await page.waitForTimeout(SETTLE_MS);
+    const windowSwitch = {
+      a: bench.state("a"),
+      b: bench.state("b"),
+      c: bench.state("c"),
+      presizes: (await localPresizes(page)).length,
+    };
+    expect(windowSwitch.a, "来回切窗口 A 不变").toEqual(before.a);
+    expect(windowSwitch.b, "来回切窗口 B 仍是 herdr 的尺寸").toEqual(before.b);
+    expect(windowSwitch.c, "来回切窗口 C 不变").toEqual(before.c);
+    expect(windowSwitch.presizes).toBe(before.presizes);
+
+    const sampler = await makeSampler();
+    // 3. First click on presized tab A2: main area changes once with zero intermediate frames, tab bar updates on the same frame, and PTY sees no new SIGWINCH.
+    const winchesA = bench.state("a").winches;
+    const tabClick = await clickOnce(
+      page,
+      sampler,
+      "tab 甲一→甲二（已预定）",
+      tabOf(page, "甲二"),
+      tabOf(page, "甲一"),
+    );
+    await page.waitForTimeout(300);
+    expect(bench.state("a").winches, "点开已预定的终端不再 SIGWINCH").toBe(winchesA);
+
+    // 4. Fallback: click space B whose tab B1 was reclaimed by herdr-app: keep old frame until redraw completes (<= 150 ms) then switch cleanly in one frame.
+    const spaceClick = await clickOnce(
+      page,
+      sampler,
+      "space 甲→乙（herdr 收回过，兜底）",
+      spaceRow(page, "乙"),
+      spaceRow(page, "甲"),
+    );
+    await expect.poll(() => bench.state("b").grid).toEqual(gridB);
+    // 5. Click tab B2 held by another device: gains attention, takes control, redraws, and switches cleanly in one frame.
+    const heldClick = await clickOnce(
+      page,
+      sampler,
+      "tab 乙一→乙二（他设备持有，兜底）",
+      tabOf(page, "乙二"),
+      tabOf(page, "乙一"),
+    );
+    return {
+      held,
+      gridA,
+      gridB,
+      windowSwitch: { before, after: windowSwitch },
+      readings: [tabClick, spaceClick, heldClick],
+    };
+  } finally {
+    holder.close();
   }
-  await page.waitForTimeout(SETTLE_MS);
-  const windowSwitch = {
-    a: bench.state("a"),
-    b: bench.state("b"),
-    c: bench.state("c"),
-    presizes: (await localPresizes(page)).length,
-  };
-  expect(windowSwitch.a, "来回切窗口 A 不变").toEqual(before.a);
-  expect(windowSwitch.b, "来回切窗口 B 仍是 herdr 的尺寸").toEqual(before.b);
-  expect(windowSwitch.c, "来回切窗口 C 不变").toEqual(before.c);
-  expect(windowSwitch.presizes).toBe(before.presizes);
-
-  const sampler = await makeSampler();
-  // 3. First click on presized tab A2: main area changes once with zero intermediate frames, tab bar updates on the same frame, and PTY sees no new SIGWINCH.
-  const winchesA = bench.state("a").winches;
-  const tabClick = await clickOnce(
-    page,
-    sampler,
-    "tab 甲一→甲二（已预定）",
-    tabOf(page, "甲二"),
-    tabOf(page, "甲一"),
-  );
-  await page.waitForTimeout(300);
-  expect(bench.state("a").winches, "点开已预定的终端不再 SIGWINCH").toBe(winchesA);
-
-  // 4. Fallback: click space B whose tab B1 was reclaimed by herdr-app: keep old frame until redraw completes (<= 150 ms) then switch cleanly in one frame.
-  const spaceClick = await clickOnce(
-    page,
-    sampler,
-    "space 甲→乙（herdr 收回过，兜底）",
-    spaceRow(page, "乙"),
-    spaceRow(page, "甲"),
-  );
-  await expect.poll(() => bench.state("b").grid).toEqual(gridB);
-  // 5. Click tab B2 held by another device: gains attention, takes control, redraws, and switches cleanly in one frame.
-  const heldClick = await clickOnce(
-    page,
-    sampler,
-    "tab 乙一→乙二（他设备持有，兜底）",
-    tabOf(page, "乙二"),
-    tabOf(page, "乙一"),
-  );
-  return {
-    held,
-    gridA,
-    gridB,
-    windowSwitch: { before, after: windowSwitch },
-    readings: [tabClick, spaceClick, heldClick],
-  };
 }
 
 test("几何稳定后预定后台终端尺寸：他设备持有的不动，来回切窗口不改尺寸，首次点开主区只变一次（CDP 逐帧）", async ({

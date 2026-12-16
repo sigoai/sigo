@@ -25,7 +25,7 @@ export interface SpawnBotRunResult {
   readonly command: string;
 }
 
-/** Narrow port bridging `@sigo/bots` to `herdr-core` terminal execution (wired in `apps/host-daemon`). */
+/** Narrow port bridging `@sigo/bots` to `herdr-core` terminal execution (wired in the Host daemon). */
 export interface BotRunPort {
   spawnRun(input: SpawnBotRunInput): Promise<SpawnBotRunResult>;
   sendRunInput(input: {

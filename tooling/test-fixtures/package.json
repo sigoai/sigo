@@ -8,7 +8,6 @@
     "./access-server": "./access-server.ts",
     "./accounts-client": "./accounts-client.ts",
     "./accounts-contract": "./accounts-contract.ts",
-    "./hc-rpc": "./hc-rpc.ts",
     "./keymap": "./keymap.ts",
     "./relay-client": "./relay-client.ts",
     "./relay-contract": "./relay-contract.ts",
@@ -17,7 +16,6 @@
   "dependencies": {
     "@sigo/access": "workspace:*",
     "@sigo/accounts": "workspace:*",
-    "@sigo/hc-rpc": "workspace:*",
     "@sigo/keymap": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/terminals": "workspace:*"

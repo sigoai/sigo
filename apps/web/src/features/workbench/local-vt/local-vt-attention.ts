@@ -342,8 +342,9 @@ export class LocalVtAttention {
     if (first && this.#preparing) this.prepare();
     if (this.#attending) this.claim(this.#attending);
     if (!this.ownsInput()) return;
-    if (sameGrid(this.#ports.pty(), next)) {
-      this.#requested = undefined;
+    // A pending resize request may still be ahead of the reported PTY grid: only skip when nothing is in flight,
+    // otherwise the stale report would suppress restoring the layout size right after a fast resize back.
+    if (sameGrid(this.#ports.pty(), next) && this.#requested === undefined) {
       this.#yielded = false;
       return;
     }

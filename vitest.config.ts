@@ -2,7 +2,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 
 import { artifactTestFiles } from "./tooling/check/artifact-test-files.ts";
 
-// Single unit-test entry point: web (jsdom), mobile (RN stubs), server (API and Relay Workers in Miniflare + real D1 migrations), relay (Relay Worker alone), self-host (combined bundle), turbo-cache (remote cache Worker), host-daemon (in-process startHostDaemon), desktop (pure main-process logic), terminals (terminal wire contract), brand (logo geometry), design-tokens (token gates), keymap (shortcut registry), terminal-renderer (wgpu renderer, real browser WebGPU), terminal-vt (wasm libghostty-vt local terminal engine), terminal-view (real browser), design-harness (design:check), dev (pnpm dev entry), tooling.
+// Single unit-test entry point: web (jsdom), mobile (RN stubs), server (API and Relay Workers in Miniflare + real D1 migrations), relay (Relay Worker alone), self-host (combined bundle), turbo-cache (remote cache Worker), desktop (pure main-process logic), terminals (terminal wire contract), brand (logo geometry), design-tokens (token gates), keymap (shortcut registry), terminal-renderer (wgpu renderer, real browser WebGPU), terminal-vt (wasm libghostty-vt local terminal engine), terminal-view (real browser), design-harness (design:check), dev (pnpm dev entry), tooling.
 export default defineConfig({
   test: {
     projects: [
@@ -12,12 +12,11 @@ export default defineConfig({
       "apps/server/vitest.config.ts",
       "apps/self-host/vitest.config.ts",
       "apps/turbo-cache/vitest.config.ts",
-      "apps/host-daemon/vitest.config.ts",
       "apps/desktop/vitest.config.ts",
-      "apps/cli/vitest.config.ts",
       "contexts/accounts/vitest.config.ts",
       "contexts/relay/vitest.config.ts",
       "contexts/terminals/vitest.config.ts",
+      "contexts/layout/vitest.config.ts",
       "contexts/environment/vitest.config.ts",
       "contexts/files/vitest.config.ts",
       "contexts/conversations/vitest.config.ts",
@@ -35,7 +34,6 @@ export default defineConfig({
       "packages/code-view/vitest.config.ts",
       "packages/collab/vitest.config.ts",
       "packages/design-tokens/vitest.config.ts",
-      "packages/hc-rpc/vitest.config.ts",
       "packages/commands/vitest.config.ts",
       "packages/keymap/vitest.config.ts",
       "packages/sqlite-store/vitest.config.ts",
@@ -46,6 +44,7 @@ export default defineConfig({
 
       "packages/state/vitest.config.ts",
       "packages/streaming-render/vitest.config.ts",
+      "packages/daemon-protocol/vitest.config.ts",
       "packages/decision-protocol/vitest.config.ts",
       "packages/bot-tooling/vitest.config.ts",
       "packages/pi-brain-adapter/vitest.config.ts",

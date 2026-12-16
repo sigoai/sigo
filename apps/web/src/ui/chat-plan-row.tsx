@@ -1,9 +1,8 @@
 import type { ChatEntry } from "@sigo/conversations/headless";
-import { ChevronRight, CircleCheck } from "lucide-react";
 import { useState } from "react";
 
 import { ChatTaskList } from "./chat-task-board.tsx";
-import { CHAT_TOOL_ROW_CLASS } from "./chat-tool-row.tsx";
+import { CHAT_TOOL_ROW_ACTION, CHAT_TOOL_ROW_CLASS, ChatRowChevron } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
 
 /**
@@ -13,35 +12,18 @@ import { cn } from "./lib/utils.ts";
 export function ChatPlanRow({ entry }: { entry: Extract<ChatEntry, { kind: "plan" }> }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex flex-col gap-1">
       <button
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className={cn(
-          CHAT_TOOL_ROW_CLASS,
-          "cursor-pointer hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
-          expanded ? "bg-fill-hover" : "bg-transparent",
-        )}
+        className={cn(CHAT_TOOL_ROW_CLASS, CHAT_TOOL_ROW_ACTION, expanded && "text-fg-muted")}
       >
-        <ChevronRight
-          aria-hidden="true"
-          strokeWidth={2}
-          className={cn("size-2.5 flex-none text-fg-subtle", expanded && "rotate-90")}
-        />
-        <CircleCheck
-          aria-hidden="true"
-          strokeWidth={1.75}
-          className="size-3.25 flex-none text-fg-subtle"
-        />
-        <span className="min-w-0 shrink-0 truncate text-fg-muted">{entry.label}</span>
-        {entry.current !== undefined && (
-          <span className={cn("min-w-0 truncate", expanded ? "text-fg-muted" : "text-fg-subtle")}>
-            {entry.current}
-          </span>
-        )}
+        <span className="min-w-0 shrink-0 truncate">{entry.label}</span>
+        {entry.current !== undefined && <span className="min-w-0 truncate">{entry.current}</span>}
+        <ChatRowChevron open={expanded} />
       </button>
-      {expanded && <ChatTaskList tasks={entry.tasks} className="ml-6.5 pr-2" />}
+      {expanded && <ChatTaskList tasks={entry.tasks} className="ml-3 pr-2" />}
     </div>
   );
 }

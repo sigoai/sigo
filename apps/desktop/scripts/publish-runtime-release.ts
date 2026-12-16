@@ -15,13 +15,10 @@ async function publish(transport: R2Transport, stage: string, version: string) {
   const filename = `cli/releases/${version}`;
   const files = new Map<string, string>([
     ...targets.map((target): [string, string] => [
-      `${filename}/sigo-${target}`,
-      "application/octet-stream",
+      `${filename}/sigo-${version}-${target}.tar.gz`,
+      "application/gzip",
     ]),
     [`${filename}/manifest.json`, "application/json"],
-    [`${filename}/sigo`, "text/plain; charset=utf-8"],
-    [`${filename}/sigo.rb`, "text/plain; charset=utf-8"],
-    ["cli/install.sh", "text/plain; charset=utf-8"],
     ["cli/latest.json", "application/json"],
   ]);
   for (const [key, contentType] of files) {

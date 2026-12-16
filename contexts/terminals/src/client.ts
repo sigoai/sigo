@@ -74,3 +74,9 @@ export {
 } from "./offline-inbox.ts";
 
 export { followOfflineInbox } from "./offline-inbox-topic.ts";
+
+export {
+  mapProtoTerminalDirectoryRpcError,
+  openProtoTerminalRecordsStream,
+  type ProtoTerminalDirectoryErrorReply,
+} from "./client/proto-directory.ts";

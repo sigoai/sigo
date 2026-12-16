@@ -13,6 +13,12 @@ import {
   type ChannelKeyCertificate,
 } from "../../contexts/relay/src/contract.ts";
 import { openInitiator, type Session } from "../../packages/secure-channel/src/index.ts";
+import {
+  defaultProtoBackendRegistry,
+  isProtoTestBackend,
+  ProtoBackendNotImplementedError,
+  protoEnvironmentFetch,
+} from "./proto-backend/index.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -118,6 +124,19 @@ export async function environmentRequest(
   body: unknown = {},
   session?: TestEnvironmentChannel | null,
 ): Promise<EnvironmentReply> {
+  if (isProtoTestBackend()) {
+    const reply = await defaultProtoBackendRegistry.dispatchDeviceRequest(
+      target,
+      path,
+      body,
+      session ?? channelFrom(body),
+    );
+    return {
+      status: reply.status,
+      body: reply.body,
+      session: reply.session as TestEnvironmentChannel | undefined,
+    };
+  }
   let channel = session ?? channelFrom(body);
   if (!channel) {
     const temporary = await openTestChannel(target, await createDevice());
@@ -141,6 +160,9 @@ export async function openTestStream(
   priority: "interactive-terminal" | "metadata" | "bulk",
   proof?: unknown,
 ) {
+  if (isProtoTestBackend()) {
+    throw new ProtoBackendNotImplementedError("openTestStream", path);
+  }
   const controller = new AbortController();
   let dedicated: TestEnvironmentChannel | undefined;
   try {
@@ -185,6 +207,9 @@ export async function environmentFetch(
   session: TestEnvironmentChannel | null,
   signal: AbortSignal,
 ): Promise<{ response: Response; session: TestEnvironmentChannel }> {
+  if (isProtoTestBackend()) {
+    return protoEnvironmentFetch(path, body, session, signal);
+  }
   if (!session) throw new Error("The fixture must open a Secure channel before sending requests.");
   const stream = await openChannelStream(
     session,
@@ -226,6 +251,14 @@ export async function environmentStream(
   body: unknown = {},
   session?: TestEnvironmentChannel | null,
 ): Promise<{ status: number; lines: AsyncGenerator; close(): void }> {
+  if (isProtoTestBackend()) {
+    return defaultProtoBackendRegistry.dispatchDeviceStream(
+      target,
+      path,
+      body,
+      session ?? channelFrom(body),
+    );
+  }
   const controller = new AbortController();
   const { response } = await environmentFetch(
     target,

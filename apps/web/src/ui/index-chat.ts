@@ -90,3 +90,6 @@ export {
   selectTriggerVariants,
 } from "./select.tsx";
 export type { SelectOption, SelectProps } from "./select.tsx";
+export { MessageActions } from "./chat-thread-message.tsx";
+export { useCopied } from "./use-copied.ts";
+export type { CopyAction } from "./use-copied.ts";

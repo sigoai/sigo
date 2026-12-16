@@ -134,7 +134,10 @@ test("关闭窗格后另一 Chromium 查看者接续同一 PTY", async ({ page, 
     const link = other.getByRole("link", { name: "keep-probe", exact: true });
     await expect(link).toHaveAttribute("href", /\/t7(?:\?|$)/);
     await link.click();
-    await other.getByRole("region", { name: "Terminal screen" }).press("Enter");
+    const screen = other.getByRole("region", { name: "Terminal screen" });
+    await expect(screen.locator("canvas")).toBeVisible();
+    await expect(other.getByRole("status", { name: "Connecting to the terminal" })).toHaveCount(0);
+    await screen.press("Enter");
     await expect(other.locator("[data-terminal-input-active]")).toBeVisible();
     await other.keyboard.press("x");
     await expect.poll(core.probe).toMatchObject({ pid: before.pid, keys: `${before.keys}78` });

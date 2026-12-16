@@ -40,7 +40,7 @@ import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts"
 
 /** Build a `BotApiTransport` over an `EnvironmentClient` (proof-free for local owner, `bots` proof via Relay). */
 export function createWebBotTransport(client: EnvironmentClient): BotApiTransport {
-  return {
+  const orpcTransport: BotApiTransport = {
     async postJson(path, body, signal) {
       try {
         return await client.api
@@ -76,6 +76,8 @@ export function createWebBotTransport(client: EnvironmentClient): BotApiTranspor
       });
     },
   };
+
+  return orpcTransport;
 }
 
 /** Whether a send failed because Host daemon refused it: the Bot model is not `Ready` (ADR-0057). */

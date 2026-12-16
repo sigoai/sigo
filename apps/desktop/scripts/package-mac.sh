@@ -33,7 +33,7 @@ case "${SIGO_DESKTOP_SIGNED:-false}" in
       echo "Missing signed Host daemon runtime from the macOS CLI build." >&2
       exit 1
     fi
-    bash ../cli/build/verify-macos.sh "$runtime" "$arch"
+    bash ../../crates/sigo-release/scripts/verify-macos.sh "$runtime" "$arch"
     bash scripts/verify-runtime-version.sh "$runtime" "$version"
     options+=(-c.forceCodeSigning=true -c.dmg.sign=true)
     ;;
@@ -68,7 +68,7 @@ if [[ "${SIGO_DESKTOP_SIGNED:-false}" == true ]]; then
   if [[ "$arch" == arm64 ]]; then app_directory=mac-arm64; fi
   packaged_runtime="$output_dir/$app_directory/Sigo.app/Contents/Resources/host-daemon/sigo"
   cmp -s "$runtime" "$packaged_runtime"
-  bash ../cli/build/verify-macos.sh "$packaged_runtime" "$arch"
+  bash ../../crates/sigo-release/scripts/verify-macos.sh "$packaged_runtime" "$arch"
   xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY" \
     --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
   xcrun stapler staple "$dmg"

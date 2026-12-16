@@ -4,6 +4,7 @@ import { useMatch, useRouter } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
 
 import { botFromParams, BOT_ROUTE } from "../bots/bot-links.ts";
+import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
 import type { RemoteRefusal } from "../environment/remote-access.ts";
 import { environmentQuery } from "../environment/use-environment.ts";
 import { layoutQuery } from "./layout-api.ts";
@@ -141,10 +142,12 @@ export function useInitialSceneHandoff({
       void windowScene.open({
         resolve(signal, retry) {
           if (!retry) return target;
-          return cache.fetchQuery(environmentQuery(client, host, "terminals")).then(() => {
-            signal.throwIfAborted();
-            return target;
-          });
+          return reconnectEnvironmentProjection(client, { force: true })
+            .then(() => cache.fetchQuery(environmentQuery(client, host, "terminals")))
+            .then(() => {
+              signal.throwIfAborted();
+              return target;
+            });
         },
         navigate: async () => {},
       });

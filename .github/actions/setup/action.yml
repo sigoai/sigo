@@ -37,16 +37,16 @@ runs:
     - if: inputs.terminal-vt == 'true'
       uses: ./.github/actions/setup-terminal-vt
     - if: inputs.rust == 'true'
-      uses: dtolnay/rust-toolchain@stable
+      uses: dtolnay/rust-toolchain@1.99.1
       with:
         components: ${{ inputs.rust-components }}
         targets: wasm32-unknown-unknown
-    # wasm-bindgen-cli matching packages/terminal-renderer/Cargo.lock, so it is not recompiled on every run.
+    # wasm-bindgen-cli matching Cargo.lock, so it is not recompiled on every run.
     - if: inputs.rust == 'true'
       uses: actions/cache@v4
       with:
         path: ~/.cache/sigo/wasm-bindgen
-        key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('packages/terminal-renderer/Cargo.lock') }}
+        key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
     # Playwright browser downloads, keyed by the lockfile that pins Playwright.
     - if: inputs.playwright-cache == 'true'
       uses: actions/cache@v4

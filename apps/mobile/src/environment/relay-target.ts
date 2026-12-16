@@ -9,7 +9,6 @@ import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract"
 import { INBOX_PATHS } from "@sigo/notifications/contract";
 import {
   ChannelCertificateRejected,
-  readChannelStream,
   RelayCloseError,
   type ChannelTopic,
   topicUpdates,
@@ -62,6 +61,7 @@ export interface Target {
   session?: string;
   credential?: { token: string; issuedAt: number };
   pending?: PendingApproval;
+  updateRequired?: EnvironmentUpdateRequired;
   ticket?: ChannelTicket;
   restoration?: Promise<EnvironmentConnection>;
   enroll: boolean;
@@ -112,6 +112,8 @@ export function makeTarget(
     try {
       return await operation(active);
     } catch (error) {
+      if (error instanceof EnvironmentUpdateRequired) throw error;
+      if (target.updateRequired) throw target.updateRequired;
       if (updateRequired(error)) throw new EnvironmentUpdateRequired("update_daemon");
       throw error;
     } finally {
@@ -166,7 +168,8 @@ export function makeTarget(
         entry.references++;
         const offValue = manager.subscribe(id, entry.definition, push, seed);
         const offState = manager.observe(id, ({ status, failure }) => {
-          if (status === "pending-approval" && target.pending?.status.state === "pending")
+          if (target.updateRequired) fail(target.updateRequired);
+          else if (status === "pending-approval" && target.pending?.status.state === "pending")
             fail(new ApprovalPending(target.pending.waiting));
           else if (failure === "revoked") fail(new AccessRefused("device_revoked"));
           else if (status === "update-required")
@@ -183,7 +186,7 @@ export function makeTarget(
     async openRecords(signal, channel = "terminal") {
       const { path, priority, maxBytes } = routes[channel];
       return run(signal, async (active) => {
-        const stream = await manager.openStream(
+        const { stream, opened: response } = await manager.openUpgrade(
           id,
           path,
           {
@@ -192,34 +195,28 @@ export function makeTarget(
           },
           active,
         );
-        try {
-          const response = await readChannelStream(stream);
-          return {
-            head: response.head,
-            body: {
-              async *[Symbol.asyncIterator]() {
-                try {
-                  for await (const bytes of response.body) {
-                    if (bytes.byteLength > maxBytes)
-                      throw new Error("Secure channel record exceeds the route limit.");
-                    yield bytes;
-                  }
-                } finally {
-                  stream.reset();
+        return {
+          head: response.head,
+          body: {
+            async *[Symbol.asyncIterator]() {
+              try {
+                for await (const bytes of response.body) {
+                  if (bytes.byteLength > maxBytes)
+                    throw new Error("Secure channel record exceeds the route limit.");
+                  yield bytes;
                 }
-              },
+              } finally {
+                stream.reset();
+              }
             },
-            send: (bytes: Uint8Array) => {
-              if (bytes.byteLength > maxBytes)
-                throw new Error("Secure channel record exceeds the route limit.");
-              return stream.send(Uint8Array.from(bytes));
-            },
-            close: () => stream.reset(),
-          };
-        } catch (error) {
-          stream.reset();
-          throw error;
-        }
+          },
+          send: (bytes: Uint8Array) => {
+            if (bytes.byteLength > maxBytes)
+              throw new Error("Secure channel record exceeds the route limit.");
+            return stream.send(Uint8Array.from(bytes));
+          },
+          close: () => stream.reset(),
+        };
       });
     },
     async join(signal) {

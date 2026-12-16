@@ -1,0 +1,700 @@
+//! Black-box integration tests for the on-demand Rust Runtime host and Bots CRUD/Materials
+//! against the compiled `sigo` executable (SIGO-836, ADR-0068, ADR-0072).
+
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use sigo_channel::error::RpcError;
+use sigo_channel::rpc::{RpcCallOptions, StatusCode};
+use sigo_daemon::client::LocalDaemonClient;
+use sigo_protocol::bots::v1::{
+    BotAvatar, BotImports, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
+    DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
+    GetBotResponse, ListBotsRequest, ListBotsResponse, SaveBotDocumentRequest,
+    SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
+};
+use sigo_protocol::environment::v1::DegradedCapabilityCode;
+use sigo_protocol::{
+    DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
+    DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_BOTS_CREATE, METHOD_BOTS_DELETE, METHOD_BOTS_GET,
+    METHOD_BOTS_GET_DOCUMENT, METHOD_BOTS_LIST, METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_UPDATE,
+};
+use sigo_records::{
+    DownstreamRecord, MountMode, RecordDecoder, TerminalReference, UpstreamRecord, encode_upstream,
+};
+use sigo_store::ensure_private_dir;
+use uuid::Uuid;
+
+fn sigo_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_sigo"))
+}
+
+fn temp_dir(prefix: &str) -> PathBuf {
+    let dir = PathBuf::from("/tmp").join(format!(
+        "{prefix}-{}-{}",
+        std::process::id(),
+        Uuid::new_v4()
+    ));
+    ensure_private_dir(&dir).unwrap();
+    dir
+}
+
+/// Lists direct child PIDs of `parent_pid` whose command line includes `--internal-runtime`.
+#[cfg(unix)]
+fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
+    let out = Command::new("ps")
+        .args(["-o", "pid=,ppid=,command=", "-ax"])
+        .output()
+        .expect("ps should run");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut pids = Vec::new();
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(pid_str) = parts.next() else {
+            continue;
+        };
+        let Some(ppid_str) = parts.next() else {
+            continue;
+        };
+        let cmd: String = parts.collect::<Vec<_>>().join(" ");
+        if let (Ok(pid), Ok(ppid)) = (pid_str.parse::<u32>(), ppid_str.parse::<u32>())
+            && ppid == parent_pid
+            && cmd.contains("--internal-runtime")
+        {
+            pids.push(pid);
+        }
+    }
+    pids
+}
+
+struct SpawnedDaemon {
+    child: Child,
+    pid: u32,
+}
+
+impl SpawnedDaemon {
+    fn start(root: &Path, state_dir: &Path, hc_socket: &Path, extra_env: &[(&str, &str)]) -> Self {
+        let mut cmd = Command::new(sigo_bin());
+        cmd.args(["daemon", "run"])
+            .env("HOME", root)
+            .env("SIGO_STATE_DIR", state_dir)
+            .env("SIGO_PORT", "0")
+            .env("HC_SOCKET", hc_socket)
+            .env("SIGO_CORE_SOCKETS", "[]")
+            .env_remove("SIGO_RELAY_ORIGIN")
+            .env_remove("SIGO_TOKEN")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        for &(k, v) in extra_env {
+            cmd.env(k, v);
+        }
+
+        let mut child = cmd.spawn().expect("spawn sigo daemon run");
+        let pid = child.id();
+        let stdout = child.stdout.take().expect("stdout piped");
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut ready = false;
+        while Instant::now() < deadline {
+            line.clear();
+            let n = reader.read_line(&mut line).unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            if line.starts_with("Listening at http://127.0.0.1:") {
+                ready = true;
+                break;
+            }
+        }
+        assert!(ready, "daemon failed to emit Listening line (pid {pid})");
+        // Drain remaining stdout on a background thread so the child never blocks on pipe writes.
+        std::thread::spawn(move || {
+            let mut sink = String::new();
+            while reader.read_line(&mut sink).unwrap_or(0) > 0 {
+                sink.clear();
+            }
+        });
+        Self { child, pid }
+    }
+
+    fn stop(mut self) {
+        #[cfg(unix)]
+        // SAFETY: `self.pid` is a child process spawned by this test and still owned by `self.child`.
+        unsafe {
+            libc::kill(self.pid as libc::pid_t, libc::SIGTERM);
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
+    let root = temp_dir("sigo-rt-bb-lifecycle");
+    let state_dir = root.join("state");
+    ensure_private_dir(&state_dir).unwrap();
+    let missing_core = root.join("absent-core.sock");
+
+    let daemon = SpawnedDaemon::start(
+        &root,
+        &state_dir,
+        &missing_core,
+        &[("SIGO_RUNTIME_IDLE_MS", "900")],
+    );
+
+    // 1. ADR-0072 zero-boot invariant: across a full idle window (> 900 ms), zero Runtime
+    //    processes are ever spawned and `bots.sqlite` is never created.
+    let zero_boot_end = Instant::now() + Duration::from_millis(1_300);
+    while Instant::now() < zero_boot_end {
+        assert!(
+            runtime_child_pids(daemon.pid).is_empty(),
+            "Runtime must NEVER start on a Computer with zero Bots and zero Routines"
+        );
+        assert!(
+            !state_dir.join("bots.sqlite").exists(),
+            "bots.sqlite must not be created while Runtime is unused"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+        .await
+        .expect("connect to daemon");
+
+    let hello = client
+        .hello(
+            env!("CARGO_PKG_VERSION"),
+            vec!["bots".to_owned(), "runtime-ondemand".to_owned()],
+            Duration::from_secs(2),
+        )
+        .await
+        .expect("hello");
+    assert!(hello.features.contains(&"bots".to_owned()));
+    assert!(hello.features.contains(&"runtime-ondemand".to_owned()));
+    assert!(
+        !hello
+            .degraded
+            .iter()
+            .any(|d| d.module == "runtime_host" || d.module == "bots_store")
+    );
+
+    // 2. First Bots RPC wakes Runtime on demand.
+    let listed: ListBotsResponse = client
+        .rpc()
+        .unary(
+            METHOD_BOTS_LIST,
+            &ListBotsRequest {},
+            RpcCallOptions {
+                deadline_ms: 5_000,
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("ListBots");
+    assert!(listed.bots.is_empty());
+
+    let pids_after_wake = runtime_child_pids(daemon.pid);
+    assert_eq!(pids_after_wake.len(), 1, "expected 1 on-demand Runtime PID");
+    let first_runtime_pid = pids_after_wake[0];
+
+    // 3. Create Bot, validate GetBot version check, UpdateBot, and Materials Get/Save.
+    let created: CreateBotResponse = client
+        .rpc()
+        .unary(
+            METHOD_BOTS_CREATE,
+            &CreateBotRequest {
+                name: "Sentinel".to_owned(),
+                preset: "blank".to_owned(),
+                avatar: Some(BotAvatar { seed: 4, tone: 2 }),
+                responsibility: "Verify Rust runtime persistence.".to_owned(),
+                runtime: "local".to_owned(),
+                agent_driver: "claude-code".to_owned(),
+                imports: Some(BotImports {
+                    soul: String::new(),
+                    memory: "# Memory\n\n- Initial note".to_owned(),
+                    agents: String::new(),
+                }),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("CreateBot");
+    let bot_id = created.bot.expect("bot").id;
+
+    // Version mismatch returns structured FailedPrecondition + bot_conversation_version_mismatch.
+    let mismatch = client
+        .rpc()
+        .unary::<GetBotRequest, GetBotResponse>(
+            METHOD_BOTS_GET,
+            &GetBotRequest {
+                bot_id: bot_id.clone(),
+                protocol_version: 99,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    match mismatch {
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } => {
+            assert_eq!(status, StatusCode::FailedPrecondition as i32);
+            assert_eq!(domain_code, DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH);
+        }
+        other => panic!("expected FailedPrecondition, got {other:?}"),
+    }
+
+    let renamed: UpdateBotResponse = client
+        .rpc()
+        .unary(
+            METHOD_BOTS_UPDATE,
+            &UpdateBotRequest {
+                bot_id: bot_id.clone(),
+                action: "rename".to_owned(),
+                name: "Sentinel Prime".to_owned(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("UpdateBot rename");
+    assert_eq!(renamed.bot.unwrap().name, "Sentinel Prime");
+
+    let saved: SaveBotDocumentResponse = client
+        .rpc()
+        .unary(
+            METHOD_BOTS_SAVE_DOCUMENT,
+            &SaveBotDocumentRequest {
+                bot_id: bot_id.clone(),
+                kind: "memory".to_owned(),
+                content: "# Memory\n\n- Persisted one\n- Persisted two\n".to_owned(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("SaveBotDocument");
+    assert_eq!(saved.bot.unwrap().memory_note_count, 2);
+
+    // 4. Wait for Runtime to auto-exit after the 900 ms idle window.
+    let idle_deadline = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < idle_deadline {
+        if runtime_child_pids(daemon.pid).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        runtime_child_pids(daemon.pid).is_empty(),
+        "Runtime process (pid {first_runtime_pid}) should have exited after idle timeout"
+    );
+
+    // 5. Subsequent GetBot + GetBotDocument wakes a fresh Runtime PID and preserves persisted state.
+    let fetched: GetBotResponse = client
+        .rpc()
+        .unary(
+            METHOD_BOTS_GET,
+            &GetBotRequest {
+                bot_id: bot_id.clone(),
+                protocol_version: 2,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("GetBot after idle restart");
+    assert_eq!(fetched.bot.unwrap().name, "Sentinel Prime");
+
+    let doc: GetBotDocumentResponse = client
+        .rpc()
+        .unary(
+            METHOD_BOTS_GET_DOCUMENT,
+            &GetBotDocumentRequest {
+                bot_id: bot_id.clone(),
+                kind: "memory".to_owned(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("GetBotDocument after idle restart");
+    assert!(doc.document.unwrap().content.contains("Persisted two"));
+
+    let pids_after_second_wake = runtime_child_pids(daemon.pid);
+    assert_eq!(pids_after_second_wake.len(), 1);
+    assert_ne!(pids_after_second_wake[0], first_runtime_pid);
+
+    // 6. DeleteBot removes persisted state and returns bot_not_found on subsequent GetBot.
+    let deleted: DeleteBotResponse = client
+        .rpc()
+        .unary(
+            METHOD_BOTS_DELETE,
+            &DeleteBotRequest {
+                bot_id: bot_id.clone(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("DeleteBot");
+    assert!(deleted.deleted);
+
+    let not_found = client
+        .rpc()
+        .unary::<GetBotRequest, GetBotResponse>(
+            METHOD_BOTS_GET,
+            &GetBotRequest {
+                bot_id: bot_id.clone(),
+                protocol_version: 2,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    match not_found {
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } => {
+            assert_eq!(status, StatusCode::NotFound as i32);
+            assert_eq!(domain_code, DOMAIN_CODE_BOT_NOT_FOUND);
+        }
+        other => panic!("expected NotFound, got {other:?}"),
+    }
+
+    client.close();
+    daemon.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unavailable_runtime_returns_structured_trailer_and_reports_degraded_in_hello_and_doctor() {
+    let root = temp_dir("sigo-rt-bb-unavail");
+    let state_dir = root.join("state");
+    ensure_private_dir(&state_dir).unwrap();
+    let missing_core = root.join("absent-core.sock");
+    let missing_runtime = root.join("missing-runtime-binary");
+
+    let daemon = SpawnedDaemon::start(
+        &root,
+        &state_dir,
+        &missing_core,
+        &[
+            ("SIGO_RUNTIME_EXECUTABLE", missing_runtime.to_str().unwrap()),
+            ("SIGO_RUNTIME_RETRY_BASE_MS", "200"),
+        ],
+    );
+
+    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+        .await
+        .expect("connect to daemon");
+
+    let err = client
+        .rpc()
+        .unary::<ListBotsRequest, ListBotsResponse>(
+            METHOD_BOTS_LIST,
+            &ListBotsRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    match err {
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } => {
+            assert_eq!(status, StatusCode::Unavailable as i32);
+            assert_eq!(domain_code, DOMAIN_CODE_RUNTIME_UNAVAILABLE);
+        }
+        other => panic!("expected Unavailable/runtime_unavailable, got {other:?}"),
+    }
+
+    let hello = client
+        .hello(env!("CARGO_PKG_VERSION"), vec![], Duration::from_secs(2))
+        .await
+        .expect("hello after runtime failure");
+    let degraded = hello
+        .degraded
+        .iter()
+        .find(|d| d.module == "runtime_host")
+        .expect("runtime_host must be reported in HelloResponse.degraded");
+    assert_eq!(
+        degraded.code,
+        DegradedCapabilityCode::RuntimeUnavailable as i32
+    );
+
+    let doctor = Command::new(sigo_bin())
+        .args(["doctor", "--offline", "--json"])
+        .env("HOME", &root)
+        .env("SIGO_STATE_DIR", &state_dir)
+        .env("HC_SOCKET", &missing_core)
+        .output()
+        .expect("run sigo doctor");
+    assert_eq!(doctor.status.code(), Some(1));
+    let doc_json: serde_json::Value =
+        serde_json::from_slice(&doctor.stdout).expect("doctor json output");
+    let checks = doc_json["checks"].as_array().expect("checks array");
+    let runtime_check = checks
+        .iter()
+        .find(|c| c["id"] == "runtime_host")
+        .expect("runtime_host check in doctor output");
+    assert_eq!(runtime_check["status"], "fail");
+    assert_eq!(runtime_check["code"], "runtime_unavailable");
+    let daemon_check = checks
+        .iter()
+        .find(|c| c["id"] == "daemon")
+        .expect("daemon check");
+    assert_eq!(daemon_check["status"], "pass");
+
+    client.close();
+    daemon.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+fn find_hc_binary() -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("SIGO_TEST_HC")
+        && !explicit.is_empty()
+    {
+        return Some(PathBuf::from(explicit));
+    }
+    let out = Command::new("which").arg("hc").output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!path.is_empty()).then(|| PathBuf::from(path))
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_intact() {
+    let Some(hc_bin) = find_hc_binary() else {
+        eprintln!("skipping crash isolation test: hc binary not found");
+        return;
+    };
+
+    let root = temp_dir("sigo-rt-bb-crash-iso");
+    let state_dir = root.join("state");
+    let core_dir = root.join("core");
+    ensure_private_dir(&state_dir).unwrap();
+    ensure_private_dir(&core_dir).unwrap();
+    let core_sock = core_dir.join("herdr.sock");
+
+    // Start an isolated real `herdr-core` server.
+    let run_hc = |args: &[&str]| {
+        let out = Command::new(&hc_bin)
+            .args(args)
+            .env("HC_SOCKET", &core_sock)
+            .env("HOME", &core_dir)
+            .env("XDG_RUNTIME_DIR", &core_dir)
+            .env("XDG_CONFIG_HOME", &core_dir)
+            .output()
+            .expect("run hc");
+        assert!(
+            out.status.success(),
+            "hc {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    run_hc(&["server", "start"]);
+
+    // Start a real PTY emitting 120 numbered lines slowly enough to span the Runtime SIGKILL.
+    let script = "i=1; while [ $i -le 120 ]; do printf 'LINE-%04d\\n' $i; i=$((i+1)); sleep 0.015; done; printf 'END-MARKER\\n'; sleep 3";
+    run_hc(&[
+        "run",
+        "--bg",
+        "--name",
+        "crash-iso",
+        "--",
+        "/bin/sh",
+        "-c",
+        script,
+    ]);
+
+    let daemon = SpawnedDaemon::start(
+        &root,
+        &state_dir,
+        &core_sock,
+        &[("SIGO_RUNTIME_IDLE_MS", "30000")],
+    );
+
+    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(3))
+        .await
+        .expect("connect to daemon");
+
+    let catalog = client
+        .list_catalog(Duration::from_secs(3))
+        .await
+        .expect("list_catalog");
+    let (core_id, term_addr) = catalog
+        .targets
+        .iter()
+        .find_map(|target| {
+            target
+                .terminals
+                .iter()
+                .find(|t| t.name == "crash-iso")
+                .map(|t| (target.id.clone(), t.address.clone()))
+        })
+        .expect("crash-iso terminal in catalog");
+    let reference = TerminalReference {
+        environment_id: catalog.environment_id.clone(),
+        core_id,
+        address: term_addr,
+    };
+
+    // Open a live revision 7 terminal records stream and mount the terminal.
+    let records_stream = client
+        .open_terminal_records_stream()
+        .expect("open terminal records stream");
+    let mount_bytes = encode_upstream(&UpstreamRecord::Mount {
+        mount_id: 1,
+        visible: true,
+        screen_only: false,
+        reference,
+        mode: MountMode::Resume(None),
+    })
+    .expect("encode mount");
+    records_stream.send(mount_bytes).await.expect("send mount");
+
+    // Spawn a dedicated reader collecting all terminal output bytes continuously.
+    let output_task = tokio::spawn(async move {
+        let mut decoder = RecordDecoder::downstream();
+        let mut collected = Vec::<u8>::new();
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while Instant::now() < deadline {
+            let chunk = tokio::time::timeout(Duration::from_secs(3), records_stream.recv()).await;
+            let Ok(Ok(Some(bytes))) = chunk else {
+                break;
+            };
+            let records = decoder.push(&bytes).unwrap_or_default();
+            for rec in records {
+                if let DownstreamRecord::Output { data, .. } = rec {
+                    collected.extend_from_slice(&data);
+                }
+            }
+            if String::from_utf8_lossy(&collected).contains("END-MARKER") {
+                break;
+            }
+        }
+        collected
+    });
+
+    // While terminal output is streaming, wake Runtime, SIGKILL it, confirm daemon survives and
+    // Runtime recovers cleanly on the next Bots request!
+    let _listed: ListBotsResponse = client
+        .rpc()
+        .unary(
+            METHOD_BOTS_LIST,
+            &ListBotsRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("initial ListBots");
+    let rt_pids = runtime_child_pids(daemon.pid);
+    assert_eq!(rt_pids.len(), 1);
+    let killed_pid = rt_pids[0];
+
+    // SIGKILL the Runtime child process mid-stream!
+    // SAFETY: `killed_pid` is the direct `--internal-runtime` child PID spawned by our test daemon.
+    unsafe {
+        libc::kill(killed_pid as libc::pid_t, libc::SIGKILL);
+    }
+
+    // Wait for daemon's reaper to notice the SIGKILL and record runtime_host degraded.
+    let wait_degraded = Instant::now() + Duration::from_secs(3);
+    let mut saw_degraded = false;
+    while Instant::now() < wait_degraded {
+        let hello = client
+            .hello(env!("CARGO_PKG_VERSION"), vec![], Duration::from_secs(2))
+            .await
+            .expect("hello during crash");
+        assert_eq!(hello.daemon.unwrap().pid, u64::from(daemon.pid));
+        if hello.degraded.iter().any(|d| d.module == "runtime_host") {
+            saw_degraded = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        saw_degraded,
+        "daemon must report runtime_host degraded after SIGKILL"
+    );
+
+    // Next Bots RPC restarts Runtime under a fresh PID and clears the degraded state!
+    let created: CreateBotResponse = client
+        .rpc()
+        .unary(
+            METHOD_BOTS_CREATE,
+            &CreateBotRequest {
+                name: "Survivor".to_owned(),
+                preset: "blank".to_owned(),
+                avatar: Some(BotAvatar { seed: 1, tone: 1 }),
+                responsibility: String::new(),
+                runtime: "local".to_owned(),
+                agent_driver: "claude-code".to_owned(),
+                imports: None,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("CreateBot after SIGKILL recovery");
+    assert_eq!(created.bot.unwrap().name, "Survivor");
+    let recovered_pids = runtime_child_pids(daemon.pid);
+    assert_eq!(recovered_pids.len(), 1);
+    assert_ne!(recovered_pids[0], killed_pid);
+
+    let hello_after = client
+        .hello(env!("CARGO_PKG_VERSION"), vec![], Duration::from_secs(2))
+        .await
+        .expect("hello after recovery");
+    assert!(
+        !hello_after
+            .degraded
+            .iter()
+            .any(|d| d.module == "runtime_host"),
+        "runtime_host must recover once restarted"
+    );
+
+    // Verify EVERY SINGLE numbered line from LINE-0001 through LINE-0120 + END-MARKER arrived!
+    let output_bytes = output_task.await.expect("output task");
+    let output_text = String::from_utf8_lossy(&output_bytes);
+    assert!(
+        output_text.contains("END-MARKER"),
+        "terminal stream did not reach END-MARKER: len={}",
+        output_text.len()
+    );
+    for i in 1..=120 {
+        let marker = format!("LINE-{i:04}");
+        assert!(
+            output_text.contains(&marker),
+            "missing terminal line {marker} across Runtime SIGKILL!"
+        );
+    }
+
+    client.close();
+    daemon.stop();
+    let _ = Command::new(&hc_bin)
+        .args(["server", "stop"])
+        .env("HOME", &core_dir)
+        .env("HC_SOCKET", &core_sock)
+        .env("XDG_RUNTIME_DIR", &core_dir)
+        .env("XDG_CONFIG_HOME", &core_dir)
+        .output();
+    let _ = fs::remove_dir_all(&root);
+}

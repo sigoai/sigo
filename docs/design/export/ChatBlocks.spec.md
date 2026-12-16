@@ -3,7 +3,7 @@
 # Component · ChatBlocks chat message blocks (ChatBlocks)
 
 - Source: [ChatBlocks.dc.html](../ChatBlocks.dc.html)
-- Source hash: `sha256:34b3a35c55d0c23c`
+- Source hash: `sha256:22b426e599af6a12`
 - Page title: Component · Chat message blocks
 - Group: Shared components
 - Preview size: 640 × 580
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `block` | enum | markdown / attachments / notices / subagent / background / messages / turn | "markdown" |
+| `block` | enum | markdown / attachments / notices / subagent / background / messages / turn / detailed | "markdown" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -29,6 +29,7 @@ Manifest records (`docs/design/manifest.json`):
 | block=subagent | desktop | implemented | 0 |
 | block=attachments | desktop | implemented | 0 |
 | block=messages | desktop | not-started | 0 |
+| block=detailed | desktop | implemented | 0 |
 | block=markdown | web | implemented | 0 |
 | block=notices | web | partial | 0 |
 | block=turn | web | implemented | 0 |
@@ -36,6 +37,7 @@ Manifest records (`docs/design/manifest.json`):
 | block=subagent | web | implemented | 0 |
 | block=attachments | web | implemented | 0 |
 | block=messages | web | not-started | 0 |
+| block=detailed | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/ChatBlocks/`, 2×, not committed):
 
@@ -55,6 +57,8 @@ State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/
 | block=attachments | light | `ChatBlocks/block-attachments.light.png` |
 | block=messages | dark | `ChatBlocks/block-messages.dark.png` |
 | block=messages | light | `ChatBlocks/block-messages.light.png` |
+| block=detailed | dark | `ChatBlocks/block-detailed.dark.png` |
+| block=detailed | light | `ChatBlocks/block-detailed.light.png` |
 
 ## Shared components
 
@@ -62,7 +66,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-ground`, `--syntax-`
+`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-idle`, `--surface-card`, `--surface-ground`, `--syntax-`
 
 ## Structure
 
@@ -129,7 +133,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{isNotices}}`
   - p “Transcript adapter and hook are merged. Moving on to the tool rows.”
   - button aria-expanded=“true” type=“button”
-    - “Context compacted · 12:40”
+    - “Context compacted · from 120k tokens · 12:40”
     - svg
   - section aria-label=“Summary kept after compaction”
     - p
@@ -141,21 +145,30 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “Adding the failed state to”
     - code “ToolRow”
     - “, starting with”
-  - div role=“note”
-    - svg
-    - “Interrupted”
-    - “12:44”
+  - div role=“note” “Stopped”
   - “Use danger for the dot, not the attention colour”
   - div role=“note”
-    - svg
-    - “API error · Overloaded”
-    - “· Retrying in 8s, attempt 2 of 10”
-    - “12:45”
+    - “API error”
+    - “·”
+    - “Overloaded”
+    - “·”
+    - “Retrying in 8s, attempt 2 of 10”
   - div role=“note”
-    - svg
     - “/model”
-    - “· Set model to Opus 5.5”
-    - “12:46”
+    - “·”
+    - “Set model to Opus 5.5”
+  - div role=“note”
+    - “Stop hook”
+    - “·”
+    - “pnpm format”
+    - “·”
+    - “Formatted 2 files”
+  - div role=“note”
+    - “Message blocked by a hook”
+    - “·”
+    - “The message names a secrets file”
+  - div role=“note” “/cost”
+  - pre “Total duration (API): 6m 12s Total duration (wall): 41m 3s Total code changes: 212 lines added, 38 lines removed”
 - if `{{isSubagent}}`
   - p “Splitting the audit across two subagents.”
   - section aria-label=“Subagent Explore, running”
@@ -178,6 +191,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “6 tools · 1m 12s”
     - each `{{nested}}` as `n`
       - “{{n.label}}”
+      - if `{{n.hasWhat}}` “{{n.what}}”
       - “{{n.summary}}”
     - button type=“button” “3 more tools”
     - “Result”
@@ -209,18 +223,16 @@ Only semantic elements, control flow (if / each) and component references are ke
     - code “ToolRow”
     - “.”
   - button aria-expanded=“false” type=“button”
-    - svg
-    - svg
-    - “Edit”
+    - “Edited”
     - “apps/web/src/ui/chat-thread.tsx”
     - “+4”
     - “−2”
+    - svg
   - section aria-label=“Review finished”
     - div role=“note”
-      - svg
       - “Review finished”
-      - “· in the background, 1m 12s”
-      - “12:48”
+      - “·”
+      - “in the background, 1m 12s”
     - p “Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.”
   - p “Review confirms the gap I'm fixing. Interrupted comes next.”
 - if `{{isTurn}}`
@@ -228,8 +240,9 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “09:42”
   - button aria-label=“Copy message” type=“button”
     - svg
+  - p “Looking at where the adapter sets a call's status.”
   - button aria-expanded=“false” type=“button”
-    - “Worked for 4m 12s”
+    - “Ran 3 commands, read 2 files, searched for 1 pattern (1 failed)”
     - svg
   - p
     - “Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as”
@@ -237,7 +250,26 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “, and the three failing tests pass.”
   - button aria-label=“Copy message” type=“button”
     - svg
-  - “09:46”
+  - “09:46 · Worked 4m 12s”
+- if `{{isDetailed}}`
+  - “Find why tool rows lose their status after a reload, and fix it.”
+  - section aria-label=“Thinking”
+    - button aria-expanded=“true” type=“button”
+      - “Thought for 8s”
+      - svg
+    - p “A call's status comes from its result. If the session reloads before the result arrives, nothing sets it, so the row has none. Check where the adapter reads results.”
+  - p “Looking at where the adapter sets a call's status.”
+  - each `{{calls}}` as `c`
+    - button aria-expanded=“true” type=“button”
+      - “{{c.verb}}”
+      - “{{c.what}}”
+      - “{{c.failed}}”
+      - svg
+    - pre “{{c.result}}”
+  - p
+    - “Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as”
+    - code “interrupted”
+    - “, and the three failing tests pass.”
 - if `{{isMessages}}`
   - p “Splitting this: an explorer maps the rollout format while a worker drafts the adapter.”
   - section aria-label=“Subagent explorer, done”
@@ -323,7 +355,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “2 images”
 - “The tool row clips here, in both themes.”
 - “Transcript adapter and hook are merged. Moving on to the tool rows.”
-- “Context compacted · 12:40”
+- “Context compacted · from 120k tokens · 12:40”
 - “Summary kept after compaction”
 - “Working on the SIGO-490 Chat view. Done: transcript adapter,”
 - “useConversation”
@@ -332,14 +364,21 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Adding the failed state to”
 - “ToolRow”
 - “, starting with”
-- “12:44”
+- “Stopped”
 - “Use danger for the dot, not the attention colour”
-- “API error · Overloaded”
-- “· Retrying in 8s, attempt 2 of 10”
-- “12:45”
+- “API error”
+- “·”
+- “Overloaded”
+- “Retrying in 8s, attempt 2 of 10”
 - “/model”
-- “· Set model to Opus 5.5”
-- “12:46”
+- “Set model to Opus 5.5”
+- “Stop hook”
+- “pnpm format”
+- “Formatted 2 files”
+- “Message blocked by a hook”
+- “The message names a secrets file”
+- “/cost”
+- “Total duration (API): 6m 12s Total duration (wall): 41m 3s Total code changes: 212 lines added, 38 lines removed”
 - “Splitting the audit across two subagents.”
 - “Subagent Explore, running”
 - “Explore”
@@ -365,21 +404,24 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Finished at 12:48 ·”
 - “Result below”
 - “Meanwhile, the failed state goes into”
-- “Edit”
+- “Edited”
 - “apps/web/src/ui/chat-thread.tsx”
 - “+4”
 - “−2”
 - “Review finished”
-- “· in the background, 1m 12s”
-- “12:48”
+- “in the background, 1m 12s”
 - “Review confirms the gap I'm fixing. Interrupted comes next.”
 - “Find why tool rows lose their status after a reload, and fix it.”
 - “09:42”
 - “Copy message”
-- “Worked for 4m 12s”
+- “Looking at where the adapter sets a call's status.”
+- “Ran 3 commands, read 2 files, searched for 1 pattern (1 failed)”
 - “Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as”
 - “, and the three failing tests pass.”
-- “09:46”
+- “09:46 · Worked 4m 12s”
+- “Thinking”
+- “Thought for 8s”
+- “A call's status comes from its result. If the session reloads before the result arrives, nothing sets it, so the row has none. Check where the adapter reads results.”
 - “Splitting this: an explorer maps the rollout format while a worker drafts the adapter.”
 - “Subagent explorer, done”
 - “explorer”
@@ -412,6 +454,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pasted image 1 of 2, dark theme”
 - “Pasted image 2 of 2, light theme”
 - “Read”
+- “Searched”
+- “Ran”
+- “pnpm vitest run claude-transcript”
+- “Exit 1”
+- “FAIL claude-transcript.server.test.ts (3 failed) Tests 3 failed \| 41 passed (44)”
+- “Tests 44 passed (44)”
 - “apps/web/src/ui/chat-thread.tsx · 212 lines”
 - “docs/design/ChatThread.dc.html · 102 lines”
 - “rg -n requestMode apps/web”

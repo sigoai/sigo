@@ -40,8 +40,43 @@ function findPackage(root, name) {
 const stateTestEntry =
   /(?:\.test\.[^/]+$|\.spec\.[^/]+$|(?:^|\/)(?:test|testing)(?:\/|$)|(?:^|\/)vitest\.config\.|^tooling\/state-test-setup\.ts$)/;
 
+const e2eSpecFile = /^tooling\/tests\/[^/]+\.spec\.ts$/;
+
+function isForbiddenSpecServerImport(root, file, specifier) {
+  if (
+    specifier === "#test-fixtures/access-server" ||
+    /^@sigo\/[^/]+\/server(?:\/|$)/.test(specifier)
+  ) {
+    return true;
+  }
+  if (specifier.startsWith(".") || isAbsolute(specifier)) {
+    const target = resolve(dirname(file), specifier);
+    const relTarget = relative(root, target).split(sep).join("/");
+    if (/^contexts\/[^/]+\/src\/server(?:\.ts|\/|$)/.test(relTarget)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Block Playwright E2E specs (`tooling/tests/*.spec.ts`) from directly importing context server
+ * modules so specs remain black-box runnable against the Rust executable (ADR-0072 / SIGO-829).
+ */
+export function checkSpecServerImportBoundary(root, file, specifier) {
+  const relFile = relative(root, file).split(sep).join("/");
+  if (!e2eSpecFile.test(relFile)) return null;
+  const [dependency] = specifier.split("?");
+  if (isForbiddenSpecServerImport(root, file, dependency)) {
+    return "E2E specs must not import context server modules directly; drive the daemon through public CLI or protocol test helpers (ADR-0072 / SIGO-829).";
+  }
+  return null;
+}
+
 export function checkBoundary(root, file, specifier) {
   const [dependency] = specifier.split("?");
+  const specViolation = checkSpecServerImportBoundary(root, file, dependency);
+  if (specViolation) return specViolation;
   if (dependency === "@sigo/state/testing") {
     const path = relative(root, file).split(sep).join("/");
     return stateTestEntry.test(path)
@@ -148,7 +183,7 @@ export function checkBoundary(root, file, specifier) {
     botEnvironmentContexts.has(name) &&
     name !== source.name
   ) {
-    return "Environment Bot contexts must not import one another; declare narrow ports and wire them in apps/host-daemon (ADR-0031).";
+    return "Environment Bot contexts must not import one another; declare narrow ports and wire them in the Host daemon composition root (ADR-0031).";
   }
   // ADR-0031: @sigo/cloud-environments depends unidirectionally only on @sigo/accounts/contract, @sigo/relay/contract, and foundation packages.
   if (
@@ -212,13 +247,8 @@ export function checkBoundary(root, file, specifier) {
   ) {
     return "Client code may import the contract entry, not the server entry.";
   }
-  // One Environment service per computer (ADR-0014): the desktop main process holds no Environment state; the Environment service runs only in the Host daemon inside the utility process.
-  if (
-    source.tier === "apps" &&
-    source.name === "desktop" &&
-    environmentServices.has(specifier) &&
-    relative(source.path, file) !== join("src", "host-daemon-process.ts")
-  ) {
+  // One Environment service per computer (ADR-0014, ADR-0072): the desktop process holds no Environment state; the Environment service runs only in the Rust Host daemon.
+  if (source.tier === "apps" && source.name === "desktop" && environmentServices.has(specifier)) {
     return "The desktop main process is a Host daemon client; environment services live in the Host daemon.";
   }
   if (source.tier === "apps" && source.name === "desktop" && deviceClients.has(specifier)) {
@@ -228,15 +258,7 @@ export function checkBoundary(root, file, specifier) {
 }
 
 const clientApps = new Set(["web", "mobile"]);
-const serverApps = new Set([
-  "cli",
-  "host-daemon",
-  "desktop",
-  "server",
-  "relay",
-  "self-host",
-  "turbo-cache",
-]);
+const serverApps = new Set(["desktop", "server", "relay", "self-host", "turbo-cache"]);
 const reactLibraries =
   /^(?:react(?:-dom|-native)?|@types\/react(?:-dom)?|@tanstack\/(?:react-query|query-core|react-db))(?:\/|$)/;
 const clientState = /^(?:zustand|@sigo\/state)(?:\/|$)/;
@@ -287,9 +309,8 @@ const botFoundationRank = new Map([
   ["pi-brain-adapter", 3],
 ]);
 
-/** Environment server entrypoints: in desktop, only the utility process entrypoint hosting Host daemon may use them. */
+/** Environment server entrypoints: Desktop is a pure client of the Rust Host daemon and may not import them. */
 const environmentServices = new Set([
-  "@sigo/host-daemon/daemon",
   "@sigo/environment/server",
   "@sigo/terminals/server",
   "@sigo/notifications/server",

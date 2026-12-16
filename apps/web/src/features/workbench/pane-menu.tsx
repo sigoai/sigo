@@ -1,3 +1,4 @@
+import type { ChatView } from "@sigo/conversations/headless";
 import { Ellipsis } from "lucide-react";
 import {
   cloneElement,
@@ -47,6 +48,8 @@ export interface PaneMenuView {
   chatAvailable: boolean;
   reason: string;
   onView: (view: "terminal" | "chat") => void;
+  /** Normal or Detailed, for a pane showing Chat (decision 0150); Ctrl+O switches it while Chat has focus. */
+  chat?: { view: ChatView; onView: (view: ChatView) => void } | undefined;
 }
 
 const TOUCH_LONG_PRESS_MS = 700;

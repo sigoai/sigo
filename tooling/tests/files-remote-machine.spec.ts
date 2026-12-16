@@ -12,8 +12,6 @@ import { join, resolve } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import { FilesClientError } from "../../contexts/files/src/client.ts";
 import {
   FILES_TEXT_MAX_LINES,
@@ -28,8 +26,9 @@ import { cleanUp, coreRpc, startCore, type FixtureMachineOption } from "./core-f
 import { openLoopbackFilesChannel } from "./files-channel.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { isProtoTestBackend, openProtoUnixFilesChannel } from "./proto-backend/index.ts";
 
-// Remote machine Files protocol & UI acceptance suite (ADR-0038, ADR-0024, SIGO-427):
+// Remote machine Files protocol & UI acceptance suite (ADR-0038, ADR-0024, SIGO-427, SIGO-859):
 // 1. Protocol fixture suite: verifies directory listing, core file.read text + 2,000-line truncation,
 //    POSIX argv `cat` image preview, Windows image-unavailable handling, working-tree change markers,
 //    non-repo "Not available on remote machines", 2 s single-flight polling lifecycle (stops on
@@ -38,20 +37,6 @@ import { startLocalEnvironment } from "./local-environment.ts";
 //    `hc machine add --via` and verifies the complete wire path end-to-end against real `hc`.
 
 const hc = process.env.SIGO_TEST_HC;
-
-async function mintLocalOwnerCookie(origin: string, stateDirectory: string): Promise<string> {
-  const credential = readLocalCredential(stateDirectory);
-  if (!credential) throw new Error("Missing local credential.");
-  const redeemed = await fetch(new URL("/api/local/session", origin), {
-    method: "POST",
-    headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-  });
-  expect(redeemed.status).toBe(200);
-  const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) throw new Error("Missing local owner cookie.");
-  return cookie;
-}
 
 async function findTerminalReference(
   fetchDirectory: () => Promise<Response>,
@@ -208,50 +193,32 @@ test.describe("Remote machine Files protocol & UI (SIGO-427, fixture)", () => {
       ],
     });
 
-    const stateDirectory = join(root, "state");
-    mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
-    const started = await startHostDaemon({
-      host: "desktop",
-      port: 0,
-      stateDirectory,
-      coreSockets: [core.socketPath],
-      files: { remotePollIntervalMs: 80 },
-    });
-    if (started.kind !== "started") throw new Error("Failed to start in-process Host daemon.");
-    const { hostDaemon } = started;
+    const env = await startLocalEnvironment({ root, coreSocket: core.socketPath });
 
     try {
-      const origin = `http://127.0.0.1:${hostDaemon.port}`;
-      const cookie = await mintLocalOwnerCookie(origin, stateDirectory);
-      const ownerFetch = (path: string) =>
-        fetch(new URL(path, origin), {
-          method: "POST",
-          headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-          body: "{}",
-        });
-
+      const owner = await env.owner();
       const localRef = await findTerminalReference(
-        () => ownerFetch("/api/terminals"),
+        () => owner("/api/terminals"),
         (c, t) => c.coreId !== "machine-box" && t.name === "local-repo",
       );
       const boxRepoRef = await findTerminalReference(
-        () => ownerFetch("/api/terminals"),
+        () => owner("/api/terminals"),
         (c, t) => c.coreId === "machine-box" && t.name === "remote-repo",
       );
       const boxPlainRef = await findTerminalReference(
-        () => ownerFetch("/api/terminals"),
+        () => owner("/api/terminals"),
         (c, t) => c.coreId === "machine-box" && t.name === "remote-plain",
       );
       const boxBRef = await findTerminalReference(
-        () => ownerFetch("/api/terminals"),
+        () => owner("/api/terminals"),
         (c, t) => c.coreId === "machine-box-b" && t.name === "remote-b",
       );
       const winRef = await findTerminalReference(
-        () => ownerFetch("/api/terminals"),
+        () => owner("/api/terminals"),
         (c, t) => c.coreId === "machine-win" && t.name === "win-repo",
       );
 
-      const opened = await openLoopbackFilesChannel(origin, cookie);
+      const opened = await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(opened.status).toBe(200);
       if (!opened.channel) throw new Error("Expected open loopback Files channel.");
 
@@ -331,7 +298,7 @@ test.describe("Remote machine Files protocol & UI (SIGO-427, fixture)", () => {
         );
         const stopWatch = await client.watchRoot(boxRoot.handle, (ev) => events.push(ev));
 
-        await expect.poll(() => snapshots.length).toBeGreaterThanOrEqual(1);
+        await expect.poll(() => snapshots.length, { timeout: 8_000 }).toBeGreaterThanOrEqual(1);
         const firstSnap = snapshots[0]!;
         expect(
           firstSnap.entries.some((e) => e.path === "README.md" && e.status === "modified"),
@@ -346,27 +313,29 @@ test.describe("Remote machine Files protocol & UI (SIGO-427, fixture)", () => {
           firstSnap.entries.some((e) => e.path === "src/untracked.ts" && e.untracked === true),
         ).toBe(true);
 
-        // Modify open watched file README.md -> poller pushes watch.event update.
+        // Modify open watched file README.md -> poller pushes watch.event update on the next 2 s tick.
         writeFileSync(join(fixtureA.repoDir, "README.md"), "# Remote poll edit\nLine 2\n");
         await expect
-          .poll(() =>
-            events.some((ev) =>
-              ev.files.some((f) => f.path === "README.md" && f.kind === "update"),
-            ),
+          .poll(
+            () =>
+              events.some((ev) =>
+                ev.files.some((f) => f.path === "README.md" && f.kind === "update"),
+              ),
+            { timeout: 8_000 },
           )
           .toBe(true);
 
-        // Hide client -> polling stops immediately (zero new execs).
+        // Hide client -> polling stops immediately (zero new execs across a full >2 s window).
         client.setVisible?.(false);
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => setTimeout(r, 300));
         const execCountHidden = boxExecLog.length;
-        await new Promise((r) => setTimeout(r, 260));
+        await new Promise((r) => setTimeout(r, 2_400));
         expect(boxExecLog.length).toBe(execCountHidden);
 
-        // Become visible again -> polling resumes.
+        // Become visible again -> polling resumes immediately.
         client.setVisible?.(true);
         await expect
-          .poll(() => boxExecLog.length, { timeout: 5_000 })
+          .poll(() => boxExecLog.length, { timeout: 6_000 })
           .toBeGreaterThan(execCountHidden);
 
         // 7. Disconnect isolation: disconnect `box` while local root and `box-b` stay healthy.
@@ -375,7 +344,7 @@ test.describe("Remote machine Files protocol & UI (SIGO-427, fixture)", () => {
         core.setMachineState?.("box", "disconnected", Date.now());
 
         await expect
-          .poll(() => snapshots.at(-1)?.unavailable === true, { timeout: 5_000 })
+          .poll(() => snapshots.at(-1)?.unavailable === true, { timeout: 8_000 })
           .toBe(true);
         expect(snapshots.at(-1)?.entries.length).toBeGreaterThan(0);
 
@@ -387,21 +356,36 @@ test.describe("Remote machine Files protocol & UI (SIGO-427, fixture)", () => {
         expect((await client.listDir(localRoot.handle, "")).entries.length).toBeGreaterThan(0);
         expect((await client.listDir(boxBRoot.handle, "")).entries.length).toBeGreaterThan(0);
 
-        // Reconnect box, unsubscribe all clients, and confirm polling stops completely.
+        // Reconnect box, unsubscribe all clients, and confirm polling stops completely (zero wakeups over >2 s).
         core.setMachineState?.("box", "connected", null);
         untrackReadme?.();
         stopWatch();
         stopChanges();
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => setTimeout(r, 300));
         const execCountAfterStop = boxExecLog.length;
-        await new Promise((r) => setTimeout(r, 260));
+        await new Promise((r) => setTimeout(r, 2_400));
         expect(boxExecLog.length).toBe(execCountAfterStop);
+
+        // 8. Desktop Unix socket lane parity in proto mode.
+        if (isProtoTestBackend()) {
+          const unix = await openProtoUnixFilesChannel(join(root, "state"));
+          expect(unix.status).toBe(200);
+          if (!unix.channel) throw new Error("Expected Unix socket Files channel.");
+          try {
+            const unixBoxRoot = await unix.channel.client.openRoot(boxRepoRef);
+            expect(unixBoxRoot.isRemoteMachine).toBe(true);
+            const unixDir = await unix.channel.client.listDir(unixBoxRoot.handle, "");
+            expect(unixDir.entries.some((e) => e.name === "README.md")).toBe(true);
+          } finally {
+            unix.channel.close();
+          }
+        }
       } finally {
         opened.channel.close();
       }
     } finally {
       await cleanUp(
-        () => hostDaemon.stop(),
+        () => env.dispose(),
         () => core.stop(),
         () => fixtureA.cleanup(),
         () => fixtureB.cleanup(),
@@ -513,10 +497,12 @@ test.describe("Remote machine Files via real isolated hc machine (SIGO-427, SIGO
     const base = mkdtempSync("/tmp/sf-rm-hc-");
     const hostRoot = join(base, "host");
     const remoteRoot = join(base, "remote");
+    const envRoot = join(base, "env");
     const hostSock = join(hostRoot, "core.sock");
     const remoteSock = join(remoteRoot, "core.sock");
     mkdirSync(hostRoot, { recursive: true, mode: 0o700 });
     mkdirSync(remoteRoot, { recursive: true, mode: 0o700 });
+    mkdirSync(envRoot, { recursive: true, mode: 0o700 });
 
     const mkEnv = (dir: string, sock: string) => ({
       ...process.env,
@@ -553,10 +539,7 @@ exec /bin/sh -c "$1"
     chmodSync(viaScript, 0o755);
 
     const fixture = createFilesRepoFixture("sigo-rm-real-");
-    const stateDirectory = join(base, "state");
-    mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
-
-    let hostDaemon: Awaited<ReturnType<typeof startHostDaemon>> | undefined;
+    let localEnv: Awaited<ReturnType<typeof startLocalEnvironment>> | undefined;
     try {
       execFileSync(hc!, ["server", "start"], { env: remoteEnv, stdio: "pipe" });
       execFileSync(hc!, ["server", "start"], { env: hostEnv, stdio: "pipe" });
@@ -593,39 +576,23 @@ exec /bin/sh -c "$1"
         no_notify: true,
       });
 
-      hostDaemon = await startHostDaemon({
-        host: "desktop",
-        port: 0,
-        stateDirectory,
-        coreSockets: [hostSock],
-        files: { remotePollIntervalMs: 150 },
-      });
-      if (hostDaemon.kind !== "started") throw new Error("Failed to start Host daemon.");
-      const running = hostDaemon.hostDaemon;
-      const origin = `http://127.0.0.1:${running.port}`;
-      const cookie = await mintLocalOwnerCookie(origin, stateDirectory);
-
-      const ownerFetch = (path: string) =>
-        fetch(new URL(path, origin), {
-          method: "POST",
-          headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-          body: "{}",
-        });
+      localEnv = await startLocalEnvironment({ root: envRoot, coreSocket: hostSock });
+      const owner = await localEnv.owner();
 
       const localRef = await findTerminalReference(
-        () => ownerFetch("/api/terminals"),
+        () => owner("/api/terminals"),
         (c, t) => c.coreId !== added.id && t.name === "local-repo",
       );
       const remoteRepoRef = await findTerminalReference(
-        () => ownerFetch("/api/terminals"),
+        () => owner("/api/terminals"),
         (c, t) => c.coreId === added.id && t.name === "remote-repo",
       );
       const remotePlainRef = await findTerminalReference(
-        () => ownerFetch("/api/terminals"),
+        () => owner("/api/terminals"),
         (c, t) => c.coreId === added.id && t.name === "remote-plain",
       );
 
-      const opened = await openLoopbackFilesChannel(origin, cookie);
+      const opened = await openLoopbackFilesChannel(localEnv.origin, owner.cookie);
       expect(opened.status).toBe(200);
       if (!opened.channel) throw new Error("Expected open loopback Files channel.");
 
@@ -703,12 +670,12 @@ exec /bin/sh -c "$1"
           )
           .toBe(true);
 
-        // Hide client and verify edits while hidden produce zero watch.event notices until visible again.
+        // Hide client and verify edits while hidden produce zero watch.event notices across >2 s until visible again.
         client.setVisible?.(false);
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 300));
         const eventCountWhileHidden = events.length;
         writeFileSync(join(fixture.repoDir, "README.md"), "# Edited while hidden\n");
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => setTimeout(r, 2_400));
         expect(events.length).toBe(eventCountWhileHidden);
 
         client.setVisible?.(true);
@@ -738,7 +705,7 @@ exec /bin/sh -c "$1"
       }
     } finally {
       await cleanUp(
-        () => (hostDaemon?.kind === "started" ? hostDaemon.hostDaemon.stop() : undefined),
+        () => localEnv?.dispose(),
         () => {
           try {
             execFileSync(hc!, ["server", "stop"], { env: hostEnv, stdio: "pipe" });

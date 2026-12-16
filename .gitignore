@@ -30,4 +30,8 @@ docs/design/export/*/
 .DS_Store
 .pnpm-store/
 
-/apps/cli/dist-bin/
+# Rust workspace
+/target/
+
+# Generated Protobuf
+packages/daemon-protocol/src/gen/

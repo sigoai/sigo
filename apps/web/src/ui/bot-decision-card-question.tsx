@@ -32,7 +32,7 @@ export function QuestionOptions({
             data-option-key={opt.key}
             {...(box && { role: "checkbox", "aria-checked": on })}
             onClick={() => (opt.typed ? onTyped() : onPick(opt))}
-            className="flex min-h-7.5 cursor-pointer items-center gap-2.5 rounded-capsule border-0 bg-surface-popover px-3.5 py-1 text-left text-body text-fg shadow-rest ring-1 ring-line-hair transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:text-fg-disabled"
+            className="flex min-h-8 cursor-pointer items-center gap-2.5 rounded-row border-0 bg-fill-faint px-3 py-1 text-left text-body text-fg transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:text-fg-disabled"
           >
             <span
               className={cn(

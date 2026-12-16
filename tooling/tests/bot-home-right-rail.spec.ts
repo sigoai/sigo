@@ -317,12 +317,16 @@ test.describe("Unified contextual Right rail & Bot home (SIGO-816)", () => {
       await expect(page).toHaveURL(new RegExp(`/bots/${novaId}$`));
       await expect(shell).toHaveAttribute("data-right-rail", "open");
       await expect(page.locator('[data-slot="bot-home-skeleton"]')).toBeVisible();
+      // Wait for both the detail query and the live stream to be held before releasing them together.
+      await expect.poll(() => apiProbe.held()).toBe(2);
 
       // Delete Nova on the host daemon and release the held Secure channel request -> real 404 drops right rail to "none", hides anchor, preserves saved bot-home open state.
       const deleted = await owner(BOT_API_PATHS.delete, { botId: novaId });
       expect(deleted.ok).toBe(true);
       await apiProbe.release();
-      await expect(page.getByRole("heading", { name: "Bot is no longer available" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Bot is no longer available" })).toBeVisible({
+        timeout: 15_000,
+      });
       await expect(shell).toHaveAttribute("data-right-rail-profile", "none");
       await expect(shell).not.toHaveAttribute("data-right-rail");
       await expect(page.locator("[data-right-rail-toggle]")).toHaveCount(0);

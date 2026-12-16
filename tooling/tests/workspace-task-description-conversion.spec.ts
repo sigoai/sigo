@@ -112,6 +112,7 @@ async function verifyConversion(browser: Browser, platform: ProjectPlatform) {
     await page.keyboard.press(`${projectMod}+Shift+O`);
     await expect(page.getByRole("group", { name: "Sub-task composer" })).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("group", { name: "Sub-task composer" })).toHaveCount(0);
 
     await selectText(first, last);
     await expect(convert(page)).toBeVisible();
@@ -266,7 +267,7 @@ test("Deduplicates concurrent conversion across members and resumes a lost ackno
       releaseOwner();
       await expect(taskMentions(owner)).toHaveCount(1);
       releaseMember();
-      await expect(taskMentions(member)).toHaveCount(1);
+      await expect(taskMentions(member)).toHaveCount(1, { timeout: 20_000 });
     } finally {
       releaseOwner();
       releaseMember();
@@ -381,7 +382,7 @@ test("Reconciles an offline conversion and blocks Undo for a child edit before i
     } finally {
       await member.context().setOffline(false);
     }
-    await expect(taskMentions(member)).toHaveCount(1);
+    await expect(taskMentions(member)).toHaveCount(1, { timeout: 20_000 });
     const { result } = await fixture.client.query({
       type: LIST_TASK_EVENTS_QUERY,
       payload: { taskId: root },

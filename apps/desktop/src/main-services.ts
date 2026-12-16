@@ -1,25 +1,15 @@
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CORE_POWER_PATH, type CorePowerEventKind } from "@sigo/environment/contract";
-import { readInstanceHolder } from "@sigo/host-daemon/instance-lock";
 import type { HandoffPresence } from "@sigo/terminals/contract";
 import { app, session, type BrowserWindow, type Session } from "electron";
 
 import { DesktopAccount } from "./account.ts";
 import { createTerminalClipboard } from "./clipboard-files.ts";
-import { changeComputerService, computerServicePreferences } from "./computer-service.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
-import {
-  HostDaemonClient,
-  findServingHostDaemon,
-  type OwnerSession,
-} from "./host-daemon-client.ts";
+import { HostDaemonClient, type OwnerSession } from "./host-daemon-client.ts";
 import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
-import { HostDaemonManager } from "./host-daemon-manager.ts";
-import { installHostDaemon } from "./install-host-daemon.ts";
 import { LoginItem } from "./login-item.ts";
 import { deviceName, testRestartDelay, type AgentRuntime } from "./main-agent.ts";
 import { isWorkbench } from "./main-agent.ts";
@@ -29,13 +19,17 @@ import {
   loginItemChannels,
   scheme,
 } from "./main-constants.ts";
-import { ManagedHostDaemon } from "./managed-host-daemon.ts";
+import { createDesktopHostDaemon } from "./main-host-daemon.ts";
+import type { ManagedHostDaemon } from "./managed-host-daemon.ts";
 import { officialService } from "./official-service.ts";
 import { DesktopProcessLog } from "./process-log.ts";
 import { QuitGuard } from "./quit-guard.ts";
 import { forgetLegacyDeviceKeys } from "./relay-account.ts";
 import { TerminalRecords } from "./terminal-records.ts";
 import type { SigoTray } from "./tray.ts";
+import type { UnixHostDaemon } from "./unix-host-daemon.ts";
+import { bridgeRendererMuxPort, bridgeRendererRecordsPort } from "./unix-mux-bridge.ts";
+import { defaultProtoStateDirectory } from "./unix-socket-path.ts";
 import type { DesktopUpdates } from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { isApiPath } from "./workbench-paths.ts";
@@ -62,9 +56,9 @@ export interface DesktopServicesDeps {
 
 export interface DesktopServices {
   readonly stateDirectory: string;
-  readonly hostDaemon: ManagedHostDaemon | HostDaemonManager;
+  readonly hostDaemon: ManagedHostDaemon | UnixHostDaemon;
   readonly managedHost: ManagedHostDaemon | undefined;
-  readonly legacy: HostDaemonManager | undefined;
+  readonly unixHost: UnixHostDaemon | undefined;
   readonly hostDaemonClient: HostDaemonClient;
   readonly hostSession: OwnerSession;
   readonly environment: HostDaemonEnvironment;
@@ -88,93 +82,27 @@ export interface DesktopServices {
 
 export async function createDesktopServices(deps: DesktopServicesDeps): Promise<DesktopServices> {
   const { dev, agentRuntime, agentAccount } = deps;
-  const stateDirectory = process.env.SIGO_STATE_DIR || join(homedir(), ".sigo");
+  const stateDirectory = defaultProtoStateDirectory();
   const hostDaemonRestartDelayMs = testRestartDelay("SIGO_TEST_HOST_DAEMON_RESTART_MS");
   let offlineAssets = false;
   // Cached per active Account Service so CSP matches its discovered Relay origin.
   let assets: Promise<WorkbenchAssets> | undefined;
   const processLog = new DesktopProcessLog();
 
-  const bundledRuntime = join(process.resourcesPath, "host-daemon", "sigo");
-  // Windows and unpackaged builds retain their existing foreground lifecycle. Unsigned macOS
-  // preview packages omit the runtime and exercise the same baseline.
-  const hasBundledRuntime =
-    app.isPackaged && process.platform !== "win32" && existsSync(bundledRuntime);
-  const attachToForeground =
-    !dev && !app.isPackaged && process.env.SIGO_DESKTOP_DAEMON_MODE === "external";
-  const managed = hasBundledRuntime || attachToForeground;
-  const installedRuntime = join(homedir(), ".sigo", "runtime", "current", "sigo");
-  const controlExecutable = hasBundledRuntime
-    ? bundledRuntime
-    : attachToForeground && existsSync(installedRuntime)
-      ? installedRuntime
-      : undefined;
-  const computerPreferences = controlExecutable
-    ? await computerServicePreferences(app.getPath("userData"), stateDirectory)
-    : undefined;
-  const installManagedService = (signal: AbortSignal) =>
-    hasBundledRuntime
-      ? installHostDaemon({
-          executable: bundledRuntime,
-          stateDirectory,
-          service: officialService(),
-          signal,
-        })
-      : Promise.resolve();
-  const probe = (signal: AbortSignal) =>
-    findServingHostDaemon(stateDirectory, signal, app.getVersion());
-
   const loginItem = new LoginItem({
     onChange: () => deps.getWindow()?.view.webContents.send(loginItemChannels.changed),
   });
 
-  const legacy = managed
-    ? undefined
-    : new HostDaemonManager(fileURLToPath(new URL("./host-daemon-process.js", import.meta.url)), {
-        appVersion: app.getVersion(),
-        onStateChange: onHostDaemonChange,
-        onDiagnostic: (event) => processLog.recordHostDaemon(event),
-        probe,
-        ...(hostDaemonRestartDelayMs !== undefined && { restartDelayMs: hostDaemonRestartDelayMs }),
-      });
-  const managedHost = managed
-    ? new ManagedHostDaemon({
-        probe,
-        readHolder: () => readInstanceHolder(stateDirectory),
-        install: installManagedService,
-        onChange: onHostDaemonChange,
-        ...(controlExecutable &&
-          computerPreferences && {
-            controls: {
-              ...computerPreferences,
-              async command(action, signal) {
-                if (action === "uninstall") {
-                  loginItem.set(false);
-                  deps.getWindow()?.view.webContents.send(loginItemChannels.changed);
-                }
-                await changeComputerService({
-                  executable: controlExecutable,
-                  stateDirectory,
-                  service: officialService(),
-                  action,
-                  signal,
-                });
-              },
-              ...(!hasBundledRuntime && {
-                start: (signal) =>
-                  changeComputerService({
-                    executable: controlExecutable,
-                    stateDirectory,
-                    service: officialService(),
-                    action: "start",
-                    signal,
-                  }),
-              }),
-            },
-          }),
-      })
-    : undefined;
-  const hostDaemon = managedHost ?? legacy!;
+  const { bundledRuntime, hasBundledRuntime, unixConnection, unixHost, managedHost, hostDaemon } =
+    await createDesktopHostDaemon({
+      stateDirectory,
+      isDev: dev !== undefined,
+      restartDelayMs: hostDaemonRestartDelayMs,
+      loginItem,
+      onHostDaemonChange,
+      notifyLoginItemChanged: () =>
+        deps.getWindow()?.view.webContents.send(loginItemChannels.changed),
+    });
   function onHostDaemonChange() {
     deps.getWindow()?.view.webContents.send(hostDaemonChangedChannel, hostDaemon.serving);
     deps.refreshTray();
@@ -189,6 +117,7 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   const hostDaemonClient = new HostDaemonClient({
     stateDirectory,
     appVersion: app.getVersion(),
+    unixConnection,
     // In dev mode, `pnpm dev` runs Host daemon on this state directory: connect directly without waiting for host state.
     whenServing: (signal) => (dev ? Promise.resolve() : hostDaemon.whenServing(signal)),
   });
@@ -222,12 +151,13 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     hostRequest(CORE_POWER_PATH, { event, at }).catch((error: unknown) => console.error(error));
   }
   // Do not host a second Host daemon in dev mode: it would race for the state directory with the dev runner's Host daemon (e.g. during dev Host daemon restarts).
-  if (!dev) void hostDaemon.launch();
-  // Only a Desktop-owned utility process needs to stop before the UI exits.
+  if (!dev || unixHost) hostDaemon.launch();
+  // Only a Desktop-owned foreground Host daemon process needs confirmation and shutdown before the UI exits.
   const quitGuard = new QuitGuard({
-    needsConfirmation: () => !!legacy && deps.getTray()?.status.kind === "online",
+    needsConfirmation: () =>
+      Boolean(unixHost?.ownsChild) && deps.getTray()?.status.kind === "online",
     beforeExit: async () => {
-      if (legacy) await legacy.stop();
+      if (unixHost?.ownsChild) await unixHost.stop();
       else if (managedHost?.serving)
         await hostRequest(
           "/api/handoff/presence",
@@ -321,10 +251,11 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   // Terminal data channel (ADR-0028, SIGO-289): directly to Host daemon via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
   // the main process only hands off the port or injects the handshake cookie and never touches terminal bytes.
   const records = new TerminalRecords({
-    openHostedSecureChannel: (port, cookie) => legacy?.openSecureChannel(port, cookie) ?? false,
-    openHosted: (port, cookie) => legacy?.openRecords(port, cookie) ?? false,
-    openHostedFiles: (port, cookie) => legacy?.openFiles(port, cookie) ?? false,
-    openHostedConversations: (port, cookie) => legacy?.openConversations(port, cookie) ?? false,
+    openUnixMux: async (port, lifetime) => {
+      await bridgeRendererMuxPort(port, unixConnection, lifetime);
+      return true;
+    },
+    openUnixRecords: (port, lifetime) => bridgeRendererRecordsPort(port, unixConnection, lifetime),
     window: () => {
       const current = deps.getWindow();
       return (
@@ -368,7 +299,7 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     stateDirectory,
     hostDaemon,
     managedHost,
-    legacy,
+    unixHost,
     hostDaemonClient,
     hostSession,
     environment,

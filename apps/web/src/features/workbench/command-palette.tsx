@@ -262,6 +262,9 @@ export function CommandPalette({
   }
 
   function closeActions() {
+    // Move focus back to the palette search input before unmounting the floating panel so follow-up
+    // chords (like Cmd+K) do not land on document.body while waiting for an animation frame.
+    inputRef.current?.focus();
     search.showActions("");
     focusSearch();
   }

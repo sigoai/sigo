@@ -38,15 +38,23 @@ export async function copyFileText(
   label: string,
   desktopBridge?: DesktopWorkbench,
 ): Promise<void> {
+  if (await copyText(value, "Could not copy path.", desktopBridge)) toast.success(label);
+}
+
+/** Writes `value` to the clipboard; on failure toasts `failure` and resolves `false`. */
+export async function copyText(
+  value: string,
+  failure: string,
+  desktopBridge?: DesktopWorkbench,
+): Promise<boolean> {
   try {
-    if (desktopBridge) {
-      await desktopBridge.clipboard.writeText(value);
-    } else if (navigator.clipboard) {
-      await navigator.clipboard.writeText(value);
-    }
-    toast.success(label);
+    if (desktopBridge) await desktopBridge.clipboard.writeText(value);
+    else await navigator.clipboard.writeText(value);
+    return true;
   } catch {
-    toast.error("Could not copy path.");
+    // The clipboard refused (no permission, insecure context): report it instead of claiming the copy.
+    toast.error(failure);
+    return false;
   }
 }
 

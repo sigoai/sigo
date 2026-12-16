@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:0b3ed6afa2cbfba8`
+- Source hash: `sha256:e93f77e8b6242793`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -398,6 +398,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “SIGO-13 wrap-up”
 - “View”
 - “Terminal · Chat · Changes”
+- “Chat view”
+- “Normal · Detailed”
 - “Split right”
 - “⌘D”
 - “Split down”

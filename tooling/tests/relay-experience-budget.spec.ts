@@ -117,13 +117,19 @@ async function trackWorkbenchPaint(
           ? visible(offlineMarker) && visible(cachedSpaceRow)
           : document.querySelector(ready) && visible(scene) && !visible(offlineMarker);
       const observer = new MutationObserver(() => {
-        if (!performance.getEntriesByName(start).length || !readyToPaint()) return;
+        const clickStart = performance.getEntriesByName(start).at(-1)?.startTime ?? 0;
+        if (!clickStart || !readyToPaint()) return;
         observer.disconnect();
         requestAnimationFrame((frameStart) => {
           if (!readyToPaint()) return;
           // Confirm the milestone survived a render opportunity before reporting that frame.
-          requestAnimationFrame(() => {
-            if (readyToPaint()) performance.mark(painted, { startTime: frameStart });
+          // If an offline snapshot mounts synchronously inside the click's vsync, frameStart precedes clickStart.
+          requestAnimationFrame((confirmStart) => {
+            if (readyToPaint()) {
+              performance.mark(painted, {
+                startTime: frameStart > clickStart ? frameStart : confirmStart,
+              });
+            }
           });
         });
       });

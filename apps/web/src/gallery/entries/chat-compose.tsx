@@ -2,7 +2,12 @@ import type * as React from "react";
 
 import { ChatComposer, MessageComposer, RequestCard } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
-import { GALLERY_REQUEST, GALLERY_REQUEST_OPTIONS, GALLERY_REQUEST_QUESTION } from "../fixtures.ts";
+import {
+  GALLERY_CHAT_COMPOSER,
+  GALLERY_REQUEST,
+  GALLERY_REQUEST_OPTIONS,
+  GALLERY_REQUEST_QUESTION,
+} from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 import { REQUEST_MODES } from "./chat-stream.tsx";
 
@@ -117,7 +122,27 @@ function MessageComposerGallery() {
   );
 }
 
+/**
+ * ChatComposer `state=plus` (decision 0151): the `+` menu open above the box, in the look of the composer's own menus.
+ * Its own entry, since an open menu takes focus from the rest of the page.
+ */
+function ChatComposerPlusGallery() {
+  return (
+    <GalleryState title="Chat composer" code="state=plus">
+      <div className="flex h-50 w-160 flex-col justify-end bg-surface-card p-3">
+        <ChatComposer
+          {...GALLERY_CHAT_COMPOSER}
+          agentName="Claude Code"
+          plusMenuOpen
+          onSend={noop}
+        />
+      </div>
+    </GalleryState>
+  );
+}
+
 export const chatComposeEntries = {
+  "chat-composer-plus": { covers: [ChatComposer], render: ChatComposerPlusGallery },
   "message-composer": { covers: [MessageComposer], render: MessageComposerGallery },
   "request-card": { covers: [RequestCard, ChatComposer], render: RequestCardGallery },
 } satisfies GalleryGroup;

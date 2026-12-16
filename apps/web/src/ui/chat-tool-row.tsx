@@ -5,28 +5,18 @@ import type {
   ChatToolOpen,
   ChatToolSpan,
 } from "@sigo/conversations/headless";
-import { Braces, ChevronRight, Clock, File, Pencil, Search, SquareTerminal } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type * as React from "react";
 
 import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
-import { statusTone } from "./status-badge.tsx";
 
-// One tool call in the Chat stream (decisions 0030, 0088): a 28px row that expands in place to a quiet body.
+// One tool call in the Chat stream (decisions 0030, 0088, 0148): a quiet line of text that expands in place to a body.
 
 /** Colours the lines of a file excerpt; returns undefined to draw them plain. */
 type RenderToolLines = (lines: readonly ChatToolLine[], path: string) => React.ReactNode;
-
-const TOOL_ICONS = {
-  command: SquareTerminal,
-  file: File,
-  edit: Pencil,
-  search: Search,
-  thinking: Clock,
-  other: Braces,
-} as const;
 
 const STATUS_TEXT = {
   running: ", running",
@@ -49,9 +39,38 @@ function diffPreview(lines: readonly ChatToolLine[]) {
   return { shown, more: body.length - shown.length };
 }
 
-/** The 28px line a tool row and a tool group share (decisions 0030, 0101). */
+/**
+ * The line a tool row, a tool group, the plan and the changes share (decisions 0101, 0148): text first and aligned with
+ * the reply, 14/20 in fg-subtle, without a leading chevron or icon; a chevron after the words says it opens. Its words
+ * never stretch, so the chevron follows them.
+ */
 const CHAT_TOOL_ROW_CLASS =
-  "flex h-7 w-full items-center gap-2 rounded-row border-0 px-2 text-left text-label text-fg-muted";
+  "flex h-5 w-full items-center gap-1.5 border-0 bg-transparent p-0 text-left text-body-lg text-fg-subtle";
+
+/** A line that opens: its words darken on hover and while it is open. */
+const CHAT_TOOL_ROW_ACTION =
+  "cursor-pointer rounded-inner hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
+
+/** The chevron after a line's words: right when closed, down when open. */
+function ChatRowChevron({ open }: { open: boolean }) {
+  return (
+    <ChevronRight
+      aria-hidden="true"
+      strokeWidth={2}
+      className={cn("size-2.5 flex-none", open && "rotate-90")}
+    />
+  );
+}
+
+/** A diff's added and removed counts, `+18 −4`, in the line's own size. */
+function ChatDiffCounts({ added, removed }: { added: number; removed: number }) {
+  return (
+    <span className="flex flex-none gap-1.5 tabular-nums">
+      <span className="text-fg-diff-added">+{added}</span>
+      <span className="text-fg-diff-removed">{`−${removed}`}</span>
+    </span>
+  );
+}
 
 function ChatToolRow({
   tool,
@@ -64,58 +83,35 @@ function ChatToolRow({
   onOpen?: ((open: ChatToolOpen) => void) | undefined;
 }) {
   const [expanded, setExpanded] = useState(tool.defaultExpanded ?? false);
-  const Icon = TOOL_ICONS[tool.kind];
   const expandable = (tool.thoughts?.length ?? 0) > 0 || tool.block !== undefined;
   // A closed edit that went through shows its first changed lines; the rest opens in place (decision 0119).
   const preview =
     !expanded && tool.kind === "edit" && tool.status === "done" && tool.block
       ? diffPreview(tool.block.lines)
       : undefined;
+  // Only a failed call's outcome is danger, after what it acted on: its command, else its summary (decision 0151).
+  const outcome = tool.outcome ? (
+    <span className="flex-none text-danger">{tool.outcome}</span>
+  ) : undefined;
+  const summary = tool.summary ? (
+    <span className="min-w-0 truncate">{tool.summary}</span>
+  ) : undefined;
+  const [first, second] = tool.command === undefined ? [summary, outcome] : [outcome, summary];
   const content = (
     <>
-      <ChevronRight
-        aria-hidden="true"
-        strokeWidth={2}
-        className={cn(
-          "size-2.5 flex-none text-fg-subtle",
-          expanded && "rotate-90",
-          !expandable && "invisible",
-        )}
-      />
-      {/* Status sits on the kind icon, where the eye starts (decision 0098): a spinner while running, danger when it
-          failed; done and interrupted stay plain because the summary already ends with the result or the reason. */}
-      {tool.status === "running" ? (
-        <Spinner className={cn("size-3.25 flex-none", statusTone("active"))} />
-      ) : (
-        <Icon
-          aria-hidden="true"
-          strokeWidth={1.75}
-          className={cn(
-            "size-3.25 flex-none",
-            tool.status === "failed" ? "text-danger" : "text-fg-muted",
-          )}
-        />
-      )}
-      <span
-        className={cn(
-          "min-w-0 shrink-0 truncate text-fg",
-          tool.kind === "command" && "max-w-1/2 font-mono",
-        )}
-      >
-        {tool.label}
-      </span>
-      {/* On an open row's fill-hover, fg-subtle reads 4.45:1 in dark (WCAG 1.4.3); fg-muted keeps it legible. */}
-      <span
-        className={cn("min-w-0 flex-1 truncate", expanded ? "text-fg-muted" : "text-fg-subtle")}
-      >
-        {tool.summary}
-      </span>
-      {tool.counts && (
-        <span className="flex flex-none gap-1.5 font-mono text-caption">
-          <span className="text-fg-diff-added">+{tool.counts.added}</span>
-          <span className="text-fg-diff-removed">{`−${tool.counts.removed}`}</span>
+      {/* A running call ends with a spinner, after its words (decision 0148). */}
+      <span className="flex-none">{tool.label}</span>
+      {tool.command !== undefined && (
+        <span className="max-w-1/2 min-w-0 shrink-0 truncate font-mono text-body">
+          {tool.command}
         </span>
       )}
+      {first}
+      {first && second && <span>{" · "}</span>}
+      {second}
+      {tool.counts && <ChatDiffCounts added={tool.counts.added} removed={tool.counts.removed} />}
+      {tool.status === "running" && <Spinner className="size-3 flex-none" />}
+      {expandable && <ChatRowChevron open={expanded} />}
       {tool.status && <span className="sr-only">{STATUS_TEXT[tool.status]}</span>}
     </>
   );
@@ -126,11 +122,7 @@ function ChatToolRow({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
-          className={cn(
-            CHAT_TOOL_ROW_CLASS,
-            "cursor-pointer hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none",
-            expanded ? "bg-fill-hover" : "bg-transparent",
-          )}
+          className={cn(CHAT_TOOL_ROW_CLASS, CHAT_TOOL_ROW_ACTION, expanded && "text-fg-muted")}
         >
           {content}
         </button>
@@ -141,7 +133,7 @@ function ChatToolRow({
         <div
           role="region"
           aria-label={`${tool.block.label}, first ${preview.shown.length} lines`}
-          className="ml-6.5 overflow-hidden rounded-row bg-fill-faint font-mono text-body-sm text-fg-muted shadow-[inset_0_0_0_0.5px_var(--line-hair)]"
+          className="overflow-hidden rounded-row bg-fill-faint font-mono text-body-sm text-fg-muted shadow-[inset_0_0_0_0.5px_var(--line-hair)]"
         >
           <div className={cn("pt-1.5", preview.more === 0 && "pb-1.5")}>
             {(tool.block.path && renderLines?.(preview.shown, tool.block.path)) ?? (
@@ -160,7 +152,7 @@ function ChatToolRow({
         </div>
       )}
       {expanded && tool.thoughts && tool.thoughts.length > 0 && (
-        <div className="ml-6.5 flex flex-col gap-1.5 py-0.5 pl-3 text-body-sm text-fg-muted shadow-[inset_1px_0_0_var(--line-hair)]">
+        <div className="flex flex-col gap-1.5 py-0.5 pl-3 text-body-sm text-fg-muted shadow-[inset_1px_0_0_var(--line-hair)]">
           {tool.thoughts.map((thought, index) => (
             // oxlint-disable-next-line react/no-array-index-key -- Paragraphs of one finished thought never reorder.
             <p key={index} className="m-0 whitespace-pre-wrap">
@@ -208,12 +200,12 @@ function ChatToolBody({
         // Long lines scroll sideways, so the surface takes keyboard focus.
         tabIndex={0}
         {...thinScrollPointer}
-        className="thin-scroll ml-6.5 overflow-x-auto rounded-row bg-fill-faint font-mono text-body-sm text-fg-muted shadow-[inset_0_0_0_0.5px_var(--line-hair)] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        className="thin-scroll overflow-x-auto rounded-row bg-fill-faint font-mono text-body-sm text-fg-muted shadow-[inset_0_0_0_0.5px_var(--line-hair)] focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
         <div className="w-max min-w-full py-1.5">{coloured ?? <ChatToolLines lines={lines} />}</div>
       </div>
       {hasFooter && (
-        <div className="ml-6.5 flex items-center gap-2 text-caption text-fg-subtle">
+        <div className="flex items-center gap-2 text-caption text-fg-subtle">
           <span className="min-w-0 flex-1">
             {block.lead && <span className={cn(failed && "text-danger")}>{block.lead}</span>}
             {block.rest}
@@ -301,5 +293,13 @@ function ChatToolLines({
   ));
 }
 
-export { CHAT_TOOL_ROW_CLASS, ChatToolBody, ChatToolLines, ChatToolRow };
+export {
+  CHAT_TOOL_ROW_ACTION,
+  CHAT_TOOL_ROW_CLASS,
+  ChatDiffCounts,
+  ChatRowChevron,
+  ChatToolBody,
+  ChatToolLines,
+  ChatToolRow,
+};
 export type { ChatTool, ChatToolBlock, ChatToolLine, ChatToolOpen, ChatToolSpan, RenderToolLines };

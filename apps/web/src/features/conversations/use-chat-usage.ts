@@ -1,9 +1,4 @@
-import {
-  AGY_BRIDGE_APP,
-  ANTIGRAVITY_APP,
-  CLAUDE_CODE_APP,
-  CODEX_APP,
-} from "@sigo/conversations/contract";
+import { chatAgent } from "@sigo/conversations/contract";
 import {
   AGENT_LIMITS_PATH,
   agentLimitsResponseSchema,
@@ -20,13 +15,6 @@ import { useNow } from "../workbench/use-now.ts";
 
 // The usage ring under a pane's Chat composer (decision 0119, ADR-0053): the Agent limits the terminal's agent last
 // reported on its computer.
-
-const LIMIT_AGENTS: Readonly<Record<string, AgentLimitAgent>> = {
-  [CLAUDE_CODE_APP]: "claude-code",
-  [CODEX_APP]: "codex",
-  [AGY_BRIDGE_APP]: "antigravity",
-  [ANTIGRAVITY_APP]: "antigravity",
-};
 
 const WINDOW_NAMES = {
   session: { name: "5-hour limit", short: "5-hour" },
@@ -80,7 +68,7 @@ export function useChatUsage(
   app: string | null | undefined,
   shown: boolean,
 ): ChatUsage | undefined {
-  const agent = app ? LIMIT_AGENTS[app] : undefined;
+  const agent: AgentLimitAgent | undefined = chatAgent(app)?.runtime;
   const now = useNow(shown && agent !== undefined);
   const query = useQuery({
     queryKey: queryKeys.environment(environmentKey(client.target), "agent-limits", coreId, agent),

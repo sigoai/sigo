@@ -56,9 +56,13 @@ export class LiveActivityReporter {
     const gateway = this.gateway;
     const service = gateway?.service();
     const projected = source.current();
-    if (!gateway || !projected) return;
+    const botLive = botSource?.liveActivity();
+    const botRunning = botLive?.running ?? 0;
+    const botWaiting = botLive?.waiting ?? 0;
+    const hasBots = botRunning > 0 || botWaiting > 0;
+    if (!gateway || (!projected && !hasBots && !this.reported)) return;
     const now = Date.now();
-    const entries = projected.inbox.entries.filter(({ mark }) => !mark.muted);
+    const entries = (projected?.inbox.entries ?? []).filter(({ mark }) => !mark.muted);
     const today = localDay(now);
     this.db.prepare("DELETE FROM done_turns WHERE day <> ?").run(today);
     const done = this.db.prepare("INSERT OR IGNORE INTO done_turns (day, turn) VALUES (?, ?)");
@@ -77,10 +81,6 @@ export class LiveActivityReporter {
     const waiting = entries
       .filter(({ group, mark }) => group === "attention" && mark.snoozedUntil === null)
       .toSorted(compareInboxEntries);
-    const botLive = botSource?.liveActivity();
-    const botRunning = botLive?.running ?? 0;
-    const botWaiting = botLive?.waiting ?? 0;
-    const hasBots = botRunning > 0 || botWaiting > 0;
     const counts = {
       waiting: Math.min(waiting.length + botWaiting, 9999),
       working: Math.min(

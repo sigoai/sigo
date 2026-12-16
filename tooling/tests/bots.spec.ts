@@ -106,31 +106,122 @@ test.describe("Bots (SIGO-370)", () => {
       }
       const legacyConversation = { ...conversation, items: legacyItems };
       let failure: "incompatible" | "invalid" | "missing" | "connection" | "none" = "incompatible";
-      await page.route(`**${BOT_API_PATHS.get}`, (route) => {
-        expect(route.request().postDataJSON()).toMatchObject({
-          botId,
-          protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
-        });
-        switch (failure) {
-          case "incompatible":
-            return route.fulfill({ json: legacyConversation });
-          case "invalid":
-            return route.fulfill({
-              json: { ...legacyConversation, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
-            });
-          case "missing":
-            return route.fulfill({ status: 404, json: { error: "bot_not_found" } });
-          case "connection":
-            return route.fulfill({ status: 503, json: { error: "computer_unavailable" } });
-          case "none":
-            return route.continue();
+      const interceptBotCall = (
+        path: string,
+        body: unknown,
+      ): { status: number; json: unknown } | null => {
+        if (path === BOT_API_PATHS.get) {
+          expect(body).toMatchObject({
+            botId,
+            protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+          });
+          switch (failure) {
+            case "incompatible":
+              return { status: 200, json: legacyConversation };
+            case "invalid":
+              return {
+                status: 200,
+                json: { ...legacyConversation, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
+              };
+            case "missing":
+              return { status: 404, json: { error: "bot_not_found" } };
+            case "connection":
+              return { status: 503, json: { error: "computer_unavailable" } };
+            case "none":
+              return null;
+          }
         }
-      });
-      await page.route(`**${BOT_API_PATHS.stream}`, (route) =>
-        failure === "none"
-          ? route.continue()
-          : route.fulfill({ status: 503, json: { error: "computer_unavailable" } }),
+        if (path === BOT_API_PATHS.stream) {
+          return failure === "none"
+            ? null
+            : { status: 503, json: { error: "computer_unavailable" } };
+        }
+        return null;
+      };
+      // Intercept both direct HTTP routes (legacy oRPC) and channel-worker MessagePort requests (proto mux).
+      await page.exposeFunction("__sigoInterceptBotRequest", interceptBotCall);
+      await page.addInitScript(
+        ([getPath, streamPath]) => {
+          const nativePost = MessagePort.prototype.postMessage;
+          const encoder = new TextEncoder();
+          Reflect.set(
+            MessagePort.prototype,
+            "postMessage",
+            function (
+              this: MessagePort,
+              data: unknown,
+              transfer?: Transferable[] | StructuredSerializeOptions,
+            ) {
+              const forward = () => {
+                if (Array.isArray(transfer)) nativePost.call(this, data, { transfer });
+                else nativePost.call(this, data, transfer);
+              };
+              if (
+                !data ||
+                typeof data !== "object" ||
+                !("kind" in data) ||
+                data.kind !== "request" ||
+                !("path" in data) ||
+                (data.path !== getPath && data.path !== streamPath)
+              ) {
+                return forward();
+              }
+              const peer = (Array.isArray(transfer) ? transfer : transfer?.transfer)?.[0];
+              if (!(peer instanceof MessagePort)) return forward();
+              const reqPath = data.path;
+              const reqBody = "body" in data ? data.body : undefined;
+              const intercept = Reflect.get(globalThis, "__sigoInterceptBotRequest") as
+                | ((
+                    path: string,
+                    body: unknown,
+                  ) => Promise<{ status: number; json: unknown } | null>)
+                | undefined;
+              if (!intercept) return forward();
+              void intercept(reqPath, reqBody).then((reply) => {
+                if (!reply) {
+                  forward();
+                  return;
+                }
+                const payload = encoder.encode(JSON.stringify(reply.json));
+                let delivered = false;
+                peer.addEventListener("message", ({ data: msg }: MessageEvent<unknown>) => {
+                  if (!msg || typeof msg !== "object" || !("kind" in msg)) return;
+                  if (msg.kind === "pull" && !delivered) {
+                    delivered = true;
+                    const buffer = payload.slice().buffer;
+                    nativePost.call(peer, { kind: "data", bytes: buffer }, { transfer: [buffer] });
+                    nativePost.call(peer, { kind: "end" }, {});
+                    peer.close();
+                  } else if (msg.kind === "cancel") {
+                    delivered = true;
+                    peer.close();
+                  }
+                });
+                peer.start();
+                nativePost.call(peer, { kind: "sent" }, {});
+                nativePost.call(
+                  peer,
+                  {
+                    kind: "head",
+                    status: reply.status,
+                    headers: { "content-type": "application/json" },
+                  },
+                  {},
+                );
+              });
+            },
+          );
+        },
+        [BOT_API_PATHS.get, BOT_API_PATHS.stream] as const,
       );
+      await page.route(`**${BOT_API_PATHS.get}`, (route) => {
+        const reply = interceptBotCall(BOT_API_PATHS.get, route.request().postDataJSON());
+        return reply ? route.fulfill({ status: reply.status, json: reply.json }) : route.continue();
+      });
+      await page.route(`**${BOT_API_PATHS.stream}`, (route) => {
+        const reply = interceptBotCall(BOT_API_PATHS.stream, undefined);
+        return reply ? route.fulfill({ status: reply.status, json: reply.json }) : route.continue();
+      });
       await localEnv.signIn(page);
       const botUrl = `${localEnv.href}/bots/${botId}`;
       const cases = [

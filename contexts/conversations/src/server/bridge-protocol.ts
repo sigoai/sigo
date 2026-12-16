@@ -5,7 +5,7 @@ import {
 } from "@sigo/terminals/contract";
 import { z } from "zod";
 
-import { AGY_BRIDGE_APP } from "../contract/agents.ts";
+import { CHAT_AGENTS, chatAgent } from "../contract/agents.ts";
 import type { ConversationUnavailableReason } from "../contract/availability.ts";
 import { conversationEntrySchema, type ConversationEntry } from "../contract/entry.ts";
 import {
@@ -22,13 +22,13 @@ import {
 // the conversation on a local socket named by its process ID, where Host daemon finds it from the terminal's
 // `foreground.pid`. One JSON message per line each way.
 
-/** An ACP agent the bridge can drive: one entry per agent, after a check of that vendor's terms. */
+/** An ACP agent the bridge drives: a `bridge` entry of the agent registry, added after a check of that vendor's terms. */
 export interface BridgeAgent {
   /** `status.app` the bridge reports for it over OSC 7501. */
   readonly app: string;
   /** Shown in the bridge's terminal view. */
   readonly name: string;
-  /** Starts the agent speaking ACP on stdio. In `BRIDGE_AGENTS` it starts with the command name; see `bridgeAgentAt`. */
+  /** Starts the agent speaking ACP on stdio. In the registry it starts with the command name; see `bridgeAgentAt`. */
   readonly command: readonly string[];
   /**
    * Versions the bridge drives (ADR-0012 fail safe): `command` prints the agent's version; outside `from` (inclusive)
@@ -43,15 +43,17 @@ export interface BridgeAgent {
     | undefined;
 }
 
-export const BRIDGE_AGENTS: Readonly<Record<string, BridgeAgent>> = {
-  // Probed with agy 1.5.27 (docs/prototypes/chat-view/FINDINGS.md).
-  agy: {
-    app: AGY_BRIDGE_APP,
-    name: "Antigravity",
-    command: ["agy", "acp"],
-    versions: { command: ["agy", "--version"], from: [1, 5, 0], below: [2, 0, 0] },
-  },
-};
+/** The agent `sigo chat <app>` drives, by the bridge app it reports, if the bridge drives one. */
+export function bridgeAgent(app: string): BridgeAgent | undefined {
+  const agent = chatAgent(app);
+  if (agent?.source !== "bridge" || !agent.acp) return undefined;
+  return { app: agent.app, name: agent.name, ...agent.acp };
+}
+
+/** The apps `sigo chat` takes. */
+export const BRIDGE_APPS: readonly string[] = CHAT_AGENTS.flatMap((agent) =>
+  agent.source === "bridge" ? [agent.app] : [],
+);
 
 /**
  * The bridge agent started by `executable`, the absolute path host runtime discovery found in the login shell, for
@@ -71,11 +73,6 @@ export type BridgeUnavailable = Extract<
   ConversationUnavailableReason,
   "unsupported_agent_version" | "agent_signed_out"
 >;
-
-/** The bridge agent reporting `app`, if any. */
-export function bridgeAgentFor(app: string | undefined): BridgeAgent | undefined {
-  return Object.values(BRIDGE_AGENTS).find((agent) => agent.app === app);
-}
 
 /**
  * The bridge to Host daemon: the conversation so far on connect, then what it adds; a prompt's receipt. Instead of

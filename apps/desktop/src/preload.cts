@@ -90,6 +90,13 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     connect: (request: string): void =>
       electron.ipcRenderer.send("secure-channel-connect", request),
   },
+  // Local Host daemon Unix socket RPC bridge (ADR-0072).
+  daemon: {
+    protocol: "proto",
+    hello: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-hello"),
+    status: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-status"),
+    diagnostics: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-diagnostics"),
+  },
   // Terminal data channel: request one from the main process; the reply arrives on window as `{sigo: "terminal-records-link"}` (see above).
   terminalRecords: {
     connect: (): void => electron.ipcRenderer.send("terminal-records-connect"),
@@ -123,6 +130,8 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
       electron.ipcRenderer.invoke("desktop-file-open", path),
     revealInFolder: (path: string): Promise<unknown> =>
       electron.ipcRenderer.invoke("desktop-file-reveal", path),
+    openFolder: (path: string): Promise<unknown> =>
+      electron.ipcRenderer.invoke("desktop-folder-open", path),
   },
   // Account: the renderer receives display state only; session tokens stay in the main process.
   account: (): Promise<unknown> => electron.ipcRenderer.invoke("account-state"),

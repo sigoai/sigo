@@ -12,10 +12,9 @@ export type ChatBackgroundItem =
   | { readonly id: string; readonly agent: ChatSubagent }
   | { readonly id: string; readonly tool: ChatTool };
 
-/** Every background item in the entries, a finished turn's folded steps included, in the order they started. */
+/** Every background item in the entries, in the order they started. */
 export function chatBackgroundItems(entries: readonly ChatEntry[]): ChatBackgroundItem[] {
   return entries.flatMap((entry): ChatBackgroundItem[] => {
-    if (entry.kind === "work") return chatBackgroundItems(entry.entries);
     if (entry.kind === "subagent")
       return entry.agent.background ? [{ id: entry.id, agent: entry.agent }] : [];
     if (entry.kind === "tools")

@@ -384,6 +384,8 @@ test("Create menu keeps keyboard focus during checks and keeps the last known ag
     await create.press("Enter");
     await expect(terminal).toBeFocused();
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: /^New Scratch Terminal/ })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     const claude = group.getByRole("menuitem", { name: /^Claude Code/ });
     await expect(claude).toBeFocused();
     await expect.poll(api.held).toBe(2);

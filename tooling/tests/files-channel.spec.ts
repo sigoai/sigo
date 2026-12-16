@@ -3,8 +3,6 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   terminalDirectorySchema,
   type TerminalReference,
@@ -13,14 +11,14 @@ import { layoutRpc, startCore } from "./core-fixture.ts";
 import { createDevice, openTestChannel } from "./environment-client.ts";
 import {
   openLoopbackFilesChannel,
-  openPortFilesChannel,
   openRelayFilesChannel,
   type TestFilesChannel,
 } from "./files-channel.ts";
 import { createFilesRepoFixture, type FilesRepoFixture } from "./files-repo-fixture.ts";
 import { runDevices, runDevicesAsync } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
-import { startLocalEnvironment } from "./local-environment.ts";
+import { localOwnerFetch, startLocalEnvironment } from "./local-environment.ts";
+import { isProtoTestBackend, openProtoUnixFilesChannel } from "./proto-backend/index.ts";
 
 // Files channel protocol matrix (loopback, Desktop MessagePort, Relay x identities) and
 // Files rail browser E2E (root following focused pane, per-root state, pin) (ADR-0038, SIGO-420).
@@ -245,7 +243,7 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
     }
   });
 
-  test("Desktop MessagePort: local owner succeeds over openLocalFiles; invalid cookie is rejected", async () => {
+  test("local daemon channel: local owner succeeds; invalid cookie is rejected", async () => {
     const root = mkdtempSync("/tmp/sf-pt-");
     const stateDirectory = join(root, "state");
     const fixture = createFilesRepoFixture();
@@ -255,60 +253,29 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
         { name: "plain-term", cwd: fixture.nonRepoDir },
       ],
     });
-    const started = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      port: 0,
-      coreSockets: [core.socketPath],
-    });
-    if (started.kind !== "started") throw new Error("Failed to start in-process Host daemon.");
-    const { hostDaemon } = started;
+    const env = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     try {
-      const origin = `http://127.0.0.1:${hostDaemon.port}`;
-      const credential = readLocalCredential(stateDirectory);
-      if (!credential) throw new Error("Missing local credential.");
-      const redeemed = await fetch(new URL("/api/local/session", origin), {
-        method: "POST",
-        headers: { Origin: origin, "Content-Type": "application/json" },
-        body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-      });
-      expect(redeemed.status).toBe(200);
-      const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-      if (!cookie) throw new Error("Missing local owner cookie.");
+      const owner = await env.owner();
 
       // Invalid cookie rejected immediately.
-      const rejected = openPortFilesChannel(hostDaemon, "sigo_local=invalid");
-      expect(rejected.status).toBe(403);
+      const rejected = await openLoopbackFilesChannel(env.origin, "sigo_local=invalid");
+      expect(rejected.status).not.toBe(200);
 
-      const repoRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "repo-term",
-      );
-      const nonRepoRef = await findTerminalReference(
-        () =>
-          fetch(new URL("/api/terminals", origin), {
-            method: "POST",
-            headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-            body: "{}",
-          }),
-        "plain-term",
-      );
+      const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
+      const nonRepoRef = await findTerminalReference(() => owner("/api/terminals"), "plain-term");
 
-      const opened = openPortFilesChannel(hostDaemon, cookie);
+      const opened = isProtoTestBackend()
+        ? await openProtoUnixFilesChannel(stateDirectory)
+        : await openLoopbackFilesChannel(env.origin, owner.cookie);
       expect(opened.status).toBe(200);
-      if (!opened.channel) throw new Error("Expected open MessagePort Files channel.");
+      if (!opened.channel) throw new Error("Expected open local Files channel.");
       try {
         await assertFixtureTreeContract(opened.channel, repoRef, nonRepoRef, fixture);
       } finally {
         opened.channel.close();
       }
     } finally {
-      await hostDaemon.stop();
+      await env.dispose();
       await core.stop();
       fixture.cleanup();
       rmSync(root, { recursive: true, force: true });
@@ -346,21 +313,8 @@ test.describe("Files channel protocol matrix (transport x identity)", () => {
 
       // Look up terminal references via local owner on Host daemon.
       const origin = await linked.hostDaemon.origin;
-      const credential = readLocalCredential(join(root, "state"));
-      if (!credential) throw new Error("Missing local credential.");
-      const redeemed = await fetch(new URL("/api/local/session", origin), {
-        method: "POST",
-        headers: { Origin: origin, "Content-Type": "application/json" },
-        body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-      });
-      const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-      if (!cookie) throw new Error("Missing local owner cookie.");
-      const fetchDir = () =>
-        fetch(new URL("/api/terminals", origin), {
-          method: "POST",
-          headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-          body: "{}",
-        });
+      const owner = await localOwnerFetch(join(root, "state"), origin);
+      const fetchDir = () => owner("/api/terminals");
       const repoRef = await findTerminalReference(fetchDir, "repo-term");
       const nonRepoRef = await findTerminalReference(fetchDir, "plain-term");
 

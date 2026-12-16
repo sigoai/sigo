@@ -42,7 +42,7 @@ Facts verified locally and against vendor docs (2026-11-27, see [agent chat sour
 - **One writer per agy conversation.** agy has no lock, so Companion keeps at most one bridge per conversation, and a bridge opens only conversations it created; Sigo never offers to open an agy conversation started elsewhere. If a user opens a bridge's conversation with `agy` outside Sigo, turns can still be lost, and Sigo cannot detect it.
 - **New shared `conversations` context** at the same layer as `terminals`:
   - `/contract`: wire message models and stream events.
-  - `/server`: per-agent transcript adapters, the bridge's ACP client, and a React-free projection service.
+  - `/server`: per-agent transcript adapters, the bridge's ACP client, and a React-free projection service. [ADR-0078](./0078-chat-layers-registry-adapters-display.md) splits this into an agent registry, one adapter folder per agent and a shared display layer.
   - `/client`: subscription, pagination, and merge logic.
 
   It depends on `terminals` (`TerminalAddress`, `status.app`, `foreground`), with no reverse dependency.

@@ -103,10 +103,13 @@ export function ChatSubagentGroup({
               <Text
                 numberOfLines={1}
                 className={
-                  tool.mono ? "shrink font-mono text-caption text-fg" : "shrink text-label text-fg"
+                  tool.command === undefined
+                    ? "shrink text-label text-fg"
+                    : "shrink font-mono text-caption text-fg"
                 }
               >
-                {tool.label}
+                {/* The phone row names a command by itself, as its board draws it (IOSChat) */}
+                {tool.command ?? tool.label}
               </Text>
               <Text numberOfLines={1} className="min-w-0 flex-1 text-label text-fg-subtle">
                 {tool.summary}

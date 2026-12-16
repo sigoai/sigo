@@ -15,6 +15,6 @@ export default defineConfig({
     setupFiles: ["../../tooling/state-test-setup.ts"],
     name: "terminals",
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "test/**/*.test.ts"],
   },
 });

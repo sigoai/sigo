@@ -218,7 +218,7 @@ test("four terminal color schemes: background and foreground match token palette
         await expect
           .poll(
             async () => {
-              const pixels = await panePixels(canvas);
+              const pixels = await panePixels(viewport);
               if (!pixels) return undefined;
               // The probe prints on the first rows. The center of the terminal grid is blank.
               const x = Math.floor(pixels.width / 2);

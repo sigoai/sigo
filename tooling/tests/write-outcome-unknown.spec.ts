@@ -1,17 +1,28 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import {
-  CoreInputUnavailable,
-  CoreSessionError,
-  CoreSessions,
-  isWriteOutcomeUnknown,
-} from "../../contexts/environment/src/server.ts";
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
+import { compiledSigo } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+
+function runSigoAsync(
+  env: NodeJS.ProcessEnv,
+  args: readonly string[],
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(compiledSigo(), args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code, stdout, stderr }));
+  });
+}
 
 // SIGO-260 E2E acceptance: show unknown write outcome when receipt is lost, strictly forbid auto-replay, reconcile via shared directory after recovery, and reject late stale receipts.
 // Supports both the default protocol fixture and a real isolated `hc` (set `SIGO_TEST_HC=/abs/path/to/hc`).
@@ -21,15 +32,6 @@ const hex = (text: string) => Buffer.from(text).toString("hex");
 function countOccurrences(haystack: string, needle: string): number {
   if (!needle) return 0;
   return haystack.split(needle).length - 1;
-}
-
-async function captureRejection(promise: Promise<unknown>): Promise<unknown> {
-  try {
-    await promise;
-    return undefined;
-  } catch (error) {
-    return error;
-  }
 }
 
 async function seedSpace(socketPath: string, address = "t7") {
@@ -54,130 +56,125 @@ async function seedSpace(socketPath: string, address = "t7") {
   expect(reply.result).toEqual({ version: version + 1 });
 }
 
-test("输入写操作（terminal.keys / terminal.send）：丢弃回执返回结果未知、区分明确拒绝与未发送、断线重连与重订阅零重放", async () => {
+test("terminal write with dropped receipt never auto-replays across core disconnect and reconnect", async () => {
   test.setTimeout(90_000);
   const root = mkdtempSync("/tmp/sigo-write-input-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let proxy: CoreFaultProxy | undefined;
-  let sessions: CoreSessions | undefined;
+  let env: LocalEnvironment | undefined;
 
   try {
-    core = await startCore(join(root, "core"), "write-input-probe", join(root, "upstream.sock"));
+    const realHc = Boolean(process.env.SIGO_TEST_HC);
+    core = await startCore(
+      join(root, "core"),
+      "write-input-probe",
+      join(root, "upstream.sock"),
+      realHc
+        ? undefined
+        : {
+            agent: {
+              state: "blocked",
+              createdMs: 1_000,
+              statusMs: 2_000,
+              turn: 1,
+            },
+          },
+    );
+    const keysFile = join(root, "agent-keys.hex");
+    let agentAddress = "t7";
+    if (realHc) {
+      const agentProbeScript = String.raw`
+import os, select, sys, termios, tty
+path = sys.argv[1]
+fd = sys.stdin.fileno()
+saved = termios.tcgetattr(fd)
+tty.setraw(fd)
+try:
+    sys.stdout.write("\x1b]7501;state=blocked:app=claude-code:kind=question:msg=Q29uZmlybT8=\x1b\\")
+    sys.stdout.flush()
+    while True:
+        r, _, _ = select.select([fd], [], [], 0.05)
+        if r:
+            chunk = os.read(fd, 1024)
+            if not chunk:
+                break
+            with open(path, "a") as f:
+                f.write(chunk.hex())
+finally:
+    termios.tcsetattr(fd, termios.TCSANOW, saved)
+`;
+      const runReply = (await coreRpc(core.socketPath, "terminal.run", {
+        argv: ["python3", "-c", agentProbeScript, keysFile],
+        name: "write-agent-probe",
+        keep: true,
+      })) as { result: { address: string } };
+      agentAddress = runReply.result.address;
+    }
+    await seedSpace(core.socketPath, agentAddress);
+
     proxy = await startCoreFaultProxy(core.socketPath, join(root, "proxy.sock"));
-    sessions = new CoreSessions([proxy.socketPath], {
-      persistent: true,
-      environmentId: "env-write-input",
-    });
+    env = await startLocalEnvironment({ root, coreSocket: proxy.socketPath });
 
-    const [session] = await sessions.list(AbortSignal.timeout(10_000));
-    expect(session).toBeDefined();
-    const initialDir = (await coreRpc(core.socketPath, "terminal.list", { all: true })).result as {
-      terminals: { address: string; name?: string | null; state: string }[];
-    };
-    const probeAddress =
-      initialDir.terminals.find((t) => t.name === "write-input-probe")?.address ??
-      initialDir.terminals.find((t) => t.state === "live")?.address ??
-      "t7";
-    expect(probeAddress).toBe("t7");
-
-    await expect
-      .poll(
-        () =>
-          core!.probe().then(
-            () => true,
-            () => false,
-          ),
-        { timeout: 10_000 },
-      )
-      .toBe(true);
-    const probeBefore = await core.probe();
-
-    // 1. Control A: aborted before send -> outcomeUnknown === false (not sent), core receives 0 calls.
-    const preAborted = AbortSignal.abort(new Error("cancelled before send"));
-    const preAbortError = await captureRejection(
-      session!.input(probeAddress, { keys: ["z"] }, preAborted),
-    );
-    expect(preAbortError).toBeInstanceOf(CoreSessionError);
-    expect(isWriteOutcomeUnknown(preAbortError)).toBe(false);
-    expect(proxy.stats().methodCounts["terminal.keys"] ?? 0).toBe(0);
-
-    // 2. Control B: explicit core rejection (nonexistent terminal) -> CoreInputUnavailable (not outcomeUnknown).
-    const missingError = await captureRejection(
-      session!.input("t9999", { keys: ["q"] }, AbortSignal.timeout(5_000)),
-    );
-    expect(missingError).toBeInstanceOf(CoreInputUnavailable);
-    expect(isWriteOutcomeUnknown(missingError)).toBe(false);
-
-    // 3. Fault injection: drop receipt after terminal.keys is sent -> caller gets outcomeUnknown = true.
-    const keysBefore = proxy.stats().methodCounts["terminal.keys"] ?? 0;
-    const droppedKeys = proxy.dropNextReply("terminal.keys");
-    const keysPending = captureRejection(
-      session!.input(probeAddress, { keys: ["k"] }, AbortSignal.timeout(5_000)),
-    );
-    await droppedKeys;
-    // Immediately drop the connection to verify the in-flight write enters outcomeUnknown at once and reconnect/resubscribe never auto-replays.
-    proxy.closeAllConnections();
-    const keysError = await keysPending;
-    expect(isWriteOutcomeUnknown(keysError)).toBe(true);
-
-    // Wait for shared session to reconnect automatically to a new generation and resubscribe to the event stream.
+    // Wait for `sigo agent list --json` to project the waiting agent and get its selector.
+    let agentSelector: string | undefined;
     await expect
       .poll(
         async () => {
-          const latest = await sessions!.list(AbortSignal.timeout(5_000)).catch(() => []);
-          return (
-            latest[0]?.status?.state === "connected" && (latest[0]?.status?.generation ?? 0) >= 2
+          const listOut = await runSigoAsync(env!.env, ["agent", "list", "--json"]);
+          if (listOut.code !== 0) return undefined;
+          const listed = JSON.parse(listOut.stdout) as {
+            agents: { address?: string; name?: string | null; selector: string; state?: string }[];
+          };
+          const match = listed.agents.find(
+            (a) => a.address === agentAddress && a.state === "Needs you",
           );
+          agentSelector = match?.selector;
+          return agentSelector;
         },
         { timeout: 15_000 },
       )
-      .toBe(true);
+      .toBeTruthy();
 
-    // Probe and fault proxy counters jointly prove: terminal.keys ran exactly once with zero replay across reconnect and resubscribe.
-    await expect
-      .poll(async () => countOccurrences((await core!.probe()).keys, hex("k")), { timeout: 10_000 })
-      .toBe(1);
-    expect((proxy.stats().methodCounts["terminal.keys"] ?? 0) - keysBefore).toBe(1);
+    // Missing agent returns a clear non-zero CLI failure without touching the probe.
+    const missing = await runSigoAsync(env.env, [
+      "agent",
+      "reply",
+      "local/missing/t9999",
+      "nope",
+      "--json",
+    ]);
+    expect(missing.code).not.toBe(0);
 
-    // 4. Fault injection: drop/hold receipt after terminal.send is sent (late/timeout) -> no replay and probe receives the bytes exactly once.
-    const [recoveredSession] = await sessions.list(AbortSignal.timeout(10_000));
-    expect(recoveredSession).toBeDefined();
+    // Fault injection: drop the core reply after `terminal.send` reaches upstream, then cut connections.
     const sendToken = "ONCE260";
     const sendBefore = proxy.stats().methodCounts["terminal.send"] ?? 0;
-    const heldSend = proxy.holdNextReply("terminal.send");
-    const sendPending = captureRejection(
-      recoveredSession!.input(probeAddress, { text: sendToken }, AbortSignal.timeout(300)),
-    );
-    await heldSend.held;
-    const sendError = await sendPending;
-    expect(isWriteOutcomeUnknown(sendError)).toBe(true);
-
-    // Release the late stale receipt and trigger another disconnect/reconnect to verify the stale receipt is safely discarded and probe still holds the bytes exactly once.
-    heldSend.release();
+    const dropped = proxy.dropNextReply("terminal.send");
+    const cliDone = runSigoAsync(env.env, ["agent", "reply", agentSelector!, sendToken, "--json"]);
+    await dropped;
     proxy.closeAllConnections();
+    const cliResult = await cliDone;
+    expect(cliResult.code).not.toBe(0);
+
+    // Probe file (or protocol fixture probe) and fault proxy counters jointly prove: terminal.send ran exactly once with zero replay across reconnect.
     await expect
       .poll(
         async () => {
-          const latest = await sessions!.list(AbortSignal.timeout(5_000)).catch(() => []);
-          return (
-            latest[0]?.status?.state === "connected" && (latest[0]?.status?.generation ?? 0) >= 3
-          );
+          if (!realHc) {
+            return countOccurrences((await core!.probe()).keys, hex(sendToken));
+          }
+          try {
+            return countOccurrences(readFileSync(keysFile, "utf8"), hex(sendToken));
+          } catch {
+            return 0;
+          }
         },
-        { timeout: 15_000 },
+        { timeout: 10_000 },
       )
-      .toBe(true);
-
-    await expect
-      .poll(async () => countOccurrences((await core!.probe()).keys, hex(sendToken)), {
-        timeout: 10_000,
-      })
       .toBe(1);
-    const probeAfter = await core.probe();
-    expect(probeAfter.pid).toBe(probeBefore.pid);
     expect((proxy.stats().methodCounts["terminal.send"] ?? 0) - sendBefore).toBe(1);
   } finally {
     await cleanUp(
-      () => sessions?.close(),
+      () => env?.dispose(),
       () => proxy?.stop(),
       () => core?.stop(),
       () => rmSync(root, { recursive: true, force: true }),

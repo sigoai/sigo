@@ -8,6 +8,7 @@ import {
   type TopicState,
 } from "@sigo/relay/channel-client";
 import type { DeviceKey, TopicCursor } from "@sigo/relay/contract";
+import type { Session, StreamOptions } from "@sigo/secure-channel";
 
 import type { DesktopSecureChannelLink } from "../desktop/secure-channel-link.ts";
 import {
@@ -21,6 +22,7 @@ import {
   type WorkbenchChannelScope,
 } from "./channel-port.ts";
 import { RemoteAccessRefused, type RemoteRefusal } from "./remote-refusal.ts";
+import { createWorkerProtoSession } from "./worker-proto-session.ts";
 
 let workerPort: MessagePort | undefined;
 
@@ -91,6 +93,8 @@ export interface WebChannelAttachment {
     state: ChannelState;
   };
   cancelApproval(signal: AbortSignal): Promise<void>;
+  /** Session proxy opening raw Protobuf mux streams over the shared channel Worker. */
+  protoSession(): Session;
   probe(): void;
   demand?(value: PrewarmIntent | "current"): void;
   detach(): void;
@@ -249,6 +253,22 @@ export function attachWebChannel(
     return port1;
   }
 
+  function protoStreamPort(options: StreamOptions): MessagePort {
+    signal.throwIfAborted();
+    const { port1, port2 } = new MessageChannel();
+    send(
+      {
+        kind: "proto-stream",
+        id,
+        priority: options.priority,
+        ...(options.compressible !== undefined && { compressible: options.compressible }),
+        ...(options.metadata !== undefined && { metadata: Array.from(options.metadata) }),
+      },
+      [port2],
+    );
+    return port1;
+  }
+
   return {
     fetch(path, body, priority, callSignal) {
       const active = AbortSignal.any([signal, callSignal]);
@@ -375,6 +395,7 @@ export function attachWebChannel(
         send({ kind: "cancel-approval", id, request });
       });
     },
+    protoSession: () => createWorkerProtoSession(protoStreamPort, signal),
     probe,
     demand: (demand) => send({ kind: "demand", id, demand }),
     detach,

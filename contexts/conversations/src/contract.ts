@@ -1,4 +1,13 @@
-export { AGY_BRIDGE_APP, ANTIGRAVITY_APP, CLAUDE_CODE_APP, CODEX_APP } from "./contract/agents.ts";
+export {
+  CHAT_AGENTS,
+  chatAgent,
+  chatLaunch,
+  missingChatSource,
+  type ChatAgent,
+  type ChatAgentRuntime,
+  type ChatHook,
+  type ChatSourceKind,
+} from "./contract/agents.ts";
 export {
   ANSWER_MAX_KEYS,
   PLAN_MAX_TASKS,

@@ -130,7 +130,7 @@ Cloud:        relay ← accounts ; relay/contract + relay/schema + terminals/con
               accounts/contract + workspaces ← explainers (ADR-0075, not built)
 Environment:  accounts/contract + relay/contract ← access ← environment (also accounts/contract, relay/contract)
               environment/server ← bots ; cloud-environments/contract ← routines
-              (skills, connectors, model-access have zero sibling context imports; Bot capability contexts are wired solely in apps/host-daemon)
+              (skills, connectors, model-access have zero sibling context imports; Bot capability contexts are wired in the Rust Host daemon/runtime)
 Shared:       environment ← terminals ; terminals/contract + environment ← layout ; terminals/contract + environment/contract (+ environment/server in files/server) ← files ; terminals/contract ← conversations
 Bot packages: sqlite-store ← decision-protocol ← bot-tooling ← pi-brain-adapter (quarantines @earendil-works/pi-* & CLI SDKs)
 Protocol:     hc-rpc ← environment ; relay-tunnel ← relay, environment
@@ -190,7 +190,7 @@ Must stay within a single transaction / critical section:
 | Accept a follow-up at most once           | Inside the Host daemon: verify the Trusted device and signature, then record the follow-up id before it reaches an agent (ADR-0075)                                                                                                      |
 | Space order                               | Derived identically by all clients; full order written at once, rejected as stale if ID set differs (SIGO-198)                                                                                                                           |
 | Delivery deduplication                    | Inside `notifications`: `Delivery` unique key                                                                                                                                                                                            |
-| Settle `DecisionCard` / `SettingsCard`    | Inside `apps/host-daemon` (`bots.sqlite`): CAS card status + mutate `BotTask`/`Routine`/`ConnectionGrant` + append receipt + enqueue `engine_outbox` atomically                                                                          |
+| Settle `DecisionCard` / `SettingsCard`    | Inside Rust Runtime (`bots.sqlite`): CAS card status + mutate `BotTask`/`Routine`/`ConnectionGrant` + append receipt + enqueue `engine_outbox` atomically                                                                                |
 | Brain tool domain writes                  | Inside `bots.sqlite`: idempotent commit keyed by `(botId, piToolCallId)` before returning result or `ToolPark` to `pi-durable`                                                                                                           |
 | Cloud runtime lease & quota lock          | Inside `cloud-environments`: check/debit `CloudRuntimeLedger` + transition `CloudEnvironmentHost` atomically                                                                                                                             |
 

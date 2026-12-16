@@ -132,12 +132,13 @@ test("Spaces 按本机电脑分组：多 core 合并、同名附 core 名、+ �
   });
   expect(coreIds).toHaveLength(2);
 
-  // Spaces from both cores appear under the same computer group; the header shows the hostname (matching the linked computer name) and online dot.
+  // Spaces from both cores appear under the same computer group; the header shows the hostname (matching the linked computer name) and no offline note.
   const spaces = window.locator('[data-slot="sidebar-spaces"]');
   await expect(spaces.locator('[data-slot="computer-spaces"]')).toHaveCount(1);
   const group = spaces.getByRole("region", { name: normalizeComputerName(hostname()) });
   await expect(group.getByText(normalizeComputerName(hostname()), { exact: true })).toBeVisible();
-  await expect(group.locator('[data-slot="status-dot"]')).toHaveAttribute("title", "Online");
+  await expect(group).toHaveAttribute("data-status", "online");
+  await expect(group.locator('[data-slot="computer-offline"]')).toHaveCount(0);
   await expect(spaceRows(group)).toHaveCount(23);
   for (const name of ["sigo", "docs", "berth"])
     await expect(spaceRows(group).filter({ hasText: name })).toHaveCount(1);

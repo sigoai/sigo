@@ -136,7 +136,7 @@ jobs:
       - run: pnpm --filter @sigo/release... install --frozen-lockfile --ignore-scripts
       - run: pnpm install --frozen-lockfile
         working-directory: candidate
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.99.1
         with:
           targets: wasm32-unknown-unknown
       - uses: ./.github/actions/setup-terminal-vt
@@ -145,7 +145,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/sigo/wasm-bindgen
-          key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('candidate/packages/terminal-renderer/Cargo.lock') }}
+          key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('candidate/Cargo.lock') }}
       - name: Build Official Service
         working-directory: candidate
         env:

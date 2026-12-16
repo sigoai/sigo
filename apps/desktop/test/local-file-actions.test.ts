@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
   openLocalFileInEditor,
+  openLocalFolder,
   revealLocalFileInFolder,
   type LocalFileShell,
 } from "../src/local-file-actions.ts";
@@ -101,5 +102,64 @@ describe("local desktop file actions (SIGO-431)", () => {
     expect(revealLocalFileInFolder(subDir, shell)).toEqual({ ok: true });
     expect(showItemInFolder).toHaveBeenNthCalledWith(1, resolve(file));
     expect(showItemInFolder).toHaveBeenNthCalledWith(2, resolve(subDir));
+  });
+
+  test("openLocalFolder opens existing directories, including symlinked ones", async () => {
+    const openPath = vi.fn(async () => "");
+    const shell: LocalFileShell = { openPath, showItemInFolder: vi.fn() };
+    const { dir, subDir } = makeTempWorkspace();
+    // A junction is a directory symlink on Windows that needs no extra privilege; other platforms ignore the type.
+    const linked = join(dir, "linked");
+    symlinkSync(subDir, linked, "junction");
+
+    await expect(openLocalFolder(subDir, shell)).resolves.toEqual({ ok: true });
+    await expect(openLocalFolder(linked, shell)).resolves.toEqual({ ok: true });
+    expect(openPath).toHaveBeenNthCalledWith(1, resolve(subDir));
+    expect(openPath).toHaveBeenNthCalledWith(2, resolve(linked));
+    expect(shell.showItemInFolder).not.toHaveBeenCalled();
+  });
+
+  test("openLocalFolder refuses files, missing paths, and invalid paths", async () => {
+    const openPath = vi.fn(async () => "");
+    const shell: LocalFileShell = { openPath, showItemInFolder: vi.fn() };
+    const { dir, file } = makeTempWorkspace();
+    const dangling = join(dir, "dangling");
+    symlinkSync(join(dir, "gone"), dangling, "junction");
+
+    await expect(openLocalFolder(file, shell)).resolves.toEqual({
+      ok: false,
+      reason: "not_directory",
+    });
+    await expect(openLocalFolder(dangling, shell)).resolves.toEqual({
+      ok: false,
+      reason: "not_directory",
+    });
+    await expect(openLocalFolder(join(dir, "missing"), shell)).resolves.toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    await expect(openLocalFolder("relative/dir", shell)).resolves.toEqual({
+      ok: false,
+      reason: "invalid_path",
+    });
+    await expect(openLocalFolder(`${dir}/a\nb`, shell)).resolves.toEqual({
+      ok: false,
+      reason: "invalid_path",
+    });
+    await expect(openLocalFolder(42, shell)).resolves.toEqual({
+      ok: false,
+      reason: "invalid_path",
+    });
+    expect(openPath).not.toHaveBeenCalled();
+  });
+
+  test("openLocalFolder maps shell errors to stable failed code", async () => {
+    const shell: LocalFileShell = {
+      openPath: vi.fn(async () => "Failed to open folder"),
+      showItemInFolder: vi.fn(),
+    };
+    const { subDir } = makeTempWorkspace();
+
+    await expect(openLocalFolder(subDir, shell)).resolves.toEqual({ ok: false, reason: "failed" });
   });
 });

@@ -225,7 +225,7 @@ test("侧栏按真实工作树 Space 归组：缩进、顶层、只列真实 Spa
 
     // Linked worktree Space was written to the doc out of order first: [worktree, note, main, main2, independent, orphan, missing, deleted-wt].
     // After grouping: note, sigo-1, indented worktree A, indented deleted worktree, sigo-2, sigo-other, worktree-only (top-level), missing.
-    await expect(row(sidebar, "sp-main").locator('[data-slot="space-branch"]')).toHaveText("main", {
+    await expect(row(sidebar, "sp-main")).toHaveAttribute("data-branch", "main", {
       timeout: 20_000,
     });
     await expect
@@ -255,7 +255,8 @@ test("侧栏按真实工作树 Space 归组：缩进、顶层、只列真实 Spa
     // branch moves to the row tooltip instead of a branch label.
     await expect(row(sidebar, "sp-wt")).toHaveAttribute("title", "feat/a");
     await expect(row(sidebar, "sp-wt").locator('[data-slot="space-branch"]')).toHaveCount(0);
-    await expect(row(sidebar, "sp-main").locator('[data-slot="space-branch"]')).toHaveText("main");
+    await expect(row(sidebar, "sp-main")).toHaveAttribute("data-branch", "main");
+    await expect(row(sidebar, "sp-main").locator('[data-slot="space-branch"]')).toHaveCount(0);
     await expect(row(sidebar, "sp-other").locator('[data-slot="space-branch"]')).toHaveText(
       "trunk",
     );

@@ -8,7 +8,8 @@ import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import type { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { waitForProcessesExit } from "./core-fixture.ts";
-import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/switch.ts";
 
 // Desktop app fixture: launches Electron with isolated HOME/XDG/state directories, stubs the system browser, and delivers sign-in deep links directly.
 
@@ -42,6 +43,12 @@ export interface LaunchOptions {
   env?: Record<string, string | undefined>;
   /** Override startup allowance for a test that provisions native services or a packaged runtime. */
   launchTimeoutMs?: number;
+  /**
+   * External daemon executable to launch alongside Electron (defaults to `SIGO_TEST_CLI` or
+   * `target/release/sigo`). Set `manageDaemon: false` when a test manages daemon start/restart itself.
+   */
+  daemonExecutable?: string;
+  manageDaemon?: boolean;
 }
 
 /**
@@ -51,8 +58,20 @@ export interface LaunchOptions {
 export async function launchDesktop(
   root: string,
   service?: URL,
-  { args = [], env = {}, launchTimeoutMs }: LaunchOptions = {},
+  {
+    args = [],
+    env = {},
+    launchTimeoutMs,
+    daemonExecutable,
+    manageDaemon = true,
+  }: LaunchOptions = {},
 ) {
+  const protoLaneExecutable =
+    daemonExecutable ?? (isProtoTestBackend() ? compiledSigo() : undefined);
+  const protoForegroundExecutable =
+    !installedRuntime && manageDaemon && env.SIGO_DESKTOP_DAEMON_MODE !== "external"
+      ? protoLaneExecutable
+      : undefined;
   const isolated = Object.fromEntries(
     Object.entries({
       HOME: root,
@@ -66,13 +85,18 @@ export async function launchDesktop(
       XDG_DATA_HOME: root,
       XDG_CACHE_HOME: root,
       SIGO_STATE_DIR: join(root, "state"),
-      ...(installedDesktop && { HC_SOCKET: join(root, "herdr-core", "default.sock") }),
+      ...(protoForegroundExecutable && { SIGO_HOST_DAEMON_BIN: protoForegroundExecutable }),
+      ...(installedDesktop && {
+        HC_SOCKET: join(root, "herdr-core", "default.sock"),
+      }),
       ...(service ? { SIGO_SERVICE_ORIGIN: service.origin } : offline),
       ...env,
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   // The packaged UI uses its normal managed client path. Provision the actual bundled binary
   // outside Electron so CI never registers a service in the runner's login session.
+  // In unpackaged Desktop runs, Electron itself supervises the Rust daemon via
+  // `SIGO_HOST_DAEMON_BIN` (single-service probe, crash restart, and clean shutdown on quit).
   const daemon =
     installedRuntime &&
     runHostDaemon({ ...isolated, SIGO_DAEMON_MANAGED: "1" }, 20_000, false, installedRuntime);

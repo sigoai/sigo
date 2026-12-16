@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
+import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import {
@@ -16,6 +17,7 @@ import {
   trayStatus,
 } from "./desktop-fixture.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/switch.ts";
 
 // Desktop built-in Host daemon: sign-in uses @better-auth/electron (system browser handled by test stub, GitHub by fixture),
 // then this computer appears online in Web "My computers"; Host daemon stays online after window close and stops when the app quits.
@@ -39,8 +41,16 @@ test.afterEach(async () => {
   root = undefined;
 });
 
-/** Host daemon utility process hosted by the main process. */
-function hostDaemonPids(electron: ElectronApplication) {
+/** Host daemon process hosted by the main process (utility process under orpc; Desktop-owned Rust daemon under proto). */
+async function hostDaemonPids(electron: ElectronApplication): Promise<number[]> {
+  if (isProtoTestBackend()) {
+    if (!root) return [];
+    const holder = await findServingHostDaemon(
+      join(root, "state"),
+      AbortSignal.timeout(1_500),
+    ).catch(() => undefined);
+    return holder?.host === "desktop" ? [holder.pid] : [];
+  }
   return electron.evaluate(({ app: electronApp }) =>
     electronApp
       .getAppMetrics()

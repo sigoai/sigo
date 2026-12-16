@@ -1,0 +1,50 @@
+[package]
+name = "sigo-daemon"
+description = "Resident Rust Host daemon: lifecycle, local Unix socket RPC, supervision, and OS service registration (ADR-0062, ADR-0068, ADR-0072)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+herdr-client = { version = "0.1.0", path = "../herdr-client" }
+prost = "0.14"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sigo-channel = { version = "0.1.0", path = "../sigo-channel" }
+sigo-protocol = { version = "0.1.0", path = "../sigo-protocol" }
+sigo-records = { version = "0.1.0", path = "../sigo-records" }
+sigo-release = { version = "0.1.0", path = "../sigo-release" }
+sigo-service-client = { version = "0.1.0", path = "../sigo-service-client" }
+sigo-store = { version = "0.1.0", path = "../sigo-store" }
+thiserror = "2"
+tokio = { version = "1", features = [
+  "io-util",
+  "net",
+  "process",
+  "rt",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }
+tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = [
+  "fmt",
+  "registry",
+  "std",
+] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

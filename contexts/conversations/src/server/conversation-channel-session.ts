@@ -3,8 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 
 import {
-  CLAUDE_CODE_APP,
-  CODEX_APP,
+  chatAgent,
   CONVERSATIONS_MAX_SUBSCRIPTIONS,
   CONVERSATIONS_OLDER_PAGE_COUNT,
   CONVERSATIONS_OPEN_LATEST_COUNT,
@@ -15,15 +14,17 @@ import {
   type ConversationsEndReason,
   type ConversationsResponse,
 } from "../contract.ts";
-import { listClaudeCommands } from "./claude-commands.ts";
-import { claudeControls, type AgentControls, type ConversationFeed } from "./claude-feed.ts";
-import { claudeSuggestion } from "./claude-suggestion.ts";
-import { codexControls } from "./codex-feed.ts";
+import { listClaudeCommands } from "./agents/claude/claude-commands.ts";
+import { claudeControls } from "./agents/claude/claude-feed.ts";
+import { claudeSuggestion } from "./agents/claude/claude-suggestion.ts";
+import { codexControls } from "./agents/codex/codex-feed.ts";
 import { answerQuestion, type AskedQuestion } from "./conversation-channel-answer.ts";
 import { startConversationFeed } from "./conversation-channel-opening.ts";
 import {
   NOT_STARTED_REASONS,
   startToken,
+  type AgentControls,
+  type ConversationFeed,
   type FeedCallbacks,
   type ConversationChannelSessionOptions,
   type ConversationChannelSession,
@@ -144,7 +145,7 @@ export function createConversationChannelSession(
             },
           };
           const controls =
-            facts.app === CODEX_APP
+            chatAgent(facts.app)?.source === "rollout"
               ? codexControls(callbacks)
               : claudeControls({ claudeHome, ...callbacks });
           await controls.refresh();
@@ -161,7 +162,7 @@ export function createConversationChannelSession(
         }
       } else if (
         pending &&
-        facts.app === CODEX_APP &&
+        chatAgent(facts.app)?.source === "rollout" &&
         !pending.controls.config().some((setting) => setting.id === "model")
       ) {
         // Codex may still be writing its model catalog on first launch.
@@ -268,7 +269,8 @@ export function createConversationChannelSession(
     if (bridged) return send({ id, op: "commands", seq, commands: [...bridged] });
     const reference = references.get(id);
     const facts = reference && (await options.resolveTerminal(reference, lifetime.signal));
-    const claude = facts?.app === CLAUDE_CODE_APP && !facts.remoteMachine;
+    const claude =
+      facts !== undefined && !facts.remoteMachine && chatAgent(facts.app)?.source === "transcript";
     const commands = claude ? await listClaudeCommands(claudeHome, facts.pid) : [];
     if (!lifetime.signal.aborted) send({ id, op: "commands", seq, commands });
   }
@@ -278,7 +280,7 @@ export function createConversationChannelSession(
     const reference = feeds.has(id) ? references.get(id) : undefined;
     const facts = reference && (await options.resolveTerminal(reference, lifetime.signal));
     const screen =
-      reference && facts?.app === CLAUDE_CODE_APP
+      reference && chatAgent(facts?.app)?.suggests
         ? await options.readScreen?.(reference, lifetime.signal)
         : undefined;
     const text = screen === undefined ? undefined : claudeSuggestion(screen);

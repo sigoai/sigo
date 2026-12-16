@@ -100,7 +100,7 @@ export function DecisionActions({
               onClick={() => setComposeMode((mode) => (mode === "decline" ? null : "decline"))}
               className={cn(
                 BTN_BASE,
-                "bg-surface-popover font-medium text-fg shadow-rest ring-1 ring-line-hair hover:bg-fill-hover disabled:text-fg-disabled",
+                "bg-fill-regular font-medium text-fg hover:bg-fill-strong disabled:text-fg-disabled",
               )}
             >
               Decline with note…
@@ -135,7 +135,7 @@ export function DecisionActions({
                 onClick={onOpenModelSettings}
                 className={cn(
                   BTN_BASE,
-                  "bg-surface-popover font-medium text-fg shadow-rest ring-1 ring-line-hair hover:bg-fill-hover disabled:text-fg-disabled",
+                  "bg-fill-regular font-medium text-fg hover:bg-fill-strong disabled:text-fg-disabled",
                 )}
               >
                 Open model settings
@@ -149,7 +149,7 @@ export function DecisionActions({
                 onClick={() => onAnswer?.({ decision: "dismiss" })}
                 className={cn(
                   BTN_BASE,
-                  "bg-surface-popover font-medium text-fg shadow-rest ring-1 ring-line-hair hover:bg-fill-hover disabled:text-fg-disabled",
+                  "bg-fill-regular font-medium text-fg hover:bg-fill-strong disabled:text-fg-disabled",
                 )}
               >
                 Dismiss
@@ -197,7 +197,7 @@ export function DecisionActions({
               }
               className={cn(
                 BTN_BASE,
-                "bg-surface-popover font-medium text-fg shadow-rest ring-1 ring-line-hair hover:bg-fill-hover disabled:text-fg-disabled",
+                "bg-fill-regular font-medium text-fg hover:bg-fill-strong disabled:text-fg-disabled",
               )}
             >
               Try another approach…
@@ -232,7 +232,7 @@ export function DecisionActions({
               }
               className={cn(
                 BTN_BASE,
-                "bg-surface-popover font-medium text-fg shadow-rest ring-1 ring-line-hair hover:bg-fill-hover disabled:text-fg-disabled",
+                "bg-fill-regular font-medium text-fg hover:bg-fill-strong disabled:text-fg-disabled",
               )}
             >
               Request changes…
@@ -265,7 +265,7 @@ export function DecisionActions({
               onClick={() => onAnswer?.({ decision: "later" })}
               className={cn(
                 BTN_BASE,
-                "bg-surface-popover font-medium text-fg shadow-rest ring-1 ring-line-hair hover:bg-fill-hover disabled:text-fg-disabled",
+                "bg-fill-regular font-medium text-fg hover:bg-fill-strong disabled:text-fg-disabled",
               )}
             >
               {card.payload.secondaryLabel ?? "Later"}

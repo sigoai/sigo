@@ -461,7 +461,7 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(
       chatLayer.getByRole("region", { name: "Summary kept after compaction" }).locator("strong"),
     ).toHaveText("earlier work");
-    // The answer stays visible and earlier work folds into one timed line (decision 0102).
+    // The agent's text stays where it was written, with no Worked for fold (decision 0150).
     // The background strip handles completed tasks, so the stream omits their notices (decision 0136).
     await expect(chatLayer.getByText("Checked step 60", { exact: true })).toBeAttached();
     await expect(chatLayer.getByText("Also check the logs", { exact: true })).toBeAttached();
@@ -470,10 +470,7 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
       /^\/model opus · Set model to Opus\d\d:\d\d$/,
     ]);
     await expect(chatLayer.getByText(/<(task-notification|command-name)>/)).toHaveCount(0);
-    await expect(chatLayer.getByRole("heading", { name: "Result" })).toHaveCount(0);
-    const work = chatLayer.getByRole("button", { name: /^Worked for \d/ }).last();
-    await expect(work).toHaveAttribute("aria-expanded", "false");
-    await work.click();
+    await expect(chatLayer.getByRole("button", { name: /^Worked for \d/ })).toHaveCount(0);
     await expect(chatLayer.getByRole("heading", { name: "Result" })).toBeVisible();
     await expect(chatLayer.locator("strong", { hasText: "done" })).toBeVisible();
     await expect(
@@ -487,15 +484,16 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await expect(subagent).toContainText("rg -n type7 kinds");
     await expect(subagent).toContainText("Found 7 record kinds.");
     await expect(subagent).not.toContainText("Subagent hand-back");
-    // Tool calls in a row fold into one line that says what ran and keeps the failure visible (decision 0101);
-    // opened, each call is a row with its result that opens in place to its output.
+    // Tool calls in a row fold into one line that says what ran and keeps the failure visible (decisions 0101, 0150);
+    // opened, each call is a row in the past tense whose failure names only its outcome (decision 0151), and it
+    // opens in place to its output.
     const group = chatLayer
-      .getByRole("button", { name: /^Ran 1 command, read 1 file\s*· 1 failed$/ })
+      .getByRole("button", { name: /^Ran 1 command, read 1 file\s*\(1 failed\)$/ })
       .last();
     await expect(group).toHaveAttribute("aria-expanded", "false");
     await group.click();
     const failed = chatLayer.getByRole("button", {
-      name: /^pnpm test\s*Exit 1 · 3 tests failed\s*, failed$/,
+      name: /^Ran\s*pnpm test\s*Exit 1 · 3 tests failed\s*, failed$/,
     });
     await failed.click();
     await expect(chatLayer.getByRole("region", { name: "Command output" })).toContainText(
@@ -610,8 +608,8 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     );
     // The agent appends to its transcript; the open Chat receives it without a refresh.
     core("keys", claude, "a", "enter");
-    const capsule = chatLayer.getByRole("button", { name: "1 new message" });
-    await expect(capsule).toBeVisible({ timeout: 10_000 });
+    const capsule = chatLayer.getByRole("button", { name: /new messages?$/u });
+    await expect(capsule).toContainText(/^\s*\d+ new messages?\s*$/u, { timeout: 10_000 });
     expect(await list.evaluate((element) => element.scrollTop)).toBe(0);
     await chatLayer.screenshot({ path: test.info().outputPath("chat-jump-to-latest.png") });
     await capsule.click();

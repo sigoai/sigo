@@ -16,6 +16,7 @@ import {
   terminalDirectorySchema,
 } from "#test-fixtures/terminals-contract";
 
+import { installApiProbe } from "./api-probe.ts";
 import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { localMounts, localTakes } from "./local-environment.ts";
 import {
@@ -364,7 +365,9 @@ async function verifyNested(
       const child = page.getByRole("link", { name: /nested-helper/ });
       const nested = page.getByRole("dialog", { name: "nested-helper peek" });
       await expect(child).toBeVisible();
-      const indent = async (row: Locator) => (await row.boundingBox())?.x ?? 0;
+      // Rows span the sidebar; a nested row starts its title deeper (decision 0149).
+      const indent = async (row: Locator) =>
+        (await row.locator("[data-slot=inbox-title]").boundingBox())?.x ?? 0;
       expect(await indent(child)).toBeGreaterThan(await indent(helper));
       await openObserving(helper, peek);
       const before = await probe();
@@ -606,25 +609,14 @@ test("focuses the winning pane when another client pins the Peek during a split"
 }) => {
   await peekFixture(page, "grid", async ({ helper, peek, socketPath }) => {
     await openObserving(helper, peek);
-    let reached = () => {};
-    const intercepted = new Promise<void>((resolve) => {
-      reached = resolve;
-    });
-    let release = () => {};
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await page.route("**/api/layout/edit", async (route) => {
-      reached();
-      await pending;
-      await route.continue();
-    });
+    const api = await installApiProbe(page);
+    await api.hold("/api/layout/edit");
     try {
       await peek.getByRole("button", { name: "Open as pane" }).click();
-      await intercepted;
+      await expect.poll(() => api.held()).toBe(1);
       await addPeekTab(socketPath, "winning-tab", "t8");
     } finally {
-      release();
+      await api.release();
     }
     await expect(page.getByRole("tab", { name: "winning-tab" })).toHaveAttribute(
       "aria-selected",

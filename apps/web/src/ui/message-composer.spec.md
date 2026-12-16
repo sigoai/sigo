@@ -8,10 +8,10 @@ Composer at the bottom of a Bot conversation, drawn like the session Chat's comp
 
 ## Structure
 
-- Root: one row, `align-items: flex-end`, gap 4, padding 6, `radius-card`, `surface-popover` (`surface-float` on Web) with `elevation-rest` and a 0.5px `line-hair` ring. `+` and Send stay on the draft's last line as it grows.
+- Root: one row, `align-items: flex-end`, gap 4, padding 8, `radius-panel`, `surface-popover` (`surface-float` on Web) on `elevation-composer`, deepening to `elevation-composer-focus` while the field has focus (decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)). `+` and Send stay on the draft's last line as it grows.
 - Leading `+` (shown when `actions` or `onAttach` is passed): 28px ghost circle (`radius-capsule`, no fill, `fg-muted` 16px icon, 2px vertical margin), `fill-hover` on hover and while its menu is open.
 - Textarea: in a label padded 4; starts at one line, 15 / 24 (`body-xl`), grows up to eight lines, `fg-subtle` placeholder.
-- Send button: 32px solid circle, `fill-primary` fill, `fg-on-primary` upward arrow; `fill-faint` with `fg-disabled` while `sendDisabled`. While the Bot works (`onStop`) and the draft is blank, the slot is Stop: the same circle with a filled square, a spinner while `stopping`.
+- Send button: 32px solid circle, `fill-primary` fill, `fg-on-primary` upward arrow; `fill-faint` with an `fg-subtle` arrow while `sendDisabled`. While the Bot works (`onStop`) and the draft is blank, the slot is Stop: the same circle with a filled square, a spinner while `stopping`.
 
 The Bot chat's bottom stack around it is the reading column: at most 720 wide, padding 10 / 12 / 12, gap 8.
 
@@ -39,13 +39,12 @@ Code also accepts `label` (visually hidden accessible label), controlled `value`
 ## Tokens
 
 - `surface-popover`: box fill
-- `elevation-rest`: box shadow
-- `line-hair`: box 0.5px ring
-- `radius-card`: box corners
+- `elevation-composer` / `elevation-composer-focus`: box ring and shadow at rest / while focused
+- `radius-panel`: box corners
 - `fill-hover`: `+` hover fill
 - `fill-primary`: send button fill
 - `fg-on-primary`: send arrow color
-- `fill-faint` / `fg-disabled`: send button while `sendDisabled`
+- `fill-faint` / `fg-subtle`: send button while `sendDisabled`
 - `fg`: input text
 - `fg-muted`: `+` icon
 - `fg-subtle`: placeholder text

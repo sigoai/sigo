@@ -1,0 +1,160 @@
+{
+  "description": "Device signatures: ECDSA P-256 with SHA-256, 64-byte IEEE P1363 (r || s) with S <= n/2. Clients convert minimal X9.62 DER and flip high S to n - S. A strict verifier rejects `lowS: false`; WebCrypto accepts both.",
+  "publicKey": "04e2534a3532d08fbba02dde659ee62bd0031fe2db785596ef509302446b030852e0f1575a4c633cc719dfee5fda862d764efc96c3f30ee0055c42c23f184ed8c6",
+  "conversions": [
+    {
+      "name": "canonical",
+      "message": "7369676f206465766963652070726f6f662030",
+      "der": "304402206322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e022040e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed854",
+      "inputHighS": false,
+      "p1363": "6322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e40e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed854"
+    },
+    {
+      "name": "canonical-high-s",
+      "message": "7369676f206465766963652070726f6f662030",
+      "der": "304502206322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e022100bf1fc32fdc0244bb0b7c0fa55ab0f99a712b93eba486e4aace0a9f5a15b44cfd",
+      "inputHighS": true,
+      "p1363": "6322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e40e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed854"
+    },
+    {
+      "name": "r-high-bit",
+      "message": "7369676f206465766963652070726f6f662031",
+      "der": "3045022100ce98a66fad6f9c34bb9efb46326176adf0fe9d73d2126162b30dfdcd09cc8b0502201f14551b493d77c7f4f208c6de1865006370336e99b4d3965d9a14f7b8efefc8",
+      "inputHighS": false,
+      "p1363": "ce98a66fad6f9c34bb9efb46326176adf0fe9d73d2126162b30dfdcd09cc8b051f14551b493d77c7f4f208c6de1865006370336e99b4d3965d9a14f7b8efefc8"
+    },
+    {
+      "name": "r-high-bit-high-s",
+      "message": "7369676f206465766963652070726f6f662031",
+      "der": "3046022100ce98a66fad6f9c34bb9efb46326176adf0fe9d73d2126162b30dfdcd09cc8b05022100e0ebaae3b6c288390b0df73921e79aff5976c73f0d62caee961fb5cb43733589",
+      "inputHighS": true,
+      "p1363": "ce98a66fad6f9c34bb9efb46326176adf0fe9d73d2126162b30dfdcd09cc8b051f14551b493d77c7f4f208c6de1865006370336e99b4d3965d9a14f7b8efefc8"
+    },
+    {
+      "name": "r-short",
+      "message": "7369676f206465766963652070726f6f6620383436",
+      "der": "3043021f16972538618773d7820bd305ac0aae5c06d890793a15b2007e1a036a2dcafa02206bb8cbbd5bf862ac1068f56da904bc73e3513222e6569b87b997317a3db00390",
+      "inputHighS": false,
+      "p1363": "0016972538618773d7820bd305ac0aae5c06d890793a15b2007e1a036a2dcafa6bb8cbbd5bf862ac1068f56da904bc73e3513222e6569b87b997317a3db00390"
+    },
+    {
+      "name": "r-short-high-s",
+      "message": "7369676f206465766963652070726f6f6620383436",
+      "der": "3044021f16972538618773d7820bd305ac0aae5c06d890793a15b2007e1a036a2dcafa02210094473441a4079d54ef970a9256fb438bd995c88ac0c102fd3a229948beb321c1",
+      "inputHighS": true,
+      "p1363": "0016972538618773d7820bd305ac0aae5c06d890793a15b2007e1a036a2dcafa6bb8cbbd5bf862ac1068f56da904bc73e3513222e6569b87b997317a3db00390"
+    },
+    {
+      "name": "s-short",
+      "message": "7369676f206465766963652070726f6f6620333234",
+      "der": "30440220114961693a1ccfba49cd2437f2cb878a8d7f9220a9e49d17b201134fe2cd99eb022000dc7398b09b4ed4e012f8141c395b082cf2ce3ba3e689a610930db3b99a0a1f",
+      "inputHighS": false,
+      "p1363": "114961693a1ccfba49cd2437f2cb878a8d7f9220a9e49d17b201134fe2cd99eb00dc7398b09b4ed4e012f8141c395b082cf2ce3ba3e689a610930db3b99a0a1f"
+    },
+    {
+      "name": "s-short-high-s",
+      "message": "7369676f206465766963652070726f6f6620333234",
+      "der": "30450220114961693a1ccfba49cd2437f2cb878a8d7f9220a9e49d17b201134fe2cd99eb022100ff238c664f64b12c1fed07ebe3c6a4f78ff42c72033114dee326bd0f42c91b32",
+      "inputHighS": true,
+      "p1363": "114961693a1ccfba49cd2437f2cb878a8d7f9220a9e49d17b201134fe2cd99eb00dc7398b09b4ed4e012f8141c395b082cf2ce3ba3e689a610930db3b99a0a1f"
+    }
+  ],
+  "invalidDer": [
+    {
+      "name": "wrong-sequence-tag",
+      "der": "314402206322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e022040e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed854",
+      "error": "invalid_encoding"
+    },
+    {
+      "name": "sequence-length-mismatch",
+      "der": "304502206322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e022040e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed854",
+      "error": "invalid_encoding"
+    },
+    {
+      "name": "trailing-byte",
+      "der": "304502206322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e022040e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed85400",
+      "error": "invalid_encoding"
+    },
+    {
+      "name": "negative-integer",
+      "der": "3006020180020101",
+      "error": "invalid_encoding"
+    },
+    {
+      "name": "non-minimal-leading-zero",
+      "der": "300702020001020101",
+      "error": "invalid_encoding"
+    },
+    {
+      "name": "zero-r",
+      "der": "3006020100020101",
+      "error": "out_of_range"
+    },
+    {
+      "name": "s-equals-order",
+      "der": "3026020101022100ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+      "error": "out_of_range"
+    },
+    {
+      "name": "integer-too-long",
+      "der": "30270222007f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f020101",
+      "error": "invalid_encoding"
+    },
+    {
+      "name": "empty",
+      "der": "",
+      "error": "invalid_encoding"
+    }
+  ],
+  "normalizations": [
+    {
+      "name": "low-s-unchanged",
+      "input": "6322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e40e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed854",
+      "output": "6322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e40e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed854"
+    },
+    {
+      "name": "high-s-flipped",
+      "input": "6322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082ebf1fc32fdc0244bb0b7c0fa55ab0f99a712b93eba486e4aace0a9f5a15b44cfd",
+      "output": "6322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e40e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed854"
+    },
+    {
+      "name": "half-order-is-low",
+      "input": "00000000000000000000000000000000000000000000000000000000000000017fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8",
+      "output": "00000000000000000000000000000000000000000000000000000000000000017fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8"
+    },
+    {
+      "name": "half-order-plus-one-is-high",
+      "input": "00000000000000000000000000000000000000000000000000000000000000017fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a9",
+      "output": "00000000000000000000000000000000000000000000000000000000000000017fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8"
+    },
+    {
+      "name": "zero-s",
+      "input": "00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000",
+      "error": "out_of_range"
+    },
+    {
+      "name": "r-equals-order",
+      "input": "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc6325510000000000000000000000000000000000000000000000000000000000000001",
+      "error": "out_of_range"
+    },
+    {
+      "name": "wrong-length",
+      "input": "22669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e40e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed854",
+      "error": "invalid_length"
+    }
+  ],
+  "verification": [
+    {
+      "name": "low-s",
+      "signature": "6322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082e40e03ccf23fdbb45f483f05aa54f06654bbb66c20290b9da25af2b68e6aed854",
+      "lowS": true,
+      "message": "7369676f206465766963652070726f6f662030"
+    },
+    {
+      "name": "high-s",
+      "signature": "6322669a09393f03d349bae20288ca5704e0c5af9ae98050494c68255b27082ebf1fc32fdc0244bb0b7c0fa55ab0f99a712b93eba486e4aace0a9f5a15b44cfd",
+      "lowS": false,
+      "message": "7369676f206465766963652070726f6f662030"
+    }
+  ]
+}

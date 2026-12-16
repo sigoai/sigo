@@ -124,6 +124,7 @@ export async function startProtocolFixture(state: FixtureState, socketPath: stri
             core: { id: state.name },
             generation: 1,
             framed: params.framed === true,
+            version: "0.0.0-fixture",
           });
           framed = params.framed === true;
         } else if (method === "terminal.list") {
@@ -131,16 +132,25 @@ export async function startProtocolFixture(state: FixtureState, socketPath: stri
             address: remote ? `${remote.name}/${terminal.address}` : terminal.address,
             name: terminal.name,
             state: terminal.state,
-            ...(terminal.cwd ? { cwd: terminal.cwd } : {}),
+            argv: terminal.argv ?? [],
+            cwd: terminal.cwd ?? "",
+            cols: terminal.cols ?? state.size.cols,
+            rows: terminal.rows ?? state.size.rows,
+            created_ms:
+              (!remote ? state.agentFacts.get(terminal.address)?.created_ms : undefined) ?? 0,
+            screen: "exact",
             ...(terminal.title ? { title: terminal.title } : {}),
-            ...(terminal.argv ? { argv: terminal.argv } : {}),
             ...(terminal.labels ? { labels: terminal.labels } : {}),
             ...(terminal.state === "finished" && {
               exit_code: terminal.exitCode ?? 0,
               ...(terminal.finishedAt != null && { finished_ms: terminal.finishedAt }),
             }),
-            ...(!remote && state.agentFacts.get(terminal.address)?.status
-              ? { status: state.agentFacts.get(terminal.address)?.status }
+            ...(!remote
+              ? {
+                  // Match real herdr-core's positive `pid` on live local terminals without matching any real OS process.
+                  ...(terminal.state === "live" ? { pid: 999_999 } : {}),
+                  ...terminalAgentFacts(state, terminal),
+                }
               : {}),
           });
           reply({
@@ -257,7 +267,21 @@ export async function startProtocolFixture(state: FixtureState, socketPath: stri
             else delete labels[key];
           }
           terminal.labels = labels;
-          reply({ address: terminal.address, state: terminal.state, labels });
+          reply({
+            address: terminal.address,
+            name: terminal.name,
+            state: terminal.state,
+            argv: terminal.argv ?? [],
+            cwd: terminal.cwd ?? "",
+            cols: terminal.cols ?? state.size.cols,
+            rows: terminal.rows ?? state.size.rows,
+            created_ms:
+              (!located?.machine
+                ? state.agentFacts.get(terminal.address)?.created_ms
+                : undefined) ?? 0,
+            screen: "exact",
+            labels,
+          });
           broadcastTerminalEvent(state, "labels", located?.address ?? terminal.address, { labels });
         } else if (method === "events.subscribe") {
           // Host daemon's shared live projection and Agent projection subscription: supports framed dedicated event channel (channel >= 1) with plain fallback.
@@ -294,9 +318,14 @@ export async function startProtocolFixture(state: FixtureState, socketPath: stri
             name: terminal.name,
             state: terminal.state,
             argv: terminal.argv ?? ["/bin/sh"],
-            ...(terminal.cwd != null && { cwd: terminal.cwd }),
+            cwd: terminal.cwd ?? "",
             cols: terminal.cols ?? state.size.cols,
             rows: terminal.rows ?? state.size.rows,
+            created_ms:
+              (!located?.machine
+                ? state.agentFacts.get(terminal.address)?.created_ms
+                : undefined) ?? 0,
+            screen: "exact",
             labels: terminal.labels ?? {},
             keep: false,
             ...(!located?.machine ? terminalAgentFacts(state, terminal) : {}),

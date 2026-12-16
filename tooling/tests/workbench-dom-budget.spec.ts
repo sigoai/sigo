@@ -151,6 +151,9 @@ test("10 Spaces / 40 Tabs / 84 terminals: all stay mounted in the runtime while 
     );
     await expect(page.locator('[data-slot="pane-card"]')).toHaveCount(2);
     await expect(page.locator(".workbench-tree")).toHaveCount(1);
+    await expect
+      .poll(() => page.evaluate(() => Reflect.get(window, "__focusOnNextFrame") !== undefined))
+      .toBe(true);
     const focusedOnNextFrame = await page.evaluate(
       () => Reflect.get(window, "__focusOnNextFrame") as unknown,
     );

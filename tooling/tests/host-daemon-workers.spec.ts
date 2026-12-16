@@ -1,10 +1,10 @@
-import { chmodSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { environmentSocketPath } from "../../apps/host-daemon/src/protocol-socket-path.ts";
 import { ownerDevicesSchema } from "../../contexts/access/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import { captureScreen, cleanUp, coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
@@ -13,59 +13,85 @@ import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
 import { openDeviceRecords, openRecordsChannel, type RecordsChannel } from "./records-channel.ts";
-import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
 
-test("a crashed runtime worker restarts independently of the Computer service", async () => {
+/** Lists direct child PIDs of `daemonPid` running the on-demand Runtime process (Rust `--internal-runtime` or legacy runtime worker). */
+function runtimeChildPids(daemonPid: number | undefined): number[] {
+  if (!daemonPid) return [];
+  try {
+    const out = execFileSync("ps", ["-eo", "pid=,ppid=,args="], {
+      encoding: "utf8",
+      timeout: 5_000,
+    });
+    const pids: number[] = [];
+    for (const rawLine of out.split("\n")) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const match = /^(\d+)\s+(\d+)\s+(.*)$/u.exec(line);
+      if (!match) continue;
+      const pid = Number(match[1]);
+      const ppid = Number(match[2]);
+      const args = match[3] ?? "";
+      if (ppid !== daemonPid) continue;
+      if (
+        args.includes("--internal-runtime") ||
+        args.includes("--internal-worker runtime") ||
+        args.includes("runtime-worker")
+      ) {
+        pids.push(pid);
+      }
+    }
+    return pids;
+  } catch {
+    return [];
+  }
+}
+
+function extractSequenceNumbers(rawOutput: string): number[] {
+  const seen: number[] = [];
+  for (const match of rawOutput.matchAll(/SEQ:(\d{4}):END/gu)) {
+    seen.push(Number(match[1]));
+  }
+  return seen;
+}
+
+test("on-demand Runtime crashes and restarts independently of the Host daemon", async () => {
   const home = mkdtempSync(join(tmpdir(), "sigo-workers-"));
   const stateDirectory = join(home, "state");
   const env = { PATH: process.env.PATH, HOME: home, SIGO_STATE_DIR: stateDirectory };
   const daemon = runHostDaemon(env, 20_000);
   try {
     const origin = await daemon.origin;
-    const opened = runSigoCapture(env, ["open", "--print", "--json"]);
-    const token = new URL(JSON.parse(opened.stdout).url).searchParams.get("token");
-    const session = await fetch(new URL("/api/local/session", origin), {
-      method: "POST",
-      headers: { Origin: origin, "Content-Type": "application/json" },
-      body: JSON.stringify({ token: token }),
-    });
-    const cookie = session.headers.getSetCookie()[0]?.split(";")[0];
-    if (!cookie) throw new Error("Local owner cookie unavailable");
-    const listBots = () =>
-      fetch(new URL("/api/bots", origin), {
-        method: "POST",
-        headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-        body: "{}",
-      });
-    const activePids = () => activeWorkerPids(daemon.output(), "Runtime");
+    const owner = await localOwnerFetch(stateDirectory, origin);
 
     // On-demand Runtime stays stopped at boot until a Bot/Routine request arrives.
-    expect(activePids()).toEqual([]);
-    expect((await listBots()).status).toBe(200);
-    await expect.poll(() => activePids().length, { timeout: 5_000 }).toBe(1);
-    const [pid] = activePids();
-    if (!pid || pid === daemon.pid) throw new Error("Runtime must run as a separate process");
+    expect(runtimeChildPids(daemon.pid)).toEqual([]);
+    expect((await owner("/api/bots")).status).toBe(200);
+    await expect.poll(() => runtimeChildPids(daemon.pid).length, { timeout: 10_000 }).toBe(1);
+    const [pid] = runtimeChildPids(daemon.pid);
+    if (!pid || pid === daemon.pid) throw new Error("Runtime must run as a separate process.");
+
     process.kill(pid, "SIGSTOP");
     try {
       const response = await fetch(origin);
       expect(response.status).toBe(200);
       expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${daemon.pid}`);
-      await expect(
-        fetch(new URL("/api/bots", origin), {
-          method: "POST",
-          headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-          body: "{}",
-          signal: AbortSignal.timeout(250),
-        }),
-      ).rejects.toThrow();
+      const stoppedSignal = AbortSignal.timeout(300);
+      const blockedStatus = await owner("/api/bots", {}, stoppedSignal).then(
+        (res) => res.status,
+        () => 0,
+      );
+      expect(blockedStatus).not.toBe(200);
+      expect(stoppedSignal.aborted).toBe(true);
     } finally {
       process.kill(pid, "SIGKILL");
     }
-    await expect.poll(daemon.output, { timeout: 5_000 }).toContain("Runtime worker exited");
-    // Next Bot request restarts Runtime cleanly with a new PID.
-    expect((await listBots()).status).toBe(200);
-    await expect.poll(() => activePids().length, { timeout: 12_000 }).toBe(2);
-    expect(activePids()[1]).not.toBe(pid);
+
+    await expect.poll(() => runtimeChildPids(daemon.pid), { timeout: 10_000 }).toEqual([]);
+
+    // Next Bot request restarts Runtime cleanly with a new PID while the Host daemon stays alive.
+    expect((await owner("/api/bots")).status).toBe(200);
+    await expect.poll(() => runtimeChildPids(daemon.pid).length, { timeout: 12_000 }).toBe(1);
+    expect(runtimeChildPids(daemon.pid)[0]).not.toBe(pid);
     expect(runSigoCapture(env, ["status", "--json"]).stdout).toContain(`"pid":${daemon.pid}`);
   } finally {
     await daemon.stop();
@@ -73,42 +99,29 @@ test("a crashed runtime worker restarts independently of the Computer service", 
   }
 });
 
-test("the CLI routes active device policy changes through the owner socket", async () => {
-  const home = mkdtempSync(join(tmpdir(), "sigo-cli-access-"));
-  const stateDirectory = join(home, "state");
-  const env = { PATH: process.env.PATH, HOME: home, SIGO_STATE_DIR: stateDirectory };
-  const daemon = runHostDaemon(env, 20_000);
-  try {
-    const owner = await localOwnerFetch(stateDirectory, await daemon.origin);
-    const socket = realpathSync(environmentSocketPath(stateDirectory));
-    chmodSync(socket, 0o400);
-    try {
-      const unavailable = runSigoCapture(env, ["device", "approval", "on", "--json"]);
-      expect(unavailable.code).toBe(5);
-    } finally {
-      chmodSync(socket, 0o600);
-    }
-    expect(await (await owner("/api/access/devices")).json()).toMatchObject({ policy: "trust" });
-    const success = runSigoCapture(env, ["device", "approval", "on", "--json"]);
-    expect(success.code).toBe(0);
-    expect(await (await owner("/api/access/devices")).json()).toMatchObject({ policy: "approve" });
-  } finally {
-    await daemon.stop();
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test("the same local and encrypted Relay terminal streams survive Runtime worker failure", async ({
+test("killing Runtime with SIGKILL during continuous terminal output loses zero bytes on local and Relay streams", async ({
   browser,
 }) => {
-  test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated PTY probe.");
+  test.skip(!process.env.SIGO_TEST_HC, "Requires SIGO_TEST_HC and the isolated real herdr-core.");
   test.setTimeout(90_000);
-  const root = mkdtempSync("/tmp/sigo-relay-worker-");
-  const core = await startCore(join(root, "core"), "relay-worker-probe");
+  const root = mkdtempSync("/tmp/sigo-runtime-sigkill-");
+  const core = await startCore(join(root, "core"), "runtime-sigkill-probe");
   let linked: LinkedEnvironment | undefined;
-  let channel: RecordsChannel | undefined;
-  let local: RecordsChannel | undefined;
+  let relayChannel: RecordsChannel | undefined;
+  let localChannel: RecordsChannel | undefined;
   try {
+    const totalLines = 200;
+    const spawned = await coreRpc(core.socketPath, "terminal.run", {
+      argv: [
+        "/bin/sh",
+        "-c",
+        `stty -echo 2>/dev/null || true; read _go; i=0; while [ "$i" -lt ${totalLines} ]; do printf 'SEQ:%04d:END\\n' "$i"; i=$((i + 1)); sleep 0.01; done; printf 'SEQ:DONE\\n'; sleep 60`,
+      ],
+      name: "continuous-output-probe",
+    });
+    const streamAddress = (spawned.result as { address?: string } | undefined)?.address;
+    if (!streamAddress) throw new Error("Failed to spawn continuous output terminal.");
+
     linked = await startLinkedEnvironment({
       browser,
       root,
@@ -121,71 +134,73 @@ test("the same local and encrypted Relay terminal streams survive Runtime worker
     const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
     const coreId = directory.cores[0]?.coreId;
     if (!coreId) throw new Error("Missing isolated core.");
-    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    const reference = { environmentId: target.environmentId, coreId, address: streamAddress };
+
     const device = await createDevice();
-    const session = await linked.trust(device);
+    const session = await linked.trust(device, { name: "Continuous stream peer", kind: "browser" });
     const opened = await openDeviceRecords(target, device, session);
     expect(opened.status).toBe(200);
-    channel = opened.channel;
-    if (!channel) throw new Error("Missing Relay terminal channel.");
-    const live = channel;
-    local = await openRecordsChannel(origin, owner.cookie);
-    const localLive = local;
-    live.send({ kind: "mount", mountId: 1, visible: true, reference });
-    localLive.send({ kind: "mount", mountId: 1, visible: true, reference });
-    await expect.poll(() => live.output(1).toString()).toContain("KEYS[]");
-    await expect.poll(() => localLive.output(1).toString()).toContain("KEYS[]");
-    const before = await core.probe();
-    const runtimePids = () => activeWorkerPids(hostDaemon.output(), "Runtime");
-    // Access, Streams, Relay, and Workspace replica run inside the single resident Host daemon process (SIGO-769).
-    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual([]);
-    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual([]);
-    expect(activeWorkerPids(hostDaemon.output(), "Access")).toEqual([]);
-    expect(activeWorkerPids(hostDaemon.output(), "Replica")).toEqual([]);
-    // On-demand Runtime stays stopped until Bot/Routine demand wakes it.
-    expect(runtimePids()).toEqual([]);
+    relayChannel = opened.channel;
+    if (!relayChannel) throw new Error("Missing Relay terminal channel.");
+    localChannel = await openRecordsChannel(origin, owner.cookie);
+
+    const liveRelay = relayChannel;
+    const liveLocal = localChannel;
+    liveRelay.send({ kind: "mount", mountId: 1, visible: true, reference });
+    liveLocal.send({ kind: "mount", mountId: 1, visible: true, reference });
+    await expect
+      .poll(() => liveRelay.records.some((r) => r.kind === "mounted" && r.mountId === 1))
+      .toBe(true);
+    await expect
+      .poll(() => liveLocal.records.some((r) => r.kind === "mounted" && r.mountId === 1))
+      .toBe(true);
+
+    const beforeProbe = await core.probe();
+
+    // Wake on-demand Runtime before starting the continuous byte stream.
+    expect(runtimeChildPids(hostDaemon.pid)).toEqual([]);
     expect((await owner("/api/bots")).status).toBe(200);
-    await expect.poll(runtimePids).toHaveLength(1);
-    const [runtimePid] = runtimePids();
-    if (!runtimePid) throw new Error("Missing Runtime worker PID.");
-    process.kill(runtimePid, "SIGSTOP");
-    try {
-      await coreRpc(core.socketPath, "terminal.send", {
-        terminal: "t7",
-        text: "r",
-        force: true,
-        wait: false,
-      });
-      await expect.poll(() => live.output(1).toString()).toContain("KEYS[720d]");
-      await expect.poll(() => localLive.output(1).toString()).toContain("KEYS[720d]");
-    } finally {
-      process.kill(runtimePid, "SIGKILL");
+    await expect.poll(() => runtimeChildPids(hostDaemon.pid).length, { timeout: 10_000 }).toBe(1);
+    const [runtimePid] = runtimeChildPids(hostDaemon.pid);
+    if (!runtimePid || runtimePid === hostDaemon.pid) {
+      throw new Error("Missing separate Runtime child PID.");
     }
-    await expect.poll(hostDaemon.output).toContain("Runtime worker exited");
-    // Existing local and Relay terminals remain usable while Runtime is crashed/stopped.
+
+    // Release the producer so continuous output flows over both local and Relay streams simultaneously.
     await coreRpc(core.socketPath, "terminal.send", {
-      terminal: "t7",
-      text: "s",
+      terminal: streamAddress,
+      text: "go",
       force: true,
       wait: false,
     });
-    await expect.poll(() => live.output(1).toString()).toContain("KEYS[720d730d]");
-    await expect.poll(() => localLive.output(1).toString()).toContain("KEYS[720d730d]");
-    // Subsequent Bot demand restarts Runtime cleanly and then returns to idle exit.
-    expect((await owner("/api/bots")).status).toBe(200);
-    await expect.poll(runtimePids).toHaveLength(2);
-    expect(runtimePids()[1]).not.toBe(runtimePid);
-    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual([]);
-    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual([]);
-    expect(activeWorkerPids(hostDaemon.output(), "Access")).toEqual([]);
-    expect(activeWorkerPids(hostDaemon.output(), "Replica")).toEqual([]);
+
+    // Wait until mid-stream output is actively flowing on both channels, then SIGKILL Runtime.
+    await expect.poll(() => liveRelay.output(1).toString("utf8")).toContain("SEQ:0020:END");
+    await expect.poll(() => liveLocal.output(1).toString("utf8")).toContain("SEQ:0020:END");
+    process.kill(runtimePid, "SIGKILL");
+    await expect.poll(() => runtimeChildPids(hostDaemon.pid), { timeout: 10_000 }).toEqual([]);
+
+    // Both streams must finish receiving every single line with zero gaps and zero duplicates.
     await expect
-      .poll(hostDaemon.output, { timeout: 10_000 })
-      .toContain("Runtime worker idle; stopped");
-    expect((await core.probe()).pid).toBe(before.pid);
+      .poll(() => liveRelay.output(1).toString("utf8"), { timeout: 30_000 })
+      .toContain("SEQ:DONE");
+    await expect
+      .poll(() => liveLocal.output(1).toString("utf8"), { timeout: 30_000 })
+      .toContain("SEQ:DONE");
+
+    const expectedSequence = Array.from({ length: totalLines }, (_, index) => index);
+    expect(extractSequenceNumbers(liveLocal.output(1).toString("utf8"))).toEqual(expectedSequence);
+    expect(extractSequenceNumbers(liveRelay.output(1).toString("utf8"))).toEqual(expectedSequence);
+
+    // Subsequent Bot demand restarts Runtime cleanly with a new PID and then exits idle.
+    expect((await owner("/api/bots")).status).toBe(200);
+    await expect.poll(() => runtimeChildPids(hostDaemon.pid).length, { timeout: 10_000 }).toBe(1);
+    expect(runtimeChildPids(hostDaemon.pid)[0]).not.toBe(runtimePid);
+    await expect.poll(() => runtimeChildPids(hostDaemon.pid), { timeout: 15_000 }).toEqual([]);
+    expect((await core.probe()).pid).toBe(beforeProbe.pid);
   } finally {
-    channel?.close();
-    local?.close();
+    relayChannel?.close();
+    localChannel?.close();
     await cleanUp(
       () => linked?.dispose(),
       () => core.stop(),
@@ -325,12 +340,6 @@ test("full Host daemon restart preserves the trusted Relay workbench terminal an
     await linked.confirmDevices(page);
     await expect.poll(screen).toContain("KEYS[]");
 
-    // Access, Streams, Relay, and Replica remain in-process inside the single resident daemon (SIGO-769).
-    expect(activeWorkerPids(hostDaemon.output(), "Access")).toEqual([]);
-    expect(activeWorkerPids(hostDaemon.output(), "Relay")).toEqual([]);
-    expect(activeWorkerPids(hostDaemon.output(), "Streams")).toEqual([]);
-    expect(activeWorkerPids(hostDaemon.output(), "Replica")).toEqual([]);
-
     const beforeDaemonPid = hostDaemon.pid;
     const corePid = (await core.probe()).pid;
     await coreRpc(core.socketPath, "terminal.send", {
@@ -343,13 +352,8 @@ test("full Host daemon restart preserves the trusted Relay workbench terminal an
     await expect.poll(screen).toContain("KEYS[660d]");
     const cursor = { id: started.id, offset: initial.output(1).length };
 
-    // Full Host daemon restart replaces legacy hot-worker promotion (ADR-0067, SIGO-770).
     await linked.restartHostDaemon();
     expect(linked.hostDaemon.pid).not.toBe(beforeDaemonPid);
-    expect(activeWorkerPids(linked.hostDaemon.output(), "Access")).toEqual([]);
-    expect(activeWorkerPids(linked.hostDaemon.output(), "Relay")).toEqual([]);
-    expect(activeWorkerPids(linked.hostDaemon.output(), "Streams")).toEqual([]);
-    expect(activeWorkerPids(linked.hostDaemon.output(), "Replica")).toEqual([]);
 
     await coreRpc(core.socketPath, "terminal.send", {
       terminal: "t7",

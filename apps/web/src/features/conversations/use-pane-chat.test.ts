@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 
 import { environmentClient } from "../environment/environment-api.ts";
 import { getConversationsClient } from "./conversations-channel-registry.ts";
-import { missingChatSource, PANE_VIEW_STORED, shownView, usePaneChat } from "./use-pane-chat.ts";
+import { PANE_VIEW_STORED, shownView, usePaneChat } from "./use-pane-chat.ts";
 
 vi.mock("../desktop/use-desktop-bridge.ts", () => ({ useDesktopBridge: () => undefined }));
 vi.mock("./conversations-channel-registry.ts", () => ({ getConversationsClient: vi.fn() }));
@@ -40,26 +40,6 @@ test("new agent panes inherit the last view choice and existing panes keep their
   expect(first.result.current.view).toBe("chat");
   first.unmount();
   expect(mount("t1").result.current.view).toBe("chat");
-});
-
-test("Chat source: matches the raw `claude-code` app core reports, not the `claude` display label", () => {
-  // Regression: comparing against "claude" kept Chat disabled for real Claude panes.
-  expect(missingChatSource("claude-code", false)).toBeUndefined();
-  expect(missingChatSource("claude", false)).toBe("unsupported_agent");
-  expect(missingChatSource(null, false)).toBe("not_agent_terminal");
-  expect(missingChatSource(undefined, false)).toBe("not_agent_terminal");
-});
-
-test("Chat source: Codex only when Sigo launched it with the Chat hook", () => {
-  expect(missingChatSource("codex", true)).toBeUndefined();
-  expect(missingChatSource("codex", false)).toBe("not_launched_by_sigo");
-});
-
-test("Chat source: Antigravity only through the Chat bridge Sigo launched", () => {
-  expect(missingChatSource("agy", true)).toBeUndefined();
-  expect(missingChatSource("agy", false)).toBe("not_launched_by_sigo");
-  // Antigravity's own TUI reports `antigravity`; nothing names its conversation.
-  expect(missingChatSource("antigravity", false)).toBe("not_launched_by_sigo");
 });
 
 test("without a saved choice, a Chat bridge opens in Chat and other agents in Terminal", () => {

@@ -304,10 +304,9 @@ test("真实 hc machine：远端仓库的检出查询和新建工作树都落在
     await page.goto(local.href);
 
     // Sidebar branch comes from git inspection on the Machine target, not a same-named local directory.
-    await expect(rowNamed(page, "仓库测试").locator('[data-slot="space-branch"]')).toHaveText(
-      "main",
-      { timeout: 15_000 },
-    );
+    await expect(rowNamed(page, "仓库测试")).toHaveAttribute("data-branch", "main", {
+      timeout: 15_000,
+    });
     await rowNamed(page, "仓库测试").click();
     await page.getByRole("button", { name: "Open or create worktree" }).click();
     await expect(

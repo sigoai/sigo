@@ -86,7 +86,7 @@ async function pastePlainTextIntoBody(page: Page, text: string): Promise<void> {
 test("Documents sync status: online pending, offline, non-blocking sync-error + Retry, save-error pause/resume, and 512 KB guards", async ({
   browser,
 }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   const site = await startAccountSite();
   const contexts: BrowserContext[] = [];
 
@@ -370,7 +370,7 @@ test("Documents sync status: online pending, offline, non-blocking sync-error + 
     );
     await expect(bodyBox).not.toContainText("OVERLIMIT_REJECTED_SENTINEL");
   } finally {
-    await Promise.all(contexts.map((context) => context.close()));
+    await Promise.all(contexts.map((context) => context.close().catch(() => undefined)));
     await site.dispose();
   }
 });

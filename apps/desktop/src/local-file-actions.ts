@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 
 import { z } from "zod";
@@ -26,17 +26,23 @@ const localFilePathSchema = z
 
 export type LocalFileActionResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly reason: "invalid_path" | "not_found" | "not_file" | "failed" };
+  | {
+      readonly ok: false;
+      readonly reason: "invalid_path" | "not_found" | "not_file" | "not_directory" | "failed";
+    };
 
 export interface LocalFileShell {
   openPath(path: string): Promise<string>;
   showItemInFolder(path: string): void;
 }
 
-function validateExistingPath(
-  raw: unknown,
-):
-  | { readonly ok: true; readonly resolved: string; readonly isFile: boolean }
+function validateExistingPath(raw: unknown):
+  | {
+      readonly ok: true;
+      readonly resolved: string;
+      readonly isFile: boolean;
+      readonly isDirectory: boolean;
+    }
   | { readonly ok: false; readonly reason: "invalid_path" | "not_found" } {
   const parsed = localFilePathSchema.safeParse(raw);
   if (!parsed.success) {
@@ -45,7 +51,14 @@ function validateExistingPath(
   const resolved = resolve(parsed.data);
   try {
     const stat = lstatSync(resolved);
-    return { ok: true, resolved, isFile: stat.isFile() || stat.isSymbolicLink() };
+    // A symlinked folder still counts as a folder; a dangling link does not.
+    const target = stat.isSymbolicLink() ? statSync(resolved, { throwIfNoEntry: false }) : stat;
+    return {
+      ok: true,
+      resolved,
+      isFile: stat.isFile() || stat.isSymbolicLink(),
+      isDirectory: target?.isDirectory() === true,
+    };
   } catch {
     // Missing or inaccessible local path: return stable not_found code without leaking errno details.
     return { ok: false, reason: "not_found" };
@@ -81,6 +94,25 @@ export function revealLocalFileInFolder(
     return { ok: true };
   } catch {
     // Electron shell.showItemInFolder threw unexpectedly: surface stable failed code.
+    return { ok: false, reason: "failed" };
+  }
+}
+
+/** Opens a local folder itself (showing its contents) in Finder, File Explorer, or the Linux file manager. */
+export async function openLocalFolder(
+  raw: unknown,
+  shell: LocalFileShell,
+): Promise<LocalFileActionResult> {
+  const checked = validateExistingPath(raw);
+  if (!checked.ok) return checked;
+  if (!checked.isDirectory) {
+    return { ok: false, reason: "not_directory" };
+  }
+  try {
+    const errorMessage = await shell.openPath(checked.resolved);
+    return errorMessage === "" ? { ok: true } : { ok: false, reason: "failed" };
+  } catch {
+    // Electron shell.openPath rejected unexpectedly: surface stable failed code.
     return { ok: false, reason: "failed" };
   }
 }

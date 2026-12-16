@@ -36,12 +36,7 @@ Use Linux arm64 for the original 0.1.9 package and an arm64 candidate. Verify bo
 
 Prepare the disposable Linux guest with Node, pnpm, a dependency-installed checkout, built API and Relay Workers, and the pinned isolated `hc` executable. During the rehearsal, disable guest egress and map `updates.sigo.sh` to guest loopback. Use a guest-only TLS certificate for that hostname and its CA in a directory containing `server.pem`, `server.key`, and `ca.pem`. Keep TLS and release signature verification enabled. The runner rejects a host resolution outside loopback and stages only the provided files.
 
-```sh
-SIGO_TEST_HC=/fixture/hc node --conditions=@sigo/source tooling/tests/run-secure-cutover.mjs \
-  /fixture/previous /fixture/candidate \
-  /fixture/previous.json /fixture/candidate.json \
-  "$SIGO_RUNTIME_PUBLIC_KEY" /fixture/tls
-```
+The legacy TypeScript v1->v2 coexistence rehearsal runner (`run-secure-cutover.mjs` / `cli-secure-cutover.spec.ts`) was retired in `SIGO-874` after ADR-0072 cutover completed; historical v1->v2 coexistence runs are archived at commit `ede2ad0f`. Current Rust signed runtime updates are exercised by `tooling/tests/rust-signed-update.spec.ts`.
 
 The legacy case confirms signed download through v1 and inspects the selected runtime. If the old supervisor declines promotion because of the Replica schema mismatch, it verifies the staged bytes and exercises local convergence with `update --bootstrap`. The v2 CLI checks the old supervisor's incompatibility before the service restart. After restart the test checks the same Computer ID, link generation, pin, Trusted devices, approval policy, original PTY process and acknowledged input through the CLI and the shared channel client. Preserve the test log and manifest digests separately from ephemeral fixture credentials.
 

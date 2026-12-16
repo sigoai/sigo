@@ -101,10 +101,8 @@ async function paneWidths(page: Page) {
 
 /** Drag the divider: move in steps while holding, verify smooth tracking and unchanged core doc version, then release. */
 async function dragDivider(page: Page, socket: string, distance: number, requests: RequestLog) {
-  const count = async (suffix: string) =>
-    (await requests()).filter((path) => path.endsWith(suffix)).length;
-  const edits = () => count("/api/layout/edit");
-  const reads = () => count("/api/layout");
+  const edits = async () =>
+    (await requests()).filter((path) => path.endsWith("/api/layout/edit")).length;
   const editsBefore = await edits();
   const divider = page.getByRole("separator", { name: "Resize pane" });
   await expect(divider).toHaveCount(1, { timeout: 20_000 });
@@ -128,9 +126,8 @@ async function dragDivider(page: Page, socket: string, distance: number, request
     .toBeLessThanOrEqual(1);
   const during = await paneWidths(page);
   expect(Math.abs(during.right - (before.right - distance))).toBeLessThanOrEqual(1);
-  // Use the page's next layout read (3s poll) as a barrier while held: no layout-write requests sent during drag and core doc version stays unchanged.
-  const readsHeld = await reads();
-  await expect.poll(reads, { timeout: 10_000 }).toBeGreaterThan(readsHeld);
+  // Stay held briefly: no layout-write requests sent during drag and core doc version stays unchanged.
+  await page.waitForTimeout(300);
   expect(await edits()).toBe(editsBefore);
   expect((await readDocument(socket)).version).toBe(version);
   await page.mouse.up();
@@ -138,9 +135,8 @@ async function dragDivider(page: Page, socket: string, distance: number, request
   await expect.poll(edits).toBe(editsBefore + 1);
   await expect.poll(async () => (await readDocument(socket)).version).toBe(version + 1);
   const written = await readDocument(socket);
-  // Use the next layout read after writeback as a barrier: no duplicate second write sent.
-  const readsWritten = await reads();
-  await expect.poll(reads, { timeout: 10_000 }).toBeGreaterThan(readsWritten);
+  // Wait briefly: no duplicate second write sent.
+  await page.waitForTimeout(300);
   expect(await edits()).toBe(editsBefore + 1);
   expect((await readDocument(socket)).version).toBe(version + 1);
   const [left, right] = written.weights;

@@ -2,7 +2,7 @@
 
 # Sigo Token Reference
 
-122 semantic tokens shared by name across web, mobile, and design boards (CSS variable `--<token>`; web Tailwind utilities `bg-<token>` / `text-<token>` / `shadow-<level>`; mobile palette keys in camelCase). The web mode also serves desktop.
+124 semantic tokens shared by name across web, mobile, and design boards (CSS variable `--<token>`; web Tailwind utilities `bg-<token>` / `text-<token>` / `shadow-<level>`; mobile palette keys in camelCase). The web mode also serves desktop.
 
 Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in that mode (reasons live in `packages/design-tokens/src`). See the header comment in `packages/design-tokens/src/semantic.ts` for naming rules, and [tokens.dtcg.json](./tokens.dtcg.json) for the DTCG interchange output.
 
@@ -127,7 +127,7 @@ Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in
 | `tile-3` | `rgba(232,121,169,0.16)` | `rgba(190,24,93,0.1)` | `rgba(255,55,95,0.18)` | `rgba(215,0,72,0.1)` | `#5B1134` | `#FFD9E3` | Space and Workspace initial square fill, pink. | Not outside Space and Workspace initial squares. |
 | `tile-4` | `rgba(242,163,58,0.16)` | `rgba(180,83,9,0.12)` | `rgba(255,159,10,0.18)` | `rgba(194,65,12,0.12)` | `#40300F` | `#FFDDB7` | Space and Workspace initial square fill, amber. | Not outside Space and Workspace initial squares. |
 
-## Elevations `elevation-*` (7)
+## Elevations `elevation-*` (9)
 
 | token | web dark | web light | iOS dark | iOS light | Android dark | Android light | Usage | Avoid |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -138,6 +138,8 @@ Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in
 | `elevation-rest` | `0 0 0 1px rgba(255, 255, 255, 0.06)` | `0 0 0 1px rgba(0, 0, 0, 0.08)` | `0 0 0 1px rgba(255, 255, 255, 0.06)` | `0 0 0 1px rgba(0, 0, 0, 0.08)` | `0 0 0 1px rgba(255, 255, 255, 0.06)` | `0 0 0 1px rgba(0, 0, 0, 0.08)` | Unfocused pane card and grouped settings cards: a neutral 1px ring, no drop shadow. | Not for pane cards (no outline, decision 0138), floating notices or popovers (use elevation-lift); segment thumbs take no shadow. |
 | `elevation-sidebar` | `inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55)` | `0 0 0 0.5px rgba(0, 0, 0, 0.07), 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08)` | — | — | — | — | Floating panel inside the window (desktop sidebar, home panel): a line-hair 0.5px edge plus the lift shadow (decision 0055). | Not for pane cards or the main area; only for panels floating inside the window. |
 | `elevation-floating` | — | — | `0px 8px 30px rgba(0,0,0,0.25)` | `0px 8px 30px rgba(0,0,0,0.25)` | — | — | Floating glass that hovers over content: the iOS floating tab bar (IOSInbox). | Not for in-flow cards or sheets; only for glass floating over content. |
+| `elevation-composer` | `0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 4px 20px rgba(0, 0, 0, 0.3)` | `0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 4px 20px rgba(0, 0, 0, 0.035)` | — | — | — | — | Chat composer box at rest: a hairline ring and a soft, wide, faint shadow instead of an outline (decision 0148). | Not for cards, menus or panels; only for the Chat composer box. |
+| `elevation-composer-focus` | `0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 4px 20px rgba(0, 0, 0, 0.45)` | `0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 4px 20px rgba(0, 0, 0, 0.075)` | — | — | — | — | Chat composer box while its field has focus: the same shadow, deeper, with a darker ring (decision 0148). | Not without composer at rest; only on the Chat composer box while its field has focus. |
 
 ## Other (19)
 

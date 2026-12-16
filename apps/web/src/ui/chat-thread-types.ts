@@ -1,4 +1,4 @@
-import type { ChatEntry } from "@sigo/conversations/headless";
+import type { ChatChangedFile, ChatEntry, ChatView } from "@sigo/conversations/headless";
 import type * as React from "react";
 
 import type { ChatComposerOptions } from "./chat-composer-options.ts";
@@ -8,6 +8,12 @@ import type { RequestCardProps } from "./request-card.tsx";
 // Presentation shape for the chat view: describes only what the UI renders; callers map it from conversation logs (ADR-0012 data layer) or fixtures.
 
 /** What the thread shows in place of the message list (decision 0091); `open` is the conversation itself. */
+/** The folder an agent runs in, shown by its name with the full path as a tooltip, and the branch checked out there. */
+export interface ChatWhere {
+  readonly folder?: string | undefined;
+  readonly branch?: string | undefined;
+}
+
 export type ChatStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";
 
 /** Data for the Request card; callbacks are supplied by ChatThread's `onKey` / `onTerminal`. */
@@ -27,8 +33,8 @@ export interface ChatThreadProps {
   status?: ChatStatus | undefined;
   /** The agent's identifier as core reports it (`status.app`), for its mark when no conversation has started. */
   agent?: string | null | undefined;
-  /** Where the agent runs, said when no conversation has started: its folder and branch, such as `~/sigo · main`. */
-  where?: string | undefined;
+  /** Where the agent runs, said when no conversation has started: its folder and branch (decision 0148). */
+  where?: ChatWhere | undefined;
   /** Body line of the `unavailable` / `error` message, such as the reason; each status has a default. */
   statusDetail?: string | undefined;
   /** `error` state's `Try again`; the button is hidden without it. */
@@ -49,6 +55,9 @@ export interface ChatThreadProps {
   onTasksFolded?: ((plan: string | undefined) => void) | undefined;
   /** Sends a composer message; resolving `false` (not sent) puts the text back unless something new was typed. */
   onSend?: ((text: string) => void | Promise<boolean>) | undefined;
+  /** Normal or Detailed (decision 0150): `entries` already show it; Ctrl+O calls `onView` while Chat has focus. */
+  view?: ChatView | undefined;
+  onView?: ((view: ChatView) => void) | undefined;
   /** Renders `markdown` entries and compaction summaries; this library stays below the Markdown stack. */
   renderMarkdown?: ((text: string) => React.ReactNode) | undefined;
   /** Colours the lines of a file excerpt in an expanded tool row; they are drawn plain without it. */
@@ -63,8 +72,11 @@ export interface ChatThreadProps {
   onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
   /** Draws an image a message was sent with, filling its thumbnail, over an image icon that shows until it loads. */
   renderImage?: ((path: string) => React.ReactNode) | undefined;
-  /** Copies a message's text from its hover actions; messages have no Copy without it. */
-  onCopy?: ((text: string) => void) | undefined;
+  /**
+   * Copies a message's text from its hover actions; messages have no Copy without it. Resolves `false` when the copy
+   * failed, so Copy keeps its icon instead of showing the check (decision 0148).
+   */
+  onCopy?: ((text: string) => Promise<boolean> | boolean) | undefined;
   /** Key or option pressed on the Request card. */
   onKey: (key: string) => void;
   /** Several questions answered on the Request card (decision 0141): each question's picked option keys, in order. */
@@ -80,4 +92,7 @@ export interface ChatThreadProps {
 export type EntryRenderers = Pick<
   ChatThreadProps,
   "renderMarkdown" | "renderToolLines" | "onOpenFile" | "onCopy" | "renderImage"
->;
+> & {
+  /** The changes card's Undo: sends the agent the message asking it to restore the files (decision 0150). */
+  onUndo?: ((files: readonly ChatChangedFile[]) => void) | undefined;
+};

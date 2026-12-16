@@ -1,4 +1,5 @@
-import { ENVIRONMENT_HELLO_PATH, environmentHello } from "@sigo/environment/contract";
+import { environmentHello } from "@sigo/environment/contract";
+import * as protoHello from "@sigo/environment/proto-hello";
 import { describe, expect, test, vi } from "vitest";
 
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
@@ -11,13 +12,10 @@ test("desktop and browser resolve the same Local owner client and route Environm
   const resolve = (host: DesktopWorkbench | undefined) =>
     resolveWorkbench({ host, localEnvironmentId: LOCAL, service: undefined, environmentId: LOCAL });
   const request = vi.fn(async () => Response.json({}));
-  const hello = vi.fn(async () =>
-    Response.json({
-      daemon: environmentHello("1.0.0"),
-      result: { kind: "compatible", protocolVersion: 1, features: [] },
-    }),
-  );
-  vi.stubGlobal("fetch", hello);
+  const hello = vi.spyOn(protoHello, "requestProtoEnvironmentHello").mockResolvedValue({
+    daemon: environmentHello("1.0.0"),
+    result: { kind: "compatible", protocolVersion: 1, features: [] },
+  });
   const attach = vi.spyOn(workerBridge, "attachWebChannel").mockReturnValue({
     fetch: request,
     open: () => {
@@ -29,6 +27,9 @@ test("desktop and browser resolve the same Local owner client and route Environm
     followInbox: () => () => {},
     approvalStatus: () => ({ state: { status: "live" } }),
     cancelApproval: async () => {},
+    protoSession() {
+      throw new Error("Unexpected session.");
+    },
     probe() {},
     detach() {},
     retire() {},
@@ -44,10 +45,7 @@ test("desktop and browser resolve the same Local owner client and route Environm
         .post(new URL("/api/terminals", window.location.href), { json: {} })
         .json();
     }
-    expect(hello).toHaveBeenCalledExactlyOnceWith(
-      new URL(ENVIRONMENT_HELLO_PATH, window.location.origin),
-      expect.objectContaining({ method: "POST" }),
-    );
+    expect(hello).toHaveBeenCalledTimes(1);
     expect(attach).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenNthCalledWith(
       1,
@@ -64,8 +62,8 @@ test("desktop and browser resolve the same Local owner client and route Environm
       expect.any(AbortSignal),
     );
   } finally {
+    hello.mockRestore();
     attach.mockRestore();
-    vi.unstubAllGlobals();
   }
 });
 

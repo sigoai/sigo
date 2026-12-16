@@ -75,16 +75,20 @@ interface RequestCardProps extends Omit<React.ComponentProps<"section">, "childr
   onTerminal: () => void;
 }
 
+/** The terminal fallback's way out: a plain secondary button, as on the Bot decision card (decision 0148). */
+const TERMINAL_BUTTON =
+  "ml-1 h-7 cursor-pointer rounded-capsule border-0 bg-fill-regular px-3 text-body font-medium text-fg hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
+
 const OPEN_TERMINAL =
   "-ml-1 h-6.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-label font-medium text-accent hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
 const KEYCAP =
-  "grid size-5 flex-none place-items-center rounded-inner bg-fill-regular font-mono text-caption text-fg-muted";
+  "grid size-5 flex-none place-items-center rounded-inner bg-fill-faint font-mono text-caption text-fg-subtle";
 
 /**
  * Desktop request (RequestCard board `platform=desk`, decisions 0031, 0116, 0117): sits inside the Chat composer above
- * its text field, which draws the frame. Options are rows with their key in a keycap; the first holds keyboard focus
- * (`›`), arrows move it and 1-9 pick. Never infers or highlights a recommended option.
+ * its text field, which draws the frame. Options are rows with their key in a soft keycap; the first holds keyboard
+ * focus (marked by fill-hover, decision 0148), arrows move it and 1-9 pick. Never infers or highlights a recommended option.
  */
 function RequestCard({
   waitedSince,
@@ -137,15 +141,15 @@ function RequestCard({
       className={cn("flex flex-col gap-2 font-sans text-fg", className)}
     >
       <WaitingLine parts={[header, "Waiting for reply", waited]} />
-      {question && <p className="m-0 px-1 text-body-lg leading-5.5 font-medium">{question}</p>}
+      {question && <p className="m-0 px-1 text-body-xl leading-5.5 font-medium">{question}</p>}
       {tool && <ChatToolRow tool={tool} />}
       {inTerminal ? (
         <>
           <p className="m-0 px-1 text-label text-fg-subtle">
-            The options are in the terminal; check them there, then come back
+            This one can only be answered in the terminal
           </p>
           <div className="flex items-center">
-            <button type="button" onClick={onTerminal} className={OPEN_TERMINAL}>
+            <button type="button" onClick={onTerminal} className={TERMINAL_BUTTON}>
               Open in terminal
             </button>
           </div>
@@ -182,15 +186,11 @@ function RequestCard({
   );
 }
 
-/** The card's first line: the waiting mark, then what is known of the request, ` · ` apart. */
+/** The card's first line: what is known of the request, ` · ` apart; the words say it waits, without a mark (decision 0148). */
 function WaitingLine({ parts }: { parts: readonly (string | null | undefined)[] }) {
   return (
-    <div className="flex items-center gap-2 px-1 text-label">
-      <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.25 flex-none text-fg-muted">
-        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
-        <circle cx="8" cy="8" r="2.4" fill="currentColor" />
-      </svg>
-      <span className="font-medium text-fg-muted">{parts.filter(Boolean).join(" · ")}</span>
+    <div className="px-1 text-label font-medium text-fg-subtle">
+      {parts.filter(Boolean).join(" · ")}
     </div>
   );
 }
@@ -230,7 +230,7 @@ function QuestionSteps({
       <WaitingLine
         parts={[current.header, `${step + 1} of ${questions.length}`, "Waiting for reply", waited]}
       />
-      <p className="m-0 px-1 text-body-lg leading-5.5 font-medium">{current.question}</p>
+      <p className="m-0 px-1 text-body-xl leading-5.5 font-medium">{current.question}</p>
       <RequestOptions
         key={step}
         options={current.options}
@@ -266,7 +266,7 @@ function QuestionSteps({
 }
 
 /**
- * The options as rows (decision 0117). The focused one is marked with fill-hover and `›`; it starts on the first, and
+ * The options as rows (decisions 0117, 0148). The focused one is marked with fill-hover; it starts on the first, and
  * takes the keyboard when the request arrives while the keyboard is already in this thread, so a pane in the
  * background never takes focus. Arrows move it, 1-9 pick the option with that key, Enter picks the focused one.
  */
@@ -313,7 +313,7 @@ function RequestOptions({
       role="group"
       aria-label="Options"
       onKeyDown={onKeyDown}
-      className="flex flex-col gap-1.5"
+      className="flex flex-col gap-0.5"
     >
       {options.map((option, index) => (
         <button
@@ -328,21 +328,12 @@ function RequestOptions({
           onFocus={() => setFocused(index)}
           onClick={() => pick(option)}
           className={cn(
-            "flex w-full cursor-pointer gap-2 rounded-row border-0 bg-transparent px-1 text-left text-body-lg text-fg hover:bg-fill-hover focus-visible:outline-none",
+            "flex w-full cursor-pointer gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-body-lg text-fg transition-colors hover:bg-fill-hover focus-visible:outline-none",
             // A described option grows to two lines; its key and pointer stay on the label's line.
             option.description ? "min-h-8 items-start py-1.5" : "h-8 items-center",
             index === focused && "bg-fill-hover",
           )}
         >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "flex w-2 flex-none items-center font-semibold text-fg-muted",
-              option.description && "h-5.5",
-            )}
-          >
-            {index === focused ? "›" : ""}
-          </span>
           <span
             className={cn(
               KEYCAP,
@@ -420,7 +411,7 @@ function SettledCard({
       </div>
       {/* Board dims the question to fg-subtle; that is under 4.5:1 in dark (WCAG 1.4.3), so fg-muted. */}
       {question && (
-        <p className="m-0 px-1 text-body-lg leading-5.5 font-medium text-fg-muted">{question}</p>
+        <p className="m-0 px-1 text-body-xl leading-5.5 font-medium text-fg-muted">{question}</p>
       )}
       {answer && (
         <p className="m-0 flex items-center gap-2 px-1 text-body-lg leading-5.5 text-fg">

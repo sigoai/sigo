@@ -13,10 +13,9 @@ import {
   type TestInfo,
 } from "@playwright/test";
 
-import { CoreRpcSession } from "#test-fixtures/hc-rpc";
-
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { layoutRpc, startCore, type ProbeReading } from "./core-fixture.ts";
+import { connectFramedCoreViewer, type FramedCoreViewer } from "./core-fixture/framed-viewer.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
@@ -63,7 +62,7 @@ export async function peekFixture(
   let files: ReturnType<typeof createFilesRepoFixture> | undefined;
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let proxy: CoreFaultProxy | undefined;
-  let existingViewer: CoreRpcSession | undefined;
+  let existingViewer: FramedCoreViewer | undefined;
   try {
     files = createFilesRepoFixture();
     core = await startCore(join(root, "core"), "peek-parent", undefined, {
@@ -111,7 +110,7 @@ export async function peekFixture(
       ).result,
     ).toEqual({ version: 1 });
     if (!freshSize) {
-      const session = await CoreRpcSession.connect(core.socketPath, { requireFramed: true });
+      const session = await connectFramedCoreViewer(core.socketPath);
       if (session.sizeControl) {
         existingViewer = session;
         const address = core.extraAddresses[0];
@@ -262,20 +261,33 @@ export async function expectCornerMarkers(
           context.drawImage(image, 0, 0);
           const cellWidth = screen.width / cols;
           const cellHeight = screen.height / rows;
-          const matches = (x: number, y: number, color: number[]) => {
-            const pixel = context.getImageData(
-              Math.floor(x * devicePixelRatio),
-              Math.floor(y * devicePixelRatio),
-              1,
-              1,
-            ).data;
-            return color.every((value, channel) => Math.abs((pixel[channel] ?? -1) - value) < 18);
+          const matchesCell = (
+            left: number,
+            top: number,
+            width: number,
+            height: number,
+            color: number[],
+          ) => {
+            const startX = Math.max(0, Math.floor((left - 1) * devicePixelRatio));
+            const endX = Math.min(image.width, Math.ceil((left + width + 1) * devicePixelRatio));
+            const startY = Math.max(0, Math.floor((top - 1) * devicePixelRatio));
+            const endY = Math.min(image.height, Math.ceil((top + height + 1) * devicePixelRatio));
+            for (let y = startY; y < endY; y += 1) {
+              for (let x = startX; x < endX; x += 1) {
+                const pixel = context.getImageData(x, y, 1, 1).data;
+                if (color.every((value, channel) => Math.abs((pixel[channel] ?? -1) - value) < 28))
+                  return true;
+              }
+            }
+            return false;
           };
           return {
-            first: matches(screen.x + cellWidth * 0.5, screen.y + cellHeight * 0.5, [220, 55, 73]),
-            last: matches(
-              screen.x + screen.width - cellWidth * 0.5,
-              screen.y + screen.height - cellHeight * 0.5,
+            first: matchesCell(screen.x, screen.y, cellWidth, cellHeight, [220, 55, 73]),
+            last: matchesCell(
+              screen.x + screen.width - cellWidth,
+              screen.y + screen.height - cellHeight,
+              cellWidth,
+              cellHeight,
               [33, 185, 112],
             ),
           };

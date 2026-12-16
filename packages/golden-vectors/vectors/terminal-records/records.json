@@ -1,0 +1,1176 @@
+{
+  "description": "Terminal records (contexts/terminals/src/records/format.ts): u32 LE length, u8 type, little-endian fields; str16 is u16 LE byte length plus UTF-8. `record` is the decoded value (byte arrays as {\"$hex\"}); encoding it yields `bytes`, and decoding `bytes` in `direction` yields it. `revision` is the first record-set revision with that type.",
+  "version": 7,
+  "records": [
+    {
+      "name": "mount",
+      "direction": "up",
+      "type": 1,
+      "revision": 1,
+      "record": {
+        "kind": "mount",
+        "mountId": 1,
+        "visible": true,
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-1",
+          "address": "t7"
+        }
+      },
+      "bytes": "190000000101000000010500656e762d310600636f72652d3102007437"
+    },
+    {
+      "name": "mount-hidden-screen-only",
+      "direction": "up",
+      "type": 1,
+      "revision": 1,
+      "record": {
+        "kind": "mount",
+        "mountId": 2,
+        "visible": false,
+        "reference": {
+          "environmentId": "環境",
+          "coreId": "core-1",
+          "address": "dev/t3"
+        },
+        "screenOnly": true
+      },
+      "bytes": "1e0000000102000000020600e792b0e5a2830600636f72652d3106006465762f7433"
+    },
+    {
+      "name": "mount-initial-grid",
+      "direction": "up",
+      "type": 16,
+      "revision": 6,
+      "record": {
+        "kind": "mount",
+        "mountId": 3,
+        "visible": true,
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-1",
+          "address": "t7"
+        },
+        "initialGrid": {
+          "cols": 108,
+          "rows": 36
+        }
+      },
+      "bytes": "1d0000001003000000010500656e762d310600636f72652d31020074376c002400"
+    },
+    {
+      "name": "mount-resume-without-cursor",
+      "direction": "up",
+      "type": 14,
+      "revision": 5,
+      "record": {
+        "kind": "mount",
+        "mountId": 4,
+        "visible": true,
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-1",
+          "address": "t7"
+        },
+        "resume": {}
+      },
+      "bytes": "1a0000000e04000000010500656e762d310600636f72652d310200743700"
+    },
+    {
+      "name": "mount-resume-with-cursor",
+      "direction": "up",
+      "type": 14,
+      "revision": 5,
+      "record": {
+        "kind": "mount",
+        "mountId": 5,
+        "visible": true,
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-1",
+          "address": "t7"
+        },
+        "resume": {
+          "cursor": {
+            "id": "s-9f2c",
+            "offset": 1048576
+          }
+        }
+      },
+      "bytes": "2a0000000e05000000010500656e762d310600636f72652d3102007437010600732d396632630000000000003041"
+    },
+    {
+      "name": "unmount",
+      "direction": "up",
+      "type": 2,
+      "revision": 1,
+      "record": {
+        "kind": "unmount",
+        "mountId": 1
+      },
+      "bytes": "050000000201000000"
+    },
+    {
+      "name": "visibility",
+      "direction": "up",
+      "type": 3,
+      "revision": 1,
+      "record": {
+        "kind": "visibility",
+        "mountId": 7,
+        "visible": false
+      },
+      "bytes": "06000000030700000000"
+    },
+    {
+      "name": "take",
+      "direction": "up",
+      "type": 4,
+      "revision": 1,
+      "record": {
+        "kind": "take",
+        "mountId": 1,
+        "takeId": 9,
+        "cols": 120,
+        "rows": 40
+      },
+      "bytes": "0d00000004010000000900000078002800"
+    },
+    {
+      "name": "take-resume",
+      "direction": "up",
+      "type": 15,
+      "revision": 5,
+      "record": {
+        "kind": "take",
+        "mountId": 1,
+        "takeId": 10,
+        "cols": 120,
+        "rows": 40,
+        "resume": true
+      },
+      "bytes": "0d0000000f010000000a00000078002800"
+    },
+    {
+      "name": "resize",
+      "direction": "up",
+      "type": 5,
+      "revision": 1,
+      "record": {
+        "kind": "resize",
+        "mountId": 1,
+        "epoch": 3,
+        "cols": 80,
+        "rows": 24
+      },
+      "bytes": "0d00000005010000000300000050001800"
+    },
+    {
+      "name": "input",
+      "direction": "up",
+      "type": 6,
+      "revision": 1,
+      "record": {
+        "kind": "input",
+        "mountId": 1,
+        "epoch": 3,
+        "seq": 12,
+        "data": {
+          "$hex": "410de4bda0"
+        }
+      },
+      "bytes": "120000000601000000030000000c000000410de4bda0"
+    },
+    {
+      "name": "input-traced",
+      "direction": "up",
+      "type": 12,
+      "revision": 3,
+      "record": {
+        "kind": "input",
+        "mountId": 1,
+        "epoch": 3,
+        "seq": 13,
+        "data": {
+          "$hex": "61"
+        },
+        "trace": true
+      },
+      "bytes": "0e0000000c01000000030000000d00000061"
+    },
+    {
+      "name": "image-last-bracketed",
+      "direction": "up",
+      "type": 7,
+      "revision": 1,
+      "record": {
+        "kind": "image",
+        "mountId": 1,
+        "pasteId": 5,
+        "epoch": 3,
+        "seq": 14,
+        "imageType": "image/png",
+        "total": 6,
+        "offset": 2,
+        "last": true,
+        "bracketed": true,
+        "data": {
+          "$hex": "01020304"
+        }
+      },
+      "bytes": "1f000000070100000005000000030000000e0000000103060000000200000001020304"
+    },
+    {
+      "name": "image-first-chunk",
+      "direction": "up",
+      "type": 7,
+      "revision": 1,
+      "record": {
+        "kind": "image",
+        "mountId": 1,
+        "pasteId": 6,
+        "epoch": 3,
+        "seq": 15,
+        "imageType": "image/webp",
+        "total": 10,
+        "offset": 0,
+        "last": false,
+        "bracketed": false,
+        "data": {
+          "$hex": "090807"
+        }
+      },
+      "bytes": "1e000000070100000006000000030000000f00000004000a00000000000000090807"
+    },
+    {
+      "name": "paste-cancel",
+      "direction": "up",
+      "type": 8,
+      "revision": 1,
+      "record": {
+        "kind": "paste_cancel",
+        "mountId": 1,
+        "pasteId": 5
+      },
+      "bytes": "09000000080100000005000000"
+    },
+    {
+      "name": "budget",
+      "direction": "up",
+      "type": 9,
+      "revision": 1,
+      "record": {
+        "kind": "budget",
+        "bytesPerSecond": 2097152
+      },
+      "bytes": "050000000900002000"
+    },
+    {
+      "name": "budget-unlimited",
+      "direction": "up",
+      "type": 9,
+      "revision": 1,
+      "record": {
+        "kind": "budget",
+        "bytesPerSecond": 0
+      },
+      "bytes": "050000000900000000"
+    },
+    {
+      "name": "cell",
+      "direction": "up",
+      "type": 10,
+      "revision": 2,
+      "record": {
+        "kind": "cell",
+        "mountId": 1,
+        "width": 18,
+        "height": 36
+      },
+      "bytes": "090000000a0100000012002400"
+    },
+    {
+      "name": "reply",
+      "direction": "up",
+      "type": 11,
+      "revision": 2,
+      "record": {
+        "kind": "reply",
+        "mountId": 1,
+        "epoch": 3,
+        "seq": 16,
+        "data": {
+          "$hex": "1b5f47693d33313b4f4b1b5c"
+        }
+      },
+      "bytes": "190000000b0100000003000000100000001b5f47693d33313b4f4b1b5c"
+    },
+    {
+      "name": "file-upload",
+      "direction": "up",
+      "type": 13,
+      "revision": 4,
+      "record": {
+        "kind": "file_upload",
+        "mountId": 1,
+        "pasteId": 7,
+        "epoch": 3,
+        "total": 5,
+        "offset": 0,
+        "name": "notes.txt",
+        "data": {
+          "$hex": "68656c6c6f"
+        }
+      },
+      "bytes": "250000000d010000000700000003000000050000000000000009006e6f7465732e74787468656c6c6f"
+    },
+    {
+      "name": "file-upload-empty",
+      "direction": "up",
+      "type": 13,
+      "revision": 4,
+      "record": {
+        "kind": "file_upload",
+        "mountId": 1,
+        "pasteId": 8,
+        "epoch": 3,
+        "total": 0,
+        "offset": 0,
+        "name": "empty.txt",
+        "data": {
+          "$hex": ""
+        }
+      },
+      "bytes": "200000000d01000000080000000300000000000000000000000900656d7074792e747874"
+    },
+    {
+      "name": "colors",
+      "direction": "up",
+      "type": 17,
+      "revision": 7,
+      "record": {
+        "kind": "colors",
+        "mountId": 1,
+        "fg": 15592943,
+        "bg": 1908003,
+        "cursor": 0
+      },
+      "bytes": "110000001101000000efeded00231d1d0000000000"
+    },
+    {
+      "name": "hello",
+      "direction": "down",
+      "type": 65,
+      "revision": 1,
+      "record": {
+        "kind": "hello",
+        "version": 7,
+        "maxRecordBytes": 65600
+      },
+      "bytes": "0700000041070040000100"
+    },
+    {
+      "name": "hello-revision-6",
+      "direction": "down",
+      "type": 65,
+      "revision": 1,
+      "record": {
+        "kind": "hello",
+        "version": 6,
+        "maxRecordBytes": 65600
+      },
+      "bytes": "0700000041060040000100"
+    },
+    {
+      "name": "mounted",
+      "direction": "down",
+      "type": 66,
+      "revision": 1,
+      "record": {
+        "kind": "mounted",
+        "mountId": 4
+      },
+      "bytes": "050000004204000000"
+    },
+    {
+      "name": "resume-started",
+      "direction": "down",
+      "type": 76,
+      "revision": 5,
+      "record": {
+        "kind": "resume_started",
+        "mountId": 4,
+        "id": "s-9f2c",
+        "offset": 1048576,
+        "snapshot": false
+      },
+      "bytes": "160000004c040000000600732d39663263000000000000304100"
+    },
+    {
+      "name": "resume-started-snapshot",
+      "direction": "down",
+      "type": 76,
+      "revision": 5,
+      "record": {
+        "kind": "resume_started",
+        "mountId": 4,
+        "id": "s-9f2d",
+        "offset": 0,
+        "snapshot": true
+      },
+      "bytes": "160000004c040000000600732d39663264000000000000000001"
+    },
+    {
+      "name": "unmounted-unmounted",
+      "direction": "down",
+      "type": 67,
+      "revision": 1,
+      "record": {
+        "kind": "unmounted",
+        "mountId": 4,
+        "reason": "unmounted"
+      },
+      "bytes": "06000000430400000001"
+    },
+    {
+      "name": "unmounted-terminal_unavailable",
+      "direction": "down",
+      "type": 67,
+      "revision": 1,
+      "record": {
+        "kind": "unmounted",
+        "mountId": 4,
+        "reason": "terminal_unavailable"
+      },
+      "bytes": "06000000430400000002"
+    },
+    {
+      "name": "unmounted-terminal_ended",
+      "direction": "down",
+      "type": 67,
+      "revision": 1,
+      "record": {
+        "kind": "unmounted",
+        "mountId": 4,
+        "reason": "terminal_ended"
+      },
+      "bytes": "06000000430400000003"
+    },
+    {
+      "name": "unmounted-core_unavailable",
+      "direction": "down",
+      "type": 67,
+      "revision": 1,
+      "record": {
+        "kind": "unmounted",
+        "mountId": 4,
+        "reason": "core_unavailable"
+      },
+      "bytes": "06000000430400000004"
+    },
+    {
+      "name": "unmounted-denied",
+      "direction": "down",
+      "type": 67,
+      "revision": 1,
+      "record": {
+        "kind": "unmounted",
+        "mountId": 4,
+        "reason": "denied"
+      },
+      "bytes": "06000000430400000005"
+    },
+    {
+      "name": "unmounted-limit",
+      "direction": "down",
+      "type": 67,
+      "revision": 1,
+      "record": {
+        "kind": "unmounted",
+        "mountId": 4,
+        "reason": "limit"
+      },
+      "bytes": "06000000430400000006"
+    },
+    {
+      "name": "output",
+      "direction": "down",
+      "type": 68,
+      "revision": 1,
+      "record": {
+        "kind": "output",
+        "mountId": 4,
+        "data": {
+          "$hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        }
+      },
+      "bytes": "050100004404000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+    },
+    {
+      "name": "size",
+      "direction": "down",
+      "type": 69,
+      "revision": 1,
+      "record": {
+        "kind": "size",
+        "mountId": 4,
+        "cols": 200,
+        "rows": 50
+      },
+      "bytes": "090000004504000000c8003200"
+    },
+    {
+      "name": "control-none",
+      "direction": "down",
+      "type": 70,
+      "revision": 1,
+      "record": {
+        "kind": "control",
+        "mountId": 4,
+        "epoch": 1,
+        "takeId": 0,
+        "take": "none",
+        "viewers": [],
+        "owner": "none"
+      },
+      "bytes": "1000000046040000000100000000000000000000"
+    },
+    {
+      "name": "control-self-with-viewers",
+      "direction": "down",
+      "type": 70,
+      "revision": 1,
+      "record": {
+        "kind": "control",
+        "mountId": 4,
+        "epoch": 2,
+        "takeId": 9,
+        "take": "taken",
+        "viewers": [
+          {
+            "kind": "device",
+            "name": "Ada 的 iPhone"
+          },
+          {
+            "kind": "computer"
+          }
+        ],
+        "owner": "self"
+      },
+      "bytes": "2200000046040000000200000009000000010102020e0041646120e79a84206950686f6e6501"
+    },
+    {
+      "name": "control-other-unnamed-device",
+      "direction": "down",
+      "type": 70,
+      "revision": 1,
+      "record": {
+        "kind": "control",
+        "mountId": 4,
+        "epoch": 3,
+        "takeId": 10,
+        "take": "conflict",
+        "viewers": [],
+        "owner": "other",
+        "holder": {
+          "kind": "device",
+          "name": null
+        }
+      },
+      "bytes": "130000004604000000030000000a000000020202ffff00"
+    },
+    {
+      "name": "control-other-computer-unavailable",
+      "direction": "down",
+      "type": 70,
+      "revision": 1,
+      "record": {
+        "kind": "control",
+        "mountId": 4,
+        "epoch": 4,
+        "takeId": 11,
+        "take": "unavailable",
+        "viewers": [
+          {
+            "kind": "device",
+            "name": ""
+          }
+        ],
+        "owner": "other",
+        "holder": {
+          "kind": "computer"
+        }
+      },
+      "bytes": "140000004604000000040000000b00000003020101020000"
+    },
+    {
+      "name": "paste-done",
+      "direction": "down",
+      "type": 71,
+      "revision": 1,
+      "record": {
+        "kind": "paste",
+        "mountId": 4,
+        "pasteId": 5,
+        "result": "done"
+      },
+      "bytes": "0a00000047040000000500000001"
+    },
+    {
+      "name": "paste-rejected",
+      "direction": "down",
+      "type": 71,
+      "revision": 1,
+      "record": {
+        "kind": "paste",
+        "mountId": 4,
+        "pasteId": 5,
+        "result": "rejected"
+      },
+      "bytes": "0a00000047040000000500000002"
+    },
+    {
+      "name": "paste-unsupported",
+      "direction": "down",
+      "type": 71,
+      "revision": 1,
+      "record": {
+        "kind": "paste",
+        "mountId": 4,
+        "pasteId": 5,
+        "result": "unsupported"
+      },
+      "bytes": "0a00000047040000000500000003"
+    },
+    {
+      "name": "paste-invalid",
+      "direction": "down",
+      "type": 71,
+      "revision": 1,
+      "record": {
+        "kind": "paste",
+        "mountId": 4,
+        "pasteId": 5,
+        "result": "invalid"
+      },
+      "bytes": "0a00000047040000000500000004"
+    },
+    {
+      "name": "paste-failed",
+      "direction": "down",
+      "type": 71,
+      "revision": 1,
+      "record": {
+        "kind": "paste",
+        "mountId": 4,
+        "pasteId": 5,
+        "result": "failed"
+      },
+      "bytes": "0a00000047040000000500000005"
+    },
+    {
+      "name": "paste-path_invalid",
+      "direction": "down",
+      "type": 71,
+      "revision": 1,
+      "record": {
+        "kind": "paste",
+        "mountId": 4,
+        "pasteId": 5,
+        "result": "path_invalid"
+      },
+      "bytes": "0a00000047040000000500000006"
+    },
+    {
+      "name": "end-session_ended",
+      "direction": "down",
+      "type": 72,
+      "revision": 1,
+      "record": {
+        "kind": "end",
+        "reason": "session_ended"
+      },
+      "bytes": "020000004801"
+    },
+    {
+      "name": "end-access_revoked",
+      "direction": "down",
+      "type": 72,
+      "revision": 1,
+      "record": {
+        "kind": "end",
+        "reason": "access_revoked"
+      },
+      "bytes": "020000004802"
+    },
+    {
+      "name": "end-core_changed",
+      "direction": "down",
+      "type": 72,
+      "revision": 1,
+      "record": {
+        "kind": "end",
+        "reason": "core_changed"
+      },
+      "bytes": "020000004803"
+    },
+    {
+      "name": "end-shutdown",
+      "direction": "down",
+      "type": 72,
+      "revision": 1,
+      "record": {
+        "kind": "end",
+        "reason": "shutdown"
+      },
+      "bytes": "020000004804"
+    },
+    {
+      "name": "end-protocol_error",
+      "direction": "down",
+      "type": 72,
+      "revision": 1,
+      "record": {
+        "kind": "end",
+        "reason": "protocol_error"
+      },
+      "bytes": "020000004805"
+    },
+    {
+      "name": "end-backlog",
+      "direction": "down",
+      "type": 72,
+      "revision": 1,
+      "record": {
+        "kind": "end",
+        "reason": "backlog"
+      },
+      "bytes": "020000004806"
+    },
+    {
+      "name": "input-receipt-accepted",
+      "direction": "down",
+      "type": 73,
+      "revision": 1,
+      "record": {
+        "kind": "input_receipt",
+        "mountId": 4,
+        "seq": 12,
+        "result": "accepted"
+      },
+      "bytes": "0b00000049040000000c0000000100"
+    },
+    {
+      "name": "input-receipt-timestamped",
+      "direction": "down",
+      "type": 74,
+      "revision": 3,
+      "record": {
+        "kind": "input_receipt",
+        "mountId": 4,
+        "seq": 13,
+        "result": "accepted",
+        "writtenAt": 1770000000000.5
+      },
+      "bytes": "130000004a040000000d00000001000008408ac3c17942"
+    },
+    {
+      "name": "input-receipt-stale_epoch",
+      "direction": "down",
+      "type": 73,
+      "revision": 1,
+      "record": {
+        "kind": "input_receipt",
+        "mountId": 4,
+        "seq": 14,
+        "result": "rejected",
+        "reason": "stale_epoch"
+      },
+      "bytes": "0b00000049040000000e0000000201"
+    },
+    {
+      "name": "input-receipt-not_held",
+      "direction": "down",
+      "type": 73,
+      "revision": 1,
+      "record": {
+        "kind": "input_receipt",
+        "mountId": 4,
+        "seq": 14,
+        "result": "rejected",
+        "reason": "not_held"
+      },
+      "bytes": "0b00000049040000000e0000000202"
+    },
+    {
+      "name": "input-receipt-unavailable",
+      "direction": "down",
+      "type": 73,
+      "revision": 1,
+      "record": {
+        "kind": "input_receipt",
+        "mountId": 4,
+        "seq": 14,
+        "result": "rejected",
+        "reason": "unavailable"
+      },
+      "bytes": "0b00000049040000000e0000000203"
+    },
+    {
+      "name": "input-receipt-unmounted",
+      "direction": "down",
+      "type": 73,
+      "revision": 1,
+      "record": {
+        "kind": "input_receipt",
+        "mountId": 4,
+        "seq": 14,
+        "result": "rejected",
+        "reason": "unmounted"
+      },
+      "bytes": "0b00000049040000000e0000000204"
+    },
+    {
+      "name": "input-receipt-outcome_unknown",
+      "direction": "down",
+      "type": 73,
+      "revision": 1,
+      "record": {
+        "kind": "input_receipt",
+        "mountId": 4,
+        "seq": 14,
+        "result": "rejected",
+        "reason": "outcome_unknown"
+      },
+      "bytes": "0b00000049040000000e0000000205"
+    },
+    {
+      "name": "file-uploaded-progress",
+      "direction": "down",
+      "type": 75,
+      "revision": 4,
+      "record": {
+        "kind": "file_uploaded",
+        "mountId": 4,
+        "pasteId": 7,
+        "result": "progress",
+        "received": 4096
+      },
+      "bytes": "0e0000004b04000000070000000100100000"
+    },
+    {
+      "name": "file-uploaded-done",
+      "direction": "down",
+      "type": 75,
+      "revision": 4,
+      "record": {
+        "kind": "file_uploaded",
+        "mountId": 4,
+        "pasteId": 7,
+        "result": "done",
+        "path": "/tmp/sigo/notes.txt"
+      },
+      "bytes": "1f0000004b04000000070000000213002f746d702f7369676f2f6e6f7465732e747874"
+    },
+    {
+      "name": "file-uploaded-rejected",
+      "direction": "down",
+      "type": 75,
+      "revision": 4,
+      "record": {
+        "kind": "file_uploaded",
+        "mountId": 4,
+        "pasteId": 7,
+        "result": "rejected"
+      },
+      "bytes": "0a0000004b040000000700000003"
+    },
+    {
+      "name": "file-uploaded-failed",
+      "direction": "down",
+      "type": 75,
+      "revision": 4,
+      "record": {
+        "kind": "file_uploaded",
+        "mountId": 4,
+        "pasteId": 7,
+        "result": "failed"
+      },
+      "bytes": "0a0000004b040000000700000004"
+    },
+    {
+      "name": "file-uploaded-unsupported",
+      "direction": "down",
+      "type": 75,
+      "revision": 4,
+      "record": {
+        "kind": "file_uploaded",
+        "mountId": 4,
+        "pasteId": 7,
+        "result": "unsupported"
+      },
+      "bytes": "0a0000004b040000000700000005"
+    }
+  ],
+  "batch": {
+    "direction": "down",
+    "bytes": "07000000410700400001000700000041060040000100050000004204000000160000004c040000000600732d39663263000000000000304100160000004c040000000600732d39663264000000000000000001060000004304000000010600000043040000000206000000430400000003060000004304000000040600000043040000000506000000430400000006050100004404000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff090000004504000000c800320010000000460400000001000000000000000000002200000046040000000200000009000000010102020e0041646120e79a84206950686f6e6501130000004604000000030000000a000000020202ffff00140000004604000000040000000b000000030201010200000a000000470400000005000000010a000000470400000005000000020a000000470400000005000000030a000000470400000005000000040a000000470400000005000000050a000000470400000005000000060200000048010200000048020200000048030200000048040200000048050200000048060b00000049040000000c0000000100130000004a040000000d00000001000008408ac3c179420b00000049040000000e00000002010b00000049040000000e00000002020b00000049040000000e00000002030b00000049040000000e00000002040b00000049040000000e00000002050e0000004b040000000700000001001000001f0000004b04000000070000000213002f746d702f7369676f2f6e6f7465732e7478740a0000004b0400000007000000030a0000004b0400000007000000040a0000004b040000000700000005",
+    "count": 41
+  },
+  "decodeFailures": [
+    {
+      "name": "empty-record",
+      "direction": "up",
+      "bytes": "00000000",
+      "error": "truncated"
+    },
+    {
+      "name": "length-over-limit",
+      "direction": "down",
+      "bytes": "4100010044",
+      "error": "too_large"
+    },
+    {
+      "name": "truncated-record",
+      "direction": "up",
+      "bytes": "0e000000060200000003000000050000",
+      "error": "truncated"
+    },
+    {
+      "name": "truncated-length-prefix",
+      "direction": "down",
+      "bytes": "050000",
+      "error": "truncated"
+    },
+    {
+      "name": "downstream-code-upstream",
+      "direction": "up",
+      "bytes": "050000004204000000",
+      "error": "unknown_type"
+    },
+    {
+      "name": "upstream-code-downstream",
+      "direction": "down",
+      "bytes": "050000000201000000",
+      "error": "unknown_type"
+    },
+    {
+      "name": "unassigned-upstream-code",
+      "direction": "up",
+      "bytes": "050000001201000000",
+      "error": "unknown_type"
+    },
+    {
+      "name": "unassigned-downstream-code",
+      "direction": "down",
+      "bytes": "050000004d04000000",
+      "error": "unknown_type"
+    },
+    {
+      "name": "zero-mount-id",
+      "direction": "up",
+      "bytes": "050000000200000000",
+      "error": "out_of_range"
+    },
+    {
+      "name": "trailing-field-bytes",
+      "direction": "up",
+      "bytes": "06000000020100000000",
+      "error": "out_of_range"
+    },
+    {
+      "name": "empty-input",
+      "direction": "up",
+      "bytes": "0d00000006010000000300000005000000",
+      "error": "out_of_range"
+    },
+    {
+      "name": "zero-input-seq",
+      "direction": "up",
+      "bytes": "0e0000000601000000030000000000000041",
+      "error": "out_of_range"
+    },
+    {
+      "name": "unknown-receipt-result",
+      "direction": "down",
+      "bytes": "0b00000049040000000c0000000300",
+      "error": "out_of_range"
+    },
+    {
+      "name": "unknown-rejection-reason",
+      "direction": "down",
+      "bytes": "0b00000049040000000c0000000206",
+      "error": "out_of_range"
+    },
+    {
+      "name": "accepted-receipt-with-reason",
+      "direction": "down",
+      "bytes": "0b00000049040000000c0000000101",
+      "error": "out_of_range"
+    },
+    {
+      "name": "unknown-end-reason",
+      "direction": "down",
+      "bytes": "020000004807",
+      "error": "out_of_range"
+    },
+    {
+      "name": "zero-grid",
+      "direction": "down",
+      "bytes": "09000000450400000000003200",
+      "error": "out_of_range"
+    },
+    {
+      "name": "visibility-not-boolean",
+      "direction": "up",
+      "bytes": "06000000030700000002",
+      "error": "out_of_range"
+    }
+  ],
+  "encodeFailures": [
+    {
+      "name": "input-empty",
+      "record": {
+        "kind": "input",
+        "mountId": 1,
+        "epoch": 3,
+        "seq": 1,
+        "data": {
+          "$hex": ""
+        }
+      },
+      "error": "out_of_range"
+    },
+    {
+      "name": "input-zero-seq",
+      "record": {
+        "kind": "input",
+        "mountId": 1,
+        "epoch": 3,
+        "seq": 0,
+        "data": {
+          "$hex": "41"
+        }
+      },
+      "error": "out_of_range"
+    },
+    {
+      "name": "reply-over-limit",
+      "record": {
+        "kind": "reply",
+        "mountId": 1,
+        "epoch": 3,
+        "seq": 1,
+        "data": {
+          "$hex": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "error": "too_large"
+    },
+    {
+      "name": "take-zero-take-id",
+      "record": {
+        "kind": "take",
+        "mountId": 1,
+        "takeId": 0,
+        "cols": 80,
+        "rows": 24
+      },
+      "error": "out_of_range"
+    },
+    {
+      "name": "resize-zero-cols",
+      "record": {
+        "kind": "resize",
+        "mountId": 1,
+        "epoch": 3,
+        "cols": 0,
+        "rows": 24
+      },
+      "error": "out_of_range"
+    },
+    {
+      "name": "cell-zero-width",
+      "record": {
+        "kind": "cell",
+        "mountId": 1,
+        "width": 0,
+        "height": 36
+      },
+      "error": "out_of_range"
+    },
+    {
+      "name": "colors-over-24-bit",
+      "record": {
+        "kind": "colors",
+        "mountId": 1,
+        "fg": 16777216,
+        "bg": 0,
+        "cursor": 0
+      },
+      "error": "out_of_range"
+    },
+    {
+      "name": "mount-resume-and-grid",
+      "record": {
+        "kind": "mount",
+        "mountId": 1,
+        "visible": true,
+        "reference": {
+          "environmentId": "env-1",
+          "coreId": "core-1",
+          "address": "t7"
+        },
+        "resume": {},
+        "initialGrid": {
+          "cols": 80,
+          "rows": 24
+        }
+      },
+      "error": "out_of_range"
+    },
+    {
+      "name": "file-upload-path-name",
+      "record": {
+        "kind": "file_upload",
+        "mountId": 1,
+        "pasteId": 5,
+        "epoch": 3,
+        "name": "../elsewhere",
+        "total": 1,
+        "offset": 0,
+        "data": {
+          "$hex": "01"
+        }
+      },
+      "error": "out_of_range"
+    },
+    {
+      "name": "image-last-mismatch",
+      "record": {
+        "kind": "image",
+        "mountId": 1,
+        "pasteId": 5,
+        "epoch": 3,
+        "seq": 1,
+        "imageType": "image/png",
+        "total": 6,
+        "offset": 0,
+        "last": true,
+        "bracketed": false,
+        "data": {
+          "$hex": "01"
+        }
+      },
+      "error": "out_of_range"
+    },
+    {
+      "name": "budget-negative",
+      "record": {
+        "kind": "budget",
+        "bytesPerSecond": -1
+      },
+      "error": "out_of_range"
+    }
+  ]
+}

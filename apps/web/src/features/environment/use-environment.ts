@@ -175,7 +175,8 @@ export function useEnvironmentQuery(view: "terminals" | "devices", enabled = tru
       stream.status !== "disconnected");
   const isPending = !data && !isError;
   const isSuccess = Boolean(data) && !isError;
-  const isFetching = (stream.status === "connecting" && !data) || stream.renewing;
+  const isFetching =
+    (stream.status === "connecting" && !data && !stream.coreUnavailable) || stream.renewing;
 
   return {
     ...query,

@@ -173,7 +173,14 @@ export function terminalAgentFacts(state: FixtureState, terminal: FixtureTermina
   const facts = state.agentFacts.get(terminal.address);
   return {
     ...(terminal === state.probeTerminal || facts
-      ? { foreground: { cwd: terminal.cwd ?? state.root } }
+      ? {
+          foreground: {
+            cwd: terminal.cwd ?? state.root,
+            pid: 1,
+            name: terminal.name ?? "sh",
+            argv: terminal.argv ?? [],
+          },
+        }
       : {}),
     ...facts,
   };
@@ -240,14 +247,23 @@ export function sendEventNotification(socket: Socket, sub: EventSub, payload: ob
 
 export function snapshotTerminals(state: FixtureState) {
   return [
-    ...state.terminals.map((terminal) => ({
-      ...terminal,
-      ...terminalAgentFacts(state, terminal),
-      ...(terminal.state === "finished" && {
-        exit_code: terminal.exitCode ?? 0,
-        ...(terminal.finishedAt != null && { finished_ms: terminal.finishedAt }),
-      }),
-    })),
+    ...state.terminals.map((terminal) => {
+      const facts = state.agentFacts.get(terminal.address);
+      return {
+        ...terminal,
+        argv: terminal.argv ?? [],
+        cwd: terminal.cwd ?? "",
+        cols: terminal.cols ?? state.size.cols,
+        rows: terminal.rows ?? state.size.rows,
+        created_ms: facts?.created_ms ?? 0,
+        screen: "exact",
+        ...terminalAgentFacts(state, terminal),
+        ...(terminal.state === "finished" && {
+          exit_code: terminal.exitCode ?? 0,
+          ...(terminal.finishedAt != null && { finished_ms: terminal.finishedAt }),
+        }),
+      };
+    }),
     // `hc machine` terminals are also emitted via the local core's subscription with a machine prefix (SIGO-200);
     // omitted when the remote core is disconnected.
     ...state.machineState.flatMap((machine) =>
@@ -256,7 +272,20 @@ export function snapshotTerminals(state: FixtureState) {
             address: `${machine.name}/${terminal.address}`,
             name: terminal.name,
             state: terminal.state,
-            ...(terminal.cwd && { foreground: { cwd: terminal.cwd } }),
+            argv: terminal.argv ?? [],
+            cwd: terminal.cwd ?? "",
+            cols: terminal.cols ?? state.size.cols,
+            rows: terminal.rows ?? state.size.rows,
+            created_ms: 0,
+            screen: "exact",
+            ...(terminal.cwd && {
+              foreground: {
+                cwd: terminal.cwd,
+                pid: 1,
+                name: terminal.name ?? "sh",
+                argv: terminal.argv ?? [],
+              },
+            }),
             ...(terminal.title && { title: terminal.title }),
             ...(terminal.state === "finished" && {
               exit_code: terminal.exitCode ?? 0,

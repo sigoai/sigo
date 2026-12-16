@@ -1,0 +1,19 @@
+[package]
+name = "sigo-store"
+description = "SQLite WAL store foundation, rehearsal migrations, and single-instance lock for Sigo (ADR-0068, ADR-0072)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

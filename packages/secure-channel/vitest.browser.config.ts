@@ -15,6 +15,8 @@ const config: ViteUserConfig = {
   test: {
     name: "secure-channel-browser",
     include: ["test/**/*.test.ts"],
+    // Golden vector replays read committed JSON files through node:fs, so they run in the node project only.
+    exclude: ["test/golden-*.test.ts"],
     browser: {
       enabled: true,
       headless: true,

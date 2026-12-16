@@ -10,6 +10,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { requirePerfLane } from "./perf-lane.ts";
 import { inspectWorkspaceStorageInPage } from "./workspace-task-acceptance-storage.ts";
 
 // Workspace Tasks v1 — End-to-end multi-user, offline, permission, collab, and 10,000-Task
@@ -18,6 +19,7 @@ import { inspectWorkspaceStorageInPage } from "./workspace-task-acceptance-stora
 // multiple real Chromium browser contexts with zero retries.
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
+const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 // The two named benchmark labels are assignable. Their merged alias is not.
 const EXTRA_PERFORMANCE_LABELS = 498;
 const SHOT_DPR = process.env.SIGO_DESIGN_SHOTS ? 2 : 1;
@@ -382,6 +384,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
   test("meets all 4 Decision 0124 performance budgets with 10,000 nested and top-level Tasks and 500 labels in Chromium (first load <= 2s + progress, cached first paint <= 100ms + zero skeleton, filter/group/search <= 50ms, remote edit <= 1s)", async ({
     browser,
   }) => {
+    requirePerfLane(true);
     const root = mkdtempSync("/tmp/sigo-workspace-tasks-10k-");
     const core = await startCore(join(root, "core"), "workspace-tasks-10k");
     let localEnv: LocalEnvironment | undefined;
@@ -690,7 +693,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       });
 
       // 3c. Offline/local Cmd+K search over 10,000 Tasks (identifier and title only, ADR-0065)
-      await ownerPage.keyboard.press(`${MOD}+k`);
+      await ownerPage.keyboard.press(OPEN_PALETTE);
       const paletteDialog = ownerPage.locator("[data-command-palette]");
       await expect(paletteDialog).toBeVisible();
       const searchMs = await ownerPage.evaluate(async () => {

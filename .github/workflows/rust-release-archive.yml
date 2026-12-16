@@ -1,0 +1,338 @@
+name: Rust release archives (isolated)
+# Produces per-platform signed release archives (`sigo` executable + Local workbench web assets)
+# and an Ed25519-signed manifest with version, expiry, and SHA-256 digests (ADR-0072, SIGO-835).
+#
+# ISOLATION GUARANTEE: uploads GitHub Actions artifacts ONLY. Never publishes to GitHub Releases,
+# Cloudflare R2 (`updates.sigo.sh`), Homebrew, or any existing TypeScript release channel.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Semantic version for the candidate archive manifest (X.Y.Z, > 0.0.0)
+        required: true
+        type: string
+        default: "0.1.0"
+      sign:
+        description: Sign macOS executables (Developer ID + notarization) and manifest with release keys
+        required: false
+        type: boolean
+        default: false
+      manifest_ttl_days:
+        description: Manifest validity window in days (1..365)
+        required: false
+        type: string
+        default: "30"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-release-archive-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-inputs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      ttl-days: ${{ steps.check.outputs.ttl-days }}
+      sign: ${{ steps.check.outputs.sign }}
+    steps:
+      - name: Validate release inputs
+        id: check
+        env:
+          VERSION: ${{ inputs.version }}
+          TTL_DAYS: ${{ inputs.manifest_ttl_days }}
+          SIGN: ${{ inputs.sign }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || "$VERSION" == "0.0.0" ]]; then
+            echo "::error::version must be a non-zero semantic version X.Y.Z"
+            exit 1
+          fi
+          if [[ ! "$TTL_DAYS" =~ ^[1-9][0-9]*$ ]] || (( TTL_DAYS < 1 || TTL_DAYS > 365 )); then
+            echo "::error::manifest_ttl_days must be an integer between 1 and 365"
+            exit 1
+          fi
+          printf 'version=%s\nttl-days=%s\nsign=%s\n' "$VERSION" "$TTL_DAYS" "$SIGN" >> "$GITHUB_OUTPUT"
+
+  web-assets:
+    needs: validate-inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - name: Build Local workbench web assets
+        run: pnpm exec turbo run build --filter=@sigo/web...
+      - name: Verify Local workbench entry asset exists
+        run: test -f apps/web/dist/index.html
+      - name: Upload Local workbench web assets artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rust-release-web-assets
+          path: apps/web/dist
+          if-no-files-found: error
+
+  build-macos:
+    needs: [validate-inputs, web-assets]
+    environment: ${{ needs.validate-inputs.outputs.sign == 'true' && 'desktop-signing' || null }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+            runner: macos-15
+          - arch: x64
+            target: x86_64-apple-darwin
+            runner: macos-15-intel
+    env:
+      VERSION: ${{ needs.validate-inputs.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      ARCHIVE: sigo-${{ needs.validate-inputs.outputs.version }}-darwin-${{ matrix.arch }}.tar.gz
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust-components: rustfmt, clippy
+          terminal-vt: "false"
+          playwright-cache: "false"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-bloat
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: .
+      - name: Build stripped macOS Rust release binary and packager
+        env:
+          SIGN: ${{ needs.validate-inputs.outputs.sign }}
+          SIGO_RUNTIME_RELEASE_VERSION: ${{ needs.validate-inputs.outputs.version }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ needs.validate-inputs.outputs.sign == 'true' && vars.SIGO_RUNTIME_PUBLIC_KEY || '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$SIGN" == "true" ]]; then test -n "$SIGO_RUNTIME_PUBLIC_KEY"; fi
+          cargo build --release --locked --target "$TARGET" -p sigo
+          cargo build --release --locked -p sigo-release
+      - name: Enforce <= 15 MiB executable size budget with cargo-bloat
+        run: node tooling/check/rust-size-budget.mjs --target "$TARGET" --require-bloat
+      - name: Verify macOS linkage, LaunchAgent Desktop attribution, and cold-start budgets
+        run: |
+          set -euo pipefail
+          bin="target/$TARGET/release/sigo"
+          if otool -L "$bin" | grep -qE 'Security\.framework|CoreFoundation\.framework'; then
+            echo "::error::macOS binary must not link Security.framework or CoreFoundation.framework"
+            otool -L "$bin"
+            exit 1
+          fi
+          cargo test --locked -p sigo-daemon service::tests::plist_and_systemd_unit_preserve_adr_0062_and_0068_contracts
+          node tooling/check/measure-cli-startup.mjs \
+            --warmup 1 --budget-p50 5 --budget-p99 15 --baseline auto "$bin"
+      - name: Developer ID sign and notarize macOS binary
+        if: needs.validate-inputs.outputs.sign == 'true'
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash crates/sigo-release/scripts/sign-macos.sh "target/$TARGET/release/sigo" "$ARCH"
+      - name: Download Local workbench web assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rust-release-web-assets
+          path: ${{ runner.temp }}/web-dist
+      - name: Pack deterministic macOS release archive
+        run: |
+          ./target/release/sigo-release pack \
+            --binary "target/$TARGET/release/sigo" \
+            --web-dir "$RUNNER_TEMP/web-dist" \
+            --output "$RUNNER_TEMP/$ARCHIVE"
+      - name: Upload macOS release archive CI artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rust-archive-darwin-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ env.ARCHIVE }}
+          if-no-files-found: error
+          compression-level: 0
+
+  build-linux:
+    needs: [validate-inputs, web-assets]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - arch: arm64
+            target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    env:
+      VERSION: ${{ needs.validate-inputs.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      ARCHIVE: sigo-${{ needs.validate-inputs.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust-components: rustfmt, clippy
+          terminal-vt: "false"
+          playwright-cache: "false"
+      - name: Install Linux musl toolchain target
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools file
+          rustup target add "$TARGET"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-bloat
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: .
+      - name: Build static Linux musl (+ mimalloc) release binary and packager
+        env:
+          SIGN: ${{ needs.validate-inputs.outputs.sign }}
+          SIGO_RUNTIME_RELEASE_VERSION: ${{ needs.validate-inputs.outputs.version }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ needs.validate-inputs.outputs.sign == 'true' && vars.SIGO_RUNTIME_PUBLIC_KEY || '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$SIGN" == "true" ]]; then test -n "$SIGO_RUNTIME_PUBLIC_KEY"; fi
+          cargo build --release --locked --target "$TARGET" -p sigo
+          cargo build --release --locked -p sigo-release
+      - name: Enforce <= 15 MiB executable size budget with cargo-bloat
+        run: node tooling/check/rust-size-budget.mjs --target "$TARGET" --require-bloat
+      - name: Enforce cold-start budgets on static Linux musl binary
+        run: |
+          node tooling/check/measure-cli-startup.mjs \
+            --warmup 1 --budget-p50 5 --budget-p99 15 --baseline auto \
+            "target/$TARGET/release/sigo"
+      - name: Download Local workbench web assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: rust-release-web-assets
+          path: ${{ runner.temp }}/web-dist
+      - name: Pack deterministic Linux release archive
+        run: |
+          ./target/release/sigo-release pack \
+            --binary "target/$TARGET/release/sigo" \
+            --web-dir "$RUNNER_TEMP/web-dist" \
+            --output "$RUNNER_TEMP/$ARCHIVE"
+      - name: Smoke-test Linux static musl archive in minimal Alpine and Debian containers
+        shell: bash
+        run: bash crates/sigo-release/scripts/smoke-linux-container.sh "$RUNNER_TEMP/$ARCHIVE" "$ARCH"
+      - name: Upload Linux release archive CI artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rust-archive-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ env.ARCHIVE }}
+          if-no-files-found: error
+          compression-level: 0
+
+  manifest:
+    needs: [validate-inputs, build-macos, build-linux]
+    environment: ${{ needs.validate-inputs.outputs.sign == 'true' && 'desktop-signing' || null }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.validate-inputs.outputs.version }}
+      TTL_DAYS: ${{ needs.validate-inputs.outputs.ttl-days }}
+      SIGN: ${{ needs.validate-inputs.outputs.sign }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          terminal-vt: "false"
+          playwright-cache: "false"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: .
+      - name: Build sigo-release manifest signer and verifier
+        run: cargo build --release --locked -p sigo-release
+      - name: Download all 4 platform archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: rust-archive-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release-bundle
+      - name: Sign and verify release manifest across all 4 platforms
+        shell: bash
+        env:
+          SIGO_RUNTIME_SIGNING_KEY: ${{ secrets.SIGO_RUNTIME_SIGNING_KEY }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ vars.SIGO_RUNTIME_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/release-bundle"
+          tool="./target/release/sigo-release"
+
+          if [[ "$SIGN" != "true" ]]; then
+            # Preview dispatch: generate an ephemeral Ed25519 keypair so signing, verification,
+            # expiry, and hardened extraction are still exercised end-to-end without release secrets.
+            keys_json=$("$tool" keygen)
+            SIGO_RUNTIME_SIGNING_KEY=$(jq -er '.pkcs8Base64' <<< "$keys_json")
+            SIGO_RUNTIME_PUBLIC_KEY=$(jq -er '.publicKey' <<< "$keys_json")
+            export SIGO_RUNTIME_SIGNING_KEY SIGO_RUNTIME_PUBLIC_KEY
+            printf '%s\n' "$SIGO_RUNTIME_PUBLIC_KEY" > "$bundle/PREVIEW_PUBLIC_KEY.txt"
+          fi
+
+          test -n "$SIGO_RUNTIME_SIGNING_KEY"
+          test -n "$SIGO_RUNTIME_PUBLIC_KEY"
+
+          "$tool" sign \
+            --version "$VERSION" \
+            --ttl-days "$TTL_DAYS" \
+            --output "$bundle/manifest.json" \
+            --artifact "darwin-arm64=$bundle/sigo-$VERSION-darwin-arm64.tar.gz" \
+            --artifact "darwin-x64=$bundle/sigo-$VERSION-darwin-x64.tar.gz" \
+            --artifact "linux-arm64=$bundle/sigo-$VERSION-linux-arm64.tar.gz" \
+            --artifact "linux-x64=$bundle/sigo-$VERSION-linux-x64.tar.gz"
+
+          "$tool" verify \
+            --manifest "$bundle/manifest.json" \
+            --public-key "$SIGO_RUNTIME_PUBLIC_KEY" \
+            --archive "darwin-arm64=$bundle/sigo-$VERSION-darwin-arm64.tar.gz" \
+            --archive "darwin-x64=$bundle/sigo-$VERSION-darwin-x64.tar.gz" \
+            --archive "linux-arm64=$bundle/sigo-$VERSION-linux-arm64.tar.gz" \
+            --archive "linux-x64=$bundle/sigo-$VERSION-linux-x64.tar.gz"
+
+          # Verify hardened extraction for every target archive.
+          for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+            extract_dir=$(mktemp -d "$RUNNER_TEMP/extract-$target.XXXXXX")
+            "$tool" extract \
+              --manifest "$bundle/manifest.json" \
+              --public-key "$SIGO_RUNTIME_PUBLIC_KEY" \
+              --target "$target" \
+              --archive "$bundle/sigo-$VERSION-$target.tar.gz" \
+              --dest "$extract_dir"
+            test -x "$extract_dir/sigo"
+            test -f "$extract_dir/web/index.html"
+            rm -rf -- "$extract_dir"
+          done
+
+          (cd "$bundle" && sha256sum sigo-"$VERSION"-*.tar.gz manifest.json > SHA256SUMS)
+      - name: Upload isolated signed release archive bundle (CI artifact only)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rust-release-bundle-${{ env.VERSION }}
+          path: ${{ runner.temp }}/release-bundle
+          if-no-files-found: error
+          compression-level: 0

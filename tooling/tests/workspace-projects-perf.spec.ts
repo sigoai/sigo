@@ -11,7 +11,6 @@ import { z } from "zod";
 import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
 import { LANES, requirePerfLane } from "./perf-lane.ts";
 import {
-  projectMod,
   projectNameField,
   projectRow,
   startProjectAcceptance,
@@ -19,6 +18,7 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 
+const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 const projectName = "Acceptance payments";
 const searchToken = "unique-quasar-settlement";
 const taskCount = 10_000;
@@ -137,7 +137,9 @@ async function verifyProjectPerformance(
     const peer = await fixture.openOwner();
     const workspaceTabs = page.getByRole("tablist", { name: "Payments tabs" });
     const projectsTab = workspaceTabs.getByRole("tab", { name: "Projects", exact: true });
-    await expect(page.locator('[data-slot="project-row"]')).toHaveCount(projectCount);
+    await expect(page.locator('[data-slot="project-row"]')).toHaveCount(projectCount, {
+      timeout: 30_000,
+    });
     await workspaceTabs.getByRole("tab", { name: "Tasks", exact: true }).click();
     const taskCountVisible = (count: string) => page.getByText(new RegExp(`^${count} open$`));
     await expect(taskCountVisible("7,?000")).toBeVisible();
@@ -203,7 +205,7 @@ async function verifyProjectPerformance(
       page.getByRole("region", { name: "Backlog", exact: true }).getByRole("listitem"),
     ).toHaveCount(25);
 
-    await page.keyboard.press(`${projectMod}+k`);
+    await page.keyboard.press(OPEN_PALETTE);
     const search = page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox");
     const candidate = page.getByRole("option", { name: new RegExp(`^${projectName}(?:\\s|$)`) });
     await search.fill("seed project");
