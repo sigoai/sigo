@@ -28,7 +28,7 @@ let workerPort: MessagePort | undefined;
 
 function portForPage(desktop: boolean): MessagePort {
   if (workerPort) return workerPort;
-  // Electron's single workbench uses a dedicated Worker so loopback requests remain bound to its WebContents.
+  // Electron's single workbench uses a dedicated Worker because the window owns its Host daemon port.
   if (!desktop && typeof SharedWorker === "function") {
     try {
       const shared = new SharedWorker(new URL("./channel.worker.ts", import.meta.url), {
@@ -192,8 +192,6 @@ export function attachWebChannel(
           (link) => {
             const reply = { kind: "local-carrier", id, request } as const;
             if (link.kind === "port") send(reply, [link.port]);
-            else if (link.kind === "websocket") send({ ...reply, origin: link.origin });
-            else if (link.kind === "update-required") send({ ...reply, updateRequired: true });
             else send(reply);
           },
           () => send({ kind: "local-carrier", id, request }),

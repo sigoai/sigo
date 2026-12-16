@@ -99,14 +99,11 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         // Host daemon hello, status, and diagnostics over the main process's Unix socket (ADR-0072).
         "daemon",
         "shortcuts",
-        // Terminal data channel (ADR-0028, SIGO-289): needs a direct port or loopback address to Host daemon; data bypasses the main process.
-        "terminalRecords",
+        // The only channel to Host daemon: one port carries Terminals, Files, Chat, and RPCs (ADR-0083).
         "secureChannel",
-        // Files channel and local-only OS file actions (ADR-0038, decision 0081, SIGO-431).
-        "filesChannel",
+        // Local-only OS file actions (ADR-0038, decision 0081, SIGO-431).
         "files",
         "getPathForFile",
-        "conversationsChannel",
         "clipboard",
         "account",
         "signIn",

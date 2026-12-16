@@ -4,9 +4,7 @@ import type { DesktopWorkbench } from "./desktop-workbench.ts";
 
 const linkSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("port") }),
-  z.object({ kind: z.literal("websocket"), origin: z.url({ protocol: /^http$/ }) }),
   z.object({ kind: z.literal("unavailable") }),
-  z.object({ kind: z.literal("update-required") }),
 ]);
 const messageSchema = z.object({
   sigo: z.literal("secure-channel-link"),
@@ -14,10 +12,10 @@ const messageSchema = z.object({
   link: linkSchema,
 });
 export type DesktopSecureChannelLink =
-  | Exclude<z.infer<typeof linkSchema>, { kind: "port" }>
-  | { kind: "port"; port: MessagePort };
+  | { kind: "port"; port: MessagePort }
+  | { kind: "unavailable" };
 
-/** Request an authenticated Local owner carrier without exposing the cookie to the renderer. */
+/** Request the one port that carries every stream to this computer's Host daemon (ADR-0083). */
 export async function requestDesktopSecureChannel(
   desktop: DesktopWorkbench,
   signal: AbortSignal,
@@ -44,9 +42,8 @@ export async function requestDesktopSecureChannel(
         port?.close();
         return;
       }
-      const { link } = message.data;
-      if (link.kind === "port") resolve(port ? { kind: "port", port } : { kind: "unavailable" });
-      else resolve(link);
+      if (message.data.link.kind === "port" && port) resolve({ kind: "port", port });
+      else resolve({ kind: "unavailable" });
     }
     const expire = setTimeout(() => window.removeEventListener("message", receive), 22_000);
     window.addEventListener("message", receive);

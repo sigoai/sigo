@@ -48,9 +48,9 @@ test("生产 CSP 不含 Vite 来源，也不放开内联脚本与 WebSocket", ()
     expect(production).not.toContain(relaxed);
 });
 
-test("开发 CSP 只为这一个 Vite 来源放行 HMR WebSocket，另放行数据通道的回环 WebSocket", () => {
+test("the dev CSP allows the HMR WebSocket for this Vite origin only", () => {
   const policy = devContentSecurityPolicy(VITE);
-  expect(policy).toContain("connect-src 'self' ws://127.0.0.1:* ws://127.0.0.1:5173;");
+  expect(policy).toContain("connect-src 'self' ws://127.0.0.1:5173;");
   expect(policy).not.toContain("http://127.0.0.1");
   expect(policy).toContain("base-uri 'none'");
   expect(policy).toContain("frame-ancestors 'none'");
