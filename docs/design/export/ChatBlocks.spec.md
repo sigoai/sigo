@@ -29,7 +29,7 @@ Manifest records (`docs/design/manifest.json`):
 | block=subagent | desktop | implemented | 0 |
 | block=attachments | desktop | implemented | 0 |
 | block=messages | desktop | not-started | 0 |
-| block=detailed | desktop | not-started | 0 |
+| block=detailed | desktop | implemented | 0 |
 | block=markdown | web | implemented | 0 |
 | block=notices | web | partial | 0 |
 | block=turn | web | implemented | 0 |
@@ -37,7 +37,7 @@ Manifest records (`docs/design/manifest.json`):
 | block=subagent | web | implemented | 0 |
 | block=attachments | web | implemented | 0 |
 | block=messages | web | not-started | 0 |
-| block=detailed | web | not-started | 0 |
+| block=detailed | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/ChatBlocks/`, 2×, not committed):
 

@@ -1,70 +1,88 @@
-import type { ChatEntry } from "@sigo/conversations/headless";
-import { useState } from "react";
+import type { ChatChangedFile, ChatEntry } from "@sigo/conversations/headless";
 
-import {
-  CHAT_TOOL_ROW_ACTION,
-  CHAT_TOOL_ROW_CLASS,
-  ChatDiffCounts,
-  ChatRowChevron,
-  type ChatToolOpen,
-} from "./chat-tool-row.tsx";
+import { ChatDiffCounts, type ChatToolOpen } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
 
 /**
- * The files a finished turn changed, after its last message (decision 0117): `2 files changed +18 −4`, opening to one
- * row per file; a file row shows its changes in the file peek.
+ * The changes card after a finished turn (ChatThread board, decision 0150): `Edited 2 files +18 −4` with Undo on the
+ * conversation's latest turn, then one row per file, its name in fg and its folder quieter; a file row opens its diff
+ * in the file peek. Undo sends the agent a message asking it to restore the files.
  */
 export function ChatChangesRow({
   entry,
   onOpenFile,
+  onUndo,
 }: {
   entry: Extract<ChatEntry, { kind: "changes" }>;
   onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
+  onUndo?: ((files: readonly ChatChangedFile[]) => void) | undefined;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const count = entry.files.length;
   return (
-    <div className="flex flex-col gap-1">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-        className={cn(CHAT_TOOL_ROW_CLASS, CHAT_TOOL_ROW_ACTION, expanded && "text-fg-muted")}
-      >
-        <span className="flex-none">
-          {count === 1 ? "1 file changed" : `${count} files changed`}
+    <section
+      aria-label="Files changed in this turn"
+      className="overflow-hidden rounded-card shadow-[inset_0_0_0_1px_var(--line-hair)]"
+    >
+      <div className="flex h-11 items-center gap-2 pr-2 pl-3.5 text-body-lg">
+        <span className="flex-none text-fg">
+          {count === 1 ? "Edited 1 file" : `Edited ${count} files`}
         </span>
-        <ChatDiffCounts added={entry.added} removed={entry.removed} />
-        <ChatRowChevron open={expanded} />
-      </button>
-      {expanded && (
-        <ul className="m-0 ml-3 flex list-none flex-col gap-1 p-0">
-          {entry.files.map((file) => {
-            const open = onOpenFile && file.open;
-            const body = (
-              <>
-                <span className="min-w-0 truncate font-mono">{file.path}</span>
-                <ChatDiffCounts added={file.added} removed={file.removed} />
-              </>
-            );
-            return (
-              <li key={file.path}>
-                {open ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpenFile(open)}
-                    className={cn(CHAT_TOOL_ROW_CLASS, CHAT_TOOL_ROW_ACTION)}
-                  >
-                    {body}
-                  </button>
-                ) : (
-                  <div className={CHAT_TOOL_ROW_CLASS}>{body}</div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <span className="text-body">
+          <ChatDiffCounts added={entry.added} removed={entry.removed} />
+        </span>
+        <span className="flex-1" />
+        {entry.undo && onUndo && (
+          <button
+            type="button"
+            onClick={() => onUndo(entry.files)}
+            className="h-7 cursor-pointer rounded-capsule border-0 bg-transparent px-2.5 text-label font-medium text-fg-muted hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+          >
+            Undo
+          </button>
+        )}
+      </div>
+      <ul className="m-0 flex list-none flex-col p-0 py-1 shadow-[inset_0_1px_0_var(--line-hair)]">
+        {entry.files.map((file) => (
+          <li key={file.path}>
+            <ChangedFileRow file={file} onOpenFile={onOpenFile} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const ROW_CLASS = "flex h-7.5 w-full items-center gap-2 px-3.5 text-left text-body";
+
+function ChangedFileRow({
+  file,
+  onOpenFile,
+}: {
+  file: ChatChangedFile;
+  onOpenFile?: ((open: ChatToolOpen) => void) | undefined;
+}) {
+  const slash = file.path.lastIndexOf("/");
+  const body = (
+    <>
+      <span className="flex-none text-fg">{file.path.slice(slash + 1)}</span>
+      <span className="min-w-0 flex-1 truncate text-fg-subtle">{file.path.slice(0, slash)}</span>
+      <ChatDiffCounts added={file.added} removed={file.removed} />
+    </>
+  );
+  const open = onOpenFile && file.open;
+  return open ? (
+    <button
+      type="button"
+      aria-label={`${file.path}, ${file.added} added, ${file.removed} removed`}
+      onClick={() => onOpenFile(open)}
+      className={cn(
+        ROW_CLASS,
+        "cursor-pointer border-0 bg-transparent hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none focus-visible:ring-inset",
       )}
-    </div>
+    >
+      {body}
+    </button>
+  ) : (
+    <div className={ROW_CLASS}>{body}</div>
   );
 }

@@ -70,10 +70,8 @@ function backgroundTask(
   end: BackgroundEnd,
 ): NonNullable<ChatTool["backgroundTask"]> {
   const command = call.tool === "command";
-  // A monitor is named by its description (decision 0121); its script is in `command`.
-  const script = command
-    ? call.text
-    : (call.input?.find(({ key }) => key === "command")?.value ?? "");
+  // A monitor is named by its description (decision 0121) and runs its `script`.
+  const script = command ? call.text : (call.script ?? "");
   const description = command ? call.description : call.text;
   const ms = end.tone === "running" ? undefined : (end.durationMs ?? spanMs(call.at, end.at));
   return {
@@ -180,7 +178,7 @@ function fileRow(call: ToolCall, result: ToolResult | undefined, status: Status)
 }
 
 function editRow(call: ToolCall, result: ToolResult | undefined, status: Status): RowParts {
-  const label = call.name === "Write" ? "Write" : "Edit";
+  const label = call.creates ? "Write" : "Edit";
   const path = call.text;
   if (status !== "done" || !result?.hunks)
     return { kind: "edit", label, ...unfinished(path, result, status) };

@@ -21,12 +21,15 @@ import {
   GALLERY_CHAT_BLOCKS_MARKDOWN,
   GALLERY_CHAT_BLOCKS_NOTICES,
   GALLERY_CHAT_BLOCKS_SUBAGENT,
+  GALLERY_CHAT_BLOCKS_DETAILED,
   GALLERY_CHAT_BLOCKS_TURN,
   GALLERY_CHAT_COMPOSER,
   GALLERY_CHAT_ENTRIES,
   GALLERY_CHAT_TOOL_ENTRIES,
   GALLERY_REQUEST,
   GALLERY_REQUEST_OPTIONS,
+  GALLERY_CHAT_CHANGES,
+  GALLERY_CHAT_RUN_CALLS,
 } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 import { BACKGROUND_AGENTS } from "./chat-background.tsx";
@@ -120,7 +123,7 @@ function ChatToolRowGallery() {
   return CHAT_TOOL_STATES.map(([fixture, status, expanded]) => {
     const kind = fixture.startsWith("command") ? "command" : fixture;
     // Live, so the turn keeps its tool row instead of folding it into `Worked for` (decision 0102).
-    const chat = toChatEntries(GALLERY_CHAT_TOOL_ENTRIES[fixture], true);
+    const chat = toChatEntries(GALLERY_CHAT_TOOL_ENTRIES[fixture], { live: true });
     const tool = chat[0]?.kind === "tools" ? chat[0].tools[0] : undefined;
     const code = `kind=${kind} status=${status} expanded=${String(expanded)}`;
     return (
@@ -293,18 +296,6 @@ const QUEUED: ChatEntry = {
   queued: true,
 };
 
-/** What the board's finished turn changed (decision 0117). */
-const CHANGES: ChatEntry = {
-  kind: "changes",
-  id: "changes",
-  files: [
-    { path: "apps/web/src/ui/request-card.tsx", added: 14, removed: 3 },
-    { path: "docs/design/manifest.json", added: 4, removed: 1 },
-  ],
-  added: 18,
-  removed: 4,
-};
-
 const PLAN_STATES = [
   {
     plan: "open",
@@ -323,14 +314,14 @@ const PLAN_STATES = [
       ...GALLERY_CHAT_ENTRIES.slice(0, -1),
       galleryPlan(4, false),
       ...GALLERY_CHAT_ENTRIES.slice(-1),
-      CHANGES,
+      GALLERY_CHAT_CHANGES,
     ],
     request: undefined,
   },
 ] as const;
 
-// ChatThread board `activity` (decisions 0119, 0120): the live row alone, then open to the turn's calls so far; the
-// background subagents it started are one row each (decision 0136).
+// ChatThread board `activity` (decisions 0119, 0120, 0150): the live row alone, then open to the run's calls so far,
+// one row each; the background subagents it started are one row each too (decision 0136).
 function ChatWorkingLineGallery() {
   return (["collapsed", "agents"] as const).map((activity) => (
     <GalleryState key={activity} title="Live row" code={`activity=${activity}`}>
@@ -341,7 +332,9 @@ function ChatWorkingLineGallery() {
           agents={activity === "agents" ? 2 : 4}
           defaultOpen={activity === "agents"}
         >
-          <ChatToolGroup tools={galleryChatToolGroup("done")} />
+          {GALLERY_CHAT_RUN_CALLS.map((tool) => (
+            <ChatToolRow key={tool.id} tool={tool} />
+          ))}
           {BACKGROUND_AGENTS.map((agent) => (
             <ChatBackgroundStartRow key={agent.task} agent={agent} />
           ))}
@@ -390,6 +383,7 @@ const CHAT_BLOCKS = [
   { block: "subagent", entries: GALLERY_CHAT_BLOCKS_SUBAGENT },
   { block: "background", entries: GALLERY_CHAT_BLOCKS_BACKGROUND },
   { block: "turn", entries: GALLERY_CHAT_BLOCKS_TURN },
+  { block: "detailed", entries: GALLERY_CHAT_BLOCKS_DETAILED },
 ] as const;
 
 function ChatBlocksGallery() {
@@ -400,7 +394,7 @@ function ChatBlocksGallery() {
         <ChatThread
           renderMarkdown={galleryMarkdown}
           entries={entries}
-          onCopy={block === "turn" ? copied : undefined}
+          onCopy={block === "turn" || block === "detailed" ? copied : undefined}
           onOpenFile={block === "attachments" ? noop : undefined}
           renderImage={(path) => <GalleryScreenshot wide={path.endsWith("2.png")} />}
           onKey={noop}

@@ -1,4 +1,4 @@
-import type { ChatEntry } from "@sigo/conversations/headless";
+import type { ChatChangedFile, ChatEntry, ChatView } from "@sigo/conversations/headless";
 import type * as React from "react";
 
 import type { ChatComposerOptions } from "./chat-composer-options.ts";
@@ -55,6 +55,9 @@ export interface ChatThreadProps {
   onTasksFolded?: ((plan: string | undefined) => void) | undefined;
   /** Sends a composer message; resolving `false` (not sent) puts the text back unless something new was typed. */
   onSend?: ((text: string) => void | Promise<boolean>) | undefined;
+  /** Normal or Detailed (decision 0150): `entries` already show it; Ctrl+O calls `onView` while Chat has focus. */
+  view?: ChatView | undefined;
+  onView?: ((view: ChatView) => void) | undefined;
   /** Renders `markdown` entries and compaction summaries; this library stays below the Markdown stack. */
   renderMarkdown?: ((text: string) => React.ReactNode) | undefined;
   /** Colours the lines of a file excerpt in an expanded tool row; they are drawn plain without it. */
@@ -89,4 +92,7 @@ export interface ChatThreadProps {
 export type EntryRenderers = Pick<
   ChatThreadProps,
   "renderMarkdown" | "renderToolLines" | "onOpenFile" | "onCopy" | "renderImage"
->;
+> & {
+  /** The changes card's Undo: sends the agent the message asking it to restore the files (decision 0150). */
+  onUndo?: ((files: readonly ChatChangedFile[]) => void) | undefined;
+};

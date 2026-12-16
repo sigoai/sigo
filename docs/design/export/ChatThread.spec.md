@@ -47,8 +47,8 @@ Manifest records (`docs/design/manifest.json`):
 | status=open, activity=collapsed, plan=open | web | implemented | 0 |
 | status=open, activity=none, requestMode=options, plan=folded | desktop | implemented | 0 |
 | status=open, activity=none, requestMode=options, plan=folded | web | implemented | 0 |
-| status=open, activity=none, plan=done | desktop | implemented | 0 |
-| status=open, activity=none, plan=done | web | implemented | 0 |
+| status=open, activity=none, plan=done | desktop | implemented | 1 |
+| status=open, activity=none, plan=done | web | implemented | 1 |
 | status=open, activity=agents / collapsed, plan=none | desktop | implemented | 0 |
 | status=open, activity=agents, plan=done | desktop | implemented | 0 |
 | status=open, activity=agents / collapsed, plan=none | web | implemented | 0 |

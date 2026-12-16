@@ -451,7 +451,16 @@
         "component": "apps/web/src/ui/chat-plan-row.tsx#ChatPlanRow"
       },
       "fixture": "gallery:chat-task-board",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "plan": "done"
+          },
+          "what": "The changes card has no View changes button; its file rows open each diff in the file peek",
+          "reason": "View changes opens the Changes view of decision 0038, which does not exist yet"
+        }
+      ]
     },
     {
       "board": "ChatThread",
@@ -465,7 +474,16 @@
         "component": "apps/web/src/ui/chat-plan-row.tsx#ChatPlanRow"
       },
       "fixture": "gallery:chat-task-board",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "plan": "done"
+          },
+          "what": "The changes card has no View changes button; its file rows open each diff in the file peek",
+          "reason": "View changes opens the Changes view of decision 0038, which does not exist yet"
+        }
+      ]
     },
     {
       "board": "ChatThread",
@@ -1590,8 +1608,11 @@
         "block": "detailed"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "status": "implemented",
+      "fixture": "gallery:chat-blocks"
     },
     {
       "board": "ChatBlocks",
@@ -1708,8 +1729,11 @@
         "block": "detailed"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/chat-thread.tsx#ChatThread"
+      },
+      "status": "implemented",
+      "fixture": "gallery:chat-blocks"
     },
     {
       "board": "ChatComposer",

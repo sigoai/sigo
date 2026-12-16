@@ -1,5 +1,5 @@
 import type { ConversationEntry } from "../contract.ts";
-import type { ChatEntry, ChatPlanTask } from "../display/chat-view-types.ts";
+import type { ChatEntry, ChatPlanTask } from "./chat-view-types.ts";
 
 type Plan = Extract<ConversationEntry, { kind: "plan" }>;
 

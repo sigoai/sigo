@@ -18,33 +18,34 @@ describe("toChatEntries", () => {
   });
 
   test("joins streamed chunks to the message or thinking they continue", () => {
-    expect(
-      toChatEntries([
-        { id: "u1", kind: "user", text: "write a haiku" },
-        { id: "t1", kind: "thinking", text: "Counting " },
-        { id: "t2", kind: "thinking", text: "syllables.", continues: true },
-        { id: "m1", kind: "assistant", text: "Old pond, " },
-        { id: "m2", kind: "assistant", text: "a frog jumps", continues: true },
-        { id: "m3", kind: "assistant", text: " in.", continues: true },
-      ]),
-    ).toEqual([
+    const entries = [
+      { id: "u1", kind: "user", text: "write a haiku" },
+      { id: "t1", kind: "thinking", text: "Counting " },
+      { id: "t2", kind: "thinking", text: "syllables.", continues: true },
+      { id: "m1", kind: "assistant", text: "Old pond, " },
+      { id: "m2", kind: "assistant", text: "a frog jumps", continues: true },
+      { id: "m3", kind: "assistant", text: " in.", continues: true },
+    ] as const;
+    // Normal leaves thinking out (decision 0150).
+    expect(toChatEntries([...entries])).toEqual([
       { kind: "user", id: "u1", text: "write a haiku" },
-      {
-        kind: "work",
-        id: "work-t1",
-        label: "Worked",
-        entries: [
-          {
-            kind: "tools",
-            id: "t1",
-            tools: [
-              { id: "t1", kind: "thinking", label: "Thinking", thoughts: ["Counting syllables."] },
-            ],
-          },
-        ],
-      },
       { kind: "markdown", id: "m1", text: "Old pond, a frog jumps in.", answer: true },
     ]);
+    // Detailed shows it, open.
+    expect(toChatEntries([...entries], { view: "detailed" })[1]).toEqual({
+      kind: "tools",
+      id: "t1",
+      fold: false,
+      tools: [
+        {
+          id: "t1",
+          kind: "thinking",
+          label: "Thinking",
+          thoughts: ["Counting syllables."],
+          defaultExpanded: true,
+        },
+      ],
+    });
   });
 
   test("maps a compaction to a boundary stamped with its local clock time", () => {
@@ -73,22 +74,20 @@ describe("toChatEntries", () => {
       label: "New conversation",
       time: "09:05",
     });
-    // The call never got its result before the switch, so it no longer shows as running; the turn ended on it, so
-    // all of it folds.
-    expect(chat[0]).toMatchObject({
-      kind: "work",
-      entries: [{ kind: "tools", tools: [{ status: "interrupted" }] }],
-    });
+    // The call never got its result before the switch, so it no longer shows as running.
+    expect(chat[0]).toMatchObject({ kind: "tools", tools: [{ status: "interrupted" }] });
   });
 
   test("gives thinking with no text no row, so it neither shows nor joins a group", () => {
-    expect(
-      toChatEntries([
-        { id: "a1", kind: "assistant", text: "Looking" },
-        { id: "k1", kind: "thinking", text: "  " },
-        { id: "a2", kind: "assistant", text: "Done" },
-      ]).map(({ id }) => id),
-    ).toEqual(["a1", "a2"]);
+    const entries = [
+      { id: "a1", kind: "assistant", text: "Looking" },
+      { id: "k1", kind: "thinking", text: "  " },
+      { id: "a2", kind: "assistant", text: "Done" },
+    ] as const;
+    expect(toChatEntries([...entries], { view: "detailed" }).map(({ id }) => id)).toEqual([
+      "a1",
+      "a2",
+    ]);
   });
 
   describe("background commands and monitors (decision 0121)", () => {
@@ -116,16 +115,11 @@ describe("toChatEntries", () => {
     const answer = { id: "a1", kind: "assistant" as const, text: "Started the gate." };
     const rowOf = (chat: ReturnType<typeof toChatEntries>) =>
       chat
-        .flatMap((entry) => (entry.kind === "work" ? entry.entries : [entry]))
         .flatMap((entry) => (entry.kind === "tools" ? entry.tools : []))
         .find((tool) => tool.id === "c1");
 
-    test("runs on after its call returned, and the fold line says so", () => {
+    test("runs on after its call returned", () => {
       const chat = toChatEntries([user, call, started, answer]);
-      expect(chat[1]).toMatchObject({
-        kind: "work",
-        label: expect.stringMatching(/· 1 running in the background$/),
-      });
       expect(rowOf(chat)).toMatchObject({
         status: "running",
         background: true,
@@ -160,10 +154,10 @@ describe("toChatEntries", () => {
         name: "TaskStop",
         text: "bq1",
         input: [{ key: "task_id", value: "bq1" }],
+        stops: "bq1",
       };
       const stopped = toChatEntries([user, call, started, stop, answer]);
       expect(rowOf(stopped)).toMatchObject({ status: "interrupted", summary: "Stopped" });
-      expect(stopped[1]).toMatchObject({ label: expect.not.stringContaining("running") });
     });
 
     test("a monitor is named by its description, its script under it (decision 0136)", () => {
@@ -178,8 +172,9 @@ describe("toChatEntries", () => {
           { key: "description", value: "Watch the gallery build" },
           { key: "command", value: "tail -f gallery.log\n| grep error" },
         ],
+        script: "tail -f gallery.log\n| grep error",
       };
-      expect(rowOf(toChatEntries([user, monitor, started], true))).toMatchObject({
+      expect(rowOf(toChatEntries([user, monitor, started], { live: true }))).toMatchObject({
         label: "Monitor",
         backgroundTask: { description: "Watch the gallery build", latest: "tail -f gallery.log" },
       });
@@ -200,7 +195,7 @@ describe("toChatEntries", () => {
     });
   });
 
-  describe("finished turns (decision 0102)", () => {
+  describe("finished turns (decision 0150)", () => {
     const at = (minute: number, second: number) =>
       new Date(2026, 11, 10, 9, minute, second).toISOString();
     const call = (id: string, minute: number, second: number) => ({
@@ -218,59 +213,55 @@ describe("toChatEntries", () => {
       call("c1", 42, 5),
       { id: "a1", kind: "assistant" as const, text: "Found it.", at: at(43, 0) },
       call("c2", 44, 0),
+      call("c3", 44, 30),
       { id: "a2", kind: "assistant" as const, text: "Fixed.", at: at(46, 10) },
       { id: "a3", kind: "assistant" as const, text: "Tests pass.", at: at(46, 12) },
     ];
 
-    test("fold everything before the answer into one line timed from the user's message", () => {
+    test("keep the agent's text and each run in place; the last message says how long the turn took", () => {
       const chat = toChatEntries(turn);
       expect(chat.map(({ kind, id }) => [kind, id])).toEqual([
         ["user", "u1"],
-        ["work", "work-k1"],
+        ["tools", "c1"],
+        ["markdown", "a1"],
+        ["tools", "c2"],
         ["markdown", "a2"],
         ["markdown", "a3"],
       ]);
-      expect(chat[1]).toMatchObject({
-        label: "Worked for 4m 12s",
-        entries: [
-          { kind: "tools", id: "k1" },
-          { kind: "markdown", id: "a1" },
-          { kind: "tools", id: "c2" },
-        ],
-      });
-      expect(chat[0]).toMatchObject({ time: "09:42" });
-      expect(chat[2]).toMatchObject({ answer: true });
-      expect(chat[3]).toMatchObject({ time: "09:46", answer: true });
+      // A run of two or more calls is one line; a lone call keeps its own row (decision 0101).
+      expect(chat[1]).toMatchObject({ fold: false });
+      expect(chat[3]).toMatchObject({ fold: true });
+      expect(chat[2]).not.toHaveProperty("answer");
+      expect(chat[4]).toMatchObject({ answer: true });
+      expect(chat[4]).not.toHaveProperty("worked");
+      expect(chat[5]).toMatchObject({ time: "09:46", answer: true, worked: "Worked 4m 12s" });
     });
 
-    test("keep every step of the turn in view while the agent is still working, with no answer yet", () => {
-      const chat = toChatEntries(turn, true);
+    test("Detailed shows every call as its own row, open", () => {
+      const chat = toChatEntries(turn, { view: "detailed" });
       expect(chat.map(({ id }) => id)).toEqual(["u1", "k1", "a1", "c2", "a2", "a3"]);
-      expect(chat.some((entry) => "answer" in entry)).toBe(false);
+      expect(chat[3]).toMatchObject({
+        fold: false,
+        tools: [{ defaultExpanded: true }, { defaultExpanded: true }],
+      });
     });
 
-    test("keep a compaction during the turn among its steps, so the turn still folds into one line", () => {
+    test("leave a turn still running without an answer or its time", () => {
+      const chat = toChatEntries(turn, { live: true });
+      expect(chat.map(({ id }) => id)).toEqual(["u1", "c1", "a1", "c2", "a2", "a3"]);
+      expect(chat.some((entry) => "answer" in entry || "worked" in entry)).toBe(false);
+    });
+
+    test("keep a compaction during the turn among its steps, and one after the answer between turns", () => {
       const compaction = { id: "x1", kind: "compaction" as const, text: "kept", at: at(43, 30) };
       const chat = toChatEntries([...turn.slice(0, 3), compaction, ...turn.slice(3)]);
-      expect(chat.map(({ kind }) => kind)).toEqual(["user", "work", "markdown", "markdown"]);
-      expect(chat[1]).toMatchObject({
-        label: "Worked for 4m 12s",
-        entries: [{ id: "k1" }, { id: "x1" }, { id: "a1" }, { id: "c2" }],
-      });
-      // After the answer, a compaction falls between turns and leaves the answer in view.
-      expect(toChatEntries([...turn, compaction]).map(({ kind }) => kind)).toEqual([
-        "user",
-        "work",
-        "markdown",
-        "markdown",
-        "compaction",
-      ]);
-      // A compaction with nothing else before the answer is not folded away.
+      expect(chat.map(({ id }) => id)).toEqual(["u1", "c1", "x1", "a1", "c2", "a2", "a3"]);
+      expect(chat.at(-1)).toMatchObject({ worked: "Worked 4m 12s" });
       expect(
-        toChatEntries([compaction, { id: "a9", kind: "assistant", text: "Go on." }]).map(
-          ({ kind }) => kind,
-        ),
-      ).toEqual(["compaction", "markdown"]);
+        toChatEntries([...turn, compaction])
+          .map(({ kind }) => kind)
+          .at(-1),
+      ).toBe("compaction");
     });
 
     test("start a turn at a background task's notice, but keep one that arrived mid-turn among the steps", () => {
@@ -283,55 +274,39 @@ describe("toChatEntries", () => {
         at: at(43, 10),
       });
       const midTurn = toChatEntries([...turn.slice(0, 4), notice("n1", true), ...turn.slice(4)]);
-      expect(midTurn.map(({ kind }) => kind)).toEqual(["user", "work", "markdown", "markdown"]);
+      expect(midTurn.map(({ id }) => id)).toEqual(["u1", "c1", "a1", "n1", "c2", "a2", "a3"]);
+      expect(midTurn.at(-1)).toMatchObject({ worked: "Worked 4m 12s" });
       const between = toChatEntries([
         ...turn,
         notice("n2", false),
         call("c9", 50, 0),
         { id: "a9", kind: "assistant", text: "Suite passed.", at: at(50, 30) },
       ]);
-      expect(between.map(({ kind, id }) => [kind, id])).toEqual([
-        ["user", "u1"],
-        ["work", "work-k1"],
-        ["markdown", "a2"],
-        ["markdown", "a3"],
+      expect(between.slice(6).map(({ kind, id }) => [kind, id])).toEqual([
         ["notice", "n2"],
-        ["work", "work-c9"],
+        ["tools", "c9"],
         ["markdown", "a9"],
       ]);
-      expect(between[4]).toMatchObject({ text: "Background command completed", time: "09:43" });
+      expect(between[6]).toMatchObject({ text: "Background command completed", time: "09:43" });
+      expect(between.at(-1)).toMatchObject({ worked: "Worked 7m 20s" });
     });
 
-    test("fold earlier turns while the current one is live, and leave a turn with only an answer alone", () => {
-      const chat = toChatEntries(
-        [
-          ...turn,
-          { id: "u2", kind: "user", text: "Thanks", at: at(47, 0) },
-          { id: "a4", kind: "assistant", text: "You're welcome.", at: at(47, 2) },
-          { id: "u3", kind: "user", text: "Run it again", at: at(48, 0) },
-          call("c3", 48, 1),
-        ],
-        true,
-      );
-      expect(chat.map(({ kind, id }) => [kind, id])).toEqual([
-        ["user", "u1"],
-        ["work", "work-k1"],
-        ["markdown", "a2"],
-        ["markdown", "a3"],
-        ["user", "u2"],
-        ["markdown", "a4"],
-        ["user", "u3"],
-        ["tools", "c3"],
+    test("a turn with only an answer says nothing about work", () => {
+      const chat = toChatEntries([
+        { id: "u2", kind: "user", text: "Thanks", at: at(47, 0) },
+        { id: "a4", kind: "assistant", text: "You're welcome.", at: at(47, 2) },
       ]);
+      expect(chat[1]).toMatchObject({ answer: true });
+      expect(chat[1]).not.toHaveProperty("worked");
     });
   });
 
-  test("shows a command as its own row with the first line it printed, starting a turn", () => {
+  test("shows a command as its own row with everything it printed, starting a turn", () => {
     const at = new Date(2026, 11, 10, 12, 46).toISOString();
     const chat = toChatEntries([
       { id: "a0", kind: "assistant", text: "Done." },
-      { id: "m1", kind: "command", text: "/model opus", at },
-      { id: "o1", kind: "command_output", text: "\nSet model to Opus 5.5\nmore" },
+      { id: "m1", kind: "command", text: "/cost", at },
+      { id: "o1", kind: "command_output", text: "\n  Total cost: $0.42\n  Duration: 4m\n\n" },
       { id: "m2", kind: "command", text: "/review" },
       {
         id: "c1",
@@ -350,13 +325,13 @@ describe("toChatEntries", () => {
       {
         kind: "command",
         id: "m1",
-        command: "/model opus",
-        output: "Set model to Opus 5.5",
+        command: "/cost",
+        output: "  Total cost: $0.42\n  Duration: 4m",
         time: "12:46",
       },
       { kind: "command", id: "m2", command: "/review", time: undefined },
-      expect.objectContaining({ kind: "work" }),
-      expect.objectContaining({ kind: "markdown", id: "a1", answer: true }),
+      expect.objectContaining({ kind: "tools", id: "c1" }),
+      expect.objectContaining({ kind: "markdown", id: "a1", answer: true, worked: "Worked" }),
     ]);
   });
 
@@ -374,22 +349,79 @@ describe("toChatEntries", () => {
         },
         { id: "n1", kind: "notice", text: "Interrupted", tone: "stopped" },
       ],
-      true,
+      { live: true },
     );
-    expect(chat.map(({ kind }) => kind)).toEqual(["user", "work", "notice"]);
-    expect(chat[1]).toMatchObject({
-      entries: [{ kind: "tools", tools: [{ status: "interrupted" }] }],
-    });
+    expect(chat.map(({ kind }) => kind)).toEqual(["user", "tools", "notice"]);
+    expect(chat[1]).toMatchObject({ tools: [{ status: "interrupted" }] });
   });
 
   test("words the work time in the two largest units, and says only Worked without both times", () => {
     const from = "2026-12-10T09:00:00.000Z";
-    expect(workedFor(from, "2026-12-10T09:00:00.400Z")).toBe("Worked for 1s");
-    expect(workedFor(from, "2026-12-10T09:00:42.000Z")).toBe("Worked for 42s");
-    expect(workedFor(from, "2026-12-10T09:04:12.000Z")).toBe("Worked for 4m 12s");
-    expect(workedFor(from, "2026-12-10T12:05:09.000Z")).toBe("Worked for 3h 5m");
+    expect(workedFor(from, "2026-12-10T09:00:00.400Z")).toBe("Worked 1s");
+    expect(workedFor(from, "2026-12-10T09:00:42.000Z")).toBe("Worked 42s");
+    expect(workedFor(from, "2026-12-10T09:04:12.000Z")).toBe("Worked 4m 12s");
+    expect(workedFor(from, "2026-12-10T12:05:09.000Z")).toBe("Worked 3h 5m");
     expect(workedFor(undefined, from)).toBe("Worked");
     expect(workedFor(from, "later")).toBe("Worked");
+  });
+
+  test("carries hook notices, a blocked message's reason, and a compaction's size (decision 0150)", () => {
+    const chat = toChatEntries([
+      { id: "u1", kind: "user", text: "Ship it" },
+      {
+        id: "h1",
+        kind: "notice",
+        text: "Stop hook",
+        detail: "pnpm format",
+        tone: "hook",
+        midTurn: true,
+      },
+      {
+        id: "b1",
+        kind: "notice",
+        text: "Message blocked by a hook",
+        detail: "secrets",
+        tone: "blocked",
+      },
+      { id: "x1", kind: "compaction", text: "kept", tokens: 120_000 },
+    ]);
+    expect(chat.slice(1)).toEqual([
+      {
+        kind: "notice",
+        id: "h1",
+        text: "Stop hook",
+        detail: "pnpm format",
+        tone: "hook",
+        time: undefined,
+      },
+      {
+        kind: "notice",
+        id: "b1",
+        text: "Message blocked by a hook",
+        detail: "secrets",
+        tone: "blocked",
+        time: undefined,
+      },
+      { kind: "compaction", id: "x1", text: "kept", time: undefined, tokens: 120_000 },
+    ]);
+  });
+
+  test("shows only the latest attempt of a retried error", () => {
+    const error = (id: string, attempt: number) => ({
+      id,
+      kind: "notice" as const,
+      text: "API error",
+      detail: `Overloaded · Retrying in 8s, attempt ${attempt} of 10`,
+      tone: "failed" as const,
+      midTurn: true,
+    });
+    const chat = toChatEntries([
+      { id: "u1", kind: "user", text: "Go" },
+      error("e1", 1),
+      error("e2", 2),
+      { id: "a1", kind: "assistant", text: "Done." },
+    ]);
+    expect(chat.map(({ id }) => id)).toEqual(["u1", "e2", "a1"]);
   });
 
   test("leaves the time off a compaction without a usable timestamp", () => {
@@ -447,10 +479,9 @@ describe("toChatEntries subagents", () => {
   ];
 
   test("nests a subagent's tools under its call, with its latest action while it runs", () => {
-    const chat = toChatEntries(
-      [{ id: "u1", kind: "user", text: "Audit it" }, agent, ...nested],
-      true,
-    );
+    const chat = toChatEntries([{ id: "u1", kind: "user", text: "Audit it" }, agent, ...nested], {
+      live: true,
+    });
     expect(chat).toEqual([
       { kind: "user", id: "u1", text: "Audit it" },
       {
@@ -484,7 +515,7 @@ describe("toChatEntries subagents", () => {
     ]);
   });
 
-  test("shows a finished subagent's count, time and report, and folds it with the turn's work", () => {
+  test("shows a finished subagent's count, time and report in its place", () => {
     const done = {
       id: "r0",
       kind: "tool_result" as const,
@@ -503,21 +534,16 @@ describe("toChatEntries subagents", () => {
       { id: "a1", kind: "assistant", text: "All good." },
     ]);
     expect(chat[1]).toMatchObject({
-      kind: "work",
-      entries: [
-        {
-          kind: "subagent",
-          agent: {
-            meta: "6 tools · 1 m 12 s",
-            status: "done",
-            result: "Board and code match.",
-            // The subagent finished, so a call it never got a result for did not finish either.
-            tools: [{ status: "done" }, { status: "interrupted", summary: "Interrupted" }],
-          },
-        },
-      ],
+      kind: "subagent",
+      agent: {
+        meta: "6 tools · 1 m 12 s",
+        status: "done",
+        result: "Board and code match.",
+        // The subagent finished, so a call it never got a result for did not finish either.
+        tools: [{ status: "done" }, { status: "interrupted", summary: "Interrupted" }],
+      },
     });
-    expect(chat[1]).not.toHaveProperty("entries.0.agent.activity");
+    expect(chat[1]).not.toHaveProperty("agent.activity");
   });
 
   test("keeps a background subagent running past its turn, then links it to the notice with its result", () => {
@@ -536,13 +562,8 @@ describe("toChatEntries subagents", () => {
       { id: "a1", kind: "assistant", text: "Meanwhile…" },
     ]);
     expect(before[0]).toMatchObject({
-      kind: "work",
-      entries: [
-        {
-          kind: "subagent",
-          agent: { status: "running", meta: "Background · 0 tools", background: true },
-        },
-      ],
+      kind: "subagent",
+      agent: { status: "running", meta: "Background · 0 tools", background: true },
     });
     const notice = {
       id: "f1",
@@ -562,19 +583,15 @@ describe("toChatEntries subagents", () => {
       notice,
     ]);
     expect(after[0]).toMatchObject({
-      entries: [
-        {
-          kind: "subagent",
-          agent: {
-            status: "done",
-            meta: "Background · 6 tools · 1 m 12 s",
-            toolCount: 6,
-            durationMs: 72_000,
-            finished: { time: "12:48", notice: "f1" },
-            result: "Board and code match.",
-          },
-        },
-      ],
+      kind: "subagent",
+      agent: {
+        status: "done",
+        meta: "Background · 6 tools · 1 m 12 s",
+        toolCount: 6,
+        durationMs: 72_000,
+        finished: { time: "12:48", notice: "f1" },
+        result: "Board and code match.",
+      },
     });
     expect(after[2]).toEqual({
       kind: "notice",
@@ -611,7 +628,7 @@ describe("toChatEntries plan", () => {
   ] as const;
 
   test("a running turn ends with its plan and the task in progress; plan changes split no tool block", () => {
-    const chat = toChatEntries([...steps], true);
+    const chat = toChatEntries([...steps], { live: true });
     expect(chat.map((entry) => entry.kind)).toEqual(["user", "tools", "plan"]);
     expect(chat[1]?.kind === "tools" && chat[1].tools).toHaveLength(2);
     expect(chat[2]).toEqual({
@@ -627,9 +644,9 @@ describe("toChatEntries plan", () => {
     });
   });
 
-  test("a finished turn shows its plan between the folded steps and the answer", () => {
+  test("a finished turn shows its plan between its steps and the answer", () => {
     const chat = toChatEntries([...steps, { id: "a1", kind: "assistant", text: "Done." }]);
-    expect(chat.map((entry) => entry.kind)).toEqual(["user", "work", "plan", "markdown"]);
+    expect(chat.map((entry) => entry.kind)).toEqual(["user", "tools", "plan", "markdown"]);
     expect(chat[2]).toMatchObject({ id: "plan-p1", label: "Completed 1 of 2 tasks" });
     expect(chat[2]).not.toHaveProperty("current");
     expect(chat[2]).not.toHaveProperty("running");
@@ -710,6 +727,8 @@ describe("toChatEntries changes", () => {
     expect(chat.at(-1)).toEqual({
       kind: "changes",
       id: "changes-e1",
+      // The conversation's latest turn offers Undo (decision 0150).
+      undo: true,
       files: [
         { path: "src/a.ts", added: 5, removed: 1, open: { file: "/repo/src/a.ts", diff: true } },
         { path: "src/b.ts", added: 1, removed: 4, open: { file: "/repo/src/b.ts", diff: true } },
@@ -719,8 +738,8 @@ describe("toChatEntries changes", () => {
     });
   });
 
-  test("a finished turn's own edits follow its fold line in order, each on its row, before the answer (decision 0119)", () => {
-    const chat = toChatEntries([
+  test("a finished turn's edits stay in their run, and only the latest turn's card offers Undo", () => {
+    const first = [
       { id: "u1", kind: "user", text: "fix it" },
       { id: "c1", kind: "tool_call", toolUseId: "t-c1", tool: "command", name: "Bash", text: "ls" },
       { id: "r-c1", kind: "tool_result", toolUseId: "t-c1", status: "done", text: "a.ts" },
@@ -729,20 +748,28 @@ describe("toChatEntries changes", () => {
       edit("e2", "/repo/src/b.ts"),
       result("e2", "failed", 0, 0),
       { id: "a1", kind: "assistant", text: "Fixed." },
-    ]);
+    ] as const;
+    const chat = toChatEntries([...first]);
     expect(chat.map((entry) => `${entry.kind}:${entry.id}`)).toEqual([
       "user:u1",
-      "work:work-c1",
-      "tools:edit-e1",
-      "tools:edit-e2",
+      "tools:c1",
       "markdown:a1",
       "changes:changes-e1",
     ]);
-    const [, , first, second] = chat;
-    expect(first?.kind === "tools" && first.tools.map((tool) => [tool.label, tool.status])).toEqual(
-      [["Edit", "done"]],
-    );
-    expect(second?.kind === "tools" && second.tools[0]?.status).toBe("failed");
+    expect(chat[1]?.kind === "tools" && chat[1].tools.map((tool) => tool.status)).toEqual([
+      "done",
+      "done",
+      "failed",
+    ]);
+    const later = toChatEntries([
+      ...first,
+      { id: "u2", kind: "user", text: "and b" },
+      edit("e3", "/repo/src/b.ts"),
+      result("e3", "done", 1, 0),
+      { id: "a2", kind: "assistant", text: "Done." },
+    ]);
+    const cards = later.filter((entry) => entry.kind === "changes");
+    expect(cards.map((card) => "undo" in card && card.undo)).toEqual([false, true]);
   });
 
   test("a running turn, or one whose edits all failed, has no changes row", () => {
@@ -753,10 +780,9 @@ describe("toChatEntries changes", () => {
     ] as const;
     expect(toChatEntries([...steps]).some((entry) => entry.kind === "changes")).toBe(false);
     expect(
-      toChatEntries(
-        [...steps, edit("e2", "/repo/src/a.ts"), result("e2", "done", 1, 0)],
-        true,
-      ).some((entry) => entry.kind === "changes"),
+      toChatEntries([...steps, edit("e2", "/repo/src/a.ts"), result("e2", "done", 1, 0)], {
+        live: true,
+      }).some((entry) => entry.kind === "changes"),
     ).toBe(false);
   });
 });

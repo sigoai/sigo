@@ -20,6 +20,7 @@ export const GALLERY_CHAT_ENTRIES = [
   {
     kind: "tools",
     id: "tools",
+    fold: true,
     tools: [
       {
         id: "check",
@@ -109,13 +110,46 @@ export const GALLERY_CHAT_BLOCKS_NOTICES = [
     kind: "compaction",
     id: "c",
     time: "12:40",
+    tokens: 120_000,
     text: "Working on the SIGO-490 Chat view. Done: transcript adapter, `useConversation` hook. Next: tool row states and failure copy. The user wants danger, not Needs you, for failed tools.",
   },
   { kind: "user", id: "u", text: "Keep going with the tool rows" },
   { kind: "markdown", id: "a2", text: "Adding the failed state to `ToolRow`, starting with" },
   { kind: "notice", id: "n", text: "Interrupted", tone: "stopped", time: "12:44" },
   { kind: "user", id: "u2", text: "Use danger for the dot, not the attention colour" },
+  {
+    kind: "notice",
+    id: "e",
+    text: "API error · Overloaded",
+    detail: "Retrying in 8s, attempt 2 of 10",
+    tone: "failed",
+    time: "12:45",
+  },
   { kind: "command", id: "m", command: "/model", output: "Set model to Opus 5.5", time: "12:46" },
+  {
+    kind: "notice",
+    id: "h",
+    text: "Stop hook",
+    detail: "pnpm format · Formatted 2 files",
+    tone: "hook",
+    time: "12:47",
+  },
+  {
+    kind: "notice",
+    id: "b",
+    text: "Message blocked by a hook",
+    detail: "The message names a secrets file",
+    tone: "blocked",
+    time: "12:48",
+  },
+  {
+    kind: "command",
+    id: "cost",
+    command: "/cost",
+    output:
+      "Total duration (API):  6m 12s\nTotal duration (wall): 41m 3s\nTotal code changes:    212 lines added, 38 lines removed",
+    time: "12:49",
+  },
 ] as const;
 
 /** ChatBlocks `block=attachments` (decision 0089): `@` files as chips, images Chat sent as thumbnails above the bubble. */
@@ -139,7 +173,7 @@ export const GALLERY_CHAT_BLOCKS_ATTACHMENTS = [
   },
 ] as const;
 
-/** ChatBlocks `block=turn` (decision 0102): a finished turn, its work folded above the answer. */
+/** ChatBlocks `block=turn` (decision 0150): the agent's text and its run in place, the answer timed. */
 export const GALLERY_CHAT_BLOCKS_TURN = [
   {
     kind: "user",
@@ -147,30 +181,41 @@ export const GALLERY_CHAT_BLOCKS_TURN = [
     text: "Find why tool rows lose their status after a reload, and fix it.",
     time: "09:42",
   },
+  { kind: "markdown", id: "m", text: "Looking at where the adapter sets a call's status." },
   {
-    kind: "work",
-    id: "w",
-    label: "Worked for 4m 12s",
-    entries: [
+    kind: "tools",
+    id: "t",
+    fold: true,
+    tools: [
       {
-        kind: "tools",
-        id: "t",
-        tools: [
-          {
-            id: "r",
-            kind: "file",
-            label: "Read",
-            summary: "chat-tools.ts · 212 lines",
-            status: "done",
-          },
-          {
-            id: "c",
-            kind: "command",
-            label: "pnpm vitest run chat-tools",
-            summary: "3 failed",
-            status: "done",
-          },
-        ],
+        id: "r1",
+        kind: "file",
+        label: "Read",
+        summary: "chat-tools.ts · 212 lines",
+        status: "done",
+      },
+      {
+        id: "r2",
+        kind: "file",
+        label: "Read",
+        summary: "chat-entries.ts · 356 lines",
+        status: "done",
+      },
+      { id: "s", kind: "search", label: "Search", summary: '"status"', status: "done" },
+      {
+        id: "c1",
+        kind: "command",
+        label: "pnpm vitest run chat-tools",
+        summary: "",
+        status: "failed",
+      },
+      { id: "c2", kind: "command", label: "git diff", summary: "", status: "done" },
+      {
+        id: "c3",
+        kind: "command",
+        label: "pnpm vitest run chat-tools",
+        summary: "",
+        status: "done",
       },
     ],
   },
@@ -180,6 +225,7 @@ export const GALLERY_CHAT_BLOCKS_TURN = [
     text: "Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as `interrupted`, and the three failing tests pass.",
     time: "09:46",
     answer: true,
+    worked: "Worked 4m 12s",
   },
 ] as const;
 

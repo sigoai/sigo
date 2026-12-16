@@ -4,4 +4,5 @@
 
 export * from "./fixtures-shell.ts";
 export * from "./fixtures-chat.ts";
+export * from "./fixtures-chat-turns.ts";
 export * from "./fixtures-chat-tools.ts";

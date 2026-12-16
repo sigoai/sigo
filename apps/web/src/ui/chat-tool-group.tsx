@@ -1,3 +1,4 @@
+import { chatToolGroupSummary } from "@sigo/conversations/headless";
 import { useState } from "react";
 
 import {
@@ -11,59 +12,6 @@ import {
 } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
-
-/** Kinds a group counts, in the order its line names them (decision 0101). Thinking is never counted. */
-const COUNTED = [
-  { kind: "command", verb: "ran", one: "command", many: "commands" },
-  { kind: "file", verb: "read", one: "file", many: "files" },
-  { kind: "edit", verb: "edited", one: "file", many: "files" },
-  { kind: "search", verb: "searched for", one: "pattern", many: "patterns" },
-  { kind: "other", verb: "used", one: "tool", many: "tools" },
-] as const;
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-interface ChatToolGroupSummary {
-  /** What ran, counted by kind: "Ran 3 commands, read 1 file". */
-  readonly label: string;
-  /** The call running now, named after the counts while the group is live. */
-  readonly current?: string | undefined;
-  readonly currentIsCommand: boolean;
-  readonly failed: number;
-  readonly interrupted: number;
-}
-
-/** The folded line of a run of tool calls: finished calls by kind, the running call, failures (decision 0101). */
-export function chatToolGroupSummary(tools: readonly ChatTool[]): ChatToolGroupSummary {
-  const finished = tools.filter(
-    ({ kind, status }) => kind !== "thinking" && status !== "running" && status !== "interrupted",
-  );
-  const parts: string[] = COUNTED.flatMap(({ kind, verb, one, many }) => {
-    const n = finished.filter((tool) => tool.kind === kind).length;
-    return n === 0 ? [] : [`${verb} ${count(n, one, many)}`];
-  });
-  const running = tools.filter(({ status }) => status === "running");
-  const first = running[0];
-  if (parts.length === 0) {
-    if (tools.every(({ kind }) => kind === "thinking"))
-      parts.push(`thought ${count(tools.length, "time", "times")}`);
-    else if (first) parts.push(`running ${count(running.length, "tool", "tools")}`);
-    else parts.push(count(tools.length, "tool call", "tool calls"));
-  }
-  const label = parts.join(", ");
-  return {
-    label: label.charAt(0).toUpperCase() + label.slice(1),
-    // A command reads by itself; other calls need their subject ("Read" alone says nothing).
-    current:
-      first &&
-      (first.kind === "command"
-        ? first.label
-        : [first.label, first.summary].filter(Boolean).join(" ")),
-    currentIsCommand: first?.kind === "command",
-    failed: tools.filter(({ status }) => status === "failed").length,
-    interrupted: tools.filter(({ status }) => status === "interrupted").length,
-  };
-}
 
 /**
  * Two or more tool calls in a row as one line (ChatToolGroup board, decision 0101), live and finished alike: words first,
@@ -82,7 +30,7 @@ export function ChatToolGroup({
 }) {
   // Kept across appends: the thread keys a group by its first call, so one the user opened stays open.
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const { label, current, currentIsCommand, failed, interrupted } = chatToolGroupSummary(tools);
+  const { label, current, currentIsCommand, outcome } = chatToolGroupSummary(tools);
   return (
     <div className="flex flex-col gap-1">
       <button
@@ -95,8 +43,12 @@ export function ChatToolGroup({
         {current !== undefined && (
           <span className={cn("min-w-0 truncate", currentIsCommand && "font-mono")}>{current}</span>
         )}
-        {failed > 0 && <span className="flex-none text-danger">· {failed} failed</span>}
-        {interrupted > 0 && <span className="flex-none">· {interrupted} interrupted</span>}
+        {/* `(1 failed)` or `(1 stopped)` after the counts (decision 0150). */}
+        {outcome && (
+          <span className={cn("flex-none", outcome.includes("failed") && "text-danger")}>
+            {outcome}
+          </span>
+        )}
         {current !== undefined && <Spinner className="size-3 flex-none" />}
         <ChatRowChevron open={expanded} />
         {current !== undefined && <span className="sr-only">, running</span>}

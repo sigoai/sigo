@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 
 import type { ConversationEntry } from "../contract.ts";
-import type { ChatEntry, ChatTool } from "../display/chat-view-types.ts";
 import { toChatEntries } from "./chat-entries.ts";
+import type { ChatEntry, ChatTool } from "./chat-view-types.ts";
 
 type Call = Extract<ConversationEntry, { kind: "tool_call" }>;
 type Result = Extract<ConversationEntry, { kind: "tool_result" }>;
@@ -24,12 +24,7 @@ const result = (id: string, fields: Partial<Result> = {}): Result => ({
 });
 
 function rows(entries: readonly ConversationEntry[]): ChatTool[] {
-  const tools = (entry: ChatEntry): ChatTool[] =>
-    entry.kind === "tools"
-      ? [...entry.tools]
-      : entry.kind === "work"
-        ? entry.entries.flatMap(tools)
-        : [];
+  const tools = (entry: ChatEntry): ChatTool[] => (entry.kind === "tools" ? [...entry.tools] : []);
   return toChatEntries(entries).flatMap(tools);
 }
 const lineTexts = (tool: ChatTool | undefined) =>
@@ -44,18 +39,21 @@ describe("toChatEntries tool calls", () => {
       { id: "a1", kind: "assistant", text: "Done." },
       call("c2", { tool: "command", name: "Bash", text: "pwd" }),
     ];
-    expect(toChatEntries(entries, true).map((entry) => [entry.kind, entry.id])).toEqual([
+    const detailed = toChatEntries(entries, { live: true, view: "detailed" });
+    expect(detailed.map((entry) => [entry.kind, entry.id])).toEqual([
       ["tools", "k1"],
       ["markdown", "a1"],
       ["tools", "c2"],
     ]);
-    expect(rows(entries).map((row) => row.id)).toEqual(["k1", "c1", "c2"]);
-    expect(rows(entries)[0]).toEqual({
+    expect(detailed[0]?.kind === "tools" && detailed[0].tools[0]).toEqual({
       id: "k1",
       kind: "thinking",
       label: "Thinking",
       thoughts: ["First idea.", "Second idea."],
+      defaultExpanded: true,
     });
+    // Normal leaves the thinking out, so the block starts at the call (decision 0150).
+    expect(rows(entries).map((row) => row.id)).toEqual(["c1", "c2"]);
   });
 
   test("a call without a result runs until the user speaks again, then reads as interrupted", () => {

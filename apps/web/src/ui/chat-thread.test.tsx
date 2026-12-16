@@ -10,6 +10,7 @@ const ENTRIES: readonly ChatEntry[] = [
   {
     kind: "tools",
     id: "t",
+    fold: true,
     tools: [
       {
         id: "c",
@@ -61,7 +62,7 @@ describe("ChatThread", () => {
     ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  test("while the agent works, its turn shows only its text and the live row ends the stream, opening to its calls (decision 0120)", () => {
+  test("while the agent works, the run in progress waits behind the live row and earlier runs stay in place (decision 0150)", () => {
     const agent = (task: string, status: "running" | "done") => ({
       type: "Explore",
       task,
@@ -73,6 +74,11 @@ describe("ChatThread", () => {
       entries: [
         ...ENTRIES,
         { kind: "user", id: "u2", text: "Map the pane code" },
+        {
+          kind: "tools",
+          id: "t1",
+          tools: [{ id: "c1", kind: "command", label: "git status", status: "done" }],
+        },
         { kind: "agent", id: "a2", spans: ["Reading the pane first."] },
         {
           kind: "tools",
@@ -85,8 +91,9 @@ describe("ChatThread", () => {
       activity: { step: "Editing request-card.tsx", detail: "1m 02s" },
     });
     const stream = screen.getByRole("region", { name: "Conversation" });
-    // This turn shows its text; its calls wait behind the live row.
+    // The run before the agent's text stays in place; the run after it waits behind the live row.
     expect(within(stream).getByText("Reading the pane first.")).toBeInTheDocument();
+    expect(within(stream).getByText(/git status/)).toBeInTheDocument();
     expect(within(stream).queryByText(/pnpm lint/)).toBeNull();
     expect(screen.queryByRole("region", { name: "Subagent Explore, running" })).toBeNull();
     const live = within(stream).getByRole("region", { name: "Running" });
@@ -539,32 +546,28 @@ describe("ChatThread", () => {
     );
   });
 
-  test("folds a finished turn's work into a Worked for line that opens to its steps, which have no message actions", () => {
+  test("keeps a finished turn's text in place and times its answer, which alone offers Copy (decision 0150)", () => {
     const onCopy = vi.fn();
     render(
       <ChatThread
         entries={[
+          { kind: "markdown", id: "m1", text: "Looking at the adapter." },
           {
-            kind: "work",
-            id: "w",
-            label: "Worked for 4m 12s",
-            entries: [{ kind: "markdown", id: "m1", text: "Looking at the adapter." }],
+            kind: "markdown",
+            id: "m2",
+            text: "Fixed.",
+            time: "09:46",
+            answer: true,
+            worked: "Worked 4m 12s",
           },
-          { kind: "markdown", id: "m2", text: "Fixed.", time: "09:46", answer: true },
         ]}
         onCopy={onCopy}
         onKey={vi.fn()}
         onTerminal={vi.fn()}
       />,
     );
-    const fold = screen.getByRole("button", { name: "Worked for 4m 12s" });
-    expect(fold).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("Looking at the adapter.")).toBeNull();
-    fireEvent.click(fold);
-    expect(screen.getByRole("group", { name: "Worked for 4m 12s" }).textContent).toBe(
-      "Looking at the adapter.",
-    );
-    // Only the answer offers Copy; the step inside the fold does not.
+    expect(screen.getByText("Looking at the adapter.")).toBeTruthy();
+    expect(screen.getByText("09:46 · Worked 4m 12s")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Copy message" })).toHaveLength(1);
   });
 
@@ -697,20 +700,6 @@ describe("ChatThread", () => {
     fireEvent.click(row);
     expect(within(stream).getByText("chat-thread.tsx · 40 lines")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Background work" })).toBeInTheDocument();
-  });
-
-  test("draws a command in monospace with what it printed", () => {
-    render(
-      <ChatThread
-        entries={[
-          { kind: "command", id: "m", command: "/model opus", output: "Set model", time: "12:46" },
-        ]}
-        onKey={vi.fn()}
-        onTerminal={vi.fn()}
-      />,
-    );
-    expect(screen.getByRole("note").textContent).toBe("/model opus · Set model12:46");
-    expect(screen.getByText("/model opus")).toHaveClass("font-mono");
   });
 
   test("follows new entries at the bottom; scrolled up, it stays put and counts them in a capsule", () => {

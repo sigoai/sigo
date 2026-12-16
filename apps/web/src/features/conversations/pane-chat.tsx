@@ -37,6 +37,7 @@ import { copyText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
 import { HighlightedToolLines } from "./chat-tool-lines.tsx";
 import type { ChatRequestState } from "./use-chat-request.ts";
+import type { usePaneChatView } from "./use-pane-chat-view.ts";
 // Type only: use-pane-chat imports this module's copy at runtime.
 import type { ChatImageUpload, PaneChat } from "./use-pane-chat.ts";
 
@@ -178,6 +179,7 @@ export function PaneChatBody({
   activity,
   files,
   agent,
+  view,
   agentName,
   agentApp,
   where,
@@ -195,6 +197,8 @@ export function PaneChatBody({
   readonly activity?: ChatActivity | undefined;
   readonly files?: PaneChatFiles | undefined;
   readonly agent: PaneChatAgent;
+  /** Normal or Detailed (decision 0150), kept per pane (`usePaneChatView`). */
+  readonly view?: ReturnType<typeof usePaneChatView> | undefined;
   /** The agent named in the composer (`chatAgentName`). */
   readonly agentName?: string | undefined;
   /** The agent's identifier as core reports it (`status.app`), for its mark when no conversation has started. */
@@ -229,14 +233,19 @@ export function PaneChatBody({
       // A fresh list when the live conversation replaces the snapshot, so it opens at the latest like any open.
       key={snapshot ? "snapshot" : "live"}
       bare
-      // While the agent works or waits on the user, the current turn keeps its steps in view (decision 0102).
+      // While the agent works or waits on the user, the current turn has not finished (decision 0150).
       entries={
         snapshot
-          ? toChatEntries(snapshot)
+          ? toChatEntries(snapshot, { view: view?.view })
           : state.status === "open"
-            ? toChatEntries(state.entries, activity != null || request.request != null)
+            ? toChatEntries(state.entries, {
+                live: activity != null || request.request != null,
+                view: view?.view,
+              })
             : []
       }
+      view={view?.view}
+      onView={view?.setView}
       {...(snapshot ? {} : threadStatus(state, onRetry))}
       agent={agentApp}
       where={where}

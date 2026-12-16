@@ -1,4 +1,9 @@
-import type { ChatEntry, ChatSpan } from "@sigo/conversations/headless";
+import {
+  splitLiveRun,
+  undoMessage,
+  type ChatEntry,
+  type ChatSpan,
+} from "@sigo/conversations/headless";
 import { useRef, useState } from "react";
 
 import { ChatBackgroundStrip, useChatBackground } from "./chat-background-strip.tsx";
@@ -34,6 +39,8 @@ function ChatThread({
   tasksFolded,
   onTasksFolded,
   onSend,
+  view = "normal",
+  onView,
   renderMarkdown,
   renderToolLines,
   onOpenFile,
@@ -77,16 +84,58 @@ function ChatThread({
   // The running turn's plan leaves the stream for the board above the composer (decision 0117).
   const last = shown.at(-1);
   const plan = last?.kind === "plan" && last.running ? last : undefined;
-  // While the agent works, its turn shows only its text: the calls wait behind the live row (decision 0120).
   const turn = shown.slice(shown.findLastIndex((entry) => entry.kind === "user") + 1);
-  const calls = working ? turn.filter((entry) => CALL_KINDS.has(entry.kind)) : [];
-  const stream = (plan ? shown.slice(0, -1) : shown).filter((entry) => !calls.includes(entry));
-  const renderers = { renderMarkdown, renderToolLines, onOpenFile, onCopy, renderImage };
+  // While the agent works, the run in progress waits behind the live row, which opens to it one call a row; earlier
+  // runs stay in place (decision 0150).
+  const settled = plan ? shown.slice(0, -1) : shown;
+  const { stream, run } = working ? splitLiveRun(settled) : { stream: settled, run: [] };
+  // oxlint-disable-next-line oxc/no-map-spread -- the entries are props, so the live row draws unfolded copies
+  const calls = run.map((entry) => (entry.kind === "tools" ? { ...entry, fold: false } : entry));
+  // Sends what the composer or the changes card's Undo hands over (decision 0119 §7).
+  const send =
+    onSend &&
+    ((text: string) => {
+      setSends((count) => count + 1);
+      const sent = onSend(text);
+      const id = sends;
+      // A command is recorded as a command row (0089), or not at all (`/clear`), never as a user message, so a copy of
+      // it would wait forever and hold up the messages sent after it.
+      if (!COMMAND.test(text))
+        setQueue([
+          ...pending,
+          {
+            id,
+            text,
+            after: shown.findLast((entry) => entry.kind === "user")?.id,
+            place: pending.length + 1,
+            queued: activity !== undefined,
+          },
+        ]);
+      // A message that did not go out goes back to the field instead (ChatComposer).
+      void sent?.then((ok) => {
+        if (!ok) setQueue((all) => all.filter((message) => message.id !== id));
+      });
+      return sent;
+    });
+  const renderers = {
+    renderMarkdown,
+    renderToolLines,
+    onOpenFile,
+    onCopy,
+    renderImage,
+    onUndo: send && ((files: Parameters<typeof undoMessage>[0]) => void send(undoMessage(files))),
+  };
   // Background work lasts across turns, so the strip reads the whole conversation (decision 0136).
   const background = useChatBackground(shown);
   return (
     <div
       data-slot="chat-thread"
+      // Ctrl+O switches Normal and Detailed while Chat has focus, as in the Claude app (decision 0150).
+      onKeyDown={(event) => {
+        if (!onView || !event.ctrlKey || event.metaKey || event.altKey || event.key !== "o") return;
+        event.preventDefault();
+        onView(view === "detailed" ? "normal" : "detailed");
+      }}
       className={cn(
         "flex h-full min-h-0 flex-col font-sans text-fg",
         !bare && "bg-surface-card",
@@ -111,10 +160,9 @@ function ChatThread({
                   ).length
                 }
               >
-                {calls.length > 0 &&
-                  calls.map((entry) => (
-                    <ChatEntryView key={entry.id} entry={entry} {...renderers} />
-                  ))}
+                {calls.map((entry) => (
+                  <ChatEntryView key={entry.id} entry={entry} {...renderers} />
+                ))}
               </ChatWorkingLine>
             )
           }
@@ -164,32 +212,10 @@ function ChatThread({
               </m.div>
             )}
           </AnimatePresence>
-          {onSend && (
+          {send && (
             <ChatComposer
               ref={composerRef}
-              onSend={(text) => {
-                setSends((count) => count + 1);
-                const sent = onSend(text);
-                const id = sends;
-                // A command is recorded as a command row (0089), or not at all (`/clear`), never as a user message, so
-                // a copy of it would wait forever and hold up the messages sent after it.
-                if (!COMMAND.test(text))
-                  setQueue([
-                    ...pending,
-                    {
-                      id,
-                      text,
-                      after: shown.findLast((entry) => entry.kind === "user")?.id,
-                      place: pending.length + 1,
-                      queued: activity !== undefined,
-                    },
-                  ]);
-                // A message that did not go out goes back to the field instead (ChatComposer).
-                void sent?.then((ok) => {
-                  if (!ok) setQueue((all) => all.filter((message) => message.id !== id));
-                });
-                return sent;
-              }}
+              onSend={send}
               onTerminal={onTerminal}
               {...composer}
               // The agent's suggestion is for its next message: gone once one is on its way or the agent works.
@@ -257,9 +283,6 @@ function usersAfter(entries: readonly ChatEntry[], after: string | undefined): n
   const from = after === undefined ? 0 : entries.findIndex((entry) => entry.id === after) + 1;
   return entries.slice(from).filter((entry) => entry.kind === "user").length;
 }
-
-/** Entries that are the agent's process rather than its text: they fold behind the live row while it works. */
-const CALL_KINDS: ReadonlySet<ChatEntry["kind"]> = new Set(["tools", "subagent"]);
 
 export { ChatThread };
 export type { ChatActivity, ChatEntry, ChatRequest, ChatSpan, ChatThreadProps };

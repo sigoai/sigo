@@ -1,10 +1,6 @@
 import type { ConversationEntry } from "../contract.ts";
-import { clockTime, spanMs, type ToolCall, type ToolResult } from "../display/chat-tools.ts";
-import type {
-  ChatSubagent,
-  ChatSubagentStatus,
-  ChatSubagentTool,
-} from "../display/chat-view-types.ts";
+import { clockTime, spanMs, type ToolCall, type ToolResult } from "./chat-tools.ts";
+import type { ChatSubagent, ChatSubagentStatus, ChatSubagentTool } from "./chat-view-types.ts";
 
 // Subagents in the Chat view (decision 0089): the group an Agent call becomes, its nested tools, and the notice a
 // background subagent's finish becomes.
@@ -15,6 +11,9 @@ const NOTICE_STATUS: Record<Notice["tone"], ChatSubagentStatus> = {
   done: "done",
   failed: "failed",
   stopped: "interrupted",
+  // Hooks and blocked messages never finish a subagent (only finishes name one); mapped to keep the record total.
+  hook: "done",
+  blocked: "failed",
 };
 
 /**
@@ -35,7 +34,7 @@ export function subagentGroup(
     nested: readonly ConversationEntry[];
     notice: Notice | undefined;
     turnEnded: boolean;
-    /** The agent stopped this background subagent itself (`TaskStop`), which writes no notice (decision 0121). */
+    /** The agent stopped this background subagent itself (a call that `stops` it), which writes no notice (0121). */
     stopped?: boolean;
   },
 ): ChatSubagent {
@@ -87,7 +86,7 @@ export function subagentNotice(
   notice: Notice,
   call: ToolCall,
 ): { text: string; detail: string; preview?: string } {
-  const verb = { done: "finished", failed: "failed", stopped: "stopped" }[notice.tone];
+  const verb = notice.tone === "done" ? "finished" : notice.tone;
   const took = notice.durationMs === undefined ? "" : `, ${agentDuration(notice.durationMs)}`;
   return {
     text: `${agentType(call)} ${verb}`,
@@ -144,7 +143,7 @@ function verbOf(call: ToolCall): string {
     case "file":
       return "Read";
     case "edit":
-      return call.name === "Write" ? "Write" : "Edit";
+      return call.creates ? "Write" : "Edit";
     case "search":
       return "Search";
     case "agent":
