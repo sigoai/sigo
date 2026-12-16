@@ -16,6 +16,7 @@ use sigo_service_client::cloud::{
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::open_query_only_existing;
+use sigo_types::secret::SecretBytes;
 use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
 
 use crate::bots_service::BotsServiceState;
@@ -133,15 +134,15 @@ fn read_linked_credentials(state_dir: &Path) -> Option<LinkedCredentials> {
     if unlinked_at.is_some() {
         return None;
     }
-    let pkcs8: Vec<u8> = conn
+    let pkcs8 = conn
         .query_row(
             "SELECT secret FROM relay_identity WHERE singleton = 1",
             [],
-            |r| r.get(0),
+            |r| r.get(0).map(SecretBytes::new),
         )
         .ok()?;
     let service_origin = ServiceOrigin::parse(&service_origin_str).ok()?;
-    let signer = EnvironmentSigner::from_pkcs8(&pkcs8).ok()?;
+    let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
     Some(LinkedCredentials {
         environment_id,
         service_origin,
@@ -364,7 +365,12 @@ impl BotSnapshotPublisher {
             "bots": bots_json,
         });
         let aad = bot_presence_snapshot_aad(&env_id, seq);
-        let ciphertext = encrypt_e2e_json(&self.inner.key.key_base64_url, &aad, &plaintext).ok()?;
+        let ciphertext = encrypt_e2e_json(
+            self.inner.key.key_base64_url.expose_secret(),
+            &aad,
+            &plaintext,
+        )
+        .ok()?;
 
         let upload = BotPresenceSnapshotUpload {
             snapshot_seq: seq,
@@ -481,9 +487,11 @@ impl BotSnapshotPublisher {
                 "items": chunk.items,
             });
             let aad = bot_archive_page_aad(&env_id, bot_id, &chunk.page_id);
-            let Ok(page_ct) =
-                encrypt_e2e_json(&self.inner.key.key_base64_url, &aad, &archive_payload)
-            else {
+            let Ok(page_ct) = encrypt_e2e_json(
+                self.inner.key.key_base64_url.expose_secret(),
+                &aad,
+                &archive_payload,
+            ) else {
                 continue;
             };
             let page_hash = sha256_hex_str(&page_ct);
@@ -537,9 +545,11 @@ impl BotSnapshotPublisher {
             "proofs": proofs,
         });
         let aad = bot_read_snapshot_aad(&env_id, bot_id, next_seq);
-        let Ok(ciphertext) =
-            encrypt_e2e_json(&self.inner.key.key_base64_url, &aad, &snapshot_payload)
-        else {
+        let Ok(ciphertext) = encrypt_e2e_json(
+            self.inner.key.key_base64_url.expose_secret(),
+            &aad,
+            &snapshot_payload,
+        ) else {
             return false;
         };
         let content_hash = sha256_hex_str(&ciphertext);
@@ -564,9 +574,11 @@ impl BotSnapshotPublisher {
         .await
         {
             let mig_aad = bot_migration_snapshot_aad(&env_id, bot_id, next_seq);
-            if let Ok(mig_ct) =
-                encrypt_e2e_json(&self.inner.key.key_base64_url, &mig_aad, &mig_bundle)
-            {
+            if let Ok(mig_ct) = encrypt_e2e_json(
+                self.inner.key.key_base64_url.expose_secret(),
+                &mig_aad,
+                &mig_bundle,
+            ) {
                 let mig_hash = sha256_hex_str(&mig_ct);
                 let mig_upload = BotMigrationSnapshotUpload {
                     snapshot_seq: next_seq,

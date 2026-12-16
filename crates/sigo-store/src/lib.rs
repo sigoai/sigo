@@ -286,4 +286,35 @@ mod tests {
         drop(writer);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn failed_or_panicking_reads_free_their_reader_slot() {
+        let dir = temp_dir("sigo-store-slot");
+        let db_path = dir.join("test.sqlite");
+        let config = StoreConfig {
+            reader_pool_size: 1,
+            ..StoreConfig::default()
+        };
+        let store = SqliteStore::open(&db_path, None, config).unwrap();
+        let read_one =
+            || store.read(|conn| Ok(conn.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?));
+
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            store.read::<(), _>(|_| panic!("reader closure failed"))
+        }));
+        assert!(panicked.is_err());
+
+        // The pool has no idle connection now, so each read has to open one and fails.
+        let moved = dir.join("moved.sqlite");
+        fs::rename(&db_path, &moved).unwrap();
+        for _ in 0..2 {
+            assert!(read_one().is_err());
+        }
+        fs::rename(&moved, &db_path).unwrap();
+
+        // A leaked slot would block this single-connection pool forever.
+        assert_eq!(read_one().unwrap(), 1);
+        store.close();
+        let _ = fs::remove_dir_all(dir);
+    }
 }

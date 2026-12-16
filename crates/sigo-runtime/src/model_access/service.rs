@@ -30,6 +30,7 @@ use sigo_protocol::{
     METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN, METHOD_MODEL_ACCESS_UPDATE_SLOTS,
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_types::secret::SecretString;
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 
 use super::catalog::{
@@ -439,7 +440,7 @@ impl ModelAccessServiceState {
         let now = now_unix_ms();
         let state = self.clone();
         let provider_owned = provider.to_owned();
-        let api_key_owned = api_key.to_owned();
+        let api_key_owned = SecretString::new(api_key.to_owned());
         let bot_id_owned = bot_id.to_owned();
         let protocol = provider_def.protocol.to_owned();
 
@@ -567,7 +568,7 @@ impl ModelAccessServiceState {
 
         let now = now_unix_ms();
         let state = self.clone();
-        let api_key_owned = api_key.to_owned();
+        let api_key_owned = SecretString::new(api_key.to_owned());
         let protocol_owned = protocol.to_owned();
         let model_id_owned = model_id.to_owned();
         let bot_id_owned = bot_id.to_owned();
@@ -746,7 +747,7 @@ impl ModelAccessServiceState {
         let now = now_unix_ms();
         let store = self.store.clone();
         let id = existing.id.clone();
-        let api_key_owned = api_key.to_owned();
+        let api_key_owned = SecretString::new(api_key.to_owned());
         let updated = tokio::task::spawn_blocking(move || {
             store.replace_credential_secret(ReplaceCredentialSecretInput {
                 id,
@@ -797,7 +798,7 @@ impl ModelAccessServiceState {
         };
 
         let probe_res = self
-            .probe_stored_credential(&existing, &api_key, None)
+            .probe_stored_credential(&existing, api_key.expose_secret(), None)
             .await;
         let (probe_ok, error_code, resolved_region) = match probe_res {
             Ok(region) => (true, None, region),
@@ -928,7 +929,7 @@ impl ModelAccessServiceState {
         Ok(fetch_credential_balance(
             &existing.id,
             &existing.provider,
-            &api_key,
+            api_key.expose_secret(),
             region,
             override_url,
         )

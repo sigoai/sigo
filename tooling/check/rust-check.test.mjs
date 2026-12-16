@@ -150,7 +150,8 @@ test("-p scopes every crate-level check and skips the workspace-level ones", () 
   assert.equal(status, 0, output);
   assert.deepEqual(commands, [
     "cargo fmt -p sigo -p sigo-daemon --check",
-    "cargo clippy --locked -p sigo -p sigo-daemon --all-targets -- -D warnings",
+    "cargo clippy --locked -p sigo -p sigo-daemon --lib --bins -- -D warnings",
+    "cargo clippy --locked -p sigo -p sigo-daemon --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic",
     "cargo nextest run --locked -p sigo -p sigo-daemon --no-tests=pass",
     "cargo test --doc --locked -p sigo -p sigo-daemon",
   ]);

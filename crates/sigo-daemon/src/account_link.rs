@@ -5,6 +5,7 @@
 //! `relay_channel_keys`, `account_link`) and `account-link.lock` used by `sigo computer link`
 //! and `relay_link.rs`.
 
+use sigo_types::secret::SecretBytes;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -169,32 +170,36 @@ fn load_or_create_relay_identity(state_dir: &Path) -> Result<EnvironmentSigner, 
     )
     .map_err(|err| err.to_string())?;
 
-    let existing: Option<Vec<u8>> = conn
+    let existing = conn
         .query_row(
             "SELECT secret FROM relay_identity WHERE singleton = 1",
             [],
-            |row| row.get(0),
+            |row| row.get(0).map(SecretBytes::new),
         )
         .ok();
     if let Some(secret) = existing {
-        return EnvironmentSigner::from_pkcs8(&secret).map_err(|err| err.to_string());
+        return EnvironmentSigner::from_pkcs8(secret.expose_secret())
+            .map_err(|err| err.to_string());
     }
 
     let generated = EnvironmentSigner::generate().map_err(|err| err.to_string())?;
     conn.execute(
         "INSERT OR IGNORE INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-        params![generated.pkcs8_der(), generated.public_key_b64u()],
+        params![
+            generated.pkcs8_der().expose_secret(),
+            generated.public_key_b64u()
+        ],
     )
     .map_err(|err| err.to_string())?;
 
-    let stored_secret: Vec<u8> = conn
+    let stored_secret = conn
         .query_row(
             "SELECT secret FROM relay_identity WHERE singleton = 1",
             [],
-            |row| row.get(0),
+            |row| row.get(0).map(SecretBytes::new),
         )
         .map_err(|err| err.to_string())?;
-    EnvironmentSigner::from_pkcs8(&stored_secret).map_err(|err| err.to_string())
+    EnvironmentSigner::from_pkcs8(stored_secret.expose_secret()).map_err(|err| err.to_string())
 }
 
 fn load_or_create_channel_key_certificate(
@@ -256,7 +261,7 @@ fn load_or_create_channel_key_certificate(
         params![
             pin,
             cert.not_after,
-            channel_key.pkcs8_der(),
+            channel_key.pkcs8_der().expose_secret(),
             cert_json,
             rotate_at
         ],
@@ -633,7 +638,7 @@ impl AccountLinker {
                 if *cancel_rx.borrow() || *shutdown_rx.borrow() {
                     return;
                 }
-                match client.poll_device_token(&device_code).await {
+                match client.poll_device_token(device_code.expose_secret()).await {
                     Ok(DeviceTokenPoll::AuthorizationPending) => continue,
                     Ok(DeviceTokenPoll::SlowDown) => {
                         interval_secs = interval_secs.saturating_add(5).min(30);
@@ -662,7 +667,7 @@ impl AccountLinker {
                             .register_with_bearer(
                                 round_id,
                                 &origin,
-                                &access_token,
+                                access_token.expose_secret(),
                                 cancel_rx.clone(),
                             )
                             .await;
@@ -676,7 +681,7 @@ impl AccountLinker {
                                 linker.inner.relay_state.notify_link_changed();
                             }
                         }
-                        let _ = client.sign_out(&access_token).await;
+                        let _ = client.sign_out(access_token.expose_secret()).await;
                         return;
                     }
                     Err(_) => {

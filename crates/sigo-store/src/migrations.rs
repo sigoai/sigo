@@ -1,9 +1,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OpenFlags, params};
+use sigo_types::time::{Clock, SystemClock};
 use uuid::Uuid;
 
 use crate::error::StoreError;
@@ -141,13 +142,6 @@ fn validate_plan(plan: &SchemaPlan) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 fn apply_pending_tx(
     conn: &mut Connection,
     namespace: &str,
@@ -155,7 +149,7 @@ fn apply_pending_tx(
 ) -> Result<(), StoreError> {
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     tx.execute_batch(CREATE_MIGRATIONS_TABLE)?;
-    let now = now_unix_ms();
+    let now = SystemClock.now().0;
     for m in pending {
         tx.execute_batch(m.sql)?;
         tx.execute(

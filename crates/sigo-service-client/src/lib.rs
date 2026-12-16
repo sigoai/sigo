@@ -13,10 +13,16 @@ pub mod signing;
 pub mod webhooks;
 pub mod workspaces;
 
+use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::{self, handshake::client::Response};
+use tokio_tungstenite::{
+    Connector, MaybeTlsStream, WebSocketStream, connect_async_tls_with_config,
+};
 use url::Url;
 
 pub use crate::error::{ServiceError, ServiceResult};
@@ -28,24 +34,39 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 // non-idempotent POSTs onto a socket the server is closing at t = 5s.
 const DEFAULT_POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(3);
 
-fn rustls_client_config() -> Arc<rustls::ClientConfig> {
-    static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
-    Arc::clone(CONFIG.get_or_init(|| {
+fn rustls_client_config() -> ServiceResult<Arc<rustls::ClientConfig>> {
+    static CONFIG: OnceLock<Result<Arc<rustls::ClientConfig>, rustls::Error>> = OnceLock::new();
+    let config = CONFIG.get_or_init(|| {
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut root_store = rustls::RootCertStore::empty();
         root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         let config = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("valid default TLS protocol versions")
+            .with_safe_default_protocol_versions()?
             .with_root_certificates(root_store)
             .with_no_client_auth();
-        Arc::new(config)
-    }))
+        Ok(Arc::new(config))
+    });
+    Ok(config.clone()?)
 }
 
-pub(crate) fn ws_tls_connector() -> tokio_tungstenite::Connector {
-    tokio_tungstenite::Connector::Rustls(rustls_client_config())
+type WebSocketConnection = (WebSocketStream<MaybeTlsStream<TcpStream>>, Response);
+
+/// Opens a WebSocket with this crate's TLS roots. The TLS handshake future is boxed because it is
+/// larger than the workspace `large_futures` limit and would otherwise be inlined into each caller.
+pub(crate) fn connect_websocket(
+    request: http::Request<()>,
+    disable_nagle: bool,
+) -> ServiceResult<
+    Pin<Box<impl Future<Output = Result<WebSocketConnection, tungstenite::Error>> + Send>>,
+> {
+    let connector = Connector::Rustls(rustls_client_config()?);
+    Ok(Box::pin(connect_async_tls_with_config(
+        request,
+        None,
+        disable_nagle,
+        Some(connector),
+    )))
 }
 
 /// HTTP and WebSocket client for a single Sigo Service origin.
@@ -79,7 +100,7 @@ impl ServiceClient {
         timeout: Duration,
         pool_idle_timeout: Duration,
     ) -> ServiceResult<Self> {
-        let tls_config = (*rustls_client_config()).clone();
+        let tls_config = (*rustls_client_config()?).clone();
         let http = reqwest::Client::builder()
             .redirect(Policy::none())
             .timeout(timeout)
@@ -150,16 +171,16 @@ mod tests {
             ServiceClient::with_timeouts(origin, DEFAULT_TIMEOUT, Duration::from_millis(40))
                 .unwrap();
 
-        assert_eq!(
+        assert!(matches!(
             client.poll_device_token("dev-code").await.unwrap(),
             DeviceTokenPoll::AuthorizationPending
-        );
+        ));
         // Wait past both client idle eviction (40ms) and server keep-alive close (80ms).
         tokio::time::sleep(Duration::from_millis(100)).await;
-        assert_eq!(
+        assert!(matches!(
             client.poll_device_token("dev-code").await.unwrap(),
             DeviceTokenPoll::AuthorizationPending
-        );
+        ));
 
         server.await.unwrap();
         assert_eq!(accepted.load(Ordering::SeqCst), 2);

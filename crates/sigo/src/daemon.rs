@@ -531,8 +531,8 @@ pub fn run_open(print_only: bool, output: &mut OutputWriter<'_>) -> ExitCode {
         ));
     };
 
-    let token = issue_local_owner_token(&info.secret, now_unix_ms());
-    let url = local_workbench_url(&info.origin, &token);
+    let token = issue_local_owner_token(info.secret.expose_secret(), now_unix_ms());
+    let url = local_workbench_url(&info.origin, token.expose_secret());
     let human = format!("Local workbench (single-use link):\n{url}");
     output.result(
         &OpenRecord {

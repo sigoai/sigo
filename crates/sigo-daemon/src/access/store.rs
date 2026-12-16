@@ -4,6 +4,7 @@
 //! Schema and transaction semantics stay 100% wire- and file-compatible with
 //! `contexts/access/src/infrastructure/{access-database,access-store,ticket-store}.ts`.
 
+use sigo_types::secret::SecretString;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -71,13 +72,13 @@ pub struct PendingApprovalLink {
     pub link: Option<GrantLink>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum GrantRedemptionOutcome {
     Trusted {
         new_device: bool,
     },
     Pending {
-        receipt: String,
+        receipt: SecretString,
         request: StoredPendingApproval,
     },
     Replayed,
@@ -537,8 +538,10 @@ impl AccessStore {
         code: &str,
     ) -> Result<GrantRedemptionOutcome, String> {
         let conn = open_rw(&self.state_dir)?;
-        let receipt_token = random_token_b64u().map_err(|err| err.to_string())?;
-        let receipt_digest = sha256_hex(&receipt_token);
+        let receipt_token = random_token_b64u()
+            .map(SecretString::new)
+            .map_err(|err| err.to_string())?;
+        let receipt_digest = sha256_hex(receipt_token.expose_secret());
 
         with_immediate_tx(&conn, |conn| {
             let now = now_unix_ms();
@@ -1045,10 +1048,10 @@ mod tests {
                 "ABCD-2345",
             )
             .unwrap();
-        assert_eq!(
+        assert!(matches!(
             outcome,
             GrantRedemptionOutcome::Trusted { new_device: true }
-        );
+        ));
         assert_eq!(store.check_device_trust(&dev), StoredDeviceTrust::Trusted);
 
         // Replay of the same jti is rejected.
@@ -1061,7 +1064,7 @@ mod tests {
                 "ABCD-2345",
             )
             .unwrap();
-        assert_eq!(replay, GrantRedemptionOutcome::Replayed);
+        assert!(matches!(replay, GrantRedemptionOutcome::Replayed));
 
         // Confirm marks device confirmed.
         assert!(!store.list_devices()[0].confirmed);
@@ -1084,7 +1087,7 @@ mod tests {
                 "ABCD-2345",
             )
             .unwrap();
-        assert_eq!(blocked, GrantRedemptionOutcome::Revoked);
+        assert!(matches!(blocked, GrantRedemptionOutcome::Revoked));
 
         // Restore removes revocation marker and allows re-enrollment.
         assert!(store.restore_device(&dev).unwrap());
@@ -1098,10 +1101,10 @@ mod tests {
                 "ABCD-2345",
             )
             .unwrap();
-        assert_eq!(
+        assert!(matches!(
             reenrolled,
             GrantRedemptionOutcome::Trusted { new_device: true }
-        );
+        ));
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1141,22 +1144,31 @@ mod tests {
         };
 
         assert!(matches!(
-            store.approval_status(&r1),
+            store.approval_status(r1.expose_secret()),
             ApprovalPollStatus::Pending { .. }
         ));
         assert_eq!(store.pending_approvals().len(), 2);
 
         assert!(store.approve(&dev_approve, None).unwrap());
-        assert_eq!(store.approval_status(&r1), ApprovalPollStatus::Approved);
+        assert_eq!(
+            store.approval_status(r1.expose_secret()),
+            ApprovalPollStatus::Approved
+        );
         assert_eq!(
             store.check_device_trust(&dev_approve),
             StoredDeviceTrust::Trusted
         );
-        store.clear_approval_receipt(&r1);
-        assert_eq!(store.approval_status(&r1), ApprovalPollStatus::Expired);
+        store.clear_approval_receipt(r1.expose_secret());
+        assert_eq!(
+            store.approval_status(r1.expose_secret()),
+            ApprovalPollStatus::Expired
+        );
 
         assert!(store.deny(&dev_deny).unwrap());
-        assert_eq!(store.approval_status(&r2), ApprovalPollStatus::Denied);
+        assert_eq!(
+            store.approval_status(r2.expose_secret()),
+            ApprovalPollStatus::Denied
+        );
         assert_eq!(
             store.check_device_trust(&dev_deny),
             StoredDeviceTrust::Revoked
@@ -1485,7 +1497,7 @@ mod tests {
             name: "Existing Phone".to_owned(),
             kind: "phone".to_owned(),
         };
-        assert_eq!(
+        assert!(matches!(
             store
                 .redeem_grant(
                     &sample_grant("jti-existing"),
@@ -1496,7 +1508,7 @@ mod tests {
                 )
                 .unwrap(),
             GrantRedemptionOutcome::Trusted { new_device: true }
-        );
+        ));
         assert!(!store.list_devices()[0].confirmed);
         let (t1, _) = store.issue_ticket().unwrap();
         assert_eq!(
@@ -1558,7 +1570,7 @@ mod tests {
             name: "Work Phone".to_owned(),
             kind: "phone".to_owned(),
         };
-        assert_eq!(
+        assert!(matches!(
             store
                 .redeem_grant(
                     &sample_grant("jti-atomic"),
@@ -1569,7 +1581,7 @@ mod tests {
                 )
                 .unwrap(),
             GrantRedemptionOutcome::Trusted { new_device: true }
-        );
+        ));
 
         // Seed a session row in access.sqlite and a registration row in notifications.sqlite.
         let access_conn = open_rw(&dir).unwrap();

@@ -1,5 +1,6 @@
 //! `sigo doctor [--offline] [--json]` diagnostic command (ADR-0062, ADR-0068, ADR-0072).
 
+use sigo_types::secret::SecretString;
 use std::path::Path;
 use std::time::Duration;
 
@@ -768,8 +769,10 @@ fn check_account(
     };
 
     // Check SIGO_TOKEN first, then stored credential (without creating files in state_dir).
-    let (bearer, from_env) = if let Ok(env_token) = std::env::var("SIGO_TOKEN") {
-        if parse_personal_access_token(&env_token).is_err() {
+    let (bearer, from_env) = if let Ok(env_token) =
+        std::env::var("SIGO_TOKEN").map(SecretString::new)
+    {
+        if parse_personal_access_token(env_token.expose_secret()).is_err() {
             return (
                 DoctorCheck::fail(
                     "account",
@@ -858,7 +861,7 @@ fn check_account(
 
     let res = rt.block_on(async {
         let client = ServiceClient::with_timeout(service.clone(), ACCOUNT_TIMEOUT)?;
-        client.get_session(&bearer).await
+        client.get_session(bearer.expose_secret()).await
     });
 
     match res {

@@ -20,10 +20,12 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
+use sigo_types::secret::SecretString;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::turns::provider::BrainToolSpec;
 
@@ -73,14 +75,14 @@ impl McpToolExecutor for UnavailableToolExecutor {
 /// Ephemeral loopback MCP HTTP bridge handle (auto-cleans temp `0600` config on `close` or `Drop`).
 pub struct CliMcpBridge {
     pub url: String,
-    pub token: String,
+    pub token: SecretString,
     pub config_path: PathBuf,
     shutdown_tx: Option<watch::Sender<bool>>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
 struct BridgeState {
-    token: String,
+    token: SecretString,
     tools: Vec<BrainToolSpec>,
     allowed_names: HashSet<String>,
     executor: Arc<dyn McpToolExecutor>,
@@ -92,15 +94,15 @@ impl CliMcpBridge {
         tools: Vec<BrainToolSpec>,
         executor: Option<Arc<dyn McpToolExecutor>>,
     ) -> std::io::Result<Self> {
-        let mut token_bytes = [0u8; 32];
+        let mut token_bytes = Zeroizing::new([0u8; 32]);
         let rng = SystemRandom::new();
-        if rng.fill(&mut token_bytes).is_err() {
+        if rng.fill(token_bytes.as_mut_slice()).is_err() {
             let u1 = Uuid::new_v4();
             let u2 = Uuid::new_v4();
             token_bytes[..16].copy_from_slice(u1.as_bytes());
             token_bytes[16..].copy_from_slice(u2.as_bytes());
         }
-        let token = URL_SAFE_NO_PAD.encode(token_bytes);
+        let token = SecretString::new(URL_SAFE_NO_PAD.encode(token_bytes.as_slice()));
 
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let port = listener.local_addr()?.port();
@@ -114,7 +116,7 @@ impl CliMcpBridge {
                     "type": "http",
                     "url": url,
                     "headers": {
-                        "Authorization": format!("Bearer {token}"),
+                        "Authorization": format!("Bearer {}", token.expose_secret()),
                     }
                 }
             }
@@ -264,7 +266,7 @@ async fn handle_mcp_http_conn(
         write_http_json(&mut stream, 404, &serde_json::json!({"error": "not_found"})).await?;
         return Ok(());
     }
-    if !matches_bearer_token(&auth_header, &state.token) {
+    if !matches_bearer_token(&auth_header, state.token.expose_secret()) {
         write_http_json(
             &mut stream,
             401,
@@ -521,7 +523,10 @@ mod tests {
         // Valid tools/list
         let list_resp: Value = client
             .post(&bridge.url)
-            .header("Authorization", format!("Bearer {}", bridge.token))
+            .header(
+                "Authorization",
+                format!("Bearer {}", bridge.token.expose_secret()),
+            )
             .json(&serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
             .send()
             .await
@@ -537,7 +542,10 @@ mod tests {
         // Undeclared tool -> -32601
         let denied_resp: Value = client
             .post(&bridge.url)
-            .header("Authorization", format!("Bearer {}", bridge.token))
+            .header(
+                "Authorization",
+                format!("Bearer {}", bridge.token.expose_secret()),
+            )
             .json(&serde_json::json!({
                 "jsonrpc": "2.0",
                 "id": 3,
@@ -555,7 +563,10 @@ mod tests {
         // Declared tool -> executes via McpToolExecutor
         let ok_resp: Value = client
             .post(&bridge.url)
-            .header("Authorization", format!("Bearer {}", bridge.token))
+            .header(
+                "Authorization",
+                format!("Bearer {}", bridge.token.expose_secret()),
+            )
             .json(&serde_json::json!({
                 "jsonrpc": "2.0",
                 "id": 4,

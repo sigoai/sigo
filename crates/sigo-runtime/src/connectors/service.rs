@@ -27,6 +27,7 @@ use sigo_protocol::{
     METHOD_CONNECTORS_TOKEN_CONNECT,
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_types::secret::SecretString;
 use url::Url;
 
 use crate::connectors::catalog::{
@@ -232,7 +233,7 @@ impl ConnectorsServiceState {
             .exchange_oauth_code(
                 &oauth_state.oauth_token_url,
                 &req.code,
-                &oauth_state.code_verifier,
+                oauth_state.code_verifier.expose_secret(),
                 &oauth_state.redirect_uri,
                 &oauth_state.client_id,
                 now_unix_ms(),
@@ -242,7 +243,8 @@ impl ConnectorsServiceState {
 
         let access_token = secret
             .access_token
-            .as_deref()
+            .as_ref()
+            .map(SecretString::expose_secret)
             .ok_or_else(|| auth_failed("OAuth response omitted access_token."))?;
 
         let identity = self
@@ -306,8 +308,8 @@ impl ConnectorsServiceState {
                 req.connector_id
             )));
         };
-        let token = req.token.trim().to_owned();
-        if token.is_empty() || token.len() > 4096 {
+        let token = SecretString::new(req.token.trim().to_owned());
+        if !(1..=4096).contains(&token.expose_secret().len()) {
             return Err(invalid_request("Token must be 1..=4096 characters."));
         }
         if let Some(ref bot_id) = req.bot_id
@@ -329,7 +331,7 @@ impl ConnectorsServiceState {
 
         let identity = self
             .http
-            .probe_external_account(&req.connector_id, &api_base_url, &token)
+            .probe_external_account(&req.connector_id, &api_base_url, token.expose_secret())
             .await
             .map_err(map_http_err)?;
 
@@ -528,11 +530,14 @@ impl ConnectorsServiceState {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(str::to_owned);
+            .map(|s| SecretString::new(s.to_owned()));
 
         let (_live_name, live_tools) = self
             .http
-            .fetch_mcp_tools_list(&req.server_url, bearer.as_deref())
+            .fetch_mcp_tools_list(
+                &req.server_url,
+                bearer.as_ref().map(SecretString::expose_secret),
+            )
             .await
             .map_err(map_http_err)?;
 
@@ -662,10 +667,7 @@ impl ConnectorsServiceState {
 
         let live_res = self
             .http
-            .fetch_mcp_tools_list(
-                &existing_manifest.server_url,
-                secret.as_ref().and_then(|s| s.bearer_token.as_deref()),
-            )
+            .fetch_mcp_tools_list(&existing_manifest.server_url, bearer_token(secret.as_ref()))
             .await;
 
         let (_name, live_tools) = match live_res {
@@ -747,10 +749,7 @@ impl ConnectorsServiceState {
 
         let (_name, live_tools) = self
             .http
-            .fetch_mcp_tools_list(
-                &existing_manifest.server_url,
-                secret.as_ref().and_then(|s| s.bearer_token.as_deref()),
-            )
+            .fetch_mcp_tools_list(&existing_manifest.server_url, bearer_token(secret.as_ref()))
             .await
             .map_err(map_http_err)?;
 
@@ -933,10 +932,7 @@ impl ConnectorsServiceState {
 
             let live = match self
                 .http
-                .fetch_mcp_tools_list(
-                    &manifest.server_url,
-                    mcp_secret.as_ref().and_then(|s| s.bearer_token.as_deref()),
-                )
+                .fetch_mcp_tools_list(&manifest.server_url, bearer_token(mcp_secret.as_ref()))
                 .await
             {
                 Ok((_, tools)) => tools,
@@ -1080,7 +1076,7 @@ impl ConnectorsServiceState {
                     &connection.connector_id,
                     &req.tool_name,
                     &connection.api_base_url,
-                    &access_token,
+                    access_token.expose_secret(),
                     &args,
                 )
                 .await
@@ -1123,7 +1119,7 @@ impl ConnectorsServiceState {
                 .http
                 .call_mcp_tool(
                     &manifest.server_url,
-                    mcp_secret.as_ref().and_then(|s| s.bearer_token.as_deref()),
+                    bearer_token(mcp_secret.as_ref()),
                     &req.tool_name,
                     &args,
                 )
@@ -1369,6 +1365,13 @@ fn auth_failed(message: impl Into<String>) -> Trailer {
         DOMAIN_CODE_AUTH_FAILED,
         message,
     )
+}
+
+fn bearer_token(secret: Option<&StoredConnectionSecret>) -> Option<&str> {
+    secret?
+        .bearer_token
+        .as_ref()
+        .map(SecretString::expose_secret)
 }
 
 fn map_http_err(err: ConnectorHttpError) -> Trailer {

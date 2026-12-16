@@ -1,8 +1,7 @@
 //! Environment-authenticated Explainer follow-up delivery.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sigo_types::time::{Clock, SystemClock};
 
 use crate::signing::{DeviceKeyJwk, EnvironmentSigner, format_environment_auth_header};
 use crate::{ServiceClient, ServiceError, ServiceResult};
@@ -234,10 +233,7 @@ impl ServiceClient {
         let path = format!("/v1/explainers/delivery/{environment_id}/{operation}");
         let body = serde_json::to_vec(body)
             .map_err(|_| ServiceError::InvalidResponse("Invalid follow-up message".into()))?;
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as i64;
+        let timestamp = SystemClock.now().0;
         let header = format_environment_auth_header(signer, "POST", &path, &body, timestamp)?;
         let mut response = self
             .http()

@@ -107,6 +107,10 @@ static GLOBAL_REGISTRY: OnceLock<DescriptorRegistry> = OnceLock::new();
 
 impl DescriptorRegistry {
     /// Returns the lazily initialized global descriptor registry embedded from `proto/`.
+    #[expect(
+        clippy::expect_used,
+        reason = "build.rs encodes these bytes from a compiled FileDescriptorSet, so decoding cannot fail"
+    )]
     pub fn load() -> &'static Self {
         GLOBAL_REGISTRY.get_or_init(|| {
             Self::from_bytes(FILE_DESCRIPTOR_SET_BYTES)

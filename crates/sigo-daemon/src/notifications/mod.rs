@@ -669,14 +669,14 @@ impl NotificationsManager {
             );
             let Ok(envelope) = seal_push_content(
                 &row.recipient.registration,
-                &row.recipient.encryption_key,
+                row.recipient.encryption_key.expose_secret(),
                 &content,
             ) else {
                 continue;
             };
             let badge = self.badge_count_for(entries, &row.recipient.device);
             let msg = build_push_message(
-                &row.recipient.token,
+                row.recipient.token.expose_secret(),
                 row.recipient.platform,
                 &envelope,
                 &content,
@@ -745,7 +745,7 @@ impl NotificationsManager {
                         } else {
                             DeliveryState::Pending
                         },
-                        &recipient.token,
+                        recipient.token.expose_secret(),
                         now,
                         alert.state.as_str(),
                         viewing.then_some(now),
@@ -862,13 +862,13 @@ impl NotificationsManager {
             );
             let Ok(envelope) = seal_push_content(
                 &row.recipient.registration,
-                &row.recipient.encryption_key,
+                row.recipient.encryption_key.expose_secret(),
                 &content,
             ) else {
                 continue;
             };
             let msg = build_push_message(
-                &row.recipient.token,
+                row.recipient.token.expose_secret(),
                 row.recipient.platform,
                 &envelope,
                 &content,
@@ -931,7 +931,7 @@ impl NotificationsManager {
                     &alert.key,
                     &target_json,
                     DeliveryState::Pending,
-                    &recipient.token,
+                    recipient.token.expose_secret(),
                     now,
                     &alert_tag,
                     None,

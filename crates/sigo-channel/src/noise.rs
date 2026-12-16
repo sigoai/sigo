@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use sigo_types::secret::{SecretBytes, SecretKey32};
+
 use crate::crypto::CryptoProvider;
 use crate::error::HandshakeError;
 use crate::limits::{CHANNEL_VERSION, MAX_ENVIRONMENT_ID_LEN, MAX_NOISE_SEQUENCE, POINT_SIZE};
@@ -43,12 +45,12 @@ fn sequence_nonce(sequence: u64) -> [u8; 12] {
 /// Stateful AES-256-GCM Noise cipher with monotonic sequence counter and Noise `Rekey()`.
 pub struct CipherState<P: CryptoProvider> {
     provider: Arc<P>,
-    key: [u8; 32],
+    key: SecretKey32,
     sequence: u64,
 }
 
 impl<P: CryptoProvider> CipherState<P> {
-    pub fn new(provider: Arc<P>, key: [u8; 32]) -> Self {
+    pub fn new(provider: Arc<P>, key: SecretKey32) -> Self {
         Self {
             provider,
             key,
@@ -65,9 +67,9 @@ impl<P: CryptoProvider> CipherState<P> {
             return Err(HandshakeError::CounterExhausted);
         }
         let nonce = sequence_nonce(self.sequence);
-        let encrypted = self
-            .provider
-            .aes_256_gcm_seal(&self.key, &nonce, aad, plaintext)?;
+        let encrypted =
+            self.provider
+                .aes_256_gcm_seal(self.key.expose_secret(), &nonce, aad, plaintext)?;
         self.sequence += 1;
         Ok(encrypted)
     }
@@ -77,9 +79,9 @@ impl<P: CryptoProvider> CipherState<P> {
             return Err(HandshakeError::CounterExhausted);
         }
         let nonce = sequence_nonce(self.sequence);
-        let decrypted = self
-            .provider
-            .aes_256_gcm_open(&self.key, &nonce, aad, ciphertext)?;
+        let decrypted =
+            self.provider
+                .aes_256_gcm_open(self.key.expose_secret(), &nonce, aad, ciphertext)?;
         self.sequence += 1;
         Ok(decrypted)
     }
@@ -87,13 +89,17 @@ impl<P: CryptoProvider> CipherState<P> {
     /// Applies Noise `Rekey()` without resetting the message sequence counter.
     pub fn rekey(&mut self) -> Result<(), HandshakeError> {
         let zeros = [0u8; 32];
-        let material = self
-            .provider
-            .aes_256_gcm_seal(&self.key, &REKEY_NONCE, &[], &zeros)?;
-        if material.len() < 32 {
-            return Err(HandshakeError::Crypto("rekey material too short".into()));
-        }
-        self.key.copy_from_slice(&material[..32]);
+        let material = SecretBytes::new(self.provider.aes_256_gcm_seal(
+            self.key.expose_secret(),
+            &REKEY_NONCE,
+            &[],
+            &zeros,
+        )?);
+        self.key = material
+            .expose_secret()
+            .get(..32)
+            .and_then(|key| SecretKey32::try_from(key).ok())
+            .ok_or_else(|| HandshakeError::Crypto("rekey material too short".into()))?;
         Ok(())
     }
 }
@@ -102,7 +108,7 @@ impl<P: CryptoProvider> CipherState<P> {
 pub struct HandshakeState<P: CryptoProvider> {
     provider: Arc<P>,
     cipher: Option<CipherState<P>>,
-    chaining_key: [u8; 32],
+    chaining_key: SecretKey32,
     hash: [u8; 32],
 }
 
@@ -117,7 +123,7 @@ impl<P: CryptoProvider> HandshakeState<P> {
         let mut state = Self {
             provider,
             cipher: None,
-            chaining_key: initial,
+            chaining_key: SecretKey32::new(initial),
             hash: initial,
         };
         let env_ascii = encode_ascii8(environment_id, MAX_ENVIRONMENT_ID_LEN)?;
@@ -139,7 +145,7 @@ impl<P: CryptoProvider> HandshakeState<P> {
     pub fn mix_key(&mut self, shared_secret: &[u8]) -> Result<(), HandshakeError> {
         let (ck, key) = self
             .provider
-            .hkdf_sha256_64(&self.chaining_key, shared_secret)?;
+            .hkdf_sha256_64(self.chaining_key.expose_secret(), shared_secret)?;
         self.chaining_key = ck;
         self.cipher = Some(CipherState::new(Arc::clone(&self.provider), key));
         Ok(())
@@ -180,7 +186,9 @@ impl<P: CryptoProvider> HandshakeState<P> {
 
     /// Splits the handshake into `(initiator_to_responder, responder_to_initiator)` transport ciphers.
     pub fn split(self) -> Result<(CipherState<P>, CipherState<P>), HandshakeError> {
-        let (forward_key, reverse_key) = self.provider.hkdf_sha256_64(&self.chaining_key, &[])?;
+        let (forward_key, reverse_key) = self
+            .provider
+            .hkdf_sha256_64(self.chaining_key.expose_secret(), &[])?;
         Ok((
             CipherState::new(Arc::clone(&self.provider), forward_key),
             CipherState::new(self.provider, reverse_key),

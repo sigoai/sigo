@@ -1,6 +1,8 @@
 //! Interactive browser PKCE sign-in using an ephemeral loopback HTTP listener (RFC 8252).
 
+use sigo_types::secret::SecretString;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine as _;
@@ -44,22 +46,22 @@ fn callback_script_csp_hash() -> String {
     STANDARD.encode(digest)
 }
 
-fn random_b64u_32() -> Result<String, CliError> {
+fn random_b64u_32() -> Result<SecretString, CliError> {
     let rng = SystemRandom::new();
-    let mut bytes = [0u8; 32];
-    rng.fill(&mut bytes).map_err(|_| {
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    rng.fill(bytes.as_mut_slice()).map_err(|_| {
         CliError::new(
             ErrorCode::Failed,
             "Could not start browser sign-in.",
             "sigo login",
         )
     })?;
-    Ok(URL_SAFE_NO_PAD.encode(bytes))
+    Ok(SecretString::new(URL_SAFE_NO_PAD.encode(bytes.as_slice())))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum CallbackOutcome {
-    Code(String),
+    Code(SecretString),
     Denied,
 }
 
@@ -69,7 +71,7 @@ pub async fn browser_sign_in(
     output: &mut OutputWriter<'_>,
 ) -> Result<BrowserTokenExchange, CliError> {
     let verifier = random_b64u_32()?;
-    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.expose_secret().as_bytes()));
 
     let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|_| {
         CliError::new(
@@ -91,7 +93,7 @@ pub async fn browser_sign_in(
 
     let loopback_host = format!("127.0.0.1:{port}");
     let loopback_origin = format!("http://{loopback_host}");
-    let state = format!("cli-{port}-{}", random_b64u_32()?);
+    let state = format!("cli-{port}-{}", random_b64u_32()?.expose_secret());
 
     let mut sign_in_url = service.join(CLI_SIGN_IN_PATH).map_err(|_| {
         CliError::new(
@@ -148,7 +150,7 @@ pub async fn browser_sign_in(
         )
     })?;
     client
-        .exchange_browser_code(&code, &state, &verifier)
+        .exchange_browser_code(code.expose_secret(), &state, verifier.expose_secret())
         .await
         .map_err(|_| {
             CliError::new(
@@ -369,20 +371,21 @@ mod tests {
     #[test]
     fn parses_denied_and_valid_callback_bodies() {
         let state = "cli-12345-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
-        assert_eq!(
+        assert!(matches!(
             parse_callback_body(format!("error={state}").as_bytes(), state),
             Some(CallbackOutcome::Denied)
-        );
+        ));
         let payload = URL_SAFE_NO_PAD.encode(format!(
             r#"{{"identifier":"AbCdEf0123456789abcd","state":"{state}"}}"#
         ));
-        assert_eq!(
-            parse_callback_body(format!("code={payload}").as_bytes(), state),
-            Some(CallbackOutcome::Code("AbCdEf0123456789abcd".to_owned()))
-        );
-        assert_eq!(
-            parse_callback_body(format!("code={payload}").as_bytes(), "cli-999-wrong"),
-            None
+        let Some(CallbackOutcome::Code(code)) =
+            parse_callback_body(format!("code={payload}").as_bytes(), state)
+        else {
+            panic!("expected an authorization code");
+        };
+        assert_eq!(code.expose_secret(), "AbCdEf0123456789abcd");
+        assert!(
+            parse_callback_body(format!("code={payload}").as_bytes(), "cli-999-wrong").is_none()
         );
     }
 }
