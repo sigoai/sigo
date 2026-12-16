@@ -6,6 +6,7 @@ import { created } from "./personal-access-tokens.ts";
 import { startService, type TestService } from "./service.ts";
 
 const basePath = "/v1/explainers";
+const publicOrigin = "https://pages.sigo.sh";
 let service: TestService | undefined;
 afterEach(async () => {
   await service?.dispose();
@@ -64,7 +65,6 @@ it("requires review of the current version before making an Explainer public", a
   expect((await post(path, { action: "approve", version: 1, token: review.token })).status).toBe(
     409,
   );
-  const publicOrigin = "https://pages.sigo.sh";
   const publicWorker = await service.miniflare.getWorker("sigo-explainer-public");
   const publicPage = (slug: string, resource = "") =>
     publicWorker.fetch(`${publicOrigin}/e/${slug}${resource}`);
@@ -121,4 +121,52 @@ it("requires review of the current version before making an Explainer public", a
   expect((await publicPage(reopened.slug)).status).toBe(404);
   const restoredState = await service.fetch(`${basePath}${path}`, { headers });
   expect(await restoredState.json()).toMatchObject({ link: null });
+});
+
+it("keeps public approval and the separate public reader disabled by default", async () => {
+  service = await startService({
+    bindings: {
+      SIGO_EXPLAINERS_ENABLED: "true",
+      SIGO_PUBLIC_EXPLAINERS_ORIGIN: publicOrigin,
+    },
+  });
+  const account = await createTestAccount(await service.d1());
+  const headers = {
+    Authorization: `Bearer ${account.sessionToken}`,
+    Origin: "https://web.test",
+    "Content-Type": "application/json",
+  };
+  const title = "An approved public title";
+  const publication = await service.fetch(basePath, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ title, html: "<p>Example</p>", sourceNote: "Based on the source." }),
+  });
+  const { id } = z.object({ id: z.uuid() }).parse(await publication.json());
+  const review = await service.fetch(`${basePath}/${id}/public-link`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ action: "review", author: false }),
+  });
+  expect(review.status).toBe(404);
+
+  const slug = crypto.randomUUID();
+  const bucket = await service.miniflare.getR2Bucket(
+    "EXPLAINER_PUBLIC_CONTENT",
+    "sigo-explainer-public",
+  );
+  await bucket.put(
+    slug,
+    JSON.stringify({
+      title,
+      version: 1,
+      html: "<p>Example</p>",
+      publishedAt: Date.now(),
+      byline: null,
+    }),
+  );
+  const worker = await service.miniflare.getWorker("sigo-explainer-public");
+  const response = await worker.fetch(`${publicOrigin}/e/${slug}`);
+  expect(response.status).toBe(404);
+  expect(await response.text()).not.toContain(title);
 });
