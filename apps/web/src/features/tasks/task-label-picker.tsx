@@ -7,7 +7,7 @@ import {
   type TaskLabelGroupRow,
   type TaskLabelRow,
 } from "@sigo/tasks/contract";
-import { Plus, Tag, X } from "lucide-react";
+import { Plus, RotateCcw, Tag, X } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { Button, Kbd, cn } from "../../ui/index.ts";
@@ -24,6 +24,7 @@ import { isTaskComposingKey } from "./task-undo-stack.ts";
 import { useOptionalWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 const CREATE_OPTION = "create";
+const archiveDate = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
 
 export interface TaskLabelPickerSelection {
   readonly counts: ReadonlyMap<string, number>;
@@ -42,6 +43,7 @@ export function TaskLabelPicker({
   selection,
   onToggle,
   onCreate,
+  onRestore,
   onEscape,
 }: {
   readonly labels: readonly TaskLabelRow[];
@@ -54,6 +56,7 @@ export function TaskLabelPicker({
   readonly onToggle: (id: string, add: boolean) => void;
   readonly onCreate?: ((name: string) => void) | undefined;
   readonly selection?: TaskLabelPickerSelection | undefined;
+  readonly onRestore?: ((label: TaskLabelRow) => void) | undefined;
   readonly mergePreview?: { readonly name: string; readonly taskCount: number };
   readonly onEscape: () => void;
 }) {
@@ -79,6 +82,7 @@ export function TaskLabelPicker({
     options,
     name,
     showCreate: canCreate,
+    archivedMatch,
     atCapacity,
     invalidName,
   } = taskLabelPickerOptions(
@@ -91,9 +95,10 @@ export function TaskLabelPicker({
     openingOrder,
     openingCoverage,
   );
-  const showCreate = !mergePreview && canCreate;
+  const restore = onRestore ? archivedMatch : undefined;
+  const showCreate = !mergePreview && (canCreate || !!restore);
   const assignmentIds = new Set(assigned.map(({ id }) => id));
-  const createDisabled = atCapacity || invalidName;
+  const createDisabled = !restore && (atCapacity || invalidName);
   const empty = !mergePreview && !query && !labels.some(isCanonicalTaskLabel);
   const keys = options.map(({ label }) => labelPickerOptionKey(label.id));
   if (showCreate && !createDisabled) keys.push(CREATE_OPTION);
@@ -106,9 +111,10 @@ export function TaskLabelPicker({
       ? CREATE_OPTION
       : null;
   const focusedKey = selectedKey && keys.includes(selectedKey) ? selectedKey : defaultKey;
-  const activeLabel = options.find(
-    ({ label }) => labelPickerOptionKey(label.id) === focusedKey,
-  )?.label;
+  const activeLabel =
+    focusedKey === CREATE_OPTION
+      ? restore
+      : options.find(({ label }) => labelPickerOptionKey(label.id) === focusedKey)?.label;
   const optionId = (key: string) => listId + "-" + key;
 
   function clearSearch() {
@@ -120,7 +126,8 @@ export function TaskLabelPicker({
   function choose(key: string) {
     if (key === CREATE_OPTION) {
       if (!showCreate || createDisabled) return;
-      onCreate?.(name);
+      if (restore) onRestore?.(restore);
+      else onCreate?.(name);
     } else {
       const option = options.find(({ label }) => labelPickerOptionKey(label.id) === key);
       if (!option) return;
@@ -246,9 +253,21 @@ export function TaskLabelPicker({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => choose(CREATE_OPTION)}
           >
-            <Plus aria-hidden="true" className="size-4 flex-none" />
-            <TaskLabelDot color={leastUsedTaskLabelColor(labels)} />
-            <span className="truncate">{'Create "' + name + '"'}</span>
+            {restore ? (
+              <RotateCcw aria-hidden="true" className="size-4 flex-none" />
+            ) : (
+              <Plus aria-hidden="true" className="size-4 flex-none" />
+            )}
+            <TaskLabelDot
+              color={restore?.color ?? leastUsedTaskLabelColor(labels)}
+              archived={!!restore}
+            />
+            <span className="truncate">{`${restore ? "Restore" : "Create"} "${restore?.name ?? name}"`}</span>
+            {restore?.archivedAt != null && (
+              <span className="ml-auto truncate text-label text-fg-subtle">
+                Archived {archiveDate.format(restore.archivedAt)}
+              </span>
+            )}
           </button>
         )}
       </div>

@@ -13,12 +13,15 @@ import {
   type CreateTaskInput,
   type CreateTaskResult,
   type TaskEventKind,
-  type TaskLabelChanges,
   type TaskRow,
   type UpdateTaskInput,
   type TaskStatusRow,
 } from "../contract.ts";
-import { applyTaskLabelDiff, type TaskLabelBatchPlan } from "./task-label-assignments.ts";
+import {
+  applyTaskLabelDiff,
+  assignNewTaskLabels,
+  type TaskLabelWriteOptions,
+} from "./task-label-assignments.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
 import { recordTaskFieldWrite } from "./task-status-writes.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
@@ -177,7 +180,7 @@ export function createTask(
     recordParentChange(ctx, input.id, null, parentTaskId);
   }
 
-  const labelIds = applyTaskLabelDiff(ctx, input.id, [], { addLabelIds: input.labelIds }) ?? [];
+  const { labelIds, skippedLabels } = assignNewTaskLabels(ctx, input, identifier);
   const task: TaskRow = {
     id: input.id,
     number,
@@ -207,17 +210,16 @@ export function createTask(
     startProjectForTask(ctx, task.projectId);
   }
 
-  return { task, ...(recovery && { recovery }) };
+  return { task, ...(recovery && { recovery }), ...(skippedLabels.length && { skippedLabels }) };
 }
 
 export function applyTaskUpdate(
   ctx: WorkspaceMutationContext,
   input: UpdateTaskInput,
-  onLabelChanges?: (changes: TaskLabelChanges) => void,
-  labelBatch?: TaskLabelBatchPlan,
+  labels?: TaskLabelWriteOptions,
 ): TaskRow {
   const hasField =
-    labelBatch !== undefined ||
+    labels?.batch !== undefined ||
     input.title !== undefined ||
     input.statusId !== undefined ||
     input.priority !== undefined ||
@@ -337,11 +339,10 @@ export function applyTaskUpdate(
   const taskBeforeUpdate = toTaskRow(existing, ctx.workspaceKey, previousProjectId);
   const changedLabelIds = applyTaskLabelDiff(
     ctx,
-    existing.id,
+    { id: existing.id, identifier: formatTaskIdentifier(ctx.workspaceKey, existing.number) },
     taskBeforeUpdate.labelIds,
     input,
-    onLabelChanges,
-    labelBatch && { ...labelBatch, taskRef: taskBeforeUpdate.identifier ?? taskBeforeUpdate.title },
+    labels,
   );
   if (events.length === 0 && changedLabelIds === null) {
     return taskBeforeUpdate;

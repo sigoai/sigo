@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   createBatchTaskLabelSchema,
+  skippedTaskLabelsSchema,
   taskLabelChangesSchema,
   WORKSPACE_TASK_LABEL_LIMIT,
 } from "./task-labels.ts";
@@ -68,8 +69,10 @@ const taskBatchLabelChangesSchema: z.ZodObject<
 export const taskBatchUpdateResultSchema: z.ZodObject<{
   tasks: z.ZodArray<typeof taskRowSchema>;
   labelChanges: z.ZodOptional<z.ZodArray<typeof taskBatchLabelChangesSchema>>;
+  skippedLabels: z.ZodOptional<typeof skippedTaskLabelsSchema>;
 }> = z.object({
   tasks: z.array(taskRowSchema),
+  skippedLabels: skippedTaskLabelsSchema.optional(),
   labelChanges: z.array(taskBatchLabelChangesSchema).optional(),
 });
 

@@ -8,7 +8,7 @@ import {
   type TaskBatchUpdateResult,
   type UpdateManyTasksInput,
 } from "../contract/task-disposition.ts";
-import { taskLabelOperationIdSchema } from "../contract/task-labels.ts";
+import { taskLabelOperationIdSchema, type SkippedTaskLabel } from "../contract/task-labels.ts";
 import { isStatusCategoryClosed } from "../domain/statuses.ts";
 import type { TaskLabelDiff } from "../domain/task-label-diff.ts";
 import { readTaskLabelGroups, readTaskLabels } from "./task-label-records.ts";
@@ -111,11 +111,11 @@ export function handleUpdateManyTasks(
     input.patch.addLabelIds?.length || input.patch.removeLabelIds?.length
       ? readBatchLabelPlan(ctx, [input.patch])
       : undefined;
-  return {
-    tasks: input.ids.map((id) =>
-      applyTaskUpdate(ctx, { ...input.patch, id }, undefined, labelPlan),
-    ),
-  };
+  const skippedLabels: SkippedTaskLabel[] = [];
+  const tasks = input.ids.map((id) =>
+    applyTaskUpdate(ctx, { ...input.patch, id }, { batch: labelPlan, skippedLabels }),
+  );
+  return { tasks, ...(skippedLabels.length && { skippedLabels }) };
 }
 
 function readBatchLabelPlan(ctx: WorkspaceMutationContext, edits: readonly TaskLabelDiff[]) {
@@ -146,16 +146,20 @@ function applyUndoableLabelBatch(
   }
   for (const label of input.createLabels ?? []) handleCreateTaskLabel(ctx, label);
   const plan = readBatchLabelPlan(ctx, edits);
+  const skippedLabels: SkippedTaskLabel[] = [];
   const labelChanges: NonNullable<TaskBatchUpdateResult["labelChanges"]> = [];
   const tasks = input.ids.map((id) =>
     applyTaskUpdate(
       ctx,
       { id, labelOperationId: operation.data },
-      (changes) => labelChanges.push({ id, ...changes }),
-      plan,
+      {
+        batch: plan,
+        skippedLabels,
+        onLabelChanges: (changes) => labelChanges.push({ id, ...changes }),
+      },
     ),
   );
-  return { tasks, labelChanges };
+  return { tasks, labelChanges, ...(skippedLabels.length && { skippedLabels }) };
 }
 
 export function handleUndoTaskDisposition(

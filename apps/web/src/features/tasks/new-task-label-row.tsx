@@ -22,6 +22,7 @@ export function NewTaskLabelRow({
   open,
   onOpenChange,
   onToggle,
+  onRestore,
 }: {
   readonly labels: WorkspaceTaskLabels;
   readonly assigned: readonly TaskLabelRow[];
@@ -29,6 +30,7 @@ export function NewTaskLabelRow({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onToggle: (id: string, add: boolean) => void;
+  readonly onRestore: (label: TaskLabelRow) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -108,7 +110,9 @@ export function NewTaskLabelRow({
       >
         {open && (
           <TaskLabelPicker
-            labels={labels.vocabulary}
+            labels={labels.vocabulary.map(
+              (label) => assigned.find(({ id }) => id === label.id) ?? label,
+            )}
             groups={labels.groups}
             onAddStarterLabels={labels.addStarterLabels}
             assigned={assigned}
@@ -116,6 +120,7 @@ export function NewTaskLabelRow({
             getSuggestions={() => suggestions.map(({ id }) => id)}
             getRecent={labels.recent}
             onToggle={onToggle}
+            onRestore={onRestore}
             onCreate={(name) => {
               if (assigned.length < TASK_LABEL_LIMIT) onToggle(labels.create(name), true);
             }}
@@ -161,6 +166,9 @@ export function useNewTaskLabels({
   }, [labels, title, composingTitle, projectId, parentId, selectedIds]);
 
   const assigned = labels ? resolveTaskLabels(selectedIds ?? [], labels.byId, labels.groups) : [];
+  for (const [index, label] of assigned.entries()) {
+    if (draft.restoreLabelIds?.includes(label.id)) assigned[index] = { ...label, archivedAt: null };
+  }
   const assignedIds = new Set(assigned.map(({ id }) => id));
 
   function resolveActiveLabel(id: string) {
@@ -186,23 +194,30 @@ export function useNewTaskLabels({
       ]
     : [];
 
+  function toggleLabel(id: string, add: boolean, restore = false) {
+    if (!labels) return;
+    const { nextIds, unknownAdds } = planTaskLabelDiff(
+      selectedIds ?? [],
+      add ? { addLabelIds: [id] } : { removeLabelIds: [id] },
+      labels.byId,
+      labels.groups,
+    );
+    // A label created in this click is present in the replica on the next render.
+    const labelIds = [...nextIds, ...unknownAdds];
+    if (resolveTaskLabels(nextIds, labels.byId).length + unknownAdds.length <= TASK_LABEL_LIMIT) {
+      const restoreLabelIds = (draft.restoreLabelIds ?? []).filter((selected) =>
+        labelIds.includes(selected),
+      );
+      if (restore && labelIds.includes(id) && !restoreLabelIds.includes(id))
+        restoreLabelIds.push(id);
+      updateDraft({ labelIds, restoreLabelIds });
+    }
+  }
   return {
     assigned,
     suggestions,
-    toggleLabel: (id: string, add: boolean) => {
-      if (!labels) return;
-      const { nextIds, unknownAdds } = planTaskLabelDiff(
-        selectedIds ?? [],
-        add ? { addLabelIds: [id] } : { removeLabelIds: [id] },
-        labels.byId,
-        labels.groups,
-      );
-      // A label created in this click is present in the replica on the next render.
-      const labelIds = [...nextIds, ...unknownAdds];
-      if (resolveTaskLabels(nextIds, labels.byId).length + unknownAdds.length <= TASK_LABEL_LIMIT) {
-        updateDraft({ labelIds });
-      }
-    },
+    toggleLabel,
+    restoreLabel: (label: TaskLabelRow) => toggleLabel(label.id, true, true),
     recordRecent: () => {
       if (!labels) return;
       labels.recordRecent(

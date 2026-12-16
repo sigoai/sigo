@@ -187,3 +187,4 @@ export {
   planTaskLabelEdits,
   type TaskLabelDiff,
 } from "./domain/task-label-diff.ts";
+export * from "./contract/task-label-lifecycle.ts";

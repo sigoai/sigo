@@ -12,6 +12,7 @@ import {
   MOVE_TASK_MUTATION,
   RESTORE_TASK_MUTATION,
   TASKS_COLLECTION,
+  TASK_LABELS_COLLECTION,
   UPDATE_TASK_MUTATION,
   createTaskResultSchema,
   deleteTaskResultSchema,
@@ -42,6 +43,7 @@ export interface CreateTaskOptimisticallyInput {
   readonly parentTaskId?: string | null | undefined;
   readonly beforeTaskId?: string | undefined;
   readonly labelIds?: readonly string[] | undefined;
+  readonly restoreLabelIds?: readonly string[] | undefined;
   readonly id?: string | undefined;
   readonly mutationId?: string | undefined;
   readonly actorAccountId?: string | undefined;
@@ -125,6 +127,7 @@ export function createTaskOptimistically(
     ...(parent && parent.deletedAt === null && { parentRecovery: { projectId: parent.projectId } }),
     ...(input.beforeTaskId !== undefined && { beforeTaskId: input.beforeTaskId }),
     ...(input.labelIds !== undefined && { labelIds: input.labelIds }),
+    ...(input.restoreLabelIds !== undefined && { restoreLabelIds: input.restoreLabelIds }),
   };
 
   const confirmed = session
@@ -133,6 +136,14 @@ export function createTaskOptimistically(
       type: CREATE_TASK_MUTATION,
       payload,
       optimistic: [
+        ...(input.restoreLabelIds ?? [])
+          .filter((id) => optimisticTask.labelIds.includes(id))
+          .map((id) => ({
+            collection: TASK_LABELS_COLLECTION,
+            op: "patch" as const,
+            id,
+            patch: { archivedAt: null },
+          })),
         {
           collection: TASKS_COLLECTION,
           op: "upsert",

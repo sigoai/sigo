@@ -1,15 +1,21 @@
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
+import { z } from "zod";
 
 import type { TaskLabelGroupRow } from "../contract/task-label-groups.ts";
 import {
   TASK_LABEL_LIMIT,
   TASK_LABEL_LIMIT_MESSAGE,
+  type SkippedTaskLabel,
   type TaskLabelRow,
   type TaskLabelChanges,
 } from "../contract/task-labels.ts";
 import { planTaskLabelEdits, type TaskLabelDiff } from "../domain/task-label-diff.ts";
 import { resolveTaskLabels } from "../domain/task-labels.ts";
-import { readTaskLabelGroups, readTaskLabels } from "./task-label-records.ts";
+import {
+  readTaskLabelGroups,
+  readTaskLabels,
+  restoreSelectedArchivedLabels,
+} from "./task-label-records.ts";
 import { recordTaskLabelWrites } from "./task-label-writes.ts";
 import { recordTaskEvent } from "./task-store-records.ts";
 
@@ -23,20 +29,30 @@ export interface TaskLabelBatchPlan {
   readonly groups: ReadonlyMap<string, TaskLabelGroupRow>;
 }
 
+export interface TaskLabelWriteOptions {
+  readonly onLabelChanges?: ((changes: TaskLabelChanges) => void) | undefined;
+  readonly batch?: TaskLabelBatchPlan | undefined;
+  readonly skippedLabels?: SkippedTaskLabel[] | undefined;
+}
+
+const deletionActorSchema = z.object({
+  lifecycle_actor_id: z.string().nullable(),
+  deleted_by_name: z.string().nullable(),
+});
+
 export function applyTaskLabelDiff(
   ctx: WorkspaceMutationContext,
-  taskId: string,
+  task: { readonly id: string; readonly identifier: string },
   currentIds: readonly string[],
   input: LabelDiff,
-  onLabelChanges?: (changes: TaskLabelChanges) => void,
-  batch?: TaskLabelBatchPlan & { readonly taskRef: string },
+  { onLabelChanges, batch, skippedLabels }: TaskLabelWriteOptions = {},
 ): string[] | null {
   if (!batch && !input.addLabelIds?.length && !input.removeLabelIds?.length) return null;
 
   const labels = batch?.labels ?? new Map(readTaskLabels(ctx.tx).map((label) => [label.id, label]));
   const groups =
     batch?.groups ?? new Map(readTaskLabelGroups(ctx.tx).map((group) => [group.id, group]));
-  const { nextIds, unknownAdds } = planTaskLabelEdits(
+  const { nextIds, unknownAdds, deletedAdds } = planTaskLabelEdits(
     currentIds,
     batch?.edits ?? [input],
     labels,
@@ -45,10 +61,29 @@ export function applyTaskLabelDiff(
   if (unknownAdds.length > 0) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "This label is no longer available.");
   }
-  return writeTaskLabelAssignments(ctx, taskId, currentIds, nextIds, labels, {
+  for (const labelId of deletedAdds) {
+    const label = labels.get(labelId);
+    if (!label || !skippedLabels) continue;
+    const actor = deletionActorSchema.parse(
+      ctx.tx.get(
+        "SELECT lifecycle_actor_id, deleted_by_name FROM task_labels WHERE id = ?",
+        labelId,
+      ),
+    );
+    const deletedByAccountId = actor.lifecycle_actor_id ?? label.updatedBy;
+    skippedLabels.push({
+      taskId: task.id,
+      taskIdentifier: task.identifier,
+      labelId,
+      labelName: label.name,
+      deletedByAccountId,
+      deletedByName: actor.deleted_by_name ?? ctx.getMember(deletedByAccountId)?.name ?? null,
+    });
+  }
+  return writeTaskLabelAssignments(ctx, task.id, currentIds, nextIds, labels, {
     operationId: input.labelOperationId,
     onLabelChanges,
-    taskRef: batch?.taskRef,
+    taskRef: batch && task.identifier,
   });
 }
 
@@ -116,4 +151,27 @@ export function writeTaskLabelAssignments(
   );
   options?.onLabelChanges?.(changes);
   return [...nextIds].sort();
+}
+
+export function assignNewTaskLabels(
+  ctx: WorkspaceMutationContext,
+  input: {
+    readonly id: string;
+    readonly labelIds?: string[] | undefined;
+    readonly restoreLabelIds?: string[] | undefined;
+  },
+  identifier: string,
+): { labelIds: string[]; skippedLabels: SkippedTaskLabel[] } {
+  const skippedLabels: SkippedTaskLabel[] = [];
+  const labelIds =
+    applyTaskLabelDiff(
+      ctx,
+      { id: input.id, identifier },
+      [],
+      { addLabelIds: input.labelIds },
+      { skippedLabels },
+    ) ?? [];
+  if (input.restoreLabelIds?.length)
+    restoreSelectedArchivedLabels(ctx, labelIds, input.restoreLabelIds);
+  return { labelIds, skippedLabels };
 }

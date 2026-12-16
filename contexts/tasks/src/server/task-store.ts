@@ -35,6 +35,7 @@ import {
   taskCompletionSchema,
   updateTaskInputSchema,
   type TaskLabelChanges,
+  type SkippedTaskLabel,
   type UpdateTaskResult,
 } from "../contract.ts";
 import { DELETE_MANY_TASKS_MUTATION, UNDO_TASK_BULK_MUTATION } from "../contract/task-bulk.ts";
@@ -46,9 +47,22 @@ import {
   EDIT_TASK_LABEL_GROUPS_MUTATION,
   TASK_LABEL_GROUPS_COLLECTION,
 } from "../contract/task-label-groups.ts";
+import {
+  ARCHIVE_TASK_LABEL_MUTATION,
+  DELETE_TASK_LABEL_MUTATION,
+  RESTORE_TASK_LABEL_MUTATION,
+  UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
+} from "../contract/task-label-lifecycle.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
+import {
+  handleArchiveTaskLabel,
+  handleDeleteTaskLabel,
+  handleRestoreTaskLabel,
+  handleUndoTaskLabelLifecycle,
+} from "./task-label-lifecycle.ts";
 import { handleMergeTaskLabel, handleUndoTaskLabelMerge } from "./task-label-merge.ts";
+import { purgeExpiredTaskLabels } from "./task-label-purge.ts";
 import { readTaskLabelGroups, readTaskLabels, taskLabelIdsSql } from "./task-label-records.ts";
 import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
@@ -96,12 +110,21 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
   if (!parsed.success) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid update task input.");
   }
-  if (!parsed.data.labelOperationId) return { task: applyTaskUpdate(ctx, parsed.data) };
   let labelChanges: TaskLabelChanges | undefined;
-  const task = applyTaskUpdate(ctx, parsed.data, (changes) => {
-    labelChanges = changes;
+  const skippedLabels: SkippedTaskLabel[] = [];
+  const task = applyTaskUpdate(ctx, parsed.data, {
+    onLabelChanges: parsed.data.labelOperationId
+      ? (changes) => {
+          labelChanges = changes;
+        }
+      : undefined,
+    skippedLabels,
   });
-  return { task, ...(labelChanges && { labelChanges }) };
+  return {
+    task,
+    ...(labelChanges && { labelChanges }),
+    ...(skippedLabels.length && { skippedLabels }),
+  };
 }
 
 // Full Task content module for `WorkspaceStore` (SIGO-652, ADR-0059, ADR-0060, Decision 0124).
@@ -116,6 +139,10 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
     mutations: Object.fromEntries(
       Object.entries({
         [CREATE_TASK_MUTATION]: handleCreateTask,
+        [ARCHIVE_TASK_LABEL_MUTATION]: handleArchiveTaskLabel,
+        [DELETE_TASK_LABEL_MUTATION]: handleDeleteTaskLabel,
+        [RESTORE_TASK_LABEL_MUTATION]: handleRestoreTaskLabel,
+        [UNDO_TASK_LABEL_LIFECYCLE_MUTATION]: handleUndoTaskLabelLifecycle,
         [EDIT_TASK_LABEL_GROUPS_MUTATION]: handleEditTaskLabelGroups,
         [CREATE_TASK_LABEL_MUTATION]: handleCreateTaskLabel,
         [MERGE_TASK_LABEL_MUTATION]: handleMergeTaskLabel,
@@ -309,6 +336,9 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
         emitTaskDescendants(ctx, task.id, null);
       }
     },
-    onAlarm: purgeExpiredTaskBatches,
+    async onAlarm(ctx) {
+      await purgeExpiredTaskLabels(ctx);
+      await purgeExpiredTaskBatches(ctx);
+    },
   };
 }

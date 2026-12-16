@@ -319,3 +319,47 @@ it("accepts all 500 selected Tasks in one label batch", async () => {
     f.close();
   }
 });
+
+it("reports stale deleted labels from ordered selection edits and undoes only assignments that were saved", async () => {
+  const f = await fixture();
+  try {
+    await f.mutate("tasks.create", { id: "second", title: "Check checkout" });
+    await f.mutate("taskLabels.delete", { id: "safari" }, "mei");
+    const operationId = crypto.randomUUID();
+    const ack = await f.mutate(
+      "tasks.updateMany",
+      {
+        ids: ["task", "second"],
+        patch: {},
+        undoable: true,
+        labelEdits: [
+          { addLabelIds: ["safari", "refund"] },
+          { removeLabelIds: ["bug"] },
+          { addLabelIds: ["safari"] },
+        ],
+      },
+      "leen",
+      operationId,
+    );
+    expect(ack.result).toMatchObject({
+      tasks: [{ labelIds: ["refund"] }, { labelIds: ["refund"] }],
+      skippedLabels: [
+        { taskId: "task", taskIdentifier: "PAY-1", labelName: "Safari", deletedByName: "Mei" },
+        { taskId: "second", taskIdentifier: "PAY-2", labelName: "Safari", deletedByName: "Mei" },
+      ],
+      labelChanges: [
+        { id: "task", added: ["refund"], removed: ["alias", "bug"] },
+        { id: "second", added: ["refund"], removed: [] },
+      ],
+    });
+    const undo = await f.undo(operationId);
+    expect(undo.result).toMatchObject({
+      tasks: expect.arrayContaining([
+        expect.objectContaining({ id: "task", labelIds: ["alias", "bug"] }),
+        expect.objectContaining({ id: "second", labelIds: [] }),
+      ]),
+    });
+  } finally {
+    f.close();
+  }
+});

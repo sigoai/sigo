@@ -51,6 +51,7 @@ export interface NewTaskSubmitPayload {
   readonly projectId?: string | null | undefined;
   readonly parentTaskId?: string | undefined;
   readonly labelIds?: readonly string[] | undefined;
+  readonly restoreLabelIds?: readonly string[] | undefined;
 }
 
 export interface NewTaskDialogProps {
@@ -168,13 +169,14 @@ function NewTaskDialogBody({
   const [editorResetCounter, setEditorResetCounter] = useState(0);
   const [labelPickerOpen, setLabelPickerOpen] = useState(false);
   const [composingTitle, setComposingTitle] = useState(false);
-  const { assigned, suggestions, toggleLabel, recordRecent, clearSuggestions } = useNewTaskLabels({
-    labels,
-    draft,
-    parent,
-    composingTitle,
-    updateDraft,
-  });
+  const { assigned, suggestions, toggleLabel, restoreLabel, recordRecent, clearSuggestions } =
+    useNewTaskLabels({
+      labels,
+      draft,
+      parent,
+      composingTitle,
+      updateDraft,
+    });
 
   function updateDraft(patch: Partial<NewTaskDraft>) {
     setDraft((previous) => {
@@ -219,6 +221,7 @@ function NewTaskDialogBody({
       ownerId: draft.ownerId,
       dueDate: draft.dueDate,
       ...(assigned.length > 0 && { labelIds: assigned.map(({ id }) => id) }),
+      ...(draft.restoreLabelIds?.length && { restoreLabelIds: draft.restoreLabelIds }),
       ...(parent && { parentTaskId: parent.id }),
       ...(!parent &&
         draft.projectId !== undefined && {
@@ -402,6 +405,7 @@ function NewTaskDialogBody({
             open={labelPickerOpen}
             onOpenChange={setLabelPickerOpen}
             onToggle={toggleLabel}
+            onRestore={restoreLabel}
           />
         )}
       </div>

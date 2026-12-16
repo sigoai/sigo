@@ -64,3 +64,8 @@ export {
   undoTaskLabelMergeOptimistically,
 } from "./client/task-label-merge.ts";
 export { editTaskLabelGroupsOptimistically } from "./client/task-label-groups.ts";
+export {
+  editTaskLabelLifecycleOptimistically,
+  restoreTaskLabelOptimistically,
+  undoTaskLabelLifecycleOptimistically,
+} from "./client/task-label-lifecycle.ts";
