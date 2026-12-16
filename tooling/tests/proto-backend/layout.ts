@@ -89,7 +89,7 @@ function mapLayoutErrorToHttpResponse(error: unknown): Response {
     }
     return Response.json({ error: rpcErr.domainCode || "layout_unavailable" }, { status: 503 });
   }
-  return Response.json({ error: LAYOUT_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+  throw error;
 }
 
 /** Handle `/api/layout` or `/api/layout/edit` over an established `DaemonRpcClient`. */

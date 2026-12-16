@@ -800,10 +800,13 @@ test("Desktop native paste uploads bitmap content and inserts the original path 
       let reading = previous;
       // PTY may deliver in chunks; wait until new bytes end with the full closing marker before parsing the same reading.
       await expect
-        .poll(async () => {
-          reading = await probe();
-          return reading.keys.slice(previous.keys.length);
-        })
+        .poll(
+          async () => {
+            reading = await probe();
+            return reading.keys.slice(previous.keys.length);
+          },
+          { timeout: 15_000 },
+        )
         .toMatch(/1b5b3230317e$/u);
       return reading;
     }

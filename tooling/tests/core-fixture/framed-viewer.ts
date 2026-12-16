@@ -65,7 +65,7 @@ export async function connectFramedCoreViewer(socketPath: string): Promise<Frame
         jsonrpc: "2.0",
         id: 1,
         method: "hello",
-        params: { framed: true },
+        params: { generation: 1, framed: true },
       }) + "\n",
     );
   });
@@ -75,7 +75,8 @@ export async function connectFramedCoreViewer(socketPath: string): Promise<Frame
     socket.destroy();
     throw new Error("Core did not accept framed mode.");
   }
-  const sizeControl = Boolean(result["size_control"]);
+  const features = Array.isArray(result["features"]) ? result["features"] : [];
+  const sizeControl = features.includes("size_control") || Boolean(result["size_control"]);
 
   let nextId = 2;
   let pending: Buffer = Buffer.alloc(0);

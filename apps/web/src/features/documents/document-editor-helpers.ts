@@ -91,14 +91,23 @@ export function finalizeLocalTitleOverlay(
     collection.clearOptimistic(overlayKey);
     return;
   }
-  // Keep the local title visible until `BodySettled` advances `lastEditedAt`, then step aside cleanly.
+  // Keep the local title visible until the server row catches up with it, then step aside cleanly.
   collection.clearOptimistic(overlayKey);
+  const current = collection.get(documentId);
+  if (current?.title === pendingOverlay.title) return;
+  // Re-baseline on the current row because a create acknowledgement may have landed after the first edit.
+  const baselineLastEditedAt = current?.lastEditedAt ?? pendingOverlay.baselineLastEditedAt;
   collection.applyOptimisticPatch(overlayKey, documentId, { title: pendingOverlay.title }, [
-    { field: "lastEditedAt", op: "eq", value: pendingOverlay.baselineLastEditedAt },
+    { field: "lastEditedAt", op: "eq", value: baselineLastEditedAt },
   ]);
   const unsubscribe = collection.subscribe(() => {
     const row = collection.get(documentId);
-    if (!row || row.lastEditedAt !== pendingOverlay.baselineLastEditedAt) {
+    if (
+      !row ||
+      row.deletedAt !== null ||
+      row.title === pendingOverlay.title ||
+      (row.lastEditedAt !== baselineLastEditedAt && row.title.trim().length > 0)
+    ) {
       unsubscribe();
       collection.clearOptimistic(overlayKey);
     }
