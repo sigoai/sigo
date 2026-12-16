@@ -4,7 +4,11 @@ import { z } from "zod";
 import { taskDueDateSchema } from "../domain/due-date.ts";
 import { taskEventSchema } from "../domain/events.ts";
 import { taskPrioritySchema } from "../domain/priority.ts";
-import { taskLabelIdsSchema } from "./task-labels.ts";
+import {
+  taskLabelChangesSchema,
+  taskLabelIdsSchema,
+  taskLabelOperationIdSchema,
+} from "./task-labels.ts";
 
 // Core Task domain contract for Workspace Tasks v1 (SIGO-652, ADR-0059, ADR-0060, Decision 0124).
 
@@ -191,6 +195,7 @@ export const updateTaskInputSchema: z.ZodObject<{
   ownerId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   dueDate: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   projectId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  labelOperationId: z.ZodOptional<typeof taskLabelOperationIdSchema>;
   addLabelIds: z.ZodOptional<typeof taskLabelIdsSchema>;
   removeLabelIds: z.ZodOptional<typeof taskLabelIdsSchema>;
 }> = z.strictObject({
@@ -201,6 +206,7 @@ export const updateTaskInputSchema: z.ZodObject<{
   ownerId: taskAccountIdSchema.nullable().optional(),
   dueDate: taskDueDateSchema.nullable().optional(),
   projectId: taskProjectIdSchema.nullable().optional(),
+  labelOperationId: taskLabelOperationIdSchema.optional(),
   addLabelIds: taskLabelIdsSchema.optional(),
   removeLabelIds: taskLabelIdsSchema.optional(),
 });
@@ -208,8 +214,10 @@ export type UpdateTaskInput = z.infer<typeof updateTaskInputSchema>;
 
 export const updateTaskResultSchema: z.ZodObject<{
   task: typeof taskRowSchema;
+  labelChanges: z.ZodOptional<typeof taskLabelChangesSchema>;
 }> = z.object({
   task: taskRowSchema,
+  labelChanges: taskLabelChangesSchema.optional(),
 });
 export type UpdateTaskResult = z.infer<typeof updateTaskResultSchema>;
 

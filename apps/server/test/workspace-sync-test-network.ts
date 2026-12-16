@@ -10,12 +10,13 @@ interface NetworkController {
   readonly fetch: typeof globalThis.fetch;
   readonly sentMutationCounts: Map<string, number>;
   setOnline(online: boolean): void;
-  dropNextAck(): void;
+  dropNextAck(mutationId?: string): void;
 }
 
 export function createControllableMiniflareNetwork(service: TestService): NetworkController {
   let online = true;
   let dropNextMutationAck = false;
+  const droppedMutations = new Set<string>();
   const openSockets = new Set<() => void>();
   const sentMutationCounts = new Map<string, number>();
 
@@ -105,7 +106,7 @@ export function createControllableMiniflareNetwork(service: TestService): Networ
           const mutId = match?.[1];
           if (mutId) {
             sentMutationCounts.set(mutId, (sentMutationCounts.get(mutId) ?? 0) + 1);
-            if (dropNextMutationAck) {
+            if (droppedMutations.delete(mutId) || dropNextMutationAck) {
               dropNextMutationAck = false;
               dropIncomingAck = true;
             }
@@ -160,8 +161,9 @@ export function createControllableMiniflareNetwork(service: TestService): Networ
         for (const closeFn of snapshot) closeFn();
       }
     },
-    dropNextAck() {
-      dropNextMutationAck = true;
+    dropNextAck(mutationId) {
+      if (mutationId) droppedMutations.add(mutationId);
+      else dropNextMutationAck = true;
     },
   };
 }

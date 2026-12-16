@@ -25,6 +25,7 @@ import {
   type MoveTaskInput,
   type MoveTaskResult,
   type TaskPriority,
+  type TaskLabelChanges,
   type TaskRow,
 } from "../contract.ts";
 import { taskDeletionRows } from "../domain/task-subtree.ts";
@@ -155,6 +156,8 @@ export interface UpdateTaskOptimisticallyInput {
   readonly ownerId?: string | null | undefined;
   readonly dueDate?: string | null | undefined;
   readonly projectId?: string | null | undefined;
+  readonly labelOperationId?: string | undefined;
+  readonly onLabelChanges?: ((changes: TaskLabelChanges | undefined) => void) | undefined;
   readonly addLabelIds?: readonly string[] | undefined;
   readonly removeLabelIds?: readonly string[] | undefined;
   readonly mutationId?: string | undefined;
@@ -227,6 +230,7 @@ export function updateTaskOptimistically(
   const payload = {
     id: input.id,
     ...fields,
+    ...(input.labelOperationId !== undefined && { labelOperationId: input.labelOperationId }),
     ...(input.addLabelIds !== undefined && { addLabelIds: input.addLabelIds }),
     ...(input.removeLabelIds !== undefined && { removeLabelIds: input.removeLabelIds }),
   };
@@ -263,7 +267,11 @@ export function updateTaskOptimistically(
       payload,
       ...(optimistic !== undefined && { optimistic }),
     })
-    .then((ack) => updateTaskResultSchema.parse(ack.result).task);
+    .then((ack) => {
+      const result = updateTaskResultSchema.parse(ack.result);
+      input.onLabelChanges?.(result.labelChanges);
+      return result.task;
+    });
 
   return { mutationId, confirmed };
 }
