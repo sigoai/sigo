@@ -100,7 +100,7 @@ export function ExplainerDiscussion({
       </Text>
       <SheetScrollView
         className="flex-1"
-        contentContainerClassName="gap-4 px-4 pb-4"
+        contentContainerClassName="grow gap-4 px-4 pb-4"
         keyboardShouldPersistTaps="handled"
       >
         {currentError && <Text className="text-body text-danger">Could not load discussion.</Text>}
@@ -162,42 +162,43 @@ export function ExplainerDiscussion({
         {!currentError && !isComments && !questions.length && (
           <Text className="text-body text-fg-muted">No follow-ups yet.</Text>
         )}
-      </SheetScrollView>
-      {error && (
-        <Text accessibilityRole="alert" className="px-4 py-2 text-body text-danger">
-          {error}
-        </Text>
-      )}
-      {isComments && (reply || anchor) && (
-        <View className="gap-2 border-t border-line-hair bg-surface-card p-4">
-          {anchor && <Quote anchor={anchor} />}
-          <View className="flex-row items-end gap-2">
-            <TextInput
-              accessibilityLabel={reply ? "Reply" : "Your comment"}
-              value={draft}
-              onChangeText={setDraft}
-              placeholder={reply ? "Reply..." : "Write a comment..."}
-              placeholderTextColor={colors.fgMuted}
-              className="flex-1 rounded-card bg-fill-regular p-2 text-body text-fg"
-              maxLength={MAX_EXPLAINER_COMMENT_LENGTH}
-              editable={!comments.change.isPending}
-              multiline
-            />
-            <Button
-              accessibilityLabel="Post comment"
-              disabled={!draft.trim()}
-              loading={comments.change.isPending}
-              onPress={() => {
-                const text = draft.trim();
-                if (reply) void comment({ kind: "reply", id, threadId: reply.id, text });
-                else if (anchor) void comment({ kind: "create", id, version, anchor, text });
-              }}
-            >
-              Post
-            </Button>
+        {error && (
+          <Text accessibilityRole="alert" className="py-2 text-body text-danger">
+            {error}
+          </Text>
+        )}
+        {isComments && (reply || anchor) && (
+          <View className="-mx-4 -mb-4 mt-auto gap-2 border-t border-line-hair bg-surface-card px-4 pb-6 pt-4">
+            {anchor && <Quote anchor={anchor} />}
+            <View className="flex-row items-end gap-2">
+              <TextInput
+                accessibilityLabel={reply ? "Reply" : "Your comment"}
+                autoFocus={!!reply}
+                value={draft}
+                onChangeText={setDraft}
+                placeholder={reply ? "Reply..." : "Write a comment..."}
+                placeholderTextColor={colors.fgMuted}
+                className="flex-1 rounded-card bg-fill-regular p-2 text-body text-fg"
+                maxLength={MAX_EXPLAINER_COMMENT_LENGTH}
+                editable={!comments.change.isPending}
+                multiline
+              />
+              <Button
+                accessibilityLabel="Post comment"
+                disabled={!draft.trim()}
+                loading={comments.change.isPending}
+                onPress={() => {
+                  const text = draft.trim();
+                  if (reply) void comment({ kind: "reply", id, threadId: reply.id, text });
+                  else if (anchor) void comment({ kind: "create", id, version, anchor, text });
+                }}
+              >
+                Post
+              </Button>
+            </View>
           </View>
-        </View>
-      )}
+        )}
+      </SheetScrollView>
     </>
   );
 }

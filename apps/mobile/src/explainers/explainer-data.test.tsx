@@ -1,12 +1,38 @@
+import type { SelectionAnchor } from "@sigo/explainers/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, createElement } from "react";
+import { act, createElement, type Ref } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { SheetScopeContext } from "../ui/infra/sheet/sheetScope.ts";
 import { useMobileExplainerComments } from "./explainer-comments.ts";
 import { useExplainerBody } from "./explainer-data.ts";
+import { ExplainerDiscussion } from "./explainer-discussion.tsx";
 import { useExplainerReaderAccount } from "./explainer-reader-account.ts";
+
+const nativeScroll = vi.hoisted(() => ({}));
+
+vi.mock("react-native", async () => {
+  const { createElement, useImperativeHandle } = await import("react");
+  return {
+    Keyboard: { dismiss: vi.fn() },
+    ScrollView: ({ ref, ...props }: Record<string, unknown> & { ref?: Ref<object> }) => {
+      useImperativeHandle(ref, () => nativeScroll);
+      return createElement("ScrollView", props);
+    },
+    Text: "Text",
+    TextInput: "TextInput",
+    View: "View",
+  };
+});
+vi.mock("../platform/theme/useThemeColors.ts", () => ({
+  useThemeColors: () => ({ fgMuted: "gray" }),
+}));
+vi.mock("../ui/index.ts", async () => {
+  const { SheetScrollView } = await import("../ui/infra/sheet/SheetScrollView.tsx");
+  return { Button: "Button", SheetHeader: "SheetHeader", SheetScrollView };
+});
 
 const snapshots = vi.hoisted(() => ({
   read: vi.fn(),
@@ -21,6 +47,7 @@ vi.mock("../inbox/inbox-screen.tsx", () => ({ useNow: () => Date.now() }));
 vi.mock("expo-crypto", async () => {
   const { createHash } = await import("node:crypto");
   return {
+    randomUUID: () => crypto.randomUUID(),
     CryptoDigestAlgorithm: { SHA256: "SHA-256" },
     digestStringAsync: async (_algorithm: string, value: string) =>
       createHash("sha256").update(value).digest("hex"),
@@ -246,6 +273,88 @@ it("reads shared discussion through the Workspace comments endpoint", async () =
     );
   } finally {
     await probe.close();
+  }
+});
+
+it("keeps the comment field and its working Post action inside the claimed sheet scroll view", async () => {
+  const access = {
+    service: new URL("https://sigo.example"),
+    accountId: "account",
+    bearerHash: "3f3af1ecebbd1410ab417ec0d27bbfcb5d340e177ae159b59fc8626c2dfd9175",
+  };
+  const target = { id: crypto.randomUUID(), workspaceId: crypto.randomUUID() };
+  const anchor: SelectionAnchor = {
+    kind: "text",
+    path: "p",
+    start: 0,
+    end: 4,
+    quote: "Text",
+    prefix: "",
+    suffix: "",
+    uniqueAtCapture: true,
+  };
+  const posted: unknown[] = [];
+  const claimScrollable = vi.fn(() => () => undefined);
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    if (init.method === "GET") return Response.json({ items: [] });
+    posted.push(JSON.parse(String(init.body)));
+    return new Response(null, { status: 204 });
+  });
+
+  function Discussion() {
+    const comments = useMobileExplainerComments(access, target);
+    return (
+      <ExplainerDiscussion
+        subject={{ tab: "comments", anchor }}
+        comments={comments}
+        computers={[]}
+        version={2}
+        workspace="Payments"
+        onRetarget={() => undefined}
+      />
+    );
+  }
+
+  const root = createRoot();
+  const client = createTestQueryClient();
+  const scroll = () => root.container.queryAll((node) => node.type === "ScrollView")[0];
+  const post = () =>
+    scroll()?.queryAll((node) => node.props.accessibilityLabel === "Post comment")[0];
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <SheetScopeContext
+            value={{
+              id: "discussion",
+              cancel: () => undefined,
+              claimScrollable,
+              publishHeader: () => () => undefined,
+            }}
+          >
+            <Discussion />
+          </SheetScopeContext>
+        </QueryClientProvider>,
+      ),
+    );
+    expect(claimScrollable).toHaveBeenCalledExactlyOnceWith(nativeScroll);
+    expect(scroll()?.props.keyboardShouldPersistTaps).toBe("handled");
+    const change = scroll()?.queryAll((node) => node.props.accessibilityLabel === "Your comment")[0]
+      ?.props.onChangeText;
+    if (typeof change !== "function") throw new Error("Missing scrollable comment field");
+    expect(post()?.props.disabled).toBe(true);
+    await act(async () => change("  Visible draft  "));
+    expect(post()?.props.disabled).toBe(false);
+    const press = post()?.props.onPress;
+    if (typeof press !== "function") throw new Error("Missing scrollable Post action");
+    await act(async () => press());
+    await settle(() => expect(post()).toBeUndefined());
+    expect(posted).toEqual([
+      { kind: "create", id: expect.any(String), version: 2, anchor, text: "Visible draft" },
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
   }
 });
 
