@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { skippedTaskLabelsSchema } from "./task-labels.ts";
+import {
+  createBatchTaskLabelSchema,
+  skippedTaskLabelsSchema,
+  taskLabelChangesSchema,
+  WORKSPACE_TASK_LABEL_LIMIT,
+} from "./task-labels.ts";
 import { taskIdSchema, taskRowSchema, updateTaskInputSchema } from "./tasks.ts";
 
 export const UPDATE_MANY_TASKS_MUTATION = "tasks.updateMany";
@@ -20,14 +25,26 @@ const parentOperationSchema: z.ZodObject<{
   operationId: operationIdSchema,
 });
 
+const taskBatchLabelEditSchema: z.ZodObject<
+  Pick<typeof updateTaskInputSchema.shape, "addLabelIds" | "removeLabelIds">,
+  z.core.$strict
+> = updateTaskInputSchema.pick({
+  addLabelIds: true,
+  removeLabelIds: true,
+});
+
 export const updateManyTasksInputSchema: z.ZodObject<{
   ids: typeof taskBatchIdsSchema;
   patch: z.ZodObject<Omit<typeof updateTaskInputSchema.shape, "id">>;
+  labelEdits: z.ZodOptional<z.ZodArray<typeof taskBatchLabelEditSchema>>;
+  createLabels: z.ZodOptional<z.ZodArray<typeof createBatchTaskLabelSchema>>;
   undoable: z.ZodOptional<z.ZodLiteral<true>>;
   closeDescendantsOf: z.ZodOptional<typeof parentOperationSchema>;
 }> = z.strictObject({
   ids: taskBatchIdsSchema,
   patch: updateTaskInputSchema.omit({ id: true }),
+  labelEdits: z.array(taskBatchLabelEditSchema).min(1).max(WORKSPACE_TASK_LABEL_LIMIT).optional(),
+  createLabels: z.array(createBatchTaskLabelSchema).max(WORKSPACE_TASK_LABEL_LIMIT).optional(),
   undoable: z.literal(true).optional(),
   closeDescendantsOf: parentOperationSchema.optional(),
 });
@@ -45,10 +62,19 @@ export const undoTaskDispositionInputSchema: z.ZodObject<{
   descendants: descendantsOperationSchema.optional(),
 });
 
+const taskBatchLabelChangesSchema: z.ZodObject<
+  typeof taskLabelChangesSchema.shape & { id: typeof taskIdSchema }
+> = taskLabelChangesSchema.extend({ id: taskIdSchema });
+
 export const taskBatchUpdateResultSchema: z.ZodObject<{
   tasks: z.ZodArray<typeof taskRowSchema>;
+  labelChanges: z.ZodOptional<z.ZodArray<typeof taskBatchLabelChangesSchema>>;
   skippedLabels: z.ZodOptional<typeof skippedTaskLabelsSchema>;
-}> = z.object({ tasks: z.array(taskRowSchema), skippedLabels: skippedTaskLabelsSchema.optional() });
+}> = z.object({
+  tasks: z.array(taskRowSchema),
+  skippedLabels: skippedTaskLabelsSchema.optional(),
+  labelChanges: z.array(taskBatchLabelChangesSchema).optional(),
+});
 
 export type TaskBatchUpdateResult = z.infer<typeof taskBatchUpdateResultSchema>;
 

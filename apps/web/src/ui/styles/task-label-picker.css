@@ -67,6 +67,10 @@
   height: 8px;
 }
 
+.task-label-picker-count {
+  min-width: 22px;
+}
+
 .task-label-picker-divider {
   height: 0.5px;
   margin: 4px 10px;

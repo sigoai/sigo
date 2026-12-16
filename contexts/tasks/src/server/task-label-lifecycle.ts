@@ -126,9 +126,15 @@ export function handleRestoreTaskLabel(
       ? label
       : writeTaskLabelLifecycle(ctx, { ...label, archivedAt: null });
   if (taskId !== undefined) {
-    applyTaskUpdate(ctx, { id: taskId, addLabelIds: [id], labelOperationId }, (changes) => {
-      labelChanges = changes;
-    });
+    applyTaskUpdate(
+      ctx,
+      { id: taskId, addLabelIds: [id], labelOperationId },
+      {
+        onLabelChanges: (changes) => {
+          labelChanges = changes;
+        },
+      },
+    );
   }
   return { label: restored, ...(labelOperationId && labelChanges && { labelChanges }) };
 }

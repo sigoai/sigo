@@ -13,13 +13,15 @@ import {
   type CreateTaskInput,
   type CreateTaskResult,
   type TaskEventKind,
-  type SkippedTaskLabel,
-  type TaskLabelChanges,
   type TaskRow,
   type UpdateTaskInput,
   type TaskStatusRow,
 } from "../contract.ts";
-import { applyTaskLabelDiff, assignNewTaskLabels } from "./task-label-assignments.ts";
+import {
+  applyTaskLabelDiff,
+  assignNewTaskLabels,
+  type TaskLabelWriteOptions,
+} from "./task-label-assignments.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
 import { recordTaskFieldWrite } from "./task-status-writes.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
@@ -214,10 +216,10 @@ export function createTask(
 export function applyTaskUpdate(
   ctx: WorkspaceMutationContext,
   input: UpdateTaskInput,
-  onLabelChanges?: (changes: TaskLabelChanges) => void,
-  skippedLabels?: SkippedTaskLabel[],
+  labels?: TaskLabelWriteOptions,
 ): TaskRow {
   const hasField =
+    labels?.batch !== undefined ||
     input.title !== undefined ||
     input.statusId !== undefined ||
     input.priority !== undefined ||
@@ -340,8 +342,7 @@ export function applyTaskUpdate(
     { id: existing.id, identifier: formatTaskIdentifier(ctx.workspaceKey, existing.number) },
     taskBeforeUpdate.labelIds,
     input,
-    onLabelChanges,
-    skippedLabels,
+    labels,
   );
   if (events.length === 0 && changedLabelIds === null) {
     return taskBeforeUpdate;

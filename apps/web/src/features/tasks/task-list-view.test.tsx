@@ -459,6 +459,45 @@ describe("TaskListView", () => {
     await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
   });
 
+  it("previews bulk labels on each grouped occurrence and counts each selected Task once", async () => {
+    const { session } = await createSeededSession({
+      labels: ["Bug", "Copy", "Follow-up"].map((name) => makeLabel(name.toLowerCase(), name)),
+      tasks: [
+        makeTask({ id: "t-1", title: "Duplicate occurrence", labelIds: ["bug", "copy"] }),
+        makeTask({ id: "second", number: 2, identifier: "PAY-2", title: "Other Task" }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Label$/ }));
+    await user.keyboard("{Escape}");
+    const occurrences = screen.getAllByRole("link", { name: /Duplicate occurrence/ });
+    expect(occurrences).toHaveLength(2);
+    occurrences[1]?.focus();
+    await user.keyboard("x");
+    const bar = screen.getByRole("toolbar", { name: "Selected Tasks" });
+    expect(bar).toHaveTextContent("1 selected");
+    for (const checkbox of screen.getAllByRole("checkbox", { name: "Select PAY-1" })) {
+      expect(checkbox).toBeChecked();
+    }
+    screen.getByRole("link", { name: /Other Task/ }).focus();
+    await user.keyboard("xl");
+    const picker = within(screen.getByRole("dialog", { name: "Labels on 2 Tasks" }));
+    await user.click(picker.getByRole("option", { name: /Follow-up.*on 0 of 2 Tasks/ }));
+    expect(picker.getByRole("option", { name: /Follow-up.*on 2 of 2 Tasks/ })).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Follow-up" })).toHaveLength(3);
+    expect(screen.queryByRole("heading", { name: /Follow-up/ })).not.toBeInTheDocument();
+    expect(session.getCollection(tasksCollectionDescriptor).get("t-1")?.labelIds).toEqual([
+      "bug",
+      "copy",
+    ]);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Display" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /^Status$/ }));
+  });
+
   it("moves a Kanban card with the keyboard and offers one Undo", async () => {
     const { session } = await createSeededSession({
       labels: [makeLabel("bug", "Bug"), makeLabel("copy", "Copy")],

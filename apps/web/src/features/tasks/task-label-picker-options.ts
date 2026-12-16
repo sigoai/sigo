@@ -25,6 +25,7 @@ export function taskLabelPickerOptions(
   suggested: readonly string[],
   recent: readonly string[],
   openingOrder: readonly string[],
+  openingCoverage?: ReadonlyMap<string, number>,
 ): {
   readonly options: TaskLabelOption[];
   readonly name: string;
@@ -39,6 +40,8 @@ export function taskLabelPickerOptions(
   const active = canonical
     .filter(({ archivedAt }) => archivedAt === null)
     .sort((a, b) => compareGroupedTaskLabels(a, b, groups));
+  const compareCoverage = (a: string, b: string) =>
+    (openingCoverage?.get(b) ?? 0) - (openingCoverage?.get(a) ?? 0);
   const groupOf = (label: TaskLabelRow) =>
     label.groupId === null ? undefined : groups.get(label.groupId);
   const options: TaskLabelOption[] = [];
@@ -53,7 +56,7 @@ export function taskLabelPickerOptions(
       }
     }
     append(
-      openingOrder.filter((id) => openingAssignments.has(id)),
+      openingOrder.filter((id) => openingAssignments.has(id)).sort(compareCoverage),
       "Assigned",
     );
     append(suggested, "Suggested");
@@ -80,6 +83,7 @@ export function taskLabelPickerOptions(
     const rank = { name: 0, group: 1, description: 2, similar: 3 };
     options.sort(
       (a, b) =>
+        compareCoverage(a.label.id, b.label.id) ||
         Number(openingAssignments.has(b.label.id)) - Number(openingAssignments.has(a.label.id)) ||
         (a.match ? rank[a.match] : 0) - (b.match ? rank[b.match] : 0),
     );

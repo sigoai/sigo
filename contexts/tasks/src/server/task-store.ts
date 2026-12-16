@@ -112,16 +112,14 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
   }
   let labelChanges: TaskLabelChanges | undefined;
   const skippedLabels: SkippedTaskLabel[] = [];
-  const task = applyTaskUpdate(
-    ctx,
-    parsed.data,
-    parsed.data.labelOperationId
+  const task = applyTaskUpdate(ctx, parsed.data, {
+    onLabelChanges: parsed.data.labelOperationId
       ? (changes) => {
           labelChanges = changes;
         }
       : undefined,
     skippedLabels,
-  );
+  });
   return {
     task,
     ...(labelChanges && { labelChanges }),

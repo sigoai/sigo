@@ -33,10 +33,10 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks, state=mine / all / empty, platform=web | web | partial | 1 |
 | tab=tasks, state=board, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | tab=tasks, state=members / switcher / switcherDeleted / display, platform=desktop | desktop | not-started | 0 |
-| tab=tasks, state=bulk, platform=desktop | desktop | partial | 1 |
+| tab=tasks, state=bulk, platform=desktop | desktop | partial | 0 |
 | tab=tasks, state=board, platform=web, width=wide / narrow | web | partial | 1 |
 | tab=tasks, state=members / switcher / switcherDeleted / display, platform=web | web | not-started | 0 |
-| tab=tasks, state=bulk, platform=web | web | partial | 1 |
+| tab=tasks, state=bulk, platform=web | web | partial | 0 |
 | tab=documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
 | tab=documents / designs, state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
 | tab=tasks, state=noWorkspaces / loading / unavailable / offline / loadError, platform=desktop | desktop | implemented | 0 |
@@ -49,13 +49,15 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks, state=parent-deleted, width=wide / narrow, platform=web | web | partial | 0 |
 | tab=tasks, state=filter-any, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | tab=tasks, state=label-group / label-group-type / label-display / label-board / label-board-drag / label-board-drag-on / label-board-drag-off, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| tab=tasks, state=label-picker / labels-more / labels-more-focus / labels-more-card / labels-changed / labels-changed-many / label-not-added / labels-undo-refused / filter-all / filter-none / filter-combined / filter-group / filter-no-labels / filter-search / filter-closed / filter-empty / bulk-labels, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=label-picker / labels-more / labels-more-focus / labels-more-card / labels-changed / label-not-added / labels-undo-refused / filter-all / filter-none / filter-combined / filter-group / filter-no-labels / filter-search / filter-closed / filter-empty, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
 | tab=tasks, state=filter-any, width=wide / narrow, platform=web | web | partial | 0 |
 | tab=tasks, state=label-not-added, width=wide / narrow, platform=web | web | partial | 1 |
 | tab=tasks, state=label-group / label-group-type / label-display / label-board / label-board-drag / label-board-drag-on / label-board-drag-off, width=wide / narrow, platform=web | web | partial | 1 |
-| tab=tasks, state=label-picker / labels-more / labels-more-focus / labels-more-card / labels-changed / labels-changed-many / labels-undo-refused / filter-all / filter-none / filter-combined / filter-group / filter-no-labels / filter-search / filter-closed / filter-empty / bulk-labels, width=wide / narrow, platform=web | web | not-started | 0 |
+| tab=tasks, state=label-picker / labels-more / labels-more-focus / labels-more-card / labels-changed / labels-undo-refused / filter-all / filter-none / filter-combined / filter-group / filter-no-labels / filter-search / filter-closed / filter-empty, width=wide / narrow, platform=web | web | not-started | 0 |
 | tab=tasks, state=label-picker / labels-more-focus, platform=web, width=wide | web | partial | 0 |
+| tab=tasks, state=bulk-labels / labels-changed-many, width=wide / narrow, platform=web | web | partial | 0 |
 | tab=tasks, state=label-picker / labels-more-focus, platform=desktop, width=wide | desktop | partial | 0 |
+| tab=tasks, state=bulk-labels / labels-changed-many, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -341,10 +343,6 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=labels-changed, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed__width-wide.light.png` |
 | platform=desktop, tab=tasks, state=labels-changed, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed__width-narrow.dark.png` |
 | platform=desktop, tab=tasks, state=labels-changed, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed__width-narrow.light.png` |
-| platform=desktop, tab=tasks, state=labels-changed-many, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed-many__width-wide.dark.png` |
-| platform=desktop, tab=tasks, state=labels-changed-many, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed-many__width-wide.light.png` |
-| platform=desktop, tab=tasks, state=labels-changed-many, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed-many__width-narrow.dark.png` |
-| platform=desktop, tab=tasks, state=labels-changed-many, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed-many__width-narrow.light.png` |
 | platform=desktop, tab=tasks, state=label-not-added, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-label-not-added__width-wide.dark.png` |
 | platform=desktop, tab=tasks, state=label-not-added, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-label-not-added__width-wide.light.png` |
 | platform=desktop, tab=tasks, state=label-not-added, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-label-not-added__width-narrow.dark.png` |
@@ -385,10 +383,6 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=filter-empty, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-filter-empty__width-wide.light.png` |
 | platform=desktop, tab=tasks, state=filter-empty, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-filter-empty__width-narrow.dark.png` |
 | platform=desktop, tab=tasks, state=filter-empty, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-filter-empty__width-narrow.light.png` |
-| platform=desktop, tab=tasks, state=bulk-labels, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-bulk-labels__width-wide.dark.png` |
-| platform=desktop, tab=tasks, state=bulk-labels, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-bulk-labels__width-wide.light.png` |
-| platform=desktop, tab=tasks, state=bulk-labels, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-bulk-labels__width-narrow.dark.png` |
-| platform=desktop, tab=tasks, state=bulk-labels, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-bulk-labels__width-narrow.light.png` |
 | platform=web, tab=tasks, state=filter-any, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-filter-any__width-wide.dark.png` |
 | platform=web, tab=tasks, state=filter-any, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-filter-any__width-wide.light.png` |
 | platform=web, tab=tasks, state=filter-any, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-filter-any__width-narrow.dark.png` |
@@ -445,10 +439,6 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=tasks, state=labels-changed, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-labels-changed__width-wide.light.png` |
 | platform=web, tab=tasks, state=labels-changed, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-labels-changed__width-narrow.dark.png` |
 | platform=web, tab=tasks, state=labels-changed, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-labels-changed__width-narrow.light.png` |
-| platform=web, tab=tasks, state=labels-changed-many, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-labels-changed-many__width-wide.dark.png` |
-| platform=web, tab=tasks, state=labels-changed-many, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-labels-changed-many__width-wide.light.png` |
-| platform=web, tab=tasks, state=labels-changed-many, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-labels-changed-many__width-narrow.dark.png` |
-| platform=web, tab=tasks, state=labels-changed-many, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-labels-changed-many__width-narrow.light.png` |
 | platform=web, tab=tasks, state=labels-undo-refused, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-labels-undo-refused__width-wide.dark.png` |
 | platform=web, tab=tasks, state=labels-undo-refused, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-labels-undo-refused__width-wide.light.png` |
 | platform=web, tab=tasks, state=labels-undo-refused, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-labels-undo-refused__width-narrow.dark.png` |
@@ -489,6 +479,18 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=tasks, state=bulk-labels, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-bulk-labels__width-wide.light.png` |
 | platform=web, tab=tasks, state=bulk-labels, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-bulk-labels__width-narrow.dark.png` |
 | platform=web, tab=tasks, state=bulk-labels, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-bulk-labels__width-narrow.light.png` |
+| platform=web, tab=tasks, state=labels-changed-many, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-labels-changed-many__width-wide.dark.png` |
+| platform=web, tab=tasks, state=labels-changed-many, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-labels-changed-many__width-wide.light.png` |
+| platform=web, tab=tasks, state=labels-changed-many, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-labels-changed-many__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=labels-changed-many, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-labels-changed-many__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=bulk-labels, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-bulk-labels__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=bulk-labels, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-bulk-labels__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=bulk-labels, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-bulk-labels__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=bulk-labels, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-bulk-labels__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=labels-changed-many, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed-many__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=labels-changed-many, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed-many__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=labels-changed-many, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed-many__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=labels-changed-many, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-labels-changed-many__width-narrow.light.png` |
 
 ## Shared components
 

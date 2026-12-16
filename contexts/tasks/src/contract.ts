@@ -182,5 +182,9 @@ export {
 } from "./task-label-search.ts";
 
 export * from "./contract/task-label-groups.ts";
-export { planTaskLabelDiff } from "./domain/task-label-diff.ts";
+export {
+  planTaskLabelDiff,
+  planTaskLabelEdits,
+  type TaskLabelDiff,
+} from "./domain/task-label-diff.ts";
 export * from "./contract/task-label-lifecycle.ts";

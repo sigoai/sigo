@@ -29,14 +29,14 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=empty / groups / search-group | desktop | partial | 0 |
 | state=restore | desktop | partial | 1 |
-| state=selection | desktop | not-started | 0 |
 | state=merge | desktop | partial | 0 |
 | state=empty / groups / search-group | web | partial | 0 |
 | state=restore | web | partial | 1 |
-| state=selection | web | not-started | 0 |
 | state=merge | web | partial | 0 |
 | state=open / search / create / create-new / full | web | partial | 0 |
+| state=selection | web | partial | 0 |
 | state=open / search / create / create-new / full | desktop | partial | 0 |
+| state=selection | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export/LabelPicker/`, 2×, not committed):
 
@@ -50,8 +50,6 @@ State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export
 | state=search-group | light | `LabelPicker/state-search-group.light.png` |
 | state=restore | dark | `LabelPicker/state-restore.dark.png` |
 | state=restore | light | `LabelPicker/state-restore.light.png` |
-| state=selection | dark | `LabelPicker/state-selection.dark.png` |
-| state=selection | light | `LabelPicker/state-selection.light.png` |
 | state=merge | dark | `LabelPicker/state-merge.dark.png` |
 | state=merge | light | `LabelPicker/state-merge.light.png` |
 | state=open | dark | `LabelPicker/state-open.dark.png` |
@@ -64,6 +62,8 @@ State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export
 | state=create-new | light | `LabelPicker/state-create-new.light.png` |
 | state=full | dark | `LabelPicker/state-full.dark.png` |
 | state=full | light | `LabelPicker/state-full.light.png` |
+| state=selection | dark | `LabelPicker/state-selection.dark.png` |
+| state=selection | light | `LabelPicker/state-selection.light.png` |
 
 ## Shared components
 

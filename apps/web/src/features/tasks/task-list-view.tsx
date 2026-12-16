@@ -8,7 +8,7 @@ import {
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { useEffect, useMemo, useState } from "react";
 
-import { TaskBulkBar } from "./task-bulk-bar.tsx";
+import { projectBulkTaskLabels, TaskBulkBar } from "./task-bulk-bar.tsx";
 import { useTaskGrouping, useTaskDisplayPreferences } from "./task-display-preferences.ts";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { useTaskLabelSections } from "./task-label-grouping.ts";
@@ -227,6 +227,7 @@ function TaskListLoaded({
     recordWorkspaceUndo,
     selection.clear,
   );
+  const preview = projectBulkTaskLabels(flatItems, selection.selected, labels, bulk.labelDraft);
 
   const { canvas, scrollToTask } = useTaskListVirtualizer(flatItems, groupByLabel);
   useTaskListKeyboard({
@@ -360,7 +361,7 @@ function TaskListLoaded({
         />
       ) : (
         <TaskListVirtualRows
-          canvas={canvas}
+          canvas={{ ...canvas, flatItems: preview.items }}
           selection={selection}
           completedFooter={
             groupByLabel && closedCount > 0
@@ -387,7 +388,7 @@ function TaskListLoaded({
             onOpenProject,
             memberNameById,
             canMutate,
-            labels,
+            labels: preview.bar.labels,
             now,
           }}
           actions={{
@@ -405,13 +406,11 @@ function TaskListLoaded({
       {selection.selected.length > 0 && (
         <TaskBulkBar
           tasks={selection.selected}
+          {...preview.bar}
+          currentAccountId={currentAccountId}
           statuses={filtered.statuses}
           members={members}
-          picker={bulk.picker}
-          setPicker={bulk.setPicker}
-          onEdit={bulk.edit}
-          onDelete={bulk.erase}
-          onClear={bulk.clearSelection}
+          bulk={bulk}
         />
       )}
       {toastNotice && (
