@@ -173,8 +173,11 @@ jobs:
         run: cargo test --locked -p herdr-client --test real_hc_contract -- --nocapture
       - name: Build static Linux musl release binary
         run: cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
-      - name: Enforce <= 15 MiB executable size budget with cargo-bloat
-        run: node tooling/check/rust-size-budget.mjs --target x86_64-unknown-linux-musl --require-bloat
+      - name: Guard release binary linkage and size
+        # Scheduled and manual runs always print the cargo-bloat analysis.
+        run: >-
+          node tooling/check/rust-binary-guard.mjs --target x86_64-unknown-linux-musl
+          ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '--bloat' || '' }}
       - name: Require Rust CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
         run: >-
           node tooling/check/measure-cli-startup.mjs
@@ -354,6 +357,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           playwright-cache: "false"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-bloat
       - if: runner.os == 'Linux'
         run: |
           # The hosted runner image can ship a stale packages.microsoft.com source whose
@@ -374,8 +380,10 @@ jobs:
         run: |
           pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
           pnpm build:cli
-      - name: Enforce <= 15 MiB executable size budget
-        run: node tooling/check/rust-size-budget.mjs
+      - name: Guard release binary linkage and size
+        run: >-
+          node tooling/check/rust-binary-guard.mjs
+          ${{ runner.os == 'Linux' && '--target x86_64-unknown-linux-musl' || '' }}
       - name: Require CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
         if: runner.os == 'Linux'
         run: node tooling/check/measure-cli-startup.mjs --warmup 1 --baseline auto --budget-p50 5 --budget-p99 15 target/release/sigo
