@@ -201,13 +201,15 @@ The Chat bridge preserves terminal signal exits (such as 130 for SIGINT). It rep
 
 With Node 26 and Rust installed, run `pnpm build:e2e` to build the applications and the standalone Rust CLI (`target/release/sigo`). Use `pnpm build:cli` (`cargo build --release --locked -p sigo`) to rebuild only the Rust executable.
 
-CI runs the size, cold-start, and cached completion gates on `ubuntu-24.04` against `target/release/sigo`:
+CI runs the linkage, size, cold-start, and cached completion gates on `ubuntu-24.04` against `target/release/sigo`:
 
 ```sh
-node tooling/check/rust-size-budget.mjs target/release/sigo
+node tooling/check/rust-binary-guard.mjs --binary target/release/sigo
 node tooling/check/measure-cli-startup.mjs target/release/sigo --budget-p50 5 --budget-p99 15 --warmup 1 --samples 100 --baseline auto
 node tooling/check/measure-cli-completion.mjs target/release/sigo --budget-p50 5 --baseline auto
 ```
+
+The binary guard rejects dynamic libraries outside the macOS allowlist, dynamic linkage on Linux, and executables over 15 MiB. From 13.5 MiB it also runs `cargo bloat`. Run `pnpm rust:bloat` for that analysis at any size; it builds into `target/bloat` and leaves the release executable untouched.
 
 When the trivial baseline executable launch floor exceeds 2 ms p50 (for example on macOS hosts with endpoint security agents), `--baseline auto` automatically applies the ADR-0072 paired-delta gate (`p50 <= 2 ms`, `p99 <= 10 ms` for startup).
 

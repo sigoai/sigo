@@ -142,6 +142,9 @@ jobs:
         with:
           playwright-cache: "false"
       - uses: ./.github/actions/setup-herdr-core
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-bloat
       - name: Build Local workbench web assets and Rust CLI
         env:
           SIGO_RUNTIME_RELEASE_VERSION: ${{ needs.release-tag.outputs.version }}
@@ -151,7 +154,7 @@ jobs:
           pnpm exec turbo run build --filter=@sigo/web...
           cargo build --release --locked --target "$TARGET" -p sigo
           cargo build --release --locked -p sigo-release
-          node tooling/check/rust-size-budget.mjs --target "$TARGET"
+          node tooling/check/rust-binary-guard.mjs --target "$TARGET"
       - name: Sign, notarize, and pack the Rust CLI archive
         shell: bash
         env:
@@ -251,6 +254,10 @@ jobs:
         run: |
           mkdir -p apps/desktop/dist/host-daemon-release
           tar -xzf "$RUNNER_TEMP/sigo-host-daemon/sigo-$VERSION-darwin-$ARCH.tar.gz" -C apps/desktop/dist/host-daemon-release sigo
+      - if: matrix.platform == 'linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-bloat
       - name: Compile the Linux Host daemon runtime
         if: matrix.platform == 'linux'
         env:
@@ -278,7 +285,7 @@ jobs:
           rustup target add "$target"
           cargo build --release --locked --target "$target" -p sigo
           cargo build --release --locked -p sigo-release
-          node tooling/check/rust-size-budget.mjs --target "$target"
+          node tooling/check/rust-binary-guard.mjs --target "$target"
           mkdir -p apps/desktop/dist/host-daemon-release
           cp "target/$target/release/sigo" apps/desktop/dist/host-daemon-release/sigo
           chmod 0755 apps/desktop/dist/host-daemon-release/sigo

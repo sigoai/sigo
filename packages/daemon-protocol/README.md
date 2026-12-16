@@ -25,6 +25,12 @@ Each RPC call runs on one mux `Stream` (client calls use odd stream IDs; server-
 
 Fields annotated with `[jstype = JS_NUMBER]` (for example `OpenHeader.deadline_ms`, `DaemonDescriptor.pid`, `DaemonDescriptor.started_at_ms`) stay standard 64-bit integers on the wire (idiomatic `i64`/`u64` in Rust `prost`) while encoding and decoding directly to JavaScript `number` without allocating `BigInt` objects on Hermes. Values outside `Number.isSafeInteger` fail closed with `RangeError`.
 
+## Deadlines and Correlation
+
+- `deadlineMs` is enforced on both ends. The server races the handler against it: on expiry it aborts `ctx.signal`, drops later message frames, and sends `Trailer(StatusCode.DEADLINE_EXCEEDED)`. A message already being written finishes first.
+- The client resets the stream and throws `DaemonRpcError` with `StatusCode.DEADLINE_EXCEEDED` when its own timer expires. An explicit `signal.abort(reason)` rejects with the caller's `reason`.
+- The client fills `OpenHeader.trace_id` with a random 16-hex correlation ID when `traceId` is omitted or empty.
+
 ## Client & Test Transport
 
 Web, Desktop, Mobile, and Node test helpers communicate with the Rust Host daemon exclusively through this Protobuf protocol over `@sigo/secure-channel` (see [docs/agents/proto-test-helpers.md](../../docs/agents/proto-test-helpers.md)).
