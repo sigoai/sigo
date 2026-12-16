@@ -1,15 +1,11 @@
 import {
   explainerCommentCommandSchema,
-  explainerCommentsSchema,
   type ExplainerHistoryDays,
 } from "@sigo/explainers/contract";
 
 import { readBoundedText } from "./cloud-api-support.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
-import {
-  WORKSPACE_EXPLAINER_COMMENTS_QUERY,
-  type WorkspaceExplainerEntry,
-} from "./workspace-explainer-sharing.ts";
+import type { WorkspaceExplainerEntry } from "./workspace-explainer-sharing.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 const code = (status: number, value: string) => Response.json({ code: value }, { status });
@@ -29,16 +25,10 @@ export async function handleExplainerComments(
   const { owner, entry, access, workspace, isCurrentMember, historyDays } = context;
   if (!(await isCurrentMember(entry.authorId))) return gone();
   if (request.method === "GET") {
-    const result = await workspace.queryJson({
-      workspaceId: access.workspaceId,
-      accountId: access.accountId,
-      expectedRosterVersion: access.rosterVersion,
-      type: WORKSPACE_EXPLAINER_COMMENTS_QUERY,
-      payloadJson: JSON.stringify(access.entryId),
-    });
-    const comments = explainerCommentsSchema.nullable().parse(JSON.parse(result) as unknown);
+    const comments = await workspace.explainerComments(access);
     if (
       !comments ||
+      typeof comments === "string" ||
       !(await isCurrentMember(access.accountId)) ||
       !(await isCurrentMember(entry.authorId)) ||
       !(await owner.sharedSummary(entry.id, access.workspaceId, access.entryId))
@@ -66,6 +56,6 @@ export async function handleExplainerComments(
   if (result === "unavailable") return code(503, "STORAGE_UNAVAILABLE");
   if (result === "conflict") return code(409, "CONFLICT");
   if (result === "forbidden") return code(403, "FORBIDDEN");
-  if (result === "missing" || result === null) return gone();
+  if (result !== "updated" && result !== "unchanged") return gone();
   return new Response(null, { status: 204 });
 }
