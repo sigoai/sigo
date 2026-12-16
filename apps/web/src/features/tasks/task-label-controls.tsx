@@ -213,7 +213,7 @@ export function TaskLabelControls({
         side={isWide ? "left" : "bottom"}
         align={isRow ? "end" : "start"}
         sideOffset={8}
-        className="w-80 max-w-[calc(100dvw-2rem)]"
+        className="task-label-picker-panel max-w-[calc(100dvw-2rem)]"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           if (
