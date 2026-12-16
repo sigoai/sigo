@@ -1,11 +1,15 @@
 import {
+  compareGroupedTaskLabels,
   compareTaskLabels,
   isCanonicalTaskLabel,
   TASK_LABEL_MATCH_MODES,
   taskLabelNameKey,
+  taskLabelFilterOptionKey,
   type TaskLabelFilter,
   type TaskLabelFilterOption,
   type TaskLabelMatchMode,
+  type TaskLabelGroupRow,
+  type TaskLabelGroupFilterOption,
   type TaskLabelRow,
 } from "@sigo/tasks/contract";
 import { Check, ChevronDown, X } from "lucide-react";
@@ -22,13 +26,18 @@ const matches: Record<TaskLabelMatchMode, string> = {
   none: "none of",
 };
 const noLabels = { id: null, name: "No labels", nameKey: "no labels" } as const;
-type LabelOption = TaskLabelRow | typeof noLabels;
+type LabelOption =
+  | TaskLabelRow
+  | typeof noLabels
+  | { readonly name: string; readonly id: TaskLabelGroupFilterOption };
 
 export interface TaskLabelFilterOptions {
   readonly value: TaskLabelFilter;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly labels: readonly TaskLabelRow[];
+  readonly groups: ReadonlyMap<string, TaskLabelGroupRow>;
+  readonly groupOptions?: ReadonlyMap<string, TaskLabelGroupFilterOption> | undefined;
   readonly counts: ReadonlyMap<TaskLabelFilterOption, number>;
   readonly onChange: (value: TaskLabelFilter) => void;
   readonly onClear: () => void;
@@ -41,14 +50,20 @@ export function TaskLabelFilterButton({
   readonly options: TaskLabelFilterOptions;
   readonly restoreFocus: () => boolean;
 }) {
-  const { value, labels, onClear, open, onOpenChange } = options;
+  const { value, labels, groups, onClear, open, onOpenChange } = options;
   const labelsById = new Map(labels.map((label) => [label.id, label]));
   const summary: ReactNode[] = [];
   const modeTitles: string[] = [];
   const activeModes = TASK_LABEL_MATCH_MODES.filter((mode) => value[mode].length > 0);
   for (const mode of activeModes) {
     const selected = value[mode].flatMap((id) => {
-      const label = id === null ? noLabels : labelsById.get(id);
+      const group = id !== null && typeof id !== "string" ? groups.get(id.groupId) : undefined;
+      const label: LabelOption | undefined =
+        id === null
+          ? noLabels
+          : typeof id === "string"
+            ? labelsById.get(id)
+            : group && { name: group.name, id };
       return label ? [label] : [];
     });
     if (selected.length === 0) continue;
@@ -58,8 +73,11 @@ export function TaskLabelFilterButton({
         {matches[mode]}
       </span>,
       ...selected.map((label, index) => (
-        <span key={label.id ?? "unlabeled"} className="inline-flex items-center gap-1 font-medium">
-          {label.id !== null && (
+        <span
+          key={taskLabelFilterOptionKey(label.id)}
+          className="inline-flex items-center gap-1 font-medium"
+        >
+          {"color" in label && (
             <TaskLabelDot color={label.color} archived={label.archivedAt !== null} />
           )}
           {label.name}
@@ -131,40 +149,58 @@ export function TaskLabelFilterButton({
   );
 }
 
-function TaskLabelFilterPicker({ value, labels, counts, onChange }: TaskLabelFilterOptions) {
+function TaskLabelFilterPicker({
+  value,
+  labels,
+  groups,
+  groupOptions,
+  counts,
+  onChange,
+}: TaskLabelFilterOptions) {
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<TaskLabelMatchMode>("any");
   const [query, setQuery] = useState("");
-  const [activeId, setActiveId] = useState<TaskLabelFilterOption>();
+  const [activeId, setActiveId] = useState<string>();
   const key = taskLabelNameKey(query);
+  const matchingLabels = labels
+    .filter(
+      (label) =>
+        isCanonicalTaskLabel(label) &&
+        label.archivedAt === null &&
+        (label.nameKey.includes(key) ||
+          taskLabelNameKey(label.description).includes(key) ||
+          (label.groupId !== null && groups.get(label.groupId)?.nameKey.includes(key))),
+    )
+    .sort((a, b) => compareGroupedTaskLabels(a, b, groups));
+  const groupRows: LabelOption[] = [];
+  for (const group of [...groups.values()].sort(compareTaskLabels)) {
+    const id = groupOptions?.get(group.id);
+    if (id && (!key || group.nameKey.includes(key))) groupRows.push({ name: group.name, id });
+    groupRows.push(...matchingLabels.filter(({ groupId }) => groupId === group.id));
+  }
   const visible: LabelOption[] = [
     ...(noLabels.nameKey.includes(key) ? [noLabels] : []),
-    ...labels
-      .filter(
-        (label) =>
-          isCanonicalTaskLabel(label) &&
-          label.archivedAt === null &&
-          (!key ||
-            label.nameKey.includes(key) ||
-            taskLabelNameKey(label.description).includes(key)),
-      )
-      .sort(compareTaskLabels),
+    ...groupRows,
+    ...matchingLabels.filter(({ groupId }) => groupId === null || !groups.has(groupId)),
   ];
-  const heldBy = new Map<TaskLabelFilterOption, TaskLabelMatchMode>();
+  const heldBy = new Map<string, TaskLabelMatchMode>();
   for (const candidate of TASK_LABEL_MATCH_MODES) {
-    for (const id of value[candidate]) heldBy.set(id, candidate);
+    for (const id of value[candidate]) heldBy.set(taskLabelFilterOptionKey(id), candidate);
   }
-  const active = visible.find(({ id }) => id === activeId) ?? visible[0];
-  const optionId = (id: TaskLabelFilterOption) =>
-    listId + "-" + (id === null ? "empty" : "label-" + id);
+  const active = visible.find(({ id }) => taskLabelFilterOptionKey(id) === activeId) ?? visible[0];
+  const optionId = (id: TaskLabelFilterOption) => listId + "-" + taskLabelFilterOptionKey(id);
 
   function toggle(id: TaskLabelFilterOption) {
-    const selected = heldBy.get(id);
+    const itemKey = taskLabelFilterOptionKey(id);
+    const selected = heldBy.get(itemKey);
     const next = { ...value };
-    if (selected) next[selected] = value[selected].filter((option) => option !== id);
+    if (selected)
+      next[selected] = value[selected].filter(
+        (option) => taskLabelFilterOptionKey(option) !== itemKey,
+      );
     if (selected !== mode) next[mode] = [...value[mode], id];
-    setActiveId(id);
+    setActiveId(itemKey);
     onChange(next);
   }
 
@@ -197,7 +233,7 @@ function TaskLabelFilterPicker({ value, labels, counts, onChange }: TaskLabelFil
               const index = visible.indexOf(active) + (event.key === "ArrowDown" ? 1 : -1);
               const next = visible[index];
               if (next) {
-                setActiveId(next.id);
+                setActiveId(taskLabelFilterOptionKey(next.id));
                 document.getElementById(optionId(next.id))?.scrollIntoView?.({ block: "nearest" });
               }
             }
@@ -274,7 +310,7 @@ function TaskLabelFilterPicker({ value, labels, counts, onChange }: TaskLabelFil
         className="max-h-84 overflow-y-auto p-1"
       >
         {visible.map((label) => {
-          const holder = heldBy.get(label.id);
+          const holder = heldBy.get(taskLabelFilterOptionKey(label.id));
           const checked = holder === mode;
           const count = counts.get(label.id) ?? 0;
           const heldElsewhere = holder && holder !== mode ? matches[holder] : undefined;
@@ -309,10 +345,15 @@ function TaskLabelFilterPicker({ value, labels, counts, onChange }: TaskLabelFil
               >
                 {checked && <Check className="size-2.5" />}
               </span>
-              {label.id !== null && <TaskLabelDot color={label.color} />}
+              {"color" in label && <TaskLabelDot color={label.color} />}
               <span className="min-w-0 flex-1 truncate" title={label.name}>
                 {label.name}
               </span>
+              {"groupId" in label && label.groupId !== null && groups.has(label.groupId) && (
+                <span className="min-w-0 truncate text-label text-fg-subtle">
+                  {groups.get(label.groupId)?.name}
+                </span>
+              )}
               {heldElsewhere && (
                 <span className="flex-none text-label text-fg-muted">{heldElsewhere}</span>
               )}

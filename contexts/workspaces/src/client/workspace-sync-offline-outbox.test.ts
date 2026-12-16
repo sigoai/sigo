@@ -415,117 +415,137 @@ it("rehydrates the legacy offline outbox for one Account and replays it after re
   }
 });
 
-it("upgrades a v2 Task replica, refreshes its labels and groups, and resumes its queued write exactly once", async () => {
-  const descriptor = defineWorkspaceCollection({
-    name: "tasks",
-    schema: z.object({ id: z.string(), title: z.string(), labelIds: z.array(z.string()) }),
-    getKey: (task) => task.id,
-  });
-  const groupDescriptor = defineWorkspaceCollection({
-    name: "task_label_groups",
-    schema: z.object({ id: z.string(), name: z.string() }),
-    getKey: (group) => group.id,
-  });
-  const group = { id: "type", name: "Type" };
-  const task = { id: "task-1", title: "Cached title", labelIds: ["bug"] };
-  const harness = createTestHarness({
-    modules: [
-      {
-        name: "tasks",
-        readSnapshot: () => [
-          { collection: "tasks", items: [task] },
-          { collection: "task_label_groups", items: [group] },
-        ],
-        mutations: {
-          "tasks.update"(ctx, raw) {
-            const patch = z.object({ id: z.string(), title: z.string() }).parse(raw);
-            task.title = patch.title;
-            ctx.emitChange({ collection: "tasks", op: "upsert", entityId: task.id, payload: task });
-            return { task };
+it.each([2, 3])(
+  "upgrades a v%i Task replica, refreshes its labels and groups, and resumes its queued write exactly once",
+  async (version) => {
+    const descriptor = defineWorkspaceCollection({
+      name: "tasks",
+      schema: z.object({ id: z.string(), title: z.string(), labelIds: z.array(z.string()) }),
+      getKey: (task) => task.id,
+    });
+    const groupDescriptor = defineWorkspaceCollection({
+      name: "task_label_groups",
+      schema: z.object({ id: z.string(), name: z.string() }),
+      getKey: (group) => group.id,
+    });
+    const group = { id: "type", name: "Type" };
+    const task = { id: "task-1", title: "Cached title", labelIds: ["bug"] };
+    const harness = createTestHarness({
+      modules: [
+        {
+          name: "tasks",
+          readSnapshot: () => [
+            { collection: "tasks", items: [task] },
+            { collection: "task_label_groups", items: [group] },
+          ],
+          mutations: {
+            "tasks.update"(ctx, raw) {
+              const patch = z.object({ id: z.string(), title: z.string() }).parse(raw);
+              task.title = patch.title;
+              ctx.emitChange({
+                collection: "tasks",
+                op: "upsert",
+                entityId: task.id,
+                payload: task,
+              });
+              return { task };
+            },
           },
         },
-      },
-    ],
-  });
-  const indexedDB = new IDBFactory();
-  const options = {
-    workspaceId: "old-task-replica",
-    serviceOrigin: "https://api.test",
-    dbName: "task-replica-v2-fixture",
-    indexedDB,
-    broadcastChannel: null,
-    autoReconnect: false,
-    getToken: () => "tok-alice",
-    collections: [descriptor, groupDescriptor],
-    connectWebSocket: harness.connectAs("alice"),
-    fetch: harness.fetchAs("alice"),
-  } as const;
-  const v2Store = createIndexedDbSyncStorage({
-    ...options,
-    scopeId: options.workspaceId,
-    metadataFields: workspaceSyncMetadataFields,
-    version: 2,
-  });
-  const sessions: ReturnType<typeof openWorkspaceSyncSession>[] = [];
-  try {
-    await harness.kernel.applyRosterSnapshot({
-      workspaceId: options.workspaceId,
-      workspaceKey: "PAY",
-      rosterVersion: 1,
-      deletedAt: null,
-      members: [{ accountId: "alice", role: "owner" }],
+      ],
     });
-    const anchor = await harness.kernel.executeMutation({
-      accountId: "alice",
-      type: "items.create",
-      mutationId: "anchor",
-      payload: { id: "i-1", title: "Established cursor" },
+    const indexedDB = new IDBFactory();
+    const options = {
+      workspaceId: "old-task-replica",
+      serviceOrigin: "https://api.test",
+      dbName: "task-replica-upgrade-fixture",
+      indexedDB,
+      broadcastChannel: null,
+      autoReconnect: false,
+      getToken: () => "tok-alice",
+      collections: [descriptor, groupDescriptor],
+      connectWebSocket: harness.connectAs("alice"),
+      fetch: harness.fetchAs("alice"),
+    } as const;
+    const oldStore = createIndexedDbSyncStorage({
+      ...options,
+      scopeId: options.workspaceId,
+      metadataFields: workspaceSyncMetadataFields,
+      version,
     });
-    await v2Store.saveSnapshot({
-      seq: anchor.seq,
-      scopeKey: "PAY",
-      role: "owner",
-      collections: { tasks: [{ id: task.id, title: task.title, sortKey: null }] },
-    });
-    harness.setOnline(false);
-    const first = openWorkspaceSyncSession(options);
-    sessions.push(first);
-    await first.localReady;
-    expect(first.getCollection(descriptor).get(task.id)?.labelIds).toEqual([]);
-    const queued = first
-      .mutate({
-        mutationId: "original-task-update-id",
-        type: "tasks.update",
-        payload: { id: task.id, title: "Offline edit" },
-        optimistic: [
-          { collection: "tasks", op: "patch", id: task.id, patch: { title: "Offline edit" } },
-        ],
-      })
-      .catch(() => undefined);
-    await expect.poll(() => first.getPendingCount()).toBe(1);
-    first.close();
-    await queued;
+    const sessions: ReturnType<typeof openWorkspaceSyncSession>[] = [];
+    try {
+      await harness.kernel.applyRosterSnapshot({
+        workspaceId: options.workspaceId,
+        workspaceKey: "PAY",
+        rosterVersion: 1,
+        deletedAt: null,
+        members: [{ accountId: "alice", role: "owner" }],
+      });
+      const anchor = await harness.kernel.executeMutation({
+        accountId: "alice",
+        type: "items.create",
+        mutationId: "anchor",
+        payload: { id: "i-1", title: "Established cursor" },
+      });
+      await oldStore.saveSnapshot({
+        seq: anchor.seq,
+        scopeKey: "PAY",
+        role: "owner",
+        collections: {
+          tasks: [
+            {
+              id: task.id,
+              title: task.title,
+              sortKey: null,
+              ...(version === 3 && { labelIds: ["bug"] }),
+            },
+          ],
+        },
+      });
+      harness.setOnline(false);
+      const first = openWorkspaceSyncSession(options);
+      sessions.push(first);
+      await first.localReady;
+      expect(first.getCollection(descriptor).get(task.id)?.labelIds).toEqual(
+        version === 3 ? ["bug"] : [],
+      );
+      expect(first.getCollection(groupDescriptor).list()).toEqual([]);
+      const queued = first
+        .mutate({
+          mutationId: "original-task-update-id",
+          type: "tasks.update",
+          payload: { id: task.id, title: "Offline edit" },
+          optimistic: [
+            { collection: "tasks", op: "patch", id: task.id, patch: { title: "Offline edit" } },
+          ],
+        })
+        .catch(() => undefined);
+      await expect.poll(() => first.getPendingCount()).toBe(1);
+      first.close();
+      await queued;
 
-    const reopened = openWorkspaceSyncSession(options);
-    sessions.push(reopened);
-    await reopened.localReady;
-    expect(reopened.getCollection(descriptor).get(task.id)?.title).toBe("Offline edit");
-    expect(reopened.getPendingCount()).toBe(1);
-    harness.setOnline(true);
-    reopened.reconnect();
-    await reopened.ready;
-    await reopened.waitForOutboxIdle();
-    expect(reopened.getCollection(descriptor).get(task.id)).toMatchObject({
-      id: task.id,
-      title: "Offline edit",
-      labelIds: ["bug"],
-    });
-    expect(reopened.getCollection(groupDescriptor).list()).toEqual([group]);
-    expect(harness.sentMutationCounts.get("original-task-update-id")).toBe(1);
-    await expect.poll(async () => (await v2Store.loadInitialState())?.replicaVersion).toBe(4);
-  } finally {
-    for (const session of sessions) session.close();
-    v2Store.close();
-    harness.close();
-  }
-});
+      const reopened = openWorkspaceSyncSession(options);
+      sessions.push(reopened);
+      await reopened.localReady;
+      expect(reopened.getCollection(descriptor).get(task.id)?.title).toBe("Offline edit");
+      expect(reopened.getPendingCount()).toBe(1);
+      harness.setOnline(true);
+      reopened.reconnect();
+      await reopened.ready;
+      await reopened.waitForOutboxIdle();
+      expect(reopened.getCollection(descriptor).get(task.id)).toMatchObject({
+        id: task.id,
+        title: "Offline edit",
+        labelIds: ["bug"],
+      });
+      expect(reopened.getCollection(groupDescriptor).list()).toEqual([group]);
+      expect(harness.sentMutationCounts.get("original-task-update-id")).toBe(1);
+      await expect.poll(async () => (await oldStore.loadInitialState())?.replicaVersion).toBe(4);
+    } finally {
+      for (const session of sessions) session.close();
+      oldStore.close();
+      harness.close();
+    }
+  },
+);

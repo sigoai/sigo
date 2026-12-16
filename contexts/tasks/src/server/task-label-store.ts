@@ -29,7 +29,7 @@ export function handleCreateTaskLabel(
         : "Invalid label input.";
     throw new WorkspaceStoreError("INVALID_MUTATION", message);
   }
-  const { id, name, description, color, taskId, labelOperationId } = parsed.data;
+  const { id, name, description, color, groupId, taskId, labelOperationId } = parsed.data;
   const nameKey = taskLabelNameKey(name);
   if (!nameKey) throw new WorkspaceStoreError("INVALID_MUTATION", "Enter a label name.");
 
@@ -42,13 +42,16 @@ export function handleCreateTaskLabel(
   if (!existing && canonical.length >= WORKSPACE_TASK_LABEL_LIMIT) {
     throw new WorkspaceStoreError("INVALID_MUTATION", WORKSPACE_TASK_LABEL_LIMIT_MESSAGE);
   }
+  if (groupId != null && !ctx.tx.get("SELECT id FROM task_label_groups WHERE id = ?", groupId)) {
+    throw new WorkspaceStoreError("NOT_FOUND", "This label group no longer exists.");
+  }
   const label: TaskLabelRow = {
     id,
     name,
     nameKey,
     description: description ?? "",
     color: existing?.color ?? color ?? leastUsedTaskLabelColor(canonical),
-    groupId: null,
+    groupId: existing ? null : (groupId ?? null),
     mergedIntoId: existing?.id ?? null,
     archivedAt: null,
     deletedAt: null,
@@ -59,13 +62,14 @@ export function handleCreateTaskLabel(
   };
   ctx.tx.run(
     `INSERT INTO task_labels (
-       id, name, name_key, description, color, merged_into_id, created_by, updated_by, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       id, name, name_key, description, color, group_id, merged_into_id, created_by, updated_by, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     name,
     nameKey,
     label.description,
     label.color,
+    label.groupId,
     label.mergedIntoId,
     label.createdBy,
     label.updatedBy,

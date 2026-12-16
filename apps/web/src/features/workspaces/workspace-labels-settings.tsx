@@ -1,10 +1,12 @@
 import {
   createTaskLabelOptimistically,
+  taskLabelGroupsCollectionDescriptor,
   taskLabelsCollectionDescriptor,
   tasksCollectionDescriptor,
   updateTaskLabelOptimistically,
 } from "@sigo/tasks/client";
 import {
+  TASK_LABEL_GROUP_LIMIT,
   WORKSPACE_TASK_LABEL_LIMIT,
   WORKSPACE_TASK_LABEL_LIMIT_MESSAGE,
   compareTaskLabels,
@@ -12,48 +14,36 @@ import {
   leastUsedTaskLabelColor,
   resolveTaskLabels,
   taskLabelNameKey,
+  type TaskLabelGroupRow,
   type TaskLabelRow,
   type UpdateTaskLabelInput,
 } from "@sigo/tasks/contract";
+import { uuidv7 } from "@sigo/workspaces/contract";
 import {
   WorkspaceSyncMutationRejectedError,
   useWorkspaceSyncCollection,
 } from "@sigo/workspaces/headless";
-import { Link } from "@tanstack/react-router";
-import { Ellipsis, Plus, Search, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { Button, cn, Input } from "../../ui/index.ts";
 import {
-  Button,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  Input,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "../../ui/index.ts";
-import {
-  formatTaskDetailDate,
-  TaskLabelDot,
+  isTaskComposingKey,
   useOptionalWorkspaceTasksSession,
   type WorkspaceTasksContextValue,
 } from "../tasks/index.ts";
+import { WorkspaceLabelEditor, type LabelFields } from "./workspace-label-editor.tsx";
 import {
-  LabelColorPalette,
-  labelColorName,
-  WorkspaceLabelEditor,
-  type LabelFields,
-} from "./workspace-label-editor.tsx";
-import { workspaceLabelTasksLink } from "./workspaces-links.ts";
-
-const CELL_BUTTON =
-  "min-w-0 cursor-pointer truncate rounded-row px-1 text-left outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus";
-const ROW_GRID =
-  "grid grid-cols-[1.5rem_minmax(3.5rem,9.25rem)_minmax(0,1fr)_2.75rem_4.875rem_1.625rem] items-center gap-2 px-1 sm:gap-3 max-sm:grid-cols-[1.5rem_minmax(0,1fr)_2.75rem_4.875rem_1.625rem]";
-const MEMBER_DATE = "truncate text-label text-fg-subtle";
+  WorkspaceLabelGroupEditor,
+  WorkspaceLabelGroupHeading,
+  WorkspaceMoveLabelMenu,
+  WorkspaceStarterLabelAction,
+} from "./workspace-label-group-controls.tsx";
+import {
+  WorkspaceLabelGroupNotice,
+  useWorkspaceLabelGroupNotice,
+} from "./workspace-label-group-notice.tsx";
+import { ROW_GRID, WorkspaceLabelSettingsRow } from "./workspace-label-settings-row.tsx";
 
 type Editor = {
   readonly initial: LabelFields;
@@ -79,11 +69,19 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     session,
     taskLabelsCollectionDescriptor,
   );
+  const { items: groupRows, isReady: groupsReady } = useWorkspaceSyncCollection(
+    session,
+    taskLabelGroupsCollectionDescriptor,
+  );
+  const groups = [...groupRows].sort(compareTaskLabels);
+  const groupsById = new Map(groups.map((group) => [group.id, group]));
   const { items: tasks } = useWorkspaceSyncCollection(session, tasksCollectionDescriptor);
   const [filter, setFilter] = useState("");
   const [editor, setEditor] = useState<Editor | null>(null);
   const [colorOpen, setColorOpen] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [groupEditor, setGroupEditor] = useState<{ group?: TaskLabelGroupRow; labelId?: string }>();
+
   const canonical = labels.filter(isCanonicalTaskLabel);
   const active = canonical.filter((label) => label.archivedAt === null);
   const query = filter.trim();
@@ -91,9 +89,16 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
   const matching = active
     .filter(
       (label) =>
-        label.nameKey.includes(queryKey) || taskLabelNameKey(label.description).includes(queryKey),
+        label.nameKey.includes(queryKey) ||
+        taskLabelNameKey(label.description).includes(queryKey) ||
+        (label.groupId !== null && groupsById.get(label.groupId)?.nameKey.includes(queryKey)),
     )
     .sort(compareTaskLabels);
+  const sections = groups.flatMap((group) => {
+    const labels = matching.filter(({ groupId }) => groupId === group.id);
+    return labels.length > 0 || !query ? [{ group, labels }] : [];
+  });
+  const ungrouped = matching.filter(({ groupId }) => groupId === null || !groupsById.has(groupId));
   const counts = useMemo(() => {
     const byId = new Map(labels.map((label) => [label.id, label]));
     const next = new Map<string, number>();
@@ -115,6 +120,13 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     );
   }
 
+  const { groupNotice, clearGroupNotice, runGroupEdit } = useWorkspaceLabelGroupNotice(
+    session,
+    currentAccountId,
+    reportFailure,
+    () => setNotice(""),
+  );
+
   function update(input: UpdateTaskLabelInput) {
     setNotice("");
     void updateTaskLabelOptimistically(session, input, currentAccountId).catch(reportFailure);
@@ -122,7 +134,7 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
 
   function startCreate(name = "") {
     setEditor({
-      initial: { name, description: "", color: leastUsedTaskLabelColor(canonical) },
+      initial: { name, description: "", color: leastUsedTaskLabelColor(canonical), groupId: null },
       focusDescription: false,
     });
   }
@@ -140,25 +152,48 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
       void confirmed.catch(reportFailure);
       return;
     }
-    if (
-      fields.name === initial.name &&
-      fields.description === initial.description &&
-      fields.color === initial.color
-    )
-      return;
-    update({
+    const labelEdit = {
       id: label.id,
       ...(fields.name !== initial.name && { name: fields.name }),
       ...(fields.description !== initial.description && { description: fields.description }),
       ...(fields.color !== initial.color && { color: fields.color }),
+    };
+    if (fields.groupId !== initial.groupId) {
+      void runGroupEdit({ kind: "move", labelId: label.id, groupId: fields.groupId, labelEdit });
+    } else if (Object.keys(labelEdit).length > 1) {
+      update(labelEdit);
+    }
+  }
+
+  function saveGroup(name: string, selection: TaskLabelGroupRow["selection"]) {
+    if (!groupEditor) return;
+    const { group, labelId } = groupEditor;
+    setGroupEditor(undefined);
+    if (group) {
+      void runGroupEdit({ kind: "rename", id: group.id, name });
+      return;
+    }
+    const id = uuidv7();
+    void runGroupEdit({ kind: "create", id, name, selection }).then((result) => {
+      if (result && labelId) void runGroupEdit({ kind: "move", labelId, groupId: id });
     });
   }
 
+  const groupForm = groupEditor && (
+    <WorkspaceLabelGroupEditor
+      key={groupEditor.group?.id ?? "new-group"}
+      group={groupEditor.group}
+      groups={groups}
+      onCancel={() => setGroupEditor(undefined)}
+      onSave={saveGroup}
+    />
+  );
   const editForm = editor && (
     <WorkspaceLabelEditor
       key={editor.label?.id ?? "create"}
       initial={editor.initial}
       creating={!editor.label}
+      groups={groups}
       focusDescription={editor.focusDescription}
       findDuplicate={(name) =>
         canonical.find(
@@ -170,7 +205,7 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     />
   );
 
-  if (!isReady)
+  if (!isReady || !groupsReady)
     return (
       <p role="status" className="text-body text-fg-muted">
         Loading labels…
@@ -178,7 +213,25 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     );
 
   return (
-    <section aria-label="Workspace labels" className="flex flex-col gap-1.5">
+    <section
+      aria-label="Workspace labels"
+      className="flex flex-col gap-1.5"
+      onKeyDown={(event) => {
+        if (
+          !groupNotice?.operationId ||
+          !(event.metaKey || event.ctrlKey) ||
+          event.shiftKey ||
+          event.key.toLowerCase() !== "z" ||
+          isTaskComposingKey(event) ||
+          (event.target instanceof HTMLElement &&
+            event.target.closest("input, textarea, [contenteditable=true]"))
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        void runGroupEdit({ kind: "undo", operationId: groupNotice.operationId });
+      }}
+    >
       <div className="flex items-center justify-end gap-2">
         <div className="relative max-w-44 min-w-0 flex-1">
           <Search
@@ -209,6 +262,15 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
         </div>
         <Button
           type="button"
+          variant="secondary"
+          size="small"
+          onClick={() => setGroupEditor({})}
+          disabled={groups.length >= TASK_LABEL_GROUP_LIMIT}
+        >
+          New group
+        </Button>
+        <Button
+          type="button"
           variant="accent"
           size="small"
           onClick={() => startCreate()}
@@ -221,128 +283,99 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
         <p className="m-0 text-label text-fg-muted">{WORKSPACE_TASK_LABEL_LIMIT_MESSAGE}</p>
       )}
       {editor && !editor.label && editForm}
-      {matching.length > 0 && (
+      {groupEditor && !groupEditor.group && groupForm}
+      {(matching.length > 0 || sections.length > 0) && (
         <>
           <div aria-hidden="true" className={cn(ROW_GRID, "h-6 text-label text-fg-subtle")}>
             <span className="col-start-4 text-right max-sm:col-start-3">Tasks</span>
             <span className="truncate">Last changed</span>
           </div>
-          <ul className="m-0 list-none p-0">
-            {matching.map((label) => {
-              const count = counts.get(label.id) ?? 0;
-              const editorOpen = editor?.label?.id === label.id;
-              const editorFor = (focusDescription: boolean) =>
-                setEditor({ initial: label, label, focusDescription });
-              const author =
-                label.updatedBy === currentAccountId ? "You" : memberNames.get(label.updatedBy);
-              return (
-                <li key={label.id} aria-label={label.name}>
-                  {editorOpen ? (
-                    editForm
-                  ) : (
-                    <div className={cn(ROW_GRID, "min-h-9 rounded-row hover:bg-fill-faint")}>
-                      <Popover
-                        open={colorOpen === label.id}
-                        onOpenChange={(open) => setColorOpen(open ? label.id : null)}
-                      >
-                        <PopoverTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="small"
-                            iconOnly
-                            aria-label={`Color of ${label.name}: ${labelColorName(label.color)}`}
-                            className="size-6"
-                          >
-                            <TaskLabelDot color={label.color} />
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent
-                          align="start"
-                          aria-label={`Color of ${label.name}`}
-                          className="w-auto p-2"
-                        >
-                          <LabelColorPalette
-                            grid
-                            color={label.color}
-                            onChange={(color) => {
-                              setColorOpen(null);
-                              update({ id: label.id, color });
-                            }}
-                          />
-                        </PopoverContent>
-                      </Popover>
-                      <button
-                        type="button"
-                        title={label.name}
-                        onClick={() => editorFor(false)}
-                        className={cn(CELL_BUTTON, "font-medium")}
-                      >
-                        {label.name}
-                      </button>
-                      <button
-                        type="button"
-                        title={label.description || "Add when to use it"}
-                        onClick={() => editorFor(true)}
-                        className={cn(
-                          CELL_BUTTON,
-                          "text-label text-fg-muted",
-                          !label.description && "text-fg-subtle",
-                          "max-sm:col-span-full max-sm:row-start-2 max-sm:pl-9",
-                        )}
-                      >
-                        {label.description || "Add when to use it"}
-                      </button>
-                      <Link
-                        {...workspaceLabelTasksLink(workspace.id, label.id)}
-                        aria-label={`${count} ${count === 1 ? "Task" : "Tasks"} with ${label.name}`}
-                        className="rounded-row text-right text-label text-fg-muted tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-line-focus"
-                      >
-                        {count}
-                      </Link>
-                      <time
-                        dateTime={new Date(label.updatedAt).toISOString()}
-                        title={new Date(label.updatedAt).toLocaleString()}
-                        className={MEMBER_DATE}
-                      >
-                        {author && author + ", "}
-                        {formatTaskDetailDate(label.updatedAt)}
-                      </time>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="small"
-                            iconOnly
-                            aria-label={`Actions for ${label.name}`}
-                            className="size-6"
-                          >
-                            <Ellipsis aria-hidden="true" className="size-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => editorFor(false)}>
-                            Rename
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => setColorOpen(label.id)}>
-                            Change color
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          {[
+            ...sections,
+            ...(ungrouped.length > 0 ? [{ group: undefined, labels: ungrouped }] : []),
+          ].map(({ group, labels }) => (
+            <div key={group ? "group-" + group.id : "ungrouped"}>
+              {group ? (
+                groupEditor?.group?.id === group.id ? (
+                  groupForm
+                ) : (
+                  <WorkspaceLabelGroupHeading
+                    group={group}
+                    count={labels.length}
+                    onRename={() => setGroupEditor({ group })}
+                    onSelection={(selection) => {
+                      void runGroupEdit({ kind: "selection", id: group.id, selection });
+                    }}
+                    onDelete={() => {
+                      void runGroupEdit({ kind: "delete", id: group.id });
+                    }}
+                  />
+                )
+              ) : (
+                groups.length > 0 && (
+                  <h3 className="m-0 flex h-8 items-center gap-2 rounded-row bg-fill-faint px-3 text-body font-semibold">
+                    Other labels{" "}
+                    <span className="text-label font-normal text-fg-subtle tabular-nums">
+                      {labels.length}
+                    </span>
+                  </h3>
+                )
+              )}
+              <ul className="m-0 list-none p-0">
+                {labels.map((label) => {
+                  const count = counts.get(label.id) ?? 0;
+                  const editorOpen = editor?.label?.id === label.id;
+                  const editorFor = (focusDescription: boolean) =>
+                    setEditor({ initial: label, label, focusDescription });
+                  const author =
+                    label.updatedBy === currentAccountId ? "You" : memberNames.get(label.updatedBy);
+                  return (
+                    <li key={label.id} aria-label={label.name}>
+                      {editorOpen ? (
+                        editForm
+                      ) : (
+                        <WorkspaceLabelSettingsRow
+                          label={label}
+                          workspaceId={workspace.id}
+                          count={count}
+                          author={author}
+                          colorOpen={colorOpen === label.id}
+                          onEdit={editorFor}
+                          onColorOpen={(open) => setColorOpen(open ? label.id : null)}
+                          onColor={(color) => update({ id: label.id, color })}
+                          menuItems={
+                            <WorkspaceMoveLabelMenu
+                              groups={groups}
+                              label={label}
+                              onMove={(groupId) => {
+                                void runGroupEdit({ kind: "move", labelId: label.id, groupId });
+                              }}
+                              onCreate={() => setGroupEditor({ labelId: label.id })}
+                            />
+                          }
+                        />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </>
       )}
-      {!editor && matching.length === 0 && (
+      {!editor && !groupEditor && matching.length === 0 && (
         <div className="mt-32 flex flex-col items-center gap-3 text-center">
-          <p className="m-0 text-body text-fg-muted">
-            {query ? `No active label matches "${query}".` : "No labels yet"}
-          </p>
+          {query && (
+            <p className="m-0 text-body text-fg-muted">{`No active label matches "${query}".`}</p>
+          )}
+
+          {!query && canonical.length === 0 && (
+            <WorkspaceStarterLabelAction
+              onAdd={() => {
+                void runGroupEdit({ kind: "starter" });
+              }}
+            />
+          )}
           {query && (
             <Button
               type="button"
@@ -356,23 +389,21 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
           )}
         </div>
       )}
+      {groupNotice && (
+        <WorkspaceLabelGroupNotice
+          notice={groupNotice}
+          onUndo={(operationId) => {
+            void runGroupEdit({ kind: "undo", operationId });
+          }}
+          onDismiss={clearGroupNotice}
+        />
+      )}
       {notice && (
-        <div
-          role="alert"
-          className="absolute bottom-6 left-1/2 z-(--z-overlay) flex -translate-x-1/2 items-center gap-2 rounded-card bg-surface-popover px-3 py-2 text-body text-danger shadow-overlay ring-1 ring-line-overlay"
-        >
-          {notice}
-          <Button
-            type="button"
-            variant="ghost"
-            size="small"
-            iconOnly
-            aria-label="Dismiss notice"
-            onClick={() => setNotice("")}
-          >
-            <X aria-hidden="true" className="size-3" />
-          </Button>
-        </div>
+        <WorkspaceLabelGroupNotice
+          notice={{ title: notice }}
+          onUndo={() => undefined}
+          onDismiss={() => setNotice("")}
+        />
       )}
     </section>
   );

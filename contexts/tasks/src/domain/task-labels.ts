@@ -31,6 +31,27 @@ export function compareTaskLabels(
   return a.length - b.length;
 }
 
+type TaskLabelGroupOrder = ReadonlyMap<
+  string,
+  { readonly nameKey: string; readonly selection: "one" | "many" }
+>;
+
+export function compareGroupedTaskLabels(
+  left: Pick<TaskLabelReference, "nameKey" | "groupId">,
+  right: Pick<TaskLabelReference, "nameKey" | "groupId">,
+  groups?: TaskLabelGroupOrder,
+): number {
+  const groupOf = ({ groupId }: Pick<TaskLabelReference, "groupId">) => {
+    const group = groupId == null ? undefined : groups?.get(groupId);
+    return group?.selection === "one" ? group : undefined;
+  };
+  const leftGroup = groupOf(left);
+  const rightGroup = groupOf(right);
+  if (leftGroup && rightGroup)
+    return compareTaskLabels(leftGroup, rightGroup) || compareTaskLabels(left, right);
+  return Number(!!rightGroup) - Number(!!leftGroup) || compareTaskLabels(left, right);
+}
+
 export function resolveTaskLabel<T extends TaskLabelReference>(
   id: string,
   labels: ReadonlyMap<string, T>,
@@ -49,13 +70,16 @@ export function resolveTaskLabel<T extends TaskLabelReference>(
 export function resolveTaskLabels<T extends TaskLabelReference>(
   labelIds: readonly string[],
   labels: ReadonlyMap<string, T>,
+  groups?: TaskLabelGroupOrder,
 ): T[] {
   const resolved = new Map<string, T>();
   for (const id of labelIds) {
     const label = resolveTaskLabel(id, labels);
     if (label) resolved.set(label.id, label);
   }
-  return [...resolved.values()].sort(compareTaskLabels);
+  return [...resolved.values()].sort(
+    groups?.size ? (a, b) => compareGroupedTaskLabels(a, b, groups) : compareTaskLabels,
+  );
 }
 
 function singularForms(name: string): string[] {

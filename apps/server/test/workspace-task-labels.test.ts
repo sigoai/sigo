@@ -3,6 +3,7 @@ import {
   TASK_SYNC_COLLECTIONS,
   createTaskOptimistically,
   createTaskLabelOptimistically,
+  editTaskLabelGroupsOptimistically,
   updateTaskOptimistically,
   undoTaskLabelsOptimistically,
   taskLabelsCollectionDescriptor,
@@ -359,6 +360,25 @@ it("searches unopened Workspace labels, with alias-aware open counts and current
       sessions.push(session);
       await session.ready;
       await createLabel(session, "bug", "Bug");
+      await editTaskLabelGroupsOptimistically(
+        session,
+        {
+          kind: "create",
+          id: "type",
+          name: "Type",
+          selection: "one",
+        },
+        owner.accountId,
+      );
+      await editTaskLabelGroupsOptimistically(
+        session,
+        {
+          kind: "move",
+          labelId: "bug",
+          groupId: "type",
+        },
+        owner.accountId,
+      );
       await createLabel(session, "bug-alias", "ＢＵＧ");
       await createLabel(session, "bugs", "Bugs");
       await createTaskOptimistically(session, { title: "Open fix", labelIds: ["bug", "bug-alias"] })
@@ -380,6 +400,7 @@ it("searches unopened Workspace labels, with alias-aware open counts and current
           workspaceName: "Payments",
           labelId: "bug",
           name: "Bug",
+          groupName: "Type",
           openCount: 1,
         }),
         expect.objectContaining({
@@ -387,6 +408,19 @@ it("searches unopened Workspace labels, with alias-aware open counts and current
           labelId: "bugs",
           name: "Bugs",
           openCount: 0,
+        }),
+      ],
+    });
+    const groupEndpoint = new URL("/v1/workspaces/tasks/labels/search?q=Type", service.origin);
+    expect(
+      await (await accountFetch(service, guest.sessionToken)(new Request(groupEndpoint))).json(),
+    ).toEqual({
+      hits: [
+        expect.objectContaining({
+          workspaceId: payments.id,
+          labelId: "bug",
+          groupName: "Type",
+          openCount: 1,
         }),
       ],
     });

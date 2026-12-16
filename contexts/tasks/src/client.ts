@@ -58,3 +58,4 @@ export {
   undoTaskLabelsOptimistically,
   type CreateTaskLabelOptimisticallyInput,
 } from "./client/task-label-mutations.ts";
+export { editTaskLabelGroupsOptimistically } from "./client/task-label-groups.ts";

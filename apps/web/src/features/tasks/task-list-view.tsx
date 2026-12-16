@@ -339,6 +339,8 @@ function TaskListLoaded({
           open: labelState.open,
           onOpenChange: labelState.setOpen,
           labels: labels.vocabulary,
+          groups: labels.groups,
+          groupOptions: labelState.index?.groupOptions,
           counts: filtered.labelCounts,
           onChange: (value) => changeFilters({ ...displayFilters, labels: value }),
           onClear: () => changeFilters({ ...displayFilters, labels: undefined }),
@@ -347,7 +349,7 @@ function TaskListLoaded({
 
       {onlyClosed && (
         <p className="m-0 px-6 py-1.5 text-body text-fg-muted">
-          {closedTaskFilterMessage(labelState.filter, labels.byId)}
+          {closedTaskFilterMessage(labelState.filter, labels.byId, labels.groups)}
         </p>
       )}
       {layout === "kanban" && filtered.totalCount > 0 ? (

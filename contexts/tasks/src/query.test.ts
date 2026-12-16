@@ -71,6 +71,44 @@ describe("Direct sub-task progress", () => {
 describe("Task local query engine", () => {
   const now = Date.UTC(2026, 11, 11, 12, 0, 0); // 2026-12-11
 
+  it("matches a group as any of its effective labels and counts a Task only once", () => {
+    const bug = { id: "bug", nameKey: "bug", groupId: "type", mergedIntoId: null, deletedAt: null };
+    const labels = buildTaskLabelIndex(
+      [
+        bug,
+        { ...bug, id: "bug-alias", groupId: null, mergedIntoId: "bug" },
+        { ...bug, id: "feature", nameKey: "feature" },
+        { ...bug, id: "safari", nameKey: "safari", groupId: null },
+      ],
+      new Map([["type", {}]]),
+    );
+    const tasks = [
+      makeTask({ id: "bug", labelIds: ["bug-alias", "safari"] }),
+      makeTask({ id: "both", labelIds: ["bug", "feature", "safari"] }),
+      makeTask({ id: "feature", labelIds: ["feature"] }),
+      makeTask({ id: "safari", labelIds: ["safari"] }),
+    ];
+    const group = { groupId: "type" };
+    const all = queryTasks({
+      tasks,
+      labelIndex: labels,
+      filters: { labels: { any: [], all: [group, "safari"], none: [] } },
+    });
+    expect(all.groups.flatMap(({ tasks: entries }) => entries.map(({ id }) => id))).toEqual([
+      "bug",
+      "both",
+    ]);
+    expect(all.labelCounts.get(labels.groupOptions?.get(group.groupId) ?? null)).toBe(3);
+    const none = queryTasks({
+      tasks,
+      labelIndex: labels,
+      filters: { labels: { any: [], all: [], none: [group] } },
+    });
+    expect(none.groups.flatMap(({ tasks: entries }) => entries.map(({ id }) => id))).toEqual([
+      "safari",
+    ]);
+  });
+
   it("combines label modes and counts each open Task under the other filters", () => {
     const bug = { id: "bug", nameKey: "bug", mergedIntoId: null, deletedAt: null };
     const labels = buildTaskLabelIndex([

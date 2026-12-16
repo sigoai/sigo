@@ -64,7 +64,7 @@ export function taskLabelPaletteItem(label: TaskLabelSearchHit): PaletteItem {
     title: label.name,
     subtitle: label.groupName ? label.workspaceName + " · " + label.groupName : label.workspaceName,
     accessories: { label: { color: label.color, openCount: label.openCount } },
-    searchTerms: [],
+    searchTerms: label.groupName ? [label.groupName] : [],
     primaryCommand: OPEN_LABEL_TASKS_COMMAND,
     enterable: false,
   };

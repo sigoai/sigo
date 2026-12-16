@@ -10,7 +10,10 @@ import { z } from "zod";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
-const labelOptionsSchema = z.array(z.string().min(1).max(64).nullable()).max(501);
+const labelId = z.string().min(1).max(64);
+const labelOptionsSchema = z
+  .array(z.union([labelId, z.null(), z.object({ groupId: labelId })]))
+  .max(551);
 const labelFilterSchema = z.object({
   any: labelOptionsSchema,
   all: labelOptionsSchema,

@@ -3,6 +3,7 @@ import {
   EMPTY_TASK_LABEL_FILTER,
   normalizeTaskLabelFilter,
   type TaskLabelFilter,
+  type TaskLabelGroupRow,
   type TaskLabelRow,
 } from "@sigo/tasks/contract";
 import { useEffect, useMemo, useState } from "react";
@@ -30,8 +31,11 @@ export function useTaskListLabelFilter({
     linkedLabelId !== undefined ||
     value.any.length + value.all.length + value.none.length > 0;
   const index = useMemo(
-    () => (needsIndex && labels.isReady ? buildTaskLabelIndex(labels.vocabulary) : undefined),
-    [needsIndex, labels.isReady, labels.vocabulary],
+    () =>
+      needsIndex && labels.isReady
+        ? buildTaskLabelIndex(labels.vocabulary, labels.groups)
+        : undefined,
+    [needsIndex, labels.isReady, labels.vocabulary, labels.groups],
   );
   const normalized = useMemo(() => index && normalizeTaskLabelFilter(value, index), [index, value]);
   useEffect(() => {
@@ -59,12 +63,13 @@ export function useTaskListLabelFilter({
 export function closedTaskFilterMessage(
   filter: TaskLabelFilter,
   labels: ReadonlyMap<string, TaskLabelRow>,
+  groups: ReadonlyMap<string, TaskLabelGroupRow>,
 ): string {
   const id =
     filter.any.length === 1 && filter.all.length + filter.none.length === 0
       ? filter.any[0]
       : undefined;
-  const label = typeof id === "string" ? labels.get(id) : undefined;
+  const label = typeof id === "string" ? labels.get(id) : id ? groups.get(id.groupId) : undefined;
   return label
     ? "No open Task has " + label.name + ". These are completed or canceled."
     : "No open Tasks match these filters. These are completed or canceled.";
