@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:3dab77935c58d71b`
+- Source hash: `sha256:da3a9a29e1cf5f80`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | empty / results / spaces / spaces-switching / actions / inside / pane-name / pane-commands | "empty" |
+| `view` | enum | empty / results / spaces / spaces-switching / actions / inside / pane-name / pane-commands / labels-mixed / labels-similar / labels-long / labels-empty | "empty" |
 | `explainerResults` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -29,6 +29,8 @@ Manifest records (`docs/design/manifest.json`):
 | view=pane-commands | desktop | partial | 0 |
 | view=pane-name | web | partial | 1 |
 | view=pane-commands | web | partial | 0 |
+| view=labels-mixed / labels-similar / labels-long / labels-empty | desktop | not-started | 0 |
+| view=labels-mixed / labels-similar / labels-long / labels-empty | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
 
@@ -50,6 +52,14 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 | view=pane-name | light | `DeskPalette/view-pane-name.light.png` |
 | view=pane-commands | dark | `DeskPalette/view-pane-commands.dark.png` |
 | view=pane-commands | light | `DeskPalette/view-pane-commands.light.png` |
+| view=labels-mixed | dark | `DeskPalette/view-labels-mixed.dark.png` |
+| view=labels-mixed | light | `DeskPalette/view-labels-mixed.light.png` |
+| view=labels-similar | dark | `DeskPalette/view-labels-similar.dark.png` |
+| view=labels-similar | light | `DeskPalette/view-labels-similar.light.png` |
+| view=labels-long | dark | `DeskPalette/view-labels-long.dark.png` |
+| view=labels-long | light | `DeskPalette/view-labels-long.light.png` |
+| view=labels-empty | dark | `DeskPalette/view-labels-empty.dark.png` |
+| view=labels-empty | light | `DeskPalette/view-labels-empty.light.png` |
 
 ## Shared components
 
@@ -57,7 +67,7 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-`
+`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--label-blue`, `--label-red`, `--label-yellow`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -69,7 +79,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - each `{{chips}}` as `c`
     - span role=“button” aria-label=“{{c.aria}}” “{{c.label}}”
   - label “Search”
-  - input type=“text” placeholder=“{{placeholder}}”
+  - input role=“combobox” aria-expanded=“{{resultsExpanded}}” type=“text” placeholder=“{{placeholder}}”
   - div role=“listbox” aria-label=“{{listLabel}}”
     - each `{{groups}}` as `g`
       - “{{g.label}}”
@@ -85,8 +95,11 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{r.metaHit}}”
           - “{{r.metaPost}}”
           - “{{r.meta}}”
+          - if `{{r.hasOpenCount}}` “{{r.openCount}}”
           - “{{r.kind}}”
           - kbd “{{r.kbd}}”
+  - if `{{showEmpty}}`
+    - div role=“status” “No results found”
   - if `{{showActions}}`
     - div role=“menu” aria-label=“Actions for sigo”
       - “sigo”
@@ -103,12 +116,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Search”
+- “No results found”
 - “Actions for sigo”
 - “sigo”
 - “Search actions”
 
 ### Script (default data and state-switched copy)
 
+- “open Task”
+- “open Tasks”
+- “Payments ·”
+- “Payments”
+- “Label”
+- “Results”
+- “↑↓ Select”
+- “↵ Open filtered All tasks”
+- “esc Clear”
 - “Search or run a command”
 - “Recent, Needs you, and Favorites”
 - “Recent”
@@ -133,11 +156,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “B”
 - “Add phone”
 - “Command”
-- “↑↓ Select”
 - “↵ Open”
 - “⌘K Actions”
 - “esc Close”
-- “Results”
 - “claude —”
 - “SIG”
 - “O-13 wrap-up”
@@ -147,7 +168,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sig”
 - “n out”
 - “⌘↵ Open in new window”
-- “esc Clear”
 - “Who”
 - “s a feature flag”
 - “Explainer”
@@ -199,6 +219,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “(keep running)”
 - “⌘W”
 - “↵ Run”
+- “Checkout”
+- “Area”
+- “PAY-40 Safari”
+- “Payments · In progress”
+- “PAY-46 Apple Pay on web”
+- “Payments · Planned”
+- “Bug”
+- “Type”
+- “needs reproduction”
+- “Needs reproduction”
+- “on a physical iPhone or iPad”
+- “Stripe v2”
 - “Open”
 - “Open in new window”
 - “New tab here”

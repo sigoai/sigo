@@ -58,7 +58,13 @@ date: 2026-12-16
 - Grouped by label, the list is flat and hides completed and canceled Tasks unless `Show completed` is on. The end of the list says how many are hidden and offers the switch.
 - On Kanban, dragging a card to another column swaps the source label for the target one. Dragging from `No labels` adds; dragging to it removes the source label. The slot in the target column says the change before the card is dropped: `Swap Bug for Improvement`, `Add Bug`, `Remove Copy`.
 - The `No labels` column stays at the right edge while the others scroll, so a Task can be sorted from it, and a label removed, without dragging across the whole board.
-- The Command palette finds labels by name and opens the list filtered by that label.
+
+### Command palette
+
+- A typed query searches active label names in Workspaces the member can access. Labels share the single `Results` list with Tasks and other kinds, using the match tiers and ranking in [0130](./0130-command-palette-states.md). Exact names rank above prefixes, so `Bug` comes before `Bugs`. Label counts do not affect rank, and the relative order of other result kinds stays the same. Archived, deleted, and merged source labels are omitted. Archived labels remain available in the list filter.
+- A label result uses the same color dot as the picker. Its name is followed by its Workspace and group, when present. The trailing count is the number of open Tasks with that label in the Workspace, including Tasks with assignments that resolve to that label after a merge. Count each Task once, before list filters, and exclude accepted, canceled, duplicate, and deleted Tasks. A zero count remains selectable. The row ends with the `Label` kind. Long names end with an ellipsis when clipped, with the full name available on hover and to assistive technology.
+- The keyboard highlight uses the shared Results row treatment. With a label selected, the Enter hint reads `Open filtered All tasks`. Enter opens its Workspace's `All tasks` with a single `Labels any of` filter for that label. If no label matches, other matching results stay visible. If nothing matches, the palette shows `No results found`.
+- `DeskPalette` shows shared Payments fixtures from `LabelPicker` and `DeskTaskList`: `Checkout` alongside matching Tasks, `Bug` and `Bugs`, the long reproduction label, and an empty result for the archived `Stripe v2` label.
 
 ### Selecting several Tasks
 
@@ -139,4 +145,4 @@ The settings page, the list, and Kanban were drawn next (SIGO-928).
 
 ## Corresponding check rules
 
-Pending check: none yet; relies on design review. The picker is drawn once, in `LabelPicker`, and other boards import it. Boards, each in light and dark: `DeskWorkspaceLabels`, `DeskTaskList` (picker, filter, label grouping, label Kanban, bulk bar), `DeskTaskDetail` (picker, chips, agent activity line), and `DeskNewTask` (suggested labels). They share one vocabulary and the same Tasks, so a name, color, or count that differs between them is a mistake.
+Pending check: none yet; relies on design review. The picker is drawn once, in `LabelPicker`, and other boards import it. Boards, each in light and dark: `DeskWorkspaceLabels`, `DeskTaskList` (picker, filter, label grouping, label Kanban, bulk bar), `DeskTaskDetail` (picker, chips, agent activity line), `DeskNewTask` (suggested labels), and `DeskPalette` (label results). They share one vocabulary and the same Tasks, so a name, color, or count that differs between them is a mistake.
