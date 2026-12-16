@@ -1,12 +1,13 @@
 import {
   classifyTaskDueDate,
   shouldShowDueDateInRow,
+  resolveTaskLabels,
   type SubTaskProgress,
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { Calendar as CalendarIcon } from "lucide-react";
-import type { DragEventHandler } from "react";
+import type { DragEventHandler, ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
@@ -16,6 +17,8 @@ import {
   TaskPriorityIcon,
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
+import { TaskLabelChip } from "./task-label-chip.tsx";
+import { MoreTaskLabels, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import { TaskStatusPicker } from "./task-pickers.tsx";
 
@@ -32,6 +35,9 @@ export function TaskKanbanCard({
   onChangeStatus,
   onDragStart,
   onDragEnd,
+  labels,
+  excludedLabelId,
+  moveMenu,
 }: {
   readonly task: TaskRow;
   readonly status: TaskStatusRow;
@@ -44,12 +50,20 @@ export function TaskKanbanCard({
   readonly onOpen: () => void;
   readonly onChangeStatus: (id: string) => void;
   readonly onDragStart: DragEventHandler<HTMLElement>;
+  readonly labels?: WorkspaceTaskLabels | undefined;
+  readonly excludedLabelId?: string | undefined;
+  readonly moveMenu?: ReactNode;
   readonly onDragEnd: DragEventHandler<HTMLElement>;
 }) {
   const due =
     task.dueDate && shouldShowDueDateInRow(task.dueDate, now)
       ? formatShortDueDate(task.dueDate)
       : null;
+  const assigned = labels
+    ? resolveTaskLabels(task.labelIds, labels.byId, labels.groups).filter(
+        ({ id }) => id !== excludedLabelId,
+      )
+    : [];
   return (
     <article
       draggable={canMutate}
@@ -78,6 +92,7 @@ export function TaskKanbanCard({
             }
           />
         )}
+        {moveMenu}
         <TaskOwnerAvatar name={ownerName} size="sm" />
       </div>
       {parent && <TaskParentTitle parent={parent} className="max-w-full text-label" />}
@@ -92,6 +107,14 @@ export function TaskKanbanCard({
       >
         {task.title}
       </a>
+      {assigned.length > 0 && (
+        <div className="relative z-10 flex flex-wrap items-center gap-1">
+          {assigned.slice(0, 3).map((label) => (
+            <TaskLabelChip key={label.id} label={label} />
+          ))}
+          {assigned.length > 3 && <MoreTaskLabels labels={assigned.slice(3)} />}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         <SubTaskProgressChip
           progress={progress}

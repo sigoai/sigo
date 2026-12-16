@@ -23,6 +23,7 @@ const seedTasksInputSchema = z.object({
   projectId: z.uuid().optional(),
   nested: z.boolean().optional(),
   labels: z.boolean().optional(),
+  extraLabels: z.number().int().min(0).max(498).optional(),
 });
 
 const STATUS_CYCLE = [
@@ -52,6 +53,7 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
     readonly projectId?: string | undefined;
     readonly nested?: boolean | undefined;
     readonly labels?: boolean | undefined;
+    readonly extraLabels?: number | undefined;
   }): Promise<{ readonly seeded: number; readonly seq: number }> {
     await this.syncRosterFromD1(input.workspaceId);
     const now = Date.now();
@@ -79,6 +81,21 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
             now,
           );
         }
+      }
+      const extraLabels = input.extraLabels ?? 0;
+      for (let index = 0; index < extraLabels; index += 1) {
+        const name = `Vocabulary ${String(index).padStart(3, "0")}`;
+        sql.exec(
+          `INSERT INTO task_labels (id, name, name_key, color, created_by, updated_by, created_at, updated_at)
+           VALUES (?, ?, ?, 'label-violet', ?, ?, ?, ?)`,
+          `perf-vocabulary-${index}`,
+          name,
+          name.toLowerCase(),
+          primaryOwner,
+          primaryOwner,
+          now,
+          now,
+        );
       }
       for (let index = 1; index <= input.count; index += 1) {
         const statusId = STATUS_CYCLE[(index - 1) % STATUS_CYCLE.length] ?? "status_planned";
@@ -132,6 +149,13 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
             id,
             id,
             id,
+          );
+        }
+        if (extraLabels > 0) {
+          sql.exec(
+            "INSERT INTO task_label_assignments (task_id, label_id) VALUES (?, ?)",
+            id,
+            `perf-vocabulary-${index % extraLabels}`,
           );
         }
         if (input.projectId && statusId === "status_accepted") {
