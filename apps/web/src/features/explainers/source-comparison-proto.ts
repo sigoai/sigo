@@ -159,7 +159,9 @@ export async function openSourceComparisonChannelRequest(
       })),
     });
   } catch (error) {
-    return json(503, { code: isDaemonRpcError(error) ? error.domainCode : "source_unavailable" });
+    return json(503, {
+      code: (isDaemonRpcError(error) && error.domainCode) || "source_unavailable",
+    });
   } finally {
     rpc.dispose();
   }

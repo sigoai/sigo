@@ -1,6 +1,7 @@
 import type { Message } from "@bufbuild/protobuf";
 import type { Session, Stream, StreamPriority } from "@sigo/secure-channel";
 
+import { openCallScope, raceAbort } from "./call-scope.ts";
 import { decodeProto } from "./codec.ts";
 import { DaemonRpcError, isDaemonRpcError } from "./errors.ts";
 import {
@@ -17,6 +18,7 @@ export interface RpcHandlerContext {
   readonly method: string;
   readonly deadlineMs: number;
   readonly traceId: string;
+  /** Aborts when the call is reset, the session closes, or the deadline expires. */
   readonly signal: AbortSignal;
 }
 
@@ -34,9 +36,16 @@ export interface ServerPushOptions {
   readonly compressible?: boolean;
 }
 
+interface ReplyWriter {
+  /** Send one message frame; rejects without sending once the call is cancelled or expired. */
+  send(frame: Uint8Array<ArrayBuffer>): Promise<void>;
+  /** Settles when no message frame is in flight, so the trailer can follow. */
+  idle(): Promise<void>;
+}
+
 type RegisteredHandler = {
   readonly kind: "unary" | "server_streaming" | "client_streaming" | "bidi_streaming";
-  readonly run: (stream: Stream, ctx: RpcHandlerContext) => Promise<void>;
+  readonly run: (stream: Stream, ctx: RpcHandlerContext, replies: ReplyWriter) => Promise<void>;
 };
 
 export interface DaemonRpcServer {
@@ -98,6 +107,20 @@ async function sendTrailerAndClose(
   }
 }
 
+function createReplyWriter(stream: Stream, signal: AbortSignal): ReplyWriter {
+  let inFlight: Promise<void> = Promise.resolve();
+  return {
+    async send(frame) {
+      signal.throwIfAborted();
+      inFlight = stream.send(frame);
+      await inFlight;
+    },
+    async idle() {
+      await inFlight.catch(() => undefined);
+    },
+  };
+}
+
 async function sendErrorTrailer(stream: Stream, error: unknown): Promise<void> {
   if (stream.signal.aborted) return;
   if (isDaemonRpcError(error)) {
@@ -117,18 +140,32 @@ async function sendErrorTrailer(stream: Stream, error: unknown): Promise<void> {
 async function* decodeRequestStream<I extends Message>(
   stream: Stream,
   schema: ProtoMessageSchema<I>,
+  signal: AbortSignal,
 ): AsyncGenerator<I, void, undefined> {
-  for await (const bytes of stream.messages) {
-    yield decodeProto(schema, bytes);
+  const iterator = stream.messages[Symbol.asyncIterator]();
+  let ended = false;
+  try {
+    for (;;) {
+      const next = await raceAbort(iterator.next(), signal);
+      if (next.done) {
+        ended = true;
+        return;
+      }
+      yield decodeProto(schema, next.value);
+    }
+  } finally {
+    // Returning the mux iterator resets the stream, which would discard the deadline trailer.
+    if (!ended && !signal.aborted) await iterator.return?.();
   }
 }
 
 async function readSingleRequest<I extends Message>(
   stream: Stream,
   schema: ProtoMessageSchema<I>,
+  signal: AbortSignal,
 ): Promise<I> {
   let received: I | undefined;
-  for await (const item of decodeRequestStream(stream, schema)) {
+  for await (const item of decodeRequestStream(stream, schema, signal)) {
     if (received !== undefined) {
       throw new DaemonRpcError(
         StatusCode.INVALID_ARGUMENT,
@@ -167,25 +204,28 @@ export function createDaemonRpcServer(session: Session): DaemonRpcServer {
       return;
     }
 
-    const signal =
-      header.deadlineMs > 0
-        ? AbortSignal.any([stream.signal, AbortSignal.timeout(header.deadlineMs)])
-        : stream.signal;
-
+    const scope = openCallScope(header.method, stream.signal, header.deadlineMs);
+    const replies = createReplyWriter(stream, scope.signal);
     const ctx: RpcHandlerContext = {
       streamId: stream.id,
       method: header.method,
       deadlineMs: header.deadlineMs,
       traceId: header.traceId,
-      signal,
+      signal: scope.signal,
     };
 
+    let failure: { readonly error: unknown } | undefined;
     try {
-      await entry.run(stream, ctx);
-      await sendTrailerAndClose(stream, StatusCode.OK);
+      await raceAbort(entry.run(stream, ctx, replies), scope.signal);
     } catch (error) {
-      await sendErrorTrailer(stream, error);
+      failure = { error };
     }
+    // A handler reacting to the abort may settle first; expiry still decides the outcome.
+    if (scope.expired) failure = { error: scope.signal.reason };
+    scope.dispose();
+    await replies.idle();
+    if (failure) await sendErrorTrailer(stream, failure.error);
+    else await sendTrailerAndClose(stream, StatusCode.OK);
   }
 
   const offStream = session.onStream((stream) => {
@@ -196,12 +236,10 @@ export function createDaemonRpcServer(session: Session): DaemonRpcServer {
     handleUnary(method, handler) {
       handlers.set(method.path, {
         kind: "unary",
-        async run(stream, ctx) {
-          const request = await readSingleRequest(stream, method.input);
+        async run(stream, ctx, replies) {
+          const request = await readSingleRequest(stream, method.input, ctx.signal);
           const reply = await handler(request, ctx);
-          if (!ctx.signal.aborted) {
-            await stream.send(encodeMessageFrame(method.output, reply));
-          }
+          await replies.send(encodeMessageFrame(method.output, reply));
         },
       });
     },
@@ -209,11 +247,10 @@ export function createDaemonRpcServer(session: Session): DaemonRpcServer {
     handleServerStream(method, handler) {
       handlers.set(method.path, {
         kind: "server_streaming",
-        async run(stream, ctx) {
-          const request = await readSingleRequest(stream, method.input);
+        async run(stream, ctx, replies) {
+          const request = await readSingleRequest(stream, method.input, ctx.signal);
           for await (const item of handler(request, ctx)) {
-            if (ctx.signal.aborted) return;
-            await stream.send(encodeMessageFrame(method.output, item));
+            await replies.send(encodeMessageFrame(method.output, item));
           }
         },
       });
@@ -222,11 +259,9 @@ export function createDaemonRpcServer(session: Session): DaemonRpcServer {
     handleClientStream(method, handler) {
       handlers.set(method.path, {
         kind: "client_streaming",
-        async run(stream, ctx) {
-          const reply = await handler(decodeRequestStream(stream, method.input), ctx);
-          if (!ctx.signal.aborted) {
-            await stream.send(encodeMessageFrame(method.output, reply));
-          }
+        async run(stream, ctx, replies) {
+          const reply = await handler(decodeRequestStream(stream, method.input, ctx.signal), ctx);
+          await replies.send(encodeMessageFrame(method.output, reply));
         },
       });
     },
@@ -234,10 +269,12 @@ export function createDaemonRpcServer(session: Session): DaemonRpcServer {
     handleBidiStream(method, handler) {
       handlers.set(method.path, {
         kind: "bidi_streaming",
-        async run(stream, ctx) {
-          for await (const item of handler(decodeRequestStream(stream, method.input), ctx)) {
-            if (ctx.signal.aborted) return;
-            await stream.send(encodeMessageFrame(method.output, item));
+        async run(stream, ctx, replies) {
+          for await (const item of handler(
+            decodeRequestStream(stream, method.input, ctx.signal),
+            ctx,
+          )) {
+            await replies.send(encodeMessageFrame(method.output, item));
           }
         },
       });

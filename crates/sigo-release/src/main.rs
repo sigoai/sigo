@@ -8,11 +8,55 @@ use std::process::ExitCode;
 
 use serde::Serialize;
 use sigo_release::{
-    ArchiveLimits, MANIFEST_SCHEMA_VERSION, PackOptions, ReleaseArtifact, ReleaseKeyPair,
-    ReleaseManifest, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform, VerifyOptions,
-    format_rfc3339_utc, now_unix_secs, pack_release_archive, sign_manifest,
+    ArchiveLimits, MANIFEST_SCHEMA_VERSION, PackOptions, ReleaseArtifact, ReleaseError,
+    ReleaseKeyPair, ReleaseManifest, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
+    VerifyOptions, format_rfc3339_utc, now_unix_secs, pack_release_archive, sign_manifest,
     verify_and_extract_archive, verify_manifest,
 };
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+
+#[derive(Debug, thiserror::Error)]
+enum CliError {
+    #[error("{0}")]
+    Usage(String),
+    #[error(transparent)]
+    Release(#[from] ReleaseError),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+impl From<&str> for CliError {
+    fn from(message: &str) -> Self {
+        Self::Usage(message.to_owned())
+    }
+}
+
+impl From<String> for CliError {
+    fn from(message: String) -> Self {
+        Self::Usage(message)
+    }
+}
+
+impl IntoDomainError for CliError {
+    fn into_domain_error(self) -> DomainError {
+        match self {
+            Self::Usage(message) => {
+                DomainError::new(ErrorKind::InvalidArgument, "invalid_request", message)
+            }
+            Self::Release(err) => err.into_domain_error(),
+            Self::Json(err) => DomainError::new(
+                ErrorKind::InvalidArgument,
+                "invalid_request",
+                err.to_string(),
+            ),
+            Self::Io(err) => {
+                DomainError::new(ErrorKind::Internal, "internal_error", err.to_string())
+            }
+        }
+    }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,17 +87,17 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(msg) => {
-            eprintln!("sigo-release error: {msg}");
+        Err(err) => {
+            eprintln!("sigo-release error: {}", DomainError::from(err));
             ExitCode::FAILURE
         }
     }
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn run(args: &[String]) -> Result<(), CliError> {
     let Some((cmd, rest)) = args.split_first() else {
         print_usage();
-        return Err("missing subcommand".to_owned());
+        return Err("missing subcommand".into());
     };
     match cmd.as_str() {
         "keygen" => cmd_keygen(),
@@ -67,7 +111,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         other => {
             print_usage();
-            Err(format!("unknown subcommand: {other}"))
+            Err(format!("unknown subcommand: {other}").into())
         }
     }
 }
@@ -88,20 +132,17 @@ fn print_usage() {
     );
 }
 
-fn cmd_keygen() -> Result<(), String> {
-    let (keypair, pkcs8_base64) = ReleaseKeyPair::generate().map_err(|e| e.to_string())?;
+fn cmd_keygen() -> Result<(), CliError> {
+    let (keypair, pkcs8_base64) = ReleaseKeyPair::generate()?;
     let out = KeygenOutput {
         public_key: keypair.public_key_base64url(),
         pkcs8_base64,
     };
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?
-    );
+    println!("{}", serde_json::to_string_pretty(&out)?);
     Ok(())
 }
 
-fn cmd_pack(args: &[String]) -> Result<(), String> {
+fn cmd_pack(args: &[String]) -> Result<(), CliError> {
     let mut binary: Option<PathBuf> = None;
     let mut web_dir: Option<PathBuf> = None;
     let mut output: Option<PathBuf> = None;
@@ -118,7 +159,7 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
             "--output" => {
                 output = Some(PathBuf::from(next_value(args, &mut i, "--output")?));
             }
-            other => return Err(format!("unknown option for pack: {other}")),
+            other => return Err(format!("unknown option for pack: {other}").into()),
         }
         i += 1;
     }
@@ -127,8 +168,7 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
         executable_path: binary.ok_or("missing --binary")?,
         web_assets_dir: web_dir.ok_or("missing --web-dir")?,
         output_path: output.ok_or("missing --output")?,
-    })
-    .map_err(|e| e.to_string())?;
+    })?;
 
     let out = PackOutput {
         archive: packed.output_path.to_string_lossy().into_owned(),
@@ -136,14 +176,11 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
         sha256: packed.sha256,
         entry_count: packed.entry_count,
     };
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?
-    );
+    println!("{}", serde_json::to_string_pretty(&out)?);
     Ok(())
 }
 
-fn cmd_sign(args: &[String]) -> Result<(), String> {
+fn cmd_sign(args: &[String]) -> Result<(), CliError> {
     let mut version: Option<String> = None;
     let mut ttl_days: u64 = 30;
     let mut output: Option<PathBuf> = None;
@@ -170,18 +207,18 @@ fn cmd_sign(args: &[String]) -> Result<(), String> {
                         .map_err(|_| "invalid --now")?,
                 );
             }
-            other => return Err(format!("unknown option for sign: {other}")),
+            other => return Err(format!("unknown option for sign: {other}").into()),
         }
         i += 1;
     }
 
     let version_str = version.ok_or("missing --version")?;
-    SemVer::parse(&version_str).map_err(|e| e.to_string())?;
+    SemVer::parse(&version_str)?;
     if ttl_days == 0 || ttl_days > 365 {
-        return Err("--ttl-days must be between 1 and 365".to_owned());
+        return Err("--ttl-days must be between 1 and 365".into());
     }
     if artifact_specs.is_empty() {
-        return Err("at least one --artifact <platform-arch>=<path> is required".to_owned());
+        return Err("at least one --artifact <platform-arch>=<path> is required".into());
     }
     let output_path = output.ok_or("missing --output")?;
 
@@ -189,13 +226,13 @@ fn cmd_sign(args: &[String]) -> Result<(), String> {
         .ok()
         .filter(|s| !s.is_empty())
         .ok_or("SIGO_RUNTIME_SIGNING_KEY environment variable is required")?;
-    let keypair = ReleaseKeyPair::from_pkcs8_base64(&signing_key).map_err(|e| e.to_string())?;
+    let keypair = ReleaseKeyPair::from_pkcs8_base64(&signing_key)?;
 
     if let Ok(expected_pub) = env::var("SIGO_RUNTIME_PUBLIC_KEY")
         && !expected_pub.trim().is_empty()
         && expected_pub.trim() != keypair.public_key_base64url()
     {
-        return Err("SIGO_RUNTIME_SIGNING_KEY does not match SIGO_RUNTIME_PUBLIC_KEY".to_owned());
+        return Err("SIGO_RUNTIME_SIGNING_KEY does not match SIGO_RUNTIME_PUBLIC_KEY".into());
     }
 
     let mut artifacts = Vec::with_capacity(artifact_specs.len());
@@ -210,8 +247,7 @@ fn cmd_sign(args: &[String]) -> Result<(), String> {
             .and_then(|n| n.to_str())
             .ok_or_else(|| format!("invalid archive filename: {path_str}"))?
             .to_owned();
-        let (bytes, sha256) =
-            sigo_release::archive::file_size_and_sha256(archive_path).map_err(|e| e.to_string())?;
+        let (bytes, sha256) = sigo_release::archive::file_size_and_sha256(archive_path)?;
         artifacts.push(ReleaseArtifact {
             platform,
             arch,
@@ -234,7 +270,7 @@ fn cmd_sign(args: &[String]) -> Result<(), String> {
         artifacts,
     };
 
-    let envelope = sign_manifest(&manifest, &keypair).map_err(|e| e.to_string())?;
+    let envelope = sign_manifest(&manifest, &keypair)?;
     verify_manifest(
         &envelope,
         &keypair.public_key_base64url(),
@@ -242,17 +278,16 @@ fn cmd_sign(args: &[String]) -> Result<(), String> {
             now_unix_secs: Some(published),
             installed_version: None,
         },
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
 
     if let Some(parent) = output_path.parent()
         && !parent.as_os_str().is_empty()
     {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        fs::create_dir_all(parent)?;
     }
-    let mut encoded = serde_json::to_string_pretty(&envelope).map_err(|e| e.to_string())?;
+    let mut encoded = serde_json::to_string_pretty(&envelope)?;
     encoded.push('\n');
-    fs::write(&output_path, encoded).map_err(|e| e.to_string())?;
+    fs::write(&output_path, encoded)?;
 
     let summary = VerifyOutput {
         version: manifest.version,
@@ -260,14 +295,11 @@ fn cmd_sign(args: &[String]) -> Result<(), String> {
         expires_at: manifest.expires_at,
         artifacts: manifest.artifacts.len(),
     };
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
-    );
+    println!("{}", serde_json::to_string_pretty(&summary)?);
     Ok(())
 }
 
-fn cmd_verify(args: &[String]) -> Result<(), String> {
+fn cmd_verify(args: &[String]) -> Result<(), CliError> {
     let mut manifest_path: Option<PathBuf> = None;
     let mut public_key: Option<String> = None;
     let mut installed_version: Option<SemVer> = None;
@@ -284,10 +316,11 @@ fn cmd_verify(args: &[String]) -> Result<(), String> {
                 public_key = Some(next_value(args, &mut i, "--public-key")?.to_owned());
             }
             "--installed-version" => {
-                installed_version = Some(
-                    SemVer::parse(next_value(args, &mut i, "--installed-version")?)
-                        .map_err(|e| e.to_string())?,
-                );
+                installed_version = Some(SemVer::parse(next_value(
+                    args,
+                    &mut i,
+                    "--installed-version",
+                )?)?);
             }
             "--now" => {
                 now_override = Some(
@@ -299,15 +332,13 @@ fn cmd_verify(args: &[String]) -> Result<(), String> {
             "--archive" => {
                 archive_specs.push(next_value(args, &mut i, "--archive")?.to_owned());
             }
-            other => return Err(format!("unknown option for verify: {other}")),
+            other => return Err(format!("unknown option for verify: {other}").into()),
         }
         i += 1;
     }
 
-    let manifest_raw = fs::read_to_string(manifest_path.ok_or("missing --manifest")?)
-        .map_err(|e| e.to_string())?;
-    let envelope: SignedManifestEnvelope =
-        serde_json::from_str(&manifest_raw).map_err(|e| e.to_string())?;
+    let manifest_raw = fs::read_to_string(manifest_path.ok_or("missing --manifest")?)?;
+    let envelope: SignedManifestEnvelope = serde_json::from_str(&manifest_raw)?;
     let pub_key = public_key.ok_or("missing --public-key")?;
     let manifest = verify_manifest(
         &envelope,
@@ -316,19 +347,15 @@ fn cmd_verify(args: &[String]) -> Result<(), String> {
             now_unix_secs: now_override,
             installed_version,
         },
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
 
     for spec in &archive_specs {
         let (target_str, path_str) = spec
             .split_once('=')
             .ok_or_else(|| format!("expected <platform-arch>=<path>, got {spec}"))?;
         let (platform, arch) = parse_target(target_str)?;
-        let artifact = manifest
-            .artifact_for(platform, arch)
-            .map_err(|e| e.to_string())?;
-        sigo_release::verify_archive_digest(Path::new(path_str), artifact)
-            .map_err(|e| e.to_string())?;
+        let artifact = manifest.artifact_for(platform, arch)?;
+        sigo_release::verify_archive_digest(Path::new(path_str), artifact)?;
     }
 
     let summary = VerifyOutput {
@@ -337,14 +364,11 @@ fn cmd_verify(args: &[String]) -> Result<(), String> {
         expires_at: manifest.expires_at,
         artifacts: manifest.artifacts.len(),
     };
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
-    );
+    println!("{}", serde_json::to_string_pretty(&summary)?);
     Ok(())
 }
 
-fn cmd_extract(args: &[String]) -> Result<(), String> {
+fn cmd_extract(args: &[String]) -> Result<(), CliError> {
     let mut manifest_path: Option<PathBuf> = None;
     let mut public_key: Option<String> = None;
     let mut target_str: Option<String> = None;
@@ -368,10 +392,11 @@ fn cmd_extract(args: &[String]) -> Result<(), String> {
             }
             "--dest" => dest_dir = Some(PathBuf::from(next_value(args, &mut i, "--dest")?)),
             "--installed-version" => {
-                installed_version = Some(
-                    SemVer::parse(next_value(args, &mut i, "--installed-version")?)
-                        .map_err(|e| e.to_string())?,
-                );
+                installed_version = Some(SemVer::parse(next_value(
+                    args,
+                    &mut i,
+                    "--installed-version",
+                )?)?);
             }
             "--now" => {
                 now_override = Some(
@@ -380,15 +405,13 @@ fn cmd_extract(args: &[String]) -> Result<(), String> {
                         .map_err(|_| "invalid --now")?,
                 );
             }
-            other => return Err(format!("unknown option for extract: {other}")),
+            other => return Err(format!("unknown option for extract: {other}").into()),
         }
         i += 1;
     }
 
-    let manifest_raw = fs::read_to_string(manifest_path.ok_or("missing --manifest")?)
-        .map_err(|e| e.to_string())?;
-    let envelope: SignedManifestEnvelope =
-        serde_json::from_str(&manifest_raw).map_err(|e| e.to_string())?;
+    let manifest_raw = fs::read_to_string(manifest_path.ok_or("missing --manifest")?)?;
+    let envelope: SignedManifestEnvelope = serde_json::from_str(&manifest_raw)?;
     let pub_key = public_key.ok_or("missing --public-key")?;
     let manifest = verify_manifest(
         &envelope,
@@ -397,20 +420,16 @@ fn cmd_extract(args: &[String]) -> Result<(), String> {
             now_unix_secs: now_override,
             installed_version,
         },
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
 
     let (platform, arch) = parse_target(&target_str.ok_or("missing --target")?)?;
-    let artifact = manifest
-        .artifact_for(platform, arch)
-        .map_err(|e| e.to_string())?;
+    let artifact = manifest.artifact_for(platform, arch)?;
     let extracted = verify_and_extract_archive(
         &archive_path.ok_or("missing --archive")?,
         artifact,
         &dest_dir.ok_or("missing --dest")?,
         ArchiveLimits::default(),
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
 
     println!(
         "{}",
@@ -425,19 +444,16 @@ fn cmd_extract(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn next_value<'a>(args: &'a [String], index: &mut usize, flag: &str) -> Result<&'a str, String> {
+fn next_value<'a>(args: &'a [String], index: &mut usize, flag: &str) -> Result<&'a str, CliError> {
     *index += 1;
     args.get(*index)
         .map(String::as_str)
-        .ok_or_else(|| format!("missing value for {flag}"))
+        .ok_or_else(|| format!("missing value for {flag}").into())
 }
 
-fn parse_target(raw: &str) -> Result<(TargetPlatform, TargetArch), String> {
+fn parse_target(raw: &str) -> Result<(TargetPlatform, TargetArch), CliError> {
     let (p, a) = raw
         .split_once('-')
         .ok_or_else(|| format!("invalid target '{raw}', expected <darwin|linux>-<arm64|x64>"))?;
-    Ok((
-        TargetPlatform::parse(p).map_err(|e| e.to_string())?,
-        TargetArch::parse(a).map_err(|e| e.to_string())?,
-    ))
+    Ok((TargetPlatform::parse(p)?, TargetArch::parse(a)?))
 }
