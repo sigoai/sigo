@@ -31,6 +31,17 @@ export const TERMINAL_UNAVAILABLE_DOMAIN_CODE = "terminal_unavailable";
 export const PREVIEW_UNAVAILABLE_DOMAIN_CODE = "preview_unavailable";
 export const DELIVERY_UNAVAILABLE_DOMAIN_CODE = "delivery_unavailable";
 export const NOT_FOUND_DOMAIN_CODE = "not_found";
+export const HASH_MISMATCH_DOMAIN_CODE = "hash_mismatch";
+export const DECRYPTION_FAILED_DOMAIN_CODE = "decryption_failed";
+export const INVALID_BUNDLE_DOMAIN_CODE = "invalid_bundle";
+export const TASK_NOT_FOUND_DOMAIN_CODE = "task_not_found";
+export const DELEGATED_ANSWER_NOT_FOUND_DOMAIN_CODE = "delegated_answer_not_found";
+export const PROOF_NOT_FOUND_DOMAIN_CODE = "proof_not_found";
+export const SKILL_NOT_FOUND_DOMAIN_CODE = "skill_not_found";
+export const OFFICIAL_SKILL_READ_ONLY_DOMAIN_CODE = "official_skill_read_only";
+export const CHECKOUT_SKILL_READ_ONLY_DOMAIN_CODE = "checkout_skill_read_only";
+export const SLUG_CONFLICT_DOMAIN_CODE = "slug_conflict";
+export const INVALID_SKILL_DOMAIN_CODE = "invalid_skill";
 
 export class DaemonRpcError extends Error {
   readonly status: StatusCode;

@@ -8,6 +8,68 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
+# Single source of dependency versions and baseline features for every native crate (ADR-0080).
+# Heavy TLS, crypto, and async crates turn default features off here, so a member can only add the
+# features it needs. The WASM terminal renderer (packages/terminal-renderer) stays independent.
+[workspace.dependencies]
+herdr-client = { version = "0.1.0", path = "crates/herdr-client" }
+sigo-channel = { version = "0.1.0", path = "crates/sigo-channel" }
+sigo-daemon = { version = "0.1.0", path = "crates/sigo-daemon" }
+sigo-explainer-capture = { version = "0.1.0", path = "crates/sigo-explainer-capture" }
+sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }
+sigo-records = { version = "0.1.0", path = "crates/sigo-records" }
+sigo-release = { version = "0.1.0", path = "crates/sigo-release" }
+sigo-runtime = { version = "0.1.0", path = "crates/sigo-runtime" }
+sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
+sigo-store = { version = "0.1.0", path = "crates/sigo-store" }
+sigo-types = { version = "0.1.0", path = "crates/sigo-types" }
+
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+base64 = "0.22"
+clap = "4"
+ego-tree = "0.11"
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false }
+hex = "0.4"
+html5ever = "0.40"
+http = "1"
+libc = "0.2"
+libmimalloc-sys = { version = "0.1", default-features = false }
+mimalloc = { version = "0.1", default-features = false }
+# Dev-dependency only (ADR-0085). Keep its `rand` line equal to the one tungstenite resolves to.
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+prost = "0.14"
+prost-build = "0.14"
+prost-types = "0.14"
+protox = "0.10"
+reqwest = { version = "0.12", default-features = false }
+rusqlite = { version = "0.44", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false }
+secret-service = { version = "6", default-features = false }
+serde = "1"
+serde_json = "1"
+sha2 = "0.11"
+tar = { version = "0.4", default-features = false }
+thiserror = "2"
+tokio = { version = "1", default-features = false }
+tokio-tungstenite = { version = "0.30", default-features = false }
+tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false }
+unicode-width = "0.2"
+url = "2"
+uuid = "1"
+webpki-roots = "1"
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+
+# cargo-machete does not scan build scripts or macro expansions; list only those cases here.
+[workspace.metadata.cargo-machete]
+ignored = [
+  "prost-build", # crates/sigo-protocol/build.rs
+  "protox", # crates/sigo-protocol/build.rs
+  "wasm-bindgen-futures", # expanded from `#[wasm_bindgen] async fn` in the terminal renderer
+]
+
 [workspace.lints.clippy]
 dbg_macro = "warn"
 todo = "warn"
@@ -31,3 +93,10 @@ opt-level = 3
 
 [profile.release.package.sigo-terminal-renderer]
 opt-level = 3
+
+# Symbol-bearing diagnostic build for cargo-bloat. It writes to `target/[<triple>/]bloat`, so it
+# never replaces the stripped release executable (ADR-0080).
+[profile.bloat]
+inherits = "release"
+strip = "debuginfo"
+lto = "thin"

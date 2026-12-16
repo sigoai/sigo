@@ -2,19 +2,19 @@ import type {
   BotConversationItem as ProtoBotConversationItem,
   BotDocument as ProtoBotDocument,
   BotSummary as ProtoBotSummary,
-  ProtoAnswerDecisionCardResponse,
-  ProtoCreateBotResponse,
-  ProtoDeleteBotResponse,
-  ProtoGetBotDocumentResponse,
-  ProtoGetBotResponse,
-  ProtoListBotsResponse,
-  ProtoMarkBotReadResponse,
-  ProtoReplyDecisionCardResponse,
-  ProtoSaveBotDocumentResponse,
-  ProtoSendBotMessageResponse,
-  ProtoStopBotTurnResponse,
-  ProtoStreamBotsResponse,
-  ProtoUpdateBotResponse,
+  AnswerDecisionCardResponse as ProtoAnswerDecisionCardResponse,
+  CreateBotResponse as ProtoCreateBotResponse,
+  DeleteBotResponse as ProtoDeleteBotResponse,
+  GetBotDocumentResponse as ProtoGetBotDocumentResponse,
+  GetBotResponse as ProtoGetBotResponse,
+  ListBotsResponse as ProtoListBotsResponse,
+  MarkBotReadResponse as ProtoMarkBotReadResponse,
+  ReplyDecisionCardResponse as ProtoReplyDecisionCardResponse,
+  SaveBotDocumentResponse as ProtoSaveBotDocumentResponse,
+  SendBotMessageResponse as ProtoSendBotMessageResponse,
+  StopBotTurnResponse as ProtoStopBotTurnResponse,
+  StreamBotsResponse,
+  UpdateBotResponse as ProtoUpdateBotResponse,
 } from "@sigo/daemon-protocol";
 
 import {
@@ -362,9 +362,7 @@ export type DecodedProtoBotStreamEvent = BotStreamEvent & {
   readonly protocolVersion?: number | undefined;
 };
 
-export function decodeProtoStreamBotsEvent(
-  frame: ProtoStreamBotsResponse,
-): DecodedProtoBotStreamEvent {
+export function decodeProtoStreamBotsEvent(frame: StreamBotsResponse): DecodedProtoBotStreamEvent {
   const parsed: unknown = JSON.parse(frame.eventJson);
   const event = botStreamEventSchema.parse(parsed);
   if (event.kind === "snapshot") {

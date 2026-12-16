@@ -226,3 +226,22 @@ fn cli_keygen_pack_sign_verify_extract_and_negative_checks() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn cli_reports_usage_and_release_errors_on_stderr() {
+    for (args, expected) in [
+        (
+            &["nope"][..],
+            "sigo-release error: unknown subcommand: nope\n",
+        ),
+        (
+            &["verify", "--installed-version", "x"],
+            "sigo-release error: invalid semantic version: x\n",
+        ),
+    ] {
+        let output = sigo_release_bin().args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.ends_with(expected), "{stderr}");
+    }
+}

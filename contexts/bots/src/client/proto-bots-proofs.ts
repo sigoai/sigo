@@ -1,11 +1,11 @@
 import {
   BotsService,
   type DaemonRpcClient,
-  type ProtoGetProofDiffResponse,
-  type ProtoListDeliveryProofsResponse,
-  type ProtoOpenLivePreviewResponse,
-  type ProtoSubmitDeliveryProofResponse,
-  type ProtoWakeLivePreviewResponse,
+  type GetProofDiffResponse as ProtoGetProofDiffResponse,
+  type ListDeliveryProofsResponse as ProtoListDeliveryProofsResponse,
+  type OpenLivePreviewResponse as ProtoOpenLivePreviewResponse,
+  type SubmitDeliveryProofResponse as ProtoSubmitDeliveryProofResponse,
+  type WakeLivePreviewResponse,
 } from "@sigo/daemon-protocol";
 
 import {
@@ -78,7 +78,7 @@ export function decodeProtoGetProofDiffResponse(
 }
 
 export function decodeProtoOpenLivePreviewResponse(
-  proto: ProtoOpenLivePreviewResponse | ProtoWakeLivePreviewResponse,
+  proto: ProtoOpenLivePreviewResponse | WakeLivePreviewResponse,
 ): OpenLivePreviewResponse {
   if (proto.ok) {
     return openLivePreviewResponseSchema.parse({

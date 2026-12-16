@@ -13,9 +13,9 @@ import {
   PushDeliveryState,
   PushPlatform,
   StatusCode,
-  type ProtoOpenInboxFromPushRequest,
-  type ProtoOpenInboxFromPushResponse,
-  type ProtoPushDeliveryStatus,
+  type OpenInboxFromPushRequest,
+  type OpenInboxFromPushResponse,
+  type PushDeliveryStatus,
 } from "@sigo/daemon-protocol";
 import type { Session } from "@sigo/secure-channel";
 import {
@@ -87,7 +87,7 @@ function decodeDeliveryState(
   }
 }
 
-function decodeDeliveryStatus(delivery: ProtoPushDeliveryStatus): ProtoDeliveryStatusResult {
+function decodeDeliveryStatus(delivery: PushDeliveryStatus): ProtoDeliveryStatusResult {
   return {
     state: decodeDeliveryState(delivery.state),
     readAt: delivery.hasReadAt ? delivery.readAt : null,
@@ -95,7 +95,7 @@ function decodeDeliveryStatus(delivery: ProtoPushDeliveryStatus): ProtoDeliveryS
   };
 }
 
-function decodeOpenResponse(response: ProtoOpenInboxFromPushResponse): ProtoInboxOpenResponse {
+function decodeOpenResponse(response: OpenInboxFromPushResponse): ProtoInboxOpenResponse {
   const delivery = response.delivery ? decodeDeliveryStatus(response.delivery) : undefined;
   switch (response.status) {
     case InboxOpenStatus.CURRENT: {
@@ -217,7 +217,7 @@ export async function openProtoInboxFromPush(
 ): Promise<ProtoInboxOpenResponse> {
   const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
-    let requestTarget: ProtoOpenInboxFromPushRequest["target"];
+    let requestTarget: OpenInboxFromPushRequest["target"];
     if ("deliveryId" in target) {
       requestTarget = { case: "deliveryId", value: target.deliveryId };
     } else if ("request" in target) {

@@ -10,6 +10,10 @@ Proto definitions live under `proto/sigo/<context>/v1/` and are managed by `buf`
 - `pnpm proto:lint` — runs `buf lint` (`STANDARD` rules).
 - `pnpm proto:breaking` — runs `buf breaking` against `origin/main` (skips cleanly before `proto/` lands on `main`).
 
+## Package Entrypoint
+
+`src/index.ts` re-exports the generated index (`src/gen/index.ts`) together with the codec, framing, error, and RPC runtime exports. Do not add hand-written domain re-export files. Generated names carry no prefix, so consumers alias collisions in their own import, for example `import { type BotSummary as ProtoBotSummary } from "@sigo/daemon-protocol"`.
+
 ## Wire Framing Over `@sigo/secure-channel` Mux
 
 Each RPC call runs on one mux `Stream` (client calls use odd stream IDs; server-initiated early-data streams use even stream IDs):
@@ -24,6 +28,12 @@ Each RPC call runs on one mux `Stream` (client calls use odd stream IDs; server-
 ## 64-Bit Integer Policy (`[jstype = JS_NUMBER]`)
 
 Fields annotated with `[jstype = JS_NUMBER]` (for example `OpenHeader.deadline_ms`, `DaemonDescriptor.pid`, `DaemonDescriptor.started_at_ms`) stay standard 64-bit integers on the wire (idiomatic `i64`/`u64` in Rust `prost`) while encoding and decoding directly to JavaScript `number` without allocating `BigInt` objects on Hermes. Values outside `Number.isSafeInteger` fail closed with `RangeError`.
+
+## Deadlines and Correlation
+
+- `deadlineMs` is enforced on both ends. The server races the handler against it: on expiry it aborts `ctx.signal`, drops later message frames, and sends `Trailer(StatusCode.DEADLINE_EXCEEDED)`. A message already being written finishes first.
+- The client resets the stream and throws `DaemonRpcError` with `StatusCode.DEADLINE_EXCEEDED` when its own timer expires. An explicit `signal.abort(reason)` rejects with the caller's `reason`.
+- The client fills `OpenHeader.trace_id` with a random 16-hex correlation ID when `traceId` is omitted or empty.
 
 ## Client & Test Transport
 

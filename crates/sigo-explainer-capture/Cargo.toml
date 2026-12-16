@@ -7,21 +7,19 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-base64 = "0.22"
-ego-tree = "0.11"
-html5ever = "0.40"
-reqwest = { version = "0.12", default-features = false, features = [
-  "rustls-tls-webpki-roots-no-provider",
-] }
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-sha2 = "0.10"
-thiserror = "2"
-tokio = { version = "1", features = ["net", "time"] }
-url = "2"
-webpki-roots = "1"
+base64.workspace = true
+ego-tree.workspace = true
+html5ever.workspace = true
+reqwest = { workspace = true, features = ["rustls-tls-webpki-roots-no-provider"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "time"] }
+url.workspace = true
+webpki-roots.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

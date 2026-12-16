@@ -9,10 +9,10 @@ import {
   isDaemonRpcError,
   StatusCode,
   TicketState,
-  type ProtoAccountLinkLogin,
-  type ProtoLinkedAccountInfo,
-  type ProtoPendingApproval,
-  type ProtoTrustedDevice,
+  type AccountLinkLogin,
+  type LinkedAccountInfo,
+  type PendingApproval as ProtoPendingApproval,
+  type TrustedDevice as ProtoTrustedDevice,
 } from "@sigo/daemon-protocol";
 
 import { accountLinkStatusSchema, type AccountLinkStatus } from "../contract.ts";
@@ -93,8 +93,8 @@ export function mapTicketState(
 }
 
 export function decodeProtoAccountLinkStatus(
-  linked: ProtoLinkedAccountInfo | undefined,
-  login: ProtoAccountLinkLogin | undefined,
+  linked: LinkedAccountInfo | undefined,
+  login: AccountLinkLogin | undefined,
 ): AccountLinkStatus {
   return accountLinkStatusSchema.parse({
     linked: linked
@@ -137,6 +137,8 @@ export function mapProtoAccessError(error: unknown): ProtoHttpReply {
       return { status: 409, body: { error: code || "conflict" } };
     case StatusCode.UNAVAILABLE:
       return { status: 503, body: { error: code || "service_unavailable" } };
+    case StatusCode.DEADLINE_EXCEEDED:
+      return { status: 504, body: { error: code || "timeout" } };
     default:
       return { status: 500, body: { error: code || "rpc_error" } };
   }

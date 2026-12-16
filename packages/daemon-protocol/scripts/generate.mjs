@@ -109,6 +109,16 @@ function messageOverrides(message, affectedMessages) {
   return overrides;
 }
 
+function enumsInMessage(message) {
+  return [...message.nestedEnums, ...message.nestedMessages.flatMap(enumsInMessage)];
+}
+
+// protobuf-es joins enclosing message names with underscores, as in `Request_Choice`.
+function generatedEnumName(enumeration) {
+  const packageName = enumeration.file.proto.package;
+  return enumeration.typeName.slice(packageName.length + 1).replaceAll(".", "_");
+}
+
 const binDir = path.join(repoRoot, "node_modules", ".bin");
 execFileSync(resolveBufBin(), ["generate"], {
   cwd: repoRoot,
@@ -168,8 +178,11 @@ for (const { rel, descFile } of files) {
   const valueImports = [];
   const typeImports = [];
 
-  for (const enumeration of descFile.enums) {
-    valueImports.push(enumeration.name, `${enumeration.name}Schema`);
+  const enumNames = [...descFile.enums, ...descFile.messages.flatMap(enumsInMessage)].map(
+    generatedEnumName,
+  );
+  for (const enumName of enumNames) {
+    valueImports.push(enumName, `${enumName}Schema`);
   }
   for (const message of descFile.messages) {
     valueImports.push(`${message.name}Schema as Raw${message.name}Schema`);
@@ -186,8 +199,8 @@ for (const { rel, descFile } of files) {
     lines.push(`import type { ${typeImports.join(", ")} } from "${importPath}";`);
   }
 
-  for (const enumeration of descFile.enums) {
-    body.push(`export { ${enumeration.name}, ${enumeration.name}Schema };`);
+  for (const enumName of enumNames) {
+    body.push(`export { ${enumName}, ${enumName}Schema };`);
   }
 
   for (const message of descFile.messages) {

@@ -7,10 +7,10 @@ import {
   WorktreeBranchPlanKind,
   WorktreeCatalogKind,
   WorktreeIntentKind,
-  type ProtoAgentLimitEntry,
-  type ProtoGetAgentAvailabilityResponse,
-  type ProtoGetWorktreeCatalogResponse,
-  type ProtoWorktreeIntent,
+  type AgentLimitEntry,
+  type GetAgentAvailabilityResponse,
+  type GetWorktreeCatalogResponse,
+  type WorktreeIntent as ProtoWorktreeIntent,
 } from "@sigo/daemon-protocol";
 import {
   WORKTREE_CATALOG_PATH,
@@ -142,7 +142,7 @@ function decodeWorktreeIntent(intent: ProtoWorktreeIntent | undefined): Worktree
   }
 }
 
-export function decodeWorktreeCatalog(reply: ProtoGetWorktreeCatalogResponse): WorktreeCatalog {
+export function decodeWorktreeCatalog(reply: GetWorktreeCatalogResponse): WorktreeCatalog {
   if (reply.kind === WorktreeCatalogKind.NOT_GIT || !reply.source) {
     return { kind: "not-git" };
   }
@@ -181,9 +181,7 @@ function decodePresetAvailability(value: AgentPresetAvailability): "available" |
   return value === AgentPresetAvailability.AVAILABLE ? "available" : "missing";
 }
 
-export function decodeAgentAvailability(
-  reply: ProtoGetAgentAvailabilityResponse,
-): AgentAvailability {
+export function decodeAgentAvailability(reply: GetAgentAvailabilityResponse): AgentAvailability {
   return {
     claude: decodePresetAvailability(reply.claude),
     codex: decodePresetAvailability(reply.codex),
@@ -203,7 +201,7 @@ function decodeLimitWindowKind(kind: AgentLimitWindowKind): AgentLimitWindow["ki
   }
 }
 
-export function decodeAgentLimitEntry(entry: ProtoAgentLimitEntry): AgentLimitReading {
+export function decodeAgentLimitEntry(entry: AgentLimitEntry): AgentLimitReading {
   if (entry.state === AgentLimitState.UNREPORTED) {
     return { state: "unreported", reportedAt: entry.reportedAtMs };
   }

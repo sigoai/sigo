@@ -4,8 +4,8 @@ import {
   CorePowerState,
   CoreSelectOutcome,
   createDaemonRpcClient,
-  type ProtoCoreLogEntry,
-  type ProtoGetCoreStateResponse,
+  type CoreLogEntry as ProtoCoreLogEntry,
+  type GetCoreStateResponse,
 } from "@sigo/daemon-protocol";
 import type { Session } from "@sigo/secure-channel";
 
@@ -33,7 +33,7 @@ const PROTO_CORE_PATHS = new Set<string>([
   LOCAL_ENVIRONMENT_PATH,
 ]);
 
-function decodeCoreState(response: ProtoGetCoreStateResponse): CoreState {
+function decodeCoreState(response: GetCoreStateResponse): CoreState {
   const report = response.current;
   const sourceKind =
     report?.source?.kind === "explicit" ||

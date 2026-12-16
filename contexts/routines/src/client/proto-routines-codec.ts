@@ -5,12 +5,12 @@ import {
   ScheduleTriggerSchema,
   WebhookTriggerInputSchema,
   type MessageInit,
-  type ProtoConditionStateSnapshot,
-  type ProtoRoutineOutputRecord,
-  type ProtoRoutineSummary,
-  type ProtoRoutineTrigger,
-  type ProtoRoutineTriggerInput,
-  type ProtoSealedWebhookDelivery,
+  type ConditionStateSnapshot as ProtoConditionStateSnapshot,
+  type RoutineOutputRecord as ProtoRoutineOutputRecord,
+  type RoutineSummary as ProtoRoutineSummary,
+  type RoutineTrigger as ProtoRoutineTrigger,
+  type RoutineTriggerInput as ProtoRoutineTriggerInput,
+  type SealedWebhookDelivery,
 } from "@sigo/daemon-protocol";
 import { z } from "zod";
 
@@ -107,7 +107,7 @@ export function encodeProtoTriggerInput(
 
 export function encodeProtoSealedDelivery(
   delivery: IngestSealedWebhookRequest["delivery"],
-): MessageInit<ProtoSealedWebhookDelivery> {
+): MessageInit<SealedWebhookDelivery> {
   return {
     deliveryId: delivery.deliveryId,
     routeId: delivery.routeId,

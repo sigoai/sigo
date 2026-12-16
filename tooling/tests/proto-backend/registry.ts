@@ -2,7 +2,7 @@ import {
   CoreHealthState,
   CoreSourceKind,
   RelayHealthState,
-} from "../../../packages/daemon-protocol/src/gen/index.ts";
+} from "../../../packages/daemon-protocol/src/index.ts";
 import { connectProtoLocalDaemon, openProtoLocalRecordsChannel } from "./local-client.ts";
 import { openProtoLoopbackRecordsChannel } from "./records.ts";
 import { ProtoBackendNotImplementedError } from "./switch.ts";

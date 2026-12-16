@@ -1,10 +1,10 @@
 import {
   BotSnapshotsService,
   type DaemonRpcClient,
-  type ProtoExportMigrationResponse,
-  type ProtoGetSnapshotKeyResponse,
-  type ProtoImportMigrationResponse,
-  type ProtoPublishSnapshotsResponse,
+  type ExportMigrationResponse,
+  type GetSnapshotKeyResponse,
+  type ImportMigrationResponse,
+  type PublishSnapshotsResponse,
 } from "@sigo/daemon-protocol";
 
 import {
@@ -33,7 +33,7 @@ export const PROTO_BOT_SNAPSHOT_PATHS: ReadonlySet<string> = new Set([
 ]);
 
 export function decodeProtoGetSnapshotKeyResponse(
-  proto: ProtoGetSnapshotKeyResponse,
+  proto: GetSnapshotKeyResponse,
 ): BotSnapshotKeyResponse {
   return botSnapshotKeyResponseSchema.parse({
     environmentId: proto.environmentId,
@@ -43,7 +43,7 @@ export function decodeProtoGetSnapshotKeyResponse(
 }
 
 export function decodeProtoPublishSnapshotsResponse(
-  proto: ProtoPublishSnapshotsResponse,
+  proto: PublishSnapshotsResponse,
 ): PublishBotSnapshotsResponse {
   return publishBotSnapshotsResponseSchema.parse({
     published: proto.published,
@@ -53,7 +53,7 @@ export function decodeProtoPublishSnapshotsResponse(
 }
 
 export function decodeProtoExportMigrationResponse(
-  proto: ProtoExportMigrationResponse,
+  proto: ExportMigrationResponse,
 ): ExportBotMigrationResponse {
   if (proto.status === "active_tasks_running") {
     return exportBotMigrationResponseSchema.parse({
@@ -79,7 +79,7 @@ export function decodeProtoExportMigrationResponse(
 }
 
 export function decodeProtoImportMigrationResponse(
-  proto: ProtoImportMigrationResponse,
+  proto: ImportMigrationResponse,
 ): ImportBotMigrationResponse {
   if (!proto.bot) {
     throw new BotConversationError("invalid_response");
