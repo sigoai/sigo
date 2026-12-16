@@ -50,6 +50,10 @@ pub(super) struct Attempt {
     pub device_id: Option<String>,
     #[serde(default)]
     pub source: Option<Provenance>,
+    #[serde(default)]
+    pub is_code_check: bool,
+    #[serde(default)]
+    pub has_comment_quotes: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -481,6 +485,8 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
+            is_code_check: false,
+            has_comment_quotes: false,
         };
         {
             let db = open(&state).unwrap();
@@ -520,6 +526,8 @@ mod tests {
             answered.outcome = Some(FollowUpOutcome::Answered {
                 answer: "Explicit answer".into(),
                 responder: Some(FollowUpResponder::NewAgent),
+                checked: false,
+                checked_commit: None,
             });
             assert!(save(&db, scope, &attempt, &answered).unwrap());
             assert!(!save(&db, scope, &attempt, &prior).unwrap());
@@ -570,6 +578,8 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
+            is_code_check: false,
+            has_comment_quotes: false,
         };
         let bundle = directory(&state)
             .unwrap()
@@ -760,6 +770,8 @@ mod tests {
             outcome: Some(FollowUpOutcome::Answered {
                 answer: "First answer".into(),
                 responder: Some(FollowUpResponder::OriginalConversation),
+                checked: false,
+                checked_commit: None,
             }),
             reported: true,
             bundle_cleaned: true,
@@ -769,6 +781,8 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
+            is_code_check: false,
+            has_comment_quotes: false,
         };
         let second = Attempt {
             claim: FollowUpClaim {
@@ -793,6 +807,8 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
+            is_code_check: false,
+            has_comment_quotes: false,
         };
         let db = open(&state).unwrap();
         assert!(reserve(&db, scope, &first).unwrap());
@@ -830,6 +846,8 @@ mod tests {
             outcome: Some(FollowUpOutcome::Answered {
                 answer: "First answer".into(),
                 responder: Some(FollowUpResponder::OriginalConversation),
+                checked: false,
+                checked_commit: None,
             }),
             reported: true,
             bundle_cleaned: true,
@@ -839,6 +857,8 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
+            is_code_check: false,
+            has_comment_quotes: false,
         };
         // Even if a legacy WaitingForOriginal row had terminal/pane_created_at populated, for_pane ignores it.
         let waiting_second = Attempt {
@@ -861,6 +881,8 @@ mod tests {
             wait_started_ms: Some(1234),
             device_id: None,
             source: None,
+            is_code_check: false,
+            has_comment_quotes: false,
         };
         // New WaitingForOriginal attempts leave terminal/pane_created_at unset, so failing them also never binds the pane.
         let failed_wait = Attempt {
@@ -885,6 +907,8 @@ mod tests {
             wait_started_ms: Some(1234),
             device_id: None,
             source: None,
+            is_code_check: false,
+            has_comment_quotes: false,
         };
         let db = open(&state).unwrap();
         // Before any active follow-up, a waiting or failed-wait attempt never binds the pane (normal publish stays unblocked).

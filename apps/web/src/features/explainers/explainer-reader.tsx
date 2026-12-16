@@ -11,6 +11,7 @@ import { Button, cn } from "../../ui/index.ts";
 import { useOptionalWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
+import { findVersionCodeCheckState } from "./explainer-code-check.tsx";
 import { ExplainerComparison } from "./explainer-comparison.tsx";
 import { explainerShortDate } from "./explainer-deletion.tsx";
 import { ExplainerDiscussionContent } from "./explainer-discussion-content.tsx";
@@ -25,10 +26,11 @@ import { readExplainerMatch } from "./explainer-links.ts";
 import { ExplainerReaderActions } from "./explainer-reader-actions.tsx";
 import {
   OpeningExplainer,
-  ReaderTitle,
   ReaderCloseButton,
+  ReaderNewVersionBanner,
   ReaderOfflineStatus,
   ReaderPinButton,
+  ReaderTitle,
   type InsetReaderControls,
 } from "./explainer-reader-header.tsx";
 import { ExplainerSharePopover } from "./explainer-share-popover.tsx";
@@ -177,6 +179,10 @@ export function ExplainerReader({
   const viewingEarlier = chosen && version && chosen.version < version;
   const comparing = Boolean(displayed && compare && !offline);
   const comparisonBase = compareVersion ? compareBase : displayed;
+  const { latestChecked, activeCodeCheck } = findVersionCodeCheckState(
+    discussion.items,
+    displayed?.version,
+  );
   return (
     <section aria-label="Explainer reader" className="flex min-h-0 flex-1 flex-col">
       <header
@@ -219,6 +225,10 @@ export function ExplainerReader({
               access={access}
               version={displayed}
               offline={offline}
+              latestCheckedAt={latestChecked?.checkedAt}
+              latestCheckedCommit={latestChecked?.checkedCommit}
+              activeCodeCheck={activeCodeCheck}
+              onCodeCheckStarted={discussion.openRail}
             />
             <DiscussionButton
               count={discussion.items.length + comments.items.length}
@@ -299,7 +309,7 @@ export function ExplainerReader({
               displayed={displayed}
               discussion={discussion}
               comments={comments}
-              workspaceName={audience?.name}
+              audience={audience}
               onFrameEscape={inset?.close}
               inactive={comparing}
               searchMatch={match?.version === displayed.version ? match.text : undefined}
@@ -322,30 +332,12 @@ export function ExplainerReader({
               </div>
             )}
             {ready && !comparing && (
-              <div className="absolute start-1/2 top-3 flex h-9 -translate-x-1/2 items-center gap-2.5 rounded-capsule bg-surface-popover ps-3.5 pe-1.5 text-body font-medium text-fg-on-popover shadow-overlay ring-1 ring-line-overlay">
-                <span role="status" className="flex items-center gap-2.5 whitespace-nowrap">
-                  <span aria-hidden="true" className="size-1.5 rounded-capsule bg-accent" />v
-                  {ready.version} is ready
-                </span>
-                {!offline && (
-                  <Button
-                    size="small"
-                    variant="ghost"
-                    type="button"
-                    onClick={() => setCompare(ready)}
-                  >
-                    What changed
-                  </Button>
-                )}
-                <Button
-                  size="small"
-                  variant="accent"
-                  type="button"
-                  onClick={() => setSelected(ready)}
-                >
-                  Show
-                </Button>
-              </div>
+              <ReaderNewVersionBanner
+                version={ready.version}
+                offline={offline}
+                onCompare={() => setCompare(ready)}
+                onShow={() => setSelected(ready)}
+              />
             )}
           </>
         ) : summary?.deletedAt != null ? (

@@ -42,6 +42,6 @@ export async function handleSourceComparison(
   } else if (request.method !== "GET") {
     return Response.json({ code: "METHOD_NOT_ALLOWED" }, { status: 405 });
   }
-  const comparison = await store.sourceComparison(key.data, days);
-  return comparison === undefined ? missing() : Response.json({ comparison });
+  const status = await store.sourceComparisonStatus(key.data, days);
+  return status === undefined ? missing() : Response.json(status);
 }

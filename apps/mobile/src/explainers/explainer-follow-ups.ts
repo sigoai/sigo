@@ -12,7 +12,9 @@ import {
   type ExplainerOrigin,
   type ExplainerVersion,
   type FollowUp,
+  type FollowUpCommentQuote,
   type FollowUpIntent,
+  type FollowUpKind,
   type FollowUpLaunch,
   type FollowUpResponder,
   type FollowUpResponderProbeResponse,
@@ -103,6 +105,8 @@ type FollowUpChange =
       anchor: SelectionAnchor;
       computer: FollowUpComputer;
       followUpId: string;
+      followUpKind?: FollowUpKind | undefined;
+      commentQuotes?: FollowUpCommentQuote[] | undefined;
       expectedResponder?: FollowUpResponder | undefined;
     }
   | { kind: "withdraw"; followUp: FollowUp }
@@ -168,6 +172,8 @@ export function useMobileFollowUps(access: MobileExplainerAccess, id: string, en
                 sourceNoteDigest: mobileFollowUpDigest(input.body.sourceNote),
                 anchor: input.anchor,
                 question: input.question.trim(),
+                ...(input.followUpKind && { kind: input.followUpKind }),
+                ...(input.commentQuotes?.length && { commentQuotes: input.commentQuotes }),
               }
             : {
                 id,
@@ -179,6 +185,10 @@ export function useMobileFollowUps(access: MobileExplainerAccess, id: string, en
                 sourceNoteDigest: input.followUp.sourceNoteDigest,
                 anchor: input.followUp.anchor,
                 question: input.kind === "reply" ? input.reply.trim() : input.followUp.question,
+                ...(input.followUp.kind && { kind: input.followUp.kind }),
+                ...(input.followUp.commentQuotes?.length && {
+                  commentQuotes: input.followUp.commentQuotes,
+                }),
               };
         const origin =
           input.kind === "ask"
@@ -227,7 +237,29 @@ export function useMobileFollowUps(access: MobileExplainerAccess, id: string, en
       ]),
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
-  return { list, change };
+  const postComment = useMutation({
+    retry: false,
+    mutationFn: async ({ followUpId, threadId }: { followUpId: string; threadId: string }) => {
+      if (!enabled) throw new Error("Follow-ups are unavailable.");
+      const response = await mobileExplainerRequest(access, `${path}/${followUpId}/post-comment`, {
+        signal: AbortSignal.timeout(12_000),
+        payload: { threadId },
+      });
+      if (!response.ok) throw new Error("Could not post this answer to the comment.");
+      return followUpSchema.parse(await response.json());
+    },
+    onSuccess: (item) => {
+      client.setQueryData<FollowUp[]>(key, (items = []) => [
+        ...items.filter(({ followUpId }) => followUpId !== item.followUpId),
+        item,
+      ]);
+      void client.invalidateQueries({
+        queryKey: queryKeys.service(access.service.origin, "explainer-comments", access.accountId),
+      });
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: key }),
+  });
+  return { list, change, postComment };
 }
 
 export function useMobileFollowUpResponderProbe(

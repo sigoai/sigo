@@ -15,6 +15,24 @@ pub struct FollowUpJob {
     pub source_note: String,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowUpCommentMessageQuote {
+    pub author_name: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowUpCommentQuote {
+    pub workspace_id: String,
+    pub entry_id: String,
+    pub thread_id: String,
+    pub author_name: String,
+    pub anchor_quote: String,
+    pub messages: Vec<FollowUpCommentMessageQuote>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FollowUpIntent {
@@ -27,6 +45,10 @@ pub struct FollowUpIntent {
     pub source_note_digest: String,
     pub anchor: FollowUpAnchor,
     pub question: String,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub comment_quotes: Vec<FollowUpCommentQuote>,
     pub public_key: DeviceKeyJwk,
     pub signature: String,
     pub launch: Option<FollowUpLaunch>,
@@ -107,6 +129,10 @@ pub enum FollowUpOutcome {
         answer: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         responder: Option<FollowUpResponder>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        checked: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checked_commit: Option<String>,
     },
     #[serde(rename = "needs-you")]
     NeedsYou {

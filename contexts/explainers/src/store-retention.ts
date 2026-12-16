@@ -110,6 +110,8 @@ const versionRowSchema = z.object({
   publishedAt: z.number(),
   objectKey: z.string(),
   origin: z.string().nullable(),
+  checkedAt: z.number().int().nonnegative().nullable(),
+  checkedCommit: z.string().nullable(),
 });
 
 export async function readExplainerVersion(
@@ -123,13 +125,19 @@ export async function readExplainerVersion(
   const latest = currentSummary();
   if (!latest || latest.deletedAt != null) return { ok: false, code: "NOT_FOUND" };
   const stored = sqlite.get(
-    `SELECT title, source_note AS sourceNote, bytes, published_at AS publishedAt, object_key AS objectKey, origin
+    `SELECT title, source_note AS sourceNote, bytes, published_at AS publishedAt, object_key AS objectKey, origin, checked_at AS checkedAt, checked_commit AS checkedCommit
      FROM explainer_versions WHERE id = ? AND version = ?`,
     id,
     version,
   );
   if (!stored) return { ok: false, code: "NOT_FOUND" };
-  const { objectKey, origin: savedOrigin, ...metadata } = versionRowSchema.parse(stored);
+  const {
+    objectKey,
+    origin: savedOrigin,
+    checkedAt,
+    checkedCommit,
+    ...metadata
+  } = versionRowSchema.parse(stored);
   if (
     !versionVisible({ version, ...metadata }, latest.version, days, Date.now(), publicVersion?.())
   )
@@ -152,7 +160,18 @@ export async function readExplainerVersion(
     const origin =
       savedOrigin === null ? undefined : explainerOriginSchema.parse(JSON.parse(savedOrigin));
     if (html !== undefined) {
-      return { ok: true, value: { id, version, html, ...metadata, ...(origin && { origin }) } };
+      return {
+        ok: true,
+        value: {
+          id,
+          version,
+          html,
+          ...metadata,
+          ...(origin && { origin }),
+          ...(checkedAt !== null && { checkedAt }),
+          ...(checkedCommit !== null && { checkedCommit }),
+        },
+      };
     }
   } catch {
     return { ok: false, code: "STORAGE_UNAVAILABLE" };

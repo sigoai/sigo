@@ -1,5 +1,6 @@
 import {
   MAX_EXPLAINER_COMMENT_LENGTH,
+  type ExplainerCommentAnswerAttribution,
   type ExplainerCommentCommand,
   type ExplainerCommentThread,
   type ExplainerVersion,
@@ -48,7 +49,7 @@ export function ExplainerDiscussion({
   workspace: string;
   onRetarget: (item: FollowUp) => void;
   openTerminal?: ((reference: TerminalReference) => void) | undefined;
-  onAskAboutComment?: ((thread: ExplainerCommentThread) => void) | undefined;
+  onAskAboutComment?: ((threads: ExplainerCommentThread[]) => void) | undefined;
 }) {
   const [tab, setTab] = useState<Tab>(subject.tab);
   const [reply, setReply] = useState<ExplainerCommentThread>();
@@ -116,6 +117,16 @@ export function ExplainerDiscussion({
     }
   }
 
+  async function postToComment(item: FollowUp, threadId: string) {
+    if (!followUps) return;
+    setError(undefined);
+    try {
+      await followUps.postComment.mutateAsync({ followUpId: item.followUpId, threadId });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not post this answer.");
+    }
+  }
+
   return (
     <>
       <SheetHeader title="Discussion" />
@@ -154,8 +165,8 @@ export function ExplainerDiscussion({
                 }}
                 onResolve={() => void comment({ kind: "resolve", threadId: thread.id })}
                 onAsk={
-                  onAskAboutComment && thread.version === version
-                    ? () => onAskAboutComment(thread)
+                  onAskAboutComment && thread.resolvedAt == null
+                    ? () => onAskAboutComment([thread])
                     : undefined
                 }
               />
@@ -169,10 +180,25 @@ export function ExplainerDiscussion({
                     : "gap-2 rounded-card bg-surface-card p-3"
                 }
               >
-                <Quote
-                  anchor={item.anchor}
-                  previous={item.version !== version ? item.version : undefined}
-                />
+                {item.kind === "code-check" ? (
+                  <Text className="text-caption text-fg-muted">
+                    {`Code check · v${item.version}${item.checkedAt !== undefined ? ` · Checked on ${new Date(item.checkedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}`}
+                  </Text>
+                ) : (
+                  <Quote
+                    anchor={item.anchor}
+                    previous={item.version !== version ? item.version : undefined}
+                  />
+                )}
+                {item.commentQuotes && item.commentQuotes.length > 0 && (
+                  <View className="rounded-inner gap-1 bg-fill-faint p-2">
+                    {item.commentQuotes.map((quote) => (
+                      <Text key={quote.threadId} className="text-caption text-fg-muted">
+                        {`${quote.authorName}: ${quote.messages.map((message) => message.text).join(" / ")}`}
+                      </Text>
+                    ))}
+                  </View>
+                )}
                 {item.turns?.map((turn) => (
                   <View
                     key={`${item.followUpId}:turn:${turn.createdAt}:${turn.question}`}
@@ -215,7 +241,11 @@ export function ExplainerDiscussion({
                     openTerminal={openTerminal}
                     onChoice={(choice) => void replyToFollowUp(item, choice)}
                     onReply={() => setFollowUpReply(item)}
-                    busy={followUps?.change.isPending === true}
+                    onPostToComment={(threadId) => void postToComment(item, threadId)}
+                    busy={
+                      followUps?.change.isPending === true ||
+                      followUps?.postComment.isPending === true
+                    }
                   />
                 )}
                 {item.publishedVersion && (
@@ -308,6 +338,17 @@ function Quote({ anchor, previous }: { anchor: SelectionAnchor; previous?: numbe
   );
 }
 
+function mobileCommentAuthorLabel(
+  authorName: string,
+  answeredBy?: ExplainerCommentAnswerAttribution,
+  isOwn?: boolean,
+): string {
+  if (!answeredBy) return authorName;
+  const agent =
+    answeredBy === "claude-code" ? "Claude" : answeredBy === "codex" ? "Codex" : "Agent";
+  return `${isOwn ? "You" : authorName}, with ${agent}\u2019s answer`;
+}
+
 function CommentThread({
   thread,
   version,
@@ -327,9 +368,16 @@ function CommentThread({
         anchor={thread.anchor}
         previous={thread.version !== version ? thread.version : undefined}
       />
+      {thread.addressedInVersion !== null && (
+        <Text className="text-caption font-semibold text-fg">
+          {`Addressed in v${thread.addressedInVersion}`}
+        </Text>
+      )}
       {thread.messages.map((message) => (
         <View key={message.id} className="gap-1">
-          <Text className="text-caption font-semibold text-fg-muted">{message.authorName}</Text>
+          <Text className="text-caption font-semibold text-fg-muted">
+            {mobileCommentAuthorLabel(message.authorName, message.answeredBy, message.isOwn)}
+          </Text>
           <Text className="text-body text-fg">{message.text}</Text>
         </View>
       ))}

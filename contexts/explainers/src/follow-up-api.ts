@@ -2,6 +2,7 @@ import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { implement, ORPCError } from "@orpc/server";
 
 import { EXPLAINERS_PATH } from "./contract.ts";
+import type { PostFollowUpComment } from "./follow-up-comment-contract.ts";
 import {
   followUpContract,
   type FollowUp,
@@ -19,6 +20,7 @@ interface FollowUpApi {
   enqueue(input: SignedFollowUp, mode: FollowUpWriteMode): Promise<FollowUpResult<FollowUp>>;
   withdraw(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>>;
   markRead(input: ReadFollowUp): Promise<FollowUpResult<FollowUp>>;
+  postComment(input: PostFollowUpComment): Promise<FollowUpResult<FollowUp>>;
 }
 
 const os = implement(followUpContract).$context<FollowUpApi>();
@@ -51,6 +53,11 @@ const handler = new OpenAPIHandler(
     }),
     markRead: os.markRead.handler(async ({ context, input, errors }) => {
       const result = await context.markRead(input);
+      if (!result.ok) throw errors[result.code]();
+      return result.value;
+    }),
+    postComment: os.postComment.handler(async ({ context, input, errors }) => {
+      const result = await context.postComment(input);
       if (!result.ok) throw errors[result.code]();
       return result.value;
     }),

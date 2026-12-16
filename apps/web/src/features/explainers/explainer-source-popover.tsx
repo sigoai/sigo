@@ -2,6 +2,7 @@ import type {
   ExplainerSourceChange,
   ExplainerSourceComparison,
   ExplainerVersion,
+  FollowUp,
 } from "@sigo/explainers/contract";
 import { GitBranch } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -10,6 +11,8 @@ import { Button, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.
 import type { FileDiffViewState } from "../files/file-diff-query.ts";
 import { FileDiffCounts, FileDiffView } from "../files/file-diff-view.tsx";
 import type { useExplainerAccess } from "./explainer-availability.ts";
+import { ExplainerCodeCheckAction } from "./explainer-code-check.tsx";
+import { explainerShortDate } from "./explainer-deletion.tsx";
 import { useSourceComparison } from "./use-source-comparison.ts";
 
 const comparisonDate = new Intl.DateTimeFormat(undefined, {
@@ -124,25 +127,56 @@ export function ExplainerSourcePopover({
   access,
   version,
   offline,
+  latestCheckedAt,
+  latestCheckedCommit,
+  activeCodeCheck,
+  onCodeCheckStarted,
 }: {
   access: ReturnType<typeof useExplainerAccess>;
   version: ExplainerVersion;
   offline: boolean;
+  latestCheckedAt?: number | undefined;
+  latestCheckedCommit?: string | undefined;
+  activeCodeCheck?: FollowUp | undefined;
+  onCodeCheckStarted?: (() => void) | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<{
     comparison: ExplainerSourceComparison;
     file: ExplainerSourceChange;
   }>();
-  const { comparison, issue, pending, loadDiff } = useSourceComparison(access, version, offline);
+  const {
+    comparison,
+    checkedAt: polledCheckedAt,
+    checkedCommit: polledCheckedCommit,
+    issue,
+    pending,
+    loadDiff,
+  } = useSourceComparison(access, version, offline);
   const repository = version.origin?.repository;
   const hasSources = Boolean(repository?.sourceFiles?.length);
   const count = comparison?.changes.length;
-  const label = !hasSources
-    ? "No source files"
-    : count !== undefined
-      ? sourceCountLabel(count)
-      : "Sources not compared";
+  const checkedAt =
+    latestCheckedAt !== undefined && latestCheckedAt >= (polledCheckedAt ?? 0)
+      ? latestCheckedAt
+      : polledCheckedAt;
+  const checkedCommit =
+    latestCheckedAt !== undefined && latestCheckedAt >= (polledCheckedAt ?? 0)
+      ? (latestCheckedCommit ?? polledCheckedCommit)
+      : polledCheckedCommit;
+  const isChecked =
+    checkedAt !== undefined &&
+    (!checkedCommit ||
+      !comparison ||
+      comparison.targetCommit === checkedCommit ||
+      comparison.changes.length === 0);
+  const label = isChecked
+    ? `Checked on ${explainerShortDate(checkedAt)}`
+    : !hasSources
+      ? "No source files"
+      : count !== undefined
+        ? sourceCountLabel(count)
+        : "Sources not compared";
 
   return (
     <Popover
@@ -191,6 +225,22 @@ export function ExplainerSourcePopover({
             <p className="mt-1 text-body-sm text-fg-muted">
               Published {comparisonDate.format(version.publishedAt)}.
             </p>
+            {isChecked && (
+              <p className="mt-1 text-body-sm font-medium text-fg">
+                Checked on {explainerShortDate(checkedAt)}.
+              </p>
+            )}
+            <ExplainerCodeCheckAction
+              access={access}
+              version={version}
+              primary={false}
+              offline={offline}
+              activeCheck={activeCodeCheck}
+              onStarted={() => {
+                setOpen(false);
+                onCodeCheckStarted?.();
+              }}
+            />
           </>
         ) : (
           <>
@@ -205,6 +255,11 @@ export function ExplainerSourcePopover({
               <p className="mt-1 text-body-sm text-fg-muted">
                 Since commit {comparison.baselineCommit.slice(0, 7)}. Compared with the locally
                 known {comparison.branch} branch on {comparisonDate.format(comparison.comparedAt)}.
+              </p>
+            )}
+            {isChecked && (
+              <p className="mt-1 text-body-sm font-medium text-fg">
+                Checked on {explainerShortDate(checkedAt)}.
               </p>
             )}
             {pending && (
@@ -241,6 +296,17 @@ export function ExplainerSourcePopover({
                 </Button>
               </>
             )}
+            <ExplainerCodeCheckAction
+              access={access}
+              version={version}
+              primary={Boolean(comparison && comparison.changes.length > 0 && !isChecked)}
+              offline={offline}
+              activeCheck={activeCodeCheck}
+              onStarted={() => {
+                setOpen(false);
+                onCodeCheckStarted?.();
+              }}
+            />
           </>
         )}
       </PopoverContent>

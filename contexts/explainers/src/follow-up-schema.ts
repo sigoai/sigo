@@ -14,6 +14,7 @@ import {
   type SignedFollowUp,
 } from "./follow-up-contract.ts";
 import { followUpDeliveryScopeSchema } from "./follow-up-delivery-contract.ts";
+import { explainerCommitSchema } from "./origin-contract.ts";
 
 export const followUpMigrations: NamespaceMigrationSet = {
   namespace: "explainer-follow-ups",
@@ -118,6 +119,9 @@ export interface FollowUpReceipt {
     | "launch-unconfirmed"
     | "agent-exited"
     | undefined;
+  postedCommentThreads?: Record<string, string> | undefined;
+  checkedAt?: number | undefined;
+  checkedCommit?: string | undefined;
   updatedAt?: number | undefined;
 }
 
@@ -129,6 +133,9 @@ const followUpReceiptSchema = followUpDeliveryScopeSchema.extend({
   clarification: z.string().optional(),
   choices: followUpChoicesSchema.optional(),
   failure: followUpFailureSchema.optional(),
+  postedCommentThreads: z.record(z.uuid(), z.uuid()).optional(),
+  checkedAt: z.number().int().nonnegative().optional(),
+  checkedCommit: explainerCommitSchema.optional(),
   updatedAt: z.number().int().nonnegative().optional(),
 });
 
@@ -147,6 +154,8 @@ export function sameFollowUpAnchorScope(a: SignedFollowUp, b: SignedFollowUp): b
     a.version === b.version &&
     a.htmlDigest === b.htmlDigest &&
     a.sourceNoteDigest === b.sourceNoteDigest &&
+    (a.kind ?? "question") === (b.kind ?? "question") &&
+    JSON.stringify(a.commentQuotes ?? []) === JSON.stringify(b.commentQuotes ?? []) &&
     JSON.stringify(a.anchor) === JSON.stringify(b.anchor)
   );
 }
@@ -161,6 +170,9 @@ export function publicFollowUp(row: FollowUpRow): FollowUp {
     receipt?.responder ??
     (receipt?.terminal || receipt?.answer || receipt?.clarification ? "new-agent" : undefined);
   const answer = receipt?.answer ?? receipt?.clarification;
+  const postedCommentThreadIds = receipt?.postedCommentThreads
+    ? Object.keys(receipt.postedCommentThreads)
+    : undefined;
   return followUpSchema.parse({
     ...payload,
     ...(launch && { requiresRetargetAuthorization: true }),
@@ -184,5 +196,8 @@ export function publicFollowUp(row: FollowUpRow): FollowUp {
     ...(turns.length > 0 && { turns }),
     ...(receipt?.failure && { failure: receipt.failure }),
     ...(row.publishedVersion && { publishedVersion: row.publishedVersion }),
+    ...(postedCommentThreadIds?.length && { postedCommentThreadIds }),
+    ...(receipt?.checkedAt !== undefined && { checkedAt: receipt.checkedAt }),
+    ...(receipt?.checkedCommit && { checkedCommit: receipt.checkedCommit }),
   });
 }

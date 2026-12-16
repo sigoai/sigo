@@ -11,6 +11,7 @@ export function FollowUpOutcome({
   openTerminal,
   onChoice,
   onReply,
+  onPostToComment,
   busy,
 }: {
   item: FollowUp;
@@ -18,6 +19,7 @@ export function FollowUpOutcome({
   openTerminal?: ((reference: TerminalReference) => void) | undefined;
   onChoice: (choice: string) => void;
   onReply: () => void;
+  onPostToComment?: ((threadId: string) => void) | undefined;
   busy: boolean;
 }) {
   if (item.status === "answered") {
@@ -25,10 +27,27 @@ export function FollowUpOutcome({
       <>
         <Text className="text-caption text-fg-muted">{responderLabel(item.responder)}</Text>
         <Text className="text-body text-fg">{item.answer}</Text>
-        <View className="flex-row">
+        <View className="flex-row flex-wrap gap-2">
           <Button variant="ghost" onPress={onReply} disabled={busy}>
             Reply
           </Button>
+          {item.commentQuotes?.map((quote) => {
+            const posted = item.postedCommentThreadIds?.includes(quote.threadId) ?? false;
+            return posted ? (
+              <Text key={quote.threadId} className="self-center text-caption text-fg-muted">
+                {`Posted to ${quote.authorName}'s comment`}
+              </Text>
+            ) : onPostToComment ? (
+              <Button
+                key={quote.threadId}
+                variant="secondary"
+                disabled={busy}
+                onPress={() => onPostToComment(quote.threadId)}
+              >
+                {`Post to ${quote.authorName}'s comment`}
+              </Button>
+            ) : null;
+          })}
         </View>
       </>
     );

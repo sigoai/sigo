@@ -1,16 +1,21 @@
 import { captureAnchor, locateSelectionAnchor } from "@sigo/explainers/client";
-import type {
-  ExplainerVersion,
-  FollowUp,
-  FollowUpResponder,
-  SelectionLocation,
-  SelectionPage,
-  SelectionRect,
+import {
+  buildCommentFollowUpPrompt,
+  type ExplainerCommentThread,
+  type ExplainerVersion,
+  type FollowUp,
+  type FollowUpCommentQuote,
+  type FollowUpResponder,
+  type SelectionAnchor,
+  type SelectionLocation,
+  type SelectionPage,
+  type SelectionRect,
 } from "@sigo/explainers/contract";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import type { ExplainerFrameSelection } from "./explainer-content-frame.tsx";
+import type { ExplainerCommentAudience } from "./use-explainer-comments.ts";
 import {
   useExplainerFollowUps,
   useFollowUpComputers,
@@ -20,6 +25,32 @@ import {
 } from "./use-explainer-follow-ups.ts";
 import { useFollowUpResponderProbe } from "./use-follow-up-responder-probe.ts";
 
+export interface CommentFollowUpDraft {
+  followUpId: string;
+  version: number;
+  anchor: SelectionAnchor;
+  commentQuotes: FollowUpCommentQuote[];
+  initialQuestion: string;
+}
+
+export function commentThreadToQuote(
+  thread: ExplainerCommentThread,
+  audience: Pick<ExplainerCommentAudience, "workspaceId" | "entryId">,
+): FollowUpCommentQuote {
+  const authorName = thread.messages[0]?.authorName.trim() || "Workspace member";
+  return {
+    workspaceId: audience.workspaceId,
+    entryId: audience.entryId,
+    threadId: thread.id,
+    authorName,
+    anchorQuote: thread.anchor.quote,
+    messages: thread.messages.map((message) => ({
+      authorName: message.authorName.trim() || "Workspace member",
+      text: message.text.trim(),
+    })),
+  };
+}
+
 export function useExplainerDiscussion(
   access: ReturnType<typeof useExplainerAccess>,
   id: string,
@@ -27,7 +58,12 @@ export function useExplainerDiscussion(
   focusedFollowUpId?: string,
   onClearFocusedFollowUp?: () => void,
 ) {
-  const { list, mutation, markRead: markReadMutation } = useExplainerFollowUps(access, id);
+  const {
+    list,
+    mutation,
+    markRead: markReadMutation,
+    postComment: postCommentMutation,
+  } = useExplainerFollowUps(access, id);
   const [open, setOpen] = useState(Boolean(focusedFollowUpId));
   const [lastFocused, setLastFocused] = useState(focusedFollowUpId);
   if (focusedFollowUpId !== lastFocused) {
@@ -37,10 +73,13 @@ export function useExplainerDiscussion(
   const [frame, setFrame] = useState<{ version: number; page: SelectionPage }>();
   const [selection, setSelection] = useState<ExplainerFrameSelection>();
   const [draft, setDraft] = useState<{ selection: ExplainerFrameSelection; followUpId: string }>();
+  const [commentDraft, setCommentDraft] = useState<CommentFollowUpDraft>();
   const [computerId, setComputerId] = useState("");
   const [retargeting, setRetargeting] = useState<FollowUp>();
-  const directory = useFollowUpComputers(Boolean(draft || open));
+  const directory = useFollowUpComputers(Boolean(draft || commentDraft || open));
   const activeDraft = draft?.selection.version === displayed?.version ? draft : undefined;
+  const activeCommentDraft =
+    commentDraft?.version === displayed?.version ? commentDraft : undefined;
   const originEnvironmentId = displayed?.origin?.environmentId;
   const originComputer = originEnvironmentId
     ? directory.computers.find((computer) => computer.id === originEnvironmentId)
@@ -68,7 +107,7 @@ export function useExplainerDiscussion(
   const device = useFollowUpDevice(
     access,
     directory,
-    activeDraft || retargeting ? target : undefined,
+    activeDraft || activeCommentDraft || retargeting ? target : undefined,
   );
   const replyDevices = useFollowUpReplyDevices(access, directory, replyComputers);
   const trust: "checking" | "trusted" | "untrusted" = device.isFetching
@@ -79,7 +118,9 @@ export function useExplainerDiscussion(
   const originReplyKeys = originComputer ? replyDevices.get(originComputer.id) : undefined;
   const shouldProbeOrigin = Boolean(
     originComputer &&
-    ((activeDraft !== undefined && target?.id === originComputer.id && trust === "trusted") ||
+    (((activeDraft !== undefined || activeCommentDraft !== undefined) &&
+      target?.id === originComputer.id &&
+      trust === "trusted") ||
       (replyComputers.some(({ id: envId }) => envId === originComputer.id) && originReplyKeys)),
   );
   const probe = useFollowUpResponderProbe(
@@ -137,6 +178,7 @@ export function useExplainerDiscussion(
   function dismiss() {
     setSelection(undefined);
     setDraft(undefined);
+    setCommentDraft(undefined);
     mutation.reset();
   }
   function close() {
@@ -151,11 +193,75 @@ export function useExplainerDiscussion(
     if (!activeSelection) return;
     mutation.reset();
     setRetargeting(undefined);
+    setCommentDraft(undefined);
     setComputerId("");
     setDraft({ selection: activeSelection, followUpId: crypto.randomUUID() });
   }
-  function send(question: string) {
-    if (!activeDraft || !anchor || !target || !device.data || !displayed) return;
+  function startAskAboutComments(
+    threads: readonly ExplainerCommentThread[],
+    audience: Pick<ExplainerCommentAudience, "workspaceId" | "entryId">,
+  ) {
+    const first = threads[0];
+    if (!displayed || !first) return;
+    const commentQuotes = threads.map((thread) => commentThreadToQuote(thread, audience));
+    mutation.reset();
+    setSelection(undefined);
+    setDraft(undefined);
+    setRetargeting(undefined);
+    setComputerId("");
+    setOpen(true);
+    setCommentDraft({
+      followUpId: crypto.randomUUID(),
+      version: displayed.version,
+      anchor: first.anchor,
+      commentQuotes,
+      initialQuestion: buildCommentFollowUpPrompt(commentQuotes),
+    });
+  }
+  function toggleCommentInDraft(
+    thread: ExplainerCommentThread,
+    audience: Pick<ExplainerCommentAudience, "workspaceId" | "entryId">,
+  ) {
+    setCommentDraft((current) => {
+      if (!current) return current;
+      const exists = current.commentQuotes.some((item) => item.threadId === thread.id);
+      if (exists && current.commentQuotes.length <= 1) return current;
+      const nextQuotes = exists
+        ? current.commentQuotes.filter((item) => item.threadId !== thread.id)
+        : [...current.commentQuotes, commentThreadToQuote(thread, audience)];
+      return {
+        ...current,
+        commentQuotes: nextQuotes,
+        initialQuestion: buildCommentFollowUpPrompt(nextQuotes),
+      };
+    });
+  }
+  function send(question: string, onSuccess?: () => void) {
+    if (!target || !device.data || !displayed) return;
+    if (activeCommentDraft) {
+      mutation.mutate(
+        {
+          kind: "enqueue",
+          anchor: activeCommentDraft.anchor,
+          question,
+          body: displayed,
+          keys: device.data,
+          followUpId: activeCommentDraft.followUpId,
+          computer: target,
+          directory,
+          commentQuotes: activeCommentDraft.commentQuotes,
+          expectedResponder,
+        },
+        {
+          onSuccess: () => {
+            dismiss();
+            onSuccess?.();
+          },
+        },
+      );
+      return;
+    }
+    if (!activeDraft || !anchor) return;
     mutation.mutate(
       {
         kind: "enqueue",
@@ -168,8 +274,16 @@ export function useExplainerDiscussion(
         directory,
         expectedResponder,
       },
-      { onSuccess: dismiss },
+      {
+        onSuccess: () => {
+          dismiss();
+          onSuccess?.();
+        },
+      },
     );
+  }
+  function postToComment(item: FollowUp, threadId: string) {
+    postCommentMutation?.mutate({ followUpId: item.followUpId, threadId });
   }
   function startRetarget(item: FollowUp) {
     dismiss();
@@ -231,6 +345,7 @@ export function useExplainerDiscussion(
   }
   return {
     open,
+    openRail: () => setOpen(true),
     focusedFollowUpId,
     toggle: () => {
       if (open) close();
@@ -244,8 +359,14 @@ export function useExplainerDiscussion(
     anchor,
     model,
     activeDraft,
+    activeCommentDraft,
     startAsk,
+    startAskAboutComments,
+    toggleCommentInDraft,
     send,
+    postToComment,
+    postCommentPending: postCommentMutation?.isPending ?? false,
+    postCommentError: postCommentMutation?.isError ?? false,
     canReplyTo,
     replyTo,
     dismiss,

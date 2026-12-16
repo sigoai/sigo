@@ -6,6 +6,7 @@ import { explainerOriginSchema } from "./origin-contract.ts";
 import {
   explainerSourceComparisonSchema,
   type ExplainerSourceComparison,
+  type ExplainerSourceComparisonResponse,
 } from "./source-comparison-contract.ts";
 import { versionVisible } from "./store-retention.ts";
 
@@ -13,6 +14,8 @@ const rowSchema = z.object({
   publishedAt: z.number(),
   origin: z.string().nullable(),
   comparison: z.string().nullable(),
+  checkedAt: z.number().int().nonnegative().nullable(),
+  checkedCommit: z.string().nullable(),
 });
 
 function sourceRow(
@@ -24,7 +27,7 @@ function sourceRow(
 ) {
   if (!latest || latest.deletedAt != null) return;
   const stored = sqlite.get(
-    `SELECT published_at AS publishedAt, origin, source_comparison AS comparison
+    `SELECT published_at AS publishedAt, origin, source_comparison AS comparison, checked_at AS checkedAt, checked_commit AS checkedCommit
      FROM explainer_versions WHERE id = ? AND version = ?`,
     key.id,
     key.version,
@@ -117,6 +120,26 @@ export class ExplainerSourceComparisons {
     return latest
       ? readSourceComparison(this.sqlite, key, latest, days, this.versions.publicVersion(key.id))
       : undefined;
+  }
+
+  readStatus(
+    key: ExplainerVersionKey,
+    days: ExplainerHistoryDays,
+  ): ExplainerSourceComparisonResponse | undefined {
+    this.versions.ensureMigrated();
+    const latest = this.versions.current(key.id);
+    const row = latest
+      ? sourceRow(this.sqlite, key, latest, days, this.versions.publicVersion(key.id))
+      : undefined;
+    if (!row) return undefined;
+    return {
+      comparison:
+        row.comparison === null
+          ? null
+          : explainerSourceComparisonSchema.parse(JSON.parse(row.comparison)),
+      ...(row.checkedAt !== null && { checkedAt: row.checkedAt }),
+      ...(row.checkedCommit !== null && { checkedCommit: row.checkedCommit }),
+    };
   }
 
   save(

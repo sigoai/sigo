@@ -21,6 +21,7 @@ import {
   mutateWorkspaceExplainerComments,
   readWorkspaceExplainerComments,
   workspaceExplainerCommentTables,
+  workspaceExplainerCommentV4Migration,
   type WorkspaceExplainerCommentResult,
 } from "./workspace-explainer-comments.ts";
 
@@ -115,6 +116,11 @@ export function createWorkspaceExplainersModule(
             );
           `,
         },
+        {
+          version: 4,
+          name: "add_comment_addressed_version_and_answer_attribution",
+          sql: workspaceExplainerCommentV4Migration,
+        },
       ],
     },
     queries: {
@@ -167,26 +173,17 @@ export function createWorkspaceExplainersModule(
   };
 }
 
-function memberEntry({
-  entryId,
-  authorId,
-  projectId,
-  title,
-  version,
-  updatedAt,
-  discussionRevision,
-  copyState,
-}: WorkspaceExplainerEntry) {
+function memberEntry(entry: WorkspaceExplainerEntry) {
   return {
-    id: entryId,
-    entryId,
-    authorId,
-    projectId,
-    title,
-    version,
-    updatedAt,
-    ...(discussionRevision && { discussionRevision }),
-    ...(copyState && { copyState }),
+    id: entry.entryId,
+    entryId: entry.entryId,
+    authorId: entry.authorId,
+    projectId: entry.projectId,
+    title: entry.title,
+    version: entry.version,
+    updatedAt: entry.updatedAt,
+    ...(entry.discussionRevision && { discussionRevision: entry.discussionRevision }),
+    ...(entry.copyState && { copyState: entry.copyState }),
   };
 }
 

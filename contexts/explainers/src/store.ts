@@ -25,6 +25,7 @@ import {
   type ExplainerThumbnail,
   type ExplainerThumbnailInput,
 } from "./contract.ts";
+import type { FollowUpCommentQuote } from "./follow-up-comment-contract.ts";
 import {
   ExplainerFollowUps,
   followUpMigrations,
@@ -47,14 +48,10 @@ import {
   explainerSharingMigrations,
   type ExplainerShareProjection,
 } from "./share-store.ts";
-import { processExplainerAlarms } from "./store-alarms.ts";
+import { processExplainerAlarms, purgeExplainerAccount } from "./store-alarms.ts";
 import { markExplainerUsed, recoverExplainer, softDeleteExplainer } from "./store-lifecycle.ts";
 import { readExplainerThumbnail, type ExplainerRenderer } from "./store-preview.ts";
-import {
-  cleanStagedContent,
-  commitExplainerPublication,
-  type ExplainerContent,
-} from "./store-publication.ts";
+import { commitExplainerPublication, type ExplainerContent } from "./store-publication.ts";
 import { readExplainerHistory, readExplainerVersion } from "./store-retention.ts";
 import {
   explainerMigrations,
@@ -92,6 +89,13 @@ export class ExplainerKernel {
       render?: ExplainerRenderer | undefined;
       publicationBudget?: (accountId: string) => Promise<number>;
       projectShare: (projection: ExplainerShareProjection) => Promise<void>;
+      onCommentsAddressed?:
+        | ((input: {
+            id: string;
+            version: number;
+            commentQuotes: FollowUpCommentQuote[];
+          }) => Promise<void>)
+        | undefined;
       workspaceCopies?: ExplainerWorkspaceCopyPort | undefined;
     },
   ) {
@@ -117,8 +121,10 @@ export class ExplainerKernel {
       sqlite: this.sqlite,
       sync: this.sync,
       current: (id) => this.current(id),
+      activeShare: (id) => this.sharing.share(id),
       exclusive: (operation) => this.exclusive(operation),
       version: (key, days) => this.version(key, days),
+      onCommentsAddressed: options.onCommentsAddressed,
     });
     this.publicLinks = new ExplainerPublicLinks({
       sqlite: this.sqlite,
@@ -383,22 +389,17 @@ export class ExplainerKernel {
   }
 
   purge(accountId: string): Promise<void> {
-    return this.exclusive(async () => {
-      this.sync.ensureMigrated();
-      if (!this.isDeleting()) this.sqlite.run("INSERT INTO explainer_lifecycle VALUES (1)");
-      await cleanStagedContent(this.sqlite, this.content);
-      await this.publicLinks.revokeAll();
-      await this.sharing.retainDeparted({ accountPurge: true });
-      await this.sharing.stopAll();
-      await this.content.purgePrefix(`${accountId}/`);
-      this.sqlite.transaction((tx) => {
-        tx.run("DELETE FROM explainer_versions");
-        tx.run("DELETE FROM explainer_summaries");
-        this.sync.clearHistory(tx);
-      });
-      await this.sharing.retryAfterPurge();
-      await this.sync.syncDurableAlarm();
-    });
+    return this.exclusive(() =>
+      purgeExplainerAccount({
+        accountId,
+        sync: this.sync,
+        sqlite: this.sqlite,
+        content: this.content,
+        sharing: this.sharing,
+        publicLinks: this.publicLinks,
+        isDeleting: () => this.isDeleting(),
+      }),
+    );
   }
 
   private current(id: string): ExplainerSummary | undefined {

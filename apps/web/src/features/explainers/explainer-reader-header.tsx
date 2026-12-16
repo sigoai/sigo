@@ -100,3 +100,32 @@ export function ReaderOfflineStatus({ saved }: { saved: boolean }) {
     </span>
   );
 }
+
+export function ReaderNewVersionBanner({
+  version,
+  offline,
+  onCompare,
+  onShow,
+}: {
+  version: number;
+  offline: boolean;
+  onCompare: () => void;
+  onShow: () => void;
+}) {
+  return (
+    <div className="absolute start-1/2 top-3 flex h-9 -translate-x-1/2 items-center gap-2.5 rounded-capsule bg-surface-popover ps-3.5 pe-1.5 text-body font-medium text-fg-on-popover shadow-overlay ring-1 ring-line-overlay">
+      <span role="status" className="flex items-center gap-2.5 whitespace-nowrap">
+        <span aria-hidden="true" className="size-1.5 rounded-capsule bg-accent" />v{version} is
+        ready
+      </span>
+      {!offline && (
+        <Button size="small" variant="ghost" type="button" onClick={onCompare}>
+          What changed
+        </Button>
+      )}
+      <Button size="small" variant="accent" type="button" onClick={onShow}>
+        Show
+      </Button>
+    </div>
+  );
+}

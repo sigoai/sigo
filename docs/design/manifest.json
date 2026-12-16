@@ -10222,14 +10222,6 @@
       "exceptions": [
         {
           "state": {
-            "view": "ask-about-comment|answer-for-comment|comment-thread"
-          },
-          "what": "Comment-to-agent handoff and addressed-version labels",
-          "reason": "Workspace discussion supports posting, replies, and resolution. Converting a comment to a follow-up, posting the answer back, and recording the addressed version ship together.",
-          "ticket": "SIGO-922"
-        },
-        {
-          "state": {
             "view": "ask|ask-new-agent|ask-untrusted|ask-waiting"
           },
           "what": "Original conversation and agent labels",
@@ -10258,14 +10250,6 @@
       "status": "partial",
       "fixture": "e2e:tooling/tests/explainer-discussion.spec.ts#opens the selection and composer over the static frame, and only the discussion button opens the rail",
       "exceptions": [
-        {
-          "state": {
-            "view": "ask-about-comment|answer-for-comment|comment-thread"
-          },
-          "what": "Comment-to-agent handoff and addressed-version labels",
-          "reason": "Workspace discussion supports posting, replies, and resolution. Converting a comment to a follow-up, posting the answer back, and recording the addressed version ship together.",
-          "ticket": "SIGO-922"
-        },
         {
           "state": {
             "view": "ask|ask-new-agent|ask-untrusted|ask-waiting"
@@ -10502,14 +10486,6 @@
       "exceptions": [
         {
           "state": {
-            "view": "sources|sources-unchanged|no-sources|checked"
-          },
-          "what": "Agent verification",
-          "reason": "Check against current code starts an explicit agent request and follows the source comparison controls.",
-          "ticket": "SIGO-922"
-        },
-        {
-          "state": {
             "view": "find"
           },
           "what": "Find in page",
@@ -10552,14 +10528,6 @@
       "exceptions": [
         {
           "state": {
-            "view": "checked"
-          },
-          "what": "Agent verification",
-          "reason": "Check against current code starts an explicit agent request and follows the source comparison controls.",
-          "ticket": "SIGO-922"
-        },
-        {
-          "state": {
             "view": "find"
           },
           "what": "Find in page",
@@ -10586,17 +10554,7 @@
         "component": "apps/web/src/features/explainers/explainer-source-popover.tsx#ExplainerSourcePopover"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-sources.spec.ts#shows source statuses and keeps the last comparison when no Computer is online",
-      "exceptions": [
-        {
-          "state": {
-            "view": "sources|sources-unchanged|no-sources"
-          },
-          "what": "Agent verification",
-          "reason": "Check against current code starts an explicit agent request and follows the source comparison controls.",
-          "ticket": "SIGO-922"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/explainer-sources.spec.ts#shows source statuses and keeps the last comparison when no Computer is online"
     },
     {
       "board": "DeskExplainerReader",
@@ -10797,14 +10755,6 @@
       "exceptions": [
         {
           "state": {
-            "view": "comments"
-          },
-          "what": "Ask about a comment",
-          "reason": "Comments on the open version can prepare a prompt for copying. Verified delivery of comment context arrives with SIGO-922.",
-          "ticket": "SIGO-922"
-        },
-        {
-          "state": {
             "view": "offline"
           },
           "what": "Offline reader actions",
@@ -10849,14 +10799,6 @@
       },
       "status": "partial",
       "exceptions": [
-        {
-          "state": {
-            "view": "comments"
-          },
-          "what": "Ask about a comment",
-          "reason": "Comments on the open version can prepare a prompt for copying. Verified delivery of comment context arrives with SIGO-922.",
-          "ticket": "SIGO-922"
-        },
         {
           "state": {
             "view": "offline"

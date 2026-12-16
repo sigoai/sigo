@@ -529,6 +529,9 @@ enum ExplainerCommand {
         /// Optional quick-reply choice label when asking the owner a clarifying question (up to 4).
         #[arg(long = "choice", value_name = "LABEL", requires = "needs_you")]
         choices: Vec<String>,
+        /// Confirm that the Explainer still holds against current code without changes.
+        #[arg(long, alias = "verified", conflicts_with = "needs_you")]
+        checked: bool,
     },
     /// Publish a self-contained HTML file to your private Explainer list.
     Publish {
@@ -966,8 +969,11 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
                 output,
             ),
             ExplainerCommand::Answer {
-                needs_you, choices, ..
-            } => explainer_answer::run(needs_you, choices, output),
+                needs_you,
+                choices,
+                checked,
+                ..
+            } => explainer_answer::run(needs_you, choices, checked, output),
             ExplainerCommand::Publish {
                 file,
                 source_note,

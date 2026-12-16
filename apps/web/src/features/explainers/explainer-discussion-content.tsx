@@ -11,14 +11,18 @@ import {
   FollowUpComposer,
   SelectionOverlay,
 } from "./explainer-discussion.tsx";
-import { locateExplainerComments, type useExplainerComments } from "./use-explainer-comments.ts";
+import {
+  locateExplainerComments,
+  type ExplainerCommentAudience,
+  type useExplainerComments,
+} from "./use-explainer-comments.ts";
 import type { useExplainerDiscussion } from "./use-explainer-discussion.ts";
 
 export function ExplainerDiscussionContent({
   displayed,
   discussion,
   comments,
-  workspaceName,
+  audience,
   inactive,
   searchMatch,
   openVersion,
@@ -31,8 +35,9 @@ export function ExplainerDiscussionContent({
   onFrameEscape?: (() => void) | undefined;
   discussion: ReturnType<typeof useExplainerDiscussion>;
   comments: ReturnType<typeof useExplainerComments>;
-  workspaceName: string | undefined;
+  audience: ExplainerCommentAudience | undefined;
 }) {
+  const workspaceName = audience?.name;
   const [selected, setSelected] = useState("Follow-ups");
   const [lastFocused, setLastFocused] = useState(discussion.focusedFollowUpId);
   if (discussion.focusedFollowUpId !== lastFocused) {
@@ -127,12 +132,42 @@ export function ExplainerDiscussionContent({
       </div>
       {discussion.open && (
         <DiscussionRailShell title={active} tabs={tabs} close={discussion.close}>
-          {active === "Comments" && workspaceName ? (
+          {discussion.activeCommentDraft && audience && (
+            <div className="my-2">
+              <FollowUpComposer
+                key={discussion.activeCommentDraft.followUpId}
+                computers={discussion.directory}
+                computer={discussion.target}
+                choose={discussion.choose}
+                trust={discussion.trust}
+                expectedResponder={discussion.expectedResponder}
+                originalBusy={discussion.originalBusy}
+                isOriginTarget={discussion.isOriginTarget}
+                originEnvironmentId={discussion.originEnvironmentId}
+                originAgent={discussion.originAgent}
+                initialQuestion={discussion.activeCommentDraft.initialQuestion}
+                commentQuotes={discussion.activeCommentDraft.commentQuotes}
+                availableComments={comments.items}
+                onToggleComment={(thread) => discussion.toggleCommentInDraft(thread, audience)}
+                onCancel={discussion.dismiss}
+                pending={discussion.mutation.isPending}
+                error={discussion.mutation.isError}
+                errorMessage={
+                  discussion.mutation.error instanceof Error
+                    ? discussion.mutation.error.message
+                    : undefined
+                }
+                send={(question) => discussion.send(question, () => setSelected("Follow-ups"))}
+              />
+            </div>
+          )}
+          {active === "Comments" && workspaceName && audience ? (
             <ExplainerCommentThreads
               workspaceName={workspaceName}
               comments={comments}
               marks={commentMarks}
               version={displayed.version}
+              onAskAgent={(threads) => discussion.startAskAboutComments(threads, audience)}
             />
           ) : (
             <FollowUpThreads
@@ -144,10 +179,20 @@ export function ExplainerDiscussionContent({
               openVersion={openVersion}
               onReply={discussion.replyTo}
               canReply={discussion.canReplyTo}
+              onPostToComment={discussion.postToComment}
+              postCommentPending={discussion.postCommentPending}
               withdraw={(item) => discussion.mutation.mutate({ kind: "withdraw", item })}
-              failed={discussion.failed || (!discussion.activeDraft && discussion.mutation.isError)}
+              failed={
+                discussion.failed ||
+                discussion.postCommentError ||
+                (!discussion.activeDraft &&
+                  !discussion.activeCommentDraft &&
+                  discussion.mutation.isError)
+              }
               errorMessage={
-                !discussion.activeDraft && discussion.mutation.error instanceof Error
+                !discussion.activeDraft &&
+                !discussion.activeCommentDraft &&
+                discussion.mutation.error instanceof Error
                   ? discussion.mutation.error.message
                   : undefined
               }

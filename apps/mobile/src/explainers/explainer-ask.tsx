@@ -1,10 +1,12 @@
-import type {
-  ExplainerVersion,
-  FollowUp,
-  FollowUpResponder,
-  SelectionAnchor,
+import {
+  buildCommentFollowUpPrompt,
+  type ExplainerCommentThread,
+  type ExplainerVersion,
+  type FollowUp,
+  type FollowUpCommentQuote,
+  type FollowUpResponder,
+  type SelectionAnchor,
 } from "@sigo/explainers/contract";
-import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { useState } from "react";
 import { Text, TextInput, View } from "react-native";
@@ -19,10 +21,40 @@ import {
 } from "./explainer-follow-ups.ts";
 import type { MobileExplainerAccess } from "./explainer-request.ts";
 
+export interface MobileMergeableComment {
+  thread: ExplainerCommentThread;
+  workspaceId: string;
+  entryId: string;
+}
+
 export type AskSubject =
-  | { body: ExplainerVersion; anchor: SelectionAnchor }
-  | { commentDraft: string; anchor: SelectionAnchor }
+  | {
+      body: ExplainerVersion;
+      anchor: SelectionAnchor;
+      commentQuotes?: FollowUpCommentQuote[] | undefined;
+      initialQuestion?: string | undefined;
+      availableComments?: MobileMergeableComment[] | undefined;
+    }
   | { followUp: FollowUp; displayed?: ExplainerVersion | undefined };
+
+export function mobileCommentThreadToQuote(
+  thread: ExplainerCommentThread,
+  workspaceId: string,
+  entryId: string,
+): FollowUpCommentQuote {
+  const authorName = thread.messages[0]?.authorName.trim() || "Workspace member";
+  return {
+    workspaceId,
+    entryId,
+    threadId: thread.id,
+    authorName,
+    anchorQuote: thread.anchor.quote,
+    messages: thread.messages.map((message) => ({
+      authorName: message.authorName.trim() || "Workspace member",
+      text: message.text.trim(),
+    })),
+  };
+}
 
 export function ExplainerAsk({
   access,
@@ -37,7 +69,6 @@ export function ExplainerAsk({
   change: ReturnType<typeof useMobileFollowUps>["change"];
   onSaved: () => void;
 }) {
-  if ("commentDraft" in subject) return <ExplainerCommentDraft subject={subject} />;
   return (
     <ExplainerFollowUpComposer
       access={access}
@@ -46,52 +77,6 @@ export function ExplainerAsk({
       change={change}
       onSaved={onSaved}
     />
-  );
-}
-
-function ExplainerCommentDraft({
-  subject,
-}: {
-  subject: Extract<AskSubject, { commentDraft: string }>;
-}) {
-  const [draft, setDraft] = useState(subject.commentDraft);
-  const [status, setStatus] = useState<string>();
-  const colors = useThemeColors();
-  return (
-    <>
-      <SheetHeader title="Ask about this comment" />
-      <SheetScrollView contentContainerClassName="gap-3 px-4 pb-4">
-        <Text className="text-body text-fg-muted">{subject.anchor.quote}</Text>
-        <TextInput
-          accessibilityLabel="Draft for your agent"
-          value={draft}
-          onChangeText={setDraft}
-          placeholder="Your question"
-          placeholderTextColor={colors.fgMuted}
-          className="min-h-24 text-body text-fg"
-          multiline
-          maxLength={4000}
-        />
-        <Button
-          variant="secondary"
-          disabled={!draft.trim()}
-          onPress={() => {
-            void setStringAsync(draft)
-              .catch(() => false)
-              .then((copied) =>
-                setStatus(copied ? "Prompt copied." : "Could not copy the prompt."),
-              );
-          }}
-        >
-          Copy prompt
-        </Button>
-        {status && (
-          <Text accessibilityLiveRegion="polite" className="text-caption text-fg-muted">
-            {status}
-          </Text>
-        )}
-      </SheetScrollView>
-    </>
   );
 }
 
@@ -109,7 +94,7 @@ function ExplainerFollowUpComposer({
   onSaved,
 }: {
   access: MobileExplainerAccess;
-  subject: Exclude<AskSubject, { commentDraft: string }>;
+  subject: AskSubject;
   directory: ReturnType<typeof useMobileFollowUpComputers>;
   change: ReturnType<typeof useMobileFollowUps>["change"];
   onSaved: () => void;
@@ -118,7 +103,13 @@ function ExplainerFollowUpComposer({
   const retarget = "followUp" in subject;
   const anchor = retarget ? subject.followUp.anchor : subject.anchor;
   const origin = retarget ? subject.displayed?.origin : subject.body.origin;
-  const [draft, setDraft] = useState(retarget ? subject.followUp.question : "");
+  const [commentQuotes, setCommentQuotes] = useState<FollowUpCommentQuote[]>(
+    retarget ? [] : (subject.commentQuotes ?? []),
+  );
+  const [draft, setDraft] = useState(
+    retarget ? subject.followUp.question : (subject.initialQuestion ?? ""),
+  );
+  const [edited, setEdited] = useState(false);
   const [followUpId] = useState(randomUUID);
   const [computerId, setComputerId] = useState<string>();
   const [choosing, setChoosing] = useState(false);
@@ -160,6 +151,16 @@ function ExplainerFollowUpComposer({
     setError(undefined);
   }
 
+  function toggleComment(item: MobileMergeableComment) {
+    const exists = commentQuotes.some((quote) => quote.threadId === item.thread.id);
+    if (exists && commentQuotes.length <= 1) return;
+    const next = exists
+      ? commentQuotes.filter((quote) => quote.threadId !== item.thread.id)
+      : [...commentQuotes, mobileCommentThreadToQuote(item.thread, item.workspaceId, item.entryId)];
+    setCommentQuotes(next);
+    if (!edited) setDraft(buildCommentFollowUpPrompt(next));
+  }
+
   async function send() {
     if (!computer || !draft.trim()) return;
     setError(undefined);
@@ -180,6 +181,7 @@ function ExplainerFollowUpComposer({
               question: draft,
               computer,
               followUpId,
+              ...(commentQuotes.length > 0 && { commentQuotes }),
               ...(expectedResponder && { expectedResponder }),
             },
       );
@@ -190,14 +192,55 @@ function ExplainerFollowUpComposer({
     }
   }
 
+  const mergeableComments =
+    !retarget && commentQuotes.length > 0 && subject.availableComments
+      ? subject.availableComments.filter(({ thread }) => thread.resolvedAt === null)
+      : [];
+
   return (
     <>
-      <SheetHeader title={retarget ? "Choose computer" : "Ask"} />
+      <SheetHeader
+        title={
+          retarget ? "Choose computer" : commentQuotes.length > 0 ? "Ask about comment" : "Ask"
+        }
+      />
       <SheetScrollView
         contentContainerClassName="gap-3 px-4 pb-4"
         keyboardShouldPersistTaps="handled"
       >
         <Text className="text-body text-fg-muted">{`\u201c${anchor.quote}\u201d`}</Text>
+        {commentQuotes.length > 0 && (
+          <View className="gap-2 rounded-card bg-fill-faint p-3">
+            <Text className="text-caption font-semibold text-fg">
+              {commentQuotes.length === 1
+                ? "Quoted comment as reference"
+                : `Quoted ${commentQuotes.length} comments as reference`}
+            </Text>
+            {commentQuotes.map((quote) => (
+              <Text key={quote.threadId} className="text-caption text-fg-muted">
+                {`${quote.authorName}: ${quote.messages.map((message) => message.text).join(" / ")}`}
+              </Text>
+            ))}
+            {mergeableComments.length > 1 && (
+              <View className="flex-row flex-wrap gap-2 pt-1">
+                {mergeableComments.map((item) => {
+                  const included = commentQuotes.some((quote) => quote.threadId === item.thread.id);
+                  const author = item.thread.messages[0]?.authorName ?? "Workspace member";
+                  return (
+                    <Button
+                      key={item.thread.id}
+                      variant={included ? "secondary" : "ghost"}
+                      disabled={included && commentQuotes.length <= 1}
+                      onPress={() => toggleComment(item)}
+                    >
+                      {included ? `Included: ${author}` : `Include ${author}`}
+                    </Button>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        )}
         <View className="gap-2 rounded-card bg-surface-card p-3">
           {retarget ? (
             <Text className="text-body text-fg">{draft}</Text>
@@ -205,7 +248,10 @@ function ExplainerFollowUpComposer({
             <TextInput
               accessibilityLabel="Your question"
               value={draft}
-              onChangeText={setDraft}
+              onChangeText={(text) => {
+                setDraft(text);
+                setEdited(true);
+              }}
               placeholder="Your question"
               placeholderTextColor={colors.fgMuted}
               className="min-h-24 text-body text-fg"

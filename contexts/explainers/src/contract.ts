@@ -7,7 +7,11 @@ import {
 } from "@orpc/contract";
 import { z } from "zod";
 
-import { explainerOriginSchema, type ExplainerOrigin } from "./origin-contract.ts";
+import {
+  explainerCommitSchema,
+  explainerOriginSchema,
+  type ExplainerOrigin,
+} from "./origin-contract.ts";
 import {
   explainerPublishReceiptSchema,
   explainerSearchInputSchema,
@@ -114,6 +118,8 @@ export interface ExplainerVersion extends ExplainerVersionKey {
   sourceNote: string;
   origin?: ExplainerOrigin | undefined;
   sourceComparison?: ExplainerSourceComparison | undefined;
+  checkedAt?: number | undefined;
+  checkedCommit?: string | undefined;
 }
 
 export const explainerVersionSchema: z.ZodType<ExplainerVersion, ExplainerVersion> = z.object({
@@ -126,6 +132,8 @@ export const explainerVersionSchema: z.ZodType<ExplainerVersion, ExplainerVersio
   sourceNote: z.string(),
   origin: explainerOriginSchema.optional(),
   sourceComparison: explainerSourceComparisonSchema.optional(),
+  checkedAt: z.number().int().nonnegative().optional(),
+  checkedCommit: explainerCommitSchema.optional(),
 });
 
 export interface RecoverExplainer {
@@ -340,6 +348,7 @@ export {
 
 export * from "./share-contract.ts";
 
+export * from "./follow-up-comment-contract.ts";
 export * from "./comment-contract.ts";
 export * from "./public-link-contract.ts";
 export * from "./public-report-contract.ts";

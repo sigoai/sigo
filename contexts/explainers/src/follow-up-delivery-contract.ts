@@ -10,6 +10,7 @@ import {
   type FollowUpResponder,
   type SignedFollowUp,
 } from "./follow-up-contract.ts";
+import { explainerCommitSchema } from "./origin-contract.ts";
 
 export interface FollowUpJob {
   intent: SignedFollowUp;
@@ -42,6 +43,8 @@ export type FollowUpOutcome = FollowUpClaim &
         state: "answered";
         answer: string;
         responder?: FollowUpResponder | undefined;
+        checked?: boolean | undefined;
+        checkedCommit?: string | undefined;
       }
     | {
         state: "needs-you";
@@ -64,6 +67,8 @@ export const followUpOutcomeSchema: z.ZodType<FollowUpOutcome> = z.discriminated
     state: z.literal("answered"),
     answer: followUpAnswerSchema,
     responder: followUpResponderSchema.optional(),
+    checked: z.boolean().optional(),
+    checkedCommit: explainerCommitSchema.optional(),
   }),
   z.object({
     ...claimFields,

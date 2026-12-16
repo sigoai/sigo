@@ -58,3 +58,28 @@ export async function processExplainerAlarms({
     return owner === SHARE_PROJECTION_ALARM && sharingPending ? now + 30_000 : undefined;
   });
 }
+
+export async function purgeExplainerAccount({
+  accountId,
+  sync,
+  sqlite,
+  content,
+  sharing,
+  publicLinks,
+  isDeleting,
+}: Options): Promise<void> {
+  sync.ensureMigrated();
+  if (!isDeleting()) sqlite.run("INSERT INTO explainer_lifecycle VALUES (1)");
+  await cleanStagedContent(sqlite, content);
+  await publicLinks.revokeAll();
+  await sharing.retainDeparted({ accountPurge: true });
+  await sharing.stopAll();
+  await content.purgePrefix(`${accountId}/`);
+  sqlite.transaction((tx) => {
+    tx.run("DELETE FROM explainer_versions");
+    tx.run("DELETE FROM explainer_summaries");
+    sync.clearHistory(tx);
+  });
+  await sharing.retryAfterPurge();
+  await sync.syncDurableAlarm();
+}

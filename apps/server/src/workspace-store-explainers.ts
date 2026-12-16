@@ -4,6 +4,7 @@ import type { SqliteStore } from "@sigo/sqlite-store";
 import type { WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { DurableObject } from "cloudflare:workers";
 
+import { markWorkspaceExplainerCommentsAddressed } from "./workspace-explainer-comments.ts";
 import {
   changeRetainedExplainer,
   readRetainedExplainerObject,
@@ -13,7 +14,9 @@ import {
 } from "./workspace-explainer-copies.ts";
 import {
   accessWorkspaceExplainerComments,
+  emitWorkspaceExplainerDiscussionChange,
   projectWorkspaceExplainerShare,
+  readWorkspaceExplainerEntries,
   type WorkspaceExplainerCommentAccess,
 } from "./workspace-explainer-sharing.ts";
 import type { WorkspaceStoreBindings } from "./workspace-store-wiring.ts";
@@ -111,6 +114,29 @@ export abstract class WorkspaceStoreWithExplainers extends DurableObject<Workspa
   async explainerComments(input: WorkspaceExplainerCommentAccess) {
     await this.ensureReady(input.workspaceId, input.rosterVersion);
     return accessWorkspaceExplainerComments(this.kernel, this.store, input);
+  }
+
+  async markExplainerCommentsAddressed(input: {
+    workspaceId: string;
+    entryId: string;
+    authorId: string;
+    threadIds: readonly string[];
+    version: number;
+  }): Promise<boolean> {
+    await this.ensureReady(input.workspaceId);
+    let updated = false;
+    await this.kernel.writeSystemContent((context) => {
+      const [entry] = readWorkspaceExplainerEntries(context.tx, input.entryId);
+      if (!entry || entry.authorId !== input.authorId || entry.copyState) return;
+      updated = markWorkspaceExplainerCommentsAddressed(
+        context.tx,
+        input.entryId,
+        input.threadIds,
+        input.version,
+      );
+      if (updated) emitWorkspaceExplainerDiscussionChange(context, entry);
+    });
+    return updated;
   }
 
   /** Query member role and canonical key for peer DOs (e.g. `CollabRoom` in SIGO-651). */

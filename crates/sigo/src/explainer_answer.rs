@@ -9,7 +9,7 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 
-const HELP: &str = "sigo explainer answer --stdin [--needs-you] [--choice <LABEL>]...";
+const HELP: &str = "sigo explainer answer --stdin [--checked | --needs-you [--choice <LABEL>]...]";
 const TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Serialize)]
@@ -19,10 +19,17 @@ struct AnswerReceipt {
     follow_up_id: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     needs_you: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    checked: bool,
 }
 
-pub fn run(needs_you: bool, choices: Vec<String>, output: &mut OutputWriter<'_>) -> ExitCode {
-    match save(needs_you, choices, output) {
+pub fn run(
+    needs_you: bool,
+    choices: Vec<String>,
+    checked: bool,
+    output: &mut OutputWriter<'_>,
+) -> ExitCode {
+    match save(needs_you, choices, checked, output) {
         Ok(()) => ExitCode::Success,
         Err(error) => output.failure(&error),
     }
@@ -31,6 +38,7 @@ pub fn run(needs_you: bool, choices: Vec<String>, output: &mut OutputWriter<'_>)
 fn save(
     needs_you: bool,
     raw_choices: Vec<String>,
+    checked: bool,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let mut answer = String::new();
@@ -49,6 +57,13 @@ fn save(
         return Err(CliError::new(
             ErrorCode::Usage,
             "Enter an answer of 1 to 8000 characters.",
+            HELP,
+        ));
+    }
+    if checked && needs_you {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "Cannot combine --checked with --needs-you.",
             HELP,
         ));
     }
@@ -76,7 +91,7 @@ fn save(
         .block_on(async {
             let client = LocalDaemonClient::connect(&cli_state_dir(), TIMEOUT).await?;
             let receipt = client
-                .answer_explainer(trimmed.to_owned(), needs_you, choices, TIMEOUT)
+                .answer_explainer(trimmed.to_owned(), needs_you, choices, checked, TIMEOUT)
                 .await;
             client.close();
             receipt
@@ -93,9 +108,12 @@ fn save(
             record_type: "explainer_answer",
             follow_up_id: result.follow_up_id,
             needs_you,
+            checked,
         },
         if needs_you {
             "Clarifying question saved."
+        } else if checked {
+            "Code check saved."
         } else {
             "Answer saved."
         },

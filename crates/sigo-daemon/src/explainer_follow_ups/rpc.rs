@@ -1,12 +1,16 @@
+use std::path::Path;
+use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 
 use prost::Message as _;
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
 use sigo_service_client::explainer_delivery::{FollowUpOutcome, FollowUpResponder};
 
-use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger};
+use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_executable};
 use crate::agent_context::{AgentContext, classify_native_caller};
+use crate::files::remote_machine::build_hardened_readonly_git_args;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::rpc_server::DaemonRpcState;
 
@@ -20,6 +24,8 @@ pub struct AnswerRequest {
     pub needs_you: bool,
     #[prost(string, repeated, tag = "3")]
     pub choices: Vec<String>,
+    #[prost(bool, tag = "4")]
+    pub checked: bool,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]
@@ -137,6 +143,44 @@ fn validate_choices(raw: &[String], needs_you: bool) -> Result<Vec<String>, Trai
     Ok(choices)
 }
 
+async fn current_repo_head(repo: &Path) -> Option<String> {
+    let args =
+        build_hardened_readonly_git_args(&["rev-parse", "--verify", "HEAD^{commit}"]).ok()?;
+    let git = trusted_executable("git")?;
+    let mut command = tokio::process::Command::new(git);
+    command
+        .args(args)
+        .current_dir(repo)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(key);
+        }
+    }
+    command
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    let output = tokio::time::timeout(Duration::from_secs(3), command.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let commit = std::str::from_utf8(&output.stdout).ok()?.trim();
+    if matches!(commit.len(), 40 | 64)
+        && commit
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+    {
+        Some(commit.to_owned())
+    } else {
+        None
+    }
+}
+
 pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, peer: PeerCredentials) {
     server.handle_unary_bytes(ANSWER_METHOD, move |body, _ctx| {
         let state = Arc::clone(&state);
@@ -150,18 +194,29 @@ pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, peer: Pee
             if answer.is_empty() || answer.encode_utf16().count() > 8000 {
                 return Err(invalid_answer());
             }
+            if request.checked && request.needs_you {
+                return Err(invalid_answer());
+            }
             let choices = validate_choices(&request.choices, request.needs_you)?;
             for _ in 0..5 {
                 let (scope, attempt) = find_assignment(&state, &peer)
                     .await?
                     .ok_or_else(permission_denied)?;
+                if request.checked && !attempt.is_code_check {
+                    return Err(invalid_answer());
+                }
                 let db = ledger::open(&state.state_dir).map_err(|_| unavailable())?;
                 let response = AnswerResponse {
                     follow_up_id: attempt.claim.follow_up_id.clone(),
                 };
                 if !request.needs_you
-                    && let Some(FollowUpOutcome::Answered { answer: prior, .. }) = &attempt.outcome
+                    && let Some(FollowUpOutcome::Answered {
+                        answer: prior,
+                        checked: prior_checked,
+                        ..
+                    }) = &attempt.outcome
                     && prior == answer
+                    && *prior_checked == request.checked
                 {
                     return Ok(response.encode_to_vec());
                 }
@@ -182,6 +237,15 @@ pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, peer: Pee
                 ) {
                     return Err(permission_denied());
                 }
+                let checked_commit = if request.checked {
+                    if let Some(source) = &attempt.source {
+                        current_repo_head(&source.repo).await
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 let responder = Some(attempt.responder.unwrap_or(FollowUpResponder::NewAgent));
                 let mut result = attempt.clone();
                 result.phase = ledger::Phase::Settled;
@@ -196,6 +260,8 @@ pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, peer: Pee
                     FollowUpOutcome::Answered {
                         answer: answer.to_owned(),
                         responder,
+                        checked: request.checked,
+                        checked_commit,
                     }
                 });
                 if ledger::save(&db, &scope, &attempt, &result).map_err(|_| unavailable())? {
@@ -258,6 +324,8 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
+            is_code_check: false,
+            has_comment_quotes: false,
         }
     }
 

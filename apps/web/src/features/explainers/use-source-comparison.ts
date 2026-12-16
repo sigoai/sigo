@@ -32,6 +32,8 @@ type Diff = z.infer<typeof diffSchema>;
 
 type CompareResult = {
   comparison: ExplainerSourceComparison | undefined;
+  checkedAt: number | undefined;
+  checkedCommit: string | undefined;
   issue: string | undefined;
 };
 
@@ -133,11 +135,10 @@ function sourceIssue(error: unknown) {
 
 export function useSourceComparison(access: Access, version: ExplainerVersion, offline: boolean) {
   const { transport, accountId, lease } = access;
-  const enabled = Boolean(version.origin?.repository?.sourceFiles?.length);
-  const active =
-    enabled && !offline && !!transport && !!accountId && !!lease && canUseWebLease(lease);
+  const hasSources = Boolean(version.origin?.repository?.sourceFiles?.length);
+  const active = !offline && !!transport && !!accountId && !!lease && canUseWebLease(lease);
   const local = useLocalClient();
-  const directory = useFollowUpComputers(active);
+  const directory = useFollowUpComputers(active && hasSources);
   const result = useQuery({
     queryKey: queryKeys.service(
       access.origin ?? "",
@@ -145,11 +146,13 @@ export function useSourceComparison(access: Access, version: ExplainerVersion, o
       accountId ?? "",
       version.id,
       version.version,
-      local?.target.environmentId ?? "",
-      ...directory.computers
-        .filter(({ online }) => online)
-        .map(({ id }) => id)
-        .sort(),
+      hasSources ? (local?.target.environmentId ?? "") : "no-sources",
+      ...(hasSources
+        ? directory.computers
+            .filter(({ online }) => online)
+            .map(({ id }) => id)
+            .sort()
+        : []),
     ),
     enabled: active,
     retry: false,
@@ -158,22 +161,32 @@ export function useSourceComparison(access: Access, version: ExplainerVersion, o
     refetchInterval: FRESH_MS,
     queryFn: async ({ signal }): Promise<CompareResult> => {
       if (!transport || !lease || !accountId || !canUseWebLease(lease))
-        return { comparison: undefined, issue: undefined };
+        return {
+          comparison: undefined,
+          checkedAt: undefined,
+          checkedCommit: undefined,
+          issue: undefined,
+        };
       const scope = { origin: transport.origin, accountId };
       const url = new URL(requestPath(version), transport.origin);
       const compareSignal = AbortSignal.any([signal, lease.signal, AbortSignal.timeout(24_000)]);
       let cached = version.sourceComparison;
+      let checkedAt = version.checkedAt;
+      let checkedCommit = version.checkedCommit;
       try {
         const response = await transport.fetch(new Request(url, { signal: compareSignal }));
         if (response.ok) {
-          const { comparison } = explainerSourceComparisonResponseSchema.parse(
-            await response.json(),
-          );
-          cached = comparison ?? cached;
+          const parsed = explainerSourceComparisonResponseSchema.parse(await response.json());
+          cached = parsed.comparison ?? cached;
+          checkedAt = parsed.checkedAt ?? checkedAt;
+          checkedCommit = parsed.checkedCommit ?? checkedCommit;
         }
       } catch {
         compareSignal.throwIfAborted();
         // The owner can still compare committed files using the Computer.
+      }
+      if (!hasSources) {
+        return { comparison: undefined, checkedAt, checkedCommit, issue: undefined };
       }
       try {
         const repository = version.origin?.repository;
@@ -210,21 +223,28 @@ export function useSourceComparison(access: Access, version: ExplainerVersion, o
           )
           .catch(() => undefined);
         if (saved?.status === 401 || saved?.status === 404)
-          return { comparison: undefined, issue: undefined };
-        const newest = saved?.ok
-          ? (explainerSourceComparisonResponseSchema.parse(await saved.json()).comparison ??
-            comparison)
-          : comparison;
+          return {
+            comparison: undefined,
+            checkedAt: undefined,
+            checkedCommit: undefined,
+            issue: undefined,
+          };
+        const savedBody = saved?.ok
+          ? explainerSourceComparisonResponseSchema.parse(await saved.json())
+          : undefined;
+        const newest = savedBody?.comparison ?? comparison;
+        checkedAt = savedBody?.checkedAt ?? checkedAt;
+        checkedCommit = savedBody?.checkedCommit ?? checkedCommit;
         compareSignal.throwIfAborted();
         await withWebSnapshotLock(scope.origin, async () => {
           if (!compareSignal.aborted && canUseWebLease(lease))
             await updateCachedSourceComparison(scope, version, newest);
         }).catch(() => undefined);
-        return { comparison: newest, issue: undefined };
+        return { comparison: newest, checkedAt, checkedCommit, issue: undefined };
       } catch (error) {
         signal.throwIfAborted();
         lease.signal.throwIfAborted();
-        return { comparison: cached, issue: sourceIssue(error) };
+        return { comparison: cached, checkedAt, checkedCommit, issue: sourceIssue(error) };
       }
     },
   });
@@ -259,8 +279,12 @@ export function useSourceComparison(access: Access, version: ExplainerVersion, o
   }
 
   const comparison = result.data?.comparison ?? version.sourceComparison;
+  const checkedAt = result.data?.checkedAt ?? version.checkedAt;
+  const checkedCommit = result.data?.checkedCommit ?? version.checkedCommit;
   return {
     comparison,
+    checkedAt,
+    checkedCommit,
     issue: offline
       ? comparison
         ? "Your last comparison is available while offline."

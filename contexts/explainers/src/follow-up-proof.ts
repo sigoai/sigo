@@ -2,7 +2,7 @@ import type { FollowUpIntent, SignedFollowUp } from "./follow-up-contract.ts";
 
 export function followUpQuestion(input: FollowUpIntent): string {
   const { anchor } = input;
-  return JSON.stringify([
+  const base: unknown[] = [
     input.id,
     input.followUpId,
     input.version,
@@ -18,7 +18,24 @@ export function followUpQuestion(input: FollowUpIntent): string {
       anchor.kind === "text" ? [anchor.start, anchor.end] : anchor.key,
     ],
     input.question,
-  ]);
+  ];
+  const hasExtendedContext =
+    input.kind === "code-check" ||
+    (input.commentQuotes !== undefined && input.commentQuotes.length > 0);
+  if (hasExtendedContext) {
+    base.push([
+      input.kind ?? "question",
+      (input.commentQuotes ?? []).map((quote) => [
+        quote.workspaceId,
+        quote.entryId,
+        quote.threadId,
+        quote.authorName,
+        quote.anchorQuote,
+        quote.messages.map((message) => [message.authorName, message.text]),
+      ]),
+    ]);
+  }
+  return JSON.stringify(base);
 }
 
 export function followUpAuthorizationBytes(

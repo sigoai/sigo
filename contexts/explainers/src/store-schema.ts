@@ -83,6 +83,14 @@ export const explainerMigrations: NamespaceMigrationSet = {
         ALTER TABLE explainer_versions ADD COLUMN source_compared_at INTEGER;
       `,
     },
+    {
+      version: 6,
+      name: "record_explainer_code_checks",
+      sql: `
+        ALTER TABLE explainer_versions ADD COLUMN checked_at INTEGER;
+        ALTER TABLE explainer_versions ADD COLUMN checked_commit TEXT;
+      `,
+    },
   ],
 };
 

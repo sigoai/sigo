@@ -202,6 +202,8 @@ export async function handleExplainersApi(
         },
         withdraw: (input) => store.withdrawFollowUp(input),
         markRead: (input) => store.markFollowUpRead(input),
+        postComment: async (input) =>
+          store.postFollowUpComment(input, await historyDays(accountId)),
       }),
     );
   }

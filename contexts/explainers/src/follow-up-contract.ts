@@ -8,6 +8,14 @@ import {
 import { z } from "zod";
 
 import {
+  followUpCommentQuotesSchema,
+  followUpKindSchema,
+  postFollowUpCommentSchema,
+  type FollowUpCommentQuote,
+  type FollowUpKind,
+  type PostFollowUpComment,
+} from "./follow-up-comment-contract.ts";
+import {
   explainerCommitSchema,
   explainerRepositoryIdentitySchema,
   type ExplainerOrigin,
@@ -92,12 +100,18 @@ export function followUpLaunchSource(
   return { repositoryIdentity: identity, commit, agent };
 }
 
-const followUpIntentSchema = z.object({
-  ...keyFields,
-  ...questionFields,
-  revision,
-  environmentId: z.string().min(1).max(128),
-});
+const followUpIntentSchema = z
+  .object({
+    ...keyFields,
+    ...questionFields,
+    revision,
+    environmentId: z.string().min(1).max(128),
+    kind: followUpKindSchema.optional(),
+    commentQuotes: followUpCommentQuotesSchema.optional(),
+  })
+  .refine(({ kind, commentQuotes }) => kind !== "code-check" || !commentQuotes?.length, {
+    message: "Code checks cannot include comment quotes",
+  });
 
 export const followUpResponderSchema: z.ZodType<FollowUpResponder, FollowUpResponder> = z.enum([
   "original-conversation",
@@ -243,6 +257,9 @@ export const followUpSchema: z.ZodType<FollowUp, FollowUp> = followUpIntentSchem
   turns: z.array(followUpTurnSchema).optional(),
   failure: followUpFailureSchema.optional(),
   publishedVersion: revision.optional(),
+  postedCommentThreadIds: z.array(z.uuid()).optional(),
+  checkedAt: z.number().int().nonnegative().optional(),
+  checkedCommit: explainerCommitSchema.optional(),
   requiresRetargetAuthorization: z.literal(true).optional(),
 });
 export const followUpListSchema: z.ZodType<FollowUpList, FollowUpList> = z.object({
@@ -261,6 +278,8 @@ export interface FollowUpIntent {
   question: string;
   revision: number;
   environmentId: string;
+  kind?: FollowUpKind | undefined;
+  commentQuotes?: FollowUpCommentQuote[] | undefined;
 }
 export interface SignedFollowUp extends FollowUpIntent {
   publicKey: { kty: "EC"; crv: "P-256"; x: string; y: string };
@@ -281,6 +300,9 @@ export interface FollowUp extends FollowUpIntent {
   turns?: FollowUpTurn[] | undefined;
   failure?: FollowUpFailure | undefined;
   publishedVersion?: number | undefined;
+  postedCommentThreadIds?: string[] | undefined;
+  checkedAt?: number | undefined;
+  checkedCommit?: string | undefined;
   requiresRetargetAuthorization?: true | undefined;
 }
 export interface FollowUpList {
@@ -327,6 +349,7 @@ export const followUpContract: {
   reply: Procedure<SignedFollowUp, FollowUp>;
   withdraw: Procedure<WithdrawFollowUp, FollowUp>;
   markRead: Procedure<ReadFollowUp, FollowUp>;
+  postComment: Procedure<PostFollowUpComment, FollowUp>;
 } = {
   list: api
     .route({ method: "GET", path: "/{id}/follow-ups" })
@@ -352,7 +375,11 @@ export const followUpContract: {
     .route({ method: "POST", path: "/{id}/follow-ups/{followUpId}/read" })
     .input(readFollowUpSchema)
     .output(followUpSchema),
+  postComment: api
+    .route({ method: "POST", path: "/{id}/follow-ups/{followUpId}/post-comment" })
+    .input(postFollowUpCommentSchema)
+    .output(followUpSchema),
 };
 
 export const FOLLOW_UPS_PATH_PATTERN: RegExp =
-  /^\/v1\/explainers\/[\da-f-]{36}\/follow-ups(?:\/[\da-f-]{36}\/(?:retarget|withdraw|reply|read))?$/i;
+  /^\/v1\/explainers\/[\da-f-]{36}\/follow-ups(?:\/[\da-f-]{36}\/(?:retarget|withdraw|reply|read|post-comment))?$/i;

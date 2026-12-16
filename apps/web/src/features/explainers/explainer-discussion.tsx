@@ -1,8 +1,13 @@
-import type { FollowUpResponder, SelectionRect } from "@sigo/explainers/contract";
+import type {
+  ExplainerCommentThread,
+  FollowUpCommentQuote,
+  FollowUpResponder,
+  SelectionRect,
+} from "@sigo/explainers/contract";
 import { ArrowUp, MessageSquare, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
-import { Button, TabsContent } from "../../ui/index.ts";
+import { Button, cn, TabsContent } from "../../ui/index.ts";
 import { agentDisplayName } from "./explainer-follow-up-threads.tsx";
 import type { FollowUpComputer } from "./use-explainer-follow-ups.ts";
 
@@ -181,6 +186,11 @@ export function FollowUpComposer({
   isOriginTarget,
   originEnvironmentId,
   originAgent,
+  initialQuestion = "",
+  commentQuotes,
+  availableComments,
+  onToggleComment,
+  onCancel,
   pending,
   error,
   errorMessage,
@@ -195,12 +205,23 @@ export function FollowUpComposer({
   isOriginTarget?: boolean | undefined;
   originEnvironmentId?: string | undefined;
   originAgent?: "claude-code" | "codex" | undefined;
+  initialQuestion?: string | undefined;
+  commentQuotes?: readonly FollowUpCommentQuote[] | undefined;
+  availableComments?: readonly ExplainerCommentThread[] | undefined;
+  onToggleComment?: ((thread: ExplainerCommentThread) => void) | undefined;
+  onCancel?: (() => void) | undefined;
   pending: boolean;
   error: boolean;
   errorMessage?: string | undefined;
   send: (question: string) => void;
 }) {
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(initialQuestion);
+  const [edited, setEdited] = useState(false);
+  const [lastInitial, setLastInitial] = useState(initialQuestion);
+  if (initialQuestion !== lastInitial) {
+    setLastInitial(initialQuestion);
+    if (!edited) setQuestion(initialQuestion);
+  }
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     input.current?.focus();
@@ -223,6 +244,11 @@ export function FollowUpComposer({
     }
   }
   if (error) note = errorMessage || "Couldn't save your question. Try again.";
+  const quotedIds = new Set(commentQuotes?.map((item) => item.threadId));
+  const mergeableComments =
+    commentQuotes?.length && availableComments && onToggleComment
+      ? availableComments.filter((thread) => thread.resolvedAt === null)
+      : [];
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (allowed && event.nativeEvent.isTrusted) send(question.trim());
@@ -232,12 +258,71 @@ export function FollowUpComposer({
       onSubmit={submit}
       aria-label="Ask a follow-up"
       role="dialog"
-      className="grid w-105 max-w-full gap-2 rounded-panel bg-surface-popover p-3 text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
+      className={cn(
+        "grid max-w-full min-w-0 gap-2 rounded-panel bg-surface-popover p-3 text-fg-on-popover shadow-overlay ring-1 ring-line-overlay",
+        commentQuotes?.length ? "w-full" : "w-105",
+      )}
     >
+      {commentQuotes && commentQuotes.length > 0 && (
+        <div className="grid min-w-0 gap-1.5 rounded-card bg-fill-faint p-2 text-body-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium text-fg">
+              Quoted {commentQuotes.length === 1 ? "comment" : `${commentQuotes.length} comments`}{" "}
+              as reference
+            </span>
+            {onCancel && (
+              <Button
+                type="button"
+                size="small"
+                variant="ghost"
+                iconOnly
+                aria-label="Cancel asking about comment"
+                onClick={onCancel}
+              >
+                <X aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+          {commentQuotes.map((quote) => (
+            <blockquote
+              key={quote.threadId}
+              className="m-0 border-s-2 border-line ps-2 wrap-anywhere text-fg-muted"
+            >
+              <span className="font-medium text-fg">{quote.authorName}:</span>{" "}
+              {quote.messages.map((message) => message.text).join(" / ")}
+            </blockquote>
+          ))}
+          {mergeableComments.length > 1 && onToggleComment && (
+            <div className="flex flex-wrap items-center gap-1 pt-1">
+              <span className="text-fg-subtle">Include:</span>
+              {mergeableComments.map((thread) => {
+                const included = quotedIds.has(thread.id);
+                const author = thread.messages[0]?.authorName ?? "Workspace member";
+                return (
+                  <Button
+                    key={thread.id}
+                    type="button"
+                    size="small"
+                    variant={included ? "secondary" : "ghost"}
+                    aria-pressed={included}
+                    disabled={included && commentQuotes.length <= 1}
+                    onClick={() => onToggleComment(thread)}
+                  >
+                    {author}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
       <textarea
         ref={input}
         value={question}
-        onChange={(event) => setQuestion(event.currentTarget.value)}
+        onChange={(event) => {
+          setQuestion(event.currentTarget.value);
+          setEdited(true);
+        }}
         aria-label="Your question"
         placeholder="Ask about this selection"
         maxLength={4000}
@@ -249,7 +334,7 @@ export function FollowUpComposer({
           {note}
         </p>
       )}
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <ComputerPicker
           computers={computers}
           selected={computer?.id ?? ""}

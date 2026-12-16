@@ -77,10 +77,19 @@ export async function writeExplainerBody(
       content.version,
     ]);
     const comparison = previous?.content.sourceComparison;
-    const saved =
-      comparison && comparison.comparedAt > (content.sourceComparison?.comparedAt ?? -1)
-        ? { ...content, sourceComparison: comparison }
-        : content;
+    const keepPreviousComparison =
+      comparison && comparison.comparedAt > (content.sourceComparison?.comparedAt ?? -1);
+    const keepPreviousCheck =
+      previous?.content.checkedAt !== undefined &&
+      previous.content.checkedAt > (content.checkedAt ?? -1);
+    const saved: ExplainerVersion = {
+      ...content,
+      ...(keepPreviousComparison && { sourceComparison: comparison }),
+      ...(keepPreviousCheck && {
+        checkedAt: previous.content.checkedAt,
+        ...(previous.content.checkedCommit && { checkedCommit: previous.content.checkedCommit }),
+      }),
+    };
     await tx.store.put({ ...scope, content: saved, usedAt: Date.now() });
     const range = IDBKeyRange.bound(
       [scope.origin, scope.accountId, 0, 0],

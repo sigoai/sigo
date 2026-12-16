@@ -180,6 +180,7 @@ impl LocalDaemonClient {
         answer: String,
         needs_you: bool,
         choices: Vec<String>,
+        checked: bool,
         timeout: Duration,
     ) -> Result<crate::explainer_follow_ups::AnswerResponse, LocalClientError> {
         use crate::explainer_follow_ups::{ANSWER_METHOD, AnswerRequest};
@@ -194,6 +195,7 @@ impl LocalDaemonClient {
                     answer,
                     needs_you,
                     choices,
+                    checked,
                 },
                 options,
             )

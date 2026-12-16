@@ -59,9 +59,18 @@ export const explainerSourceComparisonSchema: z.ZodType<
       changes.length <= total && new Set(changes.map(({ path }) => path)).size === changes.length,
   );
 
-export const explainerSourceComparisonResponseSchema: z.ZodType<{
+export interface ExplainerSourceComparisonResponse {
   comparison: ExplainerSourceComparison | null;
-}> = z.object({ comparison: explainerSourceComparisonSchema.nullable() });
+  checkedAt?: number | null | undefined;
+  checkedCommit?: string | null | undefined;
+}
+
+export const explainerSourceComparisonResponseSchema: z.ZodType<ExplainerSourceComparisonResponse> =
+  z.object({
+    comparison: explainerSourceComparisonSchema.nullable(),
+    checkedAt: z.number().int().nonnegative().nullable().optional(),
+    checkedCommit: explainerCommitSchema.nullable().optional(),
+  });
 
 export const sharedSourceComparisonSchema: z.ZodType<{ changed: number | null }> = z.object({
   changed: sourceFileCount.nullable(),

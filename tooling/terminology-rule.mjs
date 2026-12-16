@@ -65,9 +65,9 @@ const WORKSPACE_HOME = [
 const WORKSPACE_CONSUMERS = [
   // Explainer sharing relates Account-owned pages to one Workspace (ADR-0075).
   /^contexts\/terminals\/src\/(?:operation-approval|client\/proto-inbox-codec)\.ts$/,
-  /^contexts\/explainers\/src\/(?:server|store|store-workspace-copy|search-contract|share-contract|share-store|comment-contract|mention-contract|agent-access-contract)\.ts$/,
-  /^apps\/server\/src\/(?:explainer-native-api|explainer-sharing-api|explainer-shared-access|explainer-copy-api|explainer-departures|explainer-departure-schema|explainer-comments-api|explainer-mention-api|explainer-store|explainers-api)\.ts$/,
-  /^apps\/web\/src\/features\/explainers\/(?:explainer-request-card|explainer-discovery|explainer-links|explainer-list|explainer-share-replica|explainer-comments|explainer-discussion-content|explainer-reader|use-explainer-comments|use-explainer-mentions|use-explainer-sharing)\.tsx?$/,
+  /^contexts\/explainers\/src\/(?:server|store|store-workspace-copy|search-contract|share-contract|share-store|comment-contract|mention-contract|agent-access-contract|follow-up-comment-contract|follow-up-proof|follow-up-store)\.ts$/,
+  /^apps\/server\/src\/(?:explainer-native-api|explainer-sharing-api|explainer-shared-access|explainer-copy-api|explainer-departures|explainer-departure-schema|explainer-comments-api|explainer-mention-api|explainer-store|explainer-store-comments|explainers-api)\.ts$/,
+  /^apps\/web\/src\/features\/explainers\/(?:explainer-request-card|explainer-discovery|explainer-links|explainer-list|explainer-share-replica|explainer-comments|explainer-discussion-content|explainer-reader|use-explainer-comments|use-explainer-discussion|use-explainer-mentions|use-explainer-sharing)\.tsx?$/,
   /^contexts\/accounts\/src\/(?:client|contract)\.ts$/,
   /^contexts\/accounts\/src\/infrastructure\/auth\.ts$/,
   /^contexts\/notifications\/src\//,
@@ -95,7 +95,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/features\/workbench\/(?:use-palette-sources|workbench-commands)\.ts$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
   /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,
-  /^apps\/mobile\/src\/explainers\/explainer-(?:(?:data|comments|sharing)\.ts|(?:screen|search|discussion|interactions|share-sheet)\.tsx)$/,
+  /^apps\/mobile\/src\/explainers\/explainer-(?:(?:data|comments|sharing)\.ts|(?:ask|screen|search|discussion|interactions|share-sheet)\.tsx)$/,
   /^apps\/mobile\/src\/inbox\//,
   /^apps\/mobile\/src\/account\/account-home\.tsx$/,
   /^apps\/mobile\/src\/security\/access-scopes\.ts$/,

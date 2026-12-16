@@ -1,7 +1,8 @@
-import type {
-  ExplainerVersion,
-  SelectionAnchor,
-  SharedExplainerVersion,
+import {
+  buildCommentFollowUpPrompt,
+  type ExplainerVersion,
+  type SelectionAnchor,
+  type SharedExplainerVersion,
 } from "@sigo/explainers/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { setStringAsync } from "expo-clipboard";
@@ -9,7 +10,7 @@ import { use } from "react";
 import { View } from "react-native";
 
 import { Button, Sheet, useSheet, useSheetWith } from "../ui/index.ts";
-import { ExplainerAsk, type AskSubject } from "./explainer-ask.tsx";
+import { ExplainerAsk, mobileCommentThreadToQuote, type AskSubject } from "./explainer-ask.tsx";
 import { useMobileExplainerComments } from "./explainer-comments.ts";
 import { MobileExplainerContext } from "./explainer-context.ts";
 import { ExplainerDiscussion, type DiscussionSubject } from "./explainer-discussion.tsx";
@@ -192,19 +193,26 @@ export function MobileExplainerInteractions({
             }
             openTerminal={openTerminal}
             onAskAboutComment={
-              owner &&
-              ((thread) =>
-                discussion.controller.confirm({
-                  anchor: thread.anchor,
-                  commentDraft: thread.messages
-                    .map(
-                      (message) =>
-                        `${message.authorName}: ${message.text.split("\n").join("\n> ")}`,
-                    )
-                    .map((line) => `> ${line}`)
-                    .join("\n")
-                    .slice(0, 3800),
-                }))
+              owner && share
+                ? (selectedThreads) => {
+                    const first = selectedThreads[0];
+                    if (!first) return;
+                    const commentQuotes = selectedThreads.map((thread) =>
+                      mobileCommentThreadToQuote(thread, share.workspaceId, share.entryId),
+                    );
+                    discussion.controller.confirm({
+                      body: owner,
+                      anchor: first.anchor,
+                      commentQuotes,
+                      initialQuestion: buildCommentFollowUpPrompt(commentQuotes),
+                      availableComments: threads.map((thread) => ({
+                        thread,
+                        workspaceId: share.workspaceId,
+                        entryId: share.entryId,
+                      })),
+                    });
+                  }
+                : undefined
             }
           />
         )}

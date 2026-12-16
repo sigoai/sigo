@@ -255,6 +255,7 @@ it("reads shared discussion through the Workspace comments endpoint", async () =
             uniqueAtCapture: true,
           },
           resolvedAt: null,
+          addressedInVersion: null,
           canResolve: false,
           messages: [],
         },

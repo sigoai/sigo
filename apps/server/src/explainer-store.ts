@@ -10,6 +10,7 @@ import {
   type ExplainerCommentCommand,
   type FollowUpList,
   type FollowUpResult,
+  type PostFollowUpComment,
   type ReadFollowUp,
   type SignedFollowUp,
   type WithdrawFollowUp,
@@ -33,7 +34,6 @@ import {
   ExplainerKernel,
   explainerInitialSyncEvents,
   explainerSyncRouter,
-  type ExplainerContent,
   type FollowUpClaim,
   type FollowUpDeliveryScope,
   type FollowUpJob,
@@ -53,6 +53,11 @@ import {
   explainerWorkspaceMembership,
 } from "./explainer-departures.ts";
 import { publicExplainerStorage } from "./explainer-public-storage.ts";
+import {
+  deliverFollowUpCommentReply,
+  notifyAddressedComments,
+  privateExplainerContent,
+} from "./explainer-store-comments.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage, durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
@@ -66,29 +71,6 @@ interface ExplainerStoreBindings {
 }
 
 const storageLimitGb = { free: 1, pro: 50, max: 250 };
-
-function privateContent(bucket: R2Bucket): ExplainerContent {
-  return {
-    async put(key, html) {
-      const result = await bucket.put(key, html, { onlyIf: { etagDoesNotMatch: "*" } });
-      if (!result) throw new Error("An Explainer version object already exists");
-    },
-    async get(key) {
-      return (await bucket.get(key))?.text();
-    },
-    async getThumbnail(key) {
-      return (await bucket.get(key))?.arrayBuffer();
-    },
-    delete: (keys) => bucket.delete(keys),
-    async purgePrefix(prefix) {
-      while (true) {
-        const page = await bucket.list({ prefix, limit: 1000 });
-        if (page.objects.length === 0) return;
-        await bucket.delete(page.objects.map(({ key }) => key));
-      }
-    },
-  };
-}
 
 const attachmentSchema = z.object({ socketId: z.uuid(), syncStreamId: z.string().nullable() });
 type Attachment = z.infer<typeof attachmentSchema>;
@@ -109,7 +91,7 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
     super(ctx, env);
     this.sockets = new SyncSocketTransport(ctx, readAttachment);
     const publicBucket = env.EXPLAINER_PUBLIC_CONTENT;
-    this.kernel = new ExplainerKernel(privateContent(env.EXPLAINER_CONTENT), {
+    this.kernel = new ExplainerKernel(privateExplainerContent(env.EXPLAINER_CONTENT), {
       render: env.EXPLAINER_BROWSER && createExplainerBrowserRenderer(env.EXPLAINER_BROWSER),
       publicBucket:
         publicBucket &&
@@ -133,6 +115,14 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
         env.WORKSPACE_STORE.getByName(projection.workspaceId).projectExplainerShare(
           this.accountId(),
           projection,
+        ),
+      onCommentsAddressed: (input) =>
+        notifyAddressedComments(
+          env.WORKSPACE_STORE,
+          this.accountId(),
+          (id, workspaceId, entryId) =>
+            Boolean(this.kernel.sharing.summary(id, workspaceId, entryId)),
+          input,
         ),
       onBroadcastChanges: (changes) =>
         this.sockets.broadcast(changes.map((change) => ({ type: "delta", change }))),
@@ -233,6 +223,10 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
 
   async sourceComparison(key: ExplainerVersionKey, days: ExplainerHistoryDays) {
     return this.kernel.sourceComparisons.read(key, days);
+  }
+
+  async sourceComparisonStatus(key: ExplainerVersionKey, days: ExplainerHistoryDays) {
+    return this.kernel.sourceComparisons.readStatus(key, days);
   }
 
   async recordSourceComparison(
@@ -375,6 +369,15 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
 
   markFollowUpRead(input: ReadFollowUp): Promise<FollowUpResult<FollowUp>> {
     return this.kernel.followUps.markRead(input);
+  }
+
+  postFollowUpComment(
+    input: PostFollowUpComment,
+    days: ExplainerHistoryDays,
+  ): Promise<FollowUpResult<FollowUp>> {
+    return this.kernel.followUps.postComment(input, days, (request) =>
+      deliverFollowUpCommentReply(this.env, this.accountId(), request),
+    );
   }
 
   pullFollowUp(environmentId: string, days: ExplainerHistoryDays): Promise<FollowUpJob | null> {
