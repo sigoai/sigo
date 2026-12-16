@@ -2334,6 +2334,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-platform"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "sigo-platform",
+ "sigo-types",
+]
+
+[[package]]
 name = "sigo-protocol"
 version = "0.1.0"
 dependencies = [
@@ -2440,9 +2449,9 @@ dependencies = [
 name = "sigo-store"
 version = "0.1.0"
 dependencies = [
- "libc",
  "rusqlite",
  "serde",
+ "sigo-platform",
  "sigo-types",
  "thiserror",
  "uuid",
