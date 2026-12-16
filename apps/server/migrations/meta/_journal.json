@@ -190,6 +190,13 @@
       "when": 1797397893327,
       "tag": "0026_explainer_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1797398506402,
+      "tag": "0027_explainer_report_retry",
+      "breakpoints": true
     }
   ]
 }

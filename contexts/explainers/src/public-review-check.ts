@@ -1,5 +1,11 @@
-import { defaultTreeAdapter as tree, parse, type DefaultTreeAdapterTypes } from "parse5";
+import {
+  defaultTreeAdapter as tree,
+  html as parserHtml,
+  parse,
+  type DefaultTreeAdapterTypes,
+} from "parse5";
 
+import { MAX_EXPLAINER_HTML_BYTES } from "./contract.ts";
 import type { PublicReviewFinding } from "./public-link-contract.ts";
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
@@ -12,7 +18,7 @@ const credentials: ReadonlyArray<readonly [Kind, RegExp]> = [
   ],
   [
     "access-token",
-    /\b(?:gh[pousr]_[\w]{30,255}|github_pat_[\w]{30,255}|glpat-[\w-]{18,255}|xox[baprs]-[\w-]{12,255}|rly_(?:live|test)_[\w-]{16,255}|eyJ[\w-]{5,}\.[\w-]{8,}\.[\w-]{8,}|Bearer\s+[\w./+-]{16,}={0,2})\b/gi,
+    /\b(?:sigo_pat_[a-z\d]{36}|gh[pousr]_[\w]{30,255}|github_pat_[\w]{30,255}|glpat-[\w-]{18,255}|xox[baprs]-[\w-]{12,255}|rly_(?:live|test)_[\w-]{16,255}|eyJ[\w-]{5,}\.[\w-]{8,}\.[\w-]{8,}|Bearer\s+[\w./+-]{16,}={0,2})\b/gi,
   ],
   [
     "api-key",
@@ -90,6 +96,121 @@ function isHidden(node: DefaultTreeAdapterTypes.Element, selectors: ReadonlySet<
   );
 }
 
+const inlineTags = new Set(
+  "a abbr b cite code del dfn em i ins kbd mark q s samp small span strong sub sup time u var wbr tspan textPath".split(
+    " ",
+  ),
+);
+
+type TextNode = DefaultTreeAdapterTypes.TextNode;
+
+function* textRuns(
+  root: DefaultTreeAdapterTypes.Document,
+  selectors: ReadonlySet<string>,
+): Generator<TextNode[]> {
+  const stack: (Node | null)[] = root.childNodes.toReversed();
+  let run: TextNode[] = [];
+  while (stack.length) {
+    const node = stack.pop();
+    if (node === null) {
+      if (run.length > 1) yield run;
+      run = [];
+    } else if (node && tree.isTextNode(node)) {
+      if (node.value) run.push(node);
+    } else if (node && tree.isElementNode(node) && !isHidden(node, selectors)) {
+      if (!inlineTags.has(node.tagName)) {
+        if (run.length > 1) yield run;
+        run = [];
+        stack.push(null);
+      }
+      for (const child of node.childNodes.toReversed()) stack.push(child);
+    }
+  }
+  if (run.length > 1) yield run;
+}
+
+function diagramAnchor(node: Node): Node {
+  let anchor = node;
+  let parent = tree.isElementNode(node) ? node : node.parentNode;
+  while (parent && tree.isElementNode(parent) && parent.namespaceURI === parserHtml.NS.SVG) {
+    if (parent.tagName === "svg") anchor = parent;
+    parent = parent.parentNode;
+  }
+  return anchor;
+}
+
+function inspectSvgData(value: string): string {
+  const data = /^(data:image\/svg\+xml(?:;[^,]*)?),(.*)$/is.exec(value);
+  if (!data) return value;
+  const source = data[2] ?? "";
+  if (source.length > MAX_EXPLAINER_HTML_BYTES) return value;
+  const unescaped = decoded(source);
+  if (!/;base64$/i.test(data[1] ?? "")) return unescaped;
+  try {
+    const binary = atob(unescaped);
+    return new TextDecoder().decode(
+      Uint8Array.from(binary, (character) => character.charCodeAt(0)),
+    );
+  } catch {
+    // Malformed base64 is not rendered as an SVG image.
+    return value;
+  }
+}
+
+interface TextPart {
+  node: TextNode;
+  normalized: string;
+  start: number;
+  end: number;
+  redactions: [number, number][];
+}
+
+function scanTextRun(run: TextNode[], found: (kind: Kind, secret: string, node: TextNode) => void) {
+  let offset = 0;
+  const parts: TextPart[] = run.map((node) => {
+    const normalized = decoded(node.value);
+    const start = offset;
+    offset += normalized.length;
+    return { node, normalized, start, end: offset, redactions: [] };
+  });
+  const text = parts.map(({ normalized }) => normalized).join("");
+  for (const [kind, pattern] of credentials) {
+    let first = 0;
+    for (const match of text.matchAll(pattern)) {
+      const start = match.index;
+      const end = start + match[0].length;
+      while ((parts[first]?.end ?? Infinity) <= start) first += 1;
+      const part = parts[first];
+      if (!part || end <= part.end) continue;
+      found(kind, match[0], part.node);
+      for (let i = first; i < parts.length; i += 1) {
+        const piece = parts[i];
+        if (!piece || piece.start >= end) break;
+        piece.redactions.push([
+          Math.max(0, start - piece.start),
+          Math.min(end, piece.end) - piece.start,
+        ]);
+      }
+    }
+  }
+  for (const { node, normalized, redactions } of parts) {
+    if (!redactions.length) continue;
+    if (normalized !== node.value) {
+      node.value = "[redacted]";
+      continue;
+    }
+    const pieces: string[] = [];
+    let cursor = 0;
+    for (const [start, end] of redactions.sort(([a], [b]) => a - b)) {
+      if (end <= cursor) continue;
+      if (start >= cursor) pieces.push(node.value.slice(cursor, start), "[redacted]");
+      cursor = end;
+    }
+    pieces.push(node.value.slice(cursor));
+    node.value = pieces.join("");
+  }
+}
+
 interface PublicScan {
   document: DefaultTreeAdapterTypes.Document;
   title: string;
@@ -118,9 +239,10 @@ export function checkPublicReview(html: string, title: string, byline: string | 
     const id = findings.length + 1;
     findings.push({ id, kind, location, blocking, display });
     if (node) {
-      const ids = markers.get(node);
+      const anchor = diagramAnchor(node);
+      const ids = markers.get(anchor);
       if (ids) ids.push(id);
-      else markers.set(node, [id]);
+      else markers.set(anchor, [id]);
     }
   }
   function scan(value: string, location: PublicReviewFinding["location"], node?: Node) {
@@ -146,6 +268,12 @@ export function checkPublicReview(html: string, title: string, byline: string | 
   }
   const safeTitle = scan(title, "title");
   const safeByline = byline === null ? null : scan(byline, "byline");
+  for (const run of textRuns(document, selectors)) {
+    scanTextRun(run, (kind, secret, node) => {
+      finding(kind, "page", true, node);
+      seen.add(secret);
+    });
+  }
   const stack = document.childNodes.toReversed().map((node) => ({ node, hidden: false }));
   while (stack.length) {
     const entry = stack.pop();
@@ -169,15 +297,7 @@ export function checkPublicReview(html: string, title: string, byline: string | 
       const hidden = entry.hidden || isHidden(node, selectors);
       for (const attribute of node.attrs) {
         const value = attribute.value;
-        const dataSvg = /^data:image\/svg\+xml;base64,(.+)$/i.exec(value)?.[1];
-        let inspect = value;
-        if (dataSvg) {
-          try {
-            inspect = atob(dataSvg);
-          } catch {
-            // Malformed image data cannot be decoded by the reader.
-          }
-        }
+        const inspect = inspectSvgData(value);
         const safe = scan(inspect, hidden ? "source" : "page", hidden ? undefined : marker);
         if (safe !== inspect) attribute.value = inspect === value ? safe : "[redacted]";
       }

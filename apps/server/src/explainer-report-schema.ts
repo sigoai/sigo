@@ -16,8 +16,17 @@ export const explainerReports = sqliteTable(
     decision: text(),
     decidedAt: integer("decided_at"),
     completedAt: integer("completed_at"),
+    retryAfter: integer("retry_after").notNull().default(0),
   },
-  (table) => [index("explainer_reports_queue_idx").on(table.completedAt, table.createdAt)],
+  (table) => [
+    index("explainer_reports_queue_idx").on(table.completedAt, table.createdAt),
+    index("explainer_reports_retry_idx").on(
+      table.completedAt,
+      table.decision,
+      table.retryAfter,
+      table.createdAt,
+    ),
+  ],
 );
 
 export const explainerReportLimits = sqliteTable(

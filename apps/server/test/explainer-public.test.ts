@@ -12,6 +12,118 @@ afterEach(async () => {
   await service?.dispose();
 });
 
+it("blocks Sigo tokens and credentials in rendered inline text and SVG images", async () => {
+  service = await startService({
+    bindings: {
+      SIGO_EXPLAINERS_ENABLED: "true",
+      SIGO_PUBLIC_EXPLAINERS_ENABLED: "true",
+      SIGO_PUBLIC_EXPLAINERS_ORIGIN: publicOrigin,
+    },
+  });
+  const account = await createTestAccount(await service.d1());
+  const post = (path: string, input: unknown) =>
+    service!.fetch(basePath + path, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${account.sessionToken}`,
+        Origin: "https://web.test",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(input),
+    });
+
+  const pat = ["sigo", "pat", "S".repeat(36)].join("_");
+  const inlinePrefix = ["ghp", "B".repeat(15)].join("_") + "_";
+  const inlineSuffix = "C".repeat(20);
+  const svgToken = ["ghp", "D".repeat(36)].join("_");
+  const svgData = btoa(`<svg xmlns="http://www.w3.org/2000/svg"><text>${svgToken}</text></svg>`);
+  const cases = [
+    { html: `<p>${pat}</p>`, omitted: [pat] },
+    {
+      html: `<p>Keep this text <span>${inlinePrefix}</span><!-- join --><strong>${inlineSuffix}</strong>.</p>`,
+      omitted: [inlinePrefix, inlineSuffix],
+    },
+    {
+      html: `<svg><text x="2" y="16">${svgToken}</text></svg>`,
+      omitted: [svgToken],
+      marker: /data-sigo-finding="1"[^]*?<\/mark><svg>/,
+    },
+    {
+      html: `<img src="data:image/svg+xml;charset=utf-8;base64,${svgData}">`,
+      omitted: [svgData],
+    },
+  ];
+  for (const { html, omitted, marker } of cases) {
+    const publication = await post("", { title: "Sensitive draft", html, sourceNote: "Source." });
+    expect(publication.status).toBe(201);
+    const { id } = z.object({ id: z.uuid() }).parse(await publication.json());
+    const path = `/${id}/public-link`;
+    const response = await post(path, { action: "review", author: false });
+    expect(response.status).toBe(200);
+    const review = z
+      .object({
+        token: z.uuid(),
+        html: z.string(),
+        blocked: z.boolean(),
+      })
+      .parse(await response.json());
+    expect(review.blocked).toBe(true);
+    for (const value of omitted) expect(review.html.includes(value)).toBe(false);
+    expect(review.html).toMatch(marker ?? /data-sigo-finding="1"/);
+    expect(review.html).not.toContain("Other findings");
+    expect((await post(path, { action: "approve", version: 1, token: review.token })).status).toBe(
+      422,
+    );
+  }
+});
+
+it("shows inline edits and page styling changes in the public review comparison", async () => {
+  service = await startService({
+    bindings: {
+      SIGO_EXPLAINERS_ENABLED: "true",
+      SIGO_PUBLIC_EXPLAINERS_ENABLED: "true",
+      SIGO_PUBLIC_EXPLAINERS_ORIGIN: publicOrigin,
+    },
+  });
+  const account = await createTestAccount(await service.d1());
+  const post = (path: string, input: unknown) =>
+    service!.fetch(basePath + path, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${account.sessionToken}`,
+        Origin: "https://web.test",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(input),
+    });
+  const draft = {
+    title: "Style comparison",
+    html: "<style>main{color:black}</style><main><i>Old</i></main>",
+    sourceNote: "Source.",
+  };
+  const { id } = z.object({ id: z.uuid() }).parse(await (await post("", draft)).json());
+  const path = `/${id}/public-link`;
+  const { token } = z
+    .object({ token: z.uuid() })
+    .parse(await (await post(path, { action: "review", author: false })).json());
+  expect((await post(path, { action: "approve", token, version: 1 })).status).toBe(200);
+  const comparisonSchema = z.object({
+    comparison: z.object({ modified: z.number(), html: z.string() }),
+  });
+  for (const [html, changes, shown] of [
+    [draft.html.replace("black", "white"), 1, "color:white"],
+    [draft.html.replace("<main>", '<main style="color:blue">'), 1, "color:blue"],
+    [draft.html.replace("Old", "New"), 1, "New"],
+  ] as const) {
+    expect((await post("", { ...draft, id, html })).status).toBe(201);
+    const response = await post(path, { action: "review", author: false });
+    const { comparison } = comparisonSchema.parse(await response.json());
+    expect(comparison.modified).toBe(changes);
+    expect(comparison.html).toContain(shown);
+    expect(comparison.html).toContain('data-sigo-change-kind="modified"');
+  }
+});
+
 it("requires review of the current version before making an Explainer public", async () => {
   service = await startService({
     bindings: {

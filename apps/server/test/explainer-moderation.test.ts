@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { z } from "zod";
 
 import { createTestAccount } from "./accounts.ts";
 import { created } from "./personal-access-tokens.ts";
-import { startService, type TestService } from "./service.ts";
+import { startService, TEST_AUTH_SECRET, type TestService } from "./service.ts";
 
 const origin = "https://pages.sigo.sh";
 const base = "/v1/explainers";
@@ -138,6 +139,18 @@ it("reviews the reported public version, records the operator, and sends only on
   expect((await ops("", "GET", operator.sessionToken, "")).status).toBe(403);
   expect((await ops("", "GET", operator.sessionToken, "incorrect")).status).toBe(403);
   expect((await ops("", "GET", pat.token)).status).toBe(401);
+  const signature = createHmac("sha256", TEST_AUTH_SECRET)
+    .update(operator.sessionToken)
+    .digest("base64");
+  const cookie = `__Secure-better-auth.session_token=${encodeURIComponent(`${operator.sessionToken}.${signature}`)}`;
+  const invalidBearer = await running.fetch(queue, {
+    headers: {
+      Authorization: "Bearer invalid.invalid",
+      Cookie: cookie,
+      "X-Sigo-Moderation-Credential": secret,
+    },
+  });
+  expect(invalidBearer.status).toBe(401);
 
   const projection = await form();
   expect((await send(projection!, "Dismiss this report")).status).toBe(200);
@@ -280,4 +293,64 @@ it("keeps interrupted intake out of the queue and purges its evidence after the 
   expect((await api.scheduled({ cron: "*/5 * * * *" })).outcome).toBe("ok");
   expect((await evidence.list({ prefix: "moderation-evidence/" })).objects).toHaveLength(0);
   expect((await worker.fetch(url)).status).toBe(200);
+});
+
+it("continues scheduled removals past a full batch that fails to finalize", async () => {
+  const operatorId = crypto.randomUUID();
+  const secret = crypto.randomUUID();
+  const { running, owner, worker, url, form, send } = await fixture({
+    SIGO_EXPLAINER_MODERATION_CREDENTIAL: JSON.stringify({
+      operatorId,
+      secret,
+      expiresAt: Date.now() + 60_000,
+    }),
+  });
+  const db = await running.d1();
+  const operator = await createTestAccount(db, { accountId: operatorId });
+  expect((await send((await form())!)).status).toBe(200);
+  const queueResponse = () =>
+    running.fetch(queue, {
+      headers: {
+        Authorization: `Bearer ${operator.sessionToken}`,
+        "X-Sigo-Moderation-Credential": secret,
+      },
+    });
+  const [reported] = z
+    .tuple([z.object({ id: z.uuid() })])
+    .parse(await (await queueResponse()).json());
+  const fakeExplainer = crypto.randomUUID();
+  const fakeSlug = crypto.randomUUID();
+  for (let batch = 0; batch < 4; batch += 1) {
+    await db.batch(
+      Array.from({ length: 25 }, () =>
+        db
+          .prepare(
+            `INSERT INTO explainer_reports
+           (id, owner_id, explainer_id, slug, version, reason, details, created_at,
+            intake_completed_at, operator_id, decision, decided_at)
+         VALUES (?, ?, ?, ?, 1, 'privacy', '', 1, 1, ?, 'take_down', 1)`,
+          )
+          .bind(crypto.randomUUID(), owner.accountId, fakeExplainer, fakeSlug, operatorId),
+      ),
+    );
+  }
+  await db
+    .prepare(
+      `CREATE TRIGGER reject_old_moderation_finalization
+       BEFORE UPDATE OF completed_at ON explainer_reports
+       WHEN OLD.created_at = 1 BEGIN SELECT RAISE(ABORT, 'Fixture outage'); END`,
+    )
+    .run();
+  await db
+    .prepare(
+      "UPDATE explainer_reports SET decision = 'take_down', operator_id = ?, decided_at = ? WHERE id = ?",
+    )
+    .bind(operatorId, Date.now(), reported.id)
+    .run();
+
+  const api = await running.miniflare.getWorker();
+  await api.scheduled({ cron: "*/5 * * * *" });
+  expect((await worker.fetch(url)).status).toBe(200);
+  await api.scheduled({ cron: "*/5 * * * *" });
+  expect((await worker.fetch(url)).status).toBe(404);
 });

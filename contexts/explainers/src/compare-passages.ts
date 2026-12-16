@@ -3,12 +3,12 @@ import { defaultTreeAdapter as tree, parse, type DefaultTreeAdapterTypes as Tree
 
 type PassageNode = Tree.Element | Tree.TextNode;
 const passages = new Set(
-  "h1 h2 h3 h4 h5 h6 p pre svg img picture hr caption figcaption dt dd a b code em span strong small".split(
+  "h1 h2 h3 h4 h5 h6 p pre svg img picture hr caption figcaption dt dd a abbr b cite code del dfn em i ins kbd mark q s samp small span strong sub sup time u var".split(
     " ",
   ),
 );
 const containers = new Set(
-  "html body main article section aside nav header footer div figure details summary ul ol li dl table tbody thead tfoot tr td th blockquote noscript".split(
+  "html body main article section aside nav header footer div figure details summary ul ol li dl table tbody thead tfoot tr td th blockquote noscript colgroup".split(
     " ",
   ),
 );
@@ -32,6 +32,53 @@ function readPassages(document: Tree.Document): PassageNode[] {
     }
   }
   return result;
+}
+
+const presentationAttributes = new Set([
+  "id",
+  "class",
+  "style",
+  "lang",
+  "dir",
+  "open",
+  "start",
+  "reversed",
+  "value",
+  "colspan",
+  "rowspan",
+]);
+
+function documentPresentation(document: Tree.Document): string {
+  const chunks: unknown[] = [];
+  const stack = document.childNodes.toReversed();
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node || !tree.isElementNode(node)) continue;
+    if (node.tagName === "style") {
+      chunks.push([
+        "style",
+        node.childNodes.map((child) => (tree.isTextNode(child) ? child.value : "")),
+      ]);
+      continue;
+    }
+    if (
+      node.tagName === "meta" &&
+      node.attrs.some(
+        ({ name, value }) => name === "name" && value.toLowerCase() === "color-scheme",
+      )
+    ) {
+      chunks.push(["color-scheme", node.attrs.find(({ name }) => name === "content")?.value]);
+      continue;
+    }
+    if (containers.has(node.tagName)) {
+      const attributes = node.attrs.filter(({ name }) => presentationAttributes.has(name));
+      if (attributes.length) chunks.push([node.tagName, attributes]);
+    }
+    if (node.tagName !== "script" && node.tagName !== "template") {
+      for (const child of node.childNodes.toReversed()) stack.push(child);
+    }
+  }
+  return JSON.stringify(chunks);
 }
 
 function identity(node: PassageNode): string {
@@ -74,6 +121,7 @@ export interface ComparedPassages {
   additionCount: number;
   removalCount: number;
   modificationCount: number;
+  presentationChangeOrder: number | undefined;
 }
 
 export function comparePassages(
@@ -81,7 +129,8 @@ export function comparePassages(
   laterHtml: string,
   pairEdits = false,
 ): ComparedPassages {
-  const earlier = readPassages(parse(earlierHtml, { scriptingEnabled: false }));
+  const earlierDocument = parse(earlierHtml, { scriptingEnabled: false });
+  const earlier = readPassages(earlierDocument);
   const document = parse(laterHtml, { scriptingEnabled: false });
   const later = readPassages(document);
   const diff = diffArrays(earlier.map(identity), later.map(identity), {
@@ -135,6 +184,8 @@ export function comparePassages(
       newIndex += part.count;
     }
   }
+  const presentationChanged =
+    pairEdits && documentPresentation(earlierDocument) !== documentPresentation(document);
   return {
     document,
     before,
@@ -142,7 +193,8 @@ export function comparePassages(
     trailing,
     additionCount: added.size - modificationCount,
     removalCount,
-    modificationCount,
+    modificationCount: modificationCount + Number(presentationChanged),
+    presentationChangeOrder: presentationChanged ? order + 1 : undefined,
   };
 }
 

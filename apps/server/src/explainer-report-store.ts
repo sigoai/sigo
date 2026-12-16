@@ -27,6 +27,7 @@ const fields =
   "created_at AS createdAt, operator_id AS operatorId, decision, decided_at AS decidedAt, " +
   "completed_at AS completedAt";
 const queueLimit = 100;
+const TAKEDOWN_RETRY_DELAY_MS = 5 * 60 * 1000;
 const INTAKE_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export async function listExplainerReports(db: D1Database): Promise<ReportRow[]> {
@@ -141,15 +142,25 @@ export async function sweepExplainerReports(
   stores: DurableObjectNamespace<ExplainerStore>,
   evidence: R2Bucket | undefined,
 ): Promise<void> {
+  const now = Date.now();
   const result = await db
     .prepare(
-      `SELECT ${fields} FROM explainer_reports WHERE intake_completed_at > 0 AND completed_at IS NULL AND decision = 'take_down'
-     ORDER BY created_at, id LIMIT ?`,
+      `SELECT ${fields} FROM explainer_reports
+     WHERE completed_at IS NULL AND decision = 'take_down' AND retry_after <= ? AND intake_completed_at > 0
+     ORDER BY retry_after, created_at, id LIMIT ?`,
     )
-    .bind(queueLimit)
+    .bind(now, queueLimit)
     .all();
   let retry = false;
   for (const report of z.array(reportRowSchema).parse(result.results)) {
+    const claimed = await db
+      .prepare(
+        `UPDATE explainer_reports SET retry_after = ?
+       WHERE id = ? AND completed_at IS NULL AND retry_after <= ? RETURNING id`,
+      )
+      .bind(now + TAKEDOWN_RETRY_DELAY_MS, report.id, now)
+      .first();
+    if (!claimed) continue;
     try {
       retry = !(await finishTakedown(db, stores, report)) || retry;
     } catch {

@@ -215,10 +215,11 @@ function renderStaticNodes(
     if (tagName === "body" && namespaceURI === parserHtml.NS.HTML) bodyAttributes = attributes;
     if (allowed) {
       if (
-        !svg &&
-        !["td", "th", "tr", "tbody", "thead", "tfoot", "col", "colgroup", "source"].includes(
-          tagName,
-        )
+        (svg && tagName === "svg") ||
+        (!svg &&
+          !["td", "th", "tr", "tbody", "thead", "tfoot", "col", "colgroup", "source"].includes(
+            tagName,
+          ))
       )
         place(node);
       pieces.push(
@@ -239,6 +240,11 @@ function renderStaticNodes(
     }
   }
   if (comparison) for (const change of comparison.trailing) pieces.push(removedMarkup(change));
+  if (comparison?.presentationChangeOrder !== undefined) {
+    pieces.push(
+      `<ins data-sigo-change="${comparison.presentationChangeOrder}" data-sigo-change-kind="modified">Page styling changed</ins>`,
+    );
+  }
   const unplaced = [...(review?.ids ?? [])].filter((id) => !placed.has(id));
   if (unplaced.length)
     pieces.unshift(

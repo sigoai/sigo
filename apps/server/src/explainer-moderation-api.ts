@@ -47,7 +47,9 @@ export async function handleExplainerModeration(
   const bearer = readBearerToken(request);
   if (!bearer || isPersonalAccessTokenBearer(bearer))
     return jsonResponse({ error: "session_required" }, 401);
-  const operatorId = await accounts.authenticate(request);
+  const operatorId = await accounts.authenticate({
+    headers: new Headers({ Authorization: `Bearer ${bearer}` }),
+  });
   if (!operatorId) return jsonResponse({ error: "session_required" }, 401);
 
   const active = credentialSchema.safeParse(parseJson(env.SIGO_EXPLAINER_MODERATION_CREDENTIAL));
