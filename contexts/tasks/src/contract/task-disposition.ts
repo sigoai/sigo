@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { skippedTaskLabelsSchema } from "./task-labels.ts";
 import { taskIdSchema, taskRowSchema, updateTaskInputSchema } from "./tasks.ts";
 
 export const UPDATE_MANY_TASKS_MUTATION = "tasks.updateMany";
@@ -46,7 +47,8 @@ export const undoTaskDispositionInputSchema: z.ZodObject<{
 
 export const taskBatchUpdateResultSchema: z.ZodObject<{
   tasks: z.ZodArray<typeof taskRowSchema>;
-}> = z.object({ tasks: z.array(taskRowSchema) });
+  skippedLabels: z.ZodOptional<typeof skippedTaskLabelsSchema>;
+}> = z.object({ tasks: z.array(taskRowSchema), skippedLabels: skippedTaskLabelsSchema.optional() });
 
 export type TaskBatchUpdateResult = z.infer<typeof taskBatchUpdateResultSchema>;
 

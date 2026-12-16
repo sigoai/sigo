@@ -4,6 +4,11 @@ import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
 import {
+  ARCHIVE_TASK_LABEL_MUTATION,
+  RESTORE_TASK_LABEL_MUTATION,
+  restoreTaskLabelInputSchema,
+  DELETE_TASK_LABEL_MUTATION,
+  UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
   CREATE_TASK_MUTATION,
   CREATE_TASK_LABEL_MUTATION,
   UPDATE_TASK_LABEL_MUTATION,
@@ -48,6 +53,7 @@ import {
   clearPendingNewTaskCollabIds,
   rememberSyncedWorkspaceId,
 } from "./task-draft-storage.ts";
+import { taskLabelReplayNotice } from "./task-label-replay-notice.ts";
 import {
   TOAST_AUTO_DISMISS_MS,
   createSyncTokenProvider,
@@ -152,11 +158,20 @@ export function useWorkspaceSyncState({
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
     undoStackRef.current.remove(rejection.mutationId);
     if (
-      [UPDATE_TASK_LABEL_MUTATION, MERGE_TASK_LABEL_MUTATION, UNDO_TASK_LABEL_MERGE_MUTATION].some(
-        (type) => type === rejection.type,
-      )
+      [
+        UPDATE_TASK_LABEL_MUTATION,
+        MERGE_TASK_LABEL_MUTATION,
+        UNDO_TASK_LABEL_MERGE_MUTATION,
+        ARCHIVE_TASK_LABEL_MUTATION,
+        DELETE_TASK_LABEL_MUTATION,
+        UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
+      ].some((type) => type === rejection.type)
     )
       return;
+    if (rejection.type === RESTORE_TASK_LABEL_MUTATION) {
+      const restore = restoreTaskLabelInputSchema.safeParse(rejection.payload);
+      if (restore.success && !restore.data.taskId) return;
+    }
     if (rejection.type === CREATE_TASK_LABEL_MUTATION) {
       const create = createTaskLabelInputSchema.safeParse(rejection.payload);
       if (create.success && create.data.color && !create.data.taskId) return;
@@ -175,6 +190,12 @@ export function useWorkspaceSyncState({
   });
 
   const handleAcknowledged = useEffectEvent((type: string, result: unknown) => {
+    const skippedNotice = taskLabelReplayNotice(type, result);
+    if (skippedNotice) {
+      showToast(skippedNotice);
+      return;
+    }
+
     const recoveringBatch = type === CREATE_MANY_TASKS_MUTATION;
     const isRestore = type === RESTORE_TASK_MUTATION;
     let recovered: CreateTaskResult[];

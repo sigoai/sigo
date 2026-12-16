@@ -430,6 +430,7 @@ export function WorkspaceTaskCapture() {
           dueDate: payload.dueDate,
           projectId: payload.projectId,
           labelIds: payload.labelIds,
+          restoreLabelIds: payload.restoreLabelIds,
         });
         if (payload.description.trim().length > 0) {
           void queueNewTaskCollabSync(handle.id, payload.description, handle.confirmed);

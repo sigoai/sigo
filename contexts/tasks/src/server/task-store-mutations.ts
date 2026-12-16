@@ -13,12 +13,13 @@ import {
   type CreateTaskInput,
   type CreateTaskResult,
   type TaskEventKind,
+  type SkippedTaskLabel,
   type TaskLabelChanges,
   type TaskRow,
   type UpdateTaskInput,
   type TaskStatusRow,
 } from "../contract.ts";
-import { applyTaskLabelDiff } from "./task-label-assignments.ts";
+import { applyTaskLabelDiff, assignNewTaskLabels } from "./task-label-assignments.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
 import { recordTaskFieldWrite } from "./task-status-writes.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
@@ -177,7 +178,7 @@ export function createTask(
     recordParentChange(ctx, input.id, null, parentTaskId);
   }
 
-  const labelIds = applyTaskLabelDiff(ctx, input.id, [], { addLabelIds: input.labelIds }) ?? [];
+  const { labelIds, skippedLabels } = assignNewTaskLabels(ctx, input, identifier);
   const task: TaskRow = {
     id: input.id,
     number,
@@ -207,13 +208,14 @@ export function createTask(
     startProjectForTask(ctx, task.projectId);
   }
 
-  return { task, ...(recovery && { recovery }) };
+  return { task, ...(recovery && { recovery }), ...(skippedLabels.length && { skippedLabels }) };
 }
 
 export function applyTaskUpdate(
   ctx: WorkspaceMutationContext,
   input: UpdateTaskInput,
   onLabelChanges?: (changes: TaskLabelChanges) => void,
+  skippedLabels?: SkippedTaskLabel[],
 ): TaskRow {
   const hasField =
     input.title !== undefined ||
@@ -335,10 +337,11 @@ export function applyTaskUpdate(
   const taskBeforeUpdate = toTaskRow(existing, ctx.workspaceKey, previousProjectId);
   const changedLabelIds = applyTaskLabelDiff(
     ctx,
-    existing.id,
+    { id: existing.id, identifier: formatTaskIdentifier(ctx.workspaceKey, existing.number) },
     taskBeforeUpdate.labelIds,
     input,
     onLabelChanges,
+    skippedLabels,
   );
   if (events.length === 0 && changedLabelIds === null) {
     return taskBeforeUpdate;

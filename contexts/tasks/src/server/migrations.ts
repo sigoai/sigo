@@ -254,5 +254,15 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         ALTER TABLE task_labels ADD COLUMN merge_actor_id TEXT;
       `,
     },
+    {
+      version: 19,
+      name: "task_label_lifecycle",
+      sql: `
+        ALTER TABLE task_labels ADD COLUMN lifecycle_operation_id TEXT;
+        ALTER TABLE task_labels ADD COLUMN lifecycle_actor_id TEXT;
+        ALTER TABLE task_labels ADD COLUMN deleted_by_name TEXT;
+        CREATE INDEX task_labels_deleted_idx ON task_labels (deleted_at) WHERE deleted_at IS NOT NULL;
+      `,
+    },
   ],
 };

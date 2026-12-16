@@ -59,7 +59,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=progress-tip / siblings, width=wide / narrow, platform=web | web | partial | 0 |
 | state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
 | state=agent-labels, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused / label-not-added, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=label-not-added, width=wide / narrow, platform=web | web | partial | 1 |
+| state=labels / guest-labels / label-picker / labels-changed / labels-undo-refused, width=wide / narrow, platform=web | web | not-started | 0 |
 | state=agent-labels, width=wide / narrow, platform=web | web | partial | 0 |
 | state=labels / guest-labels, platform=web, width=wide / narrow | web | partial | 0 |
 | state=label-picker, platform=web, width=wide | web | partial | 0 |
@@ -452,6 +453,10 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=agent-labels, width=wide | light | `DeskTaskDetail/platform-desktop__state-agent-labels__width-wide.light.png` |
 | platform=desktop, state=agent-labels, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-agent-labels__width-narrow.dark.png` |
 | platform=desktop, state=agent-labels, width=narrow | light | `DeskTaskDetail/platform-desktop__state-agent-labels__width-narrow.light.png` |
+| platform=web, state=label-not-added, width=wide | dark | `DeskTaskDetail/platform-web__state-label-not-added__width-wide.dark.png` |
+| platform=web, state=label-not-added, width=wide | light | `DeskTaskDetail/platform-web__state-label-not-added__width-wide.light.png` |
+| platform=web, state=label-not-added, width=narrow | dark | `DeskTaskDetail/platform-web__state-label-not-added__width-narrow.dark.png` |
+| platform=web, state=label-not-added, width=narrow | light | `DeskTaskDetail/platform-web__state-label-not-added__width-narrow.light.png` |
 | platform=web, state=labels, width=wide | dark | `DeskTaskDetail/platform-web__state-labels__width-wide.dark.png` |
 | platform=web, state=labels, width=wide | light | `DeskTaskDetail/platform-web__state-labels__width-wide.light.png` |
 | platform=web, state=labels, width=narrow | dark | `DeskTaskDetail/platform-web__state-labels__width-narrow.dark.png` |
@@ -472,10 +477,6 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=labels-undo-refused, width=wide | light | `DeskTaskDetail/platform-web__state-labels-undo-refused__width-wide.light.png` |
 | platform=web, state=labels-undo-refused, width=narrow | dark | `DeskTaskDetail/platform-web__state-labels-undo-refused__width-narrow.dark.png` |
 | platform=web, state=labels-undo-refused, width=narrow | light | `DeskTaskDetail/platform-web__state-labels-undo-refused__width-narrow.light.png` |
-| platform=web, state=label-not-added, width=wide | dark | `DeskTaskDetail/platform-web__state-label-not-added__width-wide.dark.png` |
-| platform=web, state=label-not-added, width=wide | light | `DeskTaskDetail/platform-web__state-label-not-added__width-wide.light.png` |
-| platform=web, state=label-not-added, width=narrow | dark | `DeskTaskDetail/platform-web__state-label-not-added__width-narrow.dark.png` |
-| platform=web, state=label-not-added, width=narrow | light | `DeskTaskDetail/platform-web__state-label-not-added__width-narrow.light.png` |
 | platform=web, state=agent-labels, width=wide | dark | `DeskTaskDetail/platform-web__state-agent-labels__width-wide.dark.png` |
 | platform=web, state=agent-labels, width=wide | light | `DeskTaskDetail/platform-web__state-agent-labels__width-wide.light.png` |
 | platform=web, state=agent-labels, width=narrow | dark | `DeskTaskDetail/platform-web__state-agent-labels__width-narrow.dark.png` |

@@ -29,6 +29,7 @@ export function taskLabelPickerOptions(
   readonly options: TaskLabelOption[];
   readonly name: string;
   readonly showCreate: boolean;
+  readonly archivedMatch: TaskLabelRow | undefined;
   readonly atCapacity: boolean;
   readonly invalidName: boolean;
 } {
@@ -88,6 +89,9 @@ export function taskLabelPickerOptions(
     options,
     name,
     showCreate: key.length > 0 && !canonical.some((label) => label.nameKey === key),
+    archivedMatch: key
+      ? canonical.find((label) => label.archivedAt !== null && label.nameKey === key)
+      : undefined,
     atCapacity: canonical.length >= WORKSPACE_TASK_LABEL_LIMIT,
     invalidName: Array.from(name).length > TASK_LABEL_NAME_LIMIT,
   };
