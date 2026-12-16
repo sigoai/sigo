@@ -110,12 +110,20 @@ fn decode_65(hex_str: &str) -> [u8; 65] {
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let cfg_json = args
+    let cfg_json = if let Some(path) = args
         .iter()
-        .position(|a| a == "--config")
+        .position(|a| a == "--config-file")
         .and_then(|idx| args.get(idx + 1))
-        .expect("usage: interop_peer --config <json>");
-    let cfg: InteropConfig = serde_json::from_str(cfg_json).expect("valid interop config JSON");
+    {
+        std::fs::read_to_string(path).expect("readable interop config file")
+    } else {
+        args.iter()
+            .position(|a| a == "--config")
+            .and_then(|idx| args.get(idx + 1))
+            .cloned()
+            .expect("usage: interop_peer --config <json> | --config-file <path>")
+    };
+    let cfg: InteropConfig = serde_json::from_str(&cfg_json).expect("valid interop config JSON");
 
     let carrier = framed_stream_carrier(
         tokio::io::stdin(),

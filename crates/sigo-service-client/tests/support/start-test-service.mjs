@@ -9,8 +9,8 @@ import { createTestAccount } from "../../../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../../../apps/server/test/fake-github.ts";
 import { startService } from "../../../../apps/server/test/service.ts";
 import { createdPersonalAccessTokenSchema } from "../../../../contexts/accounts/src/contract.ts";
+import { CREATE_DOCUMENT_MUTATION } from "../../../../contexts/documents/src/contract.ts";
 import {
-  CREATE_DOCUMENT_MUTATION,
   WORKSPACES_PATH,
   workspaceSchema,
   workspaceSyncRpcBasePath,
