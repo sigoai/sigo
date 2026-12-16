@@ -390,7 +390,7 @@ describe("ChatThread", () => {
     const input = screen.getByRole("textbox", { name: "Message claude" });
     expect(input).toHaveAttribute("rows", "1");
     const composer = input.closest('[data-slot="chat-composer-box"]');
-    // A soft shadow, no outline; deeper while the field has focus (decision 0146).
+    // A soft shadow, no outline; deeper while the field has focus (decision 0148).
     expect(composer).toHaveClass(
       "rounded-panel",
       "shadow-composer",
@@ -569,7 +569,7 @@ describe("ChatThread", () => {
   });
 
   test("offers a message's time and Copy, copying its text; without onCopy only the time remains", async () => {
-    // The agent's copy fails: its Copy keeps the icon; the user's turns into a check for 1.5s (decision 0146).
+    // The agent's copy fails: its Copy keeps the icon; the user's turns into a check for 1.5s (decision 0148).
     const onCopy = vi.fn((text: string) => text === "Fix it");
     const entries: readonly ChatEntry[] = [
       { kind: "user", id: "u", text: "Fix it", time: "09:42" },

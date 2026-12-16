@@ -3,7 +3,7 @@
 
 /**
  * The floating box: `radius-panel`, `surface-float` on `elevation-composer` (a hairline and a soft, wide shadow, no
- * outline), padding 8; the shadow deepens to `elevation-composer-focus` while the field has focus (decision 0146).
+ * outline), padding 8; the shadow deepens to `elevation-composer-focus` while the field has focus (decision 0148).
  */
 export const COMPOSER_BOX_CLASS =
   "rounded-panel bg-surface-popover p-2 shadow-composer transition-shadow focus-within:shadow-composer-focus";

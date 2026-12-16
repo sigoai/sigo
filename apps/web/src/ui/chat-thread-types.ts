@@ -33,7 +33,7 @@ export interface ChatThreadProps {
   status?: ChatStatus | undefined;
   /** The agent's identifier as core reports it (`status.app`), for its mark when no conversation has started. */
   agent?: string | null | undefined;
-  /** Where the agent runs, said when no conversation has started: its folder and branch (decision 0146). */
+  /** Where the agent runs, said when no conversation has started: its folder and branch (decision 0148). */
   where?: ChatWhere | undefined;
   /** Body line of the `unavailable` / `error` message, such as the reason; each status has a default. */
   statusDetail?: string | undefined;
@@ -71,7 +71,7 @@ export interface ChatThreadProps {
   renderImage?: ((path: string) => React.ReactNode) | undefined;
   /**
    * Copies a message's text from its hover actions; messages have no Copy without it. Resolves `false` when the copy
-   * failed, so Copy keeps its icon instead of showing the check (decision 0146).
+   * failed, so Copy keeps its icon instead of showing the check (decision 0148).
    */
   onCopy?: ((text: string) => Promise<boolean> | boolean) | undefined;
   /** Key or option pressed on the Request card. */

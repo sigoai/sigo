@@ -249,7 +249,7 @@ export function BotChatTimeline({
         return (
           <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
             <BotReplyMarkdown text={botReplyText(item.parts)} />
-            {/* The session Chat's hover Copy, a check once copied (decision 0146). */}
+            {/* The session Chat's hover Copy, a check once copied (decision 0148). */}
             <MessageActions
               text={botReplyText(item.parts)}
               time={undefined}

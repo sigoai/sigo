@@ -8,7 +8,7 @@ Composer at the bottom of a Bot conversation, drawn like the session Chat's comp
 
 ## Structure
 
-- Root: one row, `align-items: flex-end`, gap 4, padding 8, `radius-panel`, `surface-popover` (`surface-float` on Web) on `elevation-composer`, deepening to `elevation-composer-focus` while the field has focus (decision [0146](../../../../docs/design/decisions/0146-chat-quality-pass-light-composer-and-copy-check.md)). `+` and Send stay on the draft's last line as it grows.
+- Root: one row, `align-items: flex-end`, gap 4, padding 8, `radius-panel`, `surface-popover` (`surface-float` on Web) on `elevation-composer`, deepening to `elevation-composer-focus` while the field has focus (decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)). `+` and Send stay on the draft's last line as it grows.
 - Leading `+` (shown when `actions` or `onAttach` is passed): 28px ghost circle (`radius-capsule`, no fill, `fg-muted` 16px icon, 2px vertical margin), `fill-hover` on hover and while its menu is open.
 - Textarea: in a label padded 4; starts at one line, 15 / 24 (`body-xl`), grows up to eight lines, `fg-subtle` placeholder.
 - Send button: 32px solid circle, `fill-primary` fill, `fg-on-primary` upward arrow; `fill-faint` with an `fg-subtle` arrow while `sendDisabled`. While the Bot works (`onStop`) and the draft is blank, the slot is Stop: the same circle with a filled square, a spinner while `stopping`.

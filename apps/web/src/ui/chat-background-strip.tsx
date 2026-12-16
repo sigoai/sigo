@@ -79,7 +79,7 @@ function rowOf(item: ChatBackgroundItem) {
 
 /**
  * Background work above the composer (decision 0136, board ChatThread `activity`): flat like the task board, one row
- * per item with its name, then its task in a lighter color, facts and a small spinner while it runs (decision 0146), its
+ * per item with its name, then its task in a lighter color, facts and a small spinner while it runs (decision 0148), its
  * latest action under it in mono. A row opens
  * to what the item did. From three running items the strip folds to one summary row; open, about three rows show and
  * the rest scroll.
@@ -258,7 +258,7 @@ function BackgroundRow({
 
 /**
  * Where a background subagent started, in the turn's calls (decision 0136): one plain tool line naming it, a spinner
- * while it runs (decision 0146). Its progress is in the strip; the line opens to what it did.
+ * while it runs (decision 0148). Its progress is in the strip; the line opens to what it did.
  */
 function ChatBackgroundStartRow({ agent }: { agent: ChatSubagent }) {
   const [expanded, setExpanded] = useState(false);

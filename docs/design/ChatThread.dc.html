@@ -35,12 +35,12 @@ body{margin:0}
     </div>
     <div style="align-self: flex-end; max-width: 78%; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance in the issue tracker.</div>
     <p style="margin: 0">SIGO-22 merged into the integration branch <code style="font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--accent)">5a993123</code>. Standards and Spec reviews are running in parallel.</p>
-    <!-- A run of calls folds into one quiet line in its place, worded as a group line even for one call (decisions 0101, 0119). A run that has ended (the agent wrote again, or the turn ended) stays in its place as this line, working or finished, with the agent's text around it, as in the Claude app's Normal view (decision 0149) -->
+    <!-- A run of calls folds into one quiet line in its place, worded as a group line even for one call (decisions 0101, 0119). A run that has ended (the agent wrote again, or the turn ended) stays in its place as this line, working or finished, with the agent's text around it, as in the Claude app's Normal view (decision 0150) -->
     <button type="button" aria-expanded="false" style="{{toolRow}}">
       <span style="flex: none">Read 3 files, edited 2 files, ran 2 commands</span>
       <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg>
     </button>
-    <!-- The agent's own Markdown, as the Chat reader draws it (decision 0146): a paragraph, then a plain list, 18px indent and 2px between items -->
+    <!-- The agent's own Markdown, as the Chat reader draws it (decision 0148): a paragraph, then a plain list, 18px indent and 2px between items -->
     <div style="display: flex; flex-direction: column; gap: 12px">
       <p style="margin: 0">All four sub-tickets are done:</p>
       <ul style="margin: 0; padding-left: 18px; list-style: disc">
@@ -57,7 +57,7 @@ body{margin:0}
     </button>
     </sc-if>
     <p style="margin: 0">Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.</p>
-    <!-- End of a finished turn (decision 0149, after the Claude app's turn summary card): the files the turn edited, its own and its subagents', with their counts. A file row opens its diff in the file peek, View changes opens the Changes view (decision 0038); Undo is on the latest turn only and asks the agent to restore those files -->
+    <!-- End of a finished turn (decision 0150, after the Claude app's turn summary card): the files the turn edited, its own and its subagents', with their counts. A file row opens its diff in the file peek, View changes opens the Changes view (decision 0038); Undo is on the latest turn only and asks the agent to restore those files -->
     <sc-if value="{{planDone}}" hint-placeholder-val="{{ false }}">
     <section aria-label="Files changed in this turn" style="{{s.changes}}">
       <div style="{{s.changesHead}}">
@@ -82,7 +82,7 @@ body{margin:0}
     <sc-if value="{{planOpen}}" hint-placeholder-val="{{ false }}">
     <div style="align-self: flex-end; max-width: 78%; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); opacity: 0.55"><span style="display: block; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">Queued</span>Also add a CHANGELOG entry when you're done.</div>
     </sc-if>
-      <!-- Live row (decisions 0117, 0119, 0120, 0149): the run in progress, the stream's last row while the agent or its subagents work. The small Sigo mark (0042) traces its S (boards draw the still frame); the text says what runs now: the latest call in flight, else Thinking; the time counts from the user's last message; running subagents are counted. It opens to this run's calls so far, one row each. When the run ends it settles in place as a group line, and the next run starts a new live row -->
+      <!-- Live row (decisions 0117, 0119, 0120, 0150): the run in progress, the stream's last row while the agent or its subagents work. The small Sigo mark (0042) traces its S (boards draw the still frame); the text says what runs now: the latest call in flight, else Thinking; the time counts from the user's last message; running subagents are counted. It opens to this run's calls so far, one row each. When the run ends it settles in place as a group line, and the next run starts a new live row -->
     <sc-if value="{{hasLive}}" hint-placeholder-val="{{ false }}">
       <section aria-label="Running" style="margin: 0 -8px; font-size: 12px; line-height: 16px">
         <button type="button" aria-expanded="{{activityOpenAttr}}" style="{{s.actRow}}">
@@ -148,11 +148,11 @@ body{margin:0}
     </div>
   </sc-if>
 
-  <!-- No conversation yet, Chat unavailable, or the transcript failed to load (decision 0119): one flat block at the bottom of the reading column, left-aligned like the stream it stands for; no conversation yet sits centred instead (decision 0146) -->
+  <!-- No conversation yet, Chat unavailable, or the transcript failed to load (decision 0119): one flat block at the bottom of the reading column, left-aligned like the stream it stands for; no conversation yet sits centred instead (decision 0148) -->
   <sc-if value="{{hasNotice}}" hint-placeholder-val="{{ false }}">
     <div style="{{s.noticeWrap}}">
       <section role="status" aria-label="{{notice.title}}" style="{{s.notice}}">
-        <!-- No conversation yet: no frame and no generic icon, centred (decision 0146). The agent's own mark (brand mark, decision 0042), one friendly line, the agent, folder and branch by name with their icons (the folder's path in its tooltip), and the two menus as quiet pills that put / or @ into the composer -->
+        <!-- No conversation yet: no frame and no generic icon, centred (decision 0148). The agent's own mark (brand mark, decision 0042), one friendly line, the agent, folder and branch by name with their icons (the folder's path in its tooltip), and the two menus as quiet pills that put / or @ into the composer -->
         <sc-if value="{{isNotStarted}}" hint-placeholder-val="{{ false }}">
           <img src="{{agentMark}}" alt="" width="32" height="32" style="display: block; width: 32px; height: 32px">
           <div style="display: flex; flex-direction: column; align-items: center; gap: 6px">
@@ -216,7 +216,7 @@ body{margin:0}
       </button>
     </section>
   </sc-if>
-  <!-- Background strip: background subagents, commands and monitors live here, apart from the turn's calls, under the task board and above the composer, flat like the board (decision 0117). One row per item: its name, then its task in a lighter color, tools and time, a small spinner while it runs (decision 0146); its latest action under it in mono. A row opens the item's transcript. It stays across turns until each item ends: a finished item shows a check and its time briefly, then leaves; a failed one keeps Failed in danger until dismissed (decision 0121). Three or more running fold to one summary line; open, at most three rows show and the rest scroll -->
+  <!-- Background strip: background subagents, commands and monitors live here, apart from the turn's calls, under the task board and above the composer, flat like the board (decision 0117). One row per item: its name, then its task in a lighter color, tools and time, a small spinner while it runs (decision 0148); its latest action under it in mono. A row opens the item's transcript. It stays across turns until each item ends: a finished item shows a check and its time briefly, then leaves; a failed one keeps Failed in danger until dismissed (decision 0121). Three or more running fold to one summary line; open, at most three rows show and the rest scroll -->
   <sc-if value="{{bgOpen}}" hint-placeholder-val="{{ false }}">
     <section aria-label="Background work" style="{{s.strip}}">
       <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column">
@@ -425,7 +425,7 @@ class Component extends DCLogic {
         toolBar: 'height: 20px; border-radius: var(--radius-row); background: var(--fill-faint);',
         // Still frame of the running row's shimmer (decision 0119): fg-muted with the lighter band on the middle of the text
         shimmer: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(90deg, var(--fg-muted) 30%, var(--fg) 50%, var(--fg-muted) 70%); -webkit-background-clip: text; background-clip: text; color: transparent;',
-        // Decision 0146: no conversation yet sits centred in the pane, a little above the middle; problems stay at the bottom, left-aligned
+        // Decision 0148: no conversation yet sits centred in the pane, a little above the middle; problems stay at the bottom, left-aligned
         noticeWrap: 'flex: 1; min-height: 0; width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 16px; display: flex; flex-direction: column; justify-content: ' + (status === 'notStarted' ? 'center' : 'flex-end') + ';',
         notice: status === 'notStarted' ? 'display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 0 0 48px; text-align: center;' : 'display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--line-hair);',
         hintPill: 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-faint); font: inherit; font-size: 13px; color: var(--fg-muted);',
@@ -444,7 +444,7 @@ class Component extends DCLogic {
         { id: 'SIGO-19', name: 'mobile forms' }, { id: 'SIGO-20', name: 'mobile overlays' },
         { id: 'SIGO-21', name: 'mobile display' }, { id: 'SIGO-22', name: 'completeness' }
       ].map((k, i) => ({ ...k, style: i ? 'margin-top: 2px;' : '' })),
-      // Decision 0146: a summary row reads as a quiet line of the reply, aligned with its text, 14/20 in fg-subtle, its chevron after the words
+      // Decision 0148: a summary row reads as a quiet line of the reply, aligned with its text, 14/20 in fg-subtle, its chevron after the words
       toolRow: 'width: 100%; height: 20px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; line-height: 20px; text-align: left; color: var(--fg-subtle);'
     };
   }

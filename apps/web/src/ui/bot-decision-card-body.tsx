@@ -86,7 +86,7 @@ export function DecisionBody({
           <div
             data-slot="guardrail-rule-box"
             className={cn(
-              // Neutral: the card's header and ring already carry the alert (decision 0146).
+              // Neutral: the card's header and ring already carry the alert (decision 0148).
               "flex flex-col gap-0.5 rounded-inner bg-fill-faint px-2.5 py-2",
             )}
           >

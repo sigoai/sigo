@@ -151,7 +151,7 @@ function MarkdownCodeBlock({
   );
 }
 
-/** A chat code block's Copy: shows `Copied` with a check for a moment instead of raising a toast (decision 0146). */
+/** A chat code block's Copy: shows `Copied` with a check for a moment instead of raising a toast (decision 0148). */
 function CopyCodeButton({
   code,
   onCopyCode,

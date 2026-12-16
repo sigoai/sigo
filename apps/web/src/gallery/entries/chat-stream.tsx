@@ -428,7 +428,7 @@ function GalleryScreenshot({ wide }: { wide: boolean }) {
 export const chatStreamEntries = {
   "chat-thread": { covers: [ChatThread], render: ChatThreadGallery },
   "chat-thread-states": { covers: [ChatThread], render: ChatThreadStatesGallery },
-  // Its answers carry the hover Copy row (decision 0146).
+  // Its answers carry the hover Copy row (decision 0148).
   "chat-blocks": { covers: [ChatThread, MessageActions], render: ChatBlocksGallery },
   "chat-tool-row": { covers: [ChatToolRow, ChatToolLines], render: ChatToolRowGallery },
   "chat-tool-group": { covers: [ChatToolGroup], render: ChatToolGroupGallery },

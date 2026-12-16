@@ -33,7 +33,7 @@ export const GALLERY_CHAT_ENTRIES = [
       { id: "think", kind: "thinking", label: "Thinking · 12 s" },
     ],
   },
-  // The agent's own Markdown list, as the ChatThread board draws it (decision 0146).
+  // The agent's own Markdown list, as the ChatThread board draws it (decision 0148).
   {
     kind: "markdown",
     id: "tickets",

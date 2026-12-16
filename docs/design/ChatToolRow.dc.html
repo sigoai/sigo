@@ -15,7 +15,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- One tool call in the Chat stream (decisions 0030, 0088, 0098, 0119). Collapsed: one quiet line, words first with no chevron or kind icon before them (decision 0146), 14/20 in fg-subtle; a spinner after the words while it runs, a failed call names itself in danger, the chevron last; a running row carries the shimmer, and a closed edit keeps a six-line diff under it. Expanded: the body starts under the words -->
+<!-- One tool call in the Chat stream (decisions 0030, 0088, 0098, 0119). Collapsed: one quiet line, words first with no chevron or kind icon before them (decision 0148), 14/20 in fg-subtle; a spinner after the words while it runs, a failed call names itself in danger, the chevron last; a running row carries the shimmer, and a closed edit keeps a six-line diff under it. Expanded: the body starts under the words -->
 <div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
   <div style="display: flex; flex-direction: column; gap: 4px">
     <button type="button" aria-expanded="{{expandedAttr}}" style="{{s.row}}">
@@ -24,7 +24,7 @@ body{margin:0}
       <sc-if value="{{hasCounts}}" hint-placeholder-val="{{ false }}">
         <span style="flex: none; display: flex; gap: 6px; font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+4</span><span style="color: var(--fg-diff-removed)">−2</span></span>
       </sc-if>
-      <!-- Decision 0146: status follows the words, a spinner while it runs; then the chevron -->
+      <!-- Decision 0148: status follows the words, a spinner while it runs; then the chevron -->
       <sc-if value="{{isRunning}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round"></path></svg></sc-if>
       <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.chevron}}"><path d="M6 4l4 4-4 4"></path></svg>
       <span style="{{s.srOnly}}">{{statusText}}</span>

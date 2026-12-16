@@ -46,7 +46,7 @@ body{margin:0}
   </sc-if>
   <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
   <div style="{{s.head}}">
-    <!-- Decision 0146: Desk drops the wait icon, the words say it; iOS keeps it until the mobile pass -->
+    <!-- Decision 0148: Desk drops the wait icon, the words say it; iOS keeps it until the mobile pass -->
     <sc-if value="{{isIos}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--fg-muted)" stroke-width="1.6"></circle><circle cx="8" cy="8" r="2.4" fill="var(--fg-muted)"></circle></svg></sc-if>
     <span style="{{s.waited}}">{{waited}}</span>
     <!-- Decision 0116: desktop drops "N more needs you ⌘J" (sidebar and Inbox count them); iOS keeps its link -->
@@ -116,12 +116,12 @@ class Component extends DCLogic {
       waited: 'color: var(--fg-subtle); font-weight: 500;',
       question: 'margin: 0; padding: 0 4px; font-size: 15px; line-height: 22px; font-weight: 500;',
       hint: 'margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
-      // Decision 0146: the terminal fallback is a plain secondary button, as on the Bot decision card
+      // Decision 0148: the terminal fallback is a plain secondary button, as on the Bot decision card
       toTerminal: 'height: 28px; margin-left: 4px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 13px; font-weight: 500;',
       optionText: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
       optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;',
       optionDescription: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: normal;',
-      // Decision 0116: options are plain rows (fill-hover on hover and focus), the key in a keycap. Decision 0117: the first option holds keyboard focus, marked by fill-hover (focus, not a recommendation); decision 0146 dropped the › on Desk
+      // Decision 0116: options are plain rows (fill-hover on hover and focus), the key in a keycap. Decision 0117: the first option holds keyboard focus, marked by fill-hover (focus, not a recommendation); decision 0148 dropped the › on Desk
       pointer: ios ? 'width: 8px; flex: none; color: var(--fg-muted); font-weight: 600;' : 'display: none;',
       option: 'width: 100%; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; font-size: 14px; text-align: left;',
       optionKey: 'font-family: ' + mono + '; font-size: 11px; color: var(--fg-subtle);',
@@ -160,7 +160,7 @@ class Component extends DCLogic {
       label: approval ? 'Operation approval' : settled ? 'Answered' : 'Waiting for reply',
       answer: options[0],
       isDesk: !ios, isIos: ios,
-      // Decision 0146: Desk options sit 2px apart, a list rather than cards; only a Codex question with several questions or more than nine options still needs the terminal
+      // Decision 0148: Desk options sit 2px apart, a list rather than cards; only a Codex question with several questions or more than nine options still needs the terminal
       optionGroup: 'display: flex; flex-direction: column; gap: ' + (ios ? '6px' : '2px') + ';',
       terminalHint: ios ? 'The options are in the terminal; check them there, then come back' : 'This one can only be answered in the terminal', isOptions: mode === 'options' || asked, isTerminal: mode === 'terminal', deskTerminal: !ios && mode === 'terminal',
       themeClass: (ios ? 'si-' : 'sd-') + (theme === 'light' ? 'light' : 'dark'),

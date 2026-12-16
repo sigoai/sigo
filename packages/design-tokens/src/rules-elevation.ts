@@ -174,7 +174,7 @@ export const ELEVATION_USAGE: Readonly<Record<keyof typeof ELEVATION, string>> =
     "Floating panel inside the window (desktop sidebar, home panel): a line-hair 0.5px edge plus the lift shadow (decision 0055).",
   floating: "Floating glass that hovers over content: the iOS floating tab bar (IOSInbox).",
   composer:
-    "Chat composer box at rest: a hairline ring and a soft, wide, faint shadow instead of an outline (decision 0146).",
+    "Chat composer box at rest: a hairline ring and a soft, wide, faint shadow instead of an outline (decision 0148).",
   "composer-focus":
-    "Chat composer box while its field has focus: the same shadow, deeper, with a darker ring (decision 0146).",
+    "Chat composer box while its field has focus: the same shadow, deeper, with a darker ring (decision 0148).",
 } as const satisfies Readonly<Record<keyof typeof ELEVATION, string>>;

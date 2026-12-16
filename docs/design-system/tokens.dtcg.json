@@ -1683,7 +1683,7 @@
             }
           }
         ],
-        "$description": "Chat composer box at rest: a hairline ring and a soft, wide, faint shadow instead of an outline (decision 0146)."
+        "$description": "Chat composer box at rest: a hairline ring and a soft, wide, faint shadow instead of an outline (decision 0148)."
       },
       "composer-focus": {
         "$value": [
@@ -1744,7 +1744,7 @@
             }
           }
         ],
-        "$description": "Chat composer box while its field has focus: the same shadow, deeper, with a darker ring (decision 0146)."
+        "$description": "Chat composer box while its field has focus: the same shadow, deeper, with a darker ring (decision 0148)."
       }
     }
   },
@@ -3439,7 +3439,7 @@
             }
           }
         ],
-        "$description": "Chat composer box at rest: a hairline ring and a soft, wide, faint shadow instead of an outline (decision 0146)."
+        "$description": "Chat composer box at rest: a hairline ring and a soft, wide, faint shadow instead of an outline (decision 0148)."
       },
       "composer-focus": {
         "$value": [
@@ -3500,7 +3500,7 @@
             }
           }
         ],
-        "$description": "Chat composer box while its field has focus: the same shadow, deeper, with a darker ring (decision 0146)."
+        "$description": "Chat composer box while its field has focus: the same shadow, deeper, with a darker ring (decision 0148)."
       }
     }
   },

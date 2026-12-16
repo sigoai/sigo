@@ -3,7 +3,7 @@
 # Component · ChatToolRow chat tool row (ChatToolRow)
 
 - Source: [ChatToolRow.dc.html](../ChatToolRow.dc.html)
-- Source hash: `sha256:4a67e15b9399a016`
+- Source hash: `sha256:7e2ce8807b89547a`
 - Page title: Component · Chat tool row
 - Group: Shared components
 - Preview size: 640 × 360

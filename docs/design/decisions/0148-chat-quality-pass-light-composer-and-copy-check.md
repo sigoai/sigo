@@ -1,11 +1,11 @@
 ---
-id: 0146
+id: 0148
 title: "Chat quality pass: a soft composer without an outline, Copy that turns into a check, lighter request and decision cards, Space folder in the OS file manager"
 group: Chat (decided 2026-12-15)
 date: 2026-12-15
 ---
 
-# 0146 Chat quality pass: a soft composer without an outline, Copy that turns into a check, lighter request and decision cards, Space folder in the OS file manager
+# 0148 Chat quality pass: a soft composer without an outline, Copy that turns into a check, lighter request and decision cards, Space folder in the OS file manager
 
 > 2026-12-15. Revises [Decision 0119](./0119-chat-composer-row-menus-live-row-and-edit-diffs.md) (composer box) and [Decision 0134](./0134-light-palette-grouped-surfaces-and-airy-chat.md) (chat spec values), and the RequestCard option marker of [Decision 0117](./0117-chat-task-board-and-status-line.md). Web and Desktop only; iOS and Android follow in their own pass.
 

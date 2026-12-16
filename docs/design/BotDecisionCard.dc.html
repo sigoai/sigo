@@ -290,7 +290,7 @@ class Component extends DCLogic {
     // Font tokens exist only in the Desk stylesheet; iOS still writes the font stack
     const mono = ios ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
 
-    // Card surface: guardrail gets an amber outline (decisions 0024 / 0050); others are plain cards with a hairline (decision 0146 on Desk). Stale cards drop the amber and mute the text
+    // Card surface: guardrail gets an amber outline (decisions 0024 / 0050); others are plain cards with a hairline (decision 0148 on Desk). Stale cards drop the amber and mute the text
     const ring = kind === 'guardrail' && !stale ? (ios ? 'inset 0 0 0 1px var(--status-attention-ring)' : '0 0 0 1px var(--status-attention-ring)') : (ios ? 'none' : '0 0 0 .5px var(--line-hair)');
     const tone = stale ? 'var(--fg-subtle)'
       : kind === 'failed' ? 'var(--danger)'

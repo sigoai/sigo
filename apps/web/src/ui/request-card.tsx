@@ -75,7 +75,7 @@ interface RequestCardProps extends Omit<React.ComponentProps<"section">, "childr
   onTerminal: () => void;
 }
 
-/** The terminal fallback's way out: a plain secondary button, as on the Bot decision card (decision 0146). */
+/** The terminal fallback's way out: a plain secondary button, as on the Bot decision card (decision 0148). */
 const TERMINAL_BUTTON =
   "ml-1 h-7 cursor-pointer rounded-capsule border-0 bg-fill-regular px-3 text-body font-medium text-fg hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
@@ -88,7 +88,7 @@ const KEYCAP =
 /**
  * Desktop request (RequestCard board `platform=desk`, decisions 0031, 0116, 0117): sits inside the Chat composer above
  * its text field, which draws the frame. Options are rows with their key in a soft keycap; the first holds keyboard
- * focus (marked by fill-hover, decision 0146), arrows move it and 1-9 pick. Never infers or highlights a recommended option.
+ * focus (marked by fill-hover, decision 0148), arrows move it and 1-9 pick. Never infers or highlights a recommended option.
  */
 function RequestCard({
   waitedSince,
@@ -186,7 +186,7 @@ function RequestCard({
   );
 }
 
-/** The card's first line: what is known of the request, ` · ` apart; the words say it waits, without a mark (decision 0146). */
+/** The card's first line: what is known of the request, ` · ` apart; the words say it waits, without a mark (decision 0148). */
 function WaitingLine({ parts }: { parts: readonly (string | null | undefined)[] }) {
   return (
     <div className="px-1 text-label font-medium text-fg-subtle">
@@ -266,7 +266,7 @@ function QuestionSteps({
 }
 
 /**
- * The options as rows (decisions 0117, 0146). The focused one is marked with fill-hover; it starts on the first, and
+ * The options as rows (decisions 0117, 0148). The focused one is marked with fill-hover; it starts on the first, and
  * takes the keyboard when the request arrives while the keyboard is already in this thread, so a pane in the
  * background never takes focus. Arrows move it, 1-9 pick the option with that key, Enter picks the focused one.
  */

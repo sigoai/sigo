@@ -16,7 +16,7 @@ body{margin:0}
 </style>
 </helmet>
 <!-- Two or more tool calls in a row fold into one line (decision 0101), live and finished alike: what ran, counted by kind,
-     then the call running now, or how many failed. Decision 0146: words first, 14/20 in fg-subtle, no leading chevron or icon; a spinner after the words while a call runs, then the chevron; the running call carries the shimmer (decision 0119). Open, the calls
+     then the call running now, or how many failed. Decision 0148: words first, 14/20 in fg-subtle, no leading chevron or icon; a spinner after the words while a call runs, then the chevron; the running call carries the shimmer (decision 0119). Open, the calls
      list underneath as ordinary tool lines -->
 <div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
   <div style="display: flex; flex-direction: column; gap: 4px">
@@ -30,7 +30,7 @@ body{margin:0}
     </button>
 
     <sc-if value="{{expanded}}" hint-placeholder-val="{{ false }}">
-      <!-- Open: the calls as tool lines (ChatToolRow), words first, 12px in from the group's line (decision 0146) -->
+      <!-- Open: the calls as tool lines (ChatToolRow), words first, 12px in from the group's line (decision 0148) -->
       <div role="group" aria-label="{{label}}" style="margin-left: 12px; display: flex; flex-direction: column; gap: 4px">
         <sc-for list="{{rows}}" as="r" hint-placeholder-count="4">
           <div style="{{s.child}}">
@@ -60,7 +60,7 @@ class Component extends DCLogic {
       return {
         isSpin: !!o.spin,
         label: text, summary,
-        // A failed call names itself in danger (decision 0146)
+        // A failed call names itself in danger (decision 0148)
         labelStyle: 'flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;' + (o.failed ? ' color: var(--danger);' : '') + (kind === 'cmd' ? ' ' + mono : '')
       };
     };
@@ -87,7 +87,7 @@ class Component extends DCLogic {
         row: 'width: 100%; height: 20px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; line-height: 20px; text-align: left; color: ' + (expanded ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
         chevron: 'flex: none;' + (expanded ? ' transform: rotate(90deg);' : ''),
         label: 'flex: none;',
-        // The open line has no fill (decision 0146), so the count keeps its danger
+        // The open line has no fill (decision 0148), so the count keeps its danger
         failed: 'flex: none; color: var(--danger);',
         // The running call's label carries the shimmer; boards draw its still frame (decision 0119)
         current: 'min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: linear-gradient(90deg, var(--fg-subtle) 30%, var(--fg) 50%, var(--fg-subtle) 70%); -webkit-background-clip: text; background-clip: text; color: transparent; ' + mono,

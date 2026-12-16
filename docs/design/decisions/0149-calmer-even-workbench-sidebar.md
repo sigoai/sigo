@@ -1,11 +1,11 @@
 ---
-id: 0148
+id: 0149
 title: "Workbench sidebar: two type sizes, one row rhythm, one left edge, and red only for what needs you"
 group: Workbench sidebar (decided 2026-12-16)
 date: 2026-12-16
 ---
 
-# 0148 Workbench sidebar: two type sizes, one row rhythm, one left edge, and red only for what needs you
+# 0149 Workbench sidebar: two type sizes, one row rhythm, one left edge, and red only for what needs you
 
 > 2026-12-16. Revises the Space tile colors of [Decision 0055](./0055-desktop-macos-native-style.md), the sidebar spinner color of [Decision 0008](./0008-agent-status-colors.md), and the helper row guide of [Decision 0083](./0083-terminal-peek.md) (Inbox tree). Keeps the sidebar structure of [Decision 0010](./0010-sidebar-inbox-spaces.md) (Bots, Spaces, Inbox grouped by status) and the trailing status dot of [Decision 0062](./0062-inbox-agent-icon-and-trailing-status.md). Web and Desktop.
 

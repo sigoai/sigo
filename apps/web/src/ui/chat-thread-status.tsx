@@ -46,7 +46,7 @@ const MENU_PILLS: readonly { key: ChatMenuKey; label: string }[] = [
 const INTRO_TITLE = "What should we work on?";
 
 /**
- * No conversation yet (ChatThread board, decisions 0119, 0146): unframed and centred in the pane, the agent's own mark,
+ * No conversation yet (ChatThread board, decisions 0119, 0148): unframed and centred in the pane, the agent's own mark,
  * one line, the agent, folder and branch by name, and its menus as quiet pills that put `/` or `@` into the composer.
  */
 export function ChatIntro({

@@ -67,7 +67,7 @@ export function chatToolGroupSummary(tools: readonly ChatTool[]): ChatToolGroupS
 
 /**
  * Two or more tool calls in a row as one line (ChatToolGroup board, decision 0101), live and finished alike: words first,
- * then a spinner while a call runs and the chevron (decision 0146); open, the calls list underneath as ordinary tool rows.
+ * then a spinner while a call runs and the chevron (decision 0148); open, the calls list underneath as ordinary tool rows.
  */
 export function ChatToolGroup({
   tools,

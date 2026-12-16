@@ -31,7 +31,7 @@ describe("ChatToolRow", () => {
       const { container, unmount } = render(
         <ChatToolRow tool={{ id: "c", kind: "command", label: "pnpm test", status }} />,
       );
-      // Decision 0146: no chevron or kind icon before the words.
+      // Decision 0148: no chevron or kind icon before the words.
       // Wrapper, then the row, then its first part.
       const first = container.firstElementChild?.firstElementChild?.firstElementChild;
       const result = {

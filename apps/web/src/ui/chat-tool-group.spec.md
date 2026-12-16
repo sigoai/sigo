@@ -9,7 +9,7 @@ Two or more tool calls in a row, folded into one line that opens to the calls. B
 
 ## Structure
 
-- Line: `button`, the tool row's line (full width, height 20, gap 6, no padding or fill, 14 / 20 `fg-subtle`; decision [0146](../../../../docs/design/decisions/0146-chat-quality-pass-light-composer-and-copy-check.md)). Words first: the counts, the running call (monospace for commands, truncated), `· N failed` (`danger`, open or not: the line has no fill), `· N interrupted`; then a 12px spinner while a call runs and the 10px chevron, which turns 90° when open. Hover and an open line darken the text to `fg-muted`.
+- Line: `button`, the tool row's line (full width, height 20, gap 6, no padding or fill, 14 / 20 `fg-subtle`; decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)). Words first: the counts, the running call (monospace for commands, truncated), `· N failed` (`danger`, open or not: the line has no fill), `· N interrupted`; then a 12px spinner while a call runs and the 10px chevron, which turns 90° when open. Hover and an open line darken the text to `fg-muted`.
 - Open: the calls as ChatToolRows in a `group` named by the counts, 12px in, 4px apart.
 
 ## Variants

@@ -470,7 +470,7 @@ class Component extends DCLogic {
     const dot = (c) => 'width: 6px; height: 6px; border-radius: var(--radius-capsule); flex: none; background: ' + c + ';';
     // Decisions 0055 / 0056: the selected state is a light gray background on row radius 10 (panel − 6)
     // Inbox rows are single-line (revised 2026-12-03): the question no longer takes a second line and only appears in the hover tooltip and screen reader; the full text is in the waiting-for-reply bar at the bottom of the pane
-    // Sidebar type (decision 0148): rows 13px at 30px, section headers 12px semibold, group labels and metadata 11px. Metadata is fg-subtle;
+    // Sidebar type (decision 0149): rows 13px at 30px, section headers 12px semibold, group labels and metadata 11px. Metadata is fg-subtle;
     // on a selected row it steps up to fg-muted so it stays readable on the fill
     const meta = (base, strong) => base + ' font-size: 11px; color: ' + (strong ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';';
     const row = (sel) => 'height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px; font-size: 13px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (sel ? ' background: var(--fill-selected);' : '');
@@ -670,13 +670,13 @@ class Component extends DCLogic {
       rmItem('snooze', 'Remind in 1 hour'),
       rmItem('mute', 'Mute', 'Turn off push only')
     ] : [];
-    // Space tile (decision 0055, quieted by 0148): an 18px neutral rounded square with the Space's letter; color stays for status, not identity
+    // Space tile (decision 0055, quieted by 0149): an 18px neutral rounded square with the Space's letter; color stays for status, not identity
     const tile = () => 'width: 18px; height: 18px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; line-height: 1; font-weight: 600; background: var(--fill-regular); color: var(--fg-muted);';
     const spaceRow = (sel) => 'height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (sel ? ' background: var(--fill-selected);' : '');
     const wtRow = 'position: relative; height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 34px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg-muted); font-size: 13px;';
     // Worktree rows show one name only: if the name matches the last segment of the branch, show the branch; otherwise show the name; the other goes into the hover tooltip
     const wt = (name, branch, c) => ({ name, branch, label: branch.split('/').pop() === name ? branch : name, rowStyle: wtRow, dotStyle: c ? dot(c) : 'display: none;' });
-    // A Space row leaves out its default branch; worktrees hang off the Space with the helpers' elbow guide (decision 0148)
+    // A Space row leaves out its default branch; worktrees hang off the Space with the helpers' elbow guide (decision 0149)
     const space = (k, letter, name, branch, sync, sel, worktrees) => ({
       letter, name, branch: branch === 'main' ? '' : branch, branchStyle: meta('flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;', sel),
       sync: sync || '', hasSync: !!sync, tileStyle: tile(k), rowStyle: spaceRow(sel), current: sel ? 'page' : 'false',

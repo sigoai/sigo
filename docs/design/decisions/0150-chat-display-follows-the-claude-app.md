@@ -1,13 +1,13 @@
 ---
-id: 0149
+id: 0150
 title: "Chat display: the agent's text and its runs stay in place, the live run opens, a changes card ends the turn, and a Detailed view shows everything"
 group: Chat view (decided 2026-12-16)
 date: 2026-12-16
 ---
 
-# 0149 Chat display: the agent's text and its runs stay in place, the live run opens, a changes card ends the turn, and a Detailed view shows everything
+# 0150 Chat display: the agent's text and its runs stay in place, the live run opens, a changes card ends the turn, and a Detailed view shows everything
 
-> 2026-12-16. Revises how finished turns fold in [Decision 0102](./0102-chat-finished-turns-fold-their-work.md), the edit previews after the fold line in [0119](./0119-chat-composer-row-menus-live-row-and-edit-diffs.md) §4, the working stream and live row of [0120](./0120-chat-working-text-only-and-settings-after-the-turn.md) §1, the changes row of [0117](./0117-chat-task-board-and-status-line.md) §5 and [0146](./0146-chat-quality-pass-light-composer-and-copy-check.md), and the thinking rows of [0101](./0101-chat-tool-calls-fold-into-groups.md). Web and Desktop; iOS and Android follow with their own boards.
+> 2026-12-16. Revises how finished turns fold in [Decision 0102](./0102-chat-finished-turns-fold-their-work.md), the edit previews after the fold line in [0119](./0119-chat-composer-row-menus-live-row-and-edit-diffs.md) §4, the working stream and live row of [0120](./0120-chat-working-text-only-and-settings-after-the-turn.md) §1, the changes row of [0117](./0117-chat-task-board-and-status-line.md) §5 and [0148](./0148-chat-quality-pass-light-composer-and-copy-check.md), and the thinking rows of [0101](./0101-chat-tool-calls-fold-into-groups.md). Web and Desktop; iOS and Android follow with their own boards.
 
 ## Background
 

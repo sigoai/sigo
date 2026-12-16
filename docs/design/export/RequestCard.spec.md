@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:e3f58016e56306db`
+- Source hash: `sha256:4433e996cf23af2f`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 300

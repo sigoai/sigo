@@ -13,7 +13,7 @@ import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
 import { Spinner } from "./spinner.tsx";
 
-// One tool call in the Chat stream (decisions 0030, 0088, 0146): a quiet line of text that expands in place to a body.
+// One tool call in the Chat stream (decisions 0030, 0088, 0148): a quiet line of text that expands in place to a body.
 
 /** Colours the lines of a file excerpt; returns undefined to draw them plain. */
 type RenderToolLines = (lines: readonly ChatToolLine[], path: string) => React.ReactNode;
@@ -40,7 +40,7 @@ function diffPreview(lines: readonly ChatToolLine[]) {
 }
 
 /**
- * The line a tool row, a tool group, the plan and the changes share (decisions 0101, 0146): text first and aligned with
+ * The line a tool row, a tool group, the plan and the changes share (decisions 0101, 0148): text first and aligned with
  * the reply, 14/20 in fg-subtle, without a leading chevron or icon; a chevron after the words says it opens. Its words
  * never stretch, so the chevron follows them.
  */
@@ -91,7 +91,7 @@ function ChatToolRow({
       : undefined;
   const content = (
     <>
-      {/* Failed shows on the call's name; a running call ends with a spinner, after its words (decision 0146). */}
+      {/* Failed shows on the call's name; a running call ends with a spinner, after its words (decision 0148). */}
       <span
         className={cn(
           "min-w-0 shrink-0 truncate",
