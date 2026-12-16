@@ -971,10 +971,10 @@
       "x": 3040,
       "y": 13280
     },
-    "DeskExplainerPublicLink.dc.html": {
+    "DeskExplainerShare.dc.html": {
       "expand": "fill",
       "h": 900,
-      "title": "Desktop · Explainer public link",
+      "title": "Desktop · Explainer share panel",
       "w": 1440,
       "x": 7600,
       "y": 13280
@@ -1018,6 +1018,14 @@
       "w": 412,
       "x": 13100,
       "y": 13280
+    },
+    "ExplainerPage.dc.html": {
+      "x": 13600,
+      "y": 13280,
+      "w": 1152,
+      "h": 900,
+      "title": "Desktop · Explainer sample page",
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -1226,11 +1234,12 @@
     "ScratchTerminal.dc.html",
     "DeskPaneName.dc.html",
     "DeskExplainerDiscussion.dc.html",
+    "ExplainerPage.dc.html",
     "DeskExplainerWorkspace.dc.html",
     "DeskExplainerList.dc.html",
     "DeskExplainerReader.dc.html",
     "DeskExplainerEntry.dc.html",
-    "DeskExplainerPublicLink.dc.html",
+    "DeskExplainerShare.dc.html",
     "DeskExplainerPublicReview.dc.html",
     "WebExplainerPublic.dc.html",
     "WebExplainerPublicPhone.dc.html",

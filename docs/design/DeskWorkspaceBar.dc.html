@@ -140,7 +140,8 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
-    const tab = this.props.explainerTab ? 'explainers' : this.props.tab ?? 'tasks';
+    // explainerTab: 'available' lists the tab without selecting it; any other truthy value selects it
+    const tab = this.props.explainerTab && this.props.explainerTab !== 'available' ? 'explainers' : this.props.tab ?? 'tasks';
     const menu = this.props.menu ?? 'closed';
     const solo = (this.props.workspace ?? 'payments') === 'personal';
     const flag = (v) => v === true || v === 'true';

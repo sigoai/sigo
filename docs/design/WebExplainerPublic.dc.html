@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Web - Public Explainer</title>
+<title>Web - Public Explainer page</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -11,140 +11,48 @@
 <helmet>
 <style>
 body { margin: 0 }
-.public-explainer { min-height: 100%; display: flex; flex-direction: column; background: var(--surface-canvas); color: var(--fg); font: 15px/1.6 var(--font-sans) }
-.public-explainer main { display: flex; flex: 1; }
-.public-explainer article { box-sizing: border-box; width: min(100%, 800px); margin-inline: auto; padding: 76px 40px 52px }
-.public-explainer h1 { margin: 0 0 12px; font-size: 40px; line-height: 1.12; font-weight: 650; letter-spacing: -.025em }
-.public-explainer h2 { margin: 26px 0 4px; font-size: 21px; line-height: 1.3 }
-.public-explainer p { margin: 0 0 12px; color: var(--fg-muted) }
-.public-explainer figure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 24px 0; padding: 16px; border-radius: var(--radius-card); border: 1px solid var(--line-hair); background: var(--surface-card); font-size: 13px; line-height: 1.4 }
-.public-explainer figure span { padding: 7px 9px; border-radius: var(--radius-inner); background: var(--fill-regular) }
-.public-explainer figure span:last-child { color: var(--accent); background: var(--accent-dim) }
-.public-explainer details, .public-explainer .expanded-details { margin-top: 20px; font-size: 14px }
-.public-explainer summary, .public-explainer .expanded-details h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px }
-.public-explainer footer { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; padding: 10px 20px; border-top: 1px solid var(--line-hair); color: var(--fg-muted); font-size: 12px; line-height: 1.45 }
-.public-explainer footer a { color: var(--fg); font-weight: 600; text-decoration: none }
-.public-explainer footer button { padding: 8px 10px; margin: -4px -10px; border: 0; background: transparent; color: var(--fg); text-decoration: underline }
-.public-explainer .unavailable { align-self: center; width: 100%; padding: 24px; text-align: center }
-.public-explainer .unavailable h1 { font-size: 26px }
-.public-explainer .unavailable p { margin: 0 }
-.public-explainer .report-layer { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: var(--fill-scrim); box-sizing: border-box }
-.public-explainer .report-dialog { box-sizing: border-box; width: min(100%, 408px); padding: 20px; border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay) }
-.public-explainer .report-dialog h2 { margin: 0 0 14px }
-.public-explainer label { display: grid; gap: 4px; margin-bottom: 12px; font-size: 13px }
-.public-explainer select, .public-explainer textarea { min-height: 38px; box-sizing: border-box; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-inner); background: var(--surface-canvas); color: var(--fg); font: inherit }
-.public-explainer .report-actions { display: flex; justify-content: flex-end; gap: 8px }
-.public-explainer .report-actions button { min-height: 36px; padding-inline: 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 600 13px var(--font-sans) }
-.public-explainer .report-actions .primary { background: var(--accent); color: var(--fg-on-accent) }
-.public-explainer.compact article { padding: 32px 20px 28px }
-.public-explainer.compact h1 { font-size: 30px }
-.public-explainer.compact figure { margin: 18px 0; padding: 12px }
-.public-explainer.compact footer { gap: 3px 12px; padding-inline: 18px }
-.public-explainer.compact footer .verification { width: 100%; text-align: center }
-.public-explainer.preview { min-height: 0 }
-.public-explainer.preview article { padding-top: 24px; padding-bottom: 16px }
-.public-explainer.preview h1 { font-size: 30px }
-.public-explainer.preview .added { background: var(--fill-diff-added); color: var(--fg-diff-added) }
-.public-explainer.preview .removed { background: var(--fill-diff-removed); color: var(--fg-diff-removed) }
-.public-explainer.preview .removed, .public-explainer.preview .added { display: block; padding: 6px 8px; margin-bottom: 4px; border-radius: var(--radius-inner) }
+/* Public page: the page itself, and one fixed bar that belongs to Sigo. The content never covers the bar. */
+.wp { position: relative; height: 900px; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; background: var(--surface-canvas); color: var(--fg); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased }
+.wp.small { height: 844px }
+.wp-page { flex: 1; min-height: 0; overflow: hidden }
+.wp-bar { flex: none; min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 4px 16px; padding: 8px 20px; background: var(--surface-card); box-shadow: 0 -1px 0 var(--line-hair); color: var(--fg-muted); font-size: 12.5px; line-height: 18px }
+.wp-bar a { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); font-weight: 600; text-decoration: none }
+.wp button { font: 500 13px/20px var(--font-sans); border: 0; border-radius: var(--radius-capsule); color: var(--fg) }
+.wp-report { margin-left: auto; padding: 4px 0; background: transparent; font-size: 12.5px }
+.wp-off { flex: 1; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 32px; text-align: center } .wp-off h1 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 620; letter-spacing: -.015em } .wp-off p { max-width: 42ch; margin: 0; color: var(--fg-muted); font-size: 15px; line-height: 23px }
+.wp-form { position: absolute; z-index: 4; right: 16px; bottom: 56px; width: 360px; box-sizing: border-box; padding: 18px; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
+.wp-form h2 { margin: 0 0 10px; font-size: 15px; line-height: 22px; font-weight: 600 } .wp-form p { margin: 0; color: var(--fg-muted) }
+.wp-form label { min-height: 36px; display: flex; align-items: center; gap: 10px; font-size: 14px }
+.wp-form label i { width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid var(--line-control); border-radius: var(--radius-capsule) } .wp-form label.on i { border: 5px solid var(--accent) }
+.wp-note { min-height: 64px; box-sizing: border-box; margin: 8px 0 14px; padding: 8px 12px; border-radius: var(--radius-row); box-shadow: inset 0 0 0 1px var(--line-input); color: var(--fg-subtle) }
+.wp-form .row { display: flex; justify-content: flex-end; gap: 8px } .wp-form button { height: 32px; padding: 0 14px; background: var(--fill-regular) } .wp-form button.primary { background: var(--accent); color: var(--fg-on-accent); font-weight: 600 }
+@container (max-width: 520px) {
+  .wp-bar { flex-wrap: wrap; padding: 10px 20px 26px } .wp-bar .verify { order: 3; width: 100% }
+  .wp-form { right: 8px; left: 8px; bottom: 84px; width: auto } .wp-form button { height: 44px; flex: 1 } .wp-form label { min-height: 44px }
+}
 </style>
 </helmet>
-<div class="{{themeClass}} public-explainer {{layout}}">
-  <main>
-    <sc-if value="{{available}}" hint-placeholder-val="{{ true }}">
-      <!-- Sample markup for the isolated version. The Sigo footer and report UI are siblings of its host. -->
-      <article aria-label="Explainer content">
-        <h1>How retry works</h1>
-        <p>A request can time out after the server has already accepted it. A retry uses the same request ID so the server can return the original result without applying the work twice.</p>
-        <figure aria-label="A timed-out request retries with the same ID">
-          <span>Send request</span><b aria-hidden="true">&gt;</b><span>Wait for response</span><b aria-hidden="true">&gt;</b><span>Retry with the same ID</span>
-        </figure>
-        <h2>When to stop</h2>
-        <sc-if value="{{showDiff}}" hint-placeholder-val="{{ false }}">
-          <p><del class="removed"><strong>Removed:</strong> Retry until the request budget runs out.</del><ins class="added"><strong>Added:</strong> Each attempt uses the remaining request budget. Stop once that budget runs out or once the server returns a permanent error.</ins></p>
-        </sc-if>
-        <sc-if value="{{plain}}" hint-placeholder-val="{{ true }}"><p>{{stopText}}</p></sc-if>
-        <sc-if value="{{preview}}" hint-placeholder-val="{{ false }}">
-          <section class="expanded-details" aria-label="Example">
-            <h3>Example</h3>
-            <p>If payment was accepted and the response was lost, the second request uses the same ID.</p>
-          </section>
-        </sc-if>
-        <sc-if value="{{plainDetails}}" hint-placeholder-val="{{ true }}">
-          <details>
-            <summary>Example</summary>
-            <p>If payment was accepted and the response was lost, the second request uses the same ID.</p>
-          </details>
-        </sc-if>
-      </article>
+<div class="{{themeClass}}">
+  <div class="{{rootClass}}">
+    <sc-if value="{{page}}" hint-placeholder-val="{{ true }}"><main class="wp-page" aria-label="Page content"><dc-import name="ExplainerPage" theme="{{theme}}" revised="true" hint-size="100%,1400px"></dc-import></main></sc-if>
+    <sc-if value="{{message}}" hint-placeholder-val="{{ false }}"><main class="wp-off"><h1>{{message.title}}</h1><p>{{message.text}}</p></main></sc-if>
+    <footer class="wp-bar" aria-label="Sigo"><a href="#"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg>Made with Sigo</a><sc-if value="{{page}}" hint-placeholder-val="{{ true }}"><span>{{meta}}</span><span class="verify">Content is not verified by Sigo</span><button type="button" class="wp-report">Report</button></sc-if></footer>
+    <sc-if value="{{report}}" hint-placeholder-val="{{ false }}">
+      <section class="wp-form" role="dialog" aria-labelledby="wp-report"><h2 id="wp-report">What is wrong with this page?</h2><div role="radiogroup" aria-labelledby="wp-report"><label class="on"><i></i>It pretends to be someone else</label><label><i></i>It shows private information</label><label><i></i>It is harmful or illegal</label><label><i></i>Something else</label></div><div class="wp-note" role="textbox" aria-label="Details, optional">Details (optional)</div><div class="row"><button type="button">Cancel</button><button type="button" class="primary">Send report</button></div></section>
     </sc-if>
-    <sc-if value="{{unavailable}}" hint-placeholder-val="{{ false }}">
-      <section class="unavailable" aria-label="Public link status">
-        <h1>{{unavailableTitle}}</h1>
-        <sc-if value="{{removed}}" hint-placeholder-val="{{ false }}"><p>Sigo removed this page after a review.</p></sc-if>
-      </section>
-    </sc-if>
-  </main>
-  <sc-if value="{{available}}" hint-placeholder-val="{{ true }}">
-    <footer aria-label="About this public page">
-      <a href="https://sigo.sh">Made with Sigo</a>
-      <time datetime="{{versionDate}}">{{dateLabel}}</time>
-      <sc-if value="{{withName}}" hint-placeholder-val="{{ false }}"><span>Made by Taylor Kim</span></sc-if>
-      <span class="verification">Content is not verified by Sigo</span>
-      <button type="button" aria-haspopup="dialog">Report</button>
-    </footer>
-  </sc-if>
-  <sc-if value="{{reporting}}" hint-placeholder-val="{{ false }}">
-    <div class="report-layer">
-      <section class="report-dialog" role="dialog" aria-modal="true" aria-label="Report this page">
-        <h2>Report this page</h2>
-        <label>Reason
-          <select>
-            <option>Contains private information</option>
-            <option>Spam or abuse</option>
-            <option>Other</option>
-          </select>
-        </label>
-        <label>Details (optional)<textarea rows="2"></textarea></label>
-        <div class="report-actions"><button type="button">Cancel</button><button class="primary" type="button">Send report</button></div>
-      </section>
-    </div>
-  </sc-if>
-  <sc-if value="{{reported}}" hint-placeholder-val="{{ false }}">
-    <div class="report-layer">
-      <section class="report-dialog" role="status">
-        <h2>Report sent</h2>
-        <p>Sigo will review this page.</p>
-        <div class="report-actions"><button type="button">Done</button></div>
-      </section>
-    </div>
-  </sc-if>
+    <sc-if value="{{reported}}" hint-placeholder-val="{{ false }}"><section class="wp-form" role="status"><h2 style="margin-bottom: 4px">Thank you. We will look at it.</h2><p>If the page breaks the rules, Sigo turns the link off.</p><div class="row" style="margin-top: 14px"><button type="button">Close</button></div></section></sc-if>
+  </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["published","named","report","reported","off","removed"],"default":"published"},"compact":{"editor":null},"preview":{"editor":null},"diff":{"editor":null},"version":{"editor":null},"showName":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"view":{"editor":"enum","options":["published","named","report","reported","off","removed"],"default":"published"},"small":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const { theme = 'dark', view = 'published', compact, preview, diff, version = 'v3', showName } = this.props;
-    const removed = view === 'removed';
-    const unavailable = view === 'off' || removed;
-    const updated = version === 'v5';
+    const theme = this.props.theme ?? 'light';
+    const view = this.props.view ?? 'published';
+    const message = view === 'off' ? { title: 'This link is turned off', text: 'Ask the person who sent it to you for a new one.' } : view === 'removed' ? { title: 'This page was removed', text: 'It did not follow the rules for public pages on Sigo.' } : null;
     return {
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      layout: [compact ? 'compact' : '', preview ? 'preview' : ''].join(' '),
-      withName: view === 'named' || showName,
-      reporting: view === 'report',
-      reported: view === 'reported',
-      available: !unavailable,
-      unavailable,
-      removed,
-      unavailableTitle: removed ? 'This page was removed' : 'This link is turned off',
-      preview,
-      showDiff: diff,
-      plain: !diff,
-      plainDetails: !preview,
-      versionDate: updated ? '2026-12-15' : '2026-12-10',
-      dateLabel: updated ? 'Dec 15, 2026' : 'Dec 10, 2026',
-      stopText: updated ? 'Each attempt uses the remaining request budget. Stop once that budget runs out or once the server returns a permanent error.' : 'Retry until the request budget runs out.'
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', rootClass: 'wp' + (this.props.small ? ' small' : ''), page: !message, message,
+      meta: (view === 'named' ? 'By Leen, ' : '') + 'Dec 15, 2026', report: view === 'report', reported: view === 'reported'
     };
   }
 }

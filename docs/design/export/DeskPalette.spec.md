@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:4f58f221587aae92`
+- Source hash: `sha256:3dab77935c58d71b`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -53,7 +53,7 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}})
+- **DeskShell** (theme={{theme}}, explainer-entry={{explainerEntry}})
 
 ## Token
 
@@ -76,6 +76,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{g.rows}}` as `r`
         - div role=“option” aria-selected=“{{r.selected}}”
           - “{{r.lead}}”
+          - if `{{r.isPage}}`
+            - svg
           - “{{r.pre}}”
           - “{{r.hit}}”
           - “{{r.post}}”
@@ -146,10 +148,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “n out”
 - “⌘↵ Open in new window”
 - “esc Clear”
-- “How”
+- “Who”
+- “s a feature flag”
 - “Explainer”
-- “Handling slow requests”
-- “budget before reconnecting.”
+- “How a terminal reaches your phone”
+- “Only one device”
+- “s the terminal at a time”
+- “SIGO-688 Hand over”
+- “from the lock screen”
 - “↵ Open at match”
 - “Search Spaces”
 - “Spaces”

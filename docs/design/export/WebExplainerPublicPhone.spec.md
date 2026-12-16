@@ -3,8 +3,8 @@
 # Web · Public Explainer on a phone (WebExplainerPublicPhone)
 
 - Source: [WebExplainerPublicPhone.dc.html](../WebExplainerPublicPhone.dc.html)
-- Source hash: `sha256:aab77520201df73a`
-- Page title: Web - Public Explainer at phone width
+- Source hash: `sha256:56dce7412ba28c86`
+- Page title: Web - Public Explainer page on a phone
 - Group: Desktop / Web
 - Preview size: 390 × 844
 - Theme: dark / light
@@ -15,7 +15,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
-| `theme` | enum | dark / light | "dark" |
+| `theme` | enum | dark / light | "light" |
 | `view` | enum | published / named / report / reported / off / removed | "published" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -43,7 +43,7 @@ State screenshots (run `pnpm design:render WebExplainerPublicPhone` into `docs/d
 
 ## Shared components
 
-- **WebExplainerPublic** (theme={{theme}}, view={{view}}, compact=true)
+- **WebExplainerPublic** (theme={{theme}}, view={{view}}, small=true)
 
 ## Token
 

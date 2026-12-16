@@ -10,10 +10,10 @@
 <x-dc>
   <dc-import name="IOSExplainers" platform="android" theme="{{theme}}" view="{{view}}" hint-size="100%,915px"></dc-import>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["list","list-older","list-shared","list-empty","reader","reader-shared","reader-public","reader-public-behind","selected","markers","follow-up","follow-up-new","follow-up-waiting","follow-up-answer","comment","comment-thread","inbox-request","approve","approve-secret","approve-suspicious","approve-name","approve-update"],"default":"list"},"$preview":{"width":412,"height":915}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"view":{"editor":"enum","options":["list","list-shared","list-empty","search","inbox-request","reader","reader-shared","menu","offline","offline-uncached","selected","ask","ask-waiting","follow-ups","comments","share","share-private","review","review-secret","review-suspicious","review-update"],"default":"reader"},"$preview":{"width":412,"height":915}}'>
 class Component extends DCLogic {
   renderVals() {
-    return { theme: this.props.theme ?? 'dark', view: this.props.view ?? 'list' };
+    return { theme: this.props.theme ?? 'light', view: this.props.view ?? 'reader' };
   }
 }
 </script>

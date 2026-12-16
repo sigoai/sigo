@@ -57,7 +57,7 @@ Agents make self-contained HTML pages that explain an architecture or a plan. Pe
 ### Sharing with a Workspace
 
 - Sharing does not transfer ownership. While the owner is a member, the Workspace reads the owner's Explainer. An Explainer is shared with at most one Workspace at a time.
-- When the owner leaves or is removed, the Workspace keeps a copy of the latest version, and existing links in the Workspace open that copy. The copy is Workspace content like a Task or Document: it belongs to the Workspace, stays with it when ownership is transferred, counts toward the Workspace Owner's storage, and reads `Made by <name>` with the label `Former member`. The original stays with the person who made it, and the two no longer affect each other.
+- When the owner leaves or is removed, the Workspace keeps a copy of the latest version, and existing links in the Workspace open that copy. The copy is Workspace content like a Task or Document: it belongs to the Workspace, stays with it when ownership is transferred, counts toward the Workspace Owner's storage, and reads `by <name>, former member`. The original stays with the person who made it, and the two no longer affect each other.
 - The copy does not include the source note, follow-ups, earlier versions, or the public link. Those stay with the original. Members can read, link to, and comment on the copy, and the Workspace Owner can remove it. _(delegated)_ Nobody can ask follow-ups on it, revise it, or open a public link to it.
 - While still a member, the owner can stop sharing at any time. This leaves no copy, and links in the Workspace read `No longer shared`.
 - The Workspace Owner can remove a shared Explainer from the Workspace. This never deletes the original.
@@ -86,7 +86,7 @@ Agents make self-contained HTML pages that explain an architecture or a plan. Pe
 
 ### Versions and the public link
 
-- Publishing again adds an immutable version to the same Explainer. The owner and the Workspace it is shared with always see the latest version and can open earlier ones.
+- Publishing again adds an immutable version to the same Explainer. The owner and the Workspace it is shared with open the latest version and can open earlier ones. While someone is reading, a newer version is offered to them and never replaces the page on its own.
 - The public link stays on the version a person approved. It never follows the latest version on its own. The owner sees which version the public link has and gets one action to move it to the latest.
 - An Explainer has one public link, with no separate draft and published copies. The public page shows the date of the version it displays.
 - Anyone with the link can read the Explainer, with no account, password, or expiry. The address cannot be guessed and search engines are told not to index it. The first release has no email-restricted access.

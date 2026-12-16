@@ -621,8 +621,8 @@ class Component extends DCLogic {
       ]}
     ];
     if (inbox.publicRequest) {
-      const { title, detail, href } = inbox.publicRequest;
-      baseGroups[0].items.unshift(agent('needs', title, '', 'Now', { ask: detail, href, unread: true, sel: true }));
+      const { title, detail, href, selected, trail } = inbox.publicRequest;
+      baseGroups[0].items.unshift(agent('needs', title, '', 'Now', { ask: detail, href, trail, unread: true, sel: selected !== false }));
     }
     const needsCount = baseGroups[0].items.length;
     const pinnedItems = baseGroups.flatMap((g) => g.items.filter((a) => a.pinned));

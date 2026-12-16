@@ -3,8 +3,8 @@
 # Desktop · Explainer public review (DeskExplainerPublicReview)
 
 - Source: [DeskExplainerPublicReview.dc.html](../DeskExplainerPublicReview.dc.html)
-- Source hash: `sha256:5720ae366b65ceb5`
-- Page title: Desktop / Web - Review a public Explainer version
+- Source hash: `sha256:8cba555cc53580f3`
+- Page title: Desktop / Web - Explainer public review
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -15,15 +15,15 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
-| `theme` | enum | dark / light | "dark" |
-| `view` | enum | clean / secret / suspicious / named / update-diff | "clean" |
+| `theme` | enum | dark / light | "light" |
+| `view` | enum | clean / named / secret / suspicious / update | "clean" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=clean / secret / suspicious / named / update-diff | desktop | not-started | 0 |
-| view=clean / secret / suspicious / named / update-diff | web | not-started | 0 |
+| view=clean / named / secret / suspicious / update | desktop | not-started | 0 |
+| view=clean / named / secret / suspicious / update | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskExplainerPublicReview` into `docs/design/export/DeskExplainerPublicReview/`, 2×, not committed):
 
@@ -31,23 +31,23 @@ State screenshots (run `pnpm design:render DeskExplainerPublicReview` into `docs
 | --- | --- | --- |
 | view=clean | dark | `DeskExplainerPublicReview/view-clean.dark.png` |
 | view=clean | light | `DeskExplainerPublicReview/view-clean.light.png` |
+| view=named | dark | `DeskExplainerPublicReview/view-named.dark.png` |
+| view=named | light | `DeskExplainerPublicReview/view-named.light.png` |
 | view=secret | dark | `DeskExplainerPublicReview/view-secret.dark.png` |
 | view=secret | light | `DeskExplainerPublicReview/view-secret.light.png` |
 | view=suspicious | dark | `DeskExplainerPublicReview/view-suspicious.dark.png` |
 | view=suspicious | light | `DeskExplainerPublicReview/view-suspicious.light.png` |
-| view=named | dark | `DeskExplainerPublicReview/view-named.dark.png` |
-| view=named | light | `DeskExplainerPublicReview/view-named.light.png` |
-| view=update-diff | dark | `DeskExplainerPublicReview/view-update-diff.dark.png` |
-| view=update-diff | light | `DeskExplainerPublicReview/view-update-diff.light.png` |
+| view=update | dark | `DeskExplainerPublicReview/view-update.dark.png` |
+| view=update | light | `DeskExplainerPublicReview/view-update.light.png` |
 
 ## Shared components
 
-- **DeskExplainerReader** (theme={{theme}}, view={{sourceView}})
-- **WebExplainerPublic** (theme={{theme}}, preview=true, diff={{diff}}, show-name={{named}}, version={{version}})
+- **DeskExplainerReader** (theme={{theme}}, view=private, share=true, audience={{audience}})
+- **ExplainerPage** (theme={{theme}}, revised=true, diff={{diff}}, finding={{finding}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fill-regular`, `--fill-scrim`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-active`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-modal`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--tile-1`
 
 ## Structure
 
@@ -55,95 +55,94 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - component **DeskExplainerReader**
 - section role=“dialog” aria-modal=“true”
-  - header
-    - h1 “{{title}}”
-    - p “How retry works”
-    - button aria-label=“Close public review” type=“button” “Close”
-  - section aria-label=“Public preview”
-    - header
-      - h2 “Public preview”
-      - p “{{previewNote}}”
-    - component **WebExplainerPublic**
-  - aside aria-label=“Public publishing settings”
-    - section aria-label=“Automatic check”
-      - h2 “Automatic check”
-      - div role=“status”
-        - svg
-        - “{{result}}”
-      - p “{{guidance}}”
-      - if `{{hasFindings}}`
-        - ul aria-label=“Check findings”
-          - each `{{findings}}` as `finding`
-            - li
-              - “{{finding.kind}}”
-              - code “{{finding.example}}”
-              - “{{finding.location}}”
-      - if `{{blocked}}`
-        - button type=“button” “Ask agent to remove”
-    - section aria-label=“Name on public page”
-      - if `{{named}}`
-        - label
-          - input type=“checkbox”
-          - “Show my name”
-      - if `{{anonymous}}`
-        - label
-          - input type=“checkbox”
-          - “Show my name”
-      - p “Show Taylor Kim on the public page.”
-  - footer
-    - p “Anyone with the link can read and forward this”
-    - button type=“button” “Cancel”
-    - if `{{blocked}}`
-      - button type=“button” “Make v3 public”
-    - if `{{canPublish}}`
-      - button type=“button” “{{approve}}”
+  - “What readers will see”
+  - if `{{diff}}`
+    - button type=“button”
+      - svg
+      - “Changes since v3”
+  - div role=“tablist” aria-label=“Preview size”
+    - button role=“tab” aria-selected=“true” type=“button” “Desktop”
+    - button role=“tab” aria-selected=“false” type=“button” “Phone”
+  - div role=“document” aria-label=“Public preview”
+    - component **ExplainerPage**
+    - footer
+      - “Made with Sigo”
+      - if `{{named}}` “· By Leen”
+      - “· Dec 15, 2026”
+      - “Content is not verified by Sigo”
+      - “· Report”
+  - h2 “{{title}}”
+  - p
+    - svg
+    - “Anyone with the link can read this page and forward it. They keep seeing v5 until you review a newer version.”
+  - if `{{changes}}`
+    - “2 changes since v3”
+    - each `{{changes}}` as `c`
+      - “{{c.sign}}”
+      - “{{c.text}}”
+  - if `{{clean}}`
+    - svg
+    - “No secrets found by automatic check”
+    - “It cannot tell whether something is a business secret.”
+  - if `{{found}}`
+    - “1”
+    - “{{found.title}}”
+    - “{{found.text}}”
+    - “{{found.value}}”
+    - button type=“button” “Ask agent to remove”
+    - button type=“button” “Show on page”
+  - “Show my name”
+  - “{{nameHint}}”
+  - button role=“switch” aria-label=“Show my name” aria-checked=“{{nameOn}}” type=“button”
+  - if `{{blocked}}`
+    - p “Remove the access token to continue.”
+  - button type=“button” “Not now”
+  - button type=“button” “Make v5 public”
+- if `{{found}}` “1”
 
 ## Copy
 
 ### Template
 
-- “How retry works”
-- “Close public review”
-- “Close”
+- “What readers will see”
+- “Changes since v3”
+- “Preview size”
+- “Desktop”
+- “Phone”
 - “Public preview”
-- “Public publishing settings”
-- “Automatic check”
-- “Check findings”
+- “Made with Sigo”
+- “· By Leen”
+- “· Dec 15, 2026”
+- “Content is not verified by Sigo”
+- “· Report”
+- “Anyone with the link can read this page and forward it. They keep seeing v5 until you review a newer version.”
+- “2 changes since v3”
+- “No secrets found by automatic check”
+- “It cannot tell whether something is a business secret.”
+- “1”
 - “Ask agent to remove”
-- “Name on public page”
+- “Show on page”
 - “Show my name”
-- “Show Taylor Kim on the public page.”
-- “Anyone with the link can read and forward this”
-- “Cancel”
-- “Make v3 public”
+- “Remove the access token to continue.”
+- “Not now”
+- “Make v5 public”
 
 ### Script (default data and state-switched copy)
 
 - “Access token”
-- “[redacted]”
-- “Inline script”
+- “In the code sample under “In the code”. Anyone who reads it could use it.”
+- “rly_live_••••••••4f2a”
+- “xs-btn primary”
+- “ev-num note”
 - “Internal host name”
-- “HTML comment”
-- “Email address”
-- “team@example.org”
-- “Hidden text”
-- “Local path”
-- “/Users/example/sigo”
-- “Script text”
-- “Personal name”
-- “Taylor Kim”
-- “Expanded example”
-- “Review v5 for the public link”
-- “Review v3 before making it public”
-- “Changes from v3 to v5 / Collapsed content expanded”
-- “Collapsed content expanded for review”
-- “Make v5 public”
-- “Make v3 public”
-- “M8 4.5v4m0 2.5h.01”
-- “m4.8 8 2.1 2.1 4.3-4.3”
-- “This version contains a secret”
-- “Check these findings”
-- “No secrets found by automatic check”
-- “Remove the secret and review a new version before publishing.”
-- “Review these items before deciding whether to publish. The check includes scripts, comments and hidden text.”
-- “The check includes scripts, comments and hidden text. Review the preview before publishing.”
+- “In the code sample under “In the code”. Keep it if readers may know it.”
+- “Payments, public v3”
+- “Payments”
+- “Update the public page”
+- “Make this page public”
+- “Readers see “By Leen””
+- “Readers see no author”
+- “ev-num ev-pin”
+- “ev-num ok”
+- “What happens to your Mac when you take control from a phone”
+- ““Taking control always resizes the terminal.””

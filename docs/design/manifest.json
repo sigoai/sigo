@@ -6502,7 +6502,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "hide-completed" },
+          "state": {
+            "state": "hide-completed"
+          },
           "what": "Open descendants remain visible when a closed ancestor is hidden.",
           "reason": "A status filter must preserve access to open Tasks in the branch.",
           "ticket": "SIGO-883"
@@ -6706,7 +6708,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "hide-completed" },
+          "state": {
+            "state": "hide-completed"
+          },
           "what": "Open descendants remain visible when a closed ancestor is hidden.",
           "reason": "A status filter must preserve access to open Tasks in the branch.",
           "ticket": "SIGO-883"
@@ -10070,10 +10074,18 @@
       "fixture": "manual:verify-desktop"
     },
     {
+      "board": "ExplainerPage",
+      "state": {
+        "sample": "terminal|sign-in|build|plan|retry|route|refund|checkout"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskExplainerDiscussion",
       "state": {
-        "width": "wide|narrow",
-        "view": "select-text|select-diagram|select-private|select-guest|ask-original|ask-new|ask-waiting|ask-untrusted|queued|waiting|delivered|answered|needs-you|withdrawn|failed|unanchored|markers|comment-compose|comment-stale|comment-addressed|comment-reply|comment-resolved|ask-agent|post-to-comment|comment-posted|comment-copy"
+        "view": "select-text|select-diagram|select-guest|ask|ask-new-agent|ask-waiting|ask-untrusted|comment|ask-about-comment|peek-ask|follow-ups|answered|waiting|failed|answer-for-comment|original-removed|comments|comment-thread|empty"
       },
       "platform": "desktop",
       "target": {},
@@ -10082,8 +10094,7 @@
     {
       "board": "DeskExplainerDiscussion",
       "state": {
-        "width": "wide|narrow",
-        "view": "select-text|select-diagram|select-private|select-guest|ask-original|ask-new|ask-waiting|ask-untrusted|queued|waiting|delivered|answered|needs-you|withdrawn|failed|unanchored|markers|comment-compose|comment-stale|comment-addressed|comment-reply|comment-resolved|ask-agent|post-to-comment|comment-posted|comment-copy"
+        "view": "select-text|select-diagram|select-guest|ask|ask-new-agent|ask-waiting|ask-untrusted|comment|ask-about-comment|peek-ask|follow-ups|answered|waiting|failed|answer-for-comment|original-removed|comments|comment-thread|empty"
       },
       "platform": "web",
       "target": {},
@@ -10092,8 +10103,7 @@
     {
       "board": "DeskExplainerWorkspace",
       "state": {
-        "width": "wide|narrow",
-        "view": "share-private|share-picker|share-selected|share-active|share-no-eligible|stop-sharing|workspace-list|no-longer-shared|workspace-copy|remove-copy|mention-picker|mention-prompt|mention-private|mention-document|mention-task"
+        "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|workspace-copy|copy-menu|no-longer-shared"
       },
       "platform": "desktop",
       "target": {},
@@ -10102,8 +10112,7 @@
     {
       "board": "DeskExplainerWorkspace",
       "state": {
-        "width": "wide|narrow",
-        "view": "share-private|share-picker|share-selected|share-active|share-no-eligible|stop-sharing|workspace-list|no-longer-shared|workspace-copy|remove-copy|mention-picker|mention-prompt|mention-private|mention-document|mention-task"
+        "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|workspace-copy|copy-menu|no-longer-shared"
       },
       "platform": "web",
       "target": {},
@@ -10112,7 +10121,7 @@
     {
       "board": "DeskExplainerList",
       "state": {
-        "view": "recent|older|shared|empty|workspace"
+        "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
       },
       "platform": "desktop",
       "target": {
@@ -10123,18 +10132,10 @@
       "exceptions": [
         {
           "state": {
-            "view": "shared|workspace"
+            "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
           },
-          "what": "Shared Explainer lists",
-          "reason": "Workspace and incoming sharing are implemented with the sharing workflows.",
-          "ticket": "SIGO-902"
-        },
-        {
-          "state": {
-            "view": "recent|older|empty"
-          },
-          "what": "Personal list tabs and thumbnail artwork",
-          "reason": "The private list shows the Account's own Explainers. It uses a document icon while publish-time thumbnails and repository metadata are unavailable.",
+          "what": "Redesigned list",
+          "reason": "The private publishing slice shipped a plain list. Thumbnails, audience, search, and shared lists follow with the sharing workflows.",
           "ticket": "SIGO-902"
         }
       ]
@@ -10142,7 +10143,7 @@
     {
       "board": "DeskExplainerList",
       "state": {
-        "view": "recent|older|shared|empty|workspace"
+        "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
       },
       "platform": "web",
       "target": {
@@ -10153,26 +10154,10 @@
       "exceptions": [
         {
           "state": {
-            "view": "shared|workspace"
+            "view": "mine|older|card-menu|after-delete|recently-deleted|shared|search|empty|workspace"
           },
-          "what": "Shared Explainer lists",
-          "reason": "Workspace and incoming sharing are implemented with the sharing workflows.",
-          "ticket": "SIGO-902"
-        },
-        {
-          "state": {
-            "view": "recent|older|empty"
-          },
-          "what": "Personal list tabs and thumbnail artwork",
-          "reason": "The private list shows the Account's own Explainers. It uses a document icon while publish-time thumbnails and repository metadata are unavailable.",
-          "ticket": "SIGO-902"
-        },
-        {
-          "state": {
-            "view": "recent|older|shared|empty|workspace"
-          },
-          "what": "Standalone Web account chrome",
-          "reason": "A signed-in reader without a selected Computer has the account header and its own navigation. A Computer's workbench retains its sidebar.",
+          "what": "Redesigned list",
+          "reason": "The private publishing slice shipped a plain list. Thumbnails, audience, search, and shared lists follow with the sharing workflows.",
           "ticket": "SIGO-902"
         }
       ]
@@ -10180,7 +10165,7 @@
     {
       "board": "DeskExplainerReader",
       "state": {
-        "view": "private|workspace|public|public-behind|no-sources|source-match|search-match|deferred|peek|pane|updated|undo|history|earlier-version|delete-menu|delete-confirm|deleted|restored|loading|offline-cached|offline-uncached|error"
+        "view": "private|shared|member|light-page|ready|peek|pane|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
       },
       "platform": "desktop",
       "target": {
@@ -10191,18 +10176,10 @@
       "exceptions": [
         {
           "state": {
-            "view": "workspace|public|public-behind|source-match|search-match|deferred|peek|pane|history|earlier-version|delete-menu|delete-confirm|deleted|restored"
+            "view": "private|shared|member|light-page|ready|peek|pane|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
           },
-          "what": "Sharing, source checking, search, Peek, history and deletion states",
-          "reason": "The private publishing slice implements the Account reader and live version updates. These states require their corresponding workflows.",
-          "ticket": "SIGO-902"
-        },
-        {
-          "state": {
-            "view": "private|no-sources|updated|undo|loading|offline-cached|offline-uncached|error"
-          },
-          "what": "Private toolbar actions and authored content",
-          "reason": "The reader shows its audience, current version, source note, and actions for live updates. The publication provides the page design and the toolbar gains further actions with their workflows.",
+          "what": "Redesigned reader chrome and states",
+          "reason": "The private publishing slice shipped the earlier reader. The new top bar, ready card, version, source, and discussion states follow with the sharing and follow-up workflows.",
           "ticket": "SIGO-902"
         }
       ]
@@ -10210,7 +10187,7 @@
     {
       "board": "DeskExplainerReader",
       "state": {
-        "view": "private|workspace|public|public-behind|no-sources|source-match|search-match|deferred|peek|pane|updated|undo|history|earlier-version|delete-menu|delete-confirm|deleted|restored|loading|offline-cached|offline-uncached|error"
+        "view": "private|shared|member|light-page|ready|peek|pane|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
       },
       "platform": "web",
       "target": {
@@ -10221,26 +10198,10 @@
       "exceptions": [
         {
           "state": {
-            "view": "workspace|public|public-behind|source-match|search-match|deferred|peek|pane|history|earlier-version|delete-menu|delete-confirm|deleted|restored"
+            "view": "private|shared|member|light-page|ready|peek|pane|new-version|differences|history|history-limited|earlier-version|sources|sources-unchanged|sources-unavailable|no-sources|checked|source-note|find|menu|delete-confirm|deleted|loading|offline|offline-uncached|error"
           },
-          "what": "Sharing, source checking, search, Peek, history and deletion states",
-          "reason": "The private publishing slice implements the Account reader and live version updates. These states require their corresponding workflows.",
-          "ticket": "SIGO-902"
-        },
-        {
-          "state": {
-            "view": "private|no-sources|updated|undo|loading|offline-cached|offline-uncached|error"
-          },
-          "what": "Private toolbar actions and authored content",
-          "reason": "The reader shows its audience, current version, source note, and actions for live updates. The publication provides the page design and the toolbar gains further actions with their workflows.",
-          "ticket": "SIGO-902"
-        },
-        {
-          "state": {
-            "view": "private|workspace|public|public-behind|no-sources|source-match|search-match|deferred|peek|pane|updated|undo|history|earlier-version|delete-menu|delete-confirm|deleted|restored|loading|offline-cached|offline-uncached|error"
-          },
-          "what": "Standalone Web account chrome",
-          "reason": "A signed-in reader without a selected Computer has the account header and its own navigation. A Computer's workbench retains its sidebar.",
+          "what": "Redesigned reader chrome and states",
+          "reason": "The private publishing slice shipped the earlier reader. The new top bar, ready card, version, source, and discussion states follow with the sharing and follow-up workflows.",
           "ticket": "SIGO-902"
         }
       ]
@@ -10248,7 +10209,7 @@
     {
       "board": "DeskExplainerEntry",
       "state": {
-        "view": "first-publish|search"
+        "view": "first-publish|share-request|public-request|delete-request|search"
       },
       "platform": "desktop",
       "target": {},
@@ -10257,25 +10218,25 @@
     {
       "board": "DeskExplainerEntry",
       "state": {
-        "view": "first-publish|search"
+        "view": "first-publish|share-request|public-request|delete-request|search"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
     },
     {
-      "board": "DeskExplainerPublicLink",
+      "board": "DeskExplainerShare",
       "state": {
-        "view": "never-enabled|on|behind|turn-off|off|reset|reset-done|taken-down|inbox-request|inbox-update"
+        "view": "private|choose-workspace|no-workspace|workspace|public|both|public-behind|copied|link-menu|stop-sharing|turn-off|reset|taken-down"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
     },
     {
-      "board": "DeskExplainerPublicLink",
+      "board": "DeskExplainerShare",
       "state": {
-        "view": "never-enabled|on|behind|turn-off|off|reset|reset-done|taken-down|inbox-request|inbox-update"
+        "view": "private|choose-workspace|no-workspace|workspace|public|both|public-behind|copied|link-menu|stop-sharing|turn-off|reset|taken-down"
       },
       "platform": "web",
       "target": {},
@@ -10284,7 +10245,7 @@
     {
       "board": "DeskExplainerPublicReview",
       "state": {
-        "view": "clean|secret|suspicious|named|update-diff"
+        "view": "clean|named|secret|suspicious|update"
       },
       "platform": "desktop",
       "target": {},
@@ -10293,7 +10254,7 @@
     {
       "board": "DeskExplainerPublicReview",
       "state": {
-        "view": "clean|secret|suspicious|named|update-diff"
+        "view": "clean|named|secret|suspicious|update"
       },
       "platform": "web",
       "target": {},
@@ -10320,7 +10281,7 @@
     {
       "board": "IOSExplainers",
       "state": {
-        "view": "list|list-older|list-shared|list-empty|reader|reader-shared|reader-public|reader-public-behind|selected|markers|follow-up|follow-up-new|follow-up-waiting|follow-up-answer|comment|comment-thread|inbox-request|approve|approve-secret|approve-suspicious|approve-name|approve-update"
+        "view": "list|list-shared|list-empty|search|inbox-request|reader|reader-shared|menu|offline|offline-uncached|selected|ask|ask-waiting|follow-ups|comments|share|share-private|review|review-secret|review-suspicious|review-update"
       },
       "platform": "ios",
       "target": {},
@@ -10329,7 +10290,7 @@
     {
       "board": "AndroidExplainers",
       "state": {
-        "view": "list|list-older|list-shared|list-empty|reader|reader-shared|reader-public|reader-public-behind|selected|markers|follow-up|follow-up-new|follow-up-waiting|follow-up-answer|comment|comment-thread|inbox-request|approve|approve-secret|approve-suspicious|approve-name|approve-update"
+        "view": "list|list-shared|list-empty|search|inbox-request|reader|reader-shared|menu|offline|offline-uncached|selected|ask|ask-waiting|follow-ups|comments|share|share-private|review|review-secret|review-suspicious|review-update"
       },
       "platform": "android",
       "target": {},
