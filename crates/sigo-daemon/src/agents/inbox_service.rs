@@ -245,6 +245,15 @@ pub fn operation_approval_to_proto(approval: &OperationApproval) -> ProtoOperati
         state: approval.state.to_proto(),
         has_decided_by: approval.decided_by.is_some(),
         decided_by: approval.decided_by.clone().unwrap_or_default(),
+        explainer: approval.explainer.as_ref().map(|target| {
+            sigo_protocol::terminals::v1::ExplainerOperationApproval {
+                id: target.id.clone(),
+                version: target.version,
+                thumbnail: target.thumbnail,
+                workspace_name: target.workspace_name.clone(),
+                member_count: target.member_count,
+            }
+        }),
     }
 }
 

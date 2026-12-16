@@ -1,5 +1,6 @@
 import type { SyncStore, SyncWriteContext } from "@sigo/sync-store";
 
+import { settlePublicRequest } from "./agent-access-store.ts";
 import {
   EXPLAINER_COLLECTION,
   EXPLAINER_RETENTION_MS,
@@ -42,6 +43,7 @@ export async function softDeleteExplainer(
   const value = { ...prior, deletedAt: now };
   await sync.write(now, (system) => {
     system.tx.run("UPDATE explainer_summaries SET deleted_at = ? WHERE id = ?", now, prior.id);
+    settlePublicRequest(system, prior.id);
     const share = readExplainerShare(system.tx, prior.id);
     if (share) stopExplainerShare(system, prior.id, share);
     if (!sync.hasAlarm(DELETED_CONTENT_ALARM, system.tx))

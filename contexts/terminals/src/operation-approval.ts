@@ -22,6 +22,15 @@ export interface OperationApproval {
   expiresAt: number;
   state: OperationApprovalState;
   decidedBy?: string | undefined;
+  explainer?:
+    | {
+        id: string;
+        version: number;
+        thumbnail: boolean;
+        workspaceName?: string | undefined;
+        memberCount?: number | undefined;
+      }
+    | undefined;
 }
 
 export const operationApprovalIdSchema: z.ZodUUID = z.uuid();
@@ -45,6 +54,15 @@ export const operationApprovalSchema: z.ZodType<OperationApproval> = z.strictObj
     "outcome_unknown",
   ]),
   decidedBy: z.string().min(1).max(160).optional(),
+  explainer: z
+    .object({
+      id: z.uuid(),
+      version: z.number().int().positive(),
+      thumbnail: z.boolean(),
+      workspaceName: z.string().min(1).max(160).optional(),
+      memberCount: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
 });
 
 export const OPERATION_APPROVAL_PATH = "/api/inbox/approval";

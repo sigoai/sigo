@@ -408,3 +408,103 @@ it.each(["publish", "restore"])(
     }
   },
 );
+
+it("keeps one durable public request per Explainer and fences stale decisions", async () => {
+  const { request, kernel, dispose } = fixture();
+  const draft = { title: "Architecture draft", html: "<p>First</p>", sourceNote: "Code." };
+  const actor = { environmentId: "computer", coreId: "core", address: "terminal" };
+  try {
+    vi.setSystemTime(start);
+    const { id } = idSchema.parse(await (await request("", "POST", draft)).json());
+    const first = { id, version: 1, requestId: crypto.randomUUID(), actor };
+    expect(await kernel.agentAccess.requestPublicLink(first)).toMatchObject({
+      ok: true,
+      value: first,
+    });
+    vi.setSystemTime(start + 2 * day);
+    expect(kernel.agentAccess.listPublicRequests()).toMatchObject([first]);
+
+    await request("", "POST", { ...draft, id, html: "<p>Second</p>" });
+    const second = { ...first, version: 2, requestId: crypto.randomUUID() };
+    expect(await kernel.agentAccess.requestPublicLink(second)).toMatchObject({
+      ok: true,
+      value: second,
+    });
+    expect(kernel.agentAccess.listPublicRequests()).toMatchObject([second]);
+    expect(await kernel.agentAccess.declinePublicRequest(first)).toEqual({
+      ok: false,
+      code: "VERSION_CONFLICT",
+    });
+    expect(await kernel.agentAccess.requestPublicLink(first)).toEqual({
+      ok: false,
+      code: "VERSION_CONFLICT",
+    });
+    expect(await kernel.agentAccess.declinePublicRequest(second)).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(await kernel.agentAccess.requestPublicLink(second)).toEqual({
+      ok: false,
+      code: "VERSION_CONFLICT",
+    });
+    expect(kernel.agentAccess.listPublicRequests()).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+    dispose();
+  }
+});
+
+it("returns an explicitly referenced version with AI provenance and records each delivered read", async () => {
+  const { request, kernel, dispose } = fixture();
+  const html = "<p>Architecture draft</p>";
+  const commit = "a".repeat(40);
+  const actor = {
+    kind: "native",
+    environmentId: "computer",
+    coreId: "core",
+    address: "terminal",
+    conversationId: "conversation",
+  } as const;
+  try {
+    const { id } = idSchema.parse(
+      await (
+        await request("", "POST", {
+          title: "Architecture draft",
+          html,
+          sourceNote: "Private notes",
+          origin: { repository: { root: "/private/root", commit } },
+        })
+      ).json(),
+    );
+    expect(await kernel.agentAccess.readForAgent(id, 2, 7, actor)).toEqual({
+      ok: false,
+      code: "NOT_FOUND",
+    });
+    expect(kernel.agentAccess.listReadReceipts(id)).toEqual([]);
+    const first = await kernel.agentAccess.readForAgent(id, 1, 7, actor);
+    const second = await kernel.agentAccess.readForAgent(id, undefined, 7, actor);
+    if (!first.ok || !second.ok) throw new Error("Explainer reads should succeed");
+    expect(first.value).toEqual({
+      id,
+      version: 1,
+      title: "Architecture draft",
+      html,
+      receiptId: expect.any(String),
+      provenance: { authorship: "ai", commit, changedFiles: null },
+    });
+    expect(second.value.receiptId).not.toBe(first.value.receiptId);
+    expect(kernel.agentAccess.listReadReceipts(id)).toEqual(
+      expect.arrayContaining(
+        [first, second].map(({ value }) => ({
+          id,
+          version: 1,
+          actor,
+          receiptId: value.receiptId,
+          readAt: expect.any(Number),
+        })),
+      ),
+    );
+  } finally {
+    dispose();
+  }
+});

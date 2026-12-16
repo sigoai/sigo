@@ -1,9 +1,10 @@
 import {
   explainerCollection,
+  explainerPublicRequestCollection,
   openExplainerSyncSession,
   retainExplainerBodies,
 } from "@sigo/explainers/client";
-import type { ExplainerSummary } from "@sigo/explainers/contract";
+import type { ExplainerPublicRequest, ExplainerSummary } from "@sigo/explainers/contract";
 import type { SyncStatus } from "@sigo/sync-client";
 import { useEffect, useEffectEvent, useState } from "react";
 
@@ -18,6 +19,7 @@ interface ReplicaState {
   lease: Access["lease"];
   accountId: string;
   rows: readonly ExplainerSummary[];
+  publicRequests: readonly ExplainerPublicRequest[];
   status: SyncStatus;
   loaded: boolean;
 }
@@ -50,6 +52,7 @@ export function useExplainerReplica(access: Access) {
       },
     });
     const collection = session.getCollection(explainerCollection);
+    const publicRequests = session.getCollection(explainerPublicRequestCollection);
     let activeIds: ReadonlySet<string> | undefined;
     const publishState = () => {
       if (cancelled || !canUseWebLease(lease)) return;
@@ -74,6 +77,7 @@ export function useExplainerReplica(access: Access) {
         lease,
         accountId,
         rows,
+        publicRequests: publicRequests.list(),
         status,
         loaded: session.getScopeKey() !== "" || status === "synced",
       });
@@ -85,6 +89,7 @@ export function useExplainerReplica(access: Access) {
     });
     const unsubscribe = session.subscribe(publishState);
     const unsubscribeCollection = collection.subscribe(publishState);
+    const unsubscribeRequests = publicRequests.subscribe(publishState);
     void session.localReady.then(publishState).catch(publishState);
     void session.ready.then(publishState).catch(publishState);
 
@@ -93,6 +98,7 @@ export function useExplainerReplica(access: Access) {
       untrack();
       unsubscribe();
       unsubscribeCollection();
+      unsubscribeRequests();
       session.close();
     };
   }, [accountId, bridge, enabled, lease, origin]);

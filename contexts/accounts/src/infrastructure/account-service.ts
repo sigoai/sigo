@@ -48,6 +48,7 @@ export interface AccountService {
    * missing or expired. Throws `PersonalAccessTokenRateLimited` when the client IP sent too many invalid tokens.
    */
   authenticate(request: Pick<Request, "headers">): Promise<string | undefined>;
+  authenticateAppSession(request: Pick<Request, "headers">): Promise<string | undefined>;
   /**
    * Verifies an account JWT locally using this service's JWKS (iss and aud match the service origin, not expired) and returns the account id;
    * does not query the session table, and returns undefined on invalid signature, claims, or format.
@@ -171,6 +172,7 @@ export function createAccountService(
       return Promise.resolve(route.handle({ request, rest, db, config, auth: load, forward }));
     },
     authenticate: async (request) => (await load()).sessionAccount(request.headers),
+    authenticateAppSession: async (request) => (await load()).appSessionAccount(request.headers),
     verifyAccountToken: async (token) => (await load()).verifyAccountToken(token),
     publicSigningKeys: () => readPublicSigningKeys(db),
     signTypedToken: async (input) => (await load()).signTypedToken(input),

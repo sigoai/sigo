@@ -223,6 +223,15 @@ export function decodeProtoOperationApproval(approval: ProtoOperationApproval): 
     expiresAt: approval.expiresAt,
     state: mapOperationApprovalStateFromProto(approval.state),
     ...(approval.decidedBy.length > 0 && { decidedBy: approval.decidedBy }),
+    ...(approval.explainer && {
+      explainer: {
+        id: approval.explainer.id,
+        version: approval.explainer.version,
+        thumbnail: approval.explainer.thumbnail,
+        workspaceName: approval.explainer.workspaceName,
+        memberCount: approval.explainer.memberCount,
+      },
+    }),
   });
 }
 

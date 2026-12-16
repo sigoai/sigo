@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { electron } from "@better-auth/electron";
 import { expo } from "@better-auth/expo";
 import { betterAuth } from "better-auth";
@@ -22,6 +24,7 @@ import {
   type AccountProvider,
 } from "../contract.ts";
 import { addDeviceLogin } from "./add-device-login.ts";
+import { appHandOffSource, type AppHandOffSource } from "./app-session-provenance.ts";
 import { AppleRevokeFailed, revokeAppleTokens, type AppleConfig } from "./apple.ts";
 import { desktopAuthorize } from "./desktop-authorize.ts";
 import {
@@ -175,6 +178,7 @@ function createAuth(
   created: string[],
   appleSecret: string | undefined,
   runtime: AccountServiceRuntime,
+  appHandOff: AsyncLocalStorage<AppHandOffSource>,
 ) {
   const apple = config.apple;
   return betterAuth({
@@ -245,7 +249,13 @@ function createAuth(
         },
       },
     },
-    session: { modelName: "accountSessions", fields: { userId: "accountId" } },
+    session: {
+      modelName: "accountSessions",
+      fields: { userId: "accountId" },
+      additionalFields: {
+        appSession: { type: "boolean", defaultValue: false, input: false },
+      },
+    },
     account: {
       modelName: "accountIdentities",
       fields: { userId: "ownerAccountId", accountId: "providerAccountId" },
@@ -254,6 +264,20 @@ function createAuth(
     verification: { modelName: "authVerifications" },
     // Record accounts created during this request so orphan accounts left when first-time identity insertion fails are removed (see removeOrphanAccounts).
     databaseHooks: {
+      session: {
+        create: {
+          before: (session, ctx) => {
+            const path = ctx?.path;
+            const source = appHandOff.getStore();
+            const appSession =
+              path?.startsWith("/callback/") === true ||
+              path === "/sign-in/social" ||
+              (path === "/electron/token" && source?.accountId === session.userId) ||
+              (path === "/add-device-login/redeem" && session.appSession === true);
+            return Promise.resolve({ data: { ...session, appSession } });
+          },
+        },
+      },
       user: {
         create: {
           after: (account) => {
@@ -355,6 +379,7 @@ export interface AuthRuntime {
   handler(request: Request): Promise<Response>;
   /** Account id for the account session (Bearer or cookie) in request headers, or undefined if missing or expired. */
   sessionAccount(headers: Headers): Promise<string | undefined>;
+  appSessionAccount(headers: Headers): Promise<string | undefined>;
   /** Verifies an account JWT locally and returns the account id. */
   verifyAccountToken(token: string): Promise<string | undefined>;
   signTypedToken(input: TypedTokenInput): Promise<string>;
@@ -373,9 +398,17 @@ export function createAuthRuntime(
   appleSecret: string | undefined,
   runtime: AccountServiceRuntime = {},
 ): AuthRuntime {
-  const auth = createAuth(db, config, lifecycle, created, appleSecret, runtime);
+  const appHandOff = new AsyncLocalStorage<AppHandOffSource>();
+  const auth = createAuth(db, config, lifecycle, created, appleSecret, runtime, appHandOff);
   return {
-    handler: (request) => auth.handler(request),
+    async handler(request) {
+      const source = await appHandOffSource(db, request);
+      return source ? appHandOff.run(source, () => auth.handler(request)) : auth.handler(request);
+    },
+    async appSessionAccount(headers) {
+      const session = await auth.api.getSession({ headers });
+      return session?.session.appSession === true ? session.user.id : undefined;
+    },
     async sessionAccount(headers) {
       try {
         return (await auth.api.getSession({ headers }))?.user.id;

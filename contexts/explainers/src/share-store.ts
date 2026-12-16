@@ -213,12 +213,14 @@ export class ExplainerSharing {
     id: string,
     target: Pick<ExplainerShare, "workspaceId" | "projectId"> | null,
     expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId"> | null,
+    expectedVersion?: number,
   ): Promise<ExplainerShare | null | "not_found" | "conflict" | "pending" | "forbidden"> {
     const { sync, sqlite, current, exclusive } = this.options;
     return exclusive(async () => {
       sync.ensureMigrated();
       const summary = current(id);
       if (!summary) return "not_found";
+      if (expectedVersion !== undefined && summary.version !== expectedVersion) return "conflict";
       await this.retainDeparted({ id });
       const existing = readExplainerShare(sqlite, id);
       if (

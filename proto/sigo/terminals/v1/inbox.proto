@@ -272,6 +272,16 @@ message OperationApproval {
   OperationApprovalState state = 9;
   bool has_decided_by = 10;
   string decided_by = 11;
+  optional ExplainerOperationApproval explainer = 12;
+}
+
+message ExplainerOperationApproval {
+  string id = 1;
+  uint32 version = 2;
+  bool thumbnail = 3;
+  // A Workspace share carries its display name and member count. Delete has neither.
+  optional string workspace_name = 4;
+  optional uint32 member_count = 5;
 }
 
 message DecideOperationApprovalRequest {

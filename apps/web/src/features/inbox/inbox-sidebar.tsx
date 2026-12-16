@@ -16,6 +16,11 @@ import { useState, type MouseEvent } from "react";
 import { AgentMark } from "../../ui/index.ts";
 import { OperationApprovalCard } from "../../ui/operation-approval-card.tsx";
 import { useBotInboxActions } from "../bots/bots-api.ts";
+import {
+  InboxExplainerPublicRequests,
+  WorkspaceOrDeleteRequest,
+} from "../explainers/explainer-request-card.tsx";
+import { useOwnerExplainers } from "../explainers/owner-explainers.tsx";
 import { terminalLink } from "../terminals/terminal-links.ts";
 import { useFocusedTerminal } from "../workbench/focused-terminal.ts";
 import { waitingEntries } from "../workbench/pane-status.ts";
@@ -94,10 +99,12 @@ export function InboxBadge({
   workspaceItems?: readonly WorkspaceInboxItem[];
 }) {
   // Uses the same count definition as the Pane's "N more waiting" indicator (pane-status.ts), plus Bot and Workspace Needs you items.
+  const requestCount = useOwnerExplainers()?.replica?.publicRequests.length ?? 0;
   const botAttentionCount = botTasks.filter((task) => task.inboxGroup === "attention").length;
   const count =
     waitingEntries(state.inbox?.entries ?? []).length +
     botAttentionCount +
+    requestCount +
     workspaceItems.length +
     (state.inbox?.approvals?.filter(({ state }) => state === "pending").length ?? 0);
   if (count === 0) return null;
@@ -131,6 +138,7 @@ export function InboxPanel({
   onReveal: () => void;
 }) {
   const client = useWorkbench();
+  const requestCount = useOwnerExplainers()?.replica?.publicRequests.length ?? 0;
   const { markTaskRead } = useBotInboxActions();
   const focused = useFocusedTerminal();
   const peeked = useTerminalPeek()?.active;
@@ -228,6 +236,7 @@ export function InboxPanel({
         botTasks.length === 0 &&
         !hasWorkspaceInbox &&
         approvals.length === 0 &&
+        requestCount === 0 &&
         sections.every(({ rows }) => rows.length === 0) &&
         !later && (
           <p role="status" className="m-0 px-2 text-body-sm text-fg-subtle">
@@ -238,20 +247,25 @@ export function InboxPanel({
         const groupBotRows = botTasks.filter((task) => task.inboxGroup === section.group);
         const leadingCount =
           section.group === "attention"
-            ? workspaceItems.length + approvals.length
+            ? workspaceItems.length + approvals.length + requestCount
             : section.group === "done"
               ? workspaceNotifications.length
               : 0;
         const leadingRows =
           section.group === "attention" ? (
             <>
-              {approvals.map((approval) => (
-                <OperationApprovalCard
-                  key={approval.id}
-                  approval={approval}
-                  onDecision={(decision) => decideOperationApproval(client, approval, decision)}
-                />
-              ))}
+              <InboxExplainerPublicRequests />
+              {approvals.map((approval) =>
+                approval.explainer && approval.state === "pending" ? (
+                  <WorkspaceOrDeleteRequest key={approval.id} approval={approval} />
+                ) : (
+                  <OperationApprovalCard
+                    key={approval.id}
+                    approval={approval}
+                    onDecision={(decision) => decideOperationApproval(client, approval, decision)}
+                  />
+                ),
+              )}
               {workspaceApi && workspaceItems.length > 0 && (
                 <WorkspaceInboxNeedsYouRows api={workspaceApi} items={workspaceItems} now={now} />
               )}

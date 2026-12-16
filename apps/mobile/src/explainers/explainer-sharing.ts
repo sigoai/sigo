@@ -107,6 +107,8 @@ export function useMobilePublicLink(access: MobileExplainerAccess, id: string, e
       const response = await mobileExplainerRequest(access, path, {
         payload: { action: "review", author },
       });
+      if (response.status === 403)
+        throw new Error("Sign in again in Sigo to review this Explainer.");
       if (!response.ok) throw new Error("Could not prepare the public preview.");
       return publicLinkReviewSchema.parse(await response.json());
     },
@@ -120,6 +122,8 @@ export function useMobilePublicLink(access: MobileExplainerAccess, id: string, e
         throw new ExplainerPublicReviewConflict("Review the latest preview before continuing.");
       if (response.status === 422)
         throw new Error("Remove secrets before making this Explainer public.");
+      if (response.status === 403)
+        throw new Error("Sign in again in Sigo to review this Explainer.");
       if (!response.ok) throw new Error("Could not confirm the public link change.");
       return publicLinkStateSchema.nullable().parse(await response.json());
     },

@@ -198,6 +198,9 @@ pub const METHOD_CONVERSATIONS_CHANNEL: &str =
 pub const METHOD_CONVERSATIONS_GET_CALLER_CONTEXT: &str =
     "/sigo.conversations.v1.ConversationsService/GetCallerContext";
 
+pub const METHOD_NATIVE_EXPLAINER_EXECUTE: &str =
+    "/sigo.conversations.v1.NativeExplainerService/Execute";
+
 /// Fully qualified RPC method paths for `sigo.model_access.v1.ModelAccessService` (served by `sigo-runtime`).
 pub const METHOD_MODEL_ACCESS_GET_OVERVIEW: &str =
     "/sigo.model_access.v1.ModelAccessService/GetOverview";

@@ -73,7 +73,13 @@ export interface TestAccount {
 /** Create an account and a Bearer session. Pass a negative `expiresInMs` to get an expired session. */
 export async function createTestAccount(
   d1: D1Like,
-  input: { name?: string; email?: string; expiresInMs?: number; accountId?: string } = {},
+  input: {
+    name?: string;
+    email?: string;
+    expiresInMs?: number;
+    accountId?: string;
+    appSession?: boolean;
+  } = {},
 ): Promise<TestAccount> {
   const accountId = input.accountId ?? randomUUID();
   const name = input.name ?? "test-account";
@@ -85,7 +91,7 @@ export async function createTestAccount(
     )
     .bind(accountId, name, email, now, now)
     .run();
-  const sessionToken = await createTestSession(d1, accountId, input.expiresInMs);
+  const sessionToken = await createTestSession(d1, accountId, input.expiresInMs, input.appSession);
   return { accountId, name, email, sessionToken };
 }
 
@@ -94,14 +100,15 @@ export async function createTestSession(
   d1: D1Like,
   accountId: string,
   expiresInMs = 7 * 24 * 60 * 60 * 1000,
+  appSession = true,
 ) {
   const token = randomBytes(24).toString("base64url");
   const now = Date.now();
   await d1
     .prepare(
-      "INSERT INTO account_sessions (id, account_id, token, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO account_sessions (id, account_id, token, expires_at, created_at, updated_at, app_session) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(randomUUID(), accountId, token, now + expiresInMs, now, now)
+    .bind(randomUUID(), accountId, token, now + expiresInMs, now, now, appSession ? 1 : 0)
     .run();
   return token;
 }

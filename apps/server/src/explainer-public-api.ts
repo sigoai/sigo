@@ -33,6 +33,7 @@ export async function handlePublicLink(
     db,
     store,
     accountId,
+    authenticateAppSession,
   }: {
     id: string;
     origin: string | undefined;
@@ -40,14 +41,14 @@ export async function handlePublicLink(
     db: Database;
     store: DurableObjectStub<ExplainerStore>;
     accountId: string;
+    authenticateAppSession: () => Promise<string | undefined>;
   },
 ): Promise<Response> {
   if (!origin || !z.uuid().safeParse(id).success) return fail(404, "NOT_FOUND");
   const requestOrigin = request.headers.get("Origin");
   const bearer = readBearerToken(request);
   if (
-    !bearer ||
-    isPersonalAccessTokenBearer(bearer) ||
+    (bearer !== undefined && isPersonalAccessTokenBearer(bearer)) ||
     !requestOrigin ||
     requestOrigin === origin ||
     !isAllowedAccountSyncOrigin(webOrigin, requestOrigin)
@@ -68,9 +69,28 @@ export async function handlePublicLink(
   } catch {
     return fail(400, "INVALID_REQUEST");
   }
+  const decline = z
+    .strictObject({
+      action: z.literal("decline"),
+      requestId: z.uuid(),
+      version: z.number().int().positive(),
+    })
+    .safeParse(raw);
+  if (decline.success) {
+    if ((await authenticateAppSession()) !== accountId) return appSessionRequired();
+    const { requestId, version } = decline.data;
+    const result = await store.declinePublicRequest({ id, requestId, version });
+    if (!result.ok) return fail(409, result.code);
+    return Response.json(null);
+  }
   const parsed = publicLinkCommandSchema.safeParse(raw);
   if (!parsed.success) return fail(400, "INVALID_REQUEST");
   const command = parsed.data;
+  if (
+    (command.action === "review" || command.action === "approve") &&
+    (await authenticateAppSession()) !== accountId
+  )
+    return appSessionRequired();
   const author =
     command.action === "review" && command.author
       ? await db.get<{ name: string }>(sql`SELECT name FROM accounts WHERE id = ${accountId}`)
@@ -88,4 +108,8 @@ export async function handlePublicLink(
     return fail(status, result.code);
   }
   return Response.json(result.value);
+}
+
+function appSessionRequired(): Response {
+  return fail(403, "APP_SESSION_REQUIRED");
 }

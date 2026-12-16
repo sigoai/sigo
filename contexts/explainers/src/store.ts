@@ -1,6 +1,13 @@
 import type { SqliteStore } from "@sigo/sqlite-store";
 import { SyncStore, type SyncPullResult, type SyncStoreOptions } from "@sigo/sync-store";
 
+import { EXPLAINER_PUBLIC_REQUEST_COLLECTION } from "./agent-access-contract.ts";
+import {
+  explainerAgentAccessMigrations,
+  listPublicRequests,
+  readPublicRequest,
+} from "./agent-access-store.ts";
+import { ExplainerAgentAccess } from "./agent-access.ts";
 import {
   EXPLAINER_COLLECTION,
   EXPLAINER_RETENTION_MS,
@@ -21,7 +28,6 @@ import { ExplainerFollowUps, followUpMigrations } from "./follow-up-store.ts";
 import type { PublicLinkCommand, PublicLinkValue } from "./public-link-contract.ts";
 import {
   ExplainerPublicLinks,
-  PUBLIC_LINK_ALARM,
   publicLinkMigrations,
   type PublicExplainerBucket,
 } from "./public-link-store.ts";
@@ -34,15 +40,10 @@ import type { ExplainerResult, ValidatedPublication } from "./server.ts";
 import {
   ExplainerSharing,
   explainerSharingMigrations,
-  SHARE_PROJECTION_ALARM,
   type ExplainerShareProjection,
 } from "./share-store.ts";
-import {
-  DELETED_CONTENT_ALARM,
-  markExplainerUsed,
-  recoverExplainer,
-  softDeleteExplainer,
-} from "./store-lifecycle.ts";
+import { processExplainerAlarms, SEARCH_BACKFILL_ALARM } from "./store-alarms.ts";
+import { markExplainerUsed, recoverExplainer, softDeleteExplainer } from "./store-lifecycle.ts";
 import { readExplainerThumbnail, type ExplainerRenderer } from "./store-preview.ts";
 import {
   cleanStagedContent,
@@ -50,27 +51,15 @@ import {
   STAGED_CONTENT_ALARM,
   type ExplainerContent,
 } from "./store-publication.ts";
-import {
-  purgeExpiredExplainers,
-  readExplainerHistory,
-  readExplainerVersion,
-} from "./store-retention.ts";
+import { readExplainerHistory, readExplainerVersion } from "./store-retention.ts";
 import {
   explainerMigrations,
   readExplainerList,
   readExplainerSummaries,
   readExplainerSummary,
 } from "./store-schema.ts";
-import {
-  backfillExplainerSearch,
-  explainerSearchMigrations,
-  searchExplainers,
-} from "./store-search.ts";
+import { explainerSearchMigrations, searchExplainers } from "./store-search.ts";
 import type { ExplainerWorkspaceCopyPort } from "./store-workspace-copy.ts";
-
-const HOUR = 60 * 60 * 1000;
-
-const SEARCH_BACKFILL_ALARM = "search-backfill";
 
 type ExplainerResultPromise<T> = Promise<ExplainerResult<T>>;
 
@@ -82,6 +71,7 @@ export class ExplainerKernel {
   private readonly publicLinks: ExplainerPublicLinks;
   readonly sharing: ExplainerSharing;
   readonly followUps: ExplainerFollowUps;
+  readonly agentAccess: ExplainerAgentAccess;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -100,6 +90,7 @@ export class ExplainerKernel {
       ...options,
       migrations: [
         explainerMigrations,
+        explainerAgentAccessMigrations,
         followUpMigrations,
         explainerSharingMigrations,
         explainerSearchMigrations,
@@ -108,6 +99,14 @@ export class ExplainerKernel {
       ],
       changeLogRetentionMs: EXPLAINER_RETENTION_MS,
       mutationRetentionMs: EXPLAINER_RETENTION_MS,
+    });
+    this.agentAccess = new ExplainerAgentAccess({
+      sqlite: this.sqlite,
+      sync: this.sync,
+      current: (id) => this.current(id),
+      isDeleting: () => this.isDeleting(),
+      exclusive: (operation) => this.exclusive(operation),
+      version: (key, days) => this.version(key, days),
     });
     this.followUps = new ExplainerFollowUps({
       sqlite: this.sqlite,
@@ -280,6 +279,10 @@ export class ExplainerKernel {
         authorize: () => ({}),
         readSnapshot: (tx) => [
           {
+            collection: EXPLAINER_PUBLIC_REQUEST_COLLECTION,
+            items: listPublicRequests(tx),
+          },
+          {
             collection: EXPLAINER_COLLECTION,
             items: readExplainerSummaries(tx, Date.now() - EXPLAINER_RETENTION_MS),
           },
@@ -310,9 +313,16 @@ export class ExplainerKernel {
       this.sync.ensureMigrated();
       const summary = this.current(id);
       if (!summary) return { ok: false, code: "NOT_FOUND" };
-      return command
-        ? this.publicLinks.change(id, summary.version, command, name)
-        : this.publicLinks.status(id, summary.version);
+      if (!command) return this.publicLinks.status(id, summary.version);
+      const pending = readPublicRequest(this.sqlite, id);
+      const requestId = pending?.version === summary.version ? pending.requestId : null;
+      if (
+        (command.action === "review" || command.action === "approve") &&
+        command.request &&
+        (command.request.requestId !== requestId || command.request.version !== summary.version)
+      )
+        return { ok: false, code: "VERSION_CONFLICT" };
+      return this.publicLinks.change(id, summary.version, command, name, requestId);
     });
   }
 
@@ -323,9 +333,11 @@ export class ExplainerKernel {
     });
   }
 
-  delete(id: string): ExplainerResultPromise<ExplainerSummary> {
+  delete(id: string, version?: number): ExplainerResultPromise<ExplainerSummary> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
+      if (version !== undefined && this.current(id)?.version !== version)
+        return { ok: false, code: "VERSION_CONFLICT" };
       if (!(await this.publicLinks.revoke(id))) return { ok: false, code: "STORAGE_UNAVAILABLE" };
       if (!this.isDeleting()) await this.sharing.retainDeparted({ id });
       const result = await softDeleteExplainer(
@@ -349,38 +361,17 @@ export class ExplainerKernel {
   }
 
   alarm(accountId: string): Promise<void> {
-    return this.exclusive(async () => {
-      const now = Date.now();
-      const due = this.sync.dueAlarms(now);
-      if (due.some(({ owner }) => owner === STAGED_CONTENT_ALARM)) {
-        await cleanStagedContent(this.sqlite, this.content);
-      }
-      let nextDeletion: number | undefined;
-      if (due.some(({ owner }) => owner === DELETED_CONTENT_ALARM)) {
-        nextDeletion = await purgeExpiredExplainers(
-          this.sqlite,
-          this.sync,
-          this.content,
-          accountId,
-          now,
-        );
-      }
-      const searchPending =
-        due.some(({ owner }) => owner === SEARCH_BACKFILL_ALARM) &&
-        (await backfillExplainerSearch(this.sqlite, (key) => this.content.get(key)));
-      const sharingPending =
-        due.some(({ owner }) => owner === SHARE_PROJECTION_ALARM) && (await this.sharing.flush());
-      const publicPending =
-        !this.isDeleting() &&
-        due.some(({ owner }) => owner === PUBLIC_LINK_ALARM) &&
-        (await this.publicLinks.flush());
-      await this.sync.processAlarms(now, due, ({ owner }) => {
-        if (owner === PUBLIC_LINK_ALARM) return publicPending ? now + 30_000 : undefined;
-        if (owner === DELETED_CONTENT_ALARM) return nextDeletion;
-        if (owner === SEARCH_BACKFILL_ALARM && searchPending) return now + HOUR;
-        return owner === SHARE_PROJECTION_ALARM && sharingPending ? now + 30_000 : undefined;
-      });
-    });
+    return this.exclusive(() =>
+      processExplainerAlarms({
+        accountId,
+        sync: this.sync,
+        sqlite: this.sqlite,
+        content: this.content,
+        sharing: this.sharing,
+        publicLinks: this.publicLinks,
+        isDeleting: () => this.isDeleting(),
+      }),
+    );
   }
 
   purge(accountId: string): Promise<void> {

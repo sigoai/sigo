@@ -16,6 +16,7 @@ import {
   explainerThumbnailSchema,
 } from "./search-contract.ts";
 
+export * from "./agent-access-contract.ts";
 export * from "./search-contract.ts";
 export { explainerOriginSchema, type ExplainerOrigin } from "./origin-contract.ts";
 
