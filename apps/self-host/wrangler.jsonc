@@ -13,6 +13,9 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "sigo", "migrations_dir": "../server/migrations" },
   ],
+  // Explainers are enabled by default (set SIGO_EXPLAINERS_ENABLED to "false" in vars to disable them).
+  // Public Explainer links stay off until SIGO_PUBLIC_EXPLAINERS_ENABLED is "true" and SIGO_PUBLIC_EXPLAINERS_ORIGIN
+  // points to a separately deployed apps/explainer-public Worker on its own hostname.
   // R2 bucket for Cloud environment DirectoryBackup archives and zero-wake EncryptedBotReadSnapshot blobs (ADR-0030).
   "r2_buckets": [
     { "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" },

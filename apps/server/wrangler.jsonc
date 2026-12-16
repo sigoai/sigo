@@ -61,6 +61,11 @@
         "SIGO_SERVICE_ORIGIN": "https://api.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.sigo.sh",
         "SIGO_EMAIL_FROM": "noreply@sigo.sh",
+        // Explainers are enabled by default (set SIGO_EXPLAINERS_ENABLED="false" as an emergency kill switch).
+        // Public Explainer links remain independently gated; set SIGO_PUBLIC_EXPLAINERS_ENABLED="false" here
+        // and on sigo-explainer-public to disable public links while keeping private and Workspace Explainers on.
+        "SIGO_PUBLIC_EXPLAINERS_ENABLED": "true",
+        "SIGO_PUBLIC_EXPLAINERS_ORIGIN": "https://pages.sigo.sh",
       },
       // Cloudflare Email Service; the from domain must be onboarded to Email Sending.
       "send_email": [{ "name": "EMAIL" }],
@@ -100,6 +105,10 @@
         "SIGO_SERVICE_ORIGIN": "https://api.staging.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.staging.sigo.sh",
         "SIGO_EMAIL_FROM": "noreply@sigo.sh",
+        // Explainers are enabled by default (set SIGO_EXPLAINERS_ENABLED="false" as an emergency kill switch).
+        // Public Explainer links remain independently gated by SIGO_PUBLIC_EXPLAINERS_ENABLED and SIGO_PUBLIC_EXPLAINERS_ORIGIN.
+        "SIGO_PUBLIC_EXPLAINERS_ENABLED": "true",
+        "SIGO_PUBLIC_EXPLAINERS_ORIGIN": "https://pages.staging.sigo.sh",
       },
       "send_email": [{ "name": "EMAIL" }],
       "ratelimits": [

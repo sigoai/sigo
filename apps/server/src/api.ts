@@ -214,7 +214,7 @@ async function routeAccount(
       config,
       stores: env.EXPLAINER_STORE,
       workspaceStore: env.WORKSPACE_STORE,
-      enabled: env.SIGO_EXPLAINERS_ENABLED === "true",
+      enabled: env.SIGO_EXPLAINERS_ENABLED !== "false",
       publicOrigin:
         env.SIGO_PUBLIC_EXPLAINERS_ENABLED === "true"
           ? publicExplainersOrigin(env.SIGO_PUBLIC_EXPLAINERS_ORIGIN)

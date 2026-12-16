@@ -2,8 +2,11 @@ import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
 
 import { createTestAccount } from "./accounts.ts";
+import { signEnvRequest } from "./cloud-environment-helpers.ts";
+import { createEnvironment, link } from "./environments.ts";
 import { created } from "./personal-access-tokens.ts";
 import { startService, type TestService } from "./service.ts";
+import { addWorkspaceMember, seedWorkspaces } from "./workspaces.ts";
 
 const basePath = "/v1/explainers";
 const publicOrigin = "https://pages.sigo.sh";
@@ -316,7 +319,6 @@ it("requires review of the current version before making an Explainer public", a
 it("keeps public approval and the separate public reader disabled by default", async () => {
   service = await startService({
     bindings: {
-      SIGO_EXPLAINERS_ENABLED: "true",
       SIGO_PUBLIC_EXPLAINERS_ORIGIN: publicOrigin,
     },
   });
@@ -332,6 +334,7 @@ it("keeps public approval and the separate public reader disabled by default", a
     headers,
     body: JSON.stringify({ title, html: "<p>Example</p>", sourceNote: "Based on the source." }),
   });
+  expect(publication.status).toBe(201);
   const { id } = z.object({ id: z.uuid() }).parse(await publication.json());
   const review = await service.fetch(`${basePath}/${id}/public-link`, {
     method: "POST",
@@ -358,5 +361,213 @@ it("keeps public approval and the separate public reader disabled by default", a
   const worker = await service.miniflare.getWorker("sigo-explainer-public");
   const response = await worker.fetch(`${publicOrigin}/e/${slug}`);
   expect(response.status).toBe(404);
-  expect(await response.text()).not.toContain(title);
+  const body = await response.text();
+  expect(body).toContain("This link is turned off");
+  expect(body).not.toContain(title);
+});
+
+it("disables public links independently via SIGO_PUBLIC_EXPLAINERS_ENABLED while private and Workspace Explainers stay enabled", async () => {
+  service = await startService({
+    bindings: {
+      SIGO_PUBLIC_EXPLAINERS_ENABLED: "false",
+      SIGO_PUBLIC_EXPLAINERS_ORIGIN: publicOrigin,
+    },
+  });
+  const d1 = await service.d1();
+  const owner = await createTestAccount(d1, { name: "Owner" });
+  const member = await createTestAccount(d1, { name: "Member" });
+  const workspaceId = crypto.randomUUID();
+  await seedWorkspaces(d1, owner, [{ id: workspaceId, name: "Payments", key: "PAY" }]);
+  await addWorkspaceMember(d1, workspaceId, member, { role: "member", invitedBy: owner });
+  const computer = createEnvironment();
+  expect((await link(service, owner, computer)).status).toBe(200);
+
+  const headers = {
+    Authorization: `Bearer ${owner.sessionToken}`,
+    Origin: "https://web.test",
+    "Content-Type": "application/json",
+  };
+  const title = "Private and Workspace still active";
+  const createdExplainer = await service.fetch(basePath, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ title, html: "<p>Architecture notes</p>", sourceNote: "Verified." }),
+  });
+  expect(createdExplainer.status).toBe(201);
+  const { id } = z.object({ id: z.uuid() }).parse(await createdExplainer.json());
+
+  // Workspace sharing keeps working while public links are killed.
+  const shared = await service.fetch(`${basePath}/${id}/share`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ workspaceId }),
+  });
+  expect(shared.status).toBe(200);
+  const { entryId } = z.object({ entryId: z.uuid() }).parse(await shared.json());
+  const memberRead = await service.fetch(`${basePath}/shared/${workspaceId}/${entryId}`, {
+    headers: { Authorization: `Bearer ${member.sessionToken}`, Origin: "https://web.test" },
+  });
+  expect(memberRead.status).toBe(200);
+
+  // Public link review and native agent public request fail closed with 404.
+  const review = await service.fetch(`${basePath}/${id}/public-link`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ action: "review", author: false }),
+  });
+  expect(review.status).toBe(404);
+  const nativePath = `${basePath}/native/${computer.id}`;
+  const nativeInput = {
+    action: "public",
+    id,
+    version: 1,
+    requestId: crypto.randomUUID(),
+    actor: {
+      environmentId: computer.id,
+      coreId: "core-1",
+      address: "t1",
+      agent: "codex",
+    },
+  };
+  const nativePublic = await service.fetch(nativePath, {
+    method: "POST",
+    headers: {
+      Authorization: signEnvRequest(computer, "POST", nativePath, JSON.stringify(nativeInput)),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(nativeInput),
+  });
+  expect(nativePublic.status).toBe(404);
+
+  // Public reader returns 404 "This link is turned off".
+  const slug = crypto.randomUUID();
+  const bucket = await service.miniflare.getR2Bucket(
+    "EXPLAINER_PUBLIC_CONTENT",
+    "sigo-explainer-public",
+  );
+  await bucket.put(
+    slug,
+    JSON.stringify({
+      title,
+      version: 1,
+      html: "<p>Architecture notes</p>",
+      publishedAt: Date.now(),
+      byline: null,
+      projection: crypto.randomUUID(),
+      removalKey: "a".repeat(64),
+    }),
+  );
+  const worker = await service.miniflare.getWorker("sigo-explainer-public");
+  const publicResponse = await worker.fetch(`${publicOrigin}/e/${slug}`);
+  expect(publicResponse.status).toBe(404);
+  const publicBody = await publicResponse.text();
+  expect(publicBody).toContain("This link is turned off");
+  expect(publicBody).not.toContain(title);
+});
+
+it("keeps report intake available when Explainers is default-on and returns unavailable when disabled", async () => {
+  // First verify report intake succeeds with SIGO_EXPLAINERS_ENABLED unset (default on).
+  service = await startService({
+    bindings: {
+      SIGO_PUBLIC_EXPLAINERS_ENABLED: "true",
+      SIGO_PUBLIC_EXPLAINERS_ORIGIN: publicOrigin,
+    },
+  });
+  const owner = await createTestAccount(await service.d1());
+  const headers = {
+    Authorization: `Bearer ${owner.sessionToken}`,
+    Origin: "https://web.test",
+    "Content-Type": "application/json",
+  };
+  const createdExplainer = await service.fetch(basePath, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ title: "Reportable", html: "<p>Public</p>", sourceNote: "Source." }),
+  });
+  expect(createdExplainer.status).toBe(201);
+  const { id } = z.object({ id: z.uuid() }).parse(await createdExplainer.json());
+  const review = z.object({ token: z.uuid(), version: z.number() }).parse(
+    await (
+      await service.fetch(`${basePath}/${id}/public-link`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "review", author: false }),
+      })
+    ).json(),
+  );
+  const { slug } = z.object({ slug: z.uuid() }).parse(
+    await (
+      await service.fetch(`${basePath}/${id}/public-link`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "approve", ...review }),
+      })
+    ).json(),
+  );
+  const worker = await service.miniflare.getWorker("sigo-explainer-public");
+  const pageHtml = await (await worker.fetch(`${publicOrigin}/e/${slug}`)).text();
+  const reportHref = /href="([^"]+)"[^>]*>Report<\/a>/.exec(pageHtml)?.[1];
+  expect(reportHref).toBeTruthy();
+  const reportPage = await (
+    await worker.fetch(new URL(reportHref!, `${publicOrigin}/e/${slug}`))
+  ).text();
+  const projection = /name="projection" value="([^"]+)"/.exec(reportPage)?.[1];
+  expect(projection).toBeTruthy();
+  const submitted = await worker.fetch(`${publicOrigin}/e/${slug}`, {
+    method: "POST",
+    headers: {
+      Origin: publicOrigin,
+      "Content-Type": "application/x-www-form-urlencoded",
+      "CF-Connecting-IP": "198.51.100.10",
+    },
+    body: new URLSearchParams({
+      projection: projection!,
+      reason: "privacy",
+      details: "",
+    }).toString(),
+  });
+  expect(submitted.status).toBe(200);
+  await service.dispose();
+
+  // When SIGO_EXPLAINERS_ENABLED is "false", ExplainerReportIntake fails closed with "unavailable" (503).
+  service = await startService({
+    bindings: {
+      SIGO_EXPLAINERS_ENABLED: "false",
+      SIGO_PUBLIC_EXPLAINERS_ENABLED: "true",
+      SIGO_PUBLIC_EXPLAINERS_ORIGIN: publicOrigin,
+    },
+  });
+  const disabledBucket = await service.miniflare.getR2Bucket(
+    "EXPLAINER_PUBLIC_CONTENT",
+    "sigo-explainer-public",
+  );
+  const testSlug = crypto.randomUUID();
+  const testProjection = crypto.randomUUID();
+  await disabledBucket.put(
+    testSlug,
+    JSON.stringify({
+      title: "Killed",
+      version: 1,
+      html: "<p>Public</p>",
+      publishedAt: Date.now(),
+      byline: null,
+      projection: testProjection,
+      removalKey: "b".repeat(64),
+    }),
+  );
+  const disabledWorker = await service.miniflare.getWorker("sigo-explainer-public");
+  const rejected = await disabledWorker.fetch(`${publicOrigin}/e/${testSlug}`, {
+    method: "POST",
+    headers: {
+      Origin: publicOrigin,
+      "Content-Type": "application/x-www-form-urlencoded",
+      "CF-Connecting-IP": "198.51.100.11",
+    },
+    body: new URLSearchParams({
+      projection: testProjection,
+      reason: "privacy",
+      details: "",
+    }).toString(),
+  });
+  expect(rejected.status).toBe(503);
 });

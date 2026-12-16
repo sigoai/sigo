@@ -320,8 +320,30 @@ it("keeps failed writes out of usage and applies retries and parallel versions c
   }
 });
 
-it("hides every Explainer endpoint when the flag is disabled", async () => {
+it("enables Explainers by default when SIGO_EXPLAINERS_ENABLED is unset", async () => {
   service = await startService();
+  const owner = await createTestAccount(await service.d1());
+  const headers = {
+    Authorization: `Bearer ${owner.sessionToken}`,
+    "Content-Type": "application/json",
+  };
+  expect((await service.fetch(`${base}/availability`, { headers })).status).toBe(204);
+  const created = await service.fetch(base, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ title: "Default enabled", html: firstHtml, sourceNote }),
+  });
+  expect(created.status).toBe(201);
+  const { id } = publication.parse(await created.json());
+  const listed = await service.fetch(base, { headers });
+  expect(listed.status).toBe(200);
+  expect(await listed.json()).toMatchObject({
+    items: [{ id, version: 1, title: "Default enabled" }],
+  });
+});
+
+it("hides every Explainer endpoint when SIGO_EXPLAINERS_ENABLED is set to false", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "false" } });
   const owner = await createTestAccount(await service.d1());
   const headers = { Authorization: `Bearer ${owner.sessionToken}` };
   for (const path of ["", "/availability", "/00000000-0000-4000-8000-000000000000/versions/1"]) {

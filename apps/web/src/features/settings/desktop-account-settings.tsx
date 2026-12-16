@@ -215,7 +215,7 @@ function SignedInAccount({
     <section aria-label="Account" className="flex flex-col gap-2">
       <AccountCard
         name={state.account.name}
-        detail={`${provider ? `${provider} sign-in` : state.account.email} · ${state.official ? "official server" : state.server} · end-to-end encrypted`}
+        detail={`${provider ? `${provider} sign-in` : state.account.email} · ${state.official ? "official server" : state.server} · terminals and conversations end-to-end encrypted`}
       >
         <Button
           type="button"

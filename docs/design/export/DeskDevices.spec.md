@@ -3,7 +3,7 @@
 # Desktop · Account and devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:1029707d44b42d91`
+- Source hash: `sha256:dc2498f1a65c8a64`
 - Page title: Sigo · Account and devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -113,7 +113,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - section aria-label=“Account”
         - “Z”
         - “zio-314”
-        - “GitHub sign-in · official server · end-to-end encrypted”
+        - “GitHub sign-in · official server · terminals and conversations end-to-end encrypted”
         - button type=“button” “Sign out”
       - if `{{showLinkAlert}}`
         - div role=“alert”
@@ -223,7 +223,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Account”
 - “Z”
 - “zio-314”
-- “GitHub sign-in · official server · end-to-end encrypted”
+- “GitHub sign-in · official server · terminals and conversations end-to-end encrypted”
 - “Sign out”
 - “Not signed in”
 - “Not Signed In”

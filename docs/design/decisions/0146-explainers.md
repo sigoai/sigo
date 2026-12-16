@@ -98,3 +98,11 @@ Each state renders in light and dark themes. [ExplainerPage](../ExplainerPage.dc
 | [IOSExplainers](../IOSExplainers.dc.html) and [AndroidExplainers](../AndroidExplainers.dc.html)                       | The same routes and rules on both. iOS uses glass bar buttons and edge swipe. Android uses the Material 3 small top app bar, and system Back closes the sheet before the reader. The review keeps the audience line and the button visible while the page scrolls.                                                                                                                                                                                                                                                                                                |
 
 Run `pnpm design:check` to verify board and manifest coverage. Render each board with `pnpm design:render <Board>` and verify the states above in both themes. When implementing, verify that the ready card leaves keyboard focus and the PTY size unchanged, that Escape returns focus from the Peek without sending a key to the terminal, and that opening the toolbar or the question box does not change the content frame's size or scroll position.
+
+## Implementation status
+
+Reconciled with shipped behavior in SIGO-923 (deliberate exceptions are registered in `docs/design/manifest.json`):
+
+- **Workspace top bar:** currently shows `Tasks`, `Projects`, `Documents`, and `Explainers` (`Explainers` follows `Documents` until a functional `Designs` tab ships).
+- **Web and Desktop list and reader:** search covers titles and full body text in both the Explainers list and Command palette; repository filter/metadata chips on list cards and Find in page in the Web/Desktop reader remain registered exceptions for follow-up.
+- **Mobile:** covers list, search, reader (with Find in page), follow-ups, comments, sharing, public review/approval, and cached offline reading (offline hides discussion and sharing until the Service verifies live state; source file diffing stays on Web and Desktop; Mobile Inbox surfaces public takedown notices while agent follow-up/request Inbox rows ship on Web and Desktop first).

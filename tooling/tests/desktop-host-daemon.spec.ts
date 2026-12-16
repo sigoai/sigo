@@ -94,7 +94,7 @@ test("Desktop sign-in lists computer online in Web, stays online after window cl
     .toEqual(["Signed out", "Open Sigo", "---", "Quit Sigo"]);
   await signInDesktop(app, window, service, github);
   await expect(account).toContainText("Ada Lovelace");
-  await expect(account).toContainText("end-to-end encrypted");
+  await expect(account).toContainText("terminals and conversations end-to-end encrypted");
 
   // Sign into Web with the same GitHub account; this desktop appears online in "My computers".
   await routeGitHub(page, github);

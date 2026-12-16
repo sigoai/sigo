@@ -103,3 +103,49 @@ during a read outage of `production.json`. Restore access to the rollback record
 before retrying if that record cannot be read. If no verified target is available,
 recovery requires independently verified release evidence with the three exact
 Worker version IDs.
+
+## Public Explainer reader (`sigo-explainer-public`)
+
+Public Explainer links are served by a separate Cloudflare Worker configured in
+`apps/explainer-public/wrangler.jsonc`:
+
+- **Staging:** `sigo-explainer-public-staging` on custom domain `pages.staging.sigo.sh`,
+  binding `EXPLAINER_PUBLIC_CONTENT` (`sigo-explainers-public-staging`) and service
+  binding `EXPLAINER_REPORT_INTAKE` -> `sigo-server-staging#ExplainerReportIntake`.
+- **Production:** `sigo-explainer-public` on custom domain `pages.sigo.sh`,
+  binding `EXPLAINER_PUBLIC_CONTENT` (`sigo-explainers-public`) and service
+  binding `EXPLAINER_REPORT_INTAKE` -> `sigo-server#ExplainerReportIntake`.
+
+Keep R2 public access disabled on both `sigo-explainers-public*` buckets so the Worker
+is the sole HTTP reader and enforces CSP, sandboxing, and takedown checks.
+
+### Deploy, rollback, and kill switches
+
+1. **Deploy order:** apply `sigo-server` D1 migrations (including `explainer_reports`,
+   `explainer_report_limits`, and `workspace_explainer_departures`) and deploy
+   `sigo-server` first so the `ExplainerReportIntake` entrypoint is live, then deploy
+   `apps/explainer-public` (`wrangler deploy --env staging` / `--env production`).
+2. **Rollback:** reactivate the previous verified Worker version on
+   `sigo-explainer-public` (or `sigo-explainer-public-staging`) via `wrangler versions deploy`,
+   or engage the public-link kill switch below.
+3. **Public-link kill switch (`SIGO_PUBLIC_EXPLAINERS_ENABLED`):** set
+   `SIGO_PUBLIC_EXPLAINERS_ENABLED="false"` on both `sigo-explainer-public` and
+   `sigo-server` to disable public links immediately (`/e/*` returns HTTP 404
+   `This link is turned off`, public review/approval and `sigo explainer share --public`
+   return 404, and report intake returns `"unavailable"`). Private Explainers and
+   Workspace sharing remain unaffected.
+4. **Full Explainer kill switch (`SIGO_EXPLAINERS_ENABLED`):** Explainers are enabled
+   by default when `SIGO_EXPLAINERS_ENABLED` is unset. Set `SIGO_EXPLAINERS_ENABLED="false"`
+   on `sigo-server` to disable all `/v1/explainers/*` routes and report intake.
+
+### Separate registrable domain re-evaluation criteria (ADR-0075)
+
+Because `pages.sigo.sh` shares the `sigo.sh` registrable domain with sign-in, the API,
+Relay, and Desktop updates, operators must re-evaluate moving `sigo-explainer-public`
+to a separate registrable domain:
+
+- **Before public links are promoted widely**, or
+- **Immediately upon the first blocklisting or phishing report.**
+
+See [docs/agents/explainer-moderation.md](../../docs/agents/explainer-moderation.md)
+for report review and takedown procedures.

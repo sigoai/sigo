@@ -52,7 +52,10 @@ function AccountSection({ service }: { service: URL }) {
     );
   return (
     <section aria-label="Account" className="flex flex-col gap-2">
-      <AccountCard name={session.user.name} detail={`${session.user.email} · end-to-end encrypted`}>
+      <AccountCard
+        name={session.user.name}
+        detail={`${session.user.email} · terminals and conversations end-to-end encrypted`}
+      >
         <a href={serviceHome(service)} className="text-label text-fg-muted hover:text-fg">
           My computers
         </a>

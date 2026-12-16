@@ -113,7 +113,7 @@ test("desktop Account and devices: account and computers, new device notice, app
   const account = window.getByRole("region", { name: "Account" });
   await expect(account).toContainText("Ada Lovelace");
   await expect(account).toContainText("GitHub sign-in");
-  await expect(account).toContainText("end-to-end encrypted");
+  await expect(account).toContainText("terminals and conversations end-to-end encrypted");
   const computers = window.getByRole("region", { name: "My computers" });
   await expect(computers).toContainText(
     `1 of ${environments.quota} · phones and browsers don't use a slot`,

@@ -1,11 +1,14 @@
 {
+  // Isolated public Explainer reader Worker (ADR-0075). The top level is the local and test configuration with
+  // no routes and public serving disabled until SIGO_PUBLIC_EXPLAINERS_ENABLED="true" is set.
+  // Set SIGO_PUBLIC_EXPLAINERS_ENABLED="false" here (and on sigo-server) as an independent kill switch for public links
+  // without affecting private or Workspace Explainers.
   "name": "sigo-explainer-public",
   "send_metrics": false,
   "main": "src/index.ts",
   "compatibility_date": "2026-02-01",
   "workers_dev": false,
   "preview_urls": false,
-  // Attach pages.sigo.sh and enable the public feature after SIGO-908 and SIGO-909.
   "services": [
     {
       "binding": "EXPLAINER_REPORT_INTAKE",
@@ -16,4 +19,42 @@
   "r2_buckets": [
     { "binding": "EXPLAINER_PUBLIC_CONTENT", "bucket_name": "sigo-explainers-public" },
   ],
+  "env": {
+    "production": {
+      "name": "sigo-explainer-public",
+      "routes": [{ "pattern": "pages.sigo.sh", "custom_domain": true }],
+      "vars": {
+        // Independent kill switch: set to "false" to return 404 "This link is turned off" on all /e/* routes.
+        "SIGO_PUBLIC_EXPLAINERS_ENABLED": "true",
+      },
+      "services": [
+        {
+          "binding": "EXPLAINER_REPORT_INTAKE",
+          "service": "sigo-server",
+          "entrypoint": "ExplainerReportIntake",
+        },
+      ],
+      "r2_buckets": [
+        { "binding": "EXPLAINER_PUBLIC_CONTENT", "bucket_name": "sigo-explainers-public" },
+      ],
+    },
+    "staging": {
+      "name": "sigo-explainer-public-staging",
+      "routes": [{ "pattern": "pages.staging.sigo.sh", "custom_domain": true }],
+      "vars": {
+        // Independent kill switch: set to "false" to return 404 "This link is turned off" on all /e/* routes.
+        "SIGO_PUBLIC_EXPLAINERS_ENABLED": "true",
+      },
+      "services": [
+        {
+          "binding": "EXPLAINER_REPORT_INTAKE",
+          "service": "sigo-server-staging",
+          "entrypoint": "ExplainerReportIntake",
+        },
+      ],
+      "r2_buckets": [
+        { "binding": "EXPLAINER_PUBLIC_CONTENT", "bucket_name": "sigo-explainers-public-staging" },
+      ],
+    },
+  },
 }

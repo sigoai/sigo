@@ -223,3 +223,10 @@ A backend or database for pages, form collection, custom domains, visitor statis
 - An agent does not bring up an earlier Explainer on its own; the person has to remember it.
 - Settings shows `end-to-end encrypted` next to the account. That copy must be narrowed to terminals and conversations.
 - A skill that makes HTML, such as `/show-me`, has to call `sigo explainer publish`. Skills that do not are not captured.
+
+## Implementation status
+
+- **Process -> terminal -> conversation wiring:** implemented in the Host daemon and CLI (SIGO-916, SIGO-917, SIGO-921). Native `sigo explainer publish` links the calling process to its terminal and recognized conversation so ready cards appear in the publishing terminal and follow-ups return to the original conversation when live (falling back to a new agent when ended or unavailable).
+- **API transport:** Account and shared Explainer endpoints use versioned REST subroutes under `/v1/explainers/*` alongside the shared oRPC sync core (`explainerSyncRouter` over WebSocket hibernation) and the Workspace oRPC core.
+- **Settings encryption copy:** Account detail lines in Web and Desktop Settings and `DeskDevices.dc.html` have been narrowed to `terminals and conversations end-to-end encrypted` (SIGO-923).
+- **Default rollout and kill switches:** Explainers are enabled by default when `SIGO_EXPLAINERS_ENABLED` is unset (`"false"` disables all Explainer endpoints), while public links remain independently gated by `SIGO_PUBLIC_EXPLAINERS_ENABLED` and `SIGO_PUBLIC_EXPLAINERS_ORIGIN` (SIGO-923). Separate registrable domain re-evaluation criteria are documented in `docs/agents/explainer-moderation.md` and `tooling/release/README.md`.

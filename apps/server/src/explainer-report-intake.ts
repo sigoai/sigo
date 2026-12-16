@@ -68,7 +68,7 @@ export class ExplainerReportIntake
       !evidence ||
       !published ||
       !secret ||
-      this.env.SIGO_EXPLAINERS_ENABLED !== "true" ||
+      this.env.SIGO_EXPLAINERS_ENABLED === "false" ||
       this.env.SIGO_PUBLIC_EXPLAINERS_ENABLED !== "true" ||
       !this.env.SIGO_PUBLIC_EXPLAINERS_ORIGIN
     )

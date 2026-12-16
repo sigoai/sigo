@@ -106,7 +106,18 @@ sigo explainer publish ./replica-design.html \
 
 Run the command from the source checkout. Repeat `--source-file` for each repository-relative file the Explainer relies on. Sigo checks those files at the checkout's HEAD by default. Pass `--source-commit <full-commit-id>` if the agent read an earlier commit. The reader compares the selected files with the Computer's locally known default-branch ref. For a checkout with no remote, configure its local default branch with `git config --local sigo.defaultBranch <branch-name>`.
 
-The command prints a private reader URL. Use `--json` to receive an `explainer_publish` record with the Explainer `id`, `version`, `url`, and any `warning`. Publish the same file again from the same recognized conversation to update that Explainer. Use `--id <explainer-id>` to update an existing Explainer explicitly. When Sigo cannot identify the conversation, a publish without `--id` creates a new Explainer. The owner can read the source note and recorded origin through the private version API.
+The command prints a private reader URL. Use `--json` to receive an `explainer_publish` record with the Explainer `id`, `version`, `url`, and any `warning`. Publish the same file again from the same recognized conversation to update that Explainer. Use `--id <explainer-id>` to update an existing Explainer explicitly. When Sigo cannot identify the conversation, a publish without `--id` creates a new Explainer. The first publish on a Computer queues until the owner confirms uploading Explainers to Sigo; subsequent publishes while offline queue locally in the Host daemon outbox.
+
+Manage and answer Explainers from the terminal with the remaining subcommands:
+
+- `sigo explainer list` lists the Explainers in your Account (with IDs, titles, versions, and timestamps).
+- `sigo explainer view <reference> [--version <n>]` reads an Explainer by its ID or Sigo reader URL, defaulting to the latest version. Reads from an agent terminal record a read receipt on the Explainer.
+- `sigo explainer share <reference> --workspace <workspace>` shares an Explainer with a Workspace, or `--public` creates a public-review Request that the owner reviews and approves in a signed-in app (`--workspace` and `--public` are mutually exclusive; from an agent terminal, sharing also creates a Request for the owner).
+- `sigo explainer delete <reference> [--yes]` deletes an Explainer (restorable for 30 days; from an agent terminal, creates a delete Request for the owner).
+- `sigo explainer answer --stdin [--needs-you | --clarify] [--choice <label>...] [--checked | --verified]` submits an explicit reply to an active Explainer follow-up delivered to the agent:
+  - `--stdin` reads the answer text from standard input.
+  - `--needs-you` (alias `--clarify`) marks the follow-up as `Needs you` with a clarifying question; repeat `--choice <label>` (up to 4 labels) to offer quick-reply buttons.
+  - `--checked` (alias `--verified`, mutually exclusive with `--needs-you`) records that the agent verified the Explainer against current code and it still holds without publishing a new version.
 
 For a personal `/show-me` skill, edit the instructions in your own skill directory. Keep its HTML generation step. After writing the file, have the agent run `sigo explainer publish <file> --source-note "<note>"` and return the printed URL. Run it in the agent's Terminal from the source checkout so Sigo can record the repository and commit. Have the skill keep the output file path stable for revisions within one conversation, or pass the returned ID with `--id` to revise the same Explainer from elsewhere.
 

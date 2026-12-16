@@ -10218,25 +10218,7 @@
         "component": "apps/web/src/features/explainers/explainer-discussion-content.tsx#ExplainerDiscussionContent"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
-      "exceptions": [
-        {
-          "state": {
-            "view": "ask|ask-new-agent|ask-untrusted|ask-waiting"
-          },
-          "what": "Original conversation and agent labels",
-          "reason": "The reader identifies the selected Computer and the owner audience. Older and API-published pages have no original conversation or agent metadata.",
-          "ticket": "SIGO-914"
-        },
-        {
-          "state": {
-            "view": "peek-ask"
-          },
-          "what": "Terminal Peek entry",
-          "reason": "The private Account reader supports asking. Terminal publishing and the ready card provide the Peek entry.",
-          "ticket": "SIGO-917"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop"
     },
     {
       "board": "DeskExplainerDiscussion",
@@ -10248,25 +10230,7 @@
         "component": "apps/web/src/features/explainers/explainer-discussion-content.tsx#ExplainerDiscussionContent"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/explainer-discussion.spec.ts#opens the selection and composer over the static frame, and only the discussion button opens the rail",
-      "exceptions": [
-        {
-          "state": {
-            "view": "ask|ask-new-agent|ask-untrusted|ask-waiting"
-          },
-          "what": "Original conversation and agent labels",
-          "reason": "The reader identifies the selected Computer and the owner audience. Older and API-published pages have no original conversation or agent metadata.",
-          "ticket": "SIGO-914"
-        },
-        {
-          "state": {
-            "view": "peek-ask"
-          },
-          "what": "Terminal Peek entry",
-          "reason": "The private Account reader supports asking. Terminal publishing and the ready card provide the Peek entry.",
-          "ticket": "SIGO-917"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/explainer-discussion.spec.ts#opens the selection and composer over the static frame, and only the discussion button opens the rail"
     },
     {
       "board": "DeskExplainerWorkspace",
@@ -10608,8 +10572,11 @@
         "view": "search"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskExplainerEntry",
@@ -10651,8 +10618,11 @@
         "view": "search"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workbench/command-palette.tsx#CommandPalette"
+      },
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens an Explainer body hit from the Command palette",
+      "status": "partial"
     },
     {
       "board": "DeskExplainerShare",

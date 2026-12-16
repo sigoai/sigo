@@ -23,3 +23,19 @@ Confirm a takedown with anonymous GET and HEAD requests to the public address an
 For a self-hosted installation, bind `EXPLAINER_REPORT_INTAKE` on the isolated public Worker to the self-hosted Service's named `ExplainerReportIntake` entrypoint. Both Workers must use the same public R2 bucket. Keep the two Workers and their host names separate. Apply Service D1 migrations before enabling the feature. Public copies from a pre-rollout installation that lack a report identity need a new review and approval before the isolated reader will serve them. See [self-hosted Service setup](../self-host.md).
 
 Reported snapshots are stored under the Service private bucket's `moderation-evidence/` prefix. Keep snapshots while their reports are open or needed for follow-up. For a closed case past the Service's retention period, remove its snapshot by report ID through the Service operator's storage access. The D1 record still shows the operator decision after the snapshot is removed.
+
+## Feature and public-link kill switches
+
+Explainers are enabled by default on the Service (`SIGO_EXPLAINERS_ENABLED` unset). Two independent kill switches protect operations:
+
+- **Turn off public links only (`SIGO_PUBLIC_EXPLAINERS_ENABLED="false"`):** set this on both `sigo-server` and `sigo-explainer-public` (or remove `"true"`). All `/e/*` requests on `sigo-explainer-public` immediately return HTTP 404 (`This link is turned off`), public review/approval and `sigo explainer share --public` return HTTP 404, and `ExplainerReportIntake` returns `"unavailable"`. Private Explainers and Workspace sharing continue working normally.
+- **Emergency full Explainer kill switch (`SIGO_EXPLAINERS_ENABLED="false"`):** set this on `sigo-server` to return HTTP 404 on every `/v1/explainers/*` REST and sync route and make `ExplainerReportIntake` return `"unavailable"`.
+
+## Independent public-page domain re-evaluation
+
+Per [ADR-0075](../adr/0075-explainers.md), public Explainer pages currently serve from `pages.sigo.sh` (staging: `pages.staging.sigo.sh`) on the same registrable domain as sign-in, the API, Relay, and Desktop updates. Because a domain-level blocklist or phishing report against one abusive public page can impact all of `sigo.sh`, operators must re-evaluate moving public Explainer pages to a separate registrable domain:
+
+- **Before promoting public links widely** (marketing, default sharing flows, or broad public distribution), or
+- **Immediately upon the first domain blocklisting or phishing report** targeting `pages.sigo.sh` (or `pages.staging.sigo.sh`).
+
+Until a separate registrable domain is adopted, treat phishing and malware reports as high-priority takedowns and use `SIGO_PUBLIC_EXPLAINERS_ENABLED="false"` if abusive traffic outpaces individual takedowns.
