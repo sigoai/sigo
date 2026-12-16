@@ -292,7 +292,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       }),
     ).toHaveCount(0);
     await expect(
-      spaces.locator('[data-slot="computer-spaces"] [data-slot="status-dot"][title="Online"]'),
+      spaces.locator('[data-slot="computer-spaces"]').getByText("Online", { exact: true }),
     ).toHaveCount(2, {
       timeout: 30_000,
     });
@@ -486,7 +486,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     await expect(window.locator('[data-slot="pane-lost-bar"]')).toHaveCount(0);
     // Only the local computer remains online in the sidebar.
     await expect(
-      spaces.locator('[data-slot="computer-spaces"] [data-slot="status-dot"][title="Online"]'),
+      spaces.locator('[data-slot="computer-spaces"]').getByText("Online", { exact: true }),
     ).toHaveCount(1);
     await window.screenshot({
       path: join(evidence, "cross-computer-offline.png"),
