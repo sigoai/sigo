@@ -6,6 +6,7 @@ import {
   AvatarFallback,
   Badge,
   InitialTile,
+  RailScrollArea,
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -302,7 +303,7 @@ export const layoutSidebarEntries = {
     render: SidebarGallery,
   },
   "split-sidebar": {
-    covers: [SplitSidebar, SplitSidebarNestGuide],
+    covers: [RailScrollArea, SplitSidebar, SplitSidebarNestGuide],
     render: SplitSidebarGallery,
   },
 } satisfies GalleryGroup;

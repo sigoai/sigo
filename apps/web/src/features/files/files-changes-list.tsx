@@ -8,7 +8,7 @@ import { useFilesTreeState, useShallow } from "@sigo/files/headless";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useRef } from "react";
 
-import { cn } from "../../ui/index.ts";
+import { RailScrollArea, cn } from "../../ui/index.ts";
 import type { FilesTreeContextMenuRequest } from "./files-tree-view.tsx";
 
 // Changes view of the Files rail (DeskFiles `files=changed`): uncommitted changes relative to HEAD as one flat,
@@ -89,7 +89,10 @@ export function FilesChangesList({
         <span className="font-mono text-fg-diff-added tabular-nums">{summary.added}</span>
         <span className="font-mono text-fg-diff-removed tabular-nums">{summary.removed}</span>
       </div>
-      <div ref={scrollRef} className="files-tree-scroll">
+      <RailScrollArea
+        className="files-rail-scroll"
+        viewportProps={{ ref: scrollRef, className: "files-tree-scroll" }}
+      >
         <ul
           aria-label="Changed files"
           className="relative m-0 list-none p-0"
@@ -189,7 +192,7 @@ export function FilesChangesList({
             );
           })}
         </ul>
-      </div>
+      </RailScrollArea>
     </>
   );
 }

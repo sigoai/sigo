@@ -72,7 +72,7 @@ export { RadioGroup, RadioGroupItem, RadioGroupRow } from "./radio-group.tsx";
 export { RatioSlider } from "./ratio-slider.tsx";
 export type { RatioSliderProps } from "./ratio-slider.tsx";
 export { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./resizable.tsx";
-export { ScrollArea, ScrollBar } from "./scroll-area.tsx";
+export { RailScrollArea, ScrollArea, ScrollBar } from "./scroll-area.tsx";
 export { MessageComposer } from "./message-composer.tsx";
 export type { MessageComposerProps } from "./message-composer.tsx";
 export { SegmentedToggleGroup, SegmentedToggleGroupItem } from "./segmented-toggle-group.tsx";
