@@ -269,3 +269,5 @@ export {
 } from "./follow-up-proof.ts";
 
 export * from "./share-contract.ts";
+
+export * from "./comment-contract.ts";

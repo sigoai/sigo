@@ -22,11 +22,16 @@ import { explainerShareCollection } from "./explainer-share-replica.ts";
 type Access = ReturnType<typeof useExplainerAccess>;
 type ShareTarget = Pick<ExplainerShare, "workspaceId" | "projectId"> | null;
 
-function scope(access: Access) {
+export function explainerSharingScope(access: Access) {
   return queryKeys.service(access.origin ?? "", "explainer-shares", access.accountId ?? "");
 }
 
-async function request(access: Access, path: string, signal?: AbortSignal, payload?: unknown) {
+export async function requestExplainerSharing(
+  access: Access,
+  path: string,
+  signal?: AbortSignal,
+  payload?: unknown,
+) {
   const { transport, lease } = access;
   if (!transport || !lease || !canUseWebLease(lease)) throw new Error("Sign in to read Explainers");
   const response = await transport.fetch(
@@ -45,11 +50,11 @@ async function request(access: Access, path: string, signal?: AbortSignal, paylo
 
 export function useExplainerShare(access: Access, id: string) {
   const queryClient = useQueryClient();
-  const queryKey = [...scope(access), "owner", id];
+  const queryKey = [...explainerSharingScope(access), "owner", id];
   const sharing = useQuery({
     queryKey,
     queryFn: async ({ signal }) => {
-      const response = await request(access, explainerSharePath(id), signal);
+      const response = await requestExplainerSharing(access, explainerSharePath(id), signal);
       if (!response.ok) throw new Error("Could not check sharing");
       return explainerShareSchema.nullable().parse(await response.json());
     },
@@ -59,7 +64,7 @@ export function useExplainerShare(access: Access, id: string) {
   });
   const update = useMutation({
     mutationFn: async (target: ShareTarget) => {
-      const response = await request(
+      const response = await requestExplainerSharing(
         access,
         explainerSharePath(id),
         undefined,
@@ -69,16 +74,20 @@ export function useExplainerShare(access: Access, id: string) {
       return explainerShareSchema.nullable().parse(await response.json());
     },
     onSuccess: (state) => queryClient.setQueryData(queryKey, state),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: scope(access) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: explainerSharingScope(access) }),
   });
   return { sharing, update };
 }
 
 export function useExplainerShareAudiences(access: Access, enabled: boolean) {
   return useQuery({
-    queryKey: [...scope(access), "audiences"],
+    queryKey: [...explainerSharingScope(access), "audiences"],
     queryFn: async ({ signal }) => {
-      const response = await request(access, EXPLAINER_SHARE_AUDIENCES_PATH, signal);
+      const response = await requestExplainerSharing(
+        access,
+        EXPLAINER_SHARE_AUDIENCES_PATH,
+        signal,
+      );
       if (!response.ok) throw new Error("Could not load sharing audiences");
       return explainerShareAudiencesSchema.parse(await response.json());
     },
@@ -90,9 +99,9 @@ export function useExplainerShareAudiences(access: Access, enabled: boolean) {
 
 export function useShareProjects(access: Access, id: string, workspaceId: string | undefined) {
   return useQuery({
-    queryKey: [...scope(access), "projects", workspaceId ?? ""],
+    queryKey: [...explainerSharingScope(access), "projects", workspaceId ?? ""],
     queryFn: async ({ signal }) => {
-      const response = await request(
+      const response = await requestExplainerSharing(
         access,
         `${explainerSharePath(id)}?${new URLSearchParams({ projects: workspaceId ?? "" })}`,
         signal,
@@ -107,9 +116,13 @@ export function useShareProjects(access: Access, id: string, workspaceId: string
 
 export function useSharedExplainers(access: Access, workspaceId?: string, enabled = true) {
   return useQuery({
-    queryKey: [...scope(access), "list", workspaceId ?? ""],
+    queryKey: [...explainerSharingScope(access), "list", workspaceId ?? ""],
     queryFn: async ({ signal }) => {
-      const response = await request(access, sharedExplainersPath(workspaceId), signal);
+      const response = await requestExplainerSharing(
+        access,
+        sharedExplainersPath(workspaceId),
+        signal,
+      );
       if (response.status === 404) return { items: [] };
       if (!response.ok) throw new Error("Could not load shared Explainers");
       return sharedExplainerListSchema.parse(await response.json());
@@ -129,7 +142,7 @@ export function useSharedExplainer(
   version?: number,
   enabled = true,
 ) {
-  const key = [...scope(access), "body", workspaceId, entryId, version ?? "latest"];
+  const key = [...explainerSharingScope(access), "body", workspaceId, entryId, version ?? "latest"];
   return useQuery({
     queryKey: key,
     queryFn: async ({ signal, client }) => {
@@ -140,7 +153,7 @@ export function useSharedExplainer(
         : cached
           ? `${path}?known=${cached.version}`
           : path;
-      const response = await request(access, url, signal);
+      const response = await requestExplainerSharing(access, url, signal);
       if (response.status === 204 && cached) return cached;
       if (response.status === 404) return null;
       if (!response.ok) throw new Error("Could not open this Explainer");
@@ -159,7 +172,7 @@ export function useRemoveSharedExplainer(access: Access, workspaceId: string, en
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () => {
-      const response = await request(
+      const response = await requestExplainerSharing(
         access,
         sharedExplainersPath(workspaceId, entryId),
         undefined,
@@ -167,7 +180,7 @@ export function useRemoveSharedExplainer(access: Access, workspaceId: string, en
       );
       if (!response.ok && response.status !== 404) throw new Error("Could not remove sharing");
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: scope(access) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: explainerSharingScope(access) }),
   });
 }
 
@@ -187,6 +200,7 @@ export function useLiveExplainerSharing(
     return collection.subscribe(() => {
       const next = Boolean(entryId && collection.list().some(({ id }) => id === entryId));
       if (present && !next) {
+        queryClient.setQueryData([...key, "comments", workspaceId, entryId], null);
         queryClient.setQueriesData({ queryKey: [...key, "body", workspaceId, entryId] }, null);
       }
       present = next;

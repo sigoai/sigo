@@ -211,6 +211,17 @@ export class ExplainerSharing {
     });
   }
 
+  withActiveShare<T>(
+    id: string,
+    workspaceId: string,
+    entryId: string,
+    operation: () => Promise<T>,
+  ): Promise<T | null> {
+    return this.options.exclusive(async () => {
+      return this.summary(id, workspaceId, entryId) ? operation() : null;
+    });
+  }
+
   summary(id: string, workspaceId: string, entryId: string): ExplainerSummary | null {
     const share = this.share(id);
     return share?.workspaceId === workspaceId && share.entryId === entryId

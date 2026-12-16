@@ -3,11 +3,13 @@ import {
   type ExplainerSummary,
   type ExplainerVersion,
 } from "@sigo/explainers/contract";
+import { useWorkspaces } from "@sigo/workspaces/headless";
 import { Link, useLocation } from "@tanstack/react-router";
 import { ChevronLeft, CloudOff, FileText } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
+import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { ExplainerComparison } from "./explainer-comparison.tsx";
 import { explainerShortDate } from "./explainer-deletion.tsx";
@@ -24,8 +26,10 @@ import { readExplainerMatch } from "./explainer-links.ts";
 import { ExplainerReaderActions } from "./explainer-reader-actions.tsx";
 import { ExplainerSharePopover } from "./explainer-share-popover.tsx";
 import { useExplainerBody } from "./use-explainer-body.ts";
+import { useExplainerComments } from "./use-explainer-comments.ts";
 import { useExplainerDiscussion } from "./use-explainer-discussion.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
+import { useExplainerShare } from "./use-explainer-sharing.ts";
 
 function OpeningExplainer() {
   return (
@@ -99,6 +103,14 @@ export function ExplainerReader({
   const ready =
     !chosen && latest && displayed && latest.version > displayed.version ? latest : undefined;
   const discussion = useExplainerDiscussion(access, id, displayed);
+  const { sharing } = useExplainerShare(access, id);
+  const workspaces = useWorkspaces(useWorkspacesApi());
+  const sharedWorkspace = workspaces.data?.find(({ id }) => sharing.data?.workspaceId === id);
+  const audience =
+    sharing.isSuccess && sharing.data && sharedWorkspace
+      ? { ...sharing.data, name: sharedWorkspace.name }
+      : undefined;
+  const comments = useExplainerComments(access, audience, displayed?.version);
   const offline =
     result?.kind === "offline" ||
     replica?.status === "disconnected" ||
@@ -208,7 +220,8 @@ export function ExplainerReader({
         {displayed && (
           <>
             <DiscussionButton
-              count={discussion.items.length}
+              count={discussion.items.length + comments.items.length}
+              {...(comments.authorized && { label: "threads" })}
               open={discussion.open}
               toggle={discussion.toggle}
             />
@@ -272,6 +285,8 @@ export function ExplainerReader({
             <ExplainerDiscussionContent
               displayed={displayed}
               discussion={discussion}
+              comments={comments}
+              workspaceName={audience?.name}
               inactive={comparing}
               searchMatch={match?.version === displayed.version ? match.text : undefined}
             />
