@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:4f5759ecdda1a268`
+- Source hash: `sha256:fe3f38a9bd98f5a8`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -484,7 +484,7 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-tile-1`, `--fg-on-tooltip`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--surface-tooltip`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-presence`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-on-tooltip`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--line-control`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-presence-1`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--surface-tooltip`
 
 ## Structure
 
@@ -1150,6 +1150,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The pay button worked in Safari 17 until the Dec 2 release, so this is a regression.”
 - “set status to In progress”
 - “A failing WebKit test now reproduces it.”
+- “delegated to Ada, finished twice on Leen's MacBook”
+- “requested review from you”
 - “imported GitHub Issue #88, set priority to High, added Bug and Safari”
 - “Only Safari 17 is affected. Keep Chrome and Firefox unchanged.”
 - “Leen and you”
@@ -1167,7 +1169,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “superseded by r2”
 - “finished on Leen's MacBook”
 - “requested review from Mei”
-- “requested review from you”
 - “Mei left the Workspace”
 - “Revision r2”
 - “changes requested”
@@ -1221,6 +1222,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “PR #10812”
 - “2m ago”
 - “1d ago”
+- “18m ago”
 - “Delegate…”
 - “Copy link”
 - “Copy ID”

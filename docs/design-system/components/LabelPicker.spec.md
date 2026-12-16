@@ -18,14 +18,15 @@ The one label picker behind a Task row, the Task page, New Task, and a selection
 
 ## Variants
 
-- Trailing text is one slot: the group name, `Replaces Bug`, or `Archived`. A selection of Tasks puts its count (`3/8`) in the same slot and uses the partial mark (SIGO-928).
-- `Merge into…` reuses the field, the list, and the description without marks (SIGO-928).
+- Trailing text is one slot: the group name, `Replaces Bug`, `Similar name`, or the date an archived label was archived.
+- A selection of Tasks puts its count (`3/8`) in that slot. A label on some of the Tasks has the partial mark, a filled mark with a dash, round in a single-select group. The highlighted row adds what `Enter` does: `Adds to 5` or `Removes from 8`.
+- `Merge into…` reuses the field, the list, and the description without marks, keycap, or footer. A label with a similar name is listed first under `Suggested`, and the description starts with the result: "4 Tasks with Bugs will show Bug."
 
 ## States
 
-- `state`: open / groups / search / search-group / create / restore / empty / full
+- `state`: open / groups / search / search-group / create / create-new / restore / empty / full / selection / merge
 
-`open` highlights the first suggestion and `search` the first match; `groups`, `search-group`, `create`, and `restore` are drawn after moving down with the arrow keys. `groups` is the list scrolled to its end, with a single-select label highlighted. `search` matches names and descriptions and `search-group` matches a group name. `create` and `restore` show the last row below a similar label. `empty` is a Workspace without labels and offers `Add starter labels`. `full` is a Workspace with 500 labels, where the create row is disabled and says why.
+`open` highlights the first suggestion and `search` the first match; `groups` and `search-group` are drawn after moving down with the arrow keys. `groups` is the list scrolled to its end, with a single-select label highlighted. `search` matches names and descriptions and `search-group` matches a group name. `create`, `restore`, and `full` list a similar label above the last row and highlight it; the last row is highlighted only when no label is listed, as in `create-new`. `empty` is a Workspace without labels and offers `Add starter labels`. `full` is a Workspace with 500 labels, where the create row is disabled and says why. `selection` is eight Tasks, with `Tech debt` already added to all of them. `merge` is opened from the row menu of `Bugs`.
 
 ## Props mapping
 
@@ -35,17 +36,18 @@ The one label picker behind a Task row, the Task page, New Task, and a selection
 | `labels`    | --   | Pending: labels on the Task when the picker opened, comma separated. They fix the order.    |
 | `toggled`   | --   | Pending: labels toggled since it opened. They change marks, never the order.                |
 | `suggested` | --   | Pending: up to three suggestions computed on the device.                                    |
+| `counts`    | --   | Pending: how many selected Tasks have each label when the picker opened.                    |
 | `placed`    | --   | Board only: drops the stage around the picker when another board imports it.                |
 
 ## Tokens
 
 - `surface-popover`: root
 - `fg-on-popover`: names
-- `fg-muted`: description, footer, `Replaces Bug`
+- `fg-muted`: description, footer, `Replaces Bug`, `Adds to 5`
 - `fg-subtle`: section titles, group names, placeholder, matched description
 - `fill-selected`: highlighted row
-- `fill-primary`: radio and check marks that are on; neutral, so the dots are the only label color
-- `fg-on-primary`: check in a mark
+- `fill-primary`: radio, check, and partial marks; neutral, so the dots are the only label color
+- `fg-on-primary`: check or dash in a mark
 - `line-control`: marks that are off
 - `label-gray`, `label-red`, `label-orange`, `label-yellow`, `label-green`, `label-teal`, `label-blue`, `label-violet`: color dots
 - `accent`: caret, matched text, `Add starter labels`
@@ -71,6 +73,7 @@ The one label picker behind a Task row, the Task page, New Task, and a selection
 
 - Do not reorder or jump the list while the picker is open.
 - Do not list a label twice.
+- Do not highlight `Create` while a label is listed.
 - Do not tint rows or chips with a label color.
 - Do not put a confirmation in front of create, restore, or replace.
 

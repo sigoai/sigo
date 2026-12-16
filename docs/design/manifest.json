@@ -6976,7 +6976,7 @@
           "state": {
             "state": "nested|flat|hidden|parent-filtered|progress-tip"
           },
-          "what": "The list reserves a wider gutter for the row disclosure and property controls.",
+          "what": "The gutter holds the row disclosure and property controls; the board also reserves room for a selection checkbox, which the list does not have yet.",
           "reason": "Keep each control large enough to activate beside another row control.",
           "ticket": "SIGO-889"
         },
@@ -6984,7 +6984,7 @@
           "state": {
             "state": "sub-tasks-display"
           },
-          "what": "Display uses the shared dropdown and Sub-tasks submenu. The layout switch stays in the toolbar.",
+          "what": "Display uses the shared dropdown and Sub-tasks submenu.",
           "reason": "Expose the available options in the existing Task controls and reuse their keyboard behavior.",
           "ticket": "SIGO-889"
         }
@@ -7024,7 +7024,7 @@
           "state": {
             "state": "nested|flat|hidden|parent-filtered|progress-tip"
           },
-          "what": "The list reserves a wider gutter for the row disclosure and property controls.",
+          "what": "The gutter holds the row disclosure and property controls; the board also reserves room for a selection checkbox, which the list does not have yet.",
           "reason": "Keep each control large enough to activate beside another row control.",
           "ticket": "SIGO-889"
         },
@@ -7032,7 +7032,7 @@
           "state": {
             "state": "sub-tasks-display"
           },
-          "what": "Display uses the shared dropdown and Sub-tasks submenu. The layout switch stays in the toolbar.",
+          "what": "Display uses the shared dropdown and Sub-tasks submenu.",
           "reason": "Expose the available options in the existing Task controls and reuse their keyboard behavior.",
           "ticket": "SIGO-889"
         }
@@ -7052,6 +7052,30 @@
       },
       "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes a Task subtree, undoes it, and restores it from a descendant",
       "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-picker|labels-more|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-group|filter-no-labels|filter-search|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-off|bulk-labels",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "label-picker|labels-more|labels-changed|labels-changed-many|label-not-added|labels-undo-refused|filter-any|filter-all|filter-none|filter-group|filter-no-labels|filter-search|filter-empty|label-group|label-group-type|label-display|label-board|label-board-drag|label-board-drag-off|bulk-labels",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskNewTask",
@@ -7354,7 +7378,7 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "owner|create|menu|merge|delete|empty|member",
+        "state": "active|filter|no-match|create|edit|name-taken|color|menu|move-to-group|merge|group-menu|new-group|archived|deleted|restore-name|empty|merged|label-archived|label-deleted|group-one|group-deleted|undo-refused",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -7364,7 +7388,7 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "owner|create|menu|merge|delete|empty|member",
+        "state": "active|filter|no-match|create|edit|name-taken|color|menu|move-to-group|merge|group-menu|new-group|archived|deleted|restore-name|empty|merged|label-archived|label-deleted|group-one|group-deleted|undo-refused",
         "platform": "web"
       },
       "platform": "web",
@@ -7796,7 +7820,7 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "open|groups|search|search-group|create|restore|empty|full"
+        "state": "open|groups|search|search-group|create|create-new|restore|empty|full|selection|merge"
       },
       "platform": "desktop",
       "target": {},
@@ -7805,7 +7829,7 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "open|groups|search|search-group|create|restore|empty|full"
+        "state": "open|groups|search|search-group|create|create-new|restore|empty|full|selection|merge"
       },
       "platform": "web",
       "target": {},

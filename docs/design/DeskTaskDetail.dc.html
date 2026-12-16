@@ -785,12 +785,12 @@ class Component extends DCLogic {
       'offline-top-level': 58, 'offline-no-project': 58
     };
     const page = PAGE_OF[state] ?? 0;
-    // Label states (decision 0147): PAY-41 in progress, before anyone delegates it
+    // Label states (decision 0147): PAY-41 in review, as in the Task list
     const tagged = LABEL_STATES.includes(state);
     const running = state === 'running' || state === 'parent' || hasProject || menuOpen;
     const blocked = state === 'blocked';
-    const delegated = state !== 'planned' && !page && !tagged;
-    const inReview = state === 'reviewer' || state === 'teammate' || state === 'offline' || state === 'deleted' || state === 'co-editing' || state === 'owner-cleared' || state === 'guest' || history || slashOpen || uploading;
+    const delegated = state !== 'planned' && !page;
+    const inReview = state === 'reviewer' || state === 'teammate' || state === 'offline' || state === 'deleted' || state === 'co-editing' || state === 'owner-cleared' || state === 'guest' || history || slashOpen || uploading || tagged;
     const delivered = inReview || state === 'changes' || state === 'accepted';
     const reviewLike = delivered;
     const scrolledToCard = state === 'reviewer' || state === 'teammate' || state === 'offline';
@@ -980,7 +980,7 @@ class Component extends DCLogic {
     const pasteRows = [[0, 'Pick the renderer', false], [0, 'Port the invoice template', true], [1, 'Line items and taxes', true], [1, 'Refund notes', true], [0, 'Match the old page breaks', true], [0, 'Regenerate the November invoices', true], [1, 'Spot-check 20 invoices', true], [0, 'Keep the old invoice numbers', true], [0, 'Remove the old renderer', true]]
       .map(([depth, text, on]) => ({ text, on, off: !on, checked: String(on),
         style: 'height: 28px; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 ' + (4 + depth * 24) + 'px; font-size: 13px; line-height: 20px;' + (on ? '' : ' color: var(--fg-subtle);'),
-        box: 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); ' + (on ? 'background: var(--accent); color: var(--fg-on-accent);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);') }));
+        box: 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); ' + (on ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);') }));
     const pasteCount = pasteRows.filter((r) => r.on).length;
 
     // Notices. Counts come from the tree, except completed-all: its tree is already closed, and the action closed the 6 that were open
@@ -1046,19 +1046,19 @@ class Component extends DCLogic {
       before.push(labelLine('Mei', '2d', ['Bug', 'Safari'], ['Triage']));
       before.push(comment('Leen', '1d', 'Is this the slow tap we closed as by design last month? If so it is not a bug.', [], []));
       before.push(labelLine('Leen', '1d', [], ['Bug']));
-      before.push(labelLine('Mei', '9m', ['Bug'], [], { via: 'Codex', note: 'The pay button worked in Safari 17 until the Dec 2 release, so this is a regression.' }));
-      before.push(ev('system', 'Mei', 'set status to In progress', '9m', { via: 'Codex', note: 'A failing WebKit test now reproduces it.' }));
+      before.push(labelLine('Mei', '5h', ['Bug'], [], { via: 'Codex', note: 'The pay button worked in Safari 17 until the Dec 2 release, so this is a regression.' }));
+      before.push(ev('system', 'Mei', 'set status to In progress', '5h', { via: 'Codex', note: 'A failing WebKit test now reproduces it.' }));
+      before.push(ev('fold', 'Show 4 events:', 'delegated to Ada, finished twice on Leen\'s MacBook', ''));
+      before.push(ev('system', 'Ada', 'requested review from you', '18m'));
     } else if (!page) {
     // Runs of more than three system lines fold (decision 0072)
     before.push(ev('fold', 'Show 3 events:', 'imported GitHub Issue #88, set priority to High, added Bug and Safari', ''));
     before.push(comment('Mei', '2d', 'Only Safari 17 is affected. Keep Chrome and Firefox unchanged.',
       [reaction('👍', 2, true, 'Leen and you')],
       [['Leen', '1d', 'Confirmed on 17.2 as well. 17.1 is fine.']]));
-    if (state === 'labels-changed' || labelPicker) before.push(labelLine('You', 'now', ['Checkout'], []));
-    if (state === 'label-not-added') before.push(labelLine('You', 'now', ['Accessibility'], []));
-    if (state === 'labels-undo-refused') before.push(labelLine('You', '2m', ['Checkout'], []), labelLine('Mei', 'now', [], ['Checkout']));
     if (blocked || state === 'planned') before.push(ev('blocked', 'Mei', 'marked this as blocked by PAY-38 Upgrade Stripe.js to v4', '1d'));
-    if (delegated) before.push(ev('system', 'Mei', 'delegated to Ada', '3h'), ev('system', 'Leen', 'accepted the delegation', '3h'));
+    if (tagged) before.push(ev('fold', 'Show 4 events:', 'delegated to Ada, finished twice on Leen\'s MacBook', ''));
+    else if (delegated) before.push(ev('system', 'Mei', 'delegated to Ada', '3h'), ev('system', 'Leen', 'accepted the delegation', '3h'));
     // Blocked Tasks hold the Bot back until the last blocker closes (decision 0072)
     if (blocked) before.push(ev('exec', 'Ada', 'is waiting on PAY-38', '3h', { note: 'Starts by itself when PAY-38 is accepted' }));
     if (running) {
@@ -1067,10 +1067,12 @@ class Component extends DCLogic {
     }
     if (state === 'failed') before.push(ev('exec', 'Ada', 'attempt failed: e2e timed out after 10 min', '40m', { action: 'Retry' }));
     if (delivered) {
-      before.push(ev('collapsed', 'Revision r1', 'superseded by r2', '1h'));
-      before.push(ev('exec', 'Ada', "finished on Leen's MacBook", '20m'));
+      if (!tagged) before.push(ev('collapsed', 'Revision r1', 'superseded by r2', '1h'), ev('exec', 'Ada', "finished on Leen's MacBook", '20m'));
       before.push(ev('system', 'Ada', state === 'teammate' || guest ? 'requested review from Mei' : 'requested review from you', '18m'));
     }
+    if (state === 'labels-changed' || labelPicker) before.push(labelLine('You', 'now', ['Checkout'], []));
+    if (state === 'label-not-added') before.push(labelLine('You', 'now', ['Accessibility'], []));
+    if (state === 'labels-undo-refused') before.push(labelLine('You', '2m', ['Checkout'], []), labelLine('Mei', 'now', [], ['Checkout']));
     // The Task owner left: their Tasks become unassigned and the timeline says why (decision 0124)
     if (ownerCleared) before.push(ev('owner', 'Owner cleared:', 'Mei left the Workspace', '5m'));
     if (state === 'changes') {
@@ -1084,7 +1086,7 @@ class Component extends DCLogic {
     const cardState = state === 'accepted' ? 'resolved' : 'open';
 
     // Workflow status per state (decision 0071 default statuses)
-    const status = page ? shown.status : state === 'planned' ? 'Planned' : running || blocked || tagged || state === 'failed' ? 'In progress' : inReview ? 'In review' : state === 'changes' ? 'Changes requested' : 'Accepted';
+    const status = page ? shown.status : state === 'planned' ? 'Planned' : running || blocked || state === 'failed' ? 'In progress' : inReview ? 'In review' : state === 'changes' ? 'Changes requested' : 'Accepted';
     const execText = running ? 'Running · 12m' : { planned: 'Not started', blocked: 'Waiting on PAY-38', failed: 'Failed' }[state] || 'Finished';
     const reviewer = reviewLike ? (state === 'teammate' || guest ? 'Mei' : 'You') : '';
 
@@ -1150,7 +1152,7 @@ class Component extends DCLogic {
         ? prop('Blocked by', 'PAY-38', { gap: true, subOnly: true, chip: 'Blocked by PAY-38', subs: [sub('task', 'PAY-38 Upgrade Stripe.js to v4', { status: 'In review' })] })
         : prop('Related', 'PAY-37', { gap: true, subOnly: true, chip: 'Related PAY-37', subs: [sub('task', 'PAY-37 Checkout button redesign', { status: 'Accepted' })] }),
       prop('Links', 'Issue #88', { link: true, chip: delivered ? 'PR #10812' : 'Issue #88', chipNote: delivered ? '5/5 checks' : '', subs: delivered ? [sub('link', 'PR #10812', { note: '5/5 checks' })] : [] }),
-      ...meta('Dec 4 by Mei', state === 'changes' ? '2m ago' : state === 'planned' ? '1d ago' : page || !tagged || state === 'labels' || state === 'guest-labels' || state === 'agent-labels' ? '9m ago' : 'now')
+      ...meta('Dec 4 by Mei', state === 'changes' ? '2m ago' : state === 'planned' ? '1d ago' : tagged && !['labels', 'guest-labels', 'agent-labels'].includes(state) ? 'now' : delivered ? '18m ago' : '9m ago')
     ];
 
     // Narrow chip row: Created and Updated stay in the overflow; unset values are dropped, except Labels, whose button stays

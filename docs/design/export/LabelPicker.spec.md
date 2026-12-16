@@ -3,7 +3,7 @@
 # Component · LabelPicker label picker (LabelPicker)
 
 - Source: [LabelPicker.dc.html](../LabelPicker.dc.html)
-- Source hash: `sha256:e0132e15ec3f9502`
+- Source hash: `sha256:43e766750fca81ef`
 - Page title: Component · LabelPicker label picker
 - Group: Shared components
 - Preview size: 400 × 560
@@ -16,18 +16,19 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `state` | enum | open / groups / search / search-group / create / restore / empty / full | "open" |
+| `state` | enum | open / groups / search / search-group / create / create-new / restore / empty / full / selection / merge | "open" |
 | `labels` | data | — | — |
 | `toggled` | data | — | — |
 | `suggested` | data | — | — |
+| `counts` | data | — | — |
 | `placed` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / groups / search / search-group / create / restore / empty / full | desktop | not-started | 0 |
-| state=open / groups / search / search-group / create / restore / empty / full | web | not-started | 0 |
+| state=open / groups / search / search-group / create / create-new / restore / empty / full / selection / merge | desktop | not-started | 0 |
+| state=open / groups / search / search-group / create / create-new / restore / empty / full / selection / merge | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export/LabelPicker/`, 2×, not committed):
 
@@ -43,12 +44,18 @@ State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export
 | state=search-group | light | `LabelPicker/state-search-group.light.png` |
 | state=create | dark | `LabelPicker/state-create.dark.png` |
 | state=create | light | `LabelPicker/state-create.light.png` |
+| state=create-new | dark | `LabelPicker/state-create-new.dark.png` |
+| state=create-new | light | `LabelPicker/state-create-new.light.png` |
 | state=restore | dark | `LabelPicker/state-restore.dark.png` |
 | state=restore | light | `LabelPicker/state-restore.light.png` |
 | state=empty | dark | `LabelPicker/state-empty.dark.png` |
 | state=empty | light | `LabelPicker/state-empty.light.png` |
 | state=full | dark | `LabelPicker/state-full.dark.png` |
 | state=full | light | `LabelPicker/state-full.light.png` |
+| state=selection | dark | `LabelPicker/state-selection.dark.png` |
+| state=selection | light | `LabelPicker/state-selection.light.png` |
+| state=merge | dark | `LabelPicker/state-merge.dark.png` |
+| state=merge | light | `LabelPicker/state-merge.light.png` |
 
 ## Shared components
 
@@ -62,11 +69,11 @@ Does not reference shared components.
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- div role=“dialog” aria-label=“Labels”
-  - div role=“combobox” aria-label=“Search or create a label” aria-expanded=“true”
+- div role=“dialog” aria-label=“{{dialogLabel}}”
+  - div role=“combobox” aria-label=“{{placeholder}}” aria-expanded=“true”
     - “{{query}}”
-    - if `{{noQuery}}` “Search or create a label”
-  - if `{{noQuery}}`
+    - if `{{noQuery}}` “{{placeholder}}”
+  - if `{{hasKeycap}}`
     - kbd “L”
   - if `{{hasQuery}}`
     - button aria-label=“Clear search” type=“button”
@@ -80,8 +87,9 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{g.single}}` “One per Task”
           - each `{{g.rows}}` as `r`
             - div role=“option” aria-label=“{{r.aria}}” aria-checked=“{{r.checked}}”
-              - if `{{r.isChecked}}`
-                - svg
+              - if `{{hasMarks}}`
+                - if `{{r.hasIcon}}`
+                  - svg
               - “{{r.pre}}”
               - “{{r.hit}}”
               - “{{r.post}}”
@@ -90,7 +98,9 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - “{{r.matchHit}}”
                 - “{{r.matchPost}}”
               - if `{{r.hasTrail}}` “{{r.trail}}”
+              - if `{{r.hasCount}}` “{{r.count}}”
       - if `{{hasAction}}`
+        - if `{{hasSimilar}}`
         - div role=“option”
           - svg
           - if `{{action.hasDot}}`
@@ -105,19 +115,21 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “Type a name to create one, or start with a Type group. A Task can have one of these.”
     - each `{{starters}}` as `l` “{{l.name}}”
     - button type=“button” “Add starter labels”
-  - if `{{hasAbout}}` “{{about}}”
-  - button type=“button”
-    - svg
-    - “Manage labels…”
+  - if `{{hasAbout}}`
+    - “{{outcome}}”
+    - “{{about}}”
+  - if `{{hasFooter}}`
+    - button type=“button”
+      - svg
+      - “Manage labels…”
 
 ## Copy
 
 ### Template
 
-- “Labels”
-- “Search or create a label”
 - “L”
 - “Clear search”
+- “Labels”
 - “One per Task”
 - “"{{query}}"”
 - “This Workspace has 500 labels, the most it can have. Merge or delete some first.”
@@ -145,31 +157,47 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Tech debt”
 - “Nothing visible changes, but later work gets easier.”
 - “Nobody has looked at this yet. Remove it once someone has.”
-- “UI copy”
 - “Safari”
 - “Bug”
 - “Payouts”
 - “Copy”
+- “Bugs”
+- “Bug:4,Checkout:3,Safari:3,Feature:2,Payouts:2,Needs reproduction on a physical iPhone or iPad:1,Refund:1”
 - “Bug,Safari”
 - “Checkout,Accessibility”
 - “Replaces”
+- “Adds to”
+- “Removes from”
+- “Similar name”
+- “M4 8h8”
+- “M3.5 8.5 6.5 11.5 12.5 4.5”
+- “, on”
+- “Tasks”
 - “, one per Task”
 - “Refunds”
+- “Subscriptions”
 - “Feature”
 - “Improvement”
 - “Refund”
+- “Checkout”
+- “On these Tasks”
 - “On this Task”
 - “Suggested”
 - “Recent”
 - “Other labels”
-- “Checkout”
 - “… including the Apple Pay sheet.”
 - “Matching labels”
 - “Restore”
 - “Create”
-- “Archived”
+- “Archived Nov 12”
 - “M2.500 8a5.500 5.500 0 1 0 1.700-4M2.500 2.500v3h3”
 - “M8 3v10M3 8h10”
+- “Tasks with”
+- “will show”
 - “Adds a new label to this Workspace and puts it on the Task.”
-- “Money returned after a captured payment. Archived by Leen on Nov 12.”
 - “No description”
+- “Merge”
+- “into…”
+- “Search or create a label”
+- “Labels on”
+- “Labels”
