@@ -1,8 +1,10 @@
 //! CLI account commands: `sigo login`, `sigo whoami`, and `sigo logout`.
 
+use sigo_types::secret::SecretString;
 use std::io::{BufRead, IsTerminal};
 use std::path::Path;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 use serde::Serialize;
 use sigo_service_client::account::{AccountSession, AccountUser};
@@ -70,7 +72,7 @@ struct LogoutRecord {
 
 pub(crate) struct ActiveCredential {
     pub(crate) kind: CredentialKind,
-    pub(crate) bearer: String,
+    pub(crate) bearer: SecretString,
 }
 
 pub(crate) struct ResolvedAccount {
@@ -108,7 +110,7 @@ fn validate_pat(raw: &str, next: &str) -> Result<ActiveCredential, CliError> {
     match parse_personal_access_token(raw) {
         Ok(_) => Ok(ActiveCredential {
             kind: CredentialKind::PersonalAccessToken,
-            bearer: raw.to_owned(),
+            bearer: SecretString::new(raw.to_owned()),
         }),
         Err(PersonalAccessTokenError::Malformed) => Err(CliError::new(
             ErrorCode::Failed,
@@ -124,10 +126,10 @@ fn validate_pat(raw: &str, next: &str) -> Result<ActiveCredential, CliError> {
 }
 
 pub(crate) fn read_token_input(
-    token: Option<&str>,
+    token: Option<SecretString>,
     token_stdin: bool,
     command: &str,
-) -> Result<Option<String>, CliError> {
+) -> Result<Option<SecretString>, CliError> {
     if token.is_some() && token_stdin {
         return Err(CliError::new(
             ErrorCode::Usage,
@@ -136,10 +138,10 @@ pub(crate) fn read_token_input(
         ));
     }
     if !token_stdin {
-        return Ok(token.map(ToOwned::to_owned));
+        return Ok(token);
     }
     let trimmed = read_first_line_stdin();
-    if trimmed.is_empty() {
+    if trimmed.expose_secret().is_empty() {
         return Err(CliError::new(
             ErrorCode::Usage,
             "No token on stdin. Pipe a personal access token into the command.",
@@ -149,14 +151,14 @@ pub(crate) fn read_token_input(
     Ok(Some(trimmed))
 }
 
-fn read_first_line_stdin() -> String {
+fn read_first_line_stdin() -> SecretString {
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
         eprint!("Personal access token: ");
     }
-    let mut line = String::new();
+    let mut line = Zeroizing::new(String::new());
     let _ = stdin.lock().read_line(&mut line);
-    line.trim().to_owned()
+    SecretString::new(line.trim().to_owned())
 }
 
 fn map_store_error(err: KeychainError) -> CliError {
@@ -193,7 +195,7 @@ async fn fetch_account_identity(
     client: &ServiceClient,
     credential: &ActiveCredential,
 ) -> Result<AccountSession, CliError> {
-    match client.get_session(&credential.bearer).await {
+    match client.get_session(credential.bearer.expose_secret()).await {
         Ok(Some(session)) => Ok(session),
         Ok(None) | Err(ServiceError::Unauthorized) => {
             let msg = match credential.kind {
@@ -228,32 +230,33 @@ pub(crate) async fn resolve_account(
     check_local: bool,
 ) -> Result<ResolvedAccount, CliError> {
     let service = read_service_origin()?;
-    let (credential, source, receipt_id) = if let Ok(env_token) = std::env::var("SIGO_TOKEN") {
-        (
-            validate_pat(&env_token, "sigo login --help")?,
-            CredentialSource::Environment,
-            None,
-        )
-    } else {
-        let store = AccountCredentialStore::open(state_dir, service.as_str());
-        let saved = store.read().map_err(map_store_error)?;
-        let Some(saved) = saved else {
-            return Err(CliError::new(
-                ErrorCode::SignInRequired,
-                "Sign in to your Sigo account.",
-                "sigo login",
-            ));
+    let (credential, source, receipt_id) =
+        if let Ok(env_token) = std::env::var("SIGO_TOKEN").map(SecretString::new) {
+            (
+                validate_pat(env_token.expose_secret(), "sigo login --help")?,
+                CredentialSource::Environment,
+                None,
+            )
+        } else {
+            let store = AccountCredentialStore::open(state_dir, service.as_str());
+            let saved = store.read().map_err(map_store_error)?;
+            let Some(saved) = saved else {
+                return Err(CliError::new(
+                    ErrorCode::SignInRequired,
+                    "Sign in to your Sigo account.",
+                    "sigo login",
+                ));
+            };
+            let receipt = saved.receipt_id().to_owned();
+            (
+                ActiveCredential {
+                    kind: saved.kind,
+                    bearer: saved.bearer,
+                },
+                CredentialSource::Stored,
+                Some(receipt),
+            )
         };
-        let receipt = saved.receipt_id().to_owned();
-        (
-            ActiveCredential {
-                kind: saved.kind,
-                bearer: saved.bearer,
-            },
-            CredentialSource::Stored,
-            Some(receipt),
-        )
-    };
 
     let client = ServiceClient::new(service.clone()).map_err(|_| {
         CliError::new(
@@ -305,7 +308,7 @@ async fn forget_local_replica_async(
 }
 
 pub fn run_login(
-    token: Option<String>,
+    token: Option<SecretString>,
     token_stdin: bool,
     no_browser: bool,
     output: &mut OutputWriter<'_>,
@@ -314,19 +317,14 @@ pub fn run_login(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(login_async(
-        token.as_deref(),
-        token_stdin,
-        no_browser,
-        output,
-    )) {
+    match rt.block_on(login_async(token, token_stdin, no_browser, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
 }
 
 async fn login_async(
-    token: Option<&str>,
+    token: Option<SecretString>,
     token_stdin: bool,
     no_browser: bool,
     output: &mut OutputWriter<'_>,
@@ -362,7 +360,7 @@ async fn login_async(
     let previous = store.read().map_err(map_store_error)?;
 
     let (credential, account, is_fresh_browser_session) = if let Some(raw_token) = explicit_token {
-        let cred = validate_pat(&raw_token, "sigo login --help")?;
+        let cred = validate_pat(raw_token.expose_secret(), "sigo login --help")?;
         let client = ServiceClient::new(service.clone()).map_err(|_| {
             CliError::new(
                 ErrorCode::Failed,
@@ -417,7 +415,7 @@ async fn login_async(
         Ok(mode) => mode,
         Err(err) => {
             if is_fresh_browser_session {
-                release_session_best_effort(&service, &credential.bearer).await;
+                release_session_best_effort(&service, credential.bearer.expose_secret()).await;
             }
             return Err(err);
         }
@@ -429,9 +427,9 @@ async fn login_async(
 
     if let Some(prev) = previous
         && prev.kind == CredentialKind::Session
-        && prev.bearer != credential.bearer
+        && prev.bearer.expose_secret() != credential.bearer.expose_secret()
     {
-        release_session_best_effort(&service, &prev.bearer).await;
+        release_session_best_effort(&service, prev.bearer.expose_secret()).await;
     }
 
     let text = format!("Signed in as {} ({}).", account.name, account.email);
@@ -513,7 +511,7 @@ async fn logout_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
     if let Some(prev) = previous
         && prev.kind == CredentialKind::Session
     {
-        release_session_best_effort(&service, &prev.bearer).await;
+        release_session_best_effort(&service, prev.bearer.expose_secret()).await;
     }
 
     if std::env::var_os("SIGO_TOKEN").is_some() {

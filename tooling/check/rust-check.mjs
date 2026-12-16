@@ -43,9 +43,25 @@ const scope = scoped ? packages.flatMap((name) => ["-p", name]) : ["--workspace"
  */
 const CHECKS = [
   { tool: "rustfmt", args: ["fmt", ...(scoped ? scope : ["--all"]), "--check"] },
+  // Production code, including build scripts, must not panic.
   {
     tool: "clippy",
-    args: ["clippy", "--locked", ...scope, "--all-targets", "--", "-D", "warnings"],
+    args: ["clippy", "--locked", ...scope, "--lib", "--bins", "--", "-D", "warnings"],
+  },
+  // clippy.toml does not cover helpers outside `#[test]` functions (rust-lang/rust-clippy#13981).
+  {
+    tool: "clippy",
+    args: [
+      "clippy",
+      "--locked",
+      ...scope,
+      "--tests",
+      "--examples",
+      "--",
+      "-D",
+      "warnings",
+      ...["unwrap_used", "expect_used", "panic"].flatMap((lint) => ["-A", `clippy::${lint}`]),
+    ],
   },
   {
     tool: "cargo-nextest",

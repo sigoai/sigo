@@ -24,6 +24,7 @@ use sigo_channel::carrier::{
 use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
+use sigo_types::secret::{SecretBytes, SecretString};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
@@ -32,6 +33,7 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::account_link::AccountLinkError;
 use crate::core_manage::{
@@ -91,11 +93,19 @@ const API_SECURITY_HEADERS: &[(&str, &str)] = &[
 ];
 
 /// Persisted / published local credential file shape (aligned with `@sigo/access/server`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalOwnerInfo {
     pub origin: String,
-    pub secret: String,
+    pub secret: SecretString,
+}
+
+/// Borrowed `local-credential.json` contents, built only when the file is published.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalCredentialFile<'a> {
+    origin: &'a str,
+    secret: &'a str,
 }
 
 /// Live handle to a bound loopback listener before RPC state is attached.
@@ -119,7 +129,7 @@ impl RunningLoopback {
     /// Issues a fresh single-use workbench URL for this running daemon.
     pub fn issue_workbench_url(&self, origin: &str) -> String {
         let token = self.auth.issue_token(now_unix_ms());
-        local_workbench_url(origin, &token)
+        local_workbench_url(origin, token.expose_secret())
     }
 
     /// Closes Local owner auth, removing `local-credential.json` (while preserving `local-owner.key`).
@@ -141,8 +151,8 @@ impl RunningLoopback {
 /// Thread-safe Local owner authentication matching `@sigo/access/server`'s `LocalOwnerAuth`.
 pub struct LocalOwnerAuth {
     state_dir: PathBuf,
-    secret: String,
-    secret_bytes: Vec<u8>,
+    secret: SecretString,
+    secret_bytes: SecretBytes,
     cookie_name: String,
     redeemed: Mutex<HashMap<String, u64>>,
     closed: AtomicBool,
@@ -150,19 +160,22 @@ pub struct LocalOwnerAuth {
 }
 
 impl LocalOwnerAuth {
-    pub fn new(state_dir: PathBuf, secret: String) -> std::io::Result<Self> {
-        if !is_valid_secret(&secret) {
+    pub fn new(state_dir: PathBuf, secret: SecretString) -> std::io::Result<Self> {
+        if !is_valid_secret(secret.expose_secret()) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "Local owner secret must be 43 base64url characters.",
             ));
         }
-        let secret_bytes = BASE64_URL.decode(&secret).map_err(|_| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Local owner secret must be valid base64url.",
-            )
-        })?;
+        let secret_bytes = BASE64_URL
+            .decode(secret.expose_secret())
+            .map(SecretBytes::new)
+            .map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Local owner secret must be valid base64url.",
+                )
+            })?;
         let cookie_name = local_owner_cookie_name(&state_dir);
         Ok(Self {
             state_dir,
@@ -179,7 +192,7 @@ impl LocalOwnerAuth {
         &self.cookie_name
     }
 
-    pub fn secret(&self) -> &str {
+    pub fn secret(&self) -> &SecretString {
         &self.secret
     }
 
@@ -189,21 +202,25 @@ impl LocalOwnerAuth {
             origin: origin.to_owned(),
             secret: self.secret.clone(),
         };
-        let encoded = serde_json::to_string(&info)
-            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+        let encoded = serde_json::to_string(&LocalCredentialFile {
+            origin: &info.origin,
+            secret: info.secret.expose_secret(),
+        })
+        .map(Zeroizing::new)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
         write_private_atomic(&self.state_dir.join(LOCAL_CREDENTIAL_FILE), &encoded)?;
         self.published.store(true, Ordering::Release);
         Ok(info)
     }
 
     /// Signs a fresh single-use token (`<expiresMs>.<nonce>.<HMAC>`).
-    pub fn issue_token(&self, now_ms: u64) -> String {
-        issue_local_owner_token(&self.secret, now_ms)
+    pub fn issue_token(&self, now_ms: u64) -> SecretString {
+        issue_local_owner_token(self.secret.expose_secret(), now_ms)
     }
 
     /// Redeems a single-use token into a signed session cookie value, rejecting invalid, expired,
     /// or replayed tokens.
-    pub fn redeem(&self, token: &str, now_ms: u64) -> Option<String> {
+    pub fn redeem(&self, token: &str, now_ms: u64) -> Option<SecretString> {
         if self.closed.load(Ordering::Acquire) {
             return None;
         }
@@ -225,7 +242,7 @@ impl LocalOwnerAuth {
         }
 
         let payload = format!("{expires_str}.{nonce}");
-        let expected_mac = token_mac(&self.secret_bytes, &payload);
+        let expected_mac = token_mac(self.secret_bytes.expose_secret(), &payload);
         if !constant_time_eq(given_mac.as_bytes(), expected_mac.as_bytes()) {
             return None;
         }
@@ -244,12 +261,12 @@ impl LocalOwnerAuth {
         drop(redeemed);
 
         let session_nonce = BASE64_URL.encode(random_bytes_16());
-        let mac = session_mac(&self.secret_bytes, &session_nonce);
-        Some(format!("{session_nonce}.{mac}"))
+        let mac = session_mac(self.secret_bytes.expose_secret(), &session_nonce);
+        Some(SecretString::new(format!("{session_nonce}.{mac}")))
     }
 
     /// Extracts and verifies this instance's Local owner session from an HTTP `Cookie` header.
-    pub fn verify_cookie(&self, cookie_header: Option<&str>) -> Option<String> {
+    pub fn verify_cookie(&self, cookie_header: Option<&str>) -> Option<SecretString> {
         if self.closed.load(Ordering::Acquire) {
             return None;
         }
@@ -260,7 +277,7 @@ impl LocalOwnerAuth {
             if let Some(value) = trimmed.strip_prefix(&prefix)
                 && self.verify_session(value)
             {
-                return Some(value.to_owned());
+                return Some(SecretString::new(value.to_owned()));
             }
         }
         None
@@ -281,7 +298,7 @@ impl LocalOwnerAuth {
         {
             return false;
         }
-        let expected_mac = session_mac(&self.secret_bytes, nonce);
+        let expected_mac = session_mac(self.secret_bytes.expose_secret(), nonce);
         constant_time_eq(given_mac.as_bytes(), expected_mac.as_bytes())
     }
 
@@ -300,9 +317,12 @@ impl LocalOwnerAuth {
         if !self.published.swap(false, Ordering::AcqRel) {
             return;
         }
-        if read_local_owner_info(&self.state_dir)
-            .is_some_and(|current| current.secret == self.secret)
-        {
+        if read_local_owner_info(&self.state_dir).is_some_and(|current| {
+            constant_time_eq(
+                current.secret.expose_secret().as_bytes(),
+                self.secret.expose_secret().as_bytes(),
+            )
+        }) {
             let _ = fs::remove_file(self.state_dir.join(LOCAL_CREDENTIAL_FILE));
         }
     }
@@ -329,7 +349,7 @@ pub async fn bind_loopback_listener(
     let secret = load_or_create_local_owner_secret(state_dir)?;
     let auth = Arc::new(LocalOwnerAuth::new(state_dir.to_path_buf(), secret)?);
     let info = auth.publish(&origin)?;
-    let initial_url = local_workbench_url(&origin, &auth.issue_token(now_unix_ms()));
+    let initial_url = local_workbench_url(&origin, auth.issue_token(now_unix_ms()).expose_secret());
 
     let assets_dir = resolve_web_assets_dir(state_dir);
     let page_headers = Arc::new(load_page_headers(assets_dir.as_deref()));
@@ -404,22 +424,22 @@ struct GatewayContext {
 
 /// Reads the published `local-credential.json` without creating files.
 pub fn read_local_owner_info(state_dir: &Path) -> Option<LocalOwnerInfo> {
-    let raw = fs::read_to_string(state_dir.join(LOCAL_CREDENTIAL_FILE)).ok()?;
+    let raw = Zeroizing::new(fs::read_to_string(state_dir.join(LOCAL_CREDENTIAL_FILE)).ok()?);
     let info: LocalOwnerInfo = serde_json::from_str(&raw).ok()?;
-    if !is_valid_secret(&info.secret) || !is_loopback_origin(&info.origin) {
+    if !is_valid_secret(info.secret.expose_secret()) || !is_loopback_origin(&info.origin) {
         return None;
     }
     Some(info)
 }
 
 /// Loads or creates the persisted owner-only local signing key (`local-owner.key`, mode `0600`).
-pub fn load_or_create_local_owner_secret(state_dir: &Path) -> std::io::Result<String> {
+pub fn load_or_create_local_owner_secret(state_dir: &Path) -> std::io::Result<SecretString> {
     ensure_private_dir(state_dir)?;
     let path = state_dir.join(LOCAL_OWNER_KEY_FILE);
-    if let Ok(raw) = fs::read_to_string(&path) {
+    if let Ok(raw) = fs::read_to_string(&path).map(Zeroizing::new) {
         let trimmed = raw.trim();
         if is_valid_secret(trimmed) {
-            return Ok(trimmed.to_owned());
+            return Ok(SecretString::new(trimmed.to_owned()));
         }
     }
     let created = random_secret_43();
@@ -431,19 +451,19 @@ pub fn load_or_create_local_owner_secret(state_dir: &Path) -> std::io::Result<St
         Ok(mut file) => {
             #[cfg(unix)]
             file.set_permissions(fs::Permissions::from_mode(0o600))?;
-            file.write_all(created.as_bytes())?;
+            file.write_all(created.expose_secret().as_bytes())?;
             // The key is regenerated or atomically replaced if torn by a crash; skip fsync on the
             // daemon start-to-hello path (ADR-0072).
             Ok(created)
         }
         Err(_) => {
-            if let Ok(raw) = fs::read_to_string(&path) {
+            if let Ok(raw) = fs::read_to_string(&path).map(Zeroizing::new) {
                 let trimmed = raw.trim();
                 if is_valid_secret(trimmed) {
-                    return Ok(trimmed.to_owned());
+                    return Ok(SecretString::new(trimmed.to_owned()));
                 }
             }
-            write_private_atomic(&path, &created)?;
+            write_private_atomic(&path, created.expose_secret())?;
             Ok(created)
         }
     }
@@ -462,13 +482,13 @@ pub fn local_owner_cookie_name(state_dir: &Path) -> String {
 }
 
 /// Signs a single-use Local owner token (`<expiresMs>.<nonce>.<HMAC>`).
-pub fn issue_local_owner_token(secret: &str, now_ms: u64) -> String {
-    let secret_bytes = BASE64_URL.decode(secret).unwrap_or_default();
+pub fn issue_local_owner_token(secret: &str, now_ms: u64) -> SecretString {
+    let secret_bytes = SecretBytes::new(BASE64_URL.decode(secret).unwrap_or_default());
     let expires = now_ms.saturating_add(LOCAL_TOKEN_TTL_MS);
     let nonce = BASE64_URL.encode(random_bytes_16());
     let payload = format!("{expires}.{nonce}");
-    let mac = token_mac(&secret_bytes, &payload);
-    format!("{payload}.{mac}")
+    let mac = token_mac(secret_bytes.expose_secret(), &payload);
+    SecretString::new(format!("{payload}.{mac}"))
 }
 
 /// Formats a Local workbench URL carrying a single-use token.
@@ -1144,18 +1164,18 @@ async fn handle_local_session_http(
 
     #[derive(Deserialize)]
     struct RedeemBody {
-        token: String,
+        token: SecretString,
     }
     let parsed = match serde_json::from_slice::<RedeemBody>(&body) {
-        Ok(v) if v.token.len() <= 200 => v,
+        Ok(v) if v.token.expose_secret().len() <= 200 => v,
         _ => return write_api_error(stream, "400 Bad Request", "invalid_request", None).await,
     };
 
-    let Some(session) = ctx.auth.redeem(&parsed.token, now_unix_ms()) else {
+    let Some(session) = ctx.auth.redeem(parsed.token.expose_secret(), now_unix_ms()) else {
         return write_api_error(stream, "403 Forbidden", "invalid_token", None).await;
     };
 
-    let cookie = ctx.auth.set_cookie_header(&session);
+    let cookie = ctx.auth.set_cookie_header(session.expose_secret());
     let mut headers: Vec<(&str, &str)> = API_SECURITY_HEADERS.to_vec();
     headers.push(("Set-Cookie", &cookie));
     write_http_response(
@@ -1269,7 +1289,7 @@ async fn handle_account_link_http(
     struct LinkBody {
         service: String,
         #[serde(default)]
-        bearer: Option<String>,
+        bearer: Option<SecretString>,
     }
     let Ok(parsed) = serde_json::from_slice::<LinkBody>(body) else {
         return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
@@ -1278,7 +1298,10 @@ async fn handle_account_link_http(
         .rpc_state
         .streams
         .account_linker()
-        .link(&parsed.service, parsed.bearer.as_deref())
+        .link(
+            &parsed.service,
+            parsed.bearer.as_ref().map(SecretString::expose_secret),
+        )
         .await
     {
         Ok(resp) => {
@@ -1826,11 +1849,11 @@ fn random_bytes_16() -> [u8; 16] {
     Uuid::new_v4().into_bytes()
 }
 
-fn random_secret_43() -> String {
-    let mut bytes = [0u8; 32];
+fn random_secret_43() -> SecretString {
+    let mut bytes = Zeroizing::new([0u8; 32]);
     bytes[..16].copy_from_slice(&random_bytes_16());
     bytes[16..].copy_from_slice(&random_bytes_16());
-    BASE64_URL.encode(bytes)
+    SecretString::new(BASE64_URL.encode(bytes.as_slice()))
 }
 
 fn is_base64url(s: &str) -> bool {
@@ -1861,7 +1884,7 @@ fn is_valid_feature_name(s: &str) -> bool {
 /// Pure-Rust RFC 2104 HMAC-SHA256 using `sha2::Sha256` (zero `aws-lc-rs` on daemon startup).
 fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     const BLOCK_SIZE: usize = 64;
-    let mut key_block = [0u8; BLOCK_SIZE];
+    let mut key_block = Zeroizing::new([0u8; BLOCK_SIZE]);
     if key.len() > BLOCK_SIZE {
         let hashed = Sha256::digest(key);
         key_block[..32].copy_from_slice(&hashed);
@@ -1869,20 +1892,20 @@ fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
         key_block[..key.len()].copy_from_slice(key);
     }
 
-    let mut ipad = [0x36u8; BLOCK_SIZE];
-    let mut opad = [0x5cu8; BLOCK_SIZE];
+    let mut ipad = Zeroizing::new([0x36u8; BLOCK_SIZE]);
+    let mut opad = Zeroizing::new([0x5cu8; BLOCK_SIZE]);
     for i in 0..BLOCK_SIZE {
         ipad[i] ^= key_block[i];
         opad[i] ^= key_block[i];
     }
 
     let mut inner = Sha256::new();
-    inner.update(ipad);
+    inner.update(ipad.as_slice());
     inner.update(message);
     let inner_hash = inner.finalize();
 
     let mut outer = Sha256::new();
-    outer.update(opad);
+    outer.update(opad.as_slice());
     outer.update(inner_hash);
     outer.finalize().into()
 }
@@ -2076,7 +2099,7 @@ mod tests {
     fn single_use_token_redemption_and_persisted_cookie_across_restarts() {
         let dir = PathBuf::from("/tmp").join(format!("sigo-lo-auth-{}", Uuid::new_v4()));
         let secret = load_or_create_local_owner_secret(&dir).unwrap();
-        assert_eq!(secret.len(), 43);
+        assert_eq!(secret.expose_secret().len(), 43);
         #[cfg(unix)]
         {
             let mode = fs::metadata(dir.join(LOCAL_OWNER_KEY_FILE))
@@ -2092,17 +2115,22 @@ mod tests {
         let now = 1_750_000_000_000u64;
         let token = auth1.issue_token(now);
 
-        let session = auth1.redeem(&token, now + 1000).expect("first redeem");
+        let session = auth1
+            .redeem(token.expose_secret(), now + 1000)
+            .expect("first redeem");
         // Replay rejected.
-        assert!(auth1.redeem(&token, now + 1001).is_none());
+        assert!(auth1.redeem(token.expose_secret(), now + 1001).is_none());
         // Expired token rejected.
         let expired = auth1.issue_token(now - LOCAL_TOKEN_TTL_MS - 1000);
-        assert!(auth1.redeem(&expired, now).is_none());
+        assert!(auth1.redeem(expired.expose_secret(), now).is_none());
 
-        let cookie_header = format!("{}={session}", auth1.cookie_name());
+        let cookie_header = format!("{}={}", auth1.cookie_name(), session.expose_secret());
         assert_eq!(
-            auth1.verify_cookie(Some(&cookie_header)),
-            Some(session.clone())
+            auth1
+                .verify_cookie(Some(&cookie_header))
+                .unwrap()
+                .expose_secret(),
+            session.expose_secret()
         );
 
         // Close first instance: credential file removed, key file persists.
@@ -2112,14 +2140,20 @@ mod tests {
 
         // Restarted daemon loads same key -> old cookie remains valid!
         let reloaded = load_or_create_local_owner_secret(&dir).unwrap();
-        assert_eq!(reloaded, secret);
+        assert_eq!(reloaded.expose_secret(), secret.expose_secret());
         let auth2 = LocalOwnerAuth::new(dir.clone(), reloaded).unwrap();
-        assert_eq!(auth2.verify_cookie(Some(&cookie_header)), Some(session));
+        assert_eq!(
+            auth2
+                .verify_cookie(Some(&cookie_header))
+                .unwrap()
+                .expose_secret(),
+            session.expose_secret()
+        );
 
         // Rotating key invalidates old cookie.
         fs::remove_file(dir.join(LOCAL_OWNER_KEY_FILE)).unwrap();
         let rotated = load_or_create_local_owner_secret(&dir).unwrap();
-        assert_ne!(rotated, secret);
+        assert_ne!(rotated.expose_secret(), secret.expose_secret());
         let auth3 = LocalOwnerAuth::new(dir.clone(), rotated).unwrap();
         assert!(auth3.verify_cookie(Some(&cookie_header)).is_none());
 

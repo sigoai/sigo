@@ -17,7 +17,9 @@ use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_store::{enforce_private_file_mode, ensure_private_dir};
+use sigo_types::secret::{SecretBytes, SecretKey32, SecretString};
 use url::Url;
+use zeroize::Zeroizing;
 
 const VAULT_KEY_FILENAME: &str = "routines-vault.key";
 
@@ -46,13 +48,13 @@ struct EncryptedVaultEnvelope {
 
 /// Environment-local AES-256-GCM vault encrypting webhook X25519 private keys and optional HMAC
 /// secrets at rest inside `bots.sqlite` (`routines-vault.key`, `0600`).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct RoutineVault {
-    master_key: [u8; 32],
+    master_key: SecretKey32,
 }
 
 impl RoutineVault {
-    pub fn from_bytes(master_key: [u8; 32]) -> Self {
+    pub fn from_bytes(master_key: SecretKey32) -> Self {
         Self { master_key }
     }
 
@@ -61,30 +63,30 @@ impl RoutineVault {
         ensure_private_dir(state_dir).map_err(|e| format!("create state dir: {e}"))?;
         let key_path = state_dir.join(VAULT_KEY_FILENAME);
         if key_path.exists() {
-            let raw = fs::read(&key_path).map_err(|e| format!("read routines-vault.key: {e}"))?;
-            if raw.len() == 32 {
-                let mut key = [0u8; 32];
-                key.copy_from_slice(&raw);
-                return Ok(Self { master_key: key });
+            let raw = fs::read(&key_path)
+                .map(Zeroizing::new)
+                .map_err(|e| format!("read routines-vault.key: {e}"))?;
+            if let Ok(master_key) = SecretKey32::try_from(raw.as_slice()) {
+                return Ok(Self { master_key });
             }
             if let Ok(text) = std::str::from_utf8(&raw)
-                && let Ok(decoded) = URL_SAFE_NO_PAD.decode(text.trim())
-                && decoded.len() == 32
+                && let Ok(decoded) = URL_SAFE_NO_PAD.decode(text.trim()).map(Zeroizing::new)
+                && let Ok(master_key) = SecretKey32::try_from(decoded.as_slice())
             {
-                let mut key = [0u8; 32];
-                key.copy_from_slice(&decoded);
-                return Ok(Self { master_key: key });
+                return Ok(Self { master_key });
             }
             return Err("Corrupted routines-vault.key length.".to_owned());
         }
         let rng = SystemRandom::new();
-        let mut key = [0u8; 32];
-        rng.fill(&mut key)
-            .map_err(|_| "failed to generate routine vault key".to_owned())?;
-        fs::write(&key_path, key).map_err(|e| format!("write routines-vault.key: {e}"))?;
+        let master_key = SecretKey32::try_init(|key| {
+            rng.fill(key)
+                .map_err(|_| "failed to generate routine vault key".to_owned())
+        })?;
+        fs::write(&key_path, master_key.expose_secret())
+            .map_err(|e| format!("write routines-vault.key: {e}"))?;
         enforce_private_file_mode(&key_path)
             .map_err(|e| format!("chmod routines-vault.key: {e}"))?;
-        Ok(Self { master_key: key })
+        Ok(Self { master_key })
     }
 
     pub fn encrypt(&self, plaintext: &str) -> Result<String, String> {
@@ -93,7 +95,7 @@ impl RoutineVault {
         rng.fill(&mut iv)
             .map_err(|_| "failed to generate vault IV".to_owned())?;
 
-        let unbound = UnboundKey::new(&AES_256_GCM, &self.master_key)
+        let unbound = UnboundKey::new(&AES_256_GCM, self.master_key.expose_secret())
             .map_err(|_| "invalid vault AES key".to_owned())?;
         let key = LessSafeKey::new(unbound);
         let mut buf = plaintext.as_bytes().to_vec();
@@ -110,7 +112,7 @@ impl RoutineVault {
         serde_json::to_string(&envelope).map_err(|e| format!("encode vault envelope: {e}"))
     }
 
-    pub fn decrypt(&self, envelope_json: &str) -> Result<String, String> {
+    pub fn decrypt(&self, envelope_json: &str) -> Result<SecretString, String> {
         let envelope: EncryptedVaultEnvelope = serde_json::from_str(envelope_json)
             .map_err(|e| format!("parse vault envelope: {e}"))?;
         if envelope.v != 1 {
@@ -130,16 +132,22 @@ impl RoutineVault {
         }
         let mut ct = URL_SAFE_NO_PAD
             .decode(&envelope.ct)
+            .map(Zeroizing::new)
             .map_err(|_| "invalid vault ciphertext".to_owned())?;
         ct.extend_from_slice(&tag_bytes);
 
-        let unbound = UnboundKey::new(&AES_256_GCM, &self.master_key)
+        let unbound = UnboundKey::new(&AES_256_GCM, self.master_key.expose_secret())
             .map_err(|_| "invalid vault AES key".to_owned())?;
         let key = LessSafeKey::new(unbound);
         let plain = key
-            .open_in_place(Nonce::assume_unique_for_key(iv), Aad::empty(), &mut ct)
+            .open_in_place(
+                Nonce::assume_unique_for_key(iv),
+                Aad::empty(),
+                ct.as_mut_slice(),
+            )
             .map_err(|_| "vault AES-GCM open failed".to_owned())?;
-        String::from_utf8(plain.to_vec())
+        std::str::from_utf8(plain)
+            .map(|text| SecretString::new(text.to_owned()))
             .map_err(|_| "vault plaintext is not valid UTF-8".to_owned())
     }
 }
@@ -147,10 +155,10 @@ impl RoutineVault {
 /// Generated X25519 + token material for a newly created or rotated Webhook endpoint.
 #[derive(Debug, Clone)]
 pub struct GeneratedWebhookCrypto {
-    pub raw_token: String,
+    pub raw_token: SecretString,
     pub token_hash: String,
     pub ingress_public_key: String,
-    pub ingress_private_key_pkcs8_b64: String,
+    pub ingress_private_key_pkcs8_b64: SecretString,
 }
 
 /// RFC 8410 PKCS#8 v1 DER prefix for a 32-byte X25519 private key (OID 1.3.101.110),
@@ -159,8 +167,8 @@ const X25519_PKCS8_PREFIX: [u8; 16] = [
     0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20,
 ];
 
-fn encode_x25519_pkcs8(raw_private_key: &[u8; 32]) -> [u8; 48] {
-    let mut der = [0u8; 48];
+fn encode_x25519_pkcs8(raw_private_key: &[u8; 32]) -> Zeroizing<[u8; 48]> {
+    let mut der = Zeroizing::new([0u8; 48]);
     der[..16].copy_from_slice(&X25519_PKCS8_PREFIX);
     der[16..].copy_from_slice(raw_private_key);
     der
@@ -182,27 +190,31 @@ fn import_x25519_private_key(pkcs8_der: &[u8]) -> Result<PrivateKey, String> {
 /// Generates a fresh `wh_<32-char>` token, its SHA-256 hex digest, and a reusable X25519 key pair.
 pub fn generate_webhook_crypto_material() -> Result<GeneratedWebhookCrypto, String> {
     let rng = SystemRandom::new();
-    let mut token_bytes = [0u8; 24];
-    rng.fill(&mut token_bytes)
+    let mut token_bytes = Zeroizing::new([0u8; 24]);
+    rng.fill(token_bytes.as_mut_slice())
         .map_err(|_| "failed to generate webhook token".to_owned())?;
-    let raw_token = format!("wh_{}", URL_SAFE_NO_PAD.encode(token_bytes));
-    let token_hash = sha256_hex(raw_token.as_bytes());
+    let raw_token = SecretString::new(format!(
+        "wh_{}",
+        URL_SAFE_NO_PAD.encode(token_bytes.as_slice())
+    ));
+    let token_hash = sha256_hex(raw_token.expose_secret().as_bytes());
 
-    let mut raw_private = [0u8; 32];
-    rng.fill(&mut raw_private)
-        .map_err(|_| "failed to generate X25519 private key".to_owned())?;
-    let private_key = PrivateKey::from_private_key(&X25519, &raw_private)
+    let raw_private = SecretKey32::try_init(|key| {
+        rng.fill(key)
+            .map_err(|_| "failed to generate X25519 private key".to_owned())
+    })?;
+    let private_key = PrivateKey::from_private_key(&X25519, raw_private.expose_secret())
         .map_err(|_| "X25519 keygen failed".to_owned())?;
     let public_key = private_key
         .compute_public_key()
         .map_err(|_| "X25519 compute_public_key failed".to_owned())?;
-    let pkcs8 = encode_x25519_pkcs8(&raw_private);
+    let pkcs8 = encode_x25519_pkcs8(raw_private.expose_secret());
 
     Ok(GeneratedWebhookCrypto {
         raw_token,
         token_hash,
         ingress_public_key: URL_SAFE_NO_PAD.encode(public_key.as_ref()),
-        ingress_private_key_pkcs8_b64: BASE64_STD.encode(pkcs8),
+        ingress_private_key_pkcs8_b64: SecretString::new(BASE64_STD.encode(pkcs8.as_slice())),
     })
 }
 
@@ -235,7 +247,7 @@ impl KeyType for DerivedLen {
 }
 
 struct BoxKeyMaterial {
-    aes_key: [u8; 32],
+    aes_key: SecretKey32,
     iv: [u8; 12],
     aad: Vec<u8>,
 }
@@ -259,12 +271,12 @@ fn derive_box_key_iv_aad(
     let okm = prk
         .expand(&info_slices, DerivedLen(44))
         .map_err(|_| "HKDF expand failed".to_owned())?;
-    let mut derived = [0u8; 44];
-    okm.fill(&mut derived)
+    let mut derived = Zeroizing::new([0u8; 44]);
+    okm.fill(derived.as_mut_slice())
         .map_err(|_| "HKDF fill failed".to_owned())?;
 
-    let mut key = [0u8; 32];
-    key.copy_from_slice(&derived[..32]);
+    let aes_key = SecretKey32::try_from(&derived[..32])
+        .map_err(|_| "HKDF output has the wrong length".to_owned())?;
     let mut iv = [0u8; 12];
     iv.copy_from_slice(&derived[32..44]);
 
@@ -274,11 +286,7 @@ fn derive_box_key_iv_aad(
     aad.extend_from_slice(recipient_public);
     aad.extend_from_slice(route_id.as_bytes());
 
-    Ok(BoxKeyMaterial {
-        aes_key: key,
-        iv,
-        aad,
-    })
+    Ok(BoxKeyMaterial { aes_key, iv, aad })
 }
 
 /// Unseals a webhook box using the endpoint's X25519 PKCS#8 private key, matching `openWebhookPayload`
@@ -294,8 +302,9 @@ pub fn open_webhook_payload(
     }
     let pkcs8_der = BASE64_STD
         .decode(private_key_pkcs8_b64)
+        .map(SecretBytes::new)
         .map_err(|_| "invalid X25519 PKCS#8 base64".to_owned())?;
-    let private_key = import_x25519_private_key(&pkcs8_der)?;
+    let private_key = import_x25519_private_key(pkcs8_der.expose_secret())?;
 
     let epk_bytes = URL_SAFE_NO_PAD
         .decode(&sealed_box.epk)
@@ -312,15 +321,20 @@ pub fn open_webhook_payload(
         &private_key,
         peer_pub,
         "X25519 key agreement failed".to_owned(),
-        |secret| Ok(secret.to_vec()),
+        |secret| Ok(SecretBytes::new(secret.to_vec())),
     )?;
 
-    let material = derive_box_key_iv_aad(&shared_secret, &epk_bytes, &recipient_bytes, route_id)?;
+    let material = derive_box_key_iv_aad(
+        shared_secret.expose_secret(),
+        &epk_bytes,
+        &recipient_bytes,
+        route_id,
+    )?;
 
     let mut ciphertext = URL_SAFE_NO_PAD
         .decode(&sealed_box.ciphertext)
         .map_err(|_| "invalid sealed box ciphertext".to_owned())?;
-    let unbound = UnboundKey::new(&AES_256_GCM, &material.aes_key)
+    let unbound = UnboundKey::new(&AES_256_GCM, material.aes_key.expose_secret())
         .map_err(|_| "invalid AES-GCM key".to_owned())?;
     let key = LessSafeKey::new(unbound);
     let plaintext = key
@@ -367,13 +381,18 @@ pub fn seal_webhook_payload(
         &ephemeral,
         peer_pub,
         "X25519 key agreement failed".to_owned(),
-        |secret| Ok(secret.to_vec()),
+        |secret| Ok(SecretBytes::new(secret.to_vec())),
     )?;
 
-    let material = derive_box_key_iv_aad(&shared_secret, epk.as_ref(), &recipient_bytes, route_id)?;
+    let material = derive_box_key_iv_aad(
+        shared_secret.expose_secret(),
+        epk.as_ref(),
+        &recipient_bytes,
+        route_id,
+    )?;
 
     let mut buf = serde_json::to_vec(payload).map_err(|e| format!("encode payload: {e}"))?;
-    let unbound = UnboundKey::new(&AES_256_GCM, &material.aes_key)
+    let unbound = UnboundKey::new(&AES_256_GCM, material.aes_key.expose_secret())
         .map_err(|_| "invalid AES-GCM key".to_owned())?;
     let key = LessSafeKey::new(unbound);
     key.seal_in_place_append_tag(
@@ -634,14 +653,17 @@ mod tests {
         assert!(parsed["ct"].is_string());
 
         let reloaded = RoutineVault::load_or_create(&dir).unwrap();
-        assert_eq!(reloaded.decrypt(&ct).unwrap(), "super-secret-value");
+        assert_eq!(
+            reloaded.decrypt(&ct).unwrap().expose_secret(),
+            "super-secret-value"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn sealed_webhook_roundtrip_and_aad_binding() {
         let mat = generate_webhook_crypto_material().unwrap();
-        assert!(mat.raw_token.starts_with("wh_"));
+        assert!(mat.raw_token.expose_secret().starts_with("wh_"));
         assert_eq!(mat.token_hash.len(), 64);
         assert_eq!(mat.ingress_public_key.len(), 43);
 
@@ -658,7 +680,7 @@ mod tests {
         };
         let boxed = seal_webhook_payload(&mat.ingress_public_key, route_id, &env).unwrap();
         let opened = open_webhook_payload(
-            &mat.ingress_private_key_pkcs8_b64,
+            mat.ingress_private_key_pkcs8_b64.expose_secret(),
             &mat.ingress_public_key,
             route_id,
             &boxed,
@@ -670,7 +692,7 @@ mod tests {
         // Wrong route_id fails AAD verification.
         assert!(
             open_webhook_payload(
-                &mat.ingress_private_key_pkcs8_b64,
+                mat.ingress_private_key_pkcs8_b64.expose_secret(),
                 &mat.ingress_public_key,
                 "99999999-2222-4333-8444-555555555555",
                 &boxed,

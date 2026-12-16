@@ -32,6 +32,7 @@ use sigo_protocol::{
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_service_client::webhooks::SealedWebhookDeliveryJson;
+use sigo_types::secret::SecretString;
 use url::Url;
 use uuid::Uuid;
 
@@ -795,7 +796,7 @@ impl RoutinesServiceState {
             ciphertext: sealed_box.ciphertext,
         };
         let plaintext = match open_webhook_payload(
-            &endpoint.ingress_private_key_pkcs8_b64,
+            endpoint.ingress_private_key_pkcs8_b64.expose_secret(),
             &endpoint.ingress_public_key,
             &endpoint.route_id,
             &wire_box,
@@ -823,7 +824,7 @@ impl RoutinesServiceState {
             && verify_webhook_hmac(
                 &raw_body_bytes,
                 &plaintext.headers,
-                secret,
+                secret.expose_secret(),
                 endpoint.hmac_header.as_deref(),
             )
             .is_err()
@@ -1868,7 +1869,8 @@ impl RoutinesServiceState {
                     self.relay.default_hooks_origin()
                 };
                 let crypto = generate_webhook_crypto_material().map_err(internal_err)?;
-                let one_time_url = build_webhook_ingress_url(&url_origin, &crypto.raw_token);
+                let one_time_url =
+                    build_webhook_ingress_url(&url_origin, crypto.raw_token.expose_secret());
                 let relay_registered = self
                     .relay
                     .register_route(
@@ -1879,7 +1881,8 @@ impl RoutinesServiceState {
                         crypto.token_hash.clone(),
                     )
                     .await;
-                let hmac_secret = (!wh.hmac_secret.is_empty()).then(|| wh.hmac_secret.clone());
+                let hmac_secret =
+                    (!wh.hmac_secret.is_empty()).then(|| SecretString::new(wh.hmac_secret.clone()));
                 let hmac_header =
                     (!wh.hmac_header.trim().is_empty()).then(|| wh.hmac_header.trim().to_owned());
 
@@ -1977,7 +1980,7 @@ impl RoutinesServiceState {
                 };
 
                 let hmac_secret = if !wh.hmac_secret.is_empty() {
-                    Some(wh.hmac_secret.clone())
+                    Some(SecretString::new(wh.hmac_secret.clone()))
                 } else {
                     prev.as_ref().and_then(|p| p.hmac_secret.clone())
                 };
@@ -1990,7 +1993,8 @@ impl RoutinesServiceState {
                 if rotate {
                     let route_id = Uuid::new_v4().to_string();
                     let crypto = generate_webhook_crypto_material().map_err(internal_err)?;
-                    let one_time_url = build_webhook_ingress_url(&url_origin, &crypto.raw_token);
+                    let one_time_url =
+                        build_webhook_ingress_url(&url_origin, crypto.raw_token.expose_secret());
                     let relay_registered = self
                         .relay
                         .register_route(

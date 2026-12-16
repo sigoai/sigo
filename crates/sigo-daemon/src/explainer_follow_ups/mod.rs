@@ -183,7 +183,7 @@ async fn tick(state: &DaemonRpcState) -> Result<bool, Box<dyn std::error::Error 
     let Some(pkcs8) = &link.identity_pkcs8 else {
         return Ok(false);
     };
-    let signer = EnvironmentSigner::from_pkcs8(pkcs8)?;
+    let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret())?;
     let client = ServiceClient::with_timeout(
         ServiceOrigin::parse(&link.service_origin)?,
         Duration::from_secs(12),

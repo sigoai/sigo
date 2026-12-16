@@ -1,5 +1,6 @@
 //! Local CLI state helpers for `environment.sqlite` and best-effort replica cleanup.
 
+use sigo_types::secret::SecretBytes;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -185,32 +186,36 @@ pub fn load_or_create_relay_identity(state_dir: &Path) -> Result<EnvironmentSign
     )
     .map_err(|err| err.to_string())?;
 
-    let existing: Option<Vec<u8>> = conn
+    let existing = conn
         .query_row(
             "SELECT secret FROM relay_identity WHERE singleton = 1",
             [],
-            |row| row.get(0),
+            |row| row.get(0).map(SecretBytes::new),
         )
         .ok();
     if let Some(secret) = existing {
-        return EnvironmentSigner::from_pkcs8(&secret).map_err(|err| err.to_string());
+        return EnvironmentSigner::from_pkcs8(secret.expose_secret())
+            .map_err(|err| err.to_string());
     }
 
     let generated = EnvironmentSigner::generate().map_err(|err| err.to_string())?;
     conn.execute(
         "INSERT OR IGNORE INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-        params![generated.pkcs8_der(), generated.public_key_b64u()],
+        params![
+            generated.pkcs8_der().expose_secret(),
+            generated.public_key_b64u()
+        ],
     )
     .map_err(|err| err.to_string())?;
 
-    let stored_secret: Vec<u8> = conn
+    let stored_secret = conn
         .query_row(
             "SELECT secret FROM relay_identity WHERE singleton = 1",
             [],
-            |row| row.get(0),
+            |row| row.get(0).map(SecretBytes::new),
         )
         .map_err(|err| err.to_string())?;
-    EnvironmentSigner::from_pkcs8(&stored_secret).map_err(|err| err.to_string())
+    EnvironmentSigner::from_pkcs8(stored_secret.expose_secret()).map_err(|err| err.to_string())
 }
 
 pub fn load_or_create_channel_key_certificate(
@@ -272,7 +277,7 @@ pub fn load_or_create_channel_key_certificate(
         params![
             pin,
             cert.not_after,
-            channel_key.pkcs8_der(),
+            channel_key.pkcs8_der().expose_secret(),
             cert_json,
             rotate_at
         ],

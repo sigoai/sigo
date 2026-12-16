@@ -1,0 +1,8 @@
+# Covers `#[test]` functions and `#[cfg(test)]` modules only; helpers in `tests/` need the relaxed
+# test pass in tooling/check/rust-check.mjs (rust-lang/rust-clippy#13981, ADR-0080).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+# Keeps async state machines small for the resident Host daemon memory budget.
+future-size-threshold = 8192

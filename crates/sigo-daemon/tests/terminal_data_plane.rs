@@ -173,9 +173,9 @@ fn contains_marker(bytes: &[u8], marker: &[u8]) -> bool {
 
 async fn redeem_loopback_cookie(state_dir: &Path, origin: &str) -> String {
     let info = read_local_owner_info(state_dir).expect("local credential published");
-    let token = issue_local_owner_token(&info.secret, now_unix_ms());
+    let token = issue_local_owner_token(info.secret.expose_secret(), now_unix_ms());
     let addr = origin.strip_prefix("http://").expect("http origin");
-    let body = serde_json::json!({ "token": token }).to_string();
+    let body = serde_json::json!({ "token": token.expose_secret() }).to_string();
     let req = format!(
         "POST /api/local/session HTTP/1.1\r\nHost: {addr}\r\nOrigin: {origin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()

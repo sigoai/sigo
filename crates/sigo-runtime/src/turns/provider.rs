@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sigo_types::secret::SecretString;
 use tokio::sync::{mpsc, watch};
 
 pub use super::adapters::format_prompt_payload;
@@ -91,7 +92,7 @@ pub enum ResolvedBrainTarget {
         provider: String,
         protocol: String,
         base_url: String,
-        api_key: String,
+        api_key: SecretString,
         model_id: String,
     },
 }
@@ -147,7 +148,14 @@ pub async fn invoke_brain_provider(
             ..
         } => {
             invoke_http_provider(
-                &req, &provider, &protocol, &base_url, &api_key, &model_id, event_tx, cancel_rx,
+                &req,
+                &provider,
+                &protocol,
+                &base_url,
+                api_key.expose_secret(),
+                &model_id,
+                event_tx,
+                cancel_rx,
             )
             .await
         }

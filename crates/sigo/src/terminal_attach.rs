@@ -447,7 +447,7 @@ async fn prepare_attach_target(
         _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
             return Ok(PreparedAttach::Cancelled);
         }
-        res = probe_client.fetch_cloud_environment_status(&catalog.bearer, &entry.computer.id) => res,
+        res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), &entry.computer.id) => res,
     };
 
     let mut status = match status_res {
@@ -515,7 +515,7 @@ async fn prepare_attach_target(
                 return Err(cloud_timeout_error());
             }
             res = wake_client.wake_cloud_environment(
-                &catalog.bearer,
+                catalog.bearer.expose_secret(),
                 &entry.computer.id,
                 Some("terminal_attach"),
                 Some(&generation),
@@ -620,7 +620,7 @@ async fn prepare_attach_target(
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
                 return Err(cloud_timeout_error());
             }
-            res = probe_client.fetch_cloud_environment_status(&catalog.bearer, &entry.computer.id) => res,
+            res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), &entry.computer.id) => res,
         };
         match refreshed {
             Ok(st) if st.environment_id == entry.computer.id => status = st,

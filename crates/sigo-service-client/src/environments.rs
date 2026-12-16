@@ -1,10 +1,10 @@
 //! Environment links, channel-key rotation, link-status checks, bootstrap grants,
 //! and `Sigo-Environment` signed HTTP requests.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, ETAG, IF_MATCH};
 use serde::{Deserialize, Serialize};
+use sigo_types::secret::SecretString;
+use sigo_types::time::{Clock, SystemClock};
 
 use crate::ServiceClient;
 use crate::error::{ServiceError, ServiceResult};
@@ -127,7 +127,7 @@ struct BootstrapGrantRequest<'a> {
 
 #[derive(Deserialize)]
 struct BootstrapGrantResponse {
-    grant: String,
+    grant: SecretString,
 }
 
 pub fn format_etag(generation: &str) -> String {
@@ -140,13 +140,6 @@ pub fn parse_etag(etag: &str) -> Option<String> {
         return None;
     }
     Some(inner.to_owned())
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 impl ServiceClient {
@@ -377,7 +370,7 @@ impl ServiceClient {
         bearer: &str,
         environment_id: &str,
         device_key: &DeviceKeyJwk,
-    ) -> ServiceResult<String> {
+    ) -> ServiceResult<SecretString> {
         let url = self.endpoint(&format!(
             "{ACCOUNT_ENVIRONMENTS_PATH}/{environment_id}/grant"
         ))?;
@@ -394,7 +387,7 @@ impl ServiceClient {
                     .json()
                     .await
                     .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
-                if body.grant.is_empty() || body.grant.len() > 4096 {
+                if !(1..=4096).contains(&body.grant.expose_secret().len()) {
                     return Err(ServiceError::InvalidResponse(
                         "invalid bootstrap grant length".to_owned(),
                     ));
@@ -433,7 +426,7 @@ impl ServiceClient {
             method.as_str(),
             url.path(),
             &body,
-            now_unix_ms(),
+            SystemClock.now().0,
         )?;
         let mut req = self
             .http()

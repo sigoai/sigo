@@ -90,7 +90,7 @@ async fn request(url: &Url) -> Result<reqwest::Response, CaptureError> {
         .timeout(FETCH_TIMEOUT)
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .use_preconfigured_tls(tls_config().clone());
+        .use_preconfigured_tls(tls_config(url)?.clone());
     let addresses = match url.host() {
         Some(Host::Ipv4(ip)) => vec![SocketAddr::new(ip.into(), port)],
         Some(Host::Ipv6(ip)) => vec![SocketAddr::new(ip.into(), port)],
@@ -149,18 +149,20 @@ fn has_permanent_connection_error(error: &reqwest::Error) -> bool {
     false
 }
 
-fn tls_config() -> &'static rustls::ClientConfig {
-    static CONFIG: OnceLock<rustls::ClientConfig> = OnceLock::new();
-    CONFIG.get_or_init(|| {
+fn tls_config(url: &Url) -> Result<&'static rustls::ClientConfig, CaptureError> {
+    static CONFIG: OnceLock<Result<rustls::ClientConfig, rustls::Error>> = OnceLock::new();
+    let config = CONFIG.get_or_init(|| {
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("valid default TLS protocol versions")
+        Ok(rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()?
             .with_root_certificates(roots)
-            .with_no_client_auth()
-    })
+            .with_no_client_auth())
+    });
+    config
+        .as_ref()
+        .map_err(|_| resource_error(url.as_str(), "TLS is not available"))
 }
 
 async fn read_resource(

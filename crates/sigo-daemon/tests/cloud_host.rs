@@ -64,7 +64,7 @@ fn seed_environment_sqlite(
     .unwrap();
     conn.execute(
         "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-        params![signer.pkcs8_der(), signer.public_key_b64u()],
+        params![signer.pkcs8_der().expose_secret(), signer.public_key_b64u()],
     )
     .unwrap();
 }

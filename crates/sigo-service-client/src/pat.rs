@@ -2,6 +2,10 @@
 //!
 //! Format: `sigo_pat_` + 30 base62 random chars + 6 base62 IEEE CRC32 checksum chars (45 chars).
 
+use sigo_types::secret::SecretString;
+
+use crate::error::{ServiceError, ServiceResult};
+
 pub const PERSONAL_ACCESS_TOKEN_PREFIX: &str = "sigo_pat_";
 const RANDOM_LENGTH: usize = 30;
 const CHECKSUM_LENGTH: usize = 6;
@@ -47,8 +51,7 @@ fn encode_checksum(random: &str) -> String {
         out[idx] = BASE62[(value % 62) as usize];
         value /= 62;
     }
-    // SAFETY: `BASE62` contains only ASCII bytes.
-    String::from_utf8(out.to_vec()).expect("base62 is valid ASCII")
+    out.iter().copied().map(char::from).collect()
 }
 
 /// Validates shape and CRC32 checksum locally without contacting the Service.
@@ -99,14 +102,15 @@ pub fn personal_access_token_expiry_warning(
 }
 
 /// Generates a syntactically valid personal access token with a valid CRC32 checksum.
-pub fn generate_personal_access_token() -> String {
+pub fn generate_personal_access_token() -> ServiceResult<SecretString> {
     use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 
     let rng = SystemRandom::new();
     let mut random = String::with_capacity(RANDOM_LENGTH);
     let mut buf = [0u8; 32];
     while random.len() < RANDOM_LENGTH {
-        rng.fill(&mut buf).expect("system RNG failed");
+        rng.fill(&mut buf)
+            .map_err(|_| ServiceError::Crypto("system random source failed".to_owned()))?;
         for byte in buf {
             if byte >= 248 {
                 continue;
@@ -117,10 +121,10 @@ pub fn generate_personal_access_token() -> String {
             }
         }
     }
-    format!(
+    Ok(SecretString::new(format!(
         "{PERSONAL_ACCESS_TOKEN_PREFIX}{random}{}",
         encode_checksum(&random)
-    )
+    )))
 }
 
 #[cfg(test)]
@@ -138,11 +142,11 @@ mod tests {
         let parsed = parse_personal_access_token(&token).unwrap();
         assert_eq!(parsed.display_prefix, "sigo_pat_0000");
 
-        let generated = generate_personal_access_token();
-        assert!(parse_personal_access_token(&generated).is_ok());
+        let generated = generate_personal_access_token().unwrap();
+        assert!(parse_personal_access_token(generated.expose_secret()).is_ok());
 
         // Flip one character in the random part -> checksum error.
-        let mut bytes = generated.into_bytes();
+        let mut bytes = generated.expose_secret().as_bytes().to_vec();
         bytes[12] = if bytes[12] == b'a' { b'b' } else { b'a' };
         let mistyped = String::from_utf8(bytes).unwrap();
         assert_eq!(

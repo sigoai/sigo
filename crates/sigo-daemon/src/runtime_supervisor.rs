@@ -9,12 +9,14 @@
 //! - Strict process isolation: Runtime crashes fail only in-flight Runtime RPCs with structured
 //!   `Trailer(Unavailable, "runtime_unavailable")` without disturbing resident daemon terminal streams.
 
+use sigo_types::secret::SecretKey32;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -396,7 +398,7 @@ pub fn inspect_connector_degradations(state_dir: &Path) -> Vec<DegradedCapabilit
         Err(_) => return Vec::new(),
     };
 
-    let mut cached_master_key: Option<Option<[u8; 32]>> = None;
+    let mut cached_master_key: Option<Option<SecretKey32>> = None;
     let mut degraded = Vec::new();
 
     for (
@@ -478,19 +480,22 @@ pub fn inspect_connector_degradations(state_dir: &Path) -> Vec<DegradedCapabilit
     degraded
 }
 
-fn read_connector_vault_key(state_dir: &Path) -> Option<[u8; 32]> {
-    let raw = std::fs::read_to_string(state_dir.join(CONNECTORS_VAULT_KEY_FILE)).ok()?;
+fn read_connector_vault_key(state_dir: &Path) -> Option<SecretKey32> {
+    let raw = std::fs::read_to_string(state_dir.join(CONNECTORS_VAULT_KEY_FILE))
+        .map(Zeroizing::new)
+        .ok()?;
     let trimmed = raw.trim();
-    let decoded = URL_SAFE_NO_PAD.decode(trimmed).ok()?;
-    if decoded.len() != 32 || URL_SAFE_NO_PAD.encode(&decoded) != trimmed {
-        return None;
-    }
-    decoded.try_into().ok()
+    let key = URL_SAFE_NO_PAD
+        .decode(trimmed)
+        .map(Zeroizing::new)
+        .ok()
+        .and_then(|decoded| SecretKey32::try_from(decoded.as_slice()).ok())?;
+    (*Zeroizing::new(URL_SAFE_NO_PAD.encode(key.expose_secret())) == trimmed).then_some(key)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn verify_connector_secret_blob(
-    master_key: &[u8; 32],
+    master_key: &SecretKey32,
     aad: &str,
     key_version: Option<i64>,
     wrapped_dek: Option<&str>,
@@ -522,22 +527,25 @@ fn verify_connector_secret_blob(
         return false;
     };
 
-    let Ok(dek_bytes) =
-        open_aes_256_gcm_b64(master_key, dek_iv, aad.as_bytes(), wrapped_dek, dek_tag)
-    else {
+    let Ok(dek_bytes) = open_aes_256_gcm_b64(
+        master_key.expose_secret(),
+        dek_iv,
+        aad.as_bytes(),
+        wrapped_dek,
+        dek_tag,
+    ) else {
         return false;
     };
-    let Ok(mut dek): Result<[u8; 32], _> = dek_bytes.try_into() else {
+    let Ok(dek) = SecretKey32::try_from(dek_bytes.as_slice()) else {
         return false;
     };
     let plaintext = open_aes_256_gcm_b64(
-        &dek,
+        dek.expose_secret(),
         secret_iv,
         aad.as_bytes(),
         secret_ciphertext,
         secret_tag,
     );
-    dek.fill(0);
     let Ok(bytes) = plaintext else {
         return false;
     };
@@ -555,7 +563,7 @@ fn open_aes_256_gcm_b64(
     aad: &[u8],
     ciphertext_b64: &str,
     tag_b64: &str,
-) -> Result<Vec<u8>, ()> {
+) -> Result<Zeroizing<Vec<u8>>, ()> {
     let iv_vec = URL_SAFE_NO_PAD.decode(iv_b64).map_err(|_| ())?;
     let iv: [u8; 12] = iv_vec.try_into().map_err(|_| ())?;
     let tag_vec = URL_SAFE_NO_PAD.decode(tag_b64).map_err(|_| ())?;
@@ -565,13 +573,15 @@ fn open_aes_256_gcm_b64(
     let unbound = UnboundKey::new(&AES_256_GCM, key_bytes).map_err(|_| ())?;
     let key = LessSafeKey::new(unbound);
     let nonce = Nonce::assume_unique_for_key(iv);
-    let mut buf = Vec::with_capacity(ct.len() + 16);
+    let mut buf = Zeroizing::new(Vec::with_capacity(ct.len() + 16));
     buf.extend_from_slice(&ct);
     buf.extend_from_slice(&tag);
-    let pt = key
-        .open_in_place(nonce, Aad::from(aad), &mut buf)
-        .map_err(|_| ())?;
-    Ok(pt.to_vec())
+    let plaintext_len = key
+        .open_in_place(nonce, Aad::from(aad), buf.as_mut_slice())
+        .map_err(|_| ())?
+        .len();
+    buf.truncate(plaintext_len);
+    Ok(buf)
 }
 
 /// Structured error returned when the Runtime process cannot be started or reached.
