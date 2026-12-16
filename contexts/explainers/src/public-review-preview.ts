@@ -14,6 +14,7 @@ export const PROOF_PREFIX = "public-review-v1:";
 export async function reviewDigest(
   version: ExplainerVersion,
   byline: string | null,
+  rendered: string = publicExplainerDocument(version.html),
 ): Promise<string> {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
@@ -24,7 +25,7 @@ export async function reviewDigest(
         version.title,
         version.html,
         byline,
-        publicExplainerDocument(version.html),
+        rendered,
       ]),
     ),
   );

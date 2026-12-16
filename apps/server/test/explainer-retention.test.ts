@@ -214,6 +214,7 @@ it("publishes the reviewed document without its private thumbnail", async () => 
     }),
     {
       publicBucket: {
+        get: async (slug) => copies.get(slug),
         put: async (slug, copy) => {
           copies.set(slug, copy);
         },
@@ -266,6 +267,7 @@ it("rejects a legacy review and cancels an unverified public projection on alarm
   let failWrite = true;
   const { request, kernel, store, alarm, dispose, objects } = fixture(undefined, {
     publicBucket: {
+      get: async (slug) => copies.get(slug),
       put: async (slug, copy) => {
         if (failWrite) throw new Error("Public storage unavailable");
         copies.set(slug, copy);

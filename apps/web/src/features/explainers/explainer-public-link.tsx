@@ -287,14 +287,16 @@ function PublicReview({
               />
               <footer className="flex flex-wrap gap-x-3 gap-y-1 border-t border-line p-2 text-body-sm text-fg-muted">
                 <span className="font-medium text-fg">Made with Sigo</span>
-                {preview.byline && <span>By {preview.byline}</span>}
+                {preview.byline && <span>· By {preview.byline}</span>}
                 <span>
+                  ·{" "}
                   {new Intl.DateTimeFormat("en-US", {
                     dateStyle: "medium",
                     timeZone: "UTC",
                   }).format(preview.publishedAt)}
                 </span>
-                <span>Content is not verified by Sigo</span>
+                <span className="md:ml-auto">Content is not verified by Sigo</span>
+                <span>· Report</span>
               </footer>
             </div>
           )}
