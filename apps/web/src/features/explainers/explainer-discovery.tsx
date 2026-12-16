@@ -30,7 +30,7 @@ export function useExplainerSearch(access: ExplainerAccess, input: string, revis
     return () => clearTimeout(timer);
   }, [query]);
 
-  const search = useQuery({
+  const search = useQuery<ExplainerSearchHit[]>({
     queryKey: queryKeys.service(
       access.origin ?? "",
       "explainer-search",
