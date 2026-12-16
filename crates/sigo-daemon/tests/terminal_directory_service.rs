@@ -13,8 +13,6 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalRunParams;
 use serde_json::json;
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcCallOptions, RpcClient, StatusCode};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
@@ -33,6 +31,7 @@ use sigo_protocol::{
     METHOD_TERMINAL_DIRECTORY_RERUN, METHOD_TERMINAL_DIRECTORY_STAGE_SCREENSHOT,
     METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS,
 };
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use tokio::net::UnixStream;
 use uuid::Uuid;
 

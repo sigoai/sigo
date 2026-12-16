@@ -22,9 +22,6 @@ use herdr_client::types::{
     TerminalState,
 };
 use prost::Message as _;
-use sigo_channel::rpc::{
-    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
-};
 use sigo_protocol::conversations::v1::{
     AnswerFailedEvent, AnswerFailureReason, AnsweredEvent, CallerConversation, ChannelEndReason,
     ChannelErrorCode, ChannelRequest, ChannelResponse, CommandsEvent, ConfigEvent,
@@ -39,6 +36,7 @@ use sigo_protocol::{
     DOMAIN_CODE_PERMISSION_DENIED, METHOD_CONVERSATIONS_CHANNEL,
     METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
 };
+use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
 use tokio::sync::{mpsc, watch};
 
 use crate::access::SessionCaller;

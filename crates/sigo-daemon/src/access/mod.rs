@@ -12,11 +12,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_channel::limits::POINT_SIZE;
-use sigo_channel::rpc::{StatusCode, Trailer};
 use sigo_protocol::{
     DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY, DOMAIN_CODE_PERMISSION_DENIED,
     DOMAIN_CODE_SESSION_REQUIRED,
 };
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};

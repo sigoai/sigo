@@ -25,7 +25,6 @@ use sigo_channel::handshake::{
     StaticEnvironmentKey,
 };
 use sigo_channel::limits::POINT_SIZE;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame};
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::terminals::v1::InboxCursor;
 use sigo_protocol::{
@@ -34,6 +33,7 @@ use sigo_protocol::{
     METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS, METHOD_TERMINAL_RECORDS, is_runtime_method,
 };
 use sigo_records::records::ControlHolder;
+use sigo_rpc::{RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame};
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
@@ -1510,13 +1510,13 @@ mod tests {
     use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner};
     use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
     use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
-    use sigo_channel::rpc::RpcClient;
     use sigo_protocol::environment::v1::{
         HelloRequest, HelloResponse, StatusRequest, StatusResponse,
     };
     use sigo_protocol::{
         DOMAIN_CODE_OWNER_ONLY, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
     };
+    use sigo_rpc::RpcClient;
     use uuid::Uuid;
 
     use crate::core_probe::CoreConfig;
@@ -1707,15 +1707,12 @@ mod tests {
             .await
             .unwrap_err();
         match status_err {
-            sigo_channel::error::RpcError::Status {
+            sigo_rpc::RpcError::Status {
                 status,
                 domain_code,
                 ..
             } => {
-                assert_eq!(
-                    status,
-                    sigo_channel::rpc::StatusCode::PermissionDenied as i32
-                );
+                assert_eq!(status, sigo_rpc::StatusCode::PermissionDenied as i32);
                 assert_eq!(domain_code, DOMAIN_CODE_OWNER_ONLY);
             }
             other => panic!("expected PermissionDenied, got {other:?}"),
@@ -1873,7 +1870,7 @@ mod tests {
             .unwrap_err();
         assert!(matches!(
             owner_err,
-            sigo_channel::error::RpcError::Status { domain_code, .. }
+            sigo_rpc::RpcError::Status { domain_code, .. }
             if domain_code == DOMAIN_CODE_OWNER_ONLY
         ));
 
@@ -2030,11 +2027,11 @@ mod tests {
             .unwrap_err();
         assert!(matches!(
             device_err,
-            sigo_channel::error::RpcError::Status {
+            sigo_rpc::RpcError::Status {
                 status,
                 domain_code,
                 ..
-            } if status == sigo_channel::rpc::StatusCode::PermissionDenied as i32
+            } if status == sigo_rpc::StatusCode::PermissionDenied as i32
                 && domain_code == sigo_protocol::DOMAIN_CODE_DEVICE_ONLY
         ));
 

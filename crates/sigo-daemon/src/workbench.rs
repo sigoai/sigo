@@ -10,11 +10,11 @@ use herdr_client::types::{
     CoreErrorKind, DocGetParams, DocGetResult, METHOD_DOC_GET, MachineState, Terminal,
     TerminalListParams, TerminalReadParams, TerminalState,
 };
-use sigo_channel::rpc::{StatusCode, Trailer};
 use sigo_protocol::terminals::v1::{
     GetCatalogResponse, ReadScreenRequest, ReadScreenResponse, WorkbenchPane, WorkbenchSpace,
     WorkbenchTab, WorkbenchTarget, WorkbenchTerminal,
 };
+use sigo_rpc::{StatusCode, Trailer};
 
 use crate::streams::TerminalStreamManager;
 

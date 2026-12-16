@@ -5,8 +5,6 @@ use std::fs;
 use std::time::Duration;
 
 use prost::Message;
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcClient, StatusCode};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
@@ -21,6 +19,7 @@ use sigo_protocol::{
     METHOD_BOTS_LIST_DELIVERY_PROOFS, METHOD_BOTS_STREAM, METHOD_BOTS_SUBMIT_DELIVERY_PROOF,
     METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
 };
+use sigo_rpc::{RpcClient, RpcError, StatusCode};
 use sigo_runtime::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use sigo_runtime::{
     RuntimeHostConfig, RuntimePreparePreviewRequest, RuntimePreparePreviewResponse,

@@ -8,8 +8,7 @@ use futures_util::{SinkExt, StreamExt};
 use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
 };
-use sigo_channel::error::{MuxError, RpcError};
-use sigo_channel::rpc::{RpcCallOptions, RpcClient, StatusCode};
+use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::core_probe::CoreConfig;
@@ -27,6 +26,7 @@ use sigo_protocol::{
     DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
     METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STREAM,
 };
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;

@@ -27,9 +27,6 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sigo_channel::mux_frames::StreamOptions;
-use sigo_channel::rpc::{
-    FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, StatusCode, Trailer, encode_trailer_frame,
-};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 use sigo_protocol::{
@@ -38,6 +35,9 @@ use sigo_protocol::{
     METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
     METHOD_RUNTIME_INTERNAL_RELAY_SYNC, METHOD_RUNTIME_INTERNAL_WAKE,
     METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
+};
+use sigo_rpc::{
+    FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, StatusCode, Trailer, encode_trailer_frame,
 };
 use sigo_store::open_query_only_existing;
 use tokio::net::UnixStream;
@@ -1002,7 +1002,7 @@ impl RuntimeSupervisor {
             )
             .await
             .map_err(|err| match err {
-                sigo_channel::error::RpcError::Status {
+                sigo_rpc::RpcError::Status {
                     status,
                     domain_code,
                     message,

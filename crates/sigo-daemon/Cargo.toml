@@ -21,6 +21,7 @@ sigo-explainer-capture.workspace = true
 sigo-protocol.workspace = true
 sigo-records.workspace = true
 sigo-release.workspace = true
+sigo-rpc.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }

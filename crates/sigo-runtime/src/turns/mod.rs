@@ -21,7 +21,6 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
-use sigo_channel::rpc::{StatusCode, Trailer};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotConversationItem, BotDocument,
     BotSummary, CompactBotContextRequest, CompactBotContextResponse, MarkBotReadRequest,
@@ -34,6 +33,7 @@ use sigo_protocol::{
     DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_BOT_PAUSED, DOMAIN_CODE_DECISION_NOT_FOUND,
     DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_MODEL_NOT_READY,
 };
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::secret::SecretString;
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use uuid::Uuid;

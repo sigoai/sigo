@@ -15,7 +15,7 @@ const GLOBAL_BUILD_INPUT = /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|\.ca
 
 /** Files outside every crate that a build script or a test reads. */
 const EXTERNAL_INPUTS = [
-  { pattern: /^proto\//, crates: ["sigo-protocol", "sigo-types"] },
+  { pattern: /^proto\//, crates: ["sigo-protocol", "sigo-rpc", "sigo-types"] },
   { pattern: /^herdr\.lock\.toml$/, crates: ["herdr-client"] },
   {
     pattern: /^packages\/golden-vectors\//,

@@ -26,7 +26,6 @@ use herdr_client::types::{
     TerminalState,
 };
 use serde_json::Value;
-use sigo_channel::rpc::{StatusCode, Trailer};
 use sigo_protocol::files::v1::{
     FilesChangesSnapshot, FilesFileReadPurpose, FilesRootInfo, FilesRootKind,
     FilesTerminalPathTarget, FilesTerminalRef, FilesTerminalResolveMode, SearchResponse,
@@ -39,6 +38,7 @@ use sigo_protocol::{
     DOMAIN_CODE_FILES_SENSITIVE_PREFETCH_DENIED, DOMAIN_CODE_FILES_TERMINAL_NOT_FOUND,
     DOMAIN_CODE_FILES_TIMEOUT, DOMAIN_CODE_FILES_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
 };
+use sigo_rpc::{StatusCode, Trailer};
 use tokio::sync::watch as sync_watch;
 use uuid::Uuid;
 

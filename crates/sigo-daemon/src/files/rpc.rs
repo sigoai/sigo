@@ -7,9 +7,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use prost::Message;
-use sigo_channel::rpc::{
-    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
-};
 use sigo_protocol::files::v1::{
     CancelOperationRequest, CancelOperationResponse, FilesDiffHunk, FilesFileReadPurpose,
     FilesHelloRequest, FilesHelloResponse, FilesTerminalResolveMode, ListDirRequest,
@@ -29,6 +26,7 @@ use sigo_protocol::{
     METHOD_FILES_RESOLVE_TERMINAL_PATH, METHOD_FILES_SEARCH, METHOD_FILES_SET_OPEN_FILES,
     METHOD_FILES_SET_VISIBILITY, METHOD_FILES_WATCH, METHOD_FILES_WATCH_CHANGES,
 };
+use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
 use tokio::sync::watch;
 
 use crate::access::SessionCaller;
@@ -1498,8 +1496,6 @@ pub(crate) mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    use sigo_channel::error::RpcError;
-    use sigo_channel::rpc::{RpcClient, RpcServer, StatusCode};
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::environment::v1::CoreSourceKind;
     use sigo_protocol::files::v1::{
@@ -1510,6 +1506,7 @@ pub(crate) mod tests {
         DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_FILES_INVALID_PATH, DOMAIN_CODE_FILES_OUTSIDE_ROOT,
         DOMAIN_CODE_SESSION_REQUIRED, METHOD_FILES_LIST_DIR, METHOD_FILES_READ_FILE,
     };
+    use sigo_rpc::{RpcClient, RpcError, RpcServer, StatusCode};
     use tokio::net::UnixStream;
     use uuid::Uuid;
 

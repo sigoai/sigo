@@ -15,10 +15,6 @@ use std::os::unix::fs::PermissionsExt;
 use prost::Message;
 use serde::Deserialize;
 use sigo_channel::error::MuxError;
-use sigo_channel::rpc::{
-    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
-    decode_open_header, encode_trailer_frame,
-};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::environment::v1::{
     ComputerMutationAction, ComputerMutationOutcome, DaemonDescriptor, DiagnosticsRequest,
@@ -54,6 +50,10 @@ use sigo_protocol::{
     METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
     METHOD_WORKSPACES_LIST_PROJECTS, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
     METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method, negotiate_hello,
+};
+use sigo_rpc::{
+    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
+    decode_open_header, encode_trailer_frame,
 };
 use tokio::net::UnixListener;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};

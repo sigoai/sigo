@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use prost::Message;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::access::v1::{
     ApprovalState, ApproveDeviceRequest, ApproveDeviceResponse, ApproveOwnerDeviceRequest,
     ApproveOwnerDeviceResponse, CancelTicketRequest, CancelTicketResponse, ConfirmDeviceRequest,
@@ -35,6 +34,7 @@ use sigo_protocol::{
     METHOD_OWNER_ACCESS_RESTORE_DEVICE, METHOD_OWNER_ACCESS_REVOKE_DEVICE,
     METHOD_OWNER_ACCESS_SET_POLICY,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 
 use crate::access::grant::{
     MAX_GRANT_LEN, ValidatedDeviceLabel, is_valid_device_id, is_valid_policy, is_valid_token,
@@ -1157,9 +1157,7 @@ mod tests {
     use sha2::{Digest, Sha256};
     use sigo_channel::carrier::memory_carrier_pair;
     use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner};
-    use sigo_channel::error::RpcError;
     use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
-    use sigo_channel::rpc::{RpcClient, StatusCode};
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::access::v1::{
         CancelTicketRequest, CancelTicketResponse, DeviceLabel, GetTicketStatusRequest,
@@ -1172,6 +1170,7 @@ mod tests {
         METHOD_DEVICE_ACCESS_REDEEM_TICKET, METHOD_OWNER_ACCESS_CANCEL_TICKET,
         METHOD_OWNER_ACCESS_GET_TICKET_STATUS, METHOD_OWNER_ACCESS_ISSUE_TICKET,
     };
+    use sigo_rpc::{RpcClient, RpcError, StatusCode};
     use sigo_service_client::relay::RELAY_V2_MAX_FRAME;
     use sigo_service_client::signing::EnvironmentSigner;
     use tokio::sync::watch;

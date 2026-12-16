@@ -13,7 +13,6 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use sigo_channel::rpc::{RpcClient, RpcServer, StatusCode};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::access::AccessManager;
 use sigo_daemon::access::SessionCaller;
@@ -50,6 +49,7 @@ use sigo_protocol::{
     METHOD_NOTIFICATIONS_OPEN_INBOX_FROM_PUSH, METHOD_NOTIFICATIONS_REGISTER_PUSH,
     METHOD_NOTIFICATIONS_REPORT_HANDOFF_FOCUS, METHOD_NOTIFICATIONS_REPORT_HANDOFF_PRESENCE,
 };
+use sigo_rpc::{RpcClient, RpcServer, StatusCode};
 use sigo_service_client::signing::EnvironmentSigner;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, UnixListener, UnixStream};
@@ -643,7 +643,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         .await
         .unwrap_err();
     match err {
-        sigo_channel::error::RpcError::Status {
+        sigo_rpc::RpcError::Status {
             status,
             domain_code,
             ..
@@ -1210,7 +1210,7 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
         .await
         .unwrap_err();
     match err {
-        sigo_channel::error::RpcError::Status {
+        sigo_rpc::RpcError::Status {
             status,
             domain_code,
             ..

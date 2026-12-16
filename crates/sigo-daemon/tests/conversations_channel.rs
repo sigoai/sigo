@@ -13,7 +13,6 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde_json::{Value, json};
-use sigo_channel::rpc::{RpcCallOptions, RpcClient, RpcServer};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::access::{AccessManager, RelayDeviceContext, SessionCaller};
 use sigo_daemon::agents::projection::AgentProjectionManager;
@@ -41,6 +40,7 @@ use sigo_protocol::conversations::v1::{
 };
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::{METHOD_CONVERSATIONS_CHANNEL, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT};
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcServer};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Mutex;
@@ -317,7 +317,7 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
     })
 }
 
-async fn recv_response(stream: &mut sigo_channel::rpc::RpcCallStream) -> Option<ChannelResponse> {
+async fn recv_response(stream: &mut sigo_rpc::RpcCallStream) -> Option<ChannelResponse> {
     tokio::time::timeout(
         Duration::from_secs(5),
         stream.recv_response::<ChannelResponse>(),

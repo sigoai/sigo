@@ -8,7 +8,6 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use herdr_client::layout::space_places;
 use herdr_client::types::{TerminalListParams, TerminalState};
 use prost::Message;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::files::v1::{
     AuthorizeFollowUpRequest, AuthorizeFollowUpResponse, CompareSourcesRequest,
     CompareSourcesResponse, FilesDiffStatus, FilesFileDiffMeta, FollowUpResponderKind,
@@ -21,6 +20,7 @@ use sigo_protocol::{
     METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP, METHOD_COMPARE_EXPLAINER_SOURCES,
     METHOD_PROBE_EXPLAINER_FOLLOW_UP_RESPONDER, METHOD_READ_EXPLAINER_SOURCE_DIFF,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_service_client::explainer_delivery::FollowUpResponder;
 use tokio::sync::{Semaphore, watch};
 
@@ -564,10 +564,10 @@ mod tests {
     use super::*;
     use std::fs;
 
-    use sigo_channel::error::RpcError;
-    use sigo_channel::rpc::RpcClient;
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED};
+    use sigo_rpc::RpcClient;
+    use sigo_rpc::RpcError;
     use tokio::net::UnixStream;
 
     use crate::access::RelayDeviceContext;

@@ -5,7 +5,6 @@ use sigo_types::secret::SecretString;
 use std::sync::Arc;
 
 use prost::Message;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::notifications::v1::{
     InboxOpenStatus, OpenInboxFromPushRequest, OpenInboxFromPushResponse, PushDeliveryState,
     PushDeliveryStatus, PushPlatform as ProtoPushPlatform, RegisterPushRequest,
@@ -19,6 +18,7 @@ use sigo_protocol::{
     METHOD_NOTIFICATIONS_OPEN_INBOX_FROM_PUSH, METHOD_NOTIFICATIONS_REGISTER_PUSH,
     METHOD_NOTIFICATIONS_REPORT_HANDOFF_FOCUS, METHOD_NOTIFICATIONS_REPORT_HANDOFF_PRESENCE,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_service_client::push::validate_gateway_origin;
 
 use crate::access::SessionCaller;

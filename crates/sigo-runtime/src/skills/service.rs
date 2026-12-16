@@ -7,7 +7,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use prost::Message;
 use serde_json::Value;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::skills::v1::{
     CascadeRevocationPreview, CascadeRevocationResult, DeleteSkillRequest, DeleteSkillResponse,
     DiscoverCheckoutSkillsRequest, DiscoverCheckoutSkillsResponse, ExecuteRevocationRequest,
@@ -26,6 +25,7 @@ use sigo_protocol::{
     METHOD_SKILLS_LIST_VERSIONS, METHOD_SKILLS_PREVIEW_REVOCATION, METHOD_SKILLS_SAVE,
     METHOD_SKILLS_TOGGLE,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_store::SqliteStore;
 use uuid::Uuid;
 

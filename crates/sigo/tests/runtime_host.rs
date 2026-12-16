@@ -7,8 +7,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcCallOptions, StatusCode};
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_protocol::bots::v1::{
     BotAvatar, BotImports, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
@@ -25,6 +23,7 @@ use sigo_protocol::{
 use sigo_records::{
     DownstreamRecord, MountMode, RecordDecoder, TerminalReference, UpstreamRecord, encode_upstream,
 };
+use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use sigo_store::ensure_private_dir;
 use uuid::Uuid;
 

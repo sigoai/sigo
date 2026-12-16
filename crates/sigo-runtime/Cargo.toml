@@ -19,6 +19,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sigo-channel.workspace = true
 sigo-protocol.workspace = true
+sigo-rpc.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }

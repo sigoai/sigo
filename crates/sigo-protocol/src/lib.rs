@@ -69,9 +69,7 @@ pub mod routines {
 }
 
 pub mod rpc {
-    pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/sigo.rpc.v1.rs"));
-    }
+    pub use sigo_rpc::wire as v1;
 }
 
 pub mod skills {

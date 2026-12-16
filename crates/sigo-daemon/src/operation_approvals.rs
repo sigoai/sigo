@@ -15,11 +15,11 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use sigo_channel::rpc::{StatusCode, Trailer};
 use sigo_protocol::{
     DOMAIN_CODE_APPROVAL_REQUIRED, DOMAIN_CODE_APPROVAL_UNAVAILABLE,
     DOMAIN_CODE_CALLER_IDENTITY_UNAVAILABLE,
 };
+use sigo_rpc::{StatusCode, Trailer};
 use tokio::sync::watch;
 use uuid::Uuid;
 

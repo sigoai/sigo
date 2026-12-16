@@ -8,8 +8,6 @@ use std::time::Duration;
 
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use serde_json::{Value, json};
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcCallOptions, RpcClient, StatusCode};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
@@ -24,6 +22,7 @@ use sigo_protocol::layout::v1::{
 use sigo_protocol::{
     DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_LAYOUT_EDIT, METHOD_LAYOUT_READ, METHOD_LAYOUT_WATCH,
 };
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use tokio::net::UnixStream;
 use uuid::Uuid;
 

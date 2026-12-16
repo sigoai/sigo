@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use prost::Message;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::model_access::v1::{
     ClearQuotaRequest, ClearQuotaResponse, ConnectCredentialRequest, ConnectCredentialResponse,
     ConnectCustomEndpointRequest, ConnectCustomEndpointResponse, DetectCliAgentsRequest,
@@ -30,6 +29,7 @@ use sigo_protocol::{
     METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL, METHOD_MODEL_ACCESS_REPORT_QUOTA,
     METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN, METHOD_MODEL_ACCESS_UPDATE_SLOTS,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_types::secret::SecretString;
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 

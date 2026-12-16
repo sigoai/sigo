@@ -9,8 +9,6 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::StatusCode;
 use sigo_daemon::agents::inbox::{AgentState, InboxEntry, entry_from_proto};
 use sigo_daemon::agents::projection::{
     MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text,
@@ -29,6 +27,7 @@ use sigo_protocol::terminals::v1::{
     StopAgentRequest, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
 };
 use sigo_records::records::MAX_TERMINAL_INPUT_CHUNK_BYTES;
+use sigo_rpc::{RpcError, StatusCode};
 
 use crate::agent::agent_failure;
 use crate::codes::{ErrorCode, ExitCode};

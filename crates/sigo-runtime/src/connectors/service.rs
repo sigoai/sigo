@@ -7,7 +7,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use prost::Message;
 use serde_json::{Value, json};
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::connectors::v1::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
     CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
@@ -27,6 +26,7 @@ use sigo_protocol::{
     METHOD_CONNECTORS_OAUTH_COMPLETE, METHOD_CONNECTORS_OAUTH_START, METHOD_CONNECTORS_SET_GRANT,
     METHOD_CONNECTORS_TOKEN_CONNECT,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_types::secret::SecretString;
 use url::Url;
 

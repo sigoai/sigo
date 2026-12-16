@@ -10,7 +10,6 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::routines::v1::{
     CheckConditionsRequest, CheckConditionsResponse, ClaimProposalWebhookUrlRequest,
     ClaimProposalWebhookUrlResponse, ConditionCheckOutcome, ConditionSource, ConditionTrigger,
@@ -31,6 +30,7 @@ use sigo_protocol::{
     METHOD_ROUTINES_RUN_NOW, METHOD_ROUTINES_SET_MUTE, METHOD_ROUTINES_TOGGLE,
     METHOD_ROUTINES_UPDATE,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_service_client::webhooks::SealedWebhookDeliveryJson;
 use sigo_types::secret::SecretString;
 use url::Url;

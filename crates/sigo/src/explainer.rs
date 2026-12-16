@@ -5,8 +5,6 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::RpcCallOptions;
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::explainer_outbox::METHOD_SUBMIT_EXPLAINER_PUBLICATION;
 use sigo_daemon::explainer_sources::read_source_origin;
@@ -15,6 +13,8 @@ use sigo_daemon::paths::sha256_hex;
 use sigo_protocol::explainers::v1::{
     SubmitPublicationRequest, SubmitPublicationResponse, submit_publication_response::Outcome,
 };
+use sigo_rpc::RpcCallOptions;
+use sigo_rpc::RpcError;
 use sigo_service_client::ServiceOrigin;
 use sigo_service_client::explainers::{
     ExplainerPublication, ExplainerPublishWarning, ExplainerRepository, MAX_EXPLAINER_HTML_BYTES,

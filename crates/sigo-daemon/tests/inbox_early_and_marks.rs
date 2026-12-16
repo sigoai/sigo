@@ -12,7 +12,6 @@ use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
 };
 use sigo_channel::error::MuxError;
-use sigo_channel::rpc::{RpcCallOptions, RpcClient};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
@@ -28,6 +27,7 @@ use sigo_protocol::terminals::v1::{
     StreamInboxResponse, stream_inbox_response,
 };
 use sigo_protocol::{METHOD_INBOX_GET, METHOD_INBOX_MARK, METHOD_INBOX_STREAM};
+use sigo_rpc::{RpcCallOptions, RpcClient};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
