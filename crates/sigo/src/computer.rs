@@ -1,6 +1,7 @@
 //! CLI Computer commands (`sigo computer list/view/link/rename/unlink`), `sigo unlink`,
 //! and Computer-scoped routing for `sigo device *` (ADR-0063, ADR-0072).
 
+use sigo_types::secret::SecretString;
 use std::io::{BufRead, IsTerminal};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -66,7 +67,7 @@ pub(crate) struct CatalogEntry {
 #[derive(Clone)]
 pub(crate) struct ComputerCatalog {
     pub(crate) service: ServiceOrigin,
-    pub(crate) bearer: String,
+    pub(crate) bearer: SecretString,
     pub(crate) completion_scope: Option<CompletionScope>,
     pub(crate) link: Option<LocalAccountLink>,
     pub(crate) quota: u64,
@@ -255,7 +256,7 @@ pub fn run_computer_unlink(
 }
 
 pub fn run_link(
-    token: Option<String>,
+    token: Option<SecretString>,
     token_stdin: bool,
     device_code: bool,
     output: &mut OutputWriter<'_>,
@@ -264,12 +265,7 @@ pub fn run_link(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(link_async(
-        token.as_deref(),
-        token_stdin,
-        device_code,
-        output,
-    )) {
+    match rt.block_on(link_async(token, token_stdin, device_code, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -437,7 +433,7 @@ pub(crate) async fn load_computer_catalog(state_dir: &Path) -> Result<ComputerCa
         )
     })?;
     let envs = client
-        .list_environments(&resolved.credential.bearer)
+        .list_environments(resolved.credential.bearer.expose_secret())
         .await
         .map_err(map_account_api_error)?;
 
@@ -974,7 +970,7 @@ async fn mutate_computer(
                     })?;
             let result = client
                 .rename_environment(
-                    &catalog.bearer,
+                    catalog.bearer.expose_secret(),
                     &computer.id,
                     generation,
                     new_name.unwrap_or_default(),
@@ -1018,7 +1014,7 @@ async fn mutate_computer(
                         service_origin: catalog.service.as_str().to_owned(),
                         computer_id: computer.id.clone(),
                         generation: generation.to_owned(),
-                        bearer: catalog.bearer.clone(),
+                        bearer: catalog.bearer.expose_secret().to_owned(),
                         name: new_name.unwrap_or_default().to_owned(),
                     },
                     LOCAL_RPC_TIMEOUT,
@@ -1183,7 +1179,7 @@ async fn with_device_session<T, F, Fut>(
     operation: F,
 ) -> Result<DeviceSessionOutcome<T>, CliError>
 where
-    F: FnOnce(String) -> Fut,
+    F: FnOnce(SecretString) -> Fut,
     Fut: std::future::Future<Output = Result<T, CliError>>,
 {
     let client = ServiceClient::new(service.clone()).map_err(|_| {
@@ -1215,7 +1211,10 @@ where
         }
         tokio::time::sleep(Duration::from_millis(wait_ms)).await;
 
-        match client.poll_device_token(&code.device_code).await {
+        match client
+            .poll_device_token(code.device_code.expose_secret())
+            .await
+        {
             Ok(DeviceTokenPoll::Token(token)) => break token,
             Ok(DeviceTokenPoll::AuthorizationPending) => continue,
             Ok(DeviceTokenPoll::SlowDown) => {
@@ -1245,12 +1244,12 @@ where
     };
 
     let result = operation(bearer.clone()).await;
-    release_session_best_effort(service, &bearer).await;
+    release_session_best_effort(service, bearer.expose_secret()).await;
     result.map(DeviceSessionOutcome::Completed)
 }
 
 async fn link_async(
-    token: Option<&str>,
+    token: Option<SecretString>,
     token_stdin: bool,
     device_code: bool,
     output: &mut OutputWriter<'_>,
@@ -1279,7 +1278,7 @@ async fn link_async(
                     )
                 })?;
                 let session = client
-                    .get_session(&bearer)
+                    .get_session(bearer.expose_secret())
                     .await
                     .ok()
                     .flatten()
@@ -1290,7 +1289,14 @@ async fn link_async(
                             "sigo computer link",
                         )
                     })?;
-                register_environment_link(&state_dir, &service, &bearer, &session.user, None).await
+                register_environment_link(
+                    &state_dir,
+                    &service,
+                    bearer.expose_secret(),
+                    &session.user,
+                    None,
+                )
+                .await
             }
         })
         .await?;
@@ -1312,7 +1318,7 @@ async fn link_async(
         };
     }
 
-    let env_token = std::env::var("SIGO_TOKEN").ok();
+    let env_token = std::env::var("SIGO_TOKEN").ok().map(SecretString::new);
     let (service, bearer, account, token_expires_at, stored_scope) = if explicit_token.is_none()
         && env_token.is_none()
     {
@@ -1335,9 +1341,11 @@ async fn link_async(
             scope,
         )
     } else {
-        let raw = explicit_token.or(env_token).unwrap_or_default();
+        let raw = explicit_token
+            .or(env_token)
+            .unwrap_or_else(|| SecretString::new(String::new()));
         let service = read_service_origin()?;
-        let cred = match parse_personal_access_token(&raw) {
+        let cred = match parse_personal_access_token(raw.expose_secret()) {
             Ok(_) => ActiveCredential {
                 kind: CredentialKind::PersonalAccessToken,
                 bearer: raw,
@@ -1364,7 +1372,7 @@ async fn link_async(
                 "sigo computer link",
             )
         })?;
-        let session = match client.get_session(&cred.bearer).await {
+        let session = match client.get_session(cred.bearer.expose_secret()).await {
             Ok(Some(session)) => session,
             Ok(None) | Err(ServiceError::Unauthorized) => {
                 return Err(CliError::new(
@@ -1395,8 +1403,14 @@ async fn link_async(
         (service, cred.bearer, session.user, expires_at, None)
     };
 
-    let (linked_account, _) =
-        register_environment_link(&state_dir, &service, &bearer, &account, stored_scope).await?;
+    let (linked_account, _) = register_environment_link(
+        &state_dir,
+        &service,
+        bearer.expose_secret(),
+        &account,
+        stored_scope,
+    )
+    .await?;
     finish_computer_link_output(&state_dir, &linked_account, token_expires_at, output).await
 }
 
@@ -1709,7 +1723,7 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
                 )
             })?;
             let session = client
-                .get_session(&bearer)
+                .get_session(bearer.expose_secret())
                 .await
                 .ok()
                 .flatten()
@@ -1737,7 +1751,7 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
                 return Ok(LocalUnlinkStep::LinkChanged);
             };
             match client
-                .unlink_environment(&bearer, &environment_id, &generation)
+                .unlink_environment(bearer.expose_secret(), &environment_id, &generation)
                 .await
             {
                 Ok(()) => {
@@ -2006,7 +2020,7 @@ mod tests {
     fn sample_catalog() -> ComputerCatalog {
         ComputerCatalog {
             service: ServiceOrigin::parse("http://127.0.0.1:8787").unwrap(),
-            bearer: "tok".to_owned(),
+            bearer: "tok".to_owned().into(),
             completion_scope: None,
             link: None,
             quota: 3,

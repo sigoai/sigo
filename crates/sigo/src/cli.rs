@@ -1,6 +1,7 @@
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{ColorChoice, CommandFactory, Parser, Subcommand};
 use serde::Serialize;
+use sigo_types::secret::SecretString;
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
@@ -34,7 +35,7 @@ enum Command {
     /// Sign in to your Sigo account.
     Login {
         #[arg(long)]
-        token: Option<String>,
+        token: Option<SecretString>,
         #[arg(long)]
         token_stdin: bool,
         #[arg(long)]
@@ -212,7 +213,7 @@ enum ComputerCommand {
     /// Link this computer to an account.
     Link {
         #[arg(long)]
-        token: Option<String>,
+        token: Option<SecretString>,
         #[arg(long)]
         token_stdin: bool,
         #[arg(long)]

@@ -62,6 +62,13 @@ fn daemon_run_writes_owner_only_redacted_tracing_logs_readable_by_daemon_logs() 
     fs::create_dir_all(&state).unwrap();
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
 
+    // A known signing key, so its value can be searched for in the log. The trailing `A` makes it
+    // canonical base64url for 32 bytes; the daemon replaces a key that does not decode.
+    let owner_key = format!("{}A", &"sentinelOwnerKey".repeat(3)[..42]);
+    let owner_key_path = state.join("local-owner.key");
+    fs::write(&owner_key_path, &owner_key).unwrap();
+    fs::set_permissions(&owner_key_path, fs::Permissions::from_mode(0o600)).unwrap();
+
     let mut child = sigo_bin()
         .args(["daemon", "run"])
         .env("HOME", &root)
@@ -129,7 +136,12 @@ fn daemon_run_writes_owner_only_redacted_tracing_logs_readable_by_daemon_logs() 
     );
     assert!(
         !log_contents.contains(&secret_token),
-        "daemon.log leaked Local workbench owner secret:\n{log_contents}"
+        "daemon.log leaked a single-use Local owner token:\n{log_contents}"
+    );
+    assert_eq!(fs::read_to_string(&owner_key_path).unwrap(), owner_key);
+    assert!(
+        !log_contents.contains(&owner_key),
+        "daemon.log leaked the Local owner signing key:\n{log_contents}"
     );
 
     // `sigo daemon logs` returns the structured tracing log output.

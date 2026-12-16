@@ -22,6 +22,7 @@ sigo-protocol.workspace = true
 sigo-rpc.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = [
   "io-util",
@@ -37,9 +38,17 @@ tracing.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 webpki-roots.workspace = true
+zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-[lints]
-workspace = true
+# Not on the workspace lints yet: production panics remain. SIGO-987 restores `workspace = true`.
+[lints.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+redundant_clone = "warn"

@@ -8,6 +8,7 @@ import {
   type ControlRecord,
 } from "../../contexts/terminals/src/contract.ts";
 import { captureScreen, layoutRpc, startCore } from "./core-fixture.ts";
+import { emulateDesktopSecureChannel } from "./emulated-desktop-channel.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
@@ -735,6 +736,7 @@ test.describe("Files send-to-terminal, drag-to-pane, and path actions (SIGO-431)
       colorScheme: "dark",
     });
     const desktopPage = await desktopContext.newPage();
+    await emulateDesktopSecureChannel(desktopPage);
     await desktopPage.addInitScript(() => {
       const opened: string[] = [];
       const revealed: string[] = [];
@@ -745,16 +747,7 @@ test.describe("Files send-to-terminal, drag-to-pane, and path actions (SIGO-431)
         deviceName: "MacBook Pro",
         titleBar: "native",
         secureChannel: {
-          connect(request: string) {
-            window.postMessage(
-              {
-                sigo: "secure-channel-link",
-                request,
-                link: { kind: "websocket", origin: location.origin },
-              },
-              location.origin,
-            );
-          },
+          connect: (request: string) => Reflect.get(window, "__sigoTestSecureChannel")(request),
         },
         shortcuts: {
           sync: async () => {},

@@ -1,10 +1,9 @@
 //! Signed `Sigo-Environment` HTTP client methods for Relay sealed webhook route registration,
 //! mailbox polling fallback, and delivery acknowledgement (SIGO-850).
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
+use sigo_types::time::{Clock, SystemClock};
 
 use crate::ServiceClient;
 use crate::error::{ServiceError, ServiceResult};
@@ -52,12 +51,6 @@ pub struct WebhookMailboxResponse {
     pub deliveries: Vec<SealedWebhookDeliveryJson>,
 }
 
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
-}
-
 pub fn environment_webhook_mailbox_path(environment_id: &str) -> String {
     format!("/v1/environments/{environment_id}/webhooks")
 }
@@ -80,7 +73,7 @@ impl ServiceClient {
             "POST",
             WEBHOOK_ROUTES_PATH,
             &body,
-            now_unix_ms(),
+            SystemClock.now().0,
         )?;
         let url = self.endpoint(WEBHOOK_ROUTES_PATH)?;
         let response = self
@@ -102,7 +95,7 @@ impl ServiceClient {
         environment_id: &str,
     ) -> ServiceResult<WebhookMailboxResponse> {
         let path = environment_webhook_mailbox_path(environment_id);
-        let auth = format_environment_auth_header(signer, "GET", &path, b"", now_unix_ms())?;
+        let auth = format_environment_auth_header(signer, "GET", &path, b"", SystemClock.now().0)?;
         let url = self.endpoint(&path)?;
         let response = self
             .http()
@@ -130,7 +123,7 @@ impl ServiceClient {
         delivery_id: &str,
     ) -> ServiceResult<bool> {
         let path = environment_webhook_ack_path(environment_id, delivery_id);
-        let auth = format_environment_auth_header(signer, "POST", &path, b"", now_unix_ms())?;
+        let auth = format_environment_auth_header(signer, "POST", &path, b"", SystemClock.now().0)?;
         let url = self.endpoint(&path)?;
         let response = self
             .http()

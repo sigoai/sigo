@@ -15,6 +15,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_store::{enforce_private_file_mode, ensure_private_dir};
+use sigo_types::secret::{SecretBytes, SecretKey32, SecretString};
+use zeroize::Zeroizing;
 
 pub const SNAPSHOT_KEY_FILE: &str = "snapshot-key.json";
 const PAYLOAD_VERSION: u8 = 1;
@@ -23,11 +25,19 @@ const KEY_BYTES: usize = 32;
 const TAG_BYTES: usize = 16;
 
 /// Persisted 256-bit AES-GCM snapshot key (`$SIGO_STATE_DIR/snapshot-key.json`, `0600`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotKeyMaterial {
     pub key_id: String,
-    pub key_base64_url: String,
+    pub key_base64_url: SecretString,
+}
+
+/// Borrowed `snapshot-key.json` contents, built only when the key file is written.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SnapshotKeyFile<'a> {
+    key_id: &'a str,
+    key_base64_url: &'a str,
 }
 
 /// Returns `true` when `raw` is a valid 43-character base64url encoding of 32 bytes.
@@ -41,21 +51,22 @@ pub fn is_valid_snapshot_key(raw: &str) -> bool {
     }
     URL_SAFE_NO_PAD
         .decode(raw)
-        .is_ok_and(|bytes| bytes.len() == KEY_BYTES)
+        .is_ok_and(|bytes| Zeroizing::new(bytes).len() == KEY_BYTES)
 }
 
 /// Generates a fresh random 256-bit AES-GCM key and opaque `skey_*` identifier.
 pub fn generate_snapshot_key() -> Result<SnapshotKeyMaterial, String> {
     let rng = SystemRandom::new();
-    let mut key_bytes = [0u8; KEY_BYTES];
+    let key = SecretKey32::try_init(|buf| {
+        rng.fill(buf)
+            .map_err(|_| "CSPRNG failure generating snapshot key".to_owned())
+    })?;
     let mut id_bytes = [0u8; 8];
-    rng.fill(&mut key_bytes)
-        .map_err(|_| "CSPRNG failure generating snapshot key".to_owned())?;
     rng.fill(&mut id_bytes)
         .map_err(|_| "CSPRNG failure generating snapshot key ID".to_owned())?;
     Ok(SnapshotKeyMaterial {
         key_id: format!("skey_{}", URL_SAFE_NO_PAD.encode(id_bytes)),
-        key_base64_url: URL_SAFE_NO_PAD.encode(key_bytes),
+        key_base64_url: SecretString::new(URL_SAFE_NO_PAD.encode(key.expose_secret())),
     })
 }
 
@@ -64,12 +75,14 @@ pub fn load_or_create_snapshot_key(state_dir: &Path) -> Result<SnapshotKeyMateri
     ensure_private_dir(state_dir).map_err(|e| format!("ensure state dir: {e}"))?;
     let file_path = state_dir.join(SNAPSHOT_KEY_FILE);
     if file_path.exists() {
-        let raw = fs::read_to_string(&file_path).map_err(|e| format!("read snapshot key: {e}"))?;
+        let raw = fs::read_to_string(&file_path)
+            .map(Zeroizing::new)
+            .map_err(|e| format!("read snapshot key: {e}"))?;
         let parsed: SnapshotKeyMaterial =
             serde_json::from_str(&raw).map_err(|e| format!("parse snapshot key: {e}"))?;
         if parsed.key_id.is_empty()
             || parsed.key_id.len() > 128
-            || !is_valid_snapshot_key(&parsed.key_base64_url)
+            || !is_valid_snapshot_key(parsed.key_base64_url.expose_secret())
         {
             return Err("Corrupted snapshot-key.json material.".to_owned());
         }
@@ -77,17 +90,20 @@ pub fn load_or_create_snapshot_key(state_dir: &Path) -> Result<SnapshotKeyMateri
     }
 
     let generated = generate_snapshot_key()?;
-    let encoded = format!(
-        "{}\n",
-        serde_json::to_string_pretty(&generated)
-            .map_err(|e| format!("serialize snapshot key: {e}"))?
-    );
+    let mut encoded = serde_json::to_string_pretty(&SnapshotKeyFile {
+        key_id: &generated.key_id,
+        key_base64_url: generated.key_base64_url.expose_secret(),
+    })
+    .map(Zeroizing::new)
+    .map_err(|e| format!("serialize snapshot key: {e}"))?;
+    encoded.push('\n');
     let tmp_path = state_dir.join(format!(
         "{SNAPSHOT_KEY_FILE}.tmp.{}.{}",
         std::process::id(),
         uuid::Uuid::new_v4().simple()
     ));
-    fs::write(&tmp_path, encoded).map_err(|e| format!("write temp snapshot key: {e}"))?;
+    fs::write(&tmp_path, encoded.as_bytes())
+        .map_err(|e| format!("write temp snapshot key: {e}"))?;
     enforce_private_file_mode(&tmp_path).map_err(|e| format!("chmod temp snapshot key: {e}"))?;
     fs::rename(&tmp_path, &file_path).map_err(|e| format!("rename snapshot key: {e}"))?;
     Ok(generated)
@@ -141,8 +157,9 @@ pub fn encrypt_e2e_json<T: Serialize>(
     }
     let key_bytes = URL_SAFE_NO_PAD
         .decode(key_base64_url)
+        .map(SecretBytes::new)
         .map_err(|_| "Invalid base64url key.".to_owned())?;
-    let unbound = UnboundKey::new(&AES_256_GCM, &key_bytes)
+    let unbound = UnboundKey::new(&AES_256_GCM, key_bytes.expose_secret())
         .map_err(|_| "Invalid AES-256-GCM key length.".to_owned())?;
     let key = LessSafeKey::new(unbound);
 
@@ -179,6 +196,7 @@ pub fn decrypt_e2e_json(
     }
     let key_bytes = URL_SAFE_NO_PAD
         .decode(key_base64_url)
+        .map(SecretBytes::new)
         .map_err(|_| "Invalid base64url key.".to_owned())?;
     let packed = URL_SAFE_NO_PAD
         .decode(ciphertext)
@@ -194,7 +212,7 @@ pub fn decrypt_e2e_json(
         .map_err(|_| "Invalid IV length.".to_owned())?;
     let mut body = packed[1 + IV_BYTES..].to_vec();
 
-    let unbound = UnboundKey::new(&AES_256_GCM, &key_bytes)
+    let unbound = UnboundKey::new(&AES_256_GCM, key_bytes.expose_secret())
         .map_err(|_| "Invalid AES-256-GCM key length.".to_owned())?;
     let key = LessSafeKey::new(unbound);
     let plaintext = key
@@ -216,7 +234,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sigo-snap-key-{}", uuid::Uuid::new_v4()));
         let first = load_or_create_snapshot_key(&dir).unwrap();
         assert!(first.key_id.starts_with("skey_"));
-        assert!(is_valid_snapshot_key(&first.key_base64_url));
+        assert!(is_valid_snapshot_key(first.key_base64_url.expose_secret()));
 
         #[cfg(unix)]
         {
@@ -230,7 +248,11 @@ mod tests {
         }
 
         let second = load_or_create_snapshot_key(&dir).unwrap();
-        assert_eq!(first, second);
+        assert_eq!(first.key_id, second.key_id);
+        assert_eq!(
+            first.key_base64_url.expose_secret(),
+            second.key_base64_url.expose_secret()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -241,27 +263,27 @@ mod tests {
         let payload = serde_json::json!({ "version": 1, "secret": secret });
         let aad = bot_read_snapshot_aad("env-1", "bot_abc", 42);
 
-        let ct = encrypt_e2e_json(&key.key_base64_url, &aad, &payload).unwrap();
+        let ct = encrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &payload).unwrap();
         assert!(!ct.contains(secret));
         let raw_bytes = URL_SAFE_NO_PAD.decode(&ct).unwrap();
         assert_eq!(raw_bytes[0], 1u8);
 
-        let dec = decrypt_e2e_json(&key.key_base64_url, &aad, &ct).unwrap();
+        let dec = decrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &ct).unwrap();
         assert_eq!(dec, payload);
 
         // Wrong AAD fails closed.
         let wrong_aad = bot_read_snapshot_aad("env-1", "bot_abc", 43);
-        assert!(decrypt_e2e_json(&key.key_base64_url, &wrong_aad, &ct).is_err());
+        assert!(decrypt_e2e_json(key.key_base64_url.expose_secret(), &wrong_aad, &ct).is_err());
 
         // Wrong key fails closed.
         let other = generate_snapshot_key().unwrap();
-        assert!(decrypt_e2e_json(&other.key_base64_url, &aad, &ct).is_err());
+        assert!(decrypt_e2e_json(other.key_base64_url.expose_secret(), &aad, &ct).is_err());
 
         // Tampered byte fails closed.
         let mut tampered = raw_bytes;
         let last = tampered.len() - 1;
         tampered[last] ^= 0x01;
         let tampered_ct = URL_SAFE_NO_PAD.encode(tampered);
-        assert!(decrypt_e2e_json(&key.key_base64_url, &aad, &tampered_ct).is_err());
+        assert!(decrypt_e2e_json(key.key_base64_url.expose_secret(), &aad, &tampered_ct).is_err());
     }
 }

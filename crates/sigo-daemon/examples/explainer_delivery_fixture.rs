@@ -52,7 +52,7 @@ async fn main() {
     let credential = ReplicaCredentialProvider(Arc::new(move |origin| {
         (origin == fixture.service).then(|| StoredReplicaCredential {
             receipt_id: "explainer-delivery-fixture".into(),
-            bearer: fixture.bearer.clone(),
+            bearer: fixture.bearer.clone().into(),
             account_id: fixture.account.clone(),
         })
     }));

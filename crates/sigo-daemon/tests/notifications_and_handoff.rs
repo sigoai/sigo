@@ -382,7 +382,7 @@ fn seed_linked_environment(state_dir: &Path, env_id: &str, service_origin: &str)
     .unwrap();
     conn.execute(
         "INSERT OR REPLACE INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-        params![signer.pkcs8_der(), signer.public_key_b64u()],
+        params![signer.pkcs8_der().expose_secret(), signer.public_key_b64u()],
     )
     .unwrap();
     conn.execute(
@@ -661,8 +661,8 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
             device_id,
             &PushRegistrationInput {
                 registration: reg_id.clone(),
-                encryption_key: key_b64.clone(),
-                token: "ExpoPushToken[test-1]".to_owned(),
+                encryption_key: key_b64.clone().into(),
+                token: "ExpoPushToken[test-1]".to_owned().into(),
                 platform: PushPlatform::Ios,
                 done_only_when_away: true,
                 live_activity: None,
@@ -1103,13 +1103,13 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
             device_id,
             &PushRegistrationInput {
                 registration: reg_id,
-                encryption_key: key_b64,
-                token: "ExpoPushToken[gw-token]".to_owned(),
+                encryption_key: key_b64.into(),
+                token: "ExpoPushToken[gw-token]".to_owned().into(),
                 platform: PushPlatform::Ios,
                 done_only_when_away: true,
                 live_activity: Some(LiveActivityKeyInput {
                     installation: inst_id,
-                    display_key: la_key_b64,
+                    display_key: la_key_b64.into(),
                 }),
                 gateway_credential: None,
             },

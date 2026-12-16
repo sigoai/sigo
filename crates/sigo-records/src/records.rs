@@ -1280,13 +1280,17 @@ impl<'a> FieldReader<'a> {
     }
 }
 
+fn unknown_code(code: u8) -> TerminalRecordError {
+    TerminalRecordError::unknown_type(format!("0x{code:02x}"))
+}
+
 fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRecordError> {
     if payload.is_empty() {
         return Err(TerminalRecordError::truncated("type"));
     }
     let code = payload[0];
     if !(0x01..=0x11).contains(&code) {
-        return Err(TerminalRecordError::unknown_type(format!("0x{code:02x}")));
+        return Err(unknown_code(code));
     }
     let mut r = FieldReader::new(&payload[1..]);
     let record = if code == 0x09 {
@@ -1316,8 +1320,7 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
                             MountMode::Resume(None)
                         }
                     }
-                    0x10 => MountMode::InitialGrid(r.grid()?),
-                    _ => unreachable!(),
+                    _ => MountMode::InitialGrid(r.grid()?),
                 };
                 UpstreamRecord::Mount {
                     mount_id,
@@ -1468,7 +1471,7 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
                     cursor,
                 }
             }
-            _ => unreachable!(),
+            _ => return Err(unknown_code(code)),
         }
     };
     r.end()?;
@@ -1481,7 +1484,7 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
     }
     let code = payload[0];
     if !(0x41..=0x4c).contains(&code) {
-        return Err(TerminalRecordError::unknown_type(format!("0x{code:02x}")));
+        return Err(unknown_code(code));
     }
     let mut r = FieldReader::new(&payload[1..]);
     let record = match code {
@@ -1604,7 +1607,7 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
                         snapshot,
                     }
                 }
-                _ => unreachable!(),
+                _ => return Err(unknown_code(code)),
             }
         }
     };

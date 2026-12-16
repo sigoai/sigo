@@ -18,6 +18,7 @@ use sigo_protocol::routines::v1::{
     RoutineTrigger, ScheduleTrigger, WebhookTrigger, routine_trigger::Trigger as TriggerOneof,
 };
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
+use sigo_types::secret::SecretString;
 
 use crate::routines::condition::create_uninitialized_condition_state;
 use crate::routines::crypto::RoutineVault;
@@ -388,8 +389,8 @@ pub struct WebhookEndpointRecord {
     pub token_hash: String,
     pub url_origin: String,
     pub ingress_public_key: String,
-    pub ingress_private_key_pkcs8_b64: String,
-    pub hmac_secret: Option<String>,
+    pub ingress_private_key_pkcs8_b64: SecretString,
+    pub hmac_secret: Option<SecretString>,
     pub hmac_header: Option<String>,
     pub hmac_algorithm: String,
     pub relay_registered: bool,
@@ -405,8 +406,8 @@ pub struct UpsertWebhookEndpoint {
     pub token_hash: String,
     pub url_origin: String,
     pub ingress_public_key: String,
-    pub ingress_private_key_pkcs8_b64: String,
-    pub hmac_secret: Option<String>,
+    pub ingress_private_key_pkcs8_b64: SecretString,
+    pub hmac_secret: Option<SecretString>,
     pub hmac_header: Option<String>,
     pub hmac_algorithm: String,
     pub relay_registered: bool,
@@ -595,12 +596,12 @@ impl RoutineStore {
 
         let encrypted_webhook = if let Some(wh) = input.webhook {
             let priv_enc = vault
-                .encrypt(&wh.ingress_private_key_pkcs8_b64)
+                .encrypt(wh.ingress_private_key_pkcs8_b64.expose_secret())
                 .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
             let hmac_enc = match wh.hmac_secret {
-                Some(ref s) if !s.is_empty() => Some(
+                Some(ref s) if !s.expose_secret().is_empty() => Some(
                     vault
-                        .encrypt(s)
+                        .encrypt(s.expose_secret())
                         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?,
                 ),
                 _ => None,
@@ -672,12 +673,12 @@ impl RoutineStore {
         };
         let encrypted_webhook = if let Some(wh) = input.upsert_webhook {
             let priv_enc = vault
-                .encrypt(&wh.ingress_private_key_pkcs8_b64)
+                .encrypt(wh.ingress_private_key_pkcs8_b64.expose_secret())
                 .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
             let hmac_enc = match wh.hmac_secret {
-                Some(ref s) if !s.is_empty() => Some(
+                Some(ref s) if !s.expose_secret().is_empty() => Some(
                     vault
-                        .encrypt(s)
+                        .encrypt(s.expose_secret())
                         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?,
                 ),
                 _ => None,

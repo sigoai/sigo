@@ -2,10 +2,13 @@
 //! sync, official push credentials, and Live Activity reports via `sigo-service-client::push`
 //! (ADR-0007, SIGO-80, SIGO-81, SIGO-82, SIGO-83, SIGO-862).
 
+use crate::paths::sha256_hex;
+use sigo_types::secret::SecretString;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use zeroize::Zeroizing;
 
 use serde_json::{Map, Value, json};
 use sigo_service_client::push::{
@@ -107,17 +110,23 @@ struct ReportedState {
     at: u64,
 }
 
+struct CredentialReport {
+    credential: SecretString,
+    state: ReportedState,
+}
+
 #[derive(Default)]
 struct TransportMemory {
     unsupported: HashMap<String, u64>,
     live_activity_reported: Option<ReportedState>,
-    credential_live_activity: HashMap<String, ReportedState>,
+    /// Keyed by the SHA-256 digest of the credential, so the map never holds it as a plain string.
+    credential_live_activity: HashMap<String, CredentialReport>,
 }
 
 pub struct PushTransportConfig {
     pub state_dir: PathBuf,
     pub expo_origin: Url,
-    pub expo_access_token: Option<String>,
+    pub expo_access_token: Option<SecretString>,
     /// True when `SIGO_EXPO_PUSH_ORIGIN` or `SIGO_EXPO_ACCESS_TOKEN` explicitly forces direct Expo.
     pub direct_expo: bool,
 }
@@ -129,7 +138,8 @@ impl PushTransportConfig {
             .filter(|s| !s.trim().is_empty());
         let env_token = std::env::var("SIGO_EXPO_ACCESS_TOKEN")
             .ok()
-            .filter(|s| !s.trim().is_empty());
+            .map(SecretString::new)
+            .filter(|s| !s.expose_secret().trim().is_empty());
         let direct_expo = env_origin.is_some() || env_token.is_some();
         let expo_origin = env_origin
             .as_deref()
@@ -201,7 +211,7 @@ impl PushTransport {
         }
         let service = Url::parse(&snapshot.service_origin).ok()?;
         let pkcs8 = snapshot.identity_pkcs8?;
-        let signer = EnvironmentSigner::from_pkcs8(&pkcs8).ok()?;
+        let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
         Some(LinkedGateway {
             environment_id: snapshot.environment_id,
             service,
@@ -215,7 +225,7 @@ impl PushTransport {
         self.supports_origin(&origin).then_some(gw)
     }
 
-    fn credential_route(&self, device: &str, registration: &str) -> Option<(Url, String)> {
+    fn credential_route(&self, device: &str, registration: &str) -> Option<(Url, SecretString)> {
         if !self.gateway_credentials_enabled() {
             return None;
         }
@@ -249,7 +259,8 @@ impl PushTransport {
                 body_str.as_deref(),
                 timeout,
             )
-            .await?;
+            .await
+            .map_err(|err| err.to_string())?;
         match &reply {
             GatewayHttpReply::Unsupported => {
                 self.mark_unsupported(&gateway.origin().ascii_serialization());
@@ -288,7 +299,8 @@ impl PushTransport {
                 body_str.as_deref(),
                 timeout,
             )
-            .await?;
+            .await
+            .map_err(|err| err.to_string())?;
         if matches!(reply, GatewayHttpReply::Unsupported) {
             self.mark_unsupported(&target.origin().ascii_serialization());
         }
@@ -298,7 +310,8 @@ impl PushTransport {
     fn forget_credential(&self, credential: &str) {
         self.store.delete_gateway_credential(credential);
         let mut mem = self.memory.lock().expect("transport memory lock");
-        mem.credential_live_activity.remove(credential);
+        mem.credential_live_activity
+            .remove(&sha256_hex(credential.as_bytes()));
     }
 
     /// Syncs trusted device push tokens to the linked Service push gateway and deletes revoked or
@@ -315,12 +328,12 @@ impl PushTransport {
             .as_ref()
             .map(|u| u.origin().ascii_serialization());
 
-        let desired: HashMap<String, (String, crate::notifications::crypto::PushPlatform)> = self
-            .store
-            .list_gateway_desired(trusted)
-            .into_iter()
-            .map(|(dev, tok, plat)| (dev, (tok, plat)))
-            .collect();
+        let desired: HashMap<String, (SecretString, crate::notifications::crypto::PushPlatform)> =
+            self.store
+                .list_gateway_desired(trusted)
+                .into_iter()
+                .map(|(dev, tok, plat)| (dev, (tok, plat)))
+                .collect();
         let synced = self.store.list_gateway_synced();
         let mut current = HashSet::new();
 
@@ -328,7 +341,8 @@ impl PushTransport {
             if let Some((tok, plat)) = desired.get(&row.device)
                 && active_origin.as_deref() == Some(row.service.as_str())
             {
-                if tok == &row.token && plat.as_str() == row.platform {
+                if tok.expose_secret() == row.token.expose_secret() && plat.as_str() == row.platform
+                {
                     current.insert(row.device);
                 }
                 continue;
@@ -366,14 +380,18 @@ impl PushTransport {
                 continue;
             }
             let path = push_gateway_path(&gw.environment_id, &["registrations", &device]);
-            let body = json!({ "token": token, "platform": platform.as_str() });
+            let body = json!({ "token": token.expose_secret(), "platform": platform.as_str() });
             match self
                 .call_gateway(&gw, None, HttpMethod::PUT, &path, Some(&body), None)
                 .await
             {
                 Ok(GatewayHttpReply::Ok(_)) => {
-                    self.store
-                        .upsert_gateway_synced(&device, &service_origin, &token, platform);
+                    self.store.upsert_gateway_synced(
+                        &device,
+                        &service_origin,
+                        token.expose_secret(),
+                        platform,
+                    );
                 }
                 Ok(GatewayHttpReply::Unsupported) => return,
                 _ => {}
@@ -397,14 +415,14 @@ impl PushTransport {
                 continue;
             }
             let Ok(gateway) = validate_gateway_origin(&row.gateway) else {
-                self.forget_credential(&row.credential);
+                self.forget_credential(row.credential.expose_secret());
                 continue;
             };
             let path = push_credential_path(None);
             if let Ok(reply) = self
                 .call_credential(
                     &gateway,
-                    &row.credential,
+                    row.credential.expose_secret(),
                     HttpMethod::DELETE,
                     &path,
                     None,
@@ -416,7 +434,7 @@ impl PushTransport {
                     GatewayHttpReply::Ok(_) | GatewayHttpReply::Unsupported
                 )
             {
-                self.forget_credential(&row.credential);
+                self.forget_credential(row.credential.expose_secret());
             }
         }
     }
@@ -445,7 +463,7 @@ impl PushTransport {
             let reply = self
                 .call_credential(
                     &gateway,
-                    &credential,
+                    credential.expose_secret(),
                     HttpMethod::POST,
                     &path,
                     Some(&body),
@@ -481,10 +499,11 @@ impl PushTransport {
         // 2. Linked Service push gateway if synced.
         if let Some(gw) = self.active_linked_gateway() {
             let service_origin = gw.service.origin().ascii_serialization();
-            if self
-                .store
-                .is_gateway_synced(&recipient.device, &service_origin, &recipient.token)
-            {
+            if self.store.is_gateway_synced(
+                &recipient.device,
+                &service_origin,
+                recipient.token.expose_secret(),
+            ) {
                 let path = push_gateway_path(&gw.environment_id, &["send"]);
                 let body = json!({
                     "id": forward_id,
@@ -518,11 +537,15 @@ impl PushTransport {
             .http
             .post_expo(
                 &self.config.expo_origin,
-                self.config.expo_access_token.as_deref(),
+                self.config
+                    .expo_access_token
+                    .as_ref()
+                    .map(SecretString::expose_secret),
                 "send",
                 &body_str,
             )
-            .await?;
+            .await
+            .map_err(|err| err.to_string())?;
         Ok((resp, String::new(), false))
     }
 
@@ -535,15 +558,17 @@ impl PushTransport {
         content: &PushContent,
         badge: u32,
     ) -> bool {
-        let Ok(envelope) =
-            seal_push_content(&recipient.registration, &recipient.encryption_key, content)
-        else {
+        let Ok(envelope) = seal_push_content(
+            &recipient.registration,
+            recipient.encryption_key.expose_secret(),
+            content,
+        ) else {
             self.store
                 .update_delivery_sent(delivery_id, DeliveryState::Failed, None, None, "");
             return false;
         };
         let message = build_push_message(
-            &recipient.token,
+            recipient.token.expose_secret(),
             recipient.platform,
             &envelope,
             content,
@@ -577,7 +602,8 @@ impl PushTransport {
                         &via,
                     );
                     if detail_err == Some("DeviceNotRegistered") {
-                        self.store.remove_token(&recipient.device, &recipient.token);
+                        self.store
+                            .remove_token(&recipient.device, recipient.token.expose_secret());
                     }
                 }
                 false
@@ -636,7 +662,10 @@ impl PushTransport {
                 self.http
                     .post_expo(
                         &self.config.expo_origin,
-                        self.config.expo_access_token.as_deref(),
+                        self.config
+                            .expo_access_token
+                            .as_ref()
+                            .map(SecretString::expose_secret),
                         "getReceipts",
                         &payload,
                     )
@@ -665,7 +694,8 @@ impl PushTransport {
                     .and_then(|d| d.get("error"))
                     .and_then(Value::as_str);
                 if detail_err == Some("DeviceNotRegistered") {
-                    self.store.remove_token(&item.device, &item.token);
+                    self.store
+                        .remove_token(&item.device, item.token.expose_secret());
                 }
             }
         }
@@ -691,7 +721,7 @@ impl PushTransport {
         match self
             .call_credential(
                 &gateway,
-                &credential,
+                credential.expose_secret(),
                 HttpMethod::POST,
                 &path,
                 Some(&body),
@@ -818,7 +848,7 @@ impl PushTransport {
                             continue;
                         }
                         if let Ok(ct) = seal_with(
-                            &row.key,
+                            row.key.expose_secret(),
                             &live_activity_associated_data(&row.installation),
                             &front_json,
                         ) {
@@ -842,11 +872,13 @@ impl PushTransport {
                 continue;
             };
             let gw_origin = gateway.origin().ascii_serialization();
+            let credential_digest = sha256_hex(credential.expose_secret().as_bytes());
             let own_sig = format!("{base_sig}\n{}", row.installation);
             let skip = {
                 let mem = self.memory.lock().expect("transport memory lock");
                 mem.credential_live_activity
-                    .get(&credential)
+                    .get(&credential_digest)
+                    .map(|report| &report.state)
                     .is_some_and(|r| {
                         r.origin == gw_origin
                             && r.signature == own_sig
@@ -861,7 +893,7 @@ impl PushTransport {
             let ok = matches!(
                 self.call_credential(
                     &gateway,
-                    &credential,
+                    credential.expose_secret(),
                     HttpMethod::PUT,
                     &path,
                     Some(&body),
@@ -873,15 +905,18 @@ impl PushTransport {
             let mut mem = self.memory.lock().expect("transport memory lock");
             if ok {
                 mem.credential_live_activity.insert(
-                    credential,
-                    ReportedState {
-                        origin: gw_origin,
-                        signature: own_sig,
-                        at: now,
+                    credential_digest,
+                    CredentialReport {
+                        credential,
+                        state: ReportedState {
+                            origin: gw_origin,
+                            signature: own_sig,
+                            at: now,
+                        },
                     },
                 );
             } else {
-                mem.credential_live_activity.remove(&credential);
+                mem.credential_live_activity.remove(&credential_digest);
             }
         }
 
@@ -896,13 +931,19 @@ impl PushTransport {
                 (
                     k.device.as_str(),
                     k.installation.as_str(),
-                    k.key.as_str(),
+                    k.key.expose_secret(),
                     k.registration.as_str(),
                 )
             })
             .collect();
-        let full_sig = serde_json::to_string(&json!([counts, front_since, front, keys_sig]))
-            .unwrap_or_default();
+        // Keep only a digest, because the signature input includes the display keys.
+        let full_sig = sha256_hex(
+            Zeroizing::new(
+                serde_json::to_string(&(&counts, front_since, &front, &keys_sig))
+                    .unwrap_or_default(),
+            )
+            .as_bytes(),
+        );
         let skip = {
             let mem = self.memory.lock().expect("transport memory lock");
             mem.live_activity_reported.as_ref().is_some_and(|r| {
@@ -938,7 +979,7 @@ impl PushTransport {
             next = Some(next.map_or(at, |prev| prev.min(at)));
         }
         for reported in mem.credential_live_activity.values() {
-            let at = reported.at.saturating_add(LIVE_ACTIVITY_HEARTBEAT_MS);
+            let at = reported.state.at.saturating_add(LIVE_ACTIVITY_HEARTBEAT_MS);
             next = Some(next.map_or(at, |prev| prev.min(at)));
         }
         next.map(|heartbeat| heartbeat.min(next_midnight_ms(now_unix_ms())))
@@ -954,14 +995,14 @@ impl PushTransport {
             )
         };
         let timeout = Some(Duration::from_secs(2));
-        for (credential, state) in cred_reported {
+        for CredentialReport { credential, state } in cred_reported.into_values() {
             if let Ok(gateway) = Url::parse(&state.origin) {
                 let path = push_credential_path(Some("live-activity"));
                 let _ = self
                     .http
                     .request_gateway_credential(
                         &gateway,
-                        &credential,
+                        credential.expose_secret(),
                         HttpMethod::DELETE,
                         &path,
                         None,

@@ -11,11 +11,14 @@ pub mod store;
 pub mod sync;
 pub mod types;
 
+use crate::paths::sha256_hex;
+use sigo_types::secret::SecretString;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
 
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
@@ -59,9 +62,9 @@ const MUTATION_WAIT_MS: u64 = 2_000;
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 
 /// Stored account credential returned by the CLI credential store callback.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct StoredReplicaCredential {
-    pub bearer: String,
+    pub bearer: SecretString,
     pub account_id: String,
     pub receipt_id: String,
 }
@@ -171,6 +174,7 @@ struct CachedToken {
 struct ManagerState {
     store: Option<WorkspaceReplicaStore>,
     scopes: HashMap<String, ActiveScope>,
+    /// Keyed by the SHA-256 digest of `[service, token]`.
     tokens: HashMap<String, CachedToken>,
     generations: HashMap<String, u64>,
 }
@@ -364,7 +368,10 @@ impl WorkspaceReplicaManager {
             return Err(ReplicaError::sign_in_required());
         }
 
-        let token_key = serde_json::to_string(&[&service, token_raw]).unwrap_or_default();
+        let token_key = sha256_hex(
+            Zeroizing::new(serde_json::to_string(&[&service, token_raw]).unwrap_or_default())
+                .as_bytes(),
+        );
         if let Some(account_id) = {
             let guard = self.inner.state.lock().expect("replica manager lock");
             guard.tokens.get(&token_key).map(|c| c.account_id.clone())
@@ -375,7 +382,7 @@ impl WorkspaceReplicaManager {
                     account_id,
                     receipt_id: None,
                 },
-                bearer: token_raw.to_owned(),
+                bearer: SecretString::new(token_raw.to_owned()),
             });
         }
 
@@ -406,7 +413,7 @@ impl WorkspaceReplicaManager {
         }
         Ok(ReplicaCredential {
             scope,
-            bearer: token_raw.to_owned(),
+            bearer: SecretString::new(token_raw.to_owned()),
         })
     }
 
@@ -414,7 +421,7 @@ impl WorkspaceReplicaManager {
         let key = credential.scope.scope_key();
         let mut guard = self.inner.state.lock().expect("replica manager lock");
         if let Some(existing) = guard.scopes.get_mut(&key) {
-            if existing.credential.bearer != credential.bearer
+            if existing.credential.bearer.expose_secret() != credential.bearer.expose_secret()
                 || existing.credential.scope.receipt_id != credential.scope.receipt_id
             {
                 if let Some(mut live) = existing.live.take() {
@@ -799,7 +806,7 @@ impl WorkspaceReplicaManager {
         };
         let mut shutdown = self.inner.shutdown_rx.clone();
         let resp = tokio::select! {
-            res = client.list_workspaces(&credential.bearer) => res,
+            res = client.list_workspaces(credential.bearer.expose_secret()) => res,
             _ = shutdown.wait_for(|&v| v) => return CatalogRefreshOutcome::Offline,
         };
         if *self.inner.shutdown_rx.borrow() || generation != self.generation_of(&key) {
@@ -1148,7 +1155,7 @@ impl WorkspaceReplicaManager {
             && let Ok(client) = ServiceClient::with_timeout(origin, self.inner.service_deadline)
             && let Ok(output) = client
                 .query_workspace(
-                    &credential.bearer,
+                    credential.bearer.expose_secret(),
                     &req.workspace_id,
                     &WorkspaceQueryInput {
                         query_type: GET_DOCUMENT_QUERY.to_owned(),

@@ -1,3 +1,4 @@
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use thiserror::Error;
 
 pub type ServiceResult<T> = Result<T, ServiceError>;
@@ -38,6 +39,9 @@ pub enum ServiceError {
     #[error("invalid response payload: {0}")]
     InvalidResponse(String),
 
+    #[error("TLS configuration error: {0}")]
+    Tls(#[from] rustls::Error),
+
     #[error("cryptographic error: {0}")]
     Crypto(String),
 
@@ -46,4 +50,82 @@ pub enum ServiceError {
 
     #[error("protocol error: {0}")]
     Protocol(String),
+}
+
+impl IntoDomainError for ServiceError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = match &self {
+            Self::InvalidOrigin(_) | Self::InvalidUrl(_) => {
+                (ErrorKind::InvalidArgument, "service_request_invalid")
+            }
+            Self::Unauthorized => (ErrorKind::Unauthenticated, "service_unauthorized"),
+            Self::Forbidden { .. } => (ErrorKind::PermissionDenied, "service_forbidden"),
+            Self::NotFound => (ErrorKind::NotFound, "service_not_found"),
+            Self::PreconditionFailed => (ErrorKind::Conflict, "service_conflict"),
+            Self::RateLimited => (ErrorKind::Unavailable, "service_rate_limited"),
+            Self::Http(_) | Self::WebSocket(_) | Self::Status { .. } => {
+                (ErrorKind::Unavailable, "service_unavailable")
+            }
+            Self::InvalidResponse(_) | Self::Protocol(_) => {
+                (ErrorKind::Internal, "service_response_invalid")
+            }
+            Self::Tls(_) | Self::Crypto(_) => (ErrorKind::Internal, "internal_error"),
+        };
+        DomainError::new(kind, code, self.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::push::{PushError, validate_expo_origin, validate_gateway_origin};
+
+    #[test]
+    fn service_and_push_errors_project_to_stable_domain_codes() {
+        let cases: [(DomainError, ErrorKind, &str); 4] = [
+            (
+                ServiceError::Unauthorized.into(),
+                ErrorKind::Unauthenticated,
+                "service_unauthorized",
+            ),
+            (
+                ServiceError::PreconditionFailed.into(),
+                ErrorKind::Conflict,
+                "service_conflict",
+            ),
+            (
+                PushError::Signing(ServiceError::Crypto("bad key".to_owned())).into(),
+                ErrorKind::Internal,
+                "internal_error",
+            ),
+            (
+                PushError::ExpoStatus(reqwest::StatusCode::BAD_GATEWAY).into(),
+                ErrorKind::Unavailable,
+                "push_provider_unavailable",
+            ),
+        ];
+        for (error, kind, code) in cases {
+            assert_eq!((error.kind, error.code.as_ref()), (kind, code));
+        }
+    }
+
+    #[test]
+    fn push_errors_keep_their_established_messages() {
+        assert_eq!(
+            PushError::ExpoStatus(reqwest::StatusCode::BAD_GATEWAY).to_string(),
+            "Expo Push request failed (502 Bad Gateway)"
+        );
+        assert_eq!(
+            validate_expo_origin("https://evil.example")
+                .unwrap_err()
+                .to_string(),
+            "Invalid Expo Push origin."
+        );
+        assert_eq!(
+            validate_gateway_origin("http://api.sigo.sh")
+                .unwrap_err()
+                .to_string(),
+            "Invalid push gateway origin."
+        );
+    }
 }

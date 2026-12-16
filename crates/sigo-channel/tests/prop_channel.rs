@@ -29,6 +29,7 @@ use sigo_channel::handshake::{
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority, decode_open, encode_open};
 use sigo_channel::noise::{CipherState, HandshakeState};
 use sigo_channel::transport::{NoiseReceiver, NoiseSender, REKEY, RekeyConfig};
+use sigo_types::secret::SecretKey32;
 use sigo_types::test_support::PropTier;
 
 // --- Device signatures ---
@@ -419,11 +420,11 @@ impl CryptoProvider for RecordingProvider {
         panic!("the transport only seals and opens")
     }
 
-    fn ecdh_p256_ephemeral(&self, _: &(), _: &[u8; 65]) -> Result<[u8; 32], HandshakeError> {
+    fn ecdh_p256_ephemeral(&self, _: &(), _: &[u8; 65]) -> Result<SecretKey32, HandshakeError> {
         panic!("the transport only seals and opens")
     }
 
-    fn ecdh_p256_static(&self, _: &[u8; 32], _: &[u8; 65]) -> Result<[u8; 32], HandshakeError> {
+    fn ecdh_p256_static(&self, _: &[u8; 32], _: &[u8; 65]) -> Result<SecretKey32, HandshakeError> {
         panic!("the transport only seals and opens")
     }
 
@@ -439,7 +440,7 @@ impl CryptoProvider for RecordingProvider {
         &self,
         _: &[u8; 32],
         _: &[u8],
-    ) -> Result<([u8; 32], [u8; 32]), HandshakeError> {
+    ) -> Result<(SecretKey32, SecretKey32), HandshakeError> {
         panic!("the transport only seals and opens")
     }
 
@@ -498,6 +499,10 @@ impl CarrierReceiver for Wire {
         let next = self.0.pop_front().ok_or_else(wire_empty);
         Box::pin(async { next })
     }
+}
+
+fn cipher(key: [u8; 32]) -> CipherState<AwsLcCryptoProvider> {
+    CipherState::new(Arc::new(AwsLcCryptoProvider), SecretKey32::new(key))
 }
 
 fn wire_empty() -> MuxError {
@@ -566,10 +571,9 @@ proptest! {
         block_on(async {
             let provider = Arc::new(RecordingProvider::default());
             let config = RekeyConfig { rekey_after_frames, rekey_interval: MAX_AGE };
-            let mut sender =
-                NoiseSender::new(CipherState::new(Arc::clone(&provider), key), 65_536, config);
-            let mut receiver =
-                NoiseReceiver::new(CipherState::new(Arc::new(AwsLcCryptoProvider), key));
+            let recorded = CipherState::new(Arc::clone(&provider), SecretKey32::new(key));
+            let mut sender = NoiseSender::new(recorded, 65_536, config);
+            let mut receiver = NoiseReceiver::new(cipher(key));
             let mut wire = Wire::default();
             let mut in_flight = VecDeque::new();
             // Oracle: records under the current key, and whether that key is too old.
@@ -624,9 +628,8 @@ proptest! {
         records in vec(peer_record(), 0..40),
     ) {
         block_on(async {
-            let mut peer = CipherState::new(Arc::new(AwsLcCryptoProvider), key);
-            let mut receiver =
-                NoiseReceiver::new(CipherState::new(Arc::new(AwsLcCryptoProvider), key));
+            let mut peer = cipher(key);
+            let mut receiver = NoiseReceiver::new(cipher(key));
             let mut wire = Wire::default();
             let mut used = 0;
             for record in records {
@@ -671,9 +674,8 @@ proptest! {
     ) {
         const LIMIT: usize = 4_096;
         block_on(async {
-            let mut peer = CipherState::new(Arc::new(AwsLcCryptoProvider), key);
-            let mut receiver =
-                NoiseReceiver::new(CipherState::new(Arc::new(AwsLcCryptoProvider), key));
+            let mut peer = cipher(key);
+            let mut receiver = NoiseReceiver::new(cipher(key));
             let mut wire = Wire::default();
             for _ in 0..before_rekey {
                 wire.0.push_back(peer.seal(&[0x11], &[]).unwrap());
@@ -717,7 +719,7 @@ fn environment_key() -> StaticEnvironmentKey {
         public_key: AwsLcCryptoProvider
             .public_point_from_scalar(&ENVIRONMENT_SCALAR)
             .unwrap(),
-        private_scalar: ENVIRONMENT_SCALAR,
+        private_scalar: SecretKey32::new(ENVIRONMENT_SCALAR),
     }
 }
 
@@ -760,9 +762,8 @@ fn authentic_flight(intent: &[u8], signature: Option<Vec<u8>>) -> Vec<u8> {
         HandshakeState::create(Arc::clone(&crypto), ENVIRONMENT_ID, &responder).unwrap();
     let (secret, ephemeral) = crypto.generate_ephemeral_p256().unwrap();
     state.mix_hash(&ephemeral);
-    state
-        .mix_key(&crypto.ecdh_p256_ephemeral(&secret, &responder).unwrap())
-        .unwrap();
+    let shared = crypto.ecdh_p256_ephemeral(&secret, &responder).unwrap();
+    state.mix_key(shared.expose_secret()).unwrap();
     let signature = signature.unwrap_or_else(|| {
         device
             .sign(&state.signature_input(&device.public_key(), intent))

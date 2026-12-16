@@ -4,12 +4,15 @@
 //! Reuses `sigo-service-client`'s `reqwest` + `rustls` (`aws-lc-rs`) stack with redirects disabled
 //! so `sigo-daemon` never pulls a second HTTP/TLS implementation.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 pub use reqwest::Method as HttpMethod;
 use reqwest::Method;
 use reqwest::redirect::Policy;
 use serde_json::Value;
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_types::time::{Clock, SystemClock};
+use thiserror::Error;
 use url::Url;
 
 use crate::error::{ServiceError, ServiceResult};
@@ -37,6 +40,43 @@ const KNOWN_GATEWAY_ERRORS: &[&str] = &[
     "rate_limited",
 ];
 
+/// Failure before a push provider or gateway returned a usable reply.
+#[derive(Debug, Error)]
+pub enum PushError {
+    #[error("Invalid Expo Push origin.")]
+    InvalidExpoOrigin,
+
+    #[error("Invalid push gateway origin.")]
+    InvalidGatewayOrigin,
+
+    #[error(transparent)]
+    InvalidUrl(#[from] url::ParseError),
+
+    #[error(transparent)]
+    Http(#[from] reqwest::Error),
+
+    #[error("Expo Push request failed ({0})")]
+    ExpoStatus(reqwest::StatusCode),
+
+    #[error(transparent)]
+    Signing(#[from] ServiceError),
+}
+
+impl IntoDomainError for PushError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = match self {
+            Self::Signing(err) => return err.into_domain_error(),
+            Self::InvalidExpoOrigin | Self::InvalidGatewayOrigin | Self::InvalidUrl(_) => {
+                (ErrorKind::InvalidArgument, "push_origin_invalid")
+            }
+            Self::Http(_) | Self::ExpoStatus(_) => {
+                (ErrorKind::Unavailable, "push_provider_unavailable")
+            }
+        };
+        DomainError::new(kind, code, self.to_string())
+    }
+}
+
 /// Outcome of a Service or credentialed push gateway request.
 #[derive(Debug, Clone, PartialEq)]
 pub enum GatewayHttpReply {
@@ -50,29 +90,29 @@ pub enum GatewayHttpReply {
 }
 
 /// Validates an Expo Push origin: accepts only `https://exp.host` or `http://127.0.0.1[:port]`.
-pub fn validate_expo_origin(raw: &str) -> Result<Url, String> {
-    let url = Url::parse(raw).map_err(|_| "Invalid Expo Push origin.".to_owned())?;
+pub fn validate_expo_origin(raw: &str) -> Result<Url, PushError> {
+    let url = Url::parse(raw).map_err(|_| PushError::InvalidExpoOrigin)?;
     let origin = url.origin().ascii_serialization();
     let is_official = origin == DEFAULT_EXPO_ORIGIN;
     let is_loopback = url.scheme() == "http" && url.host_str() == Some("127.0.0.1");
     if (!is_official && !is_loopback) || !url.username().is_empty() || url.password().is_some() {
-        return Err("Invalid Expo Push origin.".to_owned());
+        return Err(PushError::InvalidExpoOrigin);
     }
-    Url::parse(&origin).map_err(|_| "Invalid Expo Push origin.".to_owned())
+    Url::parse(&origin).map_err(|_| PushError::InvalidExpoOrigin)
 }
 
 /// Validates a gateway origin attached to a push credential: exact `https://...` or
 /// `http://127.0.0.1[:port]` origin serialization (max 256 bytes, no path/query/userinfo).
-pub fn validate_gateway_origin(raw: &str) -> Result<Url, String> {
+pub fn validate_gateway_origin(raw: &str) -> Result<Url, PushError> {
     if raw.len() > 256 {
-        return Err("Invalid push gateway origin.".to_owned());
+        return Err(PushError::InvalidGatewayOrigin);
     }
-    let url = Url::parse(raw).map_err(|_| "Invalid push gateway origin.".to_owned())?;
+    let url = Url::parse(raw).map_err(|_| PushError::InvalidGatewayOrigin)?;
     let origin = url.origin().ascii_serialization();
     let allowed =
         url.scheme() == "https" || (url.scheme() == "http" && url.host_str() == Some("127.0.0.1"));
     if origin != raw || !allowed || !url.username().is_empty() || url.password().is_some() {
-        return Err("Invalid push gateway origin.".to_owned());
+        return Err(PushError::InvalidGatewayOrigin);
     }
     Ok(url)
 }
@@ -101,13 +141,6 @@ pub fn push_credential_path(action: Option<&str>) -> String {
     }
 }
 
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(i64::MAX as u64)) as i64)
-        .unwrap_or(0)
-}
-
 /// Non-redirecting HTTP client for Expo Push and push gateway requests.
 #[derive(Clone)]
 pub struct PushHttpClient {
@@ -120,7 +153,7 @@ impl PushHttpClient {
     }
 
     pub fn with_timeout(timeout: Duration) -> ServiceResult<Self> {
-        let tls_config = (*rustls_client_config()).clone();
+        let tls_config = (*rustls_client_config()?).clone();
         let http = reqwest::Client::builder()
             .redirect(Policy::none())
             .timeout(timeout)
@@ -137,10 +170,8 @@ impl PushHttpClient {
         access_token: Option<&str>,
         action: &str,
         body_json: &str,
-    ) -> Result<Value, String> {
-        let url = origin
-            .join(&format!("/--/api/v2/push/{action}"))
-            .map_err(|err| err.to_string())?;
+    ) -> Result<Value, PushError> {
+        let url = origin.join(&format!("/--/api/v2/push/{action}"))?;
         let mut req = self
             .http
             .post(url)
@@ -151,11 +182,11 @@ impl PushHttpClient {
         {
             req = req.header("Authorization", format!("Bearer {token}"));
         }
-        let resp = req.send().await.map_err(|err| err.to_string())?;
+        let resp = req.send().await?;
         if !resp.status().is_success() {
-            return Err(format!("Expo Push request failed ({})", resp.status()));
+            return Err(PushError::ExpoStatus(resp.status()));
         }
-        resp.json::<Value>().await.map_err(|err| err.to_string())
+        Ok(resp.json::<Value>().await?)
     }
 
     /// Sends an Environment-signed (`Sigo-Environment <ts>.<sig>`) request to the linked Service
@@ -168,16 +199,15 @@ impl PushHttpClient {
         path: &str,
         body_json: Option<&str>,
         timeout: Option<Duration>,
-    ) -> Result<GatewayHttpReply, String> {
+    ) -> Result<GatewayHttpReply, PushError> {
         let body_str = body_json.unwrap_or("");
         let auth = format_environment_auth_header(
             signer,
             method.as_str(),
             path,
             body_str.as_bytes(),
-            now_unix_ms(),
-        )
-        .map_err(|err| err.to_string())?;
+            SystemClock.now().0,
+        )?;
         self.send_gateway(service, method, path, body_json, &auth, timeout)
             .await
     }
@@ -192,7 +222,7 @@ impl PushHttpClient {
         path: &str,
         body_json: Option<&str>,
         timeout: Option<Duration>,
-    ) -> Result<GatewayHttpReply, String> {
+    ) -> Result<GatewayHttpReply, PushError> {
         let auth = format!("Bearer {credential}");
         self.send_gateway(gateway, method, path, body_json, &auth, timeout)
             .await
@@ -206,8 +236,8 @@ impl PushHttpClient {
         body_json: Option<&str>,
         auth_header: &str,
         timeout: Option<Duration>,
-    ) -> Result<GatewayHttpReply, String> {
-        let url = origin.join(path).map_err(|err| err.to_string())?;
+    ) -> Result<GatewayHttpReply, PushError> {
+        let url = origin.join(path)?;
         let mut req = self
             .http
             .request(method, url)
@@ -220,7 +250,7 @@ impl PushHttpClient {
         if let Some(t) = timeout {
             req = req.timeout(t);
         }
-        let resp = req.send().await.map_err(|err| err.to_string())?;
+        let resp = req.send().await?;
         let status = resp.status();
         let parsed: Option<Value> = resp.json::<Value>().await.ok();
         if status.is_success() {

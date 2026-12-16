@@ -143,17 +143,17 @@ fn parse_computer(value: &str) -> Result<ReferenceParts, ()> {
 }
 
 fn parse_final(value: &str, kind: ResourceKind) -> Result<ReferenceParts, ()> {
-    if kind != ResourceKind::Pane {
-        let part = parse_part(value)?;
+    let single = |assign: fn(&mut ReferenceParts, Option<String>)| {
         let mut out = ReferenceParts::default();
-        match kind {
-            ResourceKind::Computer => out.computer = part,
-            ResourceKind::Target => out.target = part,
-            ResourceKind::Space => out.space = part,
-            ResourceKind::Tab => out.tab = part,
-            ResourceKind::Pane => unreachable!(),
-        }
-        return Ok(out);
+        assign(&mut out, parse_part(value)?);
+        Ok(out)
+    };
+    match kind {
+        ResourceKind::Computer => return single(|out, part| out.computer = part),
+        ResourceKind::Target => return single(|out, part| out.target = part),
+        ResourceKind::Space => return single(|out, part| out.space = part),
+        ResourceKind::Tab => return single(|out, part| out.tab = part),
+        ResourceKind::Pane => {}
     }
     let mut split = value.split('.');
     let first = split.next().unwrap_or("");

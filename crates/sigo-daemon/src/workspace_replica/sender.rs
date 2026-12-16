@@ -120,7 +120,7 @@ pub async fn run_workspace_outbox<F>(
         };
 
         let response = tokio::select! {
-            res = client.mutate_workspace(&credential.bearer, &entry.workspace_id, &input) => res,
+            res = client.mutate_workspace(credential.bearer.expose_secret(), &entry.workspace_id, &input) => res,
             _ = cancel.wait_for(|&v| v) => return,
         };
 

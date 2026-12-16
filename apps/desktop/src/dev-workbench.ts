@@ -2,11 +2,9 @@ import { isAbsolute } from "node:path";
 
 import { isLoopbackOrigin } from "@sigo/accounts/contract";
 
-import { loopbackFetch } from "./host-daemon-client.ts";
 import {
   CROSS_ORIGIN_ISOLATION_HEADERS,
   IMAGE_SOURCE,
-  RECORDS_CONNECT_SOURCE,
   relayConnectSource,
   serviceConnectSources,
   WORKBENCH_HEADERS,
@@ -51,16 +49,15 @@ export function readDevWorkbench(
 }
 
 /**
- * CSP for dev mode pages: extends production CSP (including the data channel loopback WebSocket)
- * to allow the HMR WebSocket for this Vite origin only (plus the discovered Relay origin, as in
- * production), and permits inline scripts (React Refresh preamble, router hydration) and inline
- * styles (CSS HMR injects `<style>`) required by Vite dev pages.
+ * CSP for dev mode pages: extends production CSP to allow the HMR WebSocket for this Vite origin only
+ * (plus the discovered Relay origin, as in production), and permits inline scripts (React Refresh
+ * preamble, router hydration) and inline styles (CSS HMR injects `<style>`) required by Vite dev pages.
  * Used only for pages and static files from the dev server; `/api/` refusals still carry prod headers.
  */
 export function devContentSecurityPolicy(webOrigin: string, relay?: URL, service?: URL): string {
   const hmr = new URL(webOrigin);
   hmr.protocol = "ws:";
-  const connectSources = ["'self'", RECORDS_CONNECT_SOURCE, hmr.origin];
+  const connectSources = ["'self'", hmr.origin];
   if (relay) {
     const relaySource = relayConnectSource(relay);
     if (!connectSources.includes(relaySource)) connectSources.push(relaySource);
@@ -93,6 +90,8 @@ const DROPPED_RESPONSE_HEADERS = [
   "keep-alive",
   "transfer-encoding",
   "content-length",
+  // `fetch` already decoded the body.
+  "content-encoding",
   "set-cookie",
   "content-security-policy",
   "x-content-type-options",
@@ -122,8 +121,11 @@ export async function serveDevPage(
     "Content-Security-Policy": devContentSecurityPolicy(webOrigin, relay, service),
   };
   let reply: Response;
+  let body: ArrayBuffer | null;
   try {
-    reply = await loopbackFetch(target, { method: "GET", headers, signal: request.signal });
+    reply = await fetch(target, { headers, redirect: "manual", signal: request.signal });
+    // Read the whole asset: page loads hang when Electron's protocol handler streams a `fetch` body.
+    body = reply.body && (await reply.arrayBuffer());
   } catch (error: unknown) {
     if (!request.signal.aborted) console.error(error);
     return new Response(null, { status: 502, headers: policy });
@@ -131,7 +133,7 @@ export async function serveDevPage(
   const replyHeaders = new Headers(reply.headers);
   for (const name of DROPPED_RESPONSE_HEADERS) replyHeaders.delete(name);
   for (const [name, value] of Object.entries(policy)) replyHeaders.set(name, value);
-  return new Response(reply.body, {
+  return new Response(body, {
     status: reply.status,
     statusText: reply.statusText,
     headers: replyHeaders,

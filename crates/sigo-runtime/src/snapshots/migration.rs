@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
     BotSummary, ExportMigrationRequest, ExportMigrationResponse, ImportMigrationRequest,
@@ -22,6 +22,7 @@ use sigo_protocol::{
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
+use sigo_types::secret::SecretString;
 use uuid::Uuid;
 
 use crate::bots_service::BotsServiceState;
@@ -80,8 +81,23 @@ pub struct WebhookRouteMigrationRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hmac_header: Option<String>,
     pub hmac_algorithm: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hmac_secret: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_exposed_secret"
+    )]
+    pub hmac_secret: Option<SecretString>,
+}
+
+/// Writes the HMAC secret into the migration bundle, which leaves this process only encrypted.
+fn serialize_exposed_secret<S: Serializer>(
+    secret: &Option<SecretString>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    secret
+        .as_ref()
+        .map(SecretString::expose_secret)
+        .serialize(serializer)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -850,12 +866,13 @@ pub async fn export_bot_migration(
             .map_err(internal_err)?
             .key_base64_url
     } else {
-        req.encryption_key_base64_url
+        SecretString::new(req.encryption_key_base64_url)
     };
 
     let aad =
         bot_migration_bundle_aad(&migration_id, &bots.environment_id, &target_env_id, &bot_id);
-    let ciphertext = encrypt_e2e_json(&key_base64_url, &aad, &bundle).map_err(internal_err)?;
+    let ciphertext =
+        encrypt_e2e_json(key_base64_url.expose_secret(), &aad, &bundle).map_err(internal_err)?;
     let content_hash = sha256_hex_str(&ciphertext);
 
     Ok(ExportMigrationResponse {
@@ -868,7 +885,7 @@ pub async fn export_bot_migration(
         source_environment_name: bundle.source_environment_name,
         ciphertext,
         content_hash,
-        key_base64_url,
+        key_base64_url: key_base64_url.expose_secret().to_owned(),
         interrupted_task_ids,
         pending_acceptance_preserved_count,
     })
@@ -876,7 +893,7 @@ pub async fn export_bot_migration(
 
 struct PreparedWebhookKeys {
     ingress_public_key: String,
-    ingress_private_key_pkcs8_b64: String,
+    ingress_private_key_pkcs8_b64: SecretString,
 }
 
 /// Handles `BotSnapshotsService/ImportMigration`.
@@ -1641,12 +1658,12 @@ fn import_routines_tx(
                 )))
             })?;
             let priv_enc = vault
-                .encrypt(&keys.ingress_private_key_pkcs8_b64)
+                .encrypt(keys.ingress_private_key_pkcs8_b64.expose_secret())
                 .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-            let hmac_enc = match wh.hmac_secret.as_deref() {
+            let hmac_enc = match wh.hmac_secret.as_ref() {
                 Some(secret) => Some(
                     vault
-                        .encrypt(secret)
+                        .encrypt(secret.expose_secret())
                         .map_err(|e| StoreError::Io(std::io::Error::other(e)))?,
                 ),
                 None => None,

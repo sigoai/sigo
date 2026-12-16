@@ -2,33 +2,36 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
+use std::error::Error;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn main() {
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+type BuildResult<T> = Result<T, Box<dyn Error>>;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let workspace_root = manifest_dir
         .parent()
         .and_then(Path::parent)
-        .expect("workspace root")
+        .ok_or("crates/herdr-client is not inside the workspace")?
         .to_path_buf();
     let lock_path = workspace_root.join("herdr.lock.toml");
     println!("cargo:rerun-if-changed={}", lock_path.display());
 
     let lock_raw = fs::read_to_string(&lock_path)
-        .unwrap_or_else(|err| panic!("failed to read {}: {err}", lock_path.display()));
+        .map_err(|err| format!("failed to read {}: {err}", lock_path.display()))?;
     let lock = parse_lock_toml(&lock_raw);
 
-    let core_version = require_lock(&lock, "herdr_core.version");
-    let openrpc_rel = require_lock(&lock, "herdr_core.openrpc_path");
-    let openrpc_expected_sha = require_lock(&lock, "herdr_core.openrpc_sha256");
+    let core_version = require_lock(&lock, "herdr_core.version")?;
+    let openrpc_rel = require_lock(&lock, "herdr_core.openrpc_path")?;
+    let openrpc_expected_sha = require_lock(&lock, "herdr_core.openrpc_sha256")?;
 
-    let app_commit = require_lock(&lock, "herdr_app.commit");
-    let programs_rel = require_lock(&lock, "herdr_app.programs_path");
-    let programs_expected_sha = require_lock(&lock, "herdr_app.programs_sha256");
-    let tab_label_rel = require_lock(&lock, "herdr_app.tab_label_rules_path");
-    let tab_label_expected_sha = require_lock(&lock, "herdr_app.tab_label_rules_sha256");
+    let app_commit = require_lock(&lock, "herdr_app.commit")?;
+    let programs_rel = require_lock(&lock, "herdr_app.programs_path")?;
+    let programs_expected_sha = require_lock(&lock, "herdr_app.programs_sha256")?;
+    let tab_label_rel = require_lock(&lock, "herdr_app.tab_label_rules_path")?;
+    let tab_label_expected_sha = require_lock(&lock, "herdr_app.tab_label_rules_sha256")?;
 
     let openrpc_path = workspace_root.join(openrpc_rel);
     let programs_path = workspace_root.join(programs_rel);
@@ -38,40 +41,43 @@ fn main() {
     println!("cargo:rerun-if-changed={}", programs_path.display());
     println!("cargo:rerun-if-changed={}", tab_label_path.display());
 
-    let openrpc_bytes = verify_file_sha256(&openrpc_path, openrpc_expected_sha);
-    let programs_bytes = verify_file_sha256(&programs_path, programs_expected_sha);
-    let tab_label_bytes = verify_file_sha256(&tab_label_path, tab_label_expected_sha);
+    let openrpc_bytes = verify_file_sha256(&openrpc_path, openrpc_expected_sha)?;
+    let programs_bytes = verify_file_sha256(&programs_path, programs_expected_sha)?;
+    let tab_label_bytes = verify_file_sha256(&tab_label_path, tab_label_expected_sha)?;
 
     let openrpc_doc: Value = serde_json::from_slice(&openrpc_bytes)
-        .unwrap_or_else(|err| panic!("invalid OpenRPC JSON {}: {err}", openrpc_path.display()));
+        .map_err(|err| format!("invalid OpenRPC JSON {}: {err}", openrpc_path.display()))?;
     let doc_version = openrpc_doc
         .get("info")
         .and_then(|info| info.get("version"))
         .and_then(Value::as_str)
-        .expect("OpenRPC info.version");
-    assert_eq!(
-        doc_version, core_version,
-        "herdr.lock.toml herdr_core.version ({core_version}) does not match OpenRPC info.version ({doc_version})"
-    );
+        .ok_or("missing OpenRPC info.version")?;
+    if doc_version != core_version {
+        return Err(format!(
+            "herdr.lock.toml herdr_core.version ({core_version}) does not match OpenRPC info.version ({doc_version})"
+        )
+        .into());
+    }
 
     let programs_doc: Value = serde_json::from_slice(&programs_bytes)
-        .unwrap_or_else(|err| panic!("invalid programs JSON {}: {err}", programs_path.display()));
+        .map_err(|err| format!("invalid programs JSON {}: {err}", programs_path.display()))?;
     let tab_label_doc: Value = serde_json::from_slice(&tab_label_bytes)
-        .unwrap_or_else(|err| panic!("invalid tab-label JSON {}: {err}", tab_label_path.display()));
+        .map_err(|err| format!("invalid tab-label JSON {}: {err}", tab_label_path.display()))?;
     let tab_label_commit = tab_label_doc
         .get("source_commit")
         .and_then(Value::as_str)
-        .expect("tab-label source_commit");
-    assert_eq!(
-        tab_label_commit, app_commit,
-        "herdr-app-tab-label.json source_commit ({tab_label_commit}) does not match herdr.lock.toml herdr_app.commit ({app_commit})"
-    );
+        .ok_or("missing tab-label source_commit")?;
+    if tab_label_commit != app_commit {
+        return Err(format!(
+            "herdr-app-tab-label.json source_commit ({tab_label_commit}) does not match herdr.lock.toml herdr_app.commit ({app_commit})"
+        )
+        .into());
+    }
 
-    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    let out_dir = PathBuf::from(env::var("OUT_DIR")?);
 
-    let openrpc_rs = generate_openrpc_rs(&openrpc_doc, core_version, openrpc_expected_sha);
-    fs::write(out_dir.join("openrpc_generated.rs"), openrpc_rs)
-        .expect("write openrpc_generated.rs");
+    let openrpc_rs = generate_openrpc_rs(&openrpc_doc, core_version, openrpc_expected_sha)?;
+    fs::write(out_dir.join("openrpc_generated.rs"), openrpc_rs)?;
 
     let herdr_app_rs = generate_herdr_app_rs(
         &programs_doc,
@@ -79,9 +85,9 @@ fn main() {
         app_commit,
         programs_expected_sha,
         tab_label_expected_sha,
-    );
-    fs::write(out_dir.join("herdr_app_generated.rs"), herdr_app_rs)
-        .expect("write herdr_app_generated.rs");
+    )?;
+    fs::write(out_dir.join("herdr_app_generated.rs"), herdr_app_rs)?;
+    Ok(())
 }
 
 fn parse_lock_toml(input: &str) -> BTreeMap<String, String> {
@@ -114,23 +120,25 @@ fn parse_lock_toml(input: &str) -> BTreeMap<String, String> {
     map
 }
 
-fn require_lock<'a>(map: &'a BTreeMap<String, String>, key: &str) -> &'a str {
-    map.get(key)
-        .map(String::as_str)
-        .unwrap_or_else(|| panic!("missing required key `{key}` in herdr.lock.toml"))
+fn require_lock<'a>(map: &'a BTreeMap<String, String>, key: &str) -> BuildResult<&'a str> {
+    let value = map
+        .get(key)
+        .ok_or_else(|| format!("missing required key `{key}` in herdr.lock.toml"))?;
+    Ok(value)
 }
 
-fn verify_file_sha256(path: &Path, expected: &str) -> Vec<u8> {
+fn verify_file_sha256(path: &Path, expected: &str) -> BuildResult<Vec<u8>> {
     let bytes =
-        fs::read(path).unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
+        fs::read(path).map_err(|err| format!("failed to read {}: {err}", path.display()))?;
     let actual = sha256_hex(&bytes);
-    assert_eq!(
-        actual,
-        expected,
-        "SHA-256 mismatch for {}: lock expects {expected}, actual is {actual}",
-        path.display()
-    );
-    bytes
+    if actual != expected {
+        return Err(format!(
+            "SHA-256 mismatch for {}: lock expects {expected}, actual is {actual}",
+            path.display()
+        )
+        .into());
+    }
+    Ok(bytes)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -142,7 +150,11 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
-fn generate_openrpc_rs(doc: &Value, core_version: &str, openrpc_sha256: &str) -> String {
+fn generate_openrpc_rs(
+    doc: &Value,
+    core_version: &str,
+    openrpc_sha256: &str,
+) -> BuildResult<String> {
     let mut out = String::new();
     out.push_str("// @generated by crates/herdr-client/build.rs from released.openrpc.json.\n");
     out.push_str("// Do not edit manually; update herdr.lock.toml and rebuild.\n\n");
@@ -162,7 +174,7 @@ fn generate_openrpc_rs(doc: &Value, core_version: &str, openrpc_sha256: &str) ->
     let methods = doc
         .get("methods")
         .and_then(Value::as_array)
-        .expect("OpenRPC methods array");
+        .ok_or("missing OpenRPC methods array")?;
     let mut error_kinds = BTreeSet::new();
     for method in methods {
         if let Some(errors) = method.get("errors").and_then(Value::as_array) {
@@ -282,7 +294,7 @@ fn generate_openrpc_rs(doc: &Value, core_version: &str, openrpc_sha256: &str) ->
         .get("components")
         .and_then(|c| c.get("schemas"))
         .and_then(Value::as_object)
-        .expect("OpenRPC components.schemas");
+        .ok_or("missing OpenRPC components.schemas")?;
 
     for (name, schema) in schemas {
         emit_schema(&mut out, name, schema);
@@ -290,10 +302,10 @@ fn generate_openrpc_rs(doc: &Value, core_version: &str, openrpc_sha256: &str) ->
 
     // 4. Generate method constants, parameter structs, and result type aliases.
     for method in methods {
-        emit_method(&mut out, method);
+        emit_method(&mut out, method)?;
     }
 
-    out
+    Ok(out)
 }
 
 fn emit_open_string_enum(out: &mut String, name: &str, doc: &str, variants: &[(String, String)]) {
@@ -453,11 +465,11 @@ fn emit_schema(out: &mut String, name: &str, schema: &Value) {
     let _ = writeln!(out, "}}\n");
 }
 
-fn emit_method(out: &mut String, method: &Value) {
+fn emit_method(out: &mut String, method: &Value) -> BuildResult<()> {
     let method_name = method
         .get("name")
         .and_then(Value::as_str)
-        .expect("method name");
+        .ok_or("missing method name")?;
     let const_name = format!(
         "METHOD_{}",
         method_name
@@ -501,7 +513,7 @@ fn emit_method(out: &mut String, method: &Value) {
         let pname = param
             .get("name")
             .and_then(Value::as_str)
-            .expect("param name");
+            .ok_or("missing param name")?;
         let req = param
             .get("required")
             .and_then(Value::as_bool)
@@ -541,6 +553,7 @@ fn emit_method(out: &mut String, method: &Value) {
         let alias = format!("{pascal}Response");
         let _ = writeln!(out, "pub type {alias} = {target};\n");
     }
+    Ok(())
 }
 
 fn schema_field_type(
@@ -724,7 +737,7 @@ fn generate_herdr_app_rs(
     app_commit: &str,
     programs_sha256: &str,
     tab_label_sha256: &str,
-) -> String {
+) -> BuildResult<String> {
     let mut out = String::new();
     out.push_str(
         "// @generated by crates/herdr-client/build.rs from pinned herdr-app contracts.\n",
@@ -797,34 +810,34 @@ fn generate_herdr_app_rs(
     let default_label = tab_label_doc
         .get("default_label")
         .and_then(Value::as_str)
-        .expect("default_label");
+        .ok_or("missing default_label")?;
     let zoom_suffix = tab_label_doc
         .get("zoom_suffix")
         .and_then(Value::as_str)
-        .expect("zoom_suffix");
+        .ok_or("missing zoom_suffix")?;
     let badge_prefixes = str_array(tab_label_doc.get("status_badge_prefixes"));
     let reject_substrings = str_array(tab_label_doc.get("reject_substrings"));
-    let spinner = tab_label_doc.get("spinner").expect("spinner");
+    let spinner = tab_label_doc.get("spinner").ok_or("missing spinner")?;
     let braille_start = spinner
         .get("braille_start")
         .and_then(Value::as_u64)
-        .expect("braille_start") as u32;
+        .ok_or("missing braille_start")? as u32;
     let braille_end = spinner
         .get("braille_end")
         .and_then(Value::as_u64)
-        .expect("braille_end") as u32;
+        .ok_or("missing braille_end")? as u32;
     let half_start = spinner
         .get("half_circle_start")
         .and_then(Value::as_u64)
-        .expect("half_circle_start") as u32;
+        .ok_or("missing half_circle_start")? as u32;
     let half_end = spinner
         .get("half_circle_end")
         .and_then(Value::as_u64)
-        .expect("half_circle_end") as u32;
+        .ok_or("missing half_circle_end")? as u32;
     let max_prefix = spinner
         .get("max_prefix_chars")
         .and_then(Value::as_u64)
-        .expect("max_prefix_chars") as usize;
+        .ok_or("missing max_prefix_chars")? as usize;
     let extra_chars: Vec<char> = str_array(spinner.get("extra_chars"))
         .iter()
         .filter_map(|s| s.chars().next())
@@ -871,7 +884,7 @@ fn generate_herdr_app_rs(
         "pub const SPINNER_EXTRA_CHARS: &[char] = &{extra_chars:?};"
     );
 
-    out
+    Ok(out)
 }
 
 fn str_array(val: Option<&Value>) -> Vec<String> {

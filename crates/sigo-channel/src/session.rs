@@ -2,6 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::Instant;
 
@@ -379,7 +380,7 @@ struct SessionInner {
 impl SessionInner {
     fn fail(&self, err: MuxError) {
         let should_notify = {
-            let mut state = self.state.lock().expect("session lock poisoned");
+            let mut state = self.state.lock_unpoisoned();
             if state.failure.is_some() {
                 false
             } else {
@@ -398,7 +399,7 @@ impl SessionInner {
     }
 
     fn mark_authenticated(&self) {
-        let mut state = self.state.lock().expect("session lock poisoned");
+        let mut state = self.state.lock_unpoisoned();
         if !state.authenticated {
             state.authenticated = true;
             self.auth_tx.send_replace(Some(Ok(())));
@@ -582,7 +583,7 @@ impl MuxSession {
                 let mut rx = auth_inner.auth_tx.subscribe();
                 tokio::select! {
                     _ = tokio::time::sleep(auth_timeout) => {
-                        let not_auth = !auth_inner.state.lock().expect("lock").authenticated;
+                        let not_auth = !auth_inner.state.lock_unpoisoned().authenticated;
                         if not_auth {
                             auth_inner.fail(MuxError::AuthenticationTimeout);
                         }
@@ -599,7 +600,7 @@ impl MuxSession {
             loop {
                 let notified = writer_inner.write_notify.notified();
                 let work = {
-                    let mut state = writer_inner.state.lock().expect("session lock poisoned");
+                    let mut state = writer_inner.state.lock_unpoisoned();
                     if state.failure.is_some() {
                         break;
                     }
@@ -642,7 +643,7 @@ impl MuxSession {
                             writer_inner.fail(err);
                             break;
                         }
-                        let mut state = writer_inner.state.lock().expect("session lock poisoned");
+                        let mut state = writer_inner.state.lock_unpoisoned();
                         if finished_message {
                             let released = if let Some(stream) = state.streams.get_mut(&stream_id)
                                 && let Some(mut out) = stream.outgoing.take()
@@ -704,7 +705,7 @@ impl MuxSession {
                         _ = closed_rx.wait_for(|v| v.is_some()) => break,
                         _ = ticker.tick() => {
                             let idle = {
-                                let state = ka_inner.state.lock().expect("session lock poisoned");
+                                let state = ka_inner.state.lock_unpoisoned();
                                 if state.failure.is_some() {
                                     break;
                                 }
@@ -725,8 +726,7 @@ impl MuxSession {
                                         Ok(Err(_)) | Err(_) => {
                                             let elapsed = probe_inner
                                                 .state
-                                                .lock()
-                                                .expect("session lock poisoned")
+                                                .lock_unpoisoned()
                                                 .last_inbound
                                                 .elapsed();
                                             if elapsed >= keepalive.dead_timeout {
@@ -754,7 +754,8 @@ impl MuxSession {
             .wait_for(|v| v.is_some())
             .await
             .map_err(|_| MuxError::SessionClosed("session dropped".into()))?;
-        val.clone().expect("auth value present")
+        val.clone()
+            .unwrap_or_else(|| Err(MuxError::SessionClosed("session dropped".into())))
     }
 
     /// Resolves with the terminal error when the session closes.
@@ -781,7 +782,7 @@ impl MuxSession {
     /// Opens a new mux stream with the next local stream ID (odd for initiator, even for responder).
     pub fn open_stream(&self, options: StreamOptions) -> Result<MuxStream, MuxError> {
         let stream = {
-            let mut state = self.inner.state.lock().expect("session lock poisoned");
+            let mut state = self.inner.state.lock_unpoisoned();
             if let Some(err) = &state.failure {
                 return Err(err.clone());
             }
@@ -838,7 +839,7 @@ impl MuxSession {
 fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), MuxError> {
     let mut wake_writer = false;
     let res = {
-        let mut state = inner.state.lock().expect("session lock poisoned");
+        let mut state = inner.state.lock_unpoisoned();
         state.last_inbound = Instant::now();
 
         if state.pending_auth {
@@ -930,7 +931,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
                 }
                 state.abort_stream(id, MuxError::StreamReset);
             }
-            _ => unreachable!(),
+            _ => return Err(MuxError::InvalidFrame),
         }
         Ok(())
     };
@@ -1168,7 +1169,7 @@ impl MuxStream {
         };
 
         let rx = {
-            let mut state = self.session.state.lock().expect("session lock poisoned");
+            let mut state = self.session.state.lock_unpoisoned();
             if let Some(err) = &state.failure {
                 return Err(err.clone());
             }
@@ -1205,7 +1206,7 @@ impl MuxStream {
     /// Reads the next complete message from the peer, returning `Ok(None)` on clean peer `CLOSE`.
     pub async fn recv(&self) -> Result<Option<Vec<u8>>, MuxError> {
         let pending_rx = {
-            let mut state = self.session.state.lock().expect("session lock poisoned");
+            let mut state = self.session.state.lock_unpoisoned();
             if let Some(err) = &state.failure {
                 return Err(err.clone());
             }
@@ -1256,7 +1257,7 @@ impl MuxStream {
     /// Half-closes the sending direction after any queued write finishes.
     pub fn close(&self) {
         let should_wake = {
-            let mut state = self.session.state.lock().expect("session lock poisoned");
+            let mut state = self.session.state.lock_unpoisoned();
             if let Some(stream) = state.streams.get_mut(&self.id)
                 && !stream.closing
                 && stream.failure.is_none()
@@ -1276,7 +1277,7 @@ impl MuxStream {
     pub fn reset(&self) {
         let mut wake = false;
         let overflow_err = {
-            let mut state = self.session.state.lock().expect("session lock poisoned");
+            let mut state = self.session.state.lock_unpoisoned();
             let send_reset = state
                 .streams
                 .get(&self.id)

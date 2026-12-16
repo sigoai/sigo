@@ -72,12 +72,20 @@ ignored = [
   "wasm-bindgen-futures", # expanded from `#[wasm_bindgen] async fn` in the terminal renderer
 ]
 
+# Zero-panic production policy (ADR-0080 section 2). `warn` entries fail the gate under `-D warnings`.
+# clippy.toml and the test pass in tooling/check/rust-check.mjs relax the three panic lints in tests.
 [workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"
+large_futures = "warn"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
 redundant_clone = "warn"
-undocumented_unsafe_blocks = "warn"
 
 # Optimized for the resident Host daemon, CLI, and renderer wasm binary (ADR-0072).
 [profile.release]

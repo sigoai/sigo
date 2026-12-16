@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sigo_types::secret::SecretKey32;
+
 use crate::carrier::{CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender};
 use crate::crypto::{CryptoProvider, DeviceSigner, validate_p256_point};
 use crate::device_signature::normalize_device_signature;
@@ -27,7 +29,7 @@ pub struct EnvironmentKey {
 pub struct StaticEnvironmentKey {
     pub environment_id: String,
     pub public_key: [u8; POINT_SIZE],
-    pub private_scalar: [u8; 32],
+    pub private_scalar: SecretKey32,
 }
 
 /// Optional early-data intent sent inside Flight 1.
@@ -253,7 +255,7 @@ where
 
     state.mix_hash(&ephemeral_point);
     let es = provider.ecdh_p256_ephemeral(&ephemeral_secret, &env_pub)?;
-    state.mix_key(&es)?;
+    state.mix_key(es.expose_secret())?;
 
     let sig_input = state.signature_input(&device_pub, &intent);
     let raw_sig = config.device.sign(&sig_input)?;
@@ -303,7 +305,7 @@ where
     let remote_point = validate_p256_point(&frame[..POINT_SIZE])?;
     state.mix_hash(&remote_point);
     let ee = provider.ecdh_p256_ephemeral(&ephemeral_secret, &remote_point)?;
-    state.mix_key(&ee)?;
+    state.mix_key(ee.expose_secret())?;
     let reply = state.decrypt_and_hash(&frame[POINT_SIZE..])?;
     let (outbound, inbound) = state.split()?;
 
@@ -409,8 +411,11 @@ where
 
     let remote_point = validate_p256_point(&frame[..POINT_SIZE])?;
     state.mix_hash(&remote_point);
-    let es = provider.ecdh_p256_static(&environment_key.private_scalar, &remote_point)?;
-    state.mix_key(&es)?;
+    let es = provider.ecdh_p256_static(
+        environment_key.private_scalar.expose_secret(),
+        &remote_point,
+    )?;
+    state.mix_key(es.expose_secret())?;
 
     // Capture `h` before DecryptAndHash mutates it.
     let sig_prefix = state.signature_input(&[], &[]);
@@ -462,7 +467,7 @@ where
 
     state.mix_hash(&ephemeral_point);
     let ee = provider.ecdh_p256_ephemeral(&ephemeral_secret, &remote_point)?;
-    state.mix_key(&ee)?;
+    state.mix_key(ee.expose_secret())?;
     let encrypted = state.encrypt_and_hash(&reply)?;
     let (inbound, outbound) = state.split()?;
 
