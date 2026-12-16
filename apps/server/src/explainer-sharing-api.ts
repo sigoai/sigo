@@ -40,6 +40,21 @@ type Route =
 
 const code = (status: number, value: string) => Response.json({ code: value }, { status });
 const gone = () => code(404, "NOT_SHARED");
+const versionNumber = z.coerce.number().int().positive();
+
+function parseSharedVersionParams(params: URLSearchParams) {
+  const version = params.get("version");
+  const known = params.get("known");
+  const key = version === null ? undefined : versionNumber.safeParse(version);
+  const knownVersion = known === null ? undefined : versionNumber.safeParse(known);
+  if ((key && !key.success) || (knownVersion && (!knownVersion.success || key)))
+    return { ok: false as const, response: code(400, "INVALID_VERSION") };
+  return {
+    ok: true as const,
+    version: key?.data,
+    knownVersion: knownVersion?.data,
+  };
+}
 
 function matchRoute(pathname: string): Route | undefined {
   const path = pathname.slice(EXPLAINERS_PATH.length + 1).split("/");
@@ -245,8 +260,15 @@ async function sharedEntry(
       liveAuthor: () => liveAuthor(deps, workspaceId, resolvedEntry),
       historyDays: deps.historyDays,
     });
-  const sourceComparison = new URL(request.url).searchParams.get("sourceComparison");
+  const params = new URL(request.url).searchParams;
+  const sourceComparison = params.get("sourceComparison");
   if (entry.copyState === "retained" && sourceComparison !== null) {
+    if (request.method !== "GET") return code(405, "METHOD_NOT_ALLOWED");
+    const parsed = parseSharedVersionParams(params);
+    if (!parsed.ok) return parsed.response;
+    if (sourceComparison !== "1" || parsed.version === undefined)
+      return code(400, "INVALID_REQUEST");
+    if (parsed.version !== entry.version) return gone();
     return (await findWorkspace(deps.db, deps.accountId, workspaceId))
       ? Response.json({ changed: null })
       : gone();
@@ -260,22 +282,18 @@ async function sharedEntry(
     return result === "not_found" ? gone() : new Response(null, { status: 204 });
   }
   if (request.method !== "GET") return code(405, "METHOD_NOT_ALLOWED");
-  const params = new URL(request.url).searchParams;
-  const version = params.get("version");
-  const known = params.get("known");
-  const versionNumber = z.coerce.number().int().positive();
-  const key = version === null ? undefined : versionNumber.safeParse(version);
-  const knownVersion = known === null ? undefined : versionNumber.safeParse(known);
-  if ((key && !key.success) || (knownVersion && (!knownVersion.success || key)))
-    return code(400, "INVALID_VERSION");
+  const parsed = parseSharedVersionParams(params);
+  if (!parsed.ok) return parsed.response;
+  const { version: selectedVersion, knownVersion } = parsed;
   async function canReadLive() {
     if (!(await findWorkspace(deps.db, deps.accountId, workspaceId))) return gone();
     return (await liveAuthor(deps, workspaceId, resolvedEntry)) ? null : code(503, "COPY_PENDING");
   }
   if (sourceComparison !== null) {
-    if (sourceComparison !== "1" || !key?.success) return code(400, "INVALID_REQUEST");
+    if (sourceComparison !== "1" || selectedVersion === undefined)
+      return code(400, "INVALID_REQUEST");
     const value = await store.sharedSourceComparison(
-      { id: entry.id, version: key.data },
+      { id: entry.id, version: selectedVersion },
       workspaceId,
       entryId,
       await deps.historyDays(entry.authorId),
@@ -286,13 +304,13 @@ async function sharedEntry(
   }
   const thumbnail = params.get("thumbnail");
   if (thumbnail !== null) {
-    if (!key?.success || (thumbnail !== "desktop" && thumbnail !== "phone"))
+    if (selectedVersion === undefined || (thumbnail !== "desktop" && thumbnail !== "phone"))
       return code(400, "INVALID_REQUEST");
     const result = await store.sharedThumbnail(
       entry.id,
       workspaceId,
       entryId,
-      { version: key.data, width: thumbnail },
+      { version: selectedVersion, width: thumbnail },
       await deps.historyDays(entry.authorId),
     );
     const denial = await canReadLive();
@@ -300,8 +318,9 @@ async function sharedEntry(
     if (!result) return gone();
     return Response.json(result);
   }
-  const summary = knownVersion && (await store.sharedSummary(entry.id, workspaceId, entryId));
-  if (summary && summary.version === knownVersion?.data) {
+  const summary =
+    knownVersion !== undefined && (await store.sharedSummary(entry.id, workspaceId, entryId));
+  if (summary && summary.version === knownVersion) {
     const denial = await canReadLive();
     if (denial) return denial;
     return new Response(null, { status: 204 });
@@ -311,7 +330,7 @@ async function sharedEntry(
     workspaceId,
     entryId,
     await deps.historyDays(entry.authorId),
-    key?.data,
+    selectedVersion,
   );
   const denial = await canReadLive();
   if (denial) return denial;

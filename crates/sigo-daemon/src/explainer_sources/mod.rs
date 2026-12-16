@@ -211,16 +211,27 @@ async fn verify_checkout(
         return Err(SourceError::BaselineUnavailable);
     }
     let root = git.root().await?;
-    let remote = git.remote().await?;
-    let matches = match &baseline.identity {
+    let remote = match &baseline.identity {
         Some(identity) => {
-            remote.as_ref().and_then(|remote| remote.identity.as_ref()) == Some(identity)
+            let remote = match git.remote().await {
+                Ok(remote) => remote,
+                Err(SourceError::DefaultBranchUnavailable) => {
+                    return Err(SourceError::RepositoryUnavailable);
+                }
+                Err(err) => return Err(err),
+            };
+            if remote.as_ref().and_then(|remote| remote.identity.as_ref()) != Some(identity) {
+                return Err(SourceError::RepositoryUnavailable);
+            }
+            remote
         }
-        None => root == baseline.root,
+        None => {
+            if root != baseline.root {
+                return Err(SourceError::RepositoryUnavailable);
+            }
+            git.remote().await?
+        }
     };
-    if !matches {
-        return Err(SourceError::RepositoryUnavailable);
-    }
     if git.commit(&baseline.commit).await? != baseline.commit {
         return Err(SourceError::BaselineUnavailable);
     }
