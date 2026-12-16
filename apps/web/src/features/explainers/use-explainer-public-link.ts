@@ -4,6 +4,7 @@ import {
   publicLinkStateSchema,
   publicLinkStatusSchema,
   type PublicLinkCommand,
+  type PublicLinkStatus,
 } from "@sigo/explainers/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -44,7 +45,7 @@ export function useExplainerPublicLink(access: Access, id: string) {
     access.accountId ?? "",
     id,
   );
-  const status = useQuery({
+  const status = useQuery<PublicLinkStatus | null>({
     queryKey,
     enabled: access.enabled,
     retry: false,
