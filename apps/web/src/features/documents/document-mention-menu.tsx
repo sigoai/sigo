@@ -1,9 +1,11 @@
 import { useWorkspaceDocuments } from "@sigo/documents/headless";
+import type { ExplainerMention } from "@sigo/explainers/contract";
 import { useWorkspaceTasks, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import {
   projectsCollectionDescriptor,
   useWorkspaceSyncCollection,
 } from "@sigo/workspaces/headless";
+import { useRouter } from "@tanstack/react-router";
 import type { Editor } from "@tiptap/core";
 import { FileText } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -195,8 +197,40 @@ export interface WorkspaceMentionPickerBridgeProps {
  */
 export function WorkspaceMentionPickerBridge(props: WorkspaceMentionPickerBridgeProps) {
   const ctx = useOptionalWorkspaceTasksSession();
+  const router = useRouter({ warn: false });
+  const [command, setCommand] = useState<ActiveMentionCommand | null>(null);
   if (!ctx) return null;
-  return <ActiveWorkspaceMentionPicker {...props} ctx={ctx} />;
+  const picker = { ...props, ctx, command, setCommand };
+  return props.includeExplainers && router ? (
+    <RoutedWorkspaceMentionPicker {...picker} />
+  ) : (
+    <ActiveWorkspaceMentionPicker {...picker} />
+  );
+}
+
+interface ActiveWorkspaceMentionPickerProps extends WorkspaceMentionPickerBridgeProps {
+  readonly ctx: WorkspaceTasksContextValue;
+  readonly command: ActiveMentionCommand | null;
+  readonly setCommand: (command: ActiveMentionCommand | null) => void;
+  readonly explainerAccess?: ExplainerAccess | undefined;
+  readonly explainers?: readonly ExplainerMention[] | undefined;
+}
+
+function RoutedWorkspaceMentionPicker(props: ActiveWorkspaceMentionPickerProps) {
+  const { ctx, command, readOnly } = props;
+  const { access, items } = useExplainerMentions(
+    ctx.session,
+    ctx.workspace.id,
+    undefined,
+    Boolean(command && !readOnly && !ctx.isOffline),
+  );
+  return (
+    <ActiveWorkspaceMentionPicker
+      {...props}
+      explainerAccess={access}
+      explainers={access.accountId && access.accountId === ctx.currentAccountId ? items : undefined}
+    />
+  );
 }
 
 function ActiveWorkspaceMentionPicker({
@@ -205,9 +239,12 @@ function ActiveWorkspaceMentionPicker({
   containerRef,
   readOnly,
   currentDocumentId,
-  includeExplainers,
   handleRef,
-}: WorkspaceMentionPickerBridgeProps & { readonly ctx: WorkspaceTasksContextValue }) {
+  command,
+  setCommand,
+  explainerAccess,
+  explainers,
+}: ActiveWorkspaceMentionPickerProps) {
   const docsQuery = useWorkspaceDocuments(ctx.session);
   const tasksQuery = useWorkspaceTasks(ctx.session);
   const statusesQuery = useWorkspaceTaskStatuses(ctx.session);
@@ -215,27 +252,19 @@ function ActiveWorkspaceMentionPicker({
 
   const mentionStateRef = useRef<ActiveMentionState | null>(null);
   const dismissedFromRef = useRef<number | null>(null);
-  const [command, setCommand] = useState<ActiveMentionCommand | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [offerId, setOfferId] = useState<string | null>(null);
   const [position, setPosition] = useState<{ readonly top: number; readonly left: number }>({
     top: 32,
     left: 0,
   });
-  const { access, items: explainers } = useExplainerMentions(
-    ctx.session,
-    ctx.workspace.id,
-    undefined,
-    Boolean(includeExplainers && command && !readOnly && !ctx.isOffline),
-  );
   const sources = {
     members: ctx.members,
     tasks: tasksQuery.items,
     statuses: statusesQuery.items,
     documents: docsQuery.items,
     projects: projectsQuery.items,
-    explainers:
-      access.accountId && access.accountId === ctx.currentAccountId ? explainers : undefined,
+    explainers,
   };
   const sourcesRef = useRef(sources);
   useEffect(() => {
@@ -370,7 +399,7 @@ function ActiveWorkspaceMentionPicker({
   return (
     <DocumentMentionMenu
       items={activeItems}
-      explainerAccess={access}
+      {...(explainerAccess && { explainerAccess })}
       workspaceId={ctx.workspace.id}
       selectedIndex={Math.min(selectedIndex, activeItems.length - 1)}
       position={position}
