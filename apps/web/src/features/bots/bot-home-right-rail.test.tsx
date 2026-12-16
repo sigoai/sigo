@@ -309,7 +309,8 @@ describe("BotHomePanel flat surface and 44px 3-mode header (SIGO-816)", () => {
     expect(screen.getByRole("tablist", { name: "Home" })).toBeVisible();
     expect(document.querySelector('[data-slot="bot-home-identity"]')).not.toBeNull();
     const scroller = document.querySelector<HTMLElement>('[data-slot="bot-home-scroll"]');
-    expect(scroller).toHaveClass("thin-scroll");
+    expect(scroller).toBeVisible();
+    expect(scroller?.contains(screen.getByRole("tablist", { name: "Home" }))).toBe(false);
 
     // Mode 2: Settings view shows Back button + "Settings" title in the card bar and hides the centered identity.
     fireEvent.click(screen.getByRole("button", { name: "Bot settings" }));

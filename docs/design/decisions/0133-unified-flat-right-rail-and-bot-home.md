@@ -25,6 +25,12 @@ date: 2026-12-14
 - **Motion, resize, and narrow overlay.** **Bot home** inherits `DeskShell`'s `railEnter` (~240ms) and `railExit` (~185ms) springs, asymmetric opacity + micro-parallax choreography, left-edge drag resize (`280-480px`, default `340px`), keyboard separator resize, and fling-to-close. On medium-narrow desktop and `<=720px` viewports where push mode would shrink the main area below `MIN_STAGE_WIDTH_FOR_PUSH`, the **Right rail** (both `Files` and **Bot home**) opens as a full-height right-anchored overlay drawer (`min(fullWidth, max(240px, 100vw - 48px))`) with a scrim and `Esc` / outside-click dismiss, replacing the former `<=720px` bottom `40dvh` strip.
 - **Boards to update.** Update `DeskBotChat.dc.html` (and regenerate `spec.md` / renders) so `panel=tasks`, `panel=materials`, and `panel=settings` render **Bot home** as the flat **Right rail** with the 44px header and pinned top-right anchor.
 
+## Sidebar scrollbar alignment
+
+On desktop and web, the visible thumb of every primary vertical sidebar scrollbar sits flush with its rail's right edge (0px). This covers Bots, Spaces, and Inbox in the left navigation sidebar and the Files tree, Changes list, and Bot home body in the Right rail. In Bot home, align the thumb to the outer rail edge across the card's inset. In the narrow overlay, use the overlay rail's right edge.
+
+Keep the rounded thumb and its vertical end spacing. Content keeps its own padding and the same available width as overflow and scrollbar visibility change. Files and Bot home place their visible thumbs on the same vertical line when switching between them.
+
 ## Superseded old decisions
 
 - [Decision 0079](./0079-bot-session-card.md) clause "The Bot Home panel is a second card beside the chat card, with an 8px gap" -- superseded by the unified flat **Right rail**.

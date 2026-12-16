@@ -11,8 +11,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  RailScrollArea,
   cn,
-  thinScrollPointer,
 } from "../../ui/index.ts";
 
 /** "2h ago", or "just now" (Materials row copy, decision 0142). */
@@ -105,10 +105,7 @@ export function BotHomeCardBar({
   );
 }
 
-/**
- * Thin-scroll body of the Bot home card. A 6px thumb sits at the card edge; the stable 10px gutter
- * plus 2px makes the right inset 12px like the left.
- */
+/** Bot home card body with a scrollbar aligned to the outer Right rail edge. */
 export function BotHomeCardBody({
   className,
   children,
@@ -117,15 +114,12 @@ export function BotHomeCardBody({
   readonly children: ReactNode;
 }) {
   return (
-    <div
-      {...thinScrollPointer}
-      data-slot="bot-home-scroll"
-      className={cn(
-        "thin-scroll flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col overflow-x-hidden overflow-y-auto pt-1 pr-0.5 pb-4 pl-3",
-        className,
-      )}
+    <RailScrollArea
+      className="bot-home-scroll"
+      viewportProps={{ "data-slot": "bot-home-scroll" }}
+      contentClassName={cn("bot-home-scroll-content flex min-h-full flex-col pt-1 pb-4", className)}
     >
       {children}
-    </div>
+    </RailScrollArea>
   );
 }

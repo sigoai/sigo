@@ -1,8 +1,8 @@
 import * as React from "react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible.tsx";
-import { thinScrollPointer } from "./lib/thin-scroll.ts";
 import { cn } from "./lib/utils.ts";
+import { RailScrollArea } from "./scroll-area.tsx";
 
 interface SplitSidebarSection {
   /** Section title (text inside the collapsible trigger). */
@@ -85,14 +85,16 @@ function Section({ section, className }: { section: SplitSidebarSection; classNa
       {wrapHeader ? wrapHeader(header) : header}
       {/* Fixed section header; only the content area scrolls (DeskShell board). */}
       <CollapsibleContent
-        data-slot="split-sidebar-scroll"
+        asChild
         {...(keepMounted && { forceMount: true as const })}
-        {...thinScrollPointer}
-        // Rows truncate to the sidebar width, so a section only ever scrolls down. The scrollbar sits out in the
-        // sidebar's right padding: the scroller reaches into it and keeps a stable gutter, so rows never change width.
-        className="thin-scroll -mr-2.5 flex min-h-0 flex-1 [scrollbar-gutter:stable] flex-col gap-1.5 overflow-x-hidden overflow-y-auto data-[state=closed]:hidden"
+        className="-mr-2.5 data-[state=closed]:hidden"
       >
-        {content}
+        <RailScrollArea
+          viewportProps={{ "data-slot": "split-sidebar-scroll" }}
+          contentClassName="flex flex-col gap-1.5"
+        >
+          {content}
+        </RailScrollArea>
       </CollapsibleContent>
     </Collapsible>
   );

@@ -440,10 +440,19 @@ test.describe("Files rail filter browser E2E", () => {
       // Expand `src` (leave `docs` and `packages` unexpanded) and scroll the tree down.
       const srcRow = filesRail.getByRole("treeitem", { name: /src/ }).first();
       await expect(srcRow).toBeVisible({ timeout: 10_000 });
+      const scrollContainer = filesRail.locator(".files-tree-scroll");
+      const contentWidth = await scrollContainer.evaluate((el) => el.clientWidth);
       await srcRow.click();
       await expect(srcRow).toHaveAttribute("aria-expanded", "true");
 
-      const scrollContainer = filesRail.locator(".files-tree-scroll");
+      await scrollContainer.hover();
+      const thumb = filesRail.locator('[data-slot="rail-scrollbar-thumb"]');
+      await expect(thumb).toBeVisible();
+      const thumbBox = (await thumb.boundingBox())!;
+      const railBox = (await filesRail.boundingBox())!;
+      expect(thumbBox.x + thumbBox.width).toBeCloseTo(railBox.x + railBox.width);
+      expect(await scrollContainer.evaluate((el) => el.clientWidth)).toBe(contentWidth);
+
       await scrollContainer.evaluate((el) => {
         el.scrollTop = 260;
         el.dispatchEvent(new Event("scroll"));

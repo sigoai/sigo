@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, test } from "vitest";
@@ -43,7 +43,7 @@ describe("SplitSidebar", () => {
     // keepMounted: content remains mounted after collapsing and is only hidden.
     await user.click(inbox);
     expect(inbox).toHaveAttribute("aria-expanded", "false");
-    const content = screen.getByText("inbox content").parentElement;
+    const content = screen.getByText("inbox content").closest("[data-state]");
     expect(content).toHaveAttribute("data-state", "closed");
     expect(content).toHaveClass("data-[state=closed]:hidden");
     await user.click(inbox);
@@ -60,21 +60,9 @@ describe("SplitSidebar", () => {
       expect(section).toHaveClass("overflow-hidden");
       expect(section).not.toHaveClass("overflow-y-auto");
       const scroll = section?.querySelector('[data-slot="split-sidebar-scroll"]');
-      expect(scroll).toHaveClass("min-h-0", "overflow-x-hidden", "overflow-y-auto");
+      expect(scroll).toBeInTheDocument();
       expect(scroll?.contains(screen.getByRole("button", { name }))).toBe(false);
     }
-  });
-
-  test("shows the thin scrollbar only while the pointer is over a section", () => {
-    render(<Harness />);
-    const scroll = document.querySelector('[data-slot="top"] [data-slot="split-sidebar-scroll"]');
-    if (!(scroll instanceof HTMLElement)) throw new Error("missing Spaces scroll area");
-    expect(scroll).toHaveClass("thin-scroll");
-    expect(scroll).not.toHaveAttribute("data-pointer-inside");
-    fireEvent.pointerEnter(scroll);
-    expect(scroll).toHaveAttribute("data-pointer-inside");
-    fireEvent.pointerLeave(scroll);
-    expect(scroll).not.toHaveAttribute("data-pointer-inside");
   });
 
   test("nest guide lines run on only while a later row sits at that level", () => {

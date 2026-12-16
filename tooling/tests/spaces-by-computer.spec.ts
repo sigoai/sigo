@@ -155,9 +155,20 @@ test("Spaces 按本机电脑分组：多 core 合并、同名附 core 名、+ �
   expect(await scroller.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
     true,
   );
-  await scroller.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
+  const contentWidth = await scroller.evaluate((element) => element.clientWidth);
+  await scroller.hover();
+  const thumb = spaces.locator('[data-slot="rail-scrollbar-thumb"]');
+  await expect(thumb).toBeVisible();
+  const thumbBox = (await thumb.boundingBox())!;
+  expect(thumbBox.width).toBe(6);
+  expect(thumbBox.x + thumbBox.width).toBeCloseTo(nav!.x + nav!.width);
+  expect(await scroller.evaluate((element) => element.clientWidth)).toBe(contentWidth);
+  const scrollerBox = (await scroller.boundingBox())!;
+  const thumbCenter = thumbBox.x + thumbBox.width / 2;
+  await window.mouse.move(thumbCenter, thumbBox.y + thumbBox.height / 2);
+  await window.mouse.down();
+  await window.mouse.move(thumbCenter, scrollerBox.y + scrollerBox.height - 1);
+  await window.mouse.up();
   await expect(spaceRows(group).last()).toBeInViewport();
   const berth = spaceRows(group).filter({ hasText: "berth" });
   await berth.scrollIntoViewIfNeeded();

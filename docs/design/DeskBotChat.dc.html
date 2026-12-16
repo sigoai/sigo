@@ -180,7 +180,7 @@ body{margin:0}
         </div>
       </div>
       </sc-if>
-      <!-- Card body scrolls with thin-scroll (styles.css): a 6px capsule thumb 2px from the card edge, shown only while the pointer is inside, on a stable 10px gutter. Gutter + 2px padding keeps the right inset at 12px like the left, so content never narrows when it overflows. Renders hide scrollbars, so this board draws the 12px inset directly -->
+      <!-- Decision 0133 aligns the 6px capsule thumb with the outer Right rail edge. Renders hide scrollbars, so this board draws the card body's 12px content inset directly. -->
       <div style="flex: 1; min-height: 0; overflow: hidden; padding: 4px 12px 16px 12px; display: flex; flex-direction: column; gap: 18px">
           <!-- Bot settings (decisions 0132, 0134; redesigned 2026-12-14). One pattern for every section: a 13px semibold label (quiet text action on its right when the group has rows), an optional one-line 12px description, then a surface-group group with 12px inset dividers. Rows are 44px minimum: label 13px fg, optional 12px fg-subtle line, the control on the right (Switch for on/off, value menu for a choice, chevron for a detail, text button for an action). Order follows how often people change things; rarely changed items sit under Advanced. Pause and Delete live in the identity row's More menu. The view scrolls; the board shows its top -->
           <sc-if value="{{isSettings}}" hint-placeholder-val="{{ false }}">
