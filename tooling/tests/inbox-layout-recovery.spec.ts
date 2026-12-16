@@ -188,10 +188,10 @@ test("共享事件源恢复：missed 与重连后本机及机器布局与 Inbox 
       else await route.continue();
     });
 
-    // 1. The supervisor and Runtime each share one event subscription per Core session.
-    await expect.poll(() => proxy?.stats().eventChannelsPerConnection).toEqual([1, 1]);
+    // 1. The unified Rust Host daemon shares one Core control connection and event subscription.
+    await expect.poll(() => proxy?.stats().eventChannelsPerConnection).toEqual([1]);
     expect(core.dedicatedDocumentSubscribers?.()).toBe(0);
-    expect(core.documentSubscribers?.()).toBe(2);
+    expect(core.documentSubscribers?.()).toBe(1);
 
     // Historical blocked Agent in the initial snapshot is visible in Inbox, with 0 pushes.
     await expect
@@ -257,7 +257,7 @@ test("共享事件源恢复：missed 与重连后本机及机器布局与 Inbox 
         },
       ],
     });
-    expect(missedDelivered).toBe(2);
+    expect(missedDelivered).toBe(1);
 
     await expect(rowNamed(page, "本机 missed 收敛")).toBeVisible({ timeout: 10_000 });
     await expect(rowNamed(page, "机器 missed 收敛")).toBeVisible({ timeout: 10_000 });
@@ -299,7 +299,7 @@ test("共享事件源恢复：missed 与重连后本机及机器布局与 Inbox 
         { timeout: 15_000 },
       )
       .toEqual(["t7", "t8", "t9"]);
-    await expect.poll(() => proxy?.stats().eventChannelsPerConnection).toEqual([1, 1]);
+    await expect.poll(() => proxy?.stats().eventChannelsPerConnection).toEqual([1]);
     expect(core.dedicatedDocumentSubscribers?.()).toBe(0);
     await page.waitForTimeout(300);
     expect(pushBodies).toHaveLength(0);
@@ -359,61 +359,35 @@ test("两个工作台页面验证 core 文档版本 CAS：较早版本的写入�
     await expect(rowNamed(pageA, "初始空间")).toBeVisible({ timeout: 20_000 });
     await expect(rowNamed(pageB, "初始空间")).toBeVisible({ timeout: 20_000 });
 
-    const { coreId, version: initialVersion } = await pageA.evaluate(async () => {
-      const dirRes = await fetch("/api/terminals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      const dir = (await dirRes.json()) as { cores: { coreId: string }[] };
-      const id = dir.cores[0]!.coreId;
-      const layoutRes = await fetch("/api/layout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ coreId: id }),
-      });
-      const layout = (await layoutRes.json()) as { version: number };
-      return { coreId: id, version: layout.version };
-    });
+    const owner = await local.owner();
+    const dirRes = await owner("/api/terminals");
+    expect(dirRes.status).toBe(200);
+    const dir = (await dirRes.json()) as { cores: { coreId: string }[] };
+    const coreId = dir.cores[0]!.coreId;
+    const layoutRes = await owner("/api/layout", { coreId });
+    expect(layoutRes.status).toBe(200);
+    const { version: initialVersion } = (await layoutRes.json()) as { version: number };
     await waitLive(pageA, coreId);
     await waitLive(pageB, coreId);
 
     // Both workbenches hold the initial version; workbench B writes a new layout first to advance the version.
-    const editB = await pageB.evaluate(
-      async ({ id, version }) => {
-        const res = await fetch("/api/layout/edit", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            coreId: id,
-            version,
-            intent: { kind: "rename", spaceId: "sp-cas", name: "工作台B新布局" },
-          }),
-        });
-        return { status: res.status, body: await res.json() };
-      },
-      { id: coreId, version: initialVersion },
-    );
+    const editBRes = await owner("/api/layout/edit", {
+      coreId,
+      version: initialVersion,
+      intent: { kind: "rename", spaceId: "sp-cas", name: "工作台B新布局" },
+    });
+    const editB = { status: editBRes.status, body: await editBRes.json() };
     expect(editB.status).toBe(200);
     await expect(rowNamed(pageB, "工作台B新布局")).toBeVisible({ timeout: 10_000 });
     await expect(rowNamed(pageA, "工作台B新布局")).toBeVisible({ timeout: 10_000 });
 
     // Workbench A attempts a write with the stale version: must be rejected by core version check (409), returning workbench B's latest snapshot without overwriting.
-    const staleEditA = await pageA.evaluate(
-      async ({ id, version }) => {
-        const res = await fetch("/api/layout/edit", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            coreId: id,
-            version,
-            intent: { kind: "rename", spaceId: "sp-cas", name: "工作台A过期写入" },
-          }),
-        });
-        return { status: res.status, body: await res.json() };
-      },
-      { id: coreId, version: initialVersion },
-    );
+    const staleEditARes = await owner("/api/layout/edit", {
+      coreId,
+      version: initialVersion,
+      intent: { kind: "rename", spaceId: "sp-cas", name: "工作台A过期写入" },
+    });
+    const staleEditA = { status: staleEditARes.status, body: await staleEditARes.json() };
     expect(staleEditA.status).toBe(409);
     expect(staleEditA.body).toMatchObject({
       version: initialVersion + 1,

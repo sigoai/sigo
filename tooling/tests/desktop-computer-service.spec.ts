@@ -311,7 +311,7 @@ test("a Desktop whose computer service never starts shows This computer instead 
   const root = mkdtempSync("/tmp/sg-stalled-");
   let app: ElectronApplication | undefined;
   try {
-    const runtime = join(root, ".sigo", "runtime", "current");
+    const runtime = join(root, ".sigo-host", "runtime", "current");
     mkdirSync(runtime, { recursive: true, mode: 0o700 });
     symlinkSync(compiledSigo(), join(runtime, "sigo"));
     // The service is meant to be online, but nothing serves the Local owner endpoint.
@@ -336,7 +336,7 @@ test("an offline Desktop can reopen This computer without Local or Account servi
   let app: ElectronApplication | undefined;
   try {
     const stateDirectory = join(root, "state");
-    const runtime = join(root, ".sigo", "runtime", "current");
+    const runtime = join(root, ".sigo-host", "runtime", "current");
     mkdirSync(runtime, { recursive: true, mode: 0o700 });
     symlinkSync(compiledSigo(), join(runtime, "sigo"));
     const preferences = await computerServicePreferences(join(root, "desktop"), stateDirectory);

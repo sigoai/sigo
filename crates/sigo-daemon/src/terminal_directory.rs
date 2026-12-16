@@ -218,7 +218,17 @@ impl TerminalDirectoryManager {
     }
 
     /// Lists all local cores, Remote machines, and their live/finished terminals.
-    pub async fn list_directory(&self, _refresh: bool) -> Result<ListDirectoryResponse, Trailer> {
+    pub async fn list_directory(&self, refresh: bool) -> Result<ListDirectoryResponse, Trailer> {
+        let env_info = self.streams.account_linker().local_environment();
+        if !refresh
+            && let Some(cached) = self
+                .streams
+                .environment_projection()
+                .current_directory(&env_info.id, &env_info.name)
+        {
+            return Ok(cached);
+        }
+
         let cores = self.streams.live_core_sessions().await;
         if cores.is_empty() {
             return Err(Trailer::error(
@@ -228,7 +238,6 @@ impl TerminalDirectoryManager {
             ));
         }
 
-        let env_info = self.streams.account_linker().local_environment();
         let synced_at_ms = now_unix_ms();
         let generation = self.streams.core_manager().selection_generation().max(1);
         let mut projected_cores = Vec::with_capacity(cores.len());
@@ -259,7 +268,7 @@ impl TerminalDirectoryManager {
 
             let mut local_terms = Vec::new();
             let mut machine_terms: HashMap<String, Vec<CoreTerminal>> = HashMap::new();
-            for term in list.terminals {
+            for term in &list.terminals {
                 if let Some((machine_name, stripped_addr)) = term.address.split_once('/') {
                     if !machine_name.is_empty() && !stripped_addr.is_empty() {
                         let mut cloned = term.clone();
@@ -270,8 +279,26 @@ impl TerminalDirectoryManager {
                             .push(cloned);
                     }
                 } else {
-                    local_terms.push(term);
+                    local_terms.push(term.clone());
                 }
+            }
+
+            let machines_list = session
+                .machine_list()
+                .await
+                .map(|r| r.machines)
+                .unwrap_or_default();
+
+            if refresh {
+                self.streams.environment_projection().apply_manual_refresh(
+                    &self.streams,
+                    &core_id,
+                    &core_name,
+                    &session,
+                    &list.terminals,
+                    &machines_list,
+                    &env_info.id,
+                );
             }
 
             projected_cores.push(ProjectedCoreDirectory {
@@ -282,25 +309,29 @@ impl TerminalDirectoryManager {
                 terminals: local_terms.iter().map(project_terminal).collect(),
             });
 
-            if let Ok(machines) = session.machine_list().await {
-                for machine in machines.machines {
-                    if machine.id.is_empty() || machine.name.is_empty() {
-                        continue;
-                    }
-                    let raw = machine_terms.remove(&machine.name).unwrap_or_default();
-                    let freshness = if machine.state == MachineState::Connected {
-                        DirectoryFreshness::Fresh as i32
-                    } else {
-                        DirectoryFreshness::Stale as i32
-                    };
-                    projected_cores.push(ProjectedCoreDirectory {
-                        core_id: machine.id.clone(),
-                        name: machine.name.clone(),
-                        machine: Some(project_machine(&machine)),
-                        freshness,
-                        terminals: raw.iter().map(project_terminal).collect(),
-                    });
+            let mut seen_machine_ids: HashSet<String> = HashSet::new();
+            for machine in &machines_list {
+                if machine.id.is_empty() || machine.name.is_empty() {
+                    continue;
                 }
+                if !seen_machine_ids.insert(machine.id.clone()) {
+                    continue;
+                }
+                let chosen = crate::layout::select_machine_by_id(&machines_list, &machine.id)
+                    .unwrap_or(machine);
+                let raw = machine_terms.remove(&chosen.name).unwrap_or_default();
+                let freshness = if chosen.state == MachineState::Connected {
+                    DirectoryFreshness::Fresh as i32
+                } else {
+                    DirectoryFreshness::Stale as i32
+                };
+                projected_cores.push(ProjectedCoreDirectory {
+                    core_id: chosen.id.clone(),
+                    name: chosen.name.clone(),
+                    machine: Some(project_machine(chosen)),
+                    freshness,
+                    terminals: raw.iter().map(project_terminal).collect(),
+                });
             }
         }
 
@@ -959,16 +990,13 @@ impl TerminalDirectoryManager {
             let Ok(machines) = session.machine_list().await else {
                 continue;
             };
-            if let Some(machine) = machines
-                .machines
-                .into_iter()
-                .find(|m| m.id == core_id && m.state == MachineState::Connected)
-                && !machine.name.is_empty()
+            if let Some(machine) = crate::layout::select_machine_by_id(&machines.machines, core_id)
+                && machine.state == MachineState::Connected
             {
                 return Some(ResolvedCoreTarget {
                     _socket_path: socket_path.clone(),
                     session: session.clone(),
-                    machine_name: Some(machine.name),
+                    machine_name: Some(machine.name.clone()),
                 });
             }
         }
@@ -1640,7 +1668,7 @@ fn project_machine(m: &MachineView) -> ProjectedMachine {
     }
 }
 
-fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
+pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
     let is_finished = term.state != TerminalState::Live;
     let state = if is_finished { "finished" } else { "live" };
     let name = term

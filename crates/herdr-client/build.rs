@@ -426,7 +426,8 @@ fn emit_schema(out: &mut String, name: &str, schema: &Value) {
             }
             let tolerant_default = (matches!(name, "Terminal" | "RunResult")
                 && prop_name != "address")
-                || name == "Foreground";
+                || (name == "CoreInfo" && prop_name != "id")
+                || matches!(name, "Foreground" | "ExecResult");
             if needs_default || tolerant_default {
                 let _ = writeln!(out, "    #[serde(default)]");
             }

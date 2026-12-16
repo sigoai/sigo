@@ -121,7 +121,7 @@ export async function startProtocolFixture(state: FixtureState, socketPath: stri
         };
         if (method === "hello") {
           reply({
-            core: { id: state.name, name: state.name },
+            core: { id: state.name },
             generation: 1,
             framed: params.framed === true,
             version: "0.0.0-fixture",
@@ -145,9 +145,7 @@ export async function startProtocolFixture(state: FixtureState, socketPath: stri
               exit_code: terminal.exitCode ?? 0,
               ...(terminal.finishedAt != null && { finished_ms: terminal.finishedAt }),
             }),
-            ...(!remote && state.agentFacts.get(terminal.address)?.status
-              ? { status: state.agentFacts.get(terminal.address)?.status }
-              : {}),
+            ...(!remote ? terminalAgentFacts(state, terminal) : {}),
           });
           reply({
             terminals: [

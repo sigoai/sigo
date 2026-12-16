@@ -184,6 +184,10 @@ export function openProtoLayoutChannelTopic(
           ...frame.event.snapshot,
           ...(frame.event.places && { places: frame.event.places }),
           ...(frame.event.home && { home: frame.event.home }),
+          ...(frame.event.repositories && { repositories: frame.event.repositories }),
+          ...(frame.event.pendingRepositories && {
+            pendingRepositories: frame.event.pendingRepositories,
+          }),
         });
         if (!caughtUp) {
           pendingFull ??= {};

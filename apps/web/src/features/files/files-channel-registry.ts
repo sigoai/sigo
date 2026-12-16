@@ -181,8 +181,9 @@ export function getFilesChannelClient(envClient: EnvironmentClient): FilesChanne
       visibilityCleanups.delete(key);
     }
   };
+  const isHttpLoopback = envClient.target.via === "local" && /^https?:/i.test(pageOrigin());
   const created =
-    envClient.target.via === "local" && !readDesktopBridge()
+    envClient.target.via === "local" && (!readDesktopBridge() || isHttpLoopback)
       ? createLazyProtoLocalFilesClient(onEnd)
       : createFilesChannelClient({
           connect: (events) =>

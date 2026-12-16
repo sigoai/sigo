@@ -1145,7 +1145,7 @@ fn run_scoped_agent_command(
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 enum ApiOwnerDeviceInput {
-    List,
+    List {},
     Policy {
         policy: String,
     },
@@ -1236,7 +1236,7 @@ fn run_scoped_owner_device(
     };
 
     let mutating = match &parsed {
-        ApiOwnerDeviceInput::List => false,
+        ApiOwnerDeviceInput::List {} => false,
         ApiOwnerDeviceInput::Policy { policy } => {
             if policy != "approve" && policy != "trust" {
                 return output.failure(&contract_usage_error());
@@ -1278,7 +1278,7 @@ fn run_scoped_owner_device(
             .await
             .map_err(map_api_connect_error)?;
         let out: Result<Value, LocalClientError> = match parsed {
-            ApiOwnerDeviceInput::List => client
+            ApiOwnerDeviceInput::List {} => client
                 .list_owner_devices(UNARY_CALL_TIMEOUT)
                 .await
                 .map(|s| {

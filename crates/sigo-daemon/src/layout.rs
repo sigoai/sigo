@@ -23,7 +23,8 @@ use herdr_client::layout::{
 };
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
-    DocGetParams, DocGetResult, METHOD_DOC_GET, MachineState, TerminalRunParams,
+    DocGetParams, DocGetResult, DocSetParams, DocSetResult, METHOD_DOC_GET, METHOD_DOC_SET,
+    MachineState, MachineView, TerminalRunParams,
 };
 use prost::Message as _;
 use serde_json::Value;
@@ -239,6 +240,8 @@ fn build_layout_view_value(
     snapshot: &VersionedSnapshot,
     places: &HashMap<String, String>,
     home: Option<&str>,
+    repositories_json: &HashMap<String, String>,
+    pending_repositories: &[String],
 ) -> Value {
     let mut obj = serde_json::Map::new();
     obj.insert("version".to_owned(), Value::from(snapshot.version));
@@ -256,7 +259,47 @@ fn build_layout_view_value(
     if let Some(h) = home {
         obj.insert("home".to_owned(), Value::String(h.to_owned()));
     }
+    if !repositories_json.is_empty() {
+        let mut repos_obj = serde_json::Map::new();
+        for (k, raw) in repositories_json {
+            if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
+                repos_obj.insert(k.clone(), parsed);
+            }
+        }
+        if !repos_obj.is_empty() {
+            obj.insert("repositories".to_owned(), Value::Object(repos_obj));
+        }
+    }
+    if !pending_repositories.is_empty() {
+        obj.insert(
+            "pendingRepositories".to_owned(),
+            Value::Array(
+                pending_repositories
+                    .iter()
+                    .map(|id| Value::String(id.clone()))
+                    .collect(),
+            ),
+        );
+    }
     Value::Object(obj)
+}
+
+pub(crate) fn select_machine_by_id<'a>(
+    machines: &'a [MachineView],
+    core_id: &str,
+) -> Option<&'a MachineView> {
+    let mut first: Option<&MachineView> = None;
+    for machine in machines {
+        if machine.id == core_id && !machine.name.is_empty() {
+            if machine.state == MachineState::Connected {
+                return Some(machine);
+            }
+            if first.is_none() {
+                first = Some(machine);
+            }
+        }
+    }
+    first
 }
 
 /// Shared layout service & per-core watch hub owned by `sigo-daemon`.
@@ -450,17 +493,14 @@ impl LayoutManager {
         }
         for (host_core_id, _, session) in self.streams.list_core_sessions().await {
             if let Ok(machines) = session.machine_list().await
-                && let Some(machine) = machines
-                    .machines
-                    .into_iter()
-                    .find(|m| m.id == core_id && !m.name.is_empty())
+                && let Some(machine) = select_machine_by_id(&machines.machines, core_id)
             {
                 if machine.state == MachineState::Connected
                     && !self
                         .streams
                         .is_machine_blocked(&host_core_id, &machine.name)
                 {
-                    return Some((session, Some(machine.name)));
+                    return Some((session, Some(machine.name.clone())));
                 }
                 return None;
             }
@@ -520,7 +560,7 @@ impl LayoutManager {
         validate_id(&req.core_id, "core_id")?;
         let parsed = parse_proto_intent(req.intent)?;
 
-        let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
+        let Some((session, on)) = self.resolve_layout_target(&req.core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
                 DOMAIN_CODE_CORE_UNAVAILABLE,
@@ -537,8 +577,14 @@ impl LayoutManager {
                         "Control permission is required to create a terminal.",
                     ));
                 }
-                self.handle_create_terminal(&req.core_id, &session, req.version, create)
-                    .await
+                self.handle_create_terminal(
+                    &req.core_id,
+                    &session,
+                    on.as_deref(),
+                    req.version,
+                    create,
+                )
+                .await
             }
             ParsedIntent::Standard { intent, closing } => {
                 if closing == Some(CloseMode::End) && !may_control {
@@ -548,8 +594,15 @@ impl LayoutManager {
                         "Control permission is required to end terminals.",
                     ));
                 }
-                self.handle_standard_edit(&req.core_id, &session, req.version, intent, closing)
-                    .await
+                self.handle_standard_edit(
+                    &req.core_id,
+                    &session,
+                    on.as_deref(),
+                    req.version,
+                    intent,
+                    closing,
+                )
+                .await
             }
         }
     }
@@ -558,11 +611,12 @@ impl LayoutManager {
         &self,
         core_id: &str,
         session: &CoreSession,
+        on: Option<&str>,
         expected_version: u64,
         intent: LayoutIntent,
         closing: Option<CloseMode>,
     ) -> Result<EditLayoutResponse, Trailer> {
-        let before = read_layout_doc(session, None)
+        let before = read_layout_doc(session, on)
             .await
             .map_err(map_layout_core_error)?;
         if before.version != expected_version {
@@ -610,19 +664,17 @@ impl LayoutManager {
             });
         };
 
-        let committed_version = match session
-            .doc_set(HERDR_APP_DOC_NAME, expected_version, after_doc.clone())
-            .await
-        {
-            Ok(res) => res.version,
-            Err(err) if err.is_conflict() => {
-                let latest = read_layout_doc(session, None)
-                    .await
-                    .map_err(map_layout_core_error)?;
-                return conflict_response(&latest);
-            }
-            Err(err) => return Err(map_layout_core_error(err)),
-        };
+        let committed_version =
+            match write_layout_doc(session, on, expected_version, after_doc.clone()).await {
+                Ok(res) => res.version,
+                Err(err) if err.is_conflict() => {
+                    let latest = read_layout_doc(session, on)
+                        .await
+                        .map_err(map_layout_core_error)?;
+                    return conflict_response(&latest);
+                }
+                Err(err) => return Err(map_layout_core_error(err)),
+            };
 
         let snapshot = VersionedSnapshot {
             version: committed_version,
@@ -634,7 +686,7 @@ impl LayoutManager {
             && !obsolete
             && snapshot.version > expected_version
         {
-            release_closed_terminals(session, &closed_terminals, mode, &snapshot).await
+            release_closed_terminals(session, on, &closed_terminals, mode, &snapshot).await
         } else {
             Vec::new()
         };
@@ -645,8 +697,10 @@ impl LayoutManager {
         {
             let mut clear = BTreeMap::new();
             clear.insert(SCRATCH_LABEL.to_owned(), String::new());
+            let target_addr = route_terminal_address(on, terminal);
             let _ =
-                tokio::time::timeout(CLOSE_TIMEOUT, session.terminal_label(terminal, clear)).await;
+                tokio::time::timeout(CLOSE_TIMEOUT, session.terminal_label(&target_addr, clear))
+                    .await;
         }
 
         if !obsolete {
@@ -669,10 +723,11 @@ impl LayoutManager {
         &self,
         core_id: &str,
         session: &CoreSession,
+        on: Option<&str>,
         expected_version: u64,
         req: ParsedCreateTerminal,
     ) -> Result<EditLayoutResponse, Trailer> {
-        let initial = read_layout_doc(session, None)
+        let initial = read_layout_doc(session, on)
             .await
             .map_err(map_layout_core_error)?;
         if initial.version != expected_version {
@@ -696,64 +751,102 @@ impl LayoutManager {
             CreateTerminalPlacement::TabCurrentDirectory { .. }
                 | CreateTerminalPlacement::SplitCurrentDirectory { .. }
         );
-        if inherit && (req.worktree.is_some() || req.new_worktree.is_some()) {
+        if (inherit || on.is_some()) && (req.worktree.is_some() || req.new_worktree.is_some()) {
             return Ok(rejected_response("invalid_worktree"));
         }
 
-        let home = home_dir().unwrap_or_else(|| "/".to_owned());
-        let (mut cwd, fallback_cwd) = if inherit {
-            let source_cwd = match target.source_terminal.as_deref() {
-                Some(addr) => read_terminal_cwd(session, addr).await,
-                None => None,
-            };
-            let space_cwd = if source_cwd.is_none()
-                && matches!(
-                    req.placement,
-                    CreateTerminalPlacement::TabCurrentDirectory { .. }
-                ) {
-                target
-                    .space_folder
-                    .as_deref()
-                    .filter(|p| is_existing_dir(p))
-                    .map(ToOwned::to_owned)
+        let (mut cwd, fallback_cwd) = if let Some(machine_name) = on {
+            if inherit {
+                let source_cwd = match target.source_terminal.as_deref() {
+                    Some(addr) => read_remote_terminal_cwd(session, machine_name, addr).await,
+                    None => None,
+                };
+                let space_cwd = if source_cwd.is_none()
+                    && matches!(
+                        req.placement,
+                        CreateTerminalPlacement::TabCurrentDirectory { .. }
+                    )
+                    && let Some(folder) = target.space_folder.as_deref()
+                    && remote_is_existing_dir(session, machine_name, folder).await
+                {
+                    Some(folder.to_owned())
+                } else {
+                    None
+                };
+                (source_cwd.or(space_cwd), None)
             } else {
-                None
-            };
-            let resolved = source_cwd.or(space_cwd).unwrap_or_else(|| home.clone());
-            let fallback = (!matches!(req.run, ParsedTerminalLaunch::AgentPreset(_))
-                && resolved != home)
-                .then_some(home.clone());
-            (resolved, fallback)
+                let requested_folder = match &req.placement {
+                    CreateTerminalPlacement::Space {
+                        folder: Some(folder),
+                        ..
+                    } if !folder.trim().is_empty()
+                        && remote_is_existing_dir(session, machine_name, folder).await =>
+                    {
+                        Some(folder.clone())
+                    }
+                    _ => None,
+                };
+                (requested_folder, None)
+            }
         } else {
-            let requested_folder = match &req.placement {
-                CreateTerminalPlacement::Space {
-                    folder: Some(folder),
-                    ..
-                } if is_existing_dir(folder) => Some(folder.clone()),
-                _ => None,
-            };
-            let resolved = if let Some(folder) = requested_folder {
-                folder
-            } else if let Some(ref worktree) = req.worktree {
-                if !is_existing_dir(worktree) {
-                    return Ok(rejected_response("invalid_worktree"));
-                }
-                worktree.clone()
+            let home = home_dir().unwrap_or_else(|| "/".to_owned());
+            let has_worktree = req.worktree.is_some() || req.new_worktree.is_some();
+            if inherit {
+                let source_cwd = match target.source_terminal.as_deref() {
+                    Some(addr) => read_terminal_cwd(session, addr).await,
+                    None => None,
+                };
+                let space_cwd = if source_cwd.is_none()
+                    && matches!(
+                        req.placement,
+                        CreateTerminalPlacement::TabCurrentDirectory { .. }
+                    ) {
+                    target
+                        .space_folder
+                        .as_deref()
+                        .filter(|p| is_existing_dir(p))
+                        .map(ToOwned::to_owned)
+                } else {
+                    None
+                };
+                let resolved = source_cwd.or(space_cwd).unwrap_or_else(|| home.clone());
+                let fallback = (!matches!(req.run, ParsedTerminalLaunch::AgentPreset(_))
+                    && resolved != home)
+                    .then_some(home.clone());
+                (Some(resolved), fallback)
             } else {
-                home.clone()
-            };
-            let fallback = (!matches!(req.run, ParsedTerminalLaunch::AgentPreset(_))
-                && resolved != home)
-                .then_some(home.clone());
-            (resolved, fallback)
+                let requested_folder = match &req.placement {
+                    CreateTerminalPlacement::Space {
+                        folder: Some(folder),
+                        ..
+                    } if is_existing_dir(folder) => Some(folder.clone()),
+                    _ => None,
+                };
+                let resolved = if let Some(folder) = requested_folder {
+                    folder
+                } else if let Some(ref worktree) = req.worktree {
+                    if !is_existing_dir(worktree) {
+                        return Ok(rejected_response("invalid_worktree"));
+                    }
+                    worktree.clone()
+                } else {
+                    home.clone()
+                };
+                let fallback = (!has_worktree
+                    && !matches!(req.run, ParsedTerminalLaunch::AgentPreset(_))
+                    && resolved != home)
+                    .then_some(home.clone());
+                (Some(resolved), fallback)
+            }
         };
 
         if let Some(ref new_wt) = req.new_worktree {
             if req.worktree.is_none() {
                 return Ok(rejected_response("invalid_worktree"));
             }
-            match crate::worktree::add_new_worktree(&cwd, &new_wt.name, &new_wt.branch).await {
-                Ok(new_cwd) => cwd = new_cwd,
+            let base_cwd = cwd.as_deref().unwrap_or("/");
+            match crate::worktree::add_new_worktree(base_cwd, &new_wt.name, &new_wt.branch).await {
+                Ok(new_cwd) => cwd = Some(new_cwd),
                 Err(code) => return Ok(rejected_response(code)),
             }
         }
@@ -774,8 +867,12 @@ impl LayoutManager {
             | CreateTerminalPlacement::SplitCurrentDirectory { tab_id, .. } => tab_id.clone(),
         };
 
-        let shell = login_shell();
-        let argv = terminal_argv(&shell, &req.run);
+        let argv = if on.is_some() && matches!(req.run, ParsedTerminalLaunch::Shell) {
+            Some(Vec::new())
+        } else {
+            let shell = login_shell();
+            Some(terminal_argv(&shell, &req.run))
+        };
         let mut labels = BTreeMap::new();
         labels.insert(HERDR_SPACE_LABEL.to_owned(), target_space_id);
         labels.insert(HERDR_TAB_LABEL.to_owned(), target_tab_id);
@@ -786,13 +883,16 @@ impl LayoutManager {
             labels.insert(TERMINAL_NAME_LABEL.to_owned(), name.clone());
         }
 
-        let address = run_session_terminal(session, argv, Some(cwd.clone()), fallback_cwd, labels)
-            .await
-            .map_err(map_layout_core_error)?;
+        let raw_address =
+            run_session_terminal(session, on, argv, cwd.clone(), fallback_cwd, labels)
+                .await
+                .map_err(map_layout_core_error)?;
+        let address = strip_machine_address(on, &raw_address);
+        let routed_address = route_terminal_address(on, &address);
 
-        let actual_cwd = match session.terminal_get(&address).await {
+        let actual_cwd = match session.terminal_get(&routed_address).await {
             Ok(term) if !term.cwd.trim().is_empty() => Some(term.cwd),
-            _ => Some(cwd),
+            _ => cwd,
         };
 
         let started = StartedTerminal {
@@ -815,7 +915,7 @@ impl LayoutManager {
                 Some(&started),
             );
             let Some(after_doc) = edited.after else {
-                reclaim_terminal(session, &address).await;
+                reclaim_terminal(session, &routed_address).await;
                 let obsolete = matches!(
                     edited.outcome,
                     LayoutEditOutcome::Settled { obsolete: true, .. }
@@ -823,10 +923,7 @@ impl LayoutManager {
                 return settled_response(&current, obsolete, None, None, None);
             };
 
-            match session
-                .doc_set(HERDR_APP_DOC_NAME, current.version, after_doc.clone())
-                .await
-            {
+            match write_layout_doc(session, on, current.version, after_doc.clone()).await {
                 Ok(res) => {
                     let snapshot = VersionedSnapshot {
                         version: res.version,
@@ -836,10 +933,10 @@ impl LayoutManager {
                     return settled_response(&snapshot, false, None, None, None);
                 }
                 Err(err) if err.is_conflict() => {
-                    let latest = match read_layout_doc(session, None).await {
+                    let latest = match read_layout_doc(session, on).await {
                         Ok(snap) => snap,
                         Err(read_err) => {
-                            reclaim_terminal(session, &address).await;
+                            reclaim_terminal(session, &routed_address).await;
                             return Err(map_layout_core_error(read_err));
                         }
                     };
@@ -857,26 +954,26 @@ impl LayoutManager {
                             );
                         }
                         if already_placed(latest_doc, &req.id) {
-                            reclaim_terminal(session, &address).await;
+                            reclaim_terminal(session, &routed_address).await;
                             return settled_response(&latest, false, None, None, None);
                         }
                     }
                     if attempt >= PLACE_ATTEMPTS {
-                        reclaim_terminal(session, &address).await;
+                        reclaim_terminal(session, &routed_address).await;
                         return conflict_response(&latest);
                     }
                     current = latest;
                 }
                 Err(err) => {
                     if !err.is_write_outcome_unknown() {
-                        reclaim_terminal(session, &address).await;
+                        reclaim_terminal(session, &routed_address).await;
                     }
                     return Err(map_layout_core_error(err));
                 }
             }
         }
 
-        reclaim_terminal(session, &address).await;
+        reclaim_terminal(session, &routed_address).await;
         conflict_response(&current)
     }
 
@@ -911,6 +1008,9 @@ impl LayoutManager {
 
         let mut subs = Vec::new();
         let mut last_sent = HashMap::<String, u64>::new();
+        let mut last_snapshots = HashMap::<String, VersionedSnapshot>::new();
+        let mut last_repos = HashMap::<String, (HashMap<String, String>, Vec<String>)>::new();
+        let mut local_core_ids = HashSet::<String>::new();
         let mut current_views = BTreeMap::<String, Value>::new();
         let mut initial_entries = Vec::new();
         let home = home_dir();
@@ -926,10 +1026,33 @@ impl LayoutManager {
             let sub = self.subscribe_core(core_id, fresh.clone()).await;
             let cwds = self.agents.terminal_cwds(core_id);
             let places = space_places(fresh.value.as_ref(), &cwds);
-            let view_val = build_layout_view_value(&fresh, &places, home.as_deref());
+            let (repositories_json, pending_repositories) = if on.is_some() {
+                (HashMap::new(), Vec::new())
+            } else {
+                local_core_ids.insert(core_id.clone());
+                crate::worktree::project_space_repositories(fresh.value.as_ref(), &cwds).await
+            };
+            let view_val = build_layout_view_value(
+                &fresh,
+                &places,
+                home.as_deref(),
+                &repositories_json,
+                &pending_repositories,
+            );
             current_views.insert(core_id.clone(), view_val);
             last_sent.insert(core_id.clone(), fresh.version);
-            initial_entries.push((core_id.clone(), fresh, places));
+            last_snapshots.insert(core_id.clone(), fresh.clone());
+            last_repos.insert(
+                core_id.clone(),
+                (repositories_json.clone(), pending_repositories.clone()),
+            );
+            initial_entries.push((
+                core_id.clone(),
+                fresh,
+                places,
+                repositories_json,
+                pending_repositories,
+            ));
             subs.push((core_id.clone(), sub));
         }
 
@@ -947,7 +1070,9 @@ impl LayoutManager {
         if topic_mode {
             if let Some(before_views) = resumed_views {
                 if before_views != current_views {
-                    for (core_id, fresh, places) in &initial_entries {
+                    for (core_id, fresh, places, repositories_json, pending_repositories) in
+                        &initial_entries
+                    {
                         let after_view = current_views.get(core_id);
                         let before_view = before_views.get(core_id);
                         if let (Some(b), Some(a)) = (before_view, after_view) {
@@ -968,6 +1093,8 @@ impl LayoutManager {
                                         core_id: core_id.clone(),
                                         patch_json,
                                     }),
+                                    repositories_json: HashMap::new(),
+                                    pending_repositories: Vec::new(),
                                 };
                                 if resp.send(&patch_frame).await.is_err() {
                                     return Ok(());
@@ -983,6 +1110,8 @@ impl LayoutManager {
                             cursor: Some(initial_cursor.clone()),
                             caught_up: None,
                             patch: None,
+                            repositories_json: repositories_json.clone(),
+                            pending_repositories: pending_repositories.clone(),
                         };
                         if resp.send(&full_frame).await.is_err() {
                             return Ok(());
@@ -990,7 +1119,9 @@ impl LayoutManager {
                     }
                 }
             } else {
-                for (core_id, fresh, places) in &initial_entries {
+                for (core_id, fresh, places, repositories_json, pending_repositories) in
+                    &initial_entries
+                {
                     let initial_frame = WatchLayoutResponse {
                         core_id: core_id.clone(),
                         snapshot: Some(fresh.to_proto()?),
@@ -999,6 +1130,8 @@ impl LayoutManager {
                         cursor: Some(initial_cursor.clone()),
                         caught_up: None,
                         patch: None,
+                        repositories_json: repositories_json.clone(),
+                        pending_repositories: pending_repositories.clone(),
                     };
                     if resp.send(&initial_frame).await.is_err() {
                         return Ok(());
@@ -1015,12 +1148,16 @@ impl LayoutManager {
                     cursor: Some(initial_cursor),
                 }),
                 patch: None,
+                repositories_json: HashMap::new(),
+                pending_repositories: Vec::new(),
             };
             if resp.send(&caught_up_frame).await.is_err() {
                 return Ok(());
             }
         } else {
-            for (core_id, fresh, places) in &initial_entries {
+            for (core_id, fresh, places, repositories_json, pending_repositories) in
+                &initial_entries
+            {
                 let initial_frame = WatchLayoutResponse {
                     core_id: core_id.clone(),
                     snapshot: Some(fresh.to_proto()?),
@@ -1029,6 +1166,8 @@ impl LayoutManager {
                     cursor: Some(initial_cursor.clone()),
                     caught_up: None,
                     patch: None,
+                    repositories_json: repositories_json.clone(),
+                    pending_repositories: pending_repositories.clone(),
                 };
                 if resp.send(&initial_frame).await.is_err() {
                     return Ok(());
@@ -1053,6 +1192,10 @@ impl LayoutManager {
         }
         drop(tx);
 
+        let mut repo_tick = tokio::time::interval(Duration::from_secs(1));
+        repo_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        repo_tick.tick().await;
+
         loop {
             tokio::select! {
                 _ = ctx.cancelled() => break,
@@ -1063,6 +1206,58 @@ impl LayoutManager {
                         std::future::pending::<()>().await;
                     }
                 }, if revocation_rx.is_some() => break,
+                _ = repo_tick.tick(), if !local_core_ids.is_empty() => {
+                    let mut send_failed = false;
+                    for core_id in &local_core_ids {
+                        let Some(snap) = last_snapshots.get(core_id).cloned() else {
+                            continue;
+                        };
+                        let cwds = self.agents.terminal_cwds(core_id);
+                        let (repositories_json, pending_repositories) =
+                            crate::worktree::project_space_repositories(snap.value.as_ref(), &cwds)
+                                .await;
+                        let unchanged = last_repos
+                            .get(core_id)
+                            .is_some_and(|(prev_r, prev_p)| {
+                                prev_r == &repositories_json && prev_p == &pending_repositories
+                            });
+                        if unchanged {
+                            continue;
+                        }
+                        let places = space_places(snap.value.as_ref(), &cwds);
+                        let next_view = build_layout_view_value(
+                            &snap,
+                            &places,
+                            home.as_deref(),
+                            &repositories_json,
+                            &pending_repositories,
+                        );
+                        current_views.insert(core_id.clone(), next_view);
+                        last_repos.insert(
+                            core_id.clone(),
+                            (repositories_json.clone(), pending_repositories.clone()),
+                        );
+                        let (next_cursor, _) = self.checkpoint_topic(&topic_key, &current_views, None);
+                        let frame = WatchLayoutResponse {
+                            core_id: core_id.clone(),
+                            snapshot: Some(snap.to_proto()?),
+                            places,
+                            home: home.clone(),
+                            cursor: Some(next_cursor),
+                            caught_up: None,
+                            patch: None,
+                            repositories_json,
+                            pending_repositories,
+                        };
+                        if resp.send(&frame).await.is_err() {
+                            send_failed = true;
+                            break;
+                        }
+                    }
+                    if send_failed {
+                        break;
+                    }
+                }
                 maybe_update = rx.recv() => {
                     let Some((core_id, snap)) = maybe_update else {
                         break;
@@ -1072,8 +1267,26 @@ impl LayoutManager {
                     }
                     let cwds = self.agents.terminal_cwds(&core_id);
                     let places = space_places(snap.value.as_ref(), &cwds);
-                    let next_view = build_layout_view_value(&snap, &places, home.as_deref());
+                    let (repositories_json, pending_repositories) =
+                        if local_core_ids.contains(&core_id) {
+                            crate::worktree::project_space_repositories(snap.value.as_ref(), &cwds)
+                                .await
+                        } else {
+                            (HashMap::new(), Vec::new())
+                        };
+                    let next_view = build_layout_view_value(
+                        &snap,
+                        &places,
+                        home.as_deref(),
+                        &repositories_json,
+                        &pending_repositories,
+                    );
                     let prev_view = current_views.insert(core_id.clone(), next_view.clone());
+                    last_snapshots.insert(core_id.clone(), snap.clone());
+                    last_repos.insert(
+                        core_id.clone(),
+                        (repositories_json.clone(), pending_repositories.clone()),
+                    );
                     let (next_cursor, _) = self.checkpoint_topic(&topic_key, &current_views, None);
                     let frame = if topic_mode
                         && let Some(ref before) = prev_view
@@ -1091,6 +1304,8 @@ impl LayoutManager {
                                 core_id: core_id.clone(),
                                 patch_json,
                             }),
+                            repositories_json: HashMap::new(),
+                            pending_repositories: Vec::new(),
                         }
                     } else {
                         WatchLayoutResponse {
@@ -1101,6 +1316,8 @@ impl LayoutManager {
                             cursor: Some(next_cursor),
                             caught_up: None,
                             patch: None,
+                            repositories_json,
+                            pending_repositories,
                         }
                     };
                     if resp.send(&frame).await.is_err() {
@@ -1330,17 +1547,101 @@ fn rejected_response(code: &str) -> EditLayoutResponse {
     }
 }
 
+async fn write_layout_doc(
+    session: &CoreSession,
+    on: Option<&str>,
+    version: u64,
+    value: Value,
+) -> Result<DocSetResult, CoreError> {
+    if let Some(machine_name) = on {
+        let params = DocSetParams {
+            name: HERDR_APP_DOC_NAME.to_owned(),
+            version,
+            value,
+            on: Some(machine_name.to_owned()),
+        };
+        session
+            .call_typed::<_, DocSetResult>(
+                METHOD_DOC_SET,
+                &params,
+                CoreRpcCallOptions {
+                    write: true,
+                    timeout: None,
+                },
+            )
+            .await
+    } else {
+        session.doc_set(HERDR_APP_DOC_NAME, version, value).await
+    }
+}
+
+fn route_terminal_address(on: Option<&str>, address: &str) -> String {
+    match on {
+        Some(machine) if !address.starts_with(&format!("{machine}/")) => {
+            format!("{machine}/{address}")
+        }
+        _ => address.to_owned(),
+    }
+}
+
+fn strip_machine_address(on: Option<&str>, address: &str) -> String {
+    if let Some(machine) = on
+        && let Some(rest) = address.strip_prefix(&format!("{machine}/"))
+        && !rest.is_empty()
+    {
+        return rest.to_owned();
+    }
+    address.to_owned()
+}
+
+async fn remote_is_existing_dir(session: &CoreSession, machine_name: &str, path: &str) -> bool {
+    let argv = vec!["test".to_owned(), "-d".to_owned(), path.to_owned()];
+    match session
+        .machine_exec(
+            &argv,
+            None,
+            Some(machine_name),
+            Some(5),
+            Some(Duration::from_secs(5)),
+        )
+        .await
+    {
+        Ok(res) => !res.timed_out && res.code == Some(0),
+        Err(_) => false,
+    }
+}
+
+async fn read_remote_terminal_cwd(
+    session: &CoreSession,
+    machine_name: &str,
+    address: &str,
+) -> Option<String> {
+    let routed = route_terminal_address(Some(machine_name), address);
+    let term = session.terminal_get(&routed).await.ok()?;
+    let candidate = term
+        .foreground
+        .as_ref()
+        .map(|fg| fg.cwd.as_str())
+        .filter(|c| !c.trim().is_empty())
+        .or_else(|| (!term.cwd.trim().is_empty()).then_some(term.cwd.as_str()))?;
+    remote_is_existing_dir(session, machine_name, candidate)
+        .await
+        .then(|| candidate.to_owned())
+}
+
 async fn run_session_terminal(
     session: &CoreSession,
-    argv: Vec<String>,
+    on: Option<&str>,
+    argv: Option<Vec<String>>,
     cwd: Option<String>,
     fallback_cwd: Option<String>,
     labels: BTreeMap<String, String>,
 ) -> Result<String, CoreError> {
     let params = TerminalRunParams {
-        argv: Some(argv),
+        argv,
         cwd,
         labels: Some(labels),
+        on: on.map(ToOwned::to_owned),
         keep: Some(false),
         no_parent: Some(true),
         no_notify: Some(true),
@@ -1390,11 +1691,12 @@ async fn read_terminal_cwd(session: &CoreSession, address: &str) -> Option<Strin
 
 async fn release_closed_terminals(
     session: &CoreSession,
+    on: Option<&str>,
     terminals: &[String],
     mode: CloseMode,
     committed: &VersionedSnapshot,
 ) -> Vec<LayoutReleaseFailure> {
-    let latest = read_layout_doc(session, None).await.ok();
+    let latest = read_layout_doc(session, on).await.ok();
     let operation = match mode {
         CloseMode::End => "end",
         CloseMode::Keep => "label",
@@ -1425,16 +1727,18 @@ async fn release_closed_terminals(
             continue;
         }
 
+        let target_addr = route_terminal_address(on, address);
         let res = match mode {
             CloseMode::End => {
-                tokio::time::timeout(CLOSE_TIMEOUT, kill_and_rm_terminal(session, address)).await
+                tokio::time::timeout(CLOSE_TIMEOUT, kill_and_rm_terminal(session, &target_addr))
+                    .await
             }
             CloseMode::Keep => {
                 let mut clear = BTreeMap::new();
                 clear.insert(HERDR_SPACE_LABEL.to_owned(), String::new());
                 clear.insert(HERDR_TAB_LABEL.to_owned(), String::new());
                 clear.insert(TERMINAL_NAME_LABEL.to_owned(), String::new());
-                tokio::time::timeout(CLOSE_TIMEOUT, session.terminal_label(address, clear))
+                tokio::time::timeout(CLOSE_TIMEOUT, session.terminal_label(&target_addr, clear))
                     .await
                     .map(|inner| inner.map(|_| ()))
             }

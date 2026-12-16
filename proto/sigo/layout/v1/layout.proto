@@ -275,4 +275,6 @@ message WatchLayoutResponse {
   optional LayoutTopicCursor cursor = 5;
   optional LayoutCaughtUp caught_up = 6;
   optional LayoutPatch patch = 7;
+  map<string, string> repositories_json = 8;
+  repeated string pending_repositories = 9;
 }

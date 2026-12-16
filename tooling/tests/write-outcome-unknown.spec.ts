@@ -64,9 +64,29 @@ test("terminal write with dropped receipt never auto-replays across core disconn
   let env: LocalEnvironment | undefined;
 
   try {
-    core = await startCore(join(root, "core"), "write-input-probe", join(root, "upstream.sock"));
+    const realHc = Boolean(process.env.SIGO_TEST_HC);
+    core = await startCore(
+      join(root, "core"),
+      "write-input-probe",
+      join(root, "upstream.sock"),
+      realHc
+        ? undefined
+        : {
+            agent: {
+              state: "blocked",
+              app: "claude-code",
+              kind: "question",
+              msg: "Confirm?",
+              createdMs: 1_000,
+              statusMs: 2_000,
+              turn: 1,
+            },
+          },
+    );
     const keysFile = join(root, "agent-keys.hex");
-    const agentProbeScript = String.raw`
+    let agentAddress = "t7";
+    if (realHc) {
+      const agentProbeScript = String.raw`
 import os, select, sys, termios, tty
 path = sys.argv[1]
 fd = sys.stdin.fileno()
@@ -86,12 +106,13 @@ try:
 finally:
     termios.tcsetattr(fd, termios.TCSANOW, saved)
 `;
-    const runReply = (await coreRpc(core.socketPath, "terminal.run", {
-      argv: ["python3", "-c", agentProbeScript, keysFile],
-      name: "write-agent-probe",
-      keep: true,
-    })) as { result: { address: string } };
-    const agentAddress = runReply.result.address;
+      const runReply = (await coreRpc(core.socketPath, "terminal.run", {
+        argv: ["python3", "-c", agentProbeScript, keysFile],
+        name: "write-agent-probe",
+        keep: true,
+      })) as { result: { address: string } };
+      agentAddress = runReply.result.address;
+    }
     await seedSpace(core.socketPath, agentAddress);
 
     proxy = await startCoreFaultProxy(core.socketPath, join(root, "proxy.sock"));
@@ -137,10 +158,13 @@ finally:
     const cliResult = await cliDone;
     expect(cliResult.code).not.toBe(0);
 
-    // Probe file and fault proxy counters jointly prove: terminal.send ran exactly once with zero replay across reconnect.
+    // Probe file (or protocol fixture probe) and fault proxy counters jointly prove: terminal.send ran exactly once with zero replay across reconnect.
     await expect
       .poll(
-        () => {
+        async () => {
+          if (!realHc) {
+            return countOccurrences((await core!.probe()).keys, hex(sendToken));
+          }
           try {
             return countOccurrences(readFileSync(keysFile, "utf8"), hex(sendToken));
           } catch {

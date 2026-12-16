@@ -280,10 +280,17 @@ fn format_account_line(link_kind: &str, service: Option<&str>, trusted_devices: 
                 service.unwrap_or("")
             )
         }
-        "unlinked" => format!(
-            "This computer was unlinked from {}. Run sigo computer link to link again.",
-            service.unwrap_or("")
-        ),
+        "unlinked" => {
+            let device_word = if trusted_devices == 1 {
+                "device"
+            } else {
+                "devices"
+            };
+            format!(
+                "Account unlinked: this computer is no longer linked to an account on {}, and the account will no longer issue access grants.\n{trusted_devices} trusted {device_word} can still access this computer; revoke them in the device list if no longer needed, or run sigo computer link to link a new account.",
+                service.unwrap_or("")
+            )
+        }
         _ => NOT_LINKED_TEXT.to_owned(),
     }
 }

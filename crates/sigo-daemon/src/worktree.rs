@@ -741,13 +741,60 @@ impl WorktreeManager {
         }
         validate_id(&req.core_id, "core_id")?;
 
-        let Some((_, _session)) = self.streams.find_core_session(&req.core_id).await else {
+        let target = if let Some((_, session)) = self.streams.find_core_session(&req.core_id).await
+        {
+            Some((session, None))
+        } else {
+            let mut found = None;
+            for (host_core_id, _, session) in self.streams.list_core_sessions().await {
+                if let Ok(machines) = session.machine_list().await
+                    && let Some(machine) =
+                        crate::layout::select_machine_by_id(&machines.machines, &req.core_id)
+                {
+                    if machine.state == herdr_client::types::MachineState::Connected
+                        && !self
+                            .streams
+                            .is_machine_blocked(&host_core_id, &machine.name)
+                    {
+                        found = Some((session, Some(machine.name.clone())));
+                    }
+                    break;
+                }
+            }
+            found
+        };
+
+        let Some((session, remote_machine)) = target else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
                 DOMAIN_CODE_CORE_UNAVAILABLE,
                 format!("Core `{}` is unavailable.", req.core_id),
             ));
         };
+
+        if let Some(machine_name) = remote_machine {
+            if let Some(fresh) = probe_remote_agent_availability(&session, &machine_name).await {
+                self.remembered_availability
+                    .lock()
+                    .await
+                    .insert(req.core_id, fresh);
+                return Ok(fresh);
+            }
+            if let Some(last_known) = self
+                .remembered_availability
+                .lock()
+                .await
+                .get(&req.core_id)
+                .cloned()
+            {
+                return Ok(last_known);
+            }
+            return Err(Trailer::error(
+                StatusCode::Unavailable,
+                DOMAIN_CODE_AGENT_AVAILABILITY_UNKNOWN,
+                "Could not determine coding agent availability.",
+            ));
+        }
 
         // Fast path: return cached local discovery immediately and refresh in background (throttled 30s).
         {
@@ -2244,6 +2291,32 @@ async fn probe_local_agent_availability() -> Option<GetAgentAvailabilityResponse
     let shell = login_shell();
     let stdout = run_login_shell_fd4(&shell, HOST_RUNTIME_DISCOVERY_COMMAND, PROBE_TIMEOUT).await?;
     Some(parse_agent_availability_output(&stdout))
+}
+
+async fn probe_remote_agent_availability(
+    session: &CoreSession,
+    machine_name: &str,
+) -> Option<GetAgentAvailabilityResponse> {
+    let argv = target_login_argv(HOST_RUNTIME_DISCOVERY_COMMAND);
+    let timeout_secs = PROBE_TIMEOUT.as_secs().max(1) as u32;
+    let res = session
+        .machine_exec(
+            &argv,
+            None,
+            Some(machine_name),
+            Some(timeout_secs),
+            Some(PROBE_TIMEOUT + Duration::from_secs(1)),
+        )
+        .await
+        .ok()?;
+    if res.timed_out || res.code != Some(0) {
+        return None;
+    }
+    let decoded = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &res.stdout)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or(res.stdout);
+    Some(parse_agent_availability_output(&decoded))
 }
 
 async fn run_login_shell_fd4(shell: &str, command: &str, timeout: Duration) -> Option<String> {

@@ -323,7 +323,9 @@ export class LocalVtStream {
       setHeldScreen: (buffer) => {
         this.#heldScreen = buffer;
       },
-      retainsScreen: () => this.#retainsScreen,
+      // Hold a replacement SAB only while remounting/reconnecting before first frame arrives;
+      // live SAB growth or compaction on an already-ready mount has no pending `ready` event.
+      retainsScreen: () => this.#retainsScreen && (!this.#firstScreen || this.#reconnecting),
       reportReady: () => this.reportReady(),
       mountWhenReady: () => this.#mountWhenReady(),
       markFirstScreen: () => {

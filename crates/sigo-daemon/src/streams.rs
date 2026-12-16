@@ -234,7 +234,7 @@ struct CoreConnectionEntry {
 
 struct ViewerEntry {
     viewer_id: u64,
-    channel_session_id: u64,
+    presence_key: String,
     mount_id: u32,
     holder: ControlHolder,
     visible: bool,
@@ -287,13 +287,13 @@ impl TerminalControlGroup {
         }
     }
 
-    fn presence_for(viewers: &[ViewerEntry], exclude_session_id: u64) -> Vec<ControlHolder> {
+    fn presence_for(viewers: &[ViewerEntry], exclude_presence_key: &str) -> Vec<ControlHolder> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         for v in viewers {
             if v.visible
-                && v.channel_session_id != exclude_session_id
-                && seen.insert(v.channel_session_id)
+                && v.presence_key != exclude_presence_key
+                && seen.insert(v.presence_key.as_str())
             {
                 out.push(v.holder.clone());
                 if out.len() >= MAX_RECORD_VIEWERS {
@@ -345,7 +345,7 @@ impl TerminalControlGroup {
                     take_id: 0,
                     take: TakeResult::None,
                     owner: Self::owner_for(g.lease.as_ref(), v.viewer_id),
-                    viewers: Self::presence_for(&g.viewers, v.channel_session_id),
+                    viewers: Self::presence_for(&g.viewers, &v.presence_key),
                 };
                 targets.push((v.control_tx.clone(), rec));
             }
@@ -362,7 +362,7 @@ impl TerminalControlGroup {
     fn control_snapshot_for(
         &self,
         viewer_id: u64,
-        channel_session_id: u64,
+        presence_key: &str,
         mount_id: u32,
         take_id: u32,
         take: TakeResult,
@@ -374,7 +374,7 @@ impl TerminalControlGroup {
             take_id,
             take,
             owner: Self::owner_for(g.lease.as_ref(), viewer_id),
-            viewers: Self::presence_for(&g.viewers, channel_session_id),
+            viewers: Self::presence_for(&g.viewers, presence_key),
         }
     }
 
@@ -754,7 +754,7 @@ impl TerminalStreamManager {
                 core.core_id.clone(),
                 CoreConnectionEntry {
                     socket_path: PathBuf::from(&core.socket_path),
-                    session,
+                    session: session.clone(),
                 },
             );
 
@@ -792,11 +792,14 @@ impl TerminalStreamManager {
                         .expect("control group lock")
                         .had_control_before_restart = true;
                 }
+                let routed_address = hs.address.clone();
                 let shared = self.spawn_shared_stream(
                     hs.stream_id.clone(),
                     "local".to_owned(),
                     reference,
                     PathBuf::from(&core.socket_path),
+                    session.clone(),
+                    routed_address,
                     None,
                     channel,
                     ring,
@@ -1694,6 +1697,11 @@ impl TerminalStreamManager {
             .inner
             .next_channel_session_id
             .fetch_add(1, Ordering::Relaxed);
+        let presence_key = if resume_scope.starts_with("device:") || resume_scope == "local" {
+            resume_scope.clone()
+        } else {
+            format!("session:{channel_session_id}")
+        };
         let channel_epoch = Instant::now();
         let now_ms = move || {
             channel_epoch
@@ -2001,7 +2009,7 @@ impl TerminalStreamManager {
                             let mut cg = control.state.lock().expect("control group lock");
                             cg.viewers.push(ViewerEntry {
                                 viewer_id,
-                                channel_session_id,
+                                presence_key: presence_key.clone(),
                                 mount_id,
                                 holder: holder.clone(),
                                 visible,
@@ -2064,7 +2072,7 @@ impl TerminalStreamManager {
                         }
                         let ctrl = control.control_snapshot_for(
                             viewer_id,
-                            channel_session_id,
+                            &presence_key,
                             mount_id,
                             0,
                             TakeResult::None,
@@ -2305,6 +2313,8 @@ impl TerminalStreamManager {
                                 }
 
                                 let notified = fwd_stream.data_notify.notified();
+                                tokio::pin!(notified);
+                                notified.as_mut().enable();
                                 let has_more = {
                                     let g = fwd_stream.state.lock().expect("stream state lock");
                                     cursor < g.ring.end_offset() || g.closed
@@ -2443,7 +2453,7 @@ impl TerminalStreamManager {
                         if !allow_control {
                             let reply = m.control.control_snapshot_for(
                                 m.viewer_id,
-                                channel_session_id,
+                                &presence_key,
                                 mount_id,
                                 take_id,
                                 TakeResult::Unavailable,
@@ -2466,7 +2476,7 @@ impl TerminalStreamManager {
                             .await;
                         let reply = m.control.control_snapshot_for(
                             m.viewer_id,
-                            channel_session_id,
+                            &presence_key,
                             mount_id,
                             take_id,
                             take_result,
@@ -2517,7 +2527,7 @@ impl TerminalStreamManager {
                         if !accepted {
                             let ctrl = m.control.control_snapshot_for(
                                 m.viewer_id,
-                                channel_session_id,
+                                &presence_key,
                                 mount_id,
                                 0,
                                 TakeResult::None,
@@ -2932,7 +2942,7 @@ impl TerminalStreamManager {
                 None
             },
             rows: attach_grid.rows,
-            terminal: routed_address,
+            terminal: routed_address.clone(),
             size_control: if session.supports_size_control() {
                 Some(true)
             } else {
@@ -2969,6 +2979,8 @@ impl TerminalStreamManager {
             resume_scope.to_owned(),
             reference.clone(),
             socket_path,
+            session,
+            routed_address,
             machine,
             channel,
             ring,
@@ -3009,6 +3021,8 @@ impl TerminalStreamManager {
         resume_scope: String,
         reference: TerminalReference,
         socket_path: PathBuf,
+        session: CoreSession,
+        routed_address: String,
         machine: Option<MachineLandingTarget>,
         mut channel: CoreTerminalChannel,
         ring: ResumeRing,
@@ -3052,12 +3066,40 @@ impl TerminalStreamManager {
         });
 
         let pump_stream = Arc::clone(&shared);
+        let tracks_grid = !resize_notifications && !size_control;
         let handle = tokio::spawn(async move {
+            let mut grid_poll = tokio::time::interval(Duration::from_millis(500));
+            grid_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            grid_poll.tick().await;
             loop {
                 tokio::select! {
                     biased;
                     _ = &mut stop_rx => {
                         return channel;
+                    }
+                    _ = grid_poll.tick(), if tracks_grid => {
+                        if let Ok(term) = session.terminal_get(&routed_address).await
+                            && term.cols > 0
+                            && term.rows > 0
+                        {
+                            let changed = {
+                                let mut g = pump_stream.state.lock().expect("stream state lock");
+                                if g.cols != term.cols || g.rows != term.rows {
+                                    g.cols = term.cols;
+                                    g.rows = term.rows;
+                                    g.ring.record_size(TerminalGrid {
+                                        cols: term.cols,
+                                        rows: term.rows,
+                                    });
+                                    true
+                                } else {
+                                    false
+                                }
+                            };
+                            if changed {
+                                pump_stream.data_notify.notify_waiters();
+                            }
+                        }
                     }
                     frame = channel.next_frame() => {
                         match frame {
@@ -3087,11 +3129,31 @@ impl TerminalStreamManager {
                                 pump_stream.data_notify.notify_waiters();
                             }
                             Some(Err(_)) | None => {
+                                let core_unavailable = if session.is_open() {
+                                    match tokio::time::timeout(
+                                        Duration::from_secs(1),
+                                        session.terminal_get(&routed_address),
+                                    )
+                                    .await
+                                    {
+                                        Ok(Ok(term)) => {
+                                            term.state == herdr_client::types::TerminalState::Live
+                                        }
+                                        Ok(Err(ref err)) => !is_not_found_or_finished(err),
+                                        Err(_) => true,
+                                    }
+                                } else {
+                                    true
+                                };
                                 {
                                     let mut g = pump_stream.state.lock().expect("stream state lock");
                                     g.closed = true;
                                     if g.end_reason.is_none() {
-                                        g.end_reason = Some(UnmountReason::TerminalEnded);
+                                        g.end_reason = Some(if core_unavailable {
+                                            UnmountReason::CoreUnavailable
+                                        } else {
+                                            UnmountReason::TerminalEnded
+                                        });
                                     }
                                 }
                                 pump_stream.data_notify.notify_waiters();

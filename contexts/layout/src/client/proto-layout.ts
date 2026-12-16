@@ -121,12 +121,25 @@ export function decodeProtoEditLayoutResponse(resp: EditLayoutResponse): ProtoEd
 export function decodeProtoWatchLayoutEvent(resp: WatchLayoutResponse): LayoutStreamEvent {
   const snapshot = decodeProtoVersionedLayout(resp.snapshot);
   const hasPlaces = Object.keys(resp.places).length > 0;
+  const repositories: Record<string, unknown> = {};
+  for (const [spaceId, raw] of Object.entries(resp.repositoriesJson)) {
+    try {
+      repositories[spaceId] = JSON.parse(raw);
+    } catch {
+      // Ignore malformed repository projection entries without breaking layout watch.
+    }
+  }
+  const hasRepos = Object.keys(repositories).length > 0;
   return layoutStreamEventSchema.parse({
     kind: "snapshot",
     ...(resp.coreId && { coreId: resp.coreId }),
     snapshot,
     ...(hasPlaces && { places: resp.places }),
     ...(resp.home !== undefined && { home: resp.home }),
+    ...(hasRepos && { repositories }),
+    ...(resp.pendingRepositories.length > 0 && {
+      pendingRepositories: resp.pendingRepositories,
+    }),
   });
 }
 
