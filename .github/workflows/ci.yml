@@ -150,6 +150,13 @@ jobs:
       - name: Install Linux musl target and Rust audit tools
         shell: bash
         run: |
+          # The hosted runner image can ship a stale packages.microsoft.com source whose
+          # InRelease now returns 403; drop only that source before updating Ubuntu lists.
+          sudo sh -c '
+            for list in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
+              if [ -f "$list" ] && grep -q "packages.microsoft.com" "$list"; then rm -f "$list"; fi
+            done
+          '
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl
@@ -182,7 +189,7 @@ jobs:
         run: >-
           node --conditions=@sigo/source tooling/check/measure-daemon-startup.mjs
           target/x86_64-unknown-linux-musl/release/sigo
-          --warmup 1 --samples 10 --budget-p95 50
+          --warmup 1 --samples 100 --budget-p95 50
       - name: Require Rust Host daemon memory budgets (ADR-0072)
         run: >-
           node --conditions=@sigo/source tooling/check/measure-daemon-memory.mjs
@@ -335,7 +342,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -349,6 +356,13 @@ jobs:
           playwright-cache: "false"
       - if: runner.os == 'Linux'
         run: |
+          # The hosted runner image can ship a stale packages.microsoft.com source whose
+          # InRelease now returns 403; drop only that source before updating Ubuntu lists.
+          sudo sh -c '
+            for list in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
+              if [ -f "$list" ] && grep -q "packages.microsoft.com" "$list"; then rm -f "$list"; fi
+            done
+          '
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl

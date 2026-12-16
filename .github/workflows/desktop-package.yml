@@ -266,6 +266,13 @@ jobs:
             arm64) target=aarch64-unknown-linux-musl ;;
             *) echo "Unsupported Linux arch: $ARCH" >&2; exit 1 ;;
           esac
+          # The hosted runner image can ship a stale packages.microsoft.com source whose
+          # InRelease now returns 403; drop only that source before updating Ubuntu lists.
+          sudo sh -c '
+            for list in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
+              if [ -f "$list" ] && grep -q "packages.microsoft.com" "$list"; then rm -f "$list"; fi
+            done
+          '
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add "$target"

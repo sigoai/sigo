@@ -198,6 +198,13 @@ jobs:
       - name: Install Linux musl toolchain target
         shell: bash
         run: |
+          # The hosted runner image can ship a stale packages.microsoft.com source whose
+          # InRelease now returns 403; drop only that source before updating Ubuntu lists.
+          sudo sh -c '
+            for list in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
+              if [ -f "$list" ] && grep -q "packages.microsoft.com" "$list"; then rm -f "$list"; fi
+            done
+          '
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends musl-tools file
           rustup target add "$TARGET"

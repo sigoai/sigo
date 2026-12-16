@@ -1,13 +1,7 @@
 // Palette ranking (ADR-0065): match tier first; within a tier, the item chosen for the same query and Scope, then
 // decayed visit score plus status and caller context boosts, then match score, then stable item id.
 
-import {
-  compareMatchTiers,
-  type ItemMatch,
-  type MatchTier,
-  matchItem,
-  prepareQuery,
-} from "./matching.ts";
+import { type ItemMatch, type MatchTier, matchItem, prepareQuery } from "./matching.ts";
 import type { IsOwnerAuthorized, OwnerKey } from "./owner.ts";
 import { chosenItemId, type PaletteMemory, visitScores } from "./palette-memory.ts";
 import { compareIds } from "./stored-value.ts";
@@ -65,7 +59,10 @@ export function rankItems<T extends RankableItem>(
       ? chosenItemId(memory, { isOwnerAuthorized, query, scope: options.scope })
       : null;
 
-  const ranked: RankedItem<T>[] = [];
+  const exact: RankedItem<T>[] = [];
+  const prefix: RankedItem<T>[] = [];
+  const wordInitial: RankedItem<T>[] = [];
+  const fuzzy: RankedItem<T>[] = [];
   for (const item of items) {
     if (!isOwnerAuthorized(item.owner)) continue;
     const match =
@@ -81,21 +78,26 @@ export function rankItems<T extends RankableItem>(
     if (!match) continue;
     const weight =
       (scores.get(item.id) ?? 0) + statusBoost(item.status) + (options.contextBoost?.(item) ?? 0);
-    ranked.push({ item, match, chosen: item.id === chosenId, weight });
+    const entry: RankedItem<T> = { item, match, chosen: item.id === chosenId, weight };
+    if (match.tier === "exact") exact.push(entry);
+    else if (match.tier === "prefix") prefix.push(entry);
+    else if (match.tier === "word-initial") wordInitial.push(entry);
+    else fuzzy.push(entry);
   }
-  return ranked.sort(compareRanked);
+  if (exact.length > 1) exact.sort(compareWithinTier);
+  if (prefix.length > 1) prefix.sort(compareWithinTier);
+  if (wordInitial.length > 1) wordInitial.sort(compareWithinTier);
+  if (fuzzy.length > 1) fuzzy.sort(compareWithinTier);
+  return [...exact, ...prefix, ...wordInitial, ...fuzzy];
 }
 
 function statusBoost(status: PaletteItemStatus | undefined): number {
   return status === "Needs you" || status === "Error" ? PALETTE_STATUS_BOOST : 0;
 }
 
-function compareRanked<T extends RankableItem>(a: RankedItem<T>, b: RankedItem<T>): number {
-  return (
-    compareMatchTiers(a.match.tier, b.match.tier) ||
-    Number(b.chosen) - Number(a.chosen) ||
-    b.weight - a.weight ||
-    b.match.score - a.match.score ||
-    compareIds(a.item.id, b.item.id)
-  );
+function compareWithinTier<T extends RankableItem>(a: RankedItem<T>, b: RankedItem<T>): number {
+  if (a.chosen !== b.chosen) return a.chosen ? -1 : 1;
+  if (a.weight !== b.weight) return b.weight - a.weight;
+  if (a.match.score !== b.match.score) return b.match.score - a.match.score;
+  return compareIds(a.item.id, b.item.id);
 }

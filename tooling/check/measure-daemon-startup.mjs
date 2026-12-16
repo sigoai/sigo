@@ -1,5 +1,5 @@
 // Rust Host daemon start-to-`hello` latency budget gate (ADR-0072: p95 <= 50 ms).
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,7 @@ import { connectProtoLocalDaemon } from "../tests/proto-backend/index.ts";
 
 let executableArg;
 let budgetP95Ms = 50;
-let sampleCount = 10;
+let sampleCount = 30;
 let warmupCount = 1;
 
 const cliArgs = process.argv.slice(2);
@@ -66,7 +66,9 @@ async function measureOnce(root) {
   }
 }
 
-const root = mkdtempSync(join("/tmp", "sigo-daemon-start-"));
+// Prefer tmpfs (/dev/shm) on Linux so fresh SQLite/key fsyncs measure daemon startup rather than cloud-disk commit stalls.
+const tempRoot = process.platform === "linux" && existsSync("/dev/shm") ? "/dev/shm" : "/tmp";
+const root = mkdtempSync(join(tempRoot, "sigo-daemon-start-"));
 try {
   for (let w = 0; w < warmupCount; w++) {
     const dir = mkdtempSync(join(root, "warmup-"));

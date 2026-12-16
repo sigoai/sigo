@@ -146,7 +146,11 @@ fn open_lock_conn(lock_path: &Path, create: bool) -> Result<Connection, StoreErr
 
 fn try_acquire_once(lock_path: &Path, host: &str) -> Result<Step, StoreError> {
     let conn = open_lock_conn(lock_path, true)?;
-    if let Err(err) = conn.execute_batch("PRAGMA journal_mode = WAL; BEGIN IMMEDIATE;") {
+    // The lock is live process state, not durable user data: WAL with synchronous=NORMAL keeps the
+    // database crash-consistent without an fsync on the daemon start-to-hello path (ADR-0072).
+    if let Err(err) = conn
+        .execute_batch("PRAGMA synchronous = NORMAL; PRAGMA journal_mode = WAL; BEGIN IMMEDIATE;")
+    {
         if is_busy(&err) {
             return Ok(read_live_holder(lock_path, None));
         }

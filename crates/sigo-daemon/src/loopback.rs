@@ -432,7 +432,8 @@ pub fn load_or_create_local_owner_secret(state_dir: &Path) -> std::io::Result<St
             #[cfg(unix)]
             file.set_permissions(fs::Permissions::from_mode(0o600))?;
             file.write_all(created.as_bytes())?;
-            file.sync_all()?;
+            // The key is regenerated or atomically replaced if torn by a crash; skip fsync on the
+            // daemon start-to-hello path (ADR-0072).
             Ok(created)
         }
         Err(_) => {
@@ -1808,8 +1809,9 @@ fn write_private_atomic(target: &Path, content: &str) -> std::io::Result<()> {
         #[cfg(unix)]
         file.set_permissions(fs::Permissions::from_mode(0o600))?;
         file.write_all(content.as_bytes())?;
-        file.sync_all()?;
         drop(file);
+        // The rename keeps readers atomic; these loopback files are republished on startup and do
+        // not need an fsync on the daemon start-to-hello path (ADR-0072).
         fs::rename(&staged, target)?;
         Ok(())
     })();

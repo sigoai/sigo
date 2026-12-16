@@ -1,3 +1,5 @@
+import process from "node:process";
+
 import { describe, expect, it } from "vitest";
 
 import { ownerKey } from "./owner.ts";
@@ -5,8 +7,8 @@ import { emptyPaletteMemory, recordChoice, recordVisit } from "./palette-memory.
 import { rankItems, type RankableItem } from "./ranking.ts";
 
 // Performance budget from SIGO-734: filtering and ranking 5k Palette items fits in 8ms (half a 60 Hz frame).
-// The fastest of several runs is compared so CPU contention from parallel test workers does not fail the budget;
-// a real regression slows every run.
+// Measure process CPU time and compare the fastest of several runs so scheduler contention from parallel test
+// workers does not fail the budget; a real regression increases CPU work in every run.
 const ITEM_COUNT = 5000;
 const BUDGET_MS = 8;
 const RUNS = 21;
@@ -70,9 +72,10 @@ function fastestMs(run: () => void): number {
   for (let warmup = 0; warmup < 5; warmup += 1) run();
   const samples: number[] = [];
   for (let sample = 0; sample < RUNS; sample += 1) {
-    const start = performance.now();
+    const start = process.cpuUsage();
     run();
-    samples.push(performance.now() - start);
+    const usage = process.cpuUsage(start);
+    samples.push((usage.user + usage.system) / 1000);
   }
   return Math.min(...samples);
 }

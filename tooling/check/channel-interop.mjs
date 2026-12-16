@@ -1,7 +1,15 @@
 // Bidirectional Rust (sigo-channel / aws-lc-rs) <-> TypeScript (@sigo/secure-channel)
 // interoperability tests and seeded differential fuzzing harness (SIGO-824).
 import { execFileSync, spawn } from "node:child_process";
-import { createECDH, createHash, createPrivateKey, sign as cryptoSign } from "node:crypto";
+import {
+  createECDH,
+  createHash,
+  createPrivateKey,
+  randomUUID,
+  sign as cryptoSign,
+} from "node:crypto";
+import { rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -137,10 +145,17 @@ function buildRustInteropPeer() {
  * pipe into a TypeScript `@sigo/secure-channel` `Carrier`.
  */
 function spawnRustPeerCarrier(binPath, config, hooks = {}) {
-  const child = spawn(binPath, ["--config", JSON.stringify(config)], {
+  // Pass large fuzzing configs via a temp file so Linux argv limits (MAX_ARG_STRLEN=128 KiB) never trigger E2BIG.
+  const configPath = join(tmpdir(), `sigo-channel-interop-${process.pid}-${randomUUID()}.json`);
+  writeFileSync(configPath, JSON.stringify(config), "utf8");
+  const removeConfigFile = () => {
+    rmSync(configPath, { force: true });
+  };
+  const child = spawn(binPath, ["--config-file", configPath], {
     cwd: workspaceRoot,
     stdio: ["pipe", "pipe", "pipe"],
   });
+  child.once("error", removeConfigFile);
 
   let stderrText = "";
   child.stderr.on("data", (chunk) => {
@@ -156,6 +171,7 @@ function spawnRustPeerCarrier(binPath, config, hooks = {}) {
 
   const exitPromise = new Promise((resolve) => {
     child.on("close", (code, signal) => {
+      removeConfigFile();
       close(new Error(`Rust peer exited (code=${code}, signal=${signal}): ${stderrText.trim()}`));
       resolve({ code, signal, stderr: stderrText.trim() });
     });
