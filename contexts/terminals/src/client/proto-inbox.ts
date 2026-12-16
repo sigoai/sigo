@@ -1,7 +1,7 @@
 import {
   createDaemonRpcClient,
   InboxService,
-  type ProtoStreamInboxResponse,
+  type StreamInboxResponse,
 } from "@sigo/daemon-protocol";
 import { openLocalSession, type Carrier, type Session } from "@sigo/secure-channel";
 
@@ -142,9 +142,9 @@ export async function* streamProtoInboxEvents(
   const client = createDaemonRpcClient(session, { acceptServerStreams: useEarly });
   try {
     if (useEarly) {
-      let pushMessages: AsyncIterable<ProtoStreamInboxResponse> | undefined;
-      let resolvePush: ((messages: AsyncIterable<ProtoStreamInboxResponse>) => void) | undefined;
-      const pushPromise = new Promise<AsyncIterable<ProtoStreamInboxResponse>>((resolve) => {
+      let pushMessages: AsyncIterable<StreamInboxResponse> | undefined;
+      let resolvePush: ((messages: AsyncIterable<StreamInboxResponse>) => void) | undefined;
+      const pushPromise = new Promise<AsyncIterable<StreamInboxResponse>>((resolve) => {
         resolvePush = resolve;
       });
       const off = client.onServerStream(InboxService.method.streamInbox, (messages) => {
@@ -155,7 +155,7 @@ export async function* streamProtoInboxEvents(
       });
       const timeoutMs = options.earlyTimeoutMs ?? 400;
       const picked = await new Promise<
-        { kind: "push"; messages: AsyncIterable<ProtoStreamInboxResponse> } | { kind: "timeout" }
+        { kind: "push"; messages: AsyncIterable<StreamInboxResponse> } | { kind: "timeout" }
       >((resolve, reject) => {
         if (signal.aborted) {
           reject(signal.reason);

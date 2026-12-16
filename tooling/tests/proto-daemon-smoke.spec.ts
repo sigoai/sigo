@@ -7,8 +7,9 @@ import {
   TERMINAL_RECORDS_VERSION,
   terminalDirectorySchema,
 } from "../../contexts/terminals/src/contract.ts";
-import { CoreHealthState, RelayHealthState } from "../../packages/daemon-protocol/src/gen/index.ts";
 import {
+  CoreHealthState,
+  RelayHealthState,
   isDaemonRpcError,
   StatusCode,
   UPDATE_DAEMON_DOMAIN_CODE,

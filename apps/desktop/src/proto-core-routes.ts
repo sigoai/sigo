@@ -9,10 +9,10 @@ import {
   isDaemonRpcError,
   OWNER_ONLY_DOMAIN_CODE,
   StatusCode,
-  type ProtoAccountLinkLogin,
-  type ProtoCoreLogEntry,
-  type ProtoGetCoreStateResponse,
-  type ProtoLinkedAccountInfo,
+  type AccountLinkLogin as ProtoAccountLinkLogin,
+  type CoreLogEntry as ProtoCoreLogEntry,
+  type GetCoreStateResponse as ProtoGetCoreStateResponse,
+  type LinkedAccountInfo as ProtoLinkedAccountInfo,
 } from "@sigo/daemon-protocol";
 import {
   ACCOUNT_LINK_PATH,

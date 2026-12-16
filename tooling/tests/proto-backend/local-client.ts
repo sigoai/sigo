@@ -16,8 +16,6 @@ import {
   type SendInputRequest,
   type SendInputResponse,
   type StatusResponse,
-} from "../../../packages/daemon-protocol/src/gen/index.ts";
-import {
   createDaemonRpcClient,
   encodeOpenHeader,
   EnvironmentService,

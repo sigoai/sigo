@@ -8,13 +8,13 @@ import {
   OperationApprovalState as ProtoOperationApprovalState,
   OUTCOME_UNKNOWN_DOMAIN_CODE,
   StatusCode,
-  type ProtoAgentRequest,
-  type ProtoAgentTerminalRef,
-  type ProtoInboxCursor,
-  type ProtoInboxEntry,
-  type ProtoInboxSnapshot,
-  type ProtoOperationApproval,
-  type ProtoStreamInboxResponse,
+  type AgentRequest,
+  type AgentTerminalRef,
+  type InboxCursor as ProtoInboxCursor,
+  type InboxEntry as ProtoInboxEntry,
+  type InboxSnapshot as ProtoInboxSnapshot,
+  type OperationApproval as ProtoOperationApproval,
+  type StreamInboxResponse as ProtoStreamInboxResponse,
 } from "@sigo/daemon-protocol";
 
 import {
@@ -134,7 +134,7 @@ export function mapInboxGroupFromProto(group: ProtoInboxGroup): InboxGroup {
   }
 }
 
-export function mapRefFromProto(ref: ProtoAgentTerminalRef | undefined): TerminalReference {
+export function mapRefFromProto(ref: AgentTerminalRef | undefined): TerminalReference {
   if (!ref || !ref.environmentId || !ref.coreId || !ref.address) {
     throw new Error("Inbox proto message is missing a valid terminal reference.");
   }
@@ -145,7 +145,7 @@ export function mapRefFromProto(ref: ProtoAgentTerminalRef | undefined): Termina
   };
 }
 
-function mapRequestFromProto(request: ProtoAgentRequest | undefined): InboxRequest | null {
+function mapRequestFromProto(request: AgentRequest | undefined): InboxRequest | null {
   if (!request) return null;
   return {
     reference: mapRefFromProto(request.reference),

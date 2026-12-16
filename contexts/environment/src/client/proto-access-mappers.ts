@@ -9,10 +9,10 @@ import {
   isDaemonRpcError,
   StatusCode,
   TicketState,
-  type ProtoAccountLinkLogin,
-  type ProtoLinkedAccountInfo,
-  type ProtoPendingApproval,
-  type ProtoTrustedDevice,
+  type AccountLinkLogin,
+  type LinkedAccountInfo,
+  type PendingApproval as ProtoPendingApproval,
+  type TrustedDevice as ProtoTrustedDevice,
 } from "@sigo/daemon-protocol";
 
 import { accountLinkStatusSchema, type AccountLinkStatus } from "../contract.ts";
@@ -93,8 +93,8 @@ export function mapTicketState(
 }
 
 export function decodeProtoAccountLinkStatus(
-  linked: ProtoLinkedAccountInfo | undefined,
-  login: ProtoAccountLinkLogin | undefined,
+  linked: LinkedAccountInfo | undefined,
+  login: AccountLinkLogin | undefined,
 ): AccountLinkStatus {
   return accountLinkStatusSchema.parse({
     linked: linked

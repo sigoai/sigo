@@ -10,6 +10,10 @@ Proto definitions live under `proto/sigo/<context>/v1/` and are managed by `buf`
 - `pnpm proto:lint` — runs `buf lint` (`STANDARD` rules).
 - `pnpm proto:breaking` — runs `buf breaking` against `origin/main` (skips cleanly before `proto/` lands on `main`).
 
+## Package Entrypoint
+
+`src/index.ts` re-exports the generated index (`src/gen/index.ts`) together with the codec, framing, error, and RPC runtime exports. Do not add hand-written domain re-export files. Generated names carry no prefix, so consumers alias collisions in their own import, for example `import { type BotSummary as ProtoBotSummary } from "@sigo/daemon-protocol"`.
+
 ## Wire Framing Over `@sigo/secure-channel` Mux
 
 Each RPC call runs on one mux `Stream` (client calls use odd stream IDs; server-initiated early-data streams use even stream IDs):

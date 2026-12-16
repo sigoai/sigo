@@ -4,7 +4,7 @@ import {
   isDaemonRpcError,
   StatusCode,
   type MessageInit,
-  type ProtoConversationsChannelRequest,
+  type ChannelRequest,
 } from "@sigo/daemon-protocol";
 import { openLocalSession, type Carrier, type Session } from "@sigo/secure-channel";
 
@@ -87,7 +87,7 @@ export function openProtoConversationsTransport(
     ? AbortSignal.any([options.signal, controller.signal])
     : controller.signal;
   const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-  const queue = new AsyncRequestQueue<MessageInit<ProtoConversationsChannelRequest>>();
+  const queue = new AsyncRequestQueue<MessageInit<ChannelRequest>>();
   let closed = false;
   let sawEnd = false;
 
