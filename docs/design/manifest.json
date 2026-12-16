@@ -10644,7 +10644,7 @@
       "target": {
         "component": "apps/web/src/features/explainers/explainer-publication-consent-card.tsx#ExplainerPublicationConsentCard"
       },
-      "fixture": "manual:verify-web",
+      "fixture": "e2e:tooling/tests/explainer-consent.spec.ts#asks before the first Explainer without disturbing terminal input",
       "status": "partial",
       "exceptions": [
         {
