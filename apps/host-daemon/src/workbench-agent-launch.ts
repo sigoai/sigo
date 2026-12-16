@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 
+import { chatLaunch, type ChatHook } from "@sigo/conversations/contract";
 import {
   claudePermissionPath,
   claudePermissionSettings,
@@ -57,11 +58,12 @@ export function coreLoginShell(
 /** The Chat bridge's agent path: the latest discovery, or a new one when that found none. */
 export async function bridgeExecutable(
   hostRuntimes: LocalHostRuntimes,
+  runtime: HostRuntimeId,
 ): Promise<string | undefined> {
-  const known = hostRuntimes.executable("antigravity");
+  const known = hostRuntimes.executable(runtime);
   if (known) return known;
   const runtimes = await hostRuntimes.refresh();
-  return runtimes?.find(({ id }) => id === "antigravity")?.executablePath;
+  return runtimes?.find(({ id }) => id === runtime)?.executablePath;
 }
 
 /**
@@ -84,17 +86,19 @@ export function withAgentChat(
   return {
     ...launcher,
     async agentLaunch(preset, cwd) {
-      // The bridge starts agy by the path discovery found, never by command name; not found, agy launches plain.
+      const agent = chatLaunch(PRESET_RUNTIMES[preset]);
+      // The bridge starts its agent by the path discovery found, never by command name; not found, the agent launches
+      // plain.
       const executable =
-        preset === "antigravity" && chatBridge && hostRuntimes
-          ? await bridgeExecutable(hostRuntimes)
+        agent?.source === "bridge" && chatBridge && hostRuntimes
+          ? await bridgeExecutable(hostRuntimes, agent.runtime)
           : undefined;
-      if (chatBridge && executable) {
+      if (agent && chatBridge && executable) {
         // A new id per terminal: the bridge records its conversation under it, and reopens it when the terminal's
         // command runs again (a rerun or a restore).
         const program = [
           ...chatBridge.command,
-          "agy",
+          agent.app,
           "--executable",
           executable,
           "--bridges",
@@ -102,13 +106,13 @@ export function withAgentChat(
           "--conversation",
           randomUUID(),
         ];
-        return { program, args: [], labels: { [CHAT_BRIDGE_LABEL]: "agy" } };
+        return { program, args: [], labels: { [CHAT_BRIDGE_LABEL]: agent.app } };
       }
-      if (preset !== "claude" && preset !== "codex") return launcher.agentLaunch?.(preset, cwd);
+      if (!agent?.hook) return launcher.agentLaunch?.(preset, cwd);
       // Claude Code keeps its own launch (Sigo's status line) with the hook joined to it.
-      const own = preset === "claude" ? await launcher.agentLaunch?.(preset, cwd) : undefined;
+      const own = agent.hook === "claude" ? await launcher.agentLaunch?.(preset, cwd) : undefined;
       if (!reports || own?.program) return own;
-      const hook = await agentChatHook(preset, reports, own?.args);
+      const hook = await agentChatHook(agent.hook, reports, own?.args);
       return hook ? { args: hook.args, labels: { ...own?.labels, ...hook.labels } } : own;
     },
   };
@@ -120,7 +124,7 @@ export function withAgentChat(
  * (decision 0141). Undefined when `reports` cannot be written to safely. Bot runs launch with it too.
  */
 export async function agentChatHook(
-  agent: "claude" | "codex",
+  agent: ChatHook,
   reports: string,
   own: readonly string[] = [],
 ): Promise<

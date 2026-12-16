@@ -114,6 +114,7 @@ const messageEntrySchema: z.ZodObject<{
   usage: typeof usageSchema;
   continues: typeof continuesSchema;
   ask: z.ZodOptional<typeof askSchema>;
+  tokens: typeof countSchema;
 }> = z.object({
   /** Stable source ID (transcript record uuid) used for incremental deduplication. */
   id: idSchema,
@@ -127,6 +128,8 @@ const messageEntrySchema: z.ZodObject<{
    * `request_user_input_async`): it stays open while the agent's turn runs and nobody has written since.
    */
   ask: askSchema.optional(),
+  /** A compaction's context size before it, in tokens, when the agent records it (decision 0150). */
+  tokens: countSchema,
 });
 
 const thinkingEntrySchema: z.ZodObject<{
@@ -173,6 +176,9 @@ const toolCallEntrySchema: z.ZodObject<{
   description: z.ZodOptional<z.ZodString>;
   agentType: z.ZodOptional<z.ZodString>;
   ask: z.ZodOptional<typeof askSchema>;
+  creates: z.ZodOptional<z.ZodLiteral<true>>;
+  stops: z.ZodOptional<z.ZodString>;
+  script: z.ZodOptional<z.ZodString>;
   parent: typeof parentSchema;
   at: z.ZodOptional<z.ZodString>;
   usage: typeof usageSchema;
@@ -200,6 +206,12 @@ const toolCallEntrySchema: z.ZodObject<{
   agentType: z.string().max(256).optional(),
   /** Claude Code's question tool (decision 0119 §6): the question as it asks it, for the request card. */
   ask: askSchema.optional(),
+  /** An edit tool that writes the whole file rather than changing part of it (Claude Code's `Write`). */
+  creates: z.literal(true).optional(),
+  /** The background task this call stops, by the task id its start returned (Claude Code's `TaskStop`). */
+  stops: idSchema.optional(),
+  /** What a background monitor runs; its `text` is what it watches for (Claude Code's `Monitor`, decision 0121). */
+  script: z.string().max(4096).optional(),
   parent: parentSchema,
   at: atSchema,
   usage: usageSchema,
@@ -284,7 +296,8 @@ const commandOutputEntrySchema: z.ZodObject<{
 
 /**
  * Something the agent was told rather than the user wrote, drawn as a quiet row: a background task it started has
- * finished (decision 0089). `text` is the agent's one-line summary; `tone` is how the task ended. `midTurn`: it arrived
+ * finished (decision 0089), a hook ran or blocked the user's message, or a request failed (decision 0150). `text` is
+ * the one-line summary and `detail` what follows it; `tone` is how it ended. `midTurn`: it arrived
  * while the agent was working, so it belongs to that turn instead of starting one. A background task's finish also
  * names the call that started it (`toolUseId`); a subagent's carries its result, tool count and time.
  */
@@ -292,7 +305,14 @@ const noticeEntrySchema: z.ZodObject<{
   id: z.ZodString;
   kind: z.ZodLiteral<"notice">;
   text: z.ZodString;
-  tone: z.ZodEnum<{ done: "done"; failed: "failed"; stopped: "stopped" }>;
+  detail: z.ZodOptional<z.ZodString>;
+  tone: z.ZodEnum<{
+    done: "done";
+    failed: "failed";
+    stopped: "stopped";
+    hook: "hook";
+    blocked: "blocked";
+  }>;
   midTurn: z.ZodOptional<z.ZodBoolean>;
   toolUseId: z.ZodOptional<z.ZodString>;
   result: z.ZodOptional<z.ZodString>;
@@ -303,7 +323,8 @@ const noticeEntrySchema: z.ZodObject<{
   id: idSchema,
   kind: z.literal("notice"),
   text: z.string(),
-  tone: z.enum(["done", "failed", "stopped"]),
+  detail: z.string().max(4096).optional(),
+  tone: z.enum(["done", "failed", "stopped", "hook", "blocked"]),
   midTurn: z.boolean().optional(),
   toolUseId: idSchema.optional(),
   /** Start of what the subagent reported, for a two-line preview. */

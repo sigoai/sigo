@@ -1,9 +1,7 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import {
-  AGY_BRIDGE_APP,
-  ANTIGRAVITY_APP,
-  CLAUDE_CODE_APP,
-  CODEX_APP,
+  chatAgent,
+  missingChatSource,
   type ConversationAnswerFailure,
   type ConversationCommand,
   type ConversationEntry,
@@ -11,7 +9,6 @@ import {
   type ConversationSendFailure,
   type ConversationConfigFailure,
   type ConversationStopFailure,
-  type ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import { useConversation, useOfflineConversation } from "@sigo/conversations/headless";
 import { createPersistedStore } from "@sigo/state";
@@ -91,22 +88,6 @@ export type ChatImageUpload = (
   signal: AbortSignal,
 ) => Promise<{ readonly path: string } | ConversationImageFailure>;
 
-/**
- * Why a terminal has no Chat source, or undefined when it has one (ADR-0012): Claude Code always; Codex and
- * Antigravity only when Sigo launched them with the Chat hook or the Chat bridge. Compares the raw `status.app`, not
- * the display label.
- */
-export function missingChatSource(
-  app: string | null | undefined,
-  chatHook: boolean,
-): ConversationUnavailableReason | undefined {
-  if (app === CLAUDE_CODE_APP) return undefined;
-  if (app === CODEX_APP || app === AGY_BRIDGE_APP)
-    return chatHook ? undefined : "not_launched_by_sigo";
-  if (app === ANTIGRAVITY_APP) return "not_launched_by_sigo";
-  return app ? "unsupported_agent" : "not_agent_terminal";
-}
-
 /** The pane and the device use the same numeric view preference. */
 export const PANE_VIEW_STORED: Readonly<Record<PaneCardView, number>> = { chat: 1, terminal: 2 };
 
@@ -129,7 +110,7 @@ export function shownView(
   if (!available) return "terminal";
   if (stored === PANE_VIEW_STORED.chat) return "chat";
   if (stored === PANE_VIEW_STORED.terminal) return "terminal";
-  return app === AGY_BRIDGE_APP ? "chat" : "terminal";
+  return chatAgent(app)?.source === "bridge" ? "chat" : "terminal";
 }
 
 /**
@@ -190,14 +171,13 @@ export function usePaneChat(
     stop: () => conversations?.stop(reference) ?? Promise.resolve("not_open"),
     answer: (entry, keys) =>
       conversations?.answer(reference, entry, keys) ?? Promise.resolve("not_open"),
-    handsBack: app === CLAUDE_CODE_APP,
+    handsBack: chatAgent(app)?.handsBack === true,
     uploadImage: (image, signal) =>
       conversations?.uploadImage(reference, image, signal) ?? Promise.resolve("not_open"),
     commands: () => conversations?.commands(reference) ?? Promise.resolve([]),
-    suggestion:
-      app === CLAUDE_CODE_APP
-        ? () => conversations?.suggestion(reference) ?? Promise.resolve(undefined)
-        : undefined,
+    suggestion: chatAgent(app)?.suggests
+      ? () => conversations?.suggestion(reference) ?? Promise.resolve(undefined)
+      : undefined,
     setConfig: (configId, value) =>
       conversations?.setConfig(reference, configId, value) ?? Promise.resolve("not_open"),
     loadOlder: () => conversations?.loadOlder(reference),
