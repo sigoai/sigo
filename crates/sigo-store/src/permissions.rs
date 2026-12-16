@@ -4,6 +4,9 @@ use std::path::Path;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 
+#[cfg(unix)]
+use sigo_platform::host::effective_user_id;
+
 use crate::error::StoreError;
 
 /// Ensures `dir` exists as a real, owner-only (`0700`) directory (never a symlink).
@@ -38,7 +41,7 @@ pub fn verify_private_dir_meta(dir: &Path, meta: &fs::Metadata) -> Result<(), St
     }
     #[cfg(unix)]
     {
-        let euid = current_euid();
+        let euid = effective_user_id();
         if meta.uid() != euid {
             return Err(StoreError::InvalidPermissions {
                 path: dir.to_path_buf(),
@@ -69,10 +72,4 @@ pub fn enforce_private_file_mode(path: &Path) -> Result<(), StoreError> {
         let _ = path;
     }
     Ok(())
-}
-
-#[cfg(unix)]
-pub fn current_euid() -> u32 {
-    // SAFETY: `geteuid` has no preconditions and always succeeds.
-    unsafe { libc::geteuid() }
 }
