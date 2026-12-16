@@ -31,3 +31,10 @@ opt-level = 3
 
 [profile.release.package.sigo-terminal-renderer]
 opt-level = 3
+
+# Symbol-bearing diagnostic build for cargo-bloat. It writes to `target/[<triple>/]bloat`, so it
+# never replaces the stripped release executable (ADR-0080).
+[profile.bloat]
+inherits = "release"
+strip = "debuginfo"
+lto = "thin"
