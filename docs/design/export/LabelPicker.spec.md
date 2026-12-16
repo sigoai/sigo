@@ -3,7 +3,7 @@
 # Component · LabelPicker label picker (LabelPicker)
 
 - Source: [LabelPicker.dc.html](../LabelPicker.dc.html)
-- Source hash: `sha256:43e766750fca81ef`
+- Source hash: `sha256:e80488edb34f1948`
 - Page title: Component · LabelPicker label picker
 - Group: Shared components
 - Preview size: 400 × 560
@@ -70,7 +70,7 @@ Does not reference shared components.
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - div role=“dialog” aria-label=“{{dialogLabel}}”
-  - div role=“combobox” aria-label=“{{placeholder}}” aria-expanded=“true”
+  - div role=“combobox” aria-label=“{{placeholder}}” aria-expanded=“{{expanded}}”
     - “{{query}}”
     - if `{{noQuery}}` “{{placeholder}}”
   - if `{{hasKeycap}}`

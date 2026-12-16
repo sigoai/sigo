@@ -104,19 +104,20 @@ body{margin:0}
             </sc-if>
             <div style="display: flex; flex-direction: column; gap: 8px">
             <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
-              <section aria-label="{{g.name}}" style="display: flex; flex-direction: column">
-                <h4 style="position: relative; margin: 0; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-size: 13px; line-height: 20px; font-weight: 600">
+              <section aria-label="{{g.name}}" style="position: relative; display: flex; flex-direction: column">
+                <h4 style="margin: 0; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-size: 13px; line-height: 20px; font-weight: 600">
                   <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.name}}</span>
                   <span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{g.count}}</span>
                   <span style="flex: 1"></span>
                   <span style="font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{g.mode}}</span>
                   <sc-if value="{{g.isGroup}}" hint-placeholder-val="{{ true }}"><button type="button" aria-haspopup="menu" aria-expanded="{{g.menuOpen}}" aria-label="Actions for the group {{g.name}}" style="{{g.moreStyle}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button></sc-if>
+                </h4>
                   <sc-if value="{{g.menuOpen}}" hint-placeholder-val="{{ false }}">
                   <div role="menu" aria-label="Actions for the group Area" style="position: absolute; z-index: 5; top: 32px; right: 6px; width: 232px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
                 <sc-for list="{{groupMenu}}" as="m" hint-placeholder-count="5">
                   <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div></sc-if>
                   <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
-                  <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" style="{{m.style}}">
+                  <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-haspopup="{{m.popup}}" style="{{m.style}}">
                     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>{{m.label}}</span><sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if></span>
                     <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
                     <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if>
@@ -125,7 +126,6 @@ body{margin:0}
                 </sc-for>
               </div>
                   </sc-if>
-                </h4>
                 <ul style="margin: 0; padding: 0; list-style: none">
                   <sc-for list="{{g.rows}}" as="l" hint-placeholder-count="3">
                     <li aria-label="{{l.aria}}" style="position: relative">
@@ -156,8 +156,8 @@ body{margin:0}
                       <sc-if value="{{l.isRow}}" hint-placeholder-val="{{ true }}">
                       <div style="{{l.style}}">
                         <button type="button" aria-haspopup="dialog" aria-expanded="{{l.colorOpen}}" aria-label="Color of {{l.name}}: {{l.color}}" style="{{l.dotStyle}}"><span aria-hidden="true" style="{{l.dot}}"></span></button>
-                        <span role="button" title="{{l.name}}" style="width: 148px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500">{{l.pre}}<span style="color: var(--accent)">{{l.hit}}</span>{{l.post}}</span>
-                        <span role="button" title="{{l.about}}" style="{{l.aboutStyle}}">{{l.aboutPre}}<span style="color: var(--accent)">{{l.aboutHit}}</span>{{l.aboutPost}}</span>
+                        <button type="button" title="{{l.name}}" style="{{cellBtn}} width: 148px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500">{{l.pre}}<span style="color: var(--accent)">{{l.hit}}</span>{{l.post}}</button>
+                        <button type="button" title="{{l.about}}" style="{{cellBtn}} {{l.aboutStyle}}">{{l.aboutPre}}<span style="color: var(--accent)">{{l.aboutHit}}</span>{{l.aboutPost}}</button>
                         <!-- The count opens the Task list filtered by this label -->
                         <a href="#" aria-label="{{l.countLabel}}" style="width: 44px; flex: none; text-align: right; font-size: 12px; color: var(--fg-muted); text-decoration: none; font-variant-numeric: tabular-nums">{{l.count}}</a>
                         <span style="width: 78px; flex: none; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.changed}}</span>
@@ -165,14 +165,14 @@ body{margin:0}
                       </div>
                       </sc-if>
                       <sc-if value="{{l.colorOpen}}" hint-placeholder-val="{{ false }}">
-                        <div role="radiogroup" aria-label="Color" style="position: absolute; z-index: 5; top: 33px; left: 2px; display: grid; grid-template-columns: repeat(4, 28px); gap: 4px; padding: 8px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay);"><sc-for list="{{palette}}" as="p" hint-placeholder-count="8"><button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" title="{{p.name}}" style="{{p.style}}"><span aria-hidden="true" style="{{p.dot}}"></span></button></sc-for></div>
+                        <div role="dialog" aria-label="Color of {{l.name}}" style="position: absolute; z-index: 5; top: 33px; left: 2px; padding: 8px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay);"><div role="radiogroup" aria-label="Color" style="display: grid; grid-template-columns: repeat(4, 28px); gap: 4px;"><sc-for list="{{palette}}" as="p" hint-placeholder-count="8"><button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" title="{{p.name}}" style="{{p.style}}"><span aria-hidden="true" style="{{p.dot}}"></span></button></sc-for></div></div>
                       </sc-if>
                       <sc-if value="{{l.menuOpen}}" hint-placeholder-val="{{ false }}">
                       <div role="menu" aria-label="Actions for Bugs" style="position: absolute; z-index: 5; top: 34px; right: 6px; width: 200px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px; font-weight: 400">
                 <sc-for list="{{rowMenu}}" as="m" hint-placeholder-count="5">
                   <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div></sc-if>
                   <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
-                  <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" style="{{m.style}}">
+                  <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-haspopup="{{m.popup}}" style="{{m.style}}">
                     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>{{m.label}}</span><sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if></span>
                     <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
                     <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if>
@@ -186,7 +186,7 @@ body{margin:0}
                 <sc-for list="{{moveMenu}}" as="m" hint-placeholder-count="5">
                   <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: .5px; margin: 4px 8px; background: var(--line-overlay)"></div></sc-if>
                   <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
-                  <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" style="{{m.style}}">
+                  <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-haspopup="{{m.popup}}" style="{{m.style}}">
                     <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>{{m.label}}</span><sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if></span>
                     <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
                     <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if>
@@ -312,6 +312,7 @@ class Component extends DCLogic {
     const colorName = (token) => token.slice(12, 13).toUpperCase() + token.slice(13, -1);
     const dot = (color, size, hollow) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); ' + (hollow ? 'border: 1.5px solid' : 'background:') + ' ' + color + ';';
     const iconButton = (size, open) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (open ? 'var(--fill-selected)' : 'transparent') + ';';
+    const cellBtn = 'padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;';
     const rowBase = 'height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 6px 0 8px; border-radius: var(--radius-row);';
 
     // The row each state acts on
@@ -331,13 +332,13 @@ class Component extends DCLogic {
       return { name: group || 'Other labels', isGroup: !!group, mode, rows, count: String(rows.length), menuOpen, moreStyle: iconButton(26, menuOpen) };
     }).filter((g) => g.rows.length);
 
-    const item = (label, o) => ({ isItem: true, isSep: false, label, role: 'menuitem', checked: '', isOn: false, isSub: false, hint: '', hasHint: false, ...o,
+    const item = (label, o) => ({ isItem: true, isSep: false, label, role: 'menuitem', checked: undefined, popup: undefined, isOn: false, isSub: false, hint: '', hasHint: false, ...o,
       style: 'width: 100%; min-height: 32px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--radius-row); font: inherit; text-align: left; color: ' + (o?.danger ? 'var(--danger)' : 'inherit') + '; background: ' + (o?.lit ? 'var(--fill-hover)' : 'transparent') + ';' });
-    const choice = (label, isOn) => item(label, { role: 'menuitemradio', checked: String(isOn), isOn });
+    const choice = (label, isOn, o) => item(label, { role: 'menuitemradio', checked: String(isOn), isOn, ...o });
     const sep = { ...item(''), isItem: false, isSep: true };
     const moving = is('move-to-group');
-    const rowMenu = [item('Rename', { lit: !moving }), item('Change color', { isSub: true }), item('Move to group', { isSub: true, lit: moving }), item('Merge into…'), sep, item('Archive'), item('Delete', { danger: true })];
-    const moveMenu = [item('Area', { lit: true }), item('Type'), choice('No group', true), sep, item('New group…')];
+    const rowMenu = [item('Rename', { lit: !moving }), item('Change color', { isSub: true, popup: 'dialog' }), item('Move to group', { isSub: true, popup: 'menu', lit: moving }), item('Merge into…', { popup: 'dialog' }), sep, item('Archive'), item('Delete', { danger: true })];
+    const moveMenu = [choice('Area', false, { lit: true }), choice('Type', false), choice('No group', true), sep, item('New group…')];
     const groupMenu = [item('Rename', { lit: true }), sep, choice('One per Task', false), choice('Several per Task', true), sep, item('Delete group', { hint: 'Its 3 labels stay, without a group', hasHint: true })];
 
     // Editor for a new or an existing label. The new one starts with the least used color
@@ -373,7 +374,7 @@ class Component extends DCLogic {
       workspace: is('empty') ? 'Personal' : 'Payments', tone: is('empty') ? '2' : '1', taskState: is('empty') ? 'empty' : 'all', theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', nav,
       views: [seg('Active', isActive, String(data.length)), seg('Archived', view === 'Archived', String(archived.length)), seg('Deleted', view === 'Deleted', String(deleted.length))],
       hasLabels: !isEmpty, isEmpty, isActive, showGroups: isActive && !isEmpty && !is('no-match'), showPast: !isActive, isNoMatch: is('no-match'),
-      query, hasQuery: !!query, noQuery: !query, groups, rowMenu, moveMenu, groupMenu, editor, palette, creating: fresh, creatingGroup: is('new-group'),
+      query, hasQuery: !!query, noQuery: !query, groups, rowMenu, moveMenu, groupMenu, editor, palette, cellBtn, creating: fresh, creatingGroup: is('new-group'),
       selectionModes: [seg('One per Task', true), seg('Several per Task', false)], groupNameStyle: field(false).replace('gap: 8px', 'gap: 0'), restoreNameStyle: field(false),
       past, pastHint: view === 'Archived' ? 'Tasks keep archived labels and filters still find them. The picker no longer offers them.' : 'Deleted labels can be restored for 30 days, with the Tasks they were on.',
       starters: data.filter((l) => l[2] === 'Type').map(([name, color, , about]) => ({ name, about, dot: dot(color, 8) })),

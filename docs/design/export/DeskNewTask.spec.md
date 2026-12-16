@@ -3,7 +3,7 @@
 # Desktop · New Task (DeskNewTask)
 
 - Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
-- Source hash: `sha256:3be66b86251a94e0`
+- Source hash: `sha256:9c06d76531037079`
 - Page title: Desktop · New Task
 - Group: Desktop / Web
 - Preview size: 1440 × 900

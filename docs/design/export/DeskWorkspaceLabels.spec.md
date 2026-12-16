@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · Labels (DeskWorkspaceLabels)
 
 - Source: [DeskWorkspaceLabels.dc.html](../DeskWorkspaceLabels.dc.html)
-- Source hash: `sha256:bed983cffac421e3`
+- Source hash: `sha256:44011cd4248c0e5a`
 - Page title: Desktop · Workspace settings · Labels
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -202,19 +202,19 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{g.isGroup}}`
               - button aria-label=“Actions for the group {{g.name}}” aria-expanded=“{{g.menuOpen}}” type=“button”
                 - svg
-            - if `{{g.menuOpen}}`
-              - div role=“menu” aria-label=“Actions for the group Area”
-                - each `{{groupMenu}}` as `m`
-                  - if `{{m.isSep}}`
-                    - div role=“separator”
-                  - if `{{m.isItem}}`
-                    - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
-                      - “{{m.label}}”
-                      - if `{{m.hasHint}}` “{{m.hint}}”
-                      - if `{{m.isOn}}`
-                        - svg
-                      - if `{{m.isSub}}`
-                        - svg
+          - if `{{g.menuOpen}}`
+            - div role=“menu” aria-label=“Actions for the group Area”
+              - each `{{groupMenu}}` as `m`
+                - if `{{m.isSep}}`
+                  - div role=“separator”
+                - if `{{m.isItem}}`
+                  - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
+                    - “{{m.label}}”
+                    - if `{{m.hasHint}}` “{{m.hint}}”
+                    - if `{{m.isOn}}`
+                      - svg
+                    - if `{{m.isSub}}`
+                      - svg
           - ul
             - each `{{g.rows}}` as `l`
               - li aria-label=“{{l.aria}}”
@@ -238,11 +238,11 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - button type=“submit” “{{editor.save}}”
                 - if `{{l.isRow}}`
                   - button aria-label=“Color of {{l.name}}: {{l.color}}” aria-expanded=“{{l.colorOpen}}” type=“button”
-                  - span role=“button” title=“{{l.name}}”
+                  - button type=“button” title=“{{l.name}}”
                     - “{{l.pre}}”
                     - “{{l.hit}}”
                     - “{{l.post}}”
-                  - span role=“button” title=“{{l.about}}”
+                  - button type=“button” title=“{{l.about}}”
                     - “{{l.aboutPre}}”
                     - “{{l.aboutHit}}”
                     - “{{l.aboutPost}}”
@@ -251,9 +251,10 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - button aria-label=“Actions for {{l.name}}” aria-expanded=“{{l.menuOpen}}” type=“button”
                     - svg
                 - if `{{l.colorOpen}}`
-                  - div role=“radiogroup” aria-label=“Color”
-                    - each `{{palette}}` as `p`
-                      - button role=“radio” aria-label=“{{p.name}}” aria-checked=“{{p.checked}}” type=“button” title=“{{p.name}}”
+                  - div role=“dialog” aria-label=“Color of {{l.name}}”
+                    - div role=“radiogroup” aria-label=“Color”
+                      - each `{{palette}}` as `p`
+                        - button role=“radio” aria-label=“{{p.name}}” aria-checked=“{{p.checked}}” type=“button” title=“{{p.name}}”
                 - if `{{l.menuOpen}}`
                   - div role=“menu” aria-label=“Actions for Bugs”
                     - each `{{rowMenu}}` as `m`
@@ -354,6 +355,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Actions for the group Area”
 - “Color of {{l.name}}: {{l.color}}”
 - “Actions for {{l.name}}”
+- “Color of {{l.name}}”
 - “Actions for Bugs”
 - “Move to group”
 - “Restore”

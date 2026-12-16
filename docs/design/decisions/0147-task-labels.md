@@ -19,7 +19,7 @@ date: 2026-12-16
 
 - A label shows as a color dot and its name on a neutral chip. Color never carries meaning alone.
 - Order is the same everywhere: labels from single-select groups first, by group name, then the rest by name. An archived label has a hollow dot and a muted name, so the difference does not rest on color.
-- The Task page shows every label, in its own block across the full property column, under the single-value properties. In a narrow window each label is its own chip in the property row. List rows show two, next to the owner, then `+N`; Kanban cards show three. `+N` lists the rest on hover and focus.
+- The Task page shows every label, in its own block across the full property column, under the single-value properties. In a narrow window each label is its own chip in the property row. List rows show two, next to the owner, then `+N`; Kanban cards show three. `+N` lists the rest on hover and on keyboard focus: it is a button of its own beside the row's link, reached with `Tab` from the active row or card, and it shows the focus ring.
 - A chip opens the picker, like every other property on a row. So does the `Change labels` button beside the chips, which is also there when a Task has no labels. Guests see plain chips and no button.
 
 ### Picker
@@ -50,8 +50,9 @@ date: 2026-12-16
 
 ### Filters, groups, and Kanban
 
-- The list has one toolbar row. An applied filter turns into a chip where its button was: `Labels any of Bug Checkout`, with a clear button. A narrow window shows applied filters and `Filter`.
-- The `Labels` filter has `any of` (default), `all of`, and `none of`, as one switch under the field. Its rows look like the picker's, with square marks throughout, because a filter can name two labels of a single-select group. `No labels` is the first choice in the list. Choosing a group means any of its labels. Each choice shows how many open Tasks have it under the other filters.
+- The list has one toolbar row. An applied filter turns into a chip where its button was: `Labels any of Bug Checkout`, or `Labels any of Bug, none of Safari`, with a clear button. A narrow window shows applied filters and `Filter`.
+- The `Labels` filter has `any of` (default), `all of`, and `none of`, as one switch under the field. Each of the three keeps its own labels, and the ones that hold labels apply together, so "is a bug but not Safari" is `any of` Bug and `none of` Safari. The switch chooses which one the list below edits and shows how many labels each holds. A label is in one of them at a time: a row held by another one names it, and picking the row moves the label. Its rows look like the picker's, with square marks throughout, because a filter can name two labels of a single-select group. `No labels` is the first choice in the list. Choosing a group means any of its labels. Each choice shows how many open Tasks have it under the other filters.
+- Completed and canceled Tasks stay under every filter as their usual folded lines, with the counts of that filter; a line with no match is left out. Open and folded counts therefore add up to the Task count in `Workspace settings`. When only closed Tasks match, their groups open by themselves under "No open Task has Triage. These are completed or canceled." `No Tasks match these filters` with `Clear filters` appears only when nothing matches, open or closed.
 - Archived labels are listed at the end of the filter under `Archived`.
 - `Grouping` adds `Label` and each label group by name. A Task appears under every label it has, `No labels` comes last, and the total counts each Task once. Grouped by one label group, the last section is named after it: `No Type`. Rows and cards leave out the label their section or column already names.
 - Grouped by label, the list is flat and hides completed and canceled Tasks unless `Show completed` is on. The end of the list says how many are hidden and offers the switch.
@@ -67,7 +68,7 @@ date: 2026-12-16
 
 ### `Workspace settings` > `Labels`
 
-- Labels are listed under their group, ungrouped ones last, with description, Task count, and when they were last changed. The count opens the list filtered by that label. A field filters the page, and `Active`, `Archived`, and `Deleted` switch the list.
+- Labels are listed under their group, ungrouped ones last, with description, Task count, and when they were last changed. The count opens `All tasks` filtered by that label. A field filters the page; when no active label matches, it offers `Create "Onboarding"`, which opens the new label form with that name. `Active`, `Archived`, and `Deleted` switch the list.
 - Name, description, color, and group are edited in place: the row opens into a small form with `Cancel` and `Save`. The dot opens the colors directly. A label without a description shows `Add when to use it`.
 - The row menu has `Rename`, `Change color`, `Move to group`, `Merge into…`, `Archive`, and `Delete`. A group's menu has `Rename`, `One per Task` or `Several per Task`, and `Delete group`, which leaves its labels ungrouped.
 - Merge, archive, and delete act at once and show `Undo`; there is no confirmation dialog. `Merge into…` is the label picker without marks. A label with a similar name is `Suggested` and highlighted, and the line under the list says the result: "4 Tasks with Bugs will show Bug."
@@ -109,7 +110,7 @@ Web and Desktop. The `sigo` CLI follows in Rust. Mobile has no Task screens yet.
 - Labels are only useful when adding one costs less than a second, so the picker favors what the person is likely to want over the alphabet.
 - Duplicates are cheaper to prevent in the picker and to merge later than to forbid with permissions.
 - Every cleanup action can be undone exactly, so a dialog would only slow down the person who is tidying.
-- One labels row in New Task, instead of chosen labels in one place and suggestions in another, lets a suggestion become a label where it stands.
+- One labels row in New Task, instead of chosen labels in one place and suggestions in another, keeps everything about labels in one place. An added suggestion joins the chosen labels in the order used everywhere, so the New Task row reads like the Task it creates.
 - An agent's label is as easy to undo as a person's. Showing who and why builds more trust than a queue.
 
 ## Revised while drawing
@@ -127,6 +128,7 @@ The settings page, the list, and Kanban were drawn next (SIGO-928).
 - Selection: turning the toolbar into an action bar hid the filters that a selection came from and swapped the layout under the pointer; a docked footer was far from the rows. The floating bar won because nothing in the list moves.
 - Selected marks are neutral everywhere (`fill-primary`), in rows, menus, and the picker, as in the shared `Checkbox`. Accent on 20 rows outweighed the labels and statuses those rows are about; color stays with statuses, priorities, and labels.
 - The first drawing highlighted `Create "Refunds"` while `Refund` was listed. A wrong `Enter` there makes a duplicate that someone has to merge later; a wrong `Enter` on `Refund` is one `Undo`. The similar label is highlighted now, for the same reason the CLI refuses near-duplicates.
+- One match for the whole `Labels` filter could not say "is a bug but not Safari". Marking single rows as excluded would have needed a third mark state that looks like the partial mark of a selection. Keeping labels per match needs no new mark.
 - Two toolbar rows became one, and the border around progress, blockers, and dates went away, so the labels are the only chips on a row. `Accepted`, `Canceled`, and `Duplicate` are narrow columns on Kanban until opened, which leaves the width to open work.
 
 ## Superseded old decisions
