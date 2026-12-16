@@ -1,15 +1,26 @@
 import {
   EXPLAINERS_PATH,
+  explainerVersionSchema,
+  followUpAuthorizationBytes,
+  followUpAuthorizationPath,
+  followUpAuthorizationResponseSchema,
+  followUpLaunchSource,
   followUpListSchema,
   followUpSchema,
+  type ExplainerOrigin,
   type ExplainerVersion,
   type FollowUp,
+  type FollowUpIntent,
+  type FollowUpLaunch,
   type SelectionAnchor,
 } from "@sigo/explainers/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { accountApi } from "../account/account-api.ts";
+import { readJson } from "../environment/connection.ts";
+import { relayConnectionFor } from "../environment/relay.ts";
 import { trustedExplainerDevice, type FollowUpComputer } from "./explainer-follow-up-device.ts";
 import {
   mobileFollowUpDigest,
@@ -21,6 +32,64 @@ import {
   type MobileExplainerAccess,
 } from "./explainer-request.ts";
 
+const authorizationErrorSchema = z.object({ code: z.string() });
+
+async function resolveMobileVersionOrigin(
+  access: MobileExplainerAccess,
+  id: string,
+  version: number,
+  displayed: ExplainerVersion | undefined,
+  signal: AbortSignal,
+): Promise<ExplainerOrigin | undefined> {
+  if (displayed && displayed.id === id && displayed.version === version) return displayed.origin;
+  const response = await mobileExplainerRequest(
+    access,
+    `${EXPLAINERS_PATH}/${id}/versions/${version}`,
+    { signal },
+  );
+  if (!response.ok) return undefined;
+  return explainerVersionSchema.parse(await response.json()).origin;
+}
+
+async function authorizeMobileFollowUpLaunch(
+  access: MobileExplainerAccess,
+  computer: FollowUpComputer,
+  intent: FollowUpIntent,
+  origin: ExplainerOrigin | undefined,
+  signal: AbortSignal,
+): Promise<FollowUpLaunch> {
+  const source = followUpLaunchSource(origin);
+  if (!source)
+    throw new Error(
+      "This explainer does not have a verified repository identity for another computer.",
+    );
+  if (!computer.online)
+    throw new Error(
+      `${computer.label} is offline. Try again when it is online to verify the repository.`,
+    );
+  const connection = relayConnectionFor(access.service, computer.id);
+  const intentDigest = mobileFollowUpDigest(followUpAuthorizationBytes(access.accountId, intent));
+  const reply = await connection.post(
+    followUpAuthorizationPath,
+    { accountId: access.accountId, intentDigest, ...source },
+    signal,
+  );
+  const body = await readJson(reply).catch(() => undefined);
+  if (reply.status < 200 || reply.status >= 300) {
+    const parsed = authorizationErrorSchema.safeParse(body);
+    const code = parsed.success ? parsed.data.code : undefined;
+    if (code === "root_not_found")
+      throw new Error(`${computer.label} does not have a matching checkout of this repository.`);
+    if (code === "not_found")
+      throw new Error(`${computer.label} does not have the source commit for this page.`);
+    if (code === "device_revoked" || code === "permission_denied")
+      throw new Error(`This phone is not authorized to run follow-ups on ${computer.label}.`);
+    throw new Error(`Could not authorize this follow-up on ${computer.label}. Try again.`);
+  }
+  const { capability } = followUpAuthorizationResponseSchema.parse(body);
+  return { capability, ...source };
+}
+
 type FollowUpChange =
   | {
       kind: "ask";
@@ -31,7 +100,12 @@ type FollowUpChange =
       followUpId: string;
     }
   | { kind: "withdraw"; followUp: FollowUp }
-  | { kind: "retarget"; followUp: FollowUp; computer: FollowUpComputer };
+  | {
+      kind: "retarget";
+      followUp: FollowUp;
+      computer: FollowUpComputer;
+      displayed?: ExplainerVersion | undefined;
+    };
 
 export const mobileFollowUpsKey = (origin: string, accountId: string, id: string) =>
   queryKeys.service(origin, "explainer-follow-ups", accountId, id);
@@ -67,7 +141,7 @@ export function useMobileFollowUps(access: MobileExplainerAccess, id: string, en
       } else {
         const { computer } = input;
         const device = await trustedExplainerDevice(access, computer, signal);
-        const intent =
+        const intent: FollowUpIntent =
           input.kind === "ask"
             ? {
                 id,
@@ -91,7 +165,28 @@ export function useMobileFollowUps(access: MobileExplainerAccess, id: string, en
                 anchor: input.followUp.anchor,
                 question: input.followUp.question,
               };
-        const payload = await signMobileExplainerFollowUp(access.accountId, intent, device);
+        const origin =
+          input.kind === "ask"
+            ? input.body.origin
+            : await resolveMobileVersionOrigin(
+                access,
+                id,
+                input.followUp.version,
+                input.displayed,
+                signal,
+              );
+        const needsAuthorization = Boolean(
+          (input.kind === "retarget" && input.followUp.requiresRetargetAuthorization) ||
+          (origin?.environmentId && origin.environmentId !== computer.id),
+        );
+        const launch = needsAuthorization
+          ? await authorizeMobileFollowUpLaunch(access, computer, intent, origin, signal)
+          : undefined;
+        const payload = await signMobileExplainerFollowUp(
+          access.accountId,
+          { ...intent, ...(launch && { launch }) },
+          device,
+        );
         signal.throwIfAborted();
         response = await mobileExplainerRequest(
           access,

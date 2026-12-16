@@ -5,6 +5,7 @@ package sigo.files.v1;
 import "sigo/files/v1/files.proto";
 
 service SourceComparisonService {
+  rpc AuthorizeFollowUp(AuthorizeFollowUpRequest) returns (AuthorizeFollowUpResponse);
   rpc CompareSources(CompareSourcesRequest) returns (CompareSourcesResponse);
   rpc ReadSourceDiff(ReadSourceDiffRequest) returns (ReadSourceDiffResponse);
 }
@@ -54,4 +55,17 @@ message ReadSourceDiffRequest {
 message ReadSourceDiffResponse {
   FilesFileDiffMeta meta = 1;
   repeated FilesDiffHunk hunks = 2;
+}
+
+message AuthorizeFollowUpRequest {
+  string operation_id = 1;
+  string account_id = 2;
+  string intent_digest = 3;
+  string repository_identity = 4;
+  string commit = 5;
+  string agent = 6;
+}
+
+message AuthorizeFollowUpResponse {
+  string capability = 1;
 }

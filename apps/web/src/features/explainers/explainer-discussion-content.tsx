@@ -104,6 +104,11 @@ export function ExplainerDiscussionContent({
                 trust={discussion.trust}
                 pending={discussion.mutation.isPending}
                 error={discussion.mutation.isError}
+                errorMessage={
+                  discussion.mutation.error instanceof Error
+                    ? discussion.mutation.error.message
+                    : undefined
+                }
                 send={discussion.send}
               />
             )}
@@ -127,6 +132,11 @@ export function ExplainerDiscussionContent({
               openVersion={openVersion}
               withdraw={(item) => discussion.mutation.mutate({ kind: "withdraw", item })}
               failed={discussion.failed || (!discussion.activeDraft && discussion.mutation.isError)}
+              errorMessage={
+                !discussion.activeDraft && discussion.mutation.error instanceof Error
+                  ? discussion.mutation.error.message
+                  : undefined
+              }
               pending={discussion.pending || discussion.mutation.isPending}
               renderRetarget={(item) =>
                 discussion.retargeting?.followUpId === item.followUpId ? (

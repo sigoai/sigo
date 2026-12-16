@@ -12,7 +12,7 @@ import type { useMobileFollowUpComputers, useMobileFollowUps } from "./explainer
 export type AskSubject =
   | { body: ExplainerVersion; anchor: SelectionAnchor }
   | { commentDraft: string; anchor: SelectionAnchor }
-  | { followUp: FollowUp };
+  | { followUp: FollowUp; displayed?: ExplainerVersion | undefined };
 
 export function ExplainerAsk({
   subject,
@@ -119,7 +119,12 @@ function ExplainerFollowUpComposer({
     try {
       await change.mutateAsync(
         retarget
-          ? { kind: "retarget", followUp: subject.followUp, computer }
+          ? {
+              kind: "retarget",
+              followUp: subject.followUp,
+              computer,
+              ...(subject.displayed && { displayed: subject.displayed }),
+            }
           : { kind: "ask", body: subject.body, anchor, question: draft, computer, followUpId },
       );
       if (alive.current) onSaved();

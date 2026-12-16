@@ -7,6 +7,11 @@ import {
 } from "@orpc/contract";
 import { z } from "zod";
 
+import {
+  explainerCommitSchema,
+  explainerRepositoryIdentitySchema,
+  type ExplainerOrigin,
+} from "./origin-contract.ts";
 import { selectionAnchorSchema, type SelectionAnchor } from "./selection-contract.ts";
 
 const digest = z.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
@@ -32,6 +37,61 @@ const questionFields = {
     .refine((value) => value === value.trim()),
 };
 
+export interface FollowUpLaunchSource {
+  repositoryIdentity: string;
+  commit: string;
+  agent: "codex" | "claude-code";
+}
+
+export interface FollowUpLaunch extends FollowUpLaunchSource {
+  capability: string;
+}
+
+const launchFields = {
+  repositoryIdentity: explainerRepositoryIdentitySchema,
+  commit: explainerCommitSchema,
+  agent: z.enum(["codex", "claude-code"]),
+};
+
+export interface FollowUpAuthorizationRequest extends FollowUpLaunchSource {
+  accountId: string;
+  intentDigest: string;
+}
+
+export interface FollowUpAuthorizationResponse {
+  capability: string;
+}
+
+export const followUpAuthorizationPath = "/api/explainers/authorize-follow-up";
+export const followUpAuthorizationRequestSchema: z.ZodType<
+  FollowUpAuthorizationRequest,
+  FollowUpAuthorizationRequest
+> = z.strictObject({
+  accountId: z.string().min(1).max(256),
+  intentDigest: digest,
+  ...launchFields,
+});
+export const followUpAuthorizationResponseSchema: z.ZodType<
+  FollowUpAuthorizationResponse,
+  FollowUpAuthorizationResponse
+> = z.object({
+  capability: z.uuid(),
+});
+export const followUpLaunchSchema: z.ZodType<FollowUpLaunch, FollowUpLaunch> = z.object({
+  ...launchFields,
+  capability: z.uuid(),
+});
+
+export function followUpLaunchSource(
+  origin: ExplainerOrigin | undefined,
+): FollowUpLaunchSource | undefined {
+  const identity = origin?.repository?.identity;
+  const commit = origin?.repository?.commit;
+  const agent = origin?.conversation?.agent;
+  if (!identity || !commit || !agent) return undefined;
+  return { repositoryIdentity: identity, commit, agent };
+}
+
 const followUpIntentSchema = z.object({
   ...keyFields,
   ...questionFields,
@@ -43,6 +103,7 @@ export const signedFollowUpSchema: z.ZodType<SignedFollowUp, SignedFollowUp> =
   followUpIntentSchema.extend({
     publicKey: deviceKeySchema,
     signature,
+    launch: followUpLaunchSchema.optional(),
   });
 
 export type FollowUpFailure =
@@ -81,6 +142,7 @@ export const followUpSchema: z.ZodType<FollowUp, FollowUp> = followUpIntentSchem
   answer: followUpAnswerSchema.optional(),
   failure: followUpFailureSchema.optional(),
   publishedVersion: revision.optional(),
+  requiresRetargetAuthorization: z.literal(true).optional(),
 });
 export const followUpListSchema: z.ZodType<FollowUpList, FollowUpList> = z.object({
   items: z.array(followUpSchema),
@@ -101,6 +163,7 @@ export interface FollowUpIntent {
 export interface SignedFollowUp extends FollowUpIntent {
   publicKey: { kty: "EC"; crv: "P-256"; x: string; y: string };
   signature: string;
+  launch?: FollowUpLaunch | undefined;
 }
 export interface FollowUp extends FollowUpIntent {
   createdAt: number;
@@ -110,6 +173,7 @@ export interface FollowUp extends FollowUpIntent {
   answer?: string | undefined;
   failure?: FollowUpFailure | undefined;
   publishedVersion?: number | undefined;
+  requiresRetargetAuthorization?: true | undefined;
 }
 export interface FollowUpList {
   items: FollowUp[];

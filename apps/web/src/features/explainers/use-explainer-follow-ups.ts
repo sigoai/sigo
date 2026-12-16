@@ -1,20 +1,26 @@
 import {
-  followUpHash,
-  followUpSigningBytes,
-  normalizeFollowUpSignature,
-} from "@sigo/explainers/contract";
-import {
   EXPLAINERS_PATH,
+  explainerVersionSchema,
+  followUpAuthorizationBytes,
+  followUpAuthorizationPath,
+  followUpAuthorizationResponseSchema,
+  followUpHash,
+  followUpLaunchSource,
   followUpListSchema,
   followUpSchema,
+  followUpSigningBytes,
+  normalizeFollowUpSignature,
+  type ExplainerOrigin,
   type ExplainerVersion,
   type FollowUp,
   type FollowUpIntent,
+  type FollowUpLaunch,
   type SelectionAnchor,
   type SignedFollowUp,
 } from "@sigo/explainers/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { useBrowserAccountEnvironments } from "../account/account-session.ts";
 import { useAccountScope, type AccountTransport } from "../account/account-transport.ts";
@@ -134,10 +140,12 @@ function queueRequest(
   );
 }
 
+const authorizationErrorSchema = z.object({ code: z.string() });
+
 async function signFollowUp(
   accountId: string,
   keys: CryptoKeyPair,
-  input: FollowUpIntent,
+  input: FollowUpIntent & Pick<SignedFollowUp, "launch">,
 ): Promise<SignedFollowUp> {
   const publicKey = await devicePublicKey(keys);
   const bytes = followUpSigningBytes(accountId, input);
@@ -149,17 +157,102 @@ async function signFollowUp(
   return { ...input, publicKey, signature: normalizeFollowUpSignature(signature) };
 }
 
+async function resolveVersionOrigin(
+  access: AccountFollowUpAccess,
+  id: string,
+  version: number,
+  displayed: ExplainerVersion | undefined,
+): Promise<ExplainerOrigin | undefined> {
+  if (displayed && displayed.id === id && displayed.version === version) return displayed.origin;
+  const url = new URL(`${EXPLAINERS_PATH}/${id}/versions/${version}`, access.origin);
+  const response = await access.transport.fetch(
+    new Request(url, {
+      signal: AbortSignal.any([access.lease.signal, AbortSignal.timeout(8_000)]),
+    }),
+  );
+  if (!response.ok) return undefined;
+  return explainerVersionSchema.parse(await response.json()).origin;
+}
+
+function authorizationFailureMessage(computerName: string, code: string | undefined): string {
+  if (code === "root_not_found")
+    return `${computerName} doesn't have a matching checkout of this repository.`;
+  if (code === "not_found") return `${computerName} doesn't have the source commit for this page.`;
+  if (code === "device_revoked" || code === "permission_denied")
+    return `This device isn't authorized to run follow-ups on ${computerName}.`;
+  return `Couldn't authorize this follow-up on ${computerName}. Try again.`;
+}
+
+async function authorizeFollowUpLaunch(
+  access: AccountFollowUpAccess,
+  directory: ReturnType<typeof useFollowUpComputers>,
+  computer: FollowUpComputer,
+  intent: FollowUpIntent,
+  origin: ExplainerOrigin | undefined,
+): Promise<FollowUpLaunch> {
+  const source = followUpLaunchSource(origin);
+  if (!source)
+    throw new Error(
+      "This explainer doesn't have a verified repository identity for another computer.",
+    );
+  if (!computer.online)
+    throw new Error(
+      `${computer.name} is offline. Try again when it is online to verify the repository.`,
+    );
+  if (!directory.service || !directory.relay)
+    throw new Error(`Couldn't reach ${computer.name} to authorize this follow-up.`);
+  const intentDigest = await followUpHash(followUpAuthorizationBytes(access.accountId, intent));
+  const client = environmentClient({
+    via: "relay",
+    service: directory.service,
+    account: directory.relay,
+    environmentId: computer.id,
+  });
+  const release = client.retainRoute?.();
+  try {
+    const response = await client.api.post(followUpAuthorizationPath, {
+      json: { accountId: access.accountId, intentDigest, ...source },
+      signal: AbortSignal.any([access.lease.signal, AbortSignal.timeout(11_000)]),
+      retry: 0,
+      timeout: 11_000,
+      throwHttpErrors: false,
+    });
+    const value: unknown = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const parsedError = authorizationErrorSchema.safeParse(value);
+      throw new Error(
+        authorizationFailureMessage(
+          computer.name,
+          parsedError.success ? parsedError.data.code : undefined,
+        ),
+      );
+    }
+    const { capability } = followUpAuthorizationResponseSchema.parse(value);
+    return { capability, ...source };
+  } finally {
+    release?.();
+  }
+}
+
 type QueueChange =
   | {
       kind: "enqueue";
       body: ExplainerVersion;
-      environmentId: string;
+      computer: FollowUpComputer;
+      directory: ReturnType<typeof useFollowUpComputers>;
       keys: CryptoKeyPair;
       followUpId: string;
       question: string;
       anchor: SelectionAnchor;
     }
-  | { kind: "retarget"; item: FollowUp; environmentId: string; keys: CryptoKeyPair }
+  | {
+      kind: "retarget";
+      item: FollowUp;
+      computer: FollowUpComputer;
+      directory: ReturnType<typeof useFollowUpComputers>;
+      displayed: ExplainerVersion | undefined;
+      keys: CryptoKeyPair;
+    }
   | { kind: "withdraw"; item: FollowUp };
 
 async function writeFollowUp(
@@ -175,30 +268,67 @@ async function writeFollowUp(
       body: { revision },
     });
   } else if (change.kind === "retarget") {
-    const { followUpId, revision, createdAt: _createdAt, status: _status, ...rest } = change.item;
-    const signed = await signFollowUp(access.accountId, change.keys, {
-      ...rest,
+    const {
+      id: itemId,
       followUpId,
+      version,
+      htmlDigest,
+      sourceNoteDigest,
+      anchor,
+      question,
+      revision,
+      requiresRetargetAuthorization,
+    } = change.item;
+    const intent: FollowUpIntent = {
+      id: itemId,
+      followUpId,
+      version,
+      htmlDigest,
+      sourceNoteDigest,
+      anchor,
+      question,
       revision: revision + 1,
-      environmentId: change.environmentId,
+      environmentId: change.computer.id,
+    };
+    const origin = await resolveVersionOrigin(access, id, version, change.displayed);
+    const needsAuthorization = Boolean(
+      requiresRetargetAuthorization ||
+      (origin?.environmentId && origin.environmentId !== change.computer.id),
+    );
+    const launch = needsAuthorization
+      ? await authorizeFollowUpLaunch(access, change.directory, change.computer, intent, origin)
+      : undefined;
+    const signed = await signFollowUp(access.accountId, change.keys, {
+      ...intent,
+      ...(launch && { launch }),
     });
     response = await queueRequest(access, id, { suffix: `/${followUpId}/retarget`, body: signed });
   } else {
-    const { version, html, sourceNote } = change.body;
+    const { version, html, sourceNote, origin } = change.body;
     const [htmlDigest, sourceNoteDigest] = await Promise.all([
       followUpHash(html),
       followUpHash(sourceNote),
     ]);
-    const signed = await signFollowUp(access.accountId, change.keys, {
+    const intent: FollowUpIntent = {
       id,
       version,
       htmlDigest,
       sourceNoteDigest,
       revision: 1,
-      environmentId: change.environmentId,
+      environmentId: change.computer.id,
       followUpId: change.followUpId,
       question: change.question,
       anchor: change.anchor,
+    };
+    const needsAuthorization = Boolean(
+      origin?.environmentId && origin.environmentId !== change.computer.id,
+    );
+    const launch = needsAuthorization
+      ? await authorizeFollowUpLaunch(access, change.directory, change.computer, intent, origin)
+      : undefined;
+    const signed = await signFollowUp(access.accountId, change.keys, {
+      ...intent,
+      ...(launch && { launch }),
     });
     response = await queueRequest(access, id, { body: signed });
   }

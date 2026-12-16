@@ -184,7 +184,9 @@ export function MobileExplainerInteractions({
             computers={availableComputers}
             workspace={workspaceName}
             version={body.version.version}
-            onRetarget={(followUp) => discussion.controller.confirm({ followUp })}
+            onRetarget={(followUp) =>
+              discussion.controller.confirm({ followUp, ...(owner && { displayed: owner }) })
+            }
             openTerminal={openTerminal}
             onAskAboutComment={
               owner &&

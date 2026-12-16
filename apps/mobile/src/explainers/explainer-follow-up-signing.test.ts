@@ -51,4 +51,42 @@ it("signs the selected CJK text and question for the intended Computer and revis
       signature,
     ),
   ).toBe(false);
+
+  const launch = {
+    capability: "11111111-1111-4111-8111-111111111111",
+    repositoryIdentity: "a".repeat(64),
+    commit: "b".repeat(40),
+    agent: "codex" as const,
+  };
+  let signedV2Bytes;
+  const v2 = await signMobileExplainerFollowUp(
+    accountId,
+    { ...intent, revision: 2, launch },
+    {
+      key,
+      async sign(bytes) {
+        signedV2Bytes = bytes;
+        return Uint8Array.from(
+          sign("sha256", bytes, { key: privateKey, dsaEncoding: "ieee-p1363" }),
+        );
+      },
+    },
+  );
+  expect(signedV2Bytes).toEqual(
+    followUpSigningBytes(accountId, { ...intent, revision: 2, launch }),
+  );
+  const v2Signature = Buffer.from(v2.signature, "base64url");
+  expect(verify("sha256", followUpSigningBytes(accountId, v2), keyInfo, v2Signature)).toBe(true);
+  expect(
+    verify(
+      "sha256",
+      followUpSigningBytes(accountId, { ...v2, launch: { ...launch, agent: "claude-code" } }),
+      keyInfo,
+      v2Signature,
+    ),
+  ).toBe(false);
+  const { launch: _omitted, ...stripped } = v2;
+  expect(verify("sha256", followUpSigningBytes(accountId, stripped), keyInfo, v2Signature)).toBe(
+    false,
+  );
 });

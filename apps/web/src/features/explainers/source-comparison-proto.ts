@@ -3,11 +3,14 @@ import {
   isDaemonRpcError,
   SourceChangeKind,
   SourceComparisonService,
+  StatusCode,
 } from "@sigo/daemon-protocol";
 import {
   explainerCommitSchema,
   explainerOriginSchema,
   explainerSourcePathSchema,
+  followUpAuthorizationPath,
+  followUpAuthorizationRequestSchema,
   type ExplainerSourceChange,
 } from "@sigo/explainers/contract";
 import { mapProtoDiffHunk, mapProtoFileDiffMeta } from "@sigo/files/proto";
@@ -49,14 +52,44 @@ export async function openSourceComparisonChannelRequest(
   body: unknown,
   signal?: AbortSignal,
 ): Promise<ChannelRead> {
+  const operationId = crypto.randomUUID();
+  const options = { ...(signal && { signal }), deadlineMs: 11_000 };
+  if (route === followUpAuthorizationPath) {
+    const parsed = followUpAuthorizationRequestSchema.safeParse(body);
+    if (!parsed.success) return json(400, { code: "invalid_request" });
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const result = await rpc.unary(
+        SourceComparisonService.method.authorizeFollowUp,
+        { operationId, ...parsed.data },
+        options,
+      );
+      return json(200, { capability: result.capability });
+    } catch (error) {
+      if (isDaemonRpcError(error)) {
+        const status =
+          error.status === StatusCode.UNAUTHENTICATED
+            ? 401
+            : error.status === StatusCode.PERMISSION_DENIED
+              ? 403
+              : error.status === StatusCode.NOT_FOUND
+                ? 404
+                : error.status === StatusCode.INVALID_ARGUMENT
+                  ? 400
+                  : 503;
+        return json(status, { code: error.domainCode || "follow_up_authorization_unavailable" });
+      }
+      return json(503, { code: "follow_up_authorization_unavailable" });
+    } finally {
+      rpc.dispose();
+    }
+  }
   const parsed = requestSchema.safeParse(body);
   const repository = parsed.success && parsed.data.origin.repository;
   const sourceFiles = repository && repository.sourceFiles;
   if (!parsed.success || !repository || !sourceFiles) return json(400, {});
   const { path, targetCommit } = parsed.data;
   const origin = { ...repository, sourceFiles };
-  const operationId = crypto.randomUUID();
-  const options = { ...(signal && { signal }), deadlineMs: 11_000 };
   const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
     if (route === READ_SOURCE_DIFF_PATH) {

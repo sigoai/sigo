@@ -5,7 +5,7 @@ import {
   followUpSigningBytes,
   normalizeFollowUpSignature,
 } from "@sigo/explainers/contract";
-import type { FollowUpIntent } from "@sigo/explainers/contract";
+import type { FollowUpIntent, SignedFollowUp } from "@sigo/explainers/contract";
 import { linkEnvironment } from "@sigo/relay/server";
 import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
@@ -59,7 +59,8 @@ it("queues one signed question across retries and devices, then retargets and wi
   const owner = await createTestAccount(db);
   const secondDevice = await createTestSession(db, owner.accountId);
   const firstComputer = crypto.randomUUID();
-  const secondComputer = crypto.randomUUID();
+  const secondEnvironment = createEnvironment();
+  const secondComputer = secondEnvironment.id;
   const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const publicKey = keys.publicKey.export({ format: "jwk" });
   const coordinates = z.object({ x: z.string(), y: z.string() }).parse(publicKey);
@@ -68,12 +69,15 @@ it("queues one signed question across retries and devices, then retargets and wi
     Buffer.from(coordinates.x, "base64url"),
     Buffer.from(coordinates.y, "base64url"),
   ]).toString("base64url");
-  for (const environmentId of [firstComputer, secondComputer]) {
+  for (const [environmentId, key] of [
+    [firstComputer, environmentKey],
+    [secondComputer, secondEnvironment.publicKey],
+  ] as const) {
     expect(
       await linkEnvironment(openDatabase(db), {
         environmentId,
         accountId: owner.accountId,
-        publicKey: environmentKey,
+        publicKey: key,
       }),
     ).toBe("linked");
   }
@@ -84,7 +88,17 @@ it("queues one signed question across retries and devices, then retargets and wi
       body: JSON.stringify(body),
     });
   }
-  const published = await post(base, { title: "Sync", html, sourceNote });
+  const repository = { root: "/repo", identity: "a".repeat(64), commit: "b".repeat(40) };
+  const published = await post(base, {
+    title: "Sync",
+    html,
+    sourceNote,
+    origin: {
+      environmentId: firstComputer,
+      repository,
+      conversation: { agent: "codex", id: "test-thread" },
+    },
+  });
   const { id } = z.object({ id: z.uuid() }).parse(await published.json());
   const followUpId = crypto.randomUUID();
   const intent: FollowUpIntent = {
@@ -107,7 +121,7 @@ it("queues one signed question across retries and devices, then retargets and wi
     },
     question: "Can a cursor skip any changes?",
   };
-  function sign(input: FollowUpIntent) {
+  function sign(input: FollowUpIntent & Pick<SignedFollowUp, "launch">) {
     const bytes = signP256("sha256", followUpSigningBytes(owner.accountId, input), {
       key: keys.privateKey,
       dsaEncoding: "ieee-p1363",
@@ -153,9 +167,47 @@ it("queues one signed question across retries and devices, then retargets and wi
   expect(
     (await post(retargetPath, sign({ ...changed, question: "A changed question" }))).status,
   ).toBe(409);
-  const retargeted = await post(retargetPath, sign(changed), secondDevice);
+  const launch = {
+    capability: crypto.randomUUID(),
+    repositoryIdentity: repository.identity,
+    commit: repository.commit,
+    agent: "codex" as const,
+  };
+  const v2 = sign({ ...changed, launch });
+  expect(
+    (await post(retargetPath, { ...v2, launch: { ...launch, agent: "claude-code" } })).status,
+  ).toBe(403);
+  expect(
+    (await post(retargetPath, sign({ ...changed, launch: { ...launch, commit: "c".repeat(40) } })))
+      .status,
+  ).toBe(403);
+  const retargeted = await post(retargetPath, v2, secondDevice);
+  expect((await post(retargetPath, sign({ ...changed, revision: 3 }))).status).toBe(409);
   expect(retargeted.status).toBe(200);
-  expect(await retargeted.json()).toMatchObject({ ...changed, status: "waiting" });
+  const retargetedBody = await retargeted.json();
+  expect(retargetedBody).toMatchObject({
+    ...changed,
+    status: "waiting",
+    requiresRetargetAuthorization: true,
+  });
+  expect(retargetedBody).not.toHaveProperty("launch");
+  const pulled = await service.fetch(`/v1/explainers/delivery/${secondComputer}/pull`, {
+    method: "POST",
+    headers: {
+      Authorization: signEnvRequest(
+        secondEnvironment,
+        "POST",
+        `/v1/explainers/delivery/${secondComputer}/pull`,
+        "{}",
+      ),
+      "Content-Type": "application/json",
+    },
+    body: "{}",
+  });
+  expect(pulled.status).toBe(200);
+  expect(await pulled.json()).toMatchObject({
+    job: { intent: { followUpId, revision: 2, launch } },
+  });
   const withdrawPath = `${path}/${followUpId}/withdraw`;
   expect((await post(withdrawPath, { revision: 1 })).status).toBe(409);
   const withdrawn = await post(withdrawPath, { revision: 2 });

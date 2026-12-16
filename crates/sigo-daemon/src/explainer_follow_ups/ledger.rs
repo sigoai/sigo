@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension as _, params};
+use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use sigo_service_client::explainer_delivery::{FollowUpClaim, FollowUpOutcome, FollowUpTerminal};
 use sigo_service_client::explainers::{ExplainerPublication, PublishExplainer};
@@ -101,6 +101,18 @@ pub(super) fn open(state: &Path) -> io::Result<Connection> {
            scope TEXT NOT NULL, attempt TEXT NOT NULL, claim TEXT NOT NULL,
            version INTEGER NOT NULL, reported INTEGER NOT NULL DEFAULT 0,
            PRIMARY KEY (scope, attempt)
+         );
+         CREATE TABLE IF NOT EXISTS follow_up_authorizations (
+           scope TEXT NOT NULL,
+           capability TEXT NOT NULL,
+           device TEXT NOT NULL,
+           intent_digest TEXT NOT NULL,
+           repository_identity TEXT NOT NULL,
+           commit_oid TEXT NOT NULL,
+           agent TEXT NOT NULL,
+           data TEXT NOT NULL,
+           created_at INTEGER NOT NULL,
+           PRIMARY KEY (scope, capability)
          );",
         )
         .map_err(io::Error::other)?;
@@ -288,6 +300,100 @@ pub(super) fn revision_reported(db: &Connection, scope: &str, attempt: &str) -> 
     Ok(())
 }
 
+const MAX_AUTHORIZATIONS: i64 = 256;
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn authorize(
+    db: &mut Connection,
+    scope: &str,
+    capability: &str,
+    device: &str,
+    intent_digest: &str,
+    repository_identity: &str,
+    commit_oid: &str,
+    agent: &str,
+    provenance: &Provenance,
+) -> io::Result<()> {
+    let data = serde_json::to_string(provenance)?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(io::Error::other)?;
+    tx.execute(
+        "INSERT INTO follow_up_authorizations (
+           scope, capability, device, intent_digest, repository_identity, commit_oid, agent, data, created_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())",
+        params![
+            scope,
+            capability,
+            device,
+            intent_digest,
+            repository_identity,
+            commit_oid,
+            agent,
+            data,
+        ],
+    )
+    .map_err(io::Error::other)?;
+    tx.execute(
+        "DELETE FROM follow_up_authorizations WHERE scope = ?1 AND capability IN (
+           SELECT capability FROM follow_up_authorizations
+           WHERE scope = ?1
+           ORDER BY created_at DESC, rowid DESC
+           LIMIT -1 OFFSET ?2
+         )",
+        params![scope, MAX_AUTHORIZATIONS],
+    )
+    .map_err(io::Error::other)?;
+    tx.commit().map_err(io::Error::other)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn consume_authorization(
+    db: &mut Connection,
+    scope: &str,
+    capability: &str,
+    device: &str,
+    intent_digest: &str,
+    repository_identity: &str,
+    commit_oid: &str,
+    agent: &str,
+) -> io::Result<Option<Provenance>> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(io::Error::other)?;
+    let data: Option<String> = tx
+        .query_row(
+            "SELECT data FROM follow_up_authorizations
+             WHERE scope = ?1 AND capability = ?2 AND device = ?3
+               AND intent_digest = ?4 AND repository_identity = ?5
+               AND commit_oid = ?6 AND agent = ?7",
+            params![
+                scope,
+                capability,
+                device,
+                intent_digest,
+                repository_identity,
+                commit_oid,
+                agent,
+            ],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(io::Error::other)?;
+    let Some(data) = data else {
+        return Ok(None);
+    };
+    tx.execute(
+        "DELETE FROM follow_up_authorizations WHERE scope = ?1 AND capability = ?2",
+        params![scope, capability],
+    )
+    .map_err(io::Error::other)?;
+    tx.commit().map_err(io::Error::other)?;
+    serde_json::from_str(&data)
+        .map(Some)
+        .map_err(io::Error::other)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -421,6 +527,133 @@ mod tests {
         attempt.claim.attempt = uuid::Uuid::new_v4().to_string();
         assert!(reserve(&db, scope, &attempt).unwrap());
         drop(db);
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn authorization_capability_persists_across_reopen_and_is_single_use_and_scoped() {
+        let state =
+            std::env::temp_dir().join(format!("sigo-follow-up-auth-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&state).unwrap();
+        let scope = "linked-environment";
+        let capability = uuid::Uuid::new_v4().to_string();
+        let device = "device-a";
+        let intent_digest = "digest-1";
+        let repo_id = "a".repeat(64);
+        let commit = "b".repeat(40);
+        let provenance = Provenance {
+            repo: PathBuf::from("/tmp/repo-b"),
+            commit: commit.clone(),
+            agent: "codex".into(),
+            core: "core-b".into(),
+        };
+        {
+            let mut db = open(&state).unwrap();
+            authorize(
+                &mut db,
+                scope,
+                &capability,
+                device,
+                intent_digest,
+                &repo_id,
+                &commit,
+                "codex",
+                &provenance,
+            )
+            .unwrap();
+        }
+        {
+            let mut db = open(&state).unwrap();
+            // Mismatched scope, device, intent_digest, repository_identity, commit, or agent must fail without consuming.
+            assert!(
+                consume_authorization(
+                    &mut db,
+                    "other-scope",
+                    &capability,
+                    device,
+                    intent_digest,
+                    &repo_id,
+                    &commit,
+                    "codex",
+                )
+                .unwrap()
+                .is_none()
+            );
+            assert!(
+                consume_authorization(
+                    &mut db,
+                    scope,
+                    &capability,
+                    "device-b",
+                    intent_digest,
+                    &repo_id,
+                    &commit,
+                    "codex",
+                )
+                .unwrap()
+                .is_none()
+            );
+            assert!(
+                consume_authorization(
+                    &mut db,
+                    scope,
+                    &capability,
+                    device,
+                    "digest-2",
+                    &repo_id,
+                    &commit,
+                    "codex",
+                )
+                .unwrap()
+                .is_none()
+            );
+            assert!(
+                consume_authorization(
+                    &mut db,
+                    scope,
+                    &capability,
+                    device,
+                    intent_digest,
+                    &repo_id,
+                    &commit,
+                    "claude-code",
+                )
+                .unwrap()
+                .is_none()
+            );
+
+            // Matching tuple succeeds and consumes the capability.
+            let consumed = consume_authorization(
+                &mut db,
+                scope,
+                &capability,
+                device,
+                intent_digest,
+                &repo_id,
+                &commit,
+                "codex",
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(consumed.repo, provenance.repo);
+            assert_eq!(consumed.core, "core-b");
+
+            // Second attempt is rejected (single-use).
+            assert!(
+                consume_authorization(
+                    &mut db,
+                    scope,
+                    &capability,
+                    device,
+                    intent_digest,
+                    &repo_id,
+                    &commit,
+                    "codex",
+                )
+                .unwrap()
+                .is_none()
+            );
+        }
         fs::remove_dir_all(state).unwrap();
     }
 }

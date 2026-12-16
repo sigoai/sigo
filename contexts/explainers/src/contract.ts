@@ -301,7 +301,16 @@ export {
   followUpListSchema,
   followUpSchema,
   type FollowUp,
+  type FollowUpAuthorizationRequest,
+  type FollowUpAuthorizationResponse,
   type FollowUpIntent,
+  type FollowUpLaunch,
+  type FollowUpLaunchSource,
+  followUpAuthorizationPath,
+  followUpAuthorizationRequestSchema,
+  followUpAuthorizationResponseSchema,
+  followUpLaunchSchema,
+  followUpLaunchSource,
   type FollowUpList,
   type FollowUpResult,
   type SignedFollowUp,
@@ -310,6 +319,7 @@ export {
 export {
   followUpHash,
   followUpSigningBytes,
+  followUpAuthorizationBytes,
   normalizeFollowUpSignature,
 } from "./follow-up-proof.ts";
 

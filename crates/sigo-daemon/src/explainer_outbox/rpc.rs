@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::access::SessionCaller;
 use crate::conversations::rpc::resolve_caller_context;
-use crate::explainer_sources::{read_source_origin, register_checkout};
+use crate::explainer_sources::{read_repository_origin, read_source_origin, register_checkout};
 use crate::peer::PeerOrigin;
 use crate::rpc_server::DaemonRpcState;
 
@@ -262,9 +262,22 @@ async fn source_repository(
         };
     };
     if request.source_files.is_empty() {
+        let (_cancel, mut receiver) = tokio::sync::watch::channel(false);
+        let commit_lower = commit.to_ascii_lowercase();
+        if let Ok(source) =
+            read_repository_origin(Path::new(root), Some(&commit_lower), &mut receiver).await
+        {
+            let _ = register_checkout(&state.state_dir, &source, &mut receiver).await;
+            return Ok(Some(ExplainerRepository {
+                root: source.root,
+                commit: source.commit,
+                identity: source.identity,
+                source_files: Vec::new(),
+            }));
+        }
         return Ok(Some(ExplainerRepository {
             root: root.clone(),
-            commit: commit.clone(),
+            commit: commit_lower,
             identity: None,
             source_files: Vec::new(),
         }));

@@ -62,6 +62,47 @@ fn current_link(state_dir: &Path) -> Option<LinkedEnvironmentSnapshot> {
         .filter(|link| link.unlinked_at.is_none())
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn save_authorization(
+    state_dir: &Path,
+    account_id: &str,
+    device_id: &str,
+    intent_digest: &str,
+    repository_identity: &str,
+    commit: &str,
+    agent: &str,
+    repo: PathBuf,
+    core: String,
+) -> io::Result<Option<String>> {
+    let Some(link) = current_link(state_dir) else {
+        return Ok(None);
+    };
+    if link.account_id != account_id {
+        return Ok(None);
+    }
+    let scope = ledger::scope(&link);
+    let capability = Uuid::new_v4().to_string();
+    let provenance = Provenance {
+        repo,
+        commit: commit.to_owned(),
+        agent: agent.to_owned(),
+        core,
+    };
+    let mut db = ledger::open(state_dir)?;
+    ledger::authorize(
+        &mut db,
+        &scope,
+        &capability,
+        device_id,
+        intent_digest,
+        repository_identity,
+        commit,
+        agent,
+        &provenance,
+    )?;
+    Ok(Some(capability))
+}
+
 async fn tick(state: &DaemonRpcState) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let Some(link) = current_link(&state.state_dir) else {
         return Ok(());
@@ -172,32 +213,77 @@ async fn deliver(
         )
         .map_err(Into::into);
     }
-    let Some(source) = ledger::provenance(
-        &ledger::open(&state.state_dir)?,
-        scope,
-        &intent.id,
-        intent.version,
-        &intent.html_digest,
-        &intent.source_note_digest,
-    )?
-    else {
-        return fail(
-            &state.state_dir,
+    let source = if let Some(launch) = &intent.launch {
+        let intent_digest = proof::authorization_digest(&link.account_id, intent);
+        let mut db = ledger::open(&state.state_dir)?;
+        let Some(source) = ledger::consume_authorization(
+            &mut db,
             scope,
-            &attempt,
-            FollowUpFailure::RepositoryUnavailable,
+            &launch.capability,
+            &device,
+            &intent_digest,
+            &launch.repository_identity,
+            &launch.commit,
+            &launch.agent,
+        )?
+        else {
+            return fail(
+                &state.state_dir,
+                scope,
+                &attempt,
+                FollowUpFailure::InvalidProof,
+            )
+            .map_err(Into::into);
+        };
+        let (_cancel, mut receiver) = watch::channel(false);
+        if crate::explainer_sources::verify_repository_checkout(
+            &source.repo,
+            &launch.repository_identity,
+            &launch.commit,
+            &mut receiver,
         )
-        .map_err(Into::into);
+        .await
+        .ok()
+            != Some(source.repo.clone())
+        {
+            return fail(
+                &state.state_dir,
+                scope,
+                &attempt,
+                FollowUpFailure::RepositoryUnavailable,
+            )
+            .map_err(Into::into);
+        }
+        source
+    } else {
+        let Some(source) = ledger::provenance(
+            &ledger::open(&state.state_dir)?,
+            scope,
+            &intent.id,
+            intent.version,
+            &intent.html_digest,
+            &intent.source_note_digest,
+        )?
+        else {
+            return fail(
+                &state.state_dir,
+                scope,
+                &attempt,
+                FollowUpFailure::RepositoryUnavailable,
+            )
+            .map_err(Into::into);
+        };
+        if !check_repository(&source).await {
+            return fail(
+                &state.state_dir,
+                scope,
+                &attempt,
+                FollowUpFailure::RepositoryUnavailable,
+            )
+            .map_err(Into::into);
+        }
+        source
     };
-    if !check_repository(&source).await {
-        return fail(
-            &state.state_dir,
-            scope,
-            &attempt,
-            FollowUpFailure::RepositoryUnavailable,
-        )
-        .map_err(Into::into);
-    }
     let program = match source.agent.as_str() {
         "claude-code" => trusted_executable("claude"),
         "codex" => trusted_executable("codex"),

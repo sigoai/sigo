@@ -4,12 +4,12 @@ mod diff;
 mod git;
 mod registry;
 
-pub use registry::{register_checkout, registered_checkout};
+pub use registry::{register_checkout, registered_checkout, registered_checkouts};
 
 pub use diff::{SourceDiff, read_source_diff};
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -124,14 +124,12 @@ fn validate_paths(paths: &[String]) -> Result<(), SourceError> {
     Ok(())
 }
 
-/// Resolve and validate the files named by the publisher at one exact commit.
-pub async fn read_source_origin(
+/// Resolve the canonical repository root, commit, and remote identity without requiring listed files.
+pub async fn read_repository_origin(
     cwd: &Path,
     commit: Option<&str>,
-    paths: &[String],
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<SourceOrigin, SourceError> {
-    validate_paths(paths)?;
     if commit.is_some_and(|commit| !is_oid(commit)) {
         return Err(SourceError::BaselineUnavailable);
     }
@@ -141,7 +139,6 @@ pub async fn read_source_origin(
     if commit.is_some_and(|commit| commit != resolved) {
         return Err(SourceError::BaselineUnavailable);
     }
-    check_committed_paths(&mut git, &resolved, paths).await?;
     let identity = match git.remote().await {
         Ok(remote) => remote.and_then(|remote| remote.identity),
         Err(SourceError::DefaultBranchUnavailable) => None,
@@ -151,8 +148,56 @@ pub async fn read_source_origin(
         root,
         commit: resolved,
         identity,
-        source_files: paths.to_vec(),
+        source_files: Vec::new(),
     })
+}
+
+/// Resolve and validate the files named by the publisher at one exact commit.
+pub async fn read_source_origin(
+    cwd: &Path,
+    commit: Option<&str>,
+    paths: &[String],
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<SourceOrigin, SourceError> {
+    validate_paths(paths)?;
+    let mut origin = read_repository_origin(cwd, commit, cancel).await?;
+    let mut git = Git::new(Path::new(&origin.root), cancel);
+    check_committed_paths(&mut git, &origin.commit, paths).await?;
+    origin.source_files = paths.to_vec();
+    Ok(origin)
+}
+
+/// Verify that a local checkout matches the expected remote repository identity and contains the commit.
+pub async fn verify_repository_checkout(
+    checkout: &Path,
+    repository_identity: &str,
+    commit: &str,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<PathBuf, SourceError> {
+    if repository_identity.len() != 64 || !is_oid(repository_identity) {
+        return Err(SourceError::RepositoryUnavailable);
+    }
+    if !is_oid(commit) {
+        return Err(SourceError::BaselineUnavailable);
+    }
+    let mut git = Git::new(checkout, cancel);
+    let root = git.root().await?;
+    let remote = match git.remote().await {
+        Ok(remote) => remote,
+        Err(SourceError::DefaultBranchUnavailable) => None,
+        Err(err) => return Err(err),
+    };
+    if remote.and_then(|remote| remote.identity).as_deref() != Some(repository_identity) {
+        return Err(SourceError::RepositoryUnavailable);
+    }
+    if git.commit(commit).await? != commit {
+        return Err(SourceError::BaselineUnavailable);
+    }
+    let canonical_path = PathBuf::from(root);
+    tokio::task::spawn_blocking(move || std::fs::canonicalize(canonical_path))
+        .await
+        .map_err(|_| SourceError::RepositoryUnavailable)?
+        .map_err(|_| SourceError::RepositoryUnavailable)
 }
 
 async fn check_committed_paths(

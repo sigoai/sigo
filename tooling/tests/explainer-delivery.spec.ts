@@ -14,11 +14,16 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import {
+  explainerVersionSchema,
+  followUpAuthorizationBytes,
+  followUpAuthorizationPath,
+  followUpAuthorizationResponseSchema,
   followUpHash,
   followUpListSchema,
   followUpSigningBytes,
   normalizeFollowUpSignature,
   type FollowUpIntent,
+  type FollowUpLaunch,
 } from "../../contexts/explainers/src/contract.ts";
 import {
   DecidePublicationConsentRequest_Choice,
@@ -335,6 +340,441 @@ command("explainer", "answer", "--stdin", stdin=b"Only this explicit fixture ans
           });
         }
         throw error;
+      }
+    },
+    { bindings: { SIGO_EXPLAINERS_ENABLED: "true" }, destinationRequiresApproval: false },
+  );
+});
+
+test("a different Computer authorizes and delivers a retargeted v2 follow-up using local repository identity", async () => {
+  const fixtureHost = process.env.SIGO_TEST_DELIVERY_HOST;
+  test.skip(
+    !process.env.SIGO_TEST_HC || !fixtureHost,
+    "Requires an isolated real herdr-core and the Rust explainer_delivery_fixture example.",
+  );
+  test.setTimeout(210_000);
+  await withComputers(
+    async (fixture) => {
+      const {
+        service,
+        account,
+        from,
+        to,
+        id: destinationId,
+        sourceSocket,
+        destinationSocket,
+      } = fixture;
+      const sourceStateDir = String(from.SIGO_STATE_DIR);
+      const destStateDir = String(to.SIGO_STATE_DIR);
+      const sourceTemp = realpathSync(String(from.HOME));
+      const destTemp = realpathSync(String(to.HOME));
+      const sourceRepo = join(sourceTemp, "source-repo");
+      const destRepo = join(destTemp, "destination-repo");
+      const sourceBin = join(sourceTemp, "source-bin");
+      const destBin = join(destTemp, "dest-bin");
+      mkdirSync(sourceRepo);
+      mkdirSync(sourceBin);
+      mkdirSync(destBin);
+
+      const remoteUrl = "https://git.example.test/sigo/retarget-fixture.git";
+      const gitIn = (cwd: string, env: NodeJS.ProcessEnv, ...args: string[]) =>
+        execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
+      gitIn(sourceRepo, from, "init", "-q");
+      gitIn(sourceRepo, from, "remote", "add", "origin", remoteUrl);
+      gitIn(
+        sourceRepo,
+        from,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.test",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "Initial retarget fixture",
+      );
+      const commit = gitIn(sourceRepo, from, "rev-parse", "HEAD");
+      execFileSync("git", ["clone", "-q", sourceRepo, destRepo], { env: to, encoding: "utf8" });
+      gitIn(destRepo, to, "remote", "set-url", "origin", remoteUrl);
+      expect(gitIn(destRepo, to, "rev-parse", "HEAD")).toBe(commit);
+
+      const token = fixture.clientEnv(to).SIGO_TOKEN;
+      if (!token) throw new Error("Fixture Account token missing");
+      const credentialInput =
+        JSON.stringify({
+          service: service.origin.origin,
+          account: account.accountId,
+          bearer: token,
+        }) + "\n";
+
+      const sourceHost = { ...from, PATH: `${sourceBin}:${from.PATH}` };
+      const destHost = { ...to, PATH: `${destBin}:${to.PATH}` };
+      await fixture.restartSource(sourceHost, fixtureHost, credentialInput);
+      await fixture.restartDestination(destHost, fixtureHost, credentialInput);
+
+      const title = "Cross-computer retarget";
+      const html = "<!doctype html><p>Changes are recorded across computers.</p>";
+      const sourceNote = "Based on the shared fixture repository.";
+      const initialPage = join(sourceTemp, "original.html");
+      writeFileSync(initialPage, html);
+
+      const codexChat = crypto.randomUUID();
+      const session = crypto.randomUUID();
+      const transcript = join(sourceTemp, "synthetic-rollout.jsonl");
+      writeFileSync(
+        transcript,
+        JSON.stringify({
+          type: "session_meta",
+          payload: { id: session, cwd: sourceRepo, cli_version: "0.175.0" },
+        }) + "\n",
+      );
+      mkdirSync(join(sourceStateDir, "codex-chat"), { recursive: true });
+      writeFileSync(
+        join(sourceStateDir, "codex-chat", `${codexChat}.json`),
+        JSON.stringify({ session_id: session, transcript_path: transcript }),
+      );
+
+      const sourceCodex = join(sourceBin, "codex");
+      writeFileSync(
+        sourceCodex,
+        `#!/usr/bin/env python3
+import os, subprocess, sys, time
+os.write(1, b"\\x1b]7501;state=working:app=codex\\x1b\\\\")
+time.sleep(1)
+env = dict(os.environ)
+env["SIGO_STATE_DIR"] = ${JSON.stringify(sourceStateDir)}
+env["SIGO_SERVICE_ORIGIN"] = ${JSON.stringify(service.origin.origin)}
+env.pop("SIGO_TOKEN", None)
+subprocess.run([
+    ${JSON.stringify(compiledSigo())}, "--json", "explainer", "publish",
+    ${JSON.stringify(initialPage)}, "--title", ${JSON.stringify(title)},
+    "--source-note", ${JSON.stringify(sourceNote)},
+], env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+`,
+        { mode: 0o700 },
+      );
+
+      const destCodex = join(destBin, "codex");
+      writeFileSync(
+        destCodex,
+        `#!/usr/bin/env python3
+import glob, json, os, subprocess, time
+from pathlib import Path
+assert os.getcwd() == ${JSON.stringify(destRepo)}
+os.write(1, b"\\x1b]7501;state=working:app=codex\\x1b\\\\")
+time.sleep(1)
+state = ${JSON.stringify(destStateDir)}
+files = glob.glob(state + "/explainer-follow-ups/*.json")
+assert len(files) == 1
+bundle = json.loads(Path(files[0]).read_text())
+assert bundle["reference"]["repository"] == ${JSON.stringify(destRepo)}
+assert bundle["reference"]["commit"] == ${JSON.stringify(commit)}
+with (Path(${JSON.stringify(destTemp)}) / "dest-starts.jsonl").open("a") as log:
+    log.write(json.dumps(bundle["ownerQuestion"]) + "\\n")
+env = dict(os.environ)
+env["SIGO_STATE_DIR"] = state
+env["SIGO_SERVICE_ORIGIN"] = ${JSON.stringify(service.origin.origin)}
+env.pop("SIGO_TOKEN", None)
+subprocess.run([
+    ${JSON.stringify(compiledSigo())}, "--json", "explainer", "answer", "--stdin",
+], env=env, input=b"Answered from destination Computer.", check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+`,
+        { mode: 0o700 },
+      );
+
+      // Keep one live terminal open in destination-repo so Computer B discovers its local checkout.
+      const keepAlive = await coreRpc(destinationSocket, "terminal.run", {
+        argv: ["/bin/sleep", "120"],
+        cwd: destRepo,
+        no_parent: true,
+      });
+      expect(keepAlive?.error).toBeUndefined();
+
+      const launch = await coreRpc(sourceSocket, "terminal.run", {
+        argv: [sourceCodex],
+        cwd: sourceRepo,
+        no_parent: true,
+        labels: { "sigo.codex-chat": codexChat },
+      });
+      expect(launch?.error).toBeUndefined();
+
+      const sourceDaemonOrigin = await fixture.sourceDaemonOrigin();
+      const sourceCookie = await redeemProtoLocalOwnerCookie(sourceStateDir, sourceDaemonOrigin);
+      const sourceOwner = await connectProtoLoopbackDaemon(sourceDaemonOrigin, sourceCookie);
+      try {
+        const methods = ExplainerPublicationService.method;
+        let pending = "";
+        await expect
+          .poll(
+            async () => {
+              pending =
+                (await sourceOwner.rpc.unary(methods.getPublicationConsent, {})).pending?.id ?? "";
+              return pending;
+            },
+            { timeout: 20_000 },
+          )
+          .not.toBe("");
+        await sourceOwner.rpc.unary(methods.decidePublicationConsent, {
+          id: pending,
+          choice: DecidePublicationConsentRequest_Choice.KEEP_ON_SIGO,
+        });
+      } finally {
+        sourceOwner.close();
+      }
+
+      const base = "/v1/explainers";
+      const auth = { Authorization: `Bearer ${account.sessionToken}` };
+      const summaries = z.object({
+        items: z.array(z.object({ id: z.uuid(), version: z.number() })),
+      });
+      const getSummaries = async () =>
+        summaries.parse(await (await service.fetch(base, { headers: auth })).json()).items;
+      await expect.poll(async () => (await getSummaries()).length, { timeout: 25_000 }).toBe(1);
+      const first = (await getSummaries())[0]!;
+      const versionBody = explainerVersionSchema.parse(
+        await (await service.fetch(`${base}/${first.id}/versions/1`, { headers: auth })).json(),
+      );
+      const repositoryIdentity = versionBody.origin?.repository?.identity;
+      expect(repositoryIdentity).toMatch(/^[a-f0-9]{64}$/);
+      expect(versionBody.origin?.repository?.commit).toBe(commit);
+      expect(versionBody.origin?.conversation?.agent).toBe("codex");
+      expect(versionBody.origin?.environmentId).not.toBe(destinationId);
+
+      const device = await createDevice();
+      const revokedDevice = await createDevice();
+      const trusted = await fixtureSecureChannel(service, account, destinationId, device, true);
+      const revokedChannel = await fixtureSecureChannel(
+        service,
+        account,
+        destinationId,
+        revokedDevice,
+        true,
+      );
+      expect((await trusted.request(destinationId, "/api/inbox", {})).status).toBe(200);
+      expect((await revokedChannel.request(destinationId, "/api/inbox", {})).status).toBe(200);
+
+      const list = `${base}/${first.id}/follow-ups`;
+      const read = async () =>
+        followUpListSchema.parse(await (await service.fetch(list, { headers: auth })).json()).items;
+      const htmlDigest = await followUpHash(html);
+      const sourceNoteDigest = await followUpHash(sourceNote);
+      const anchor = {
+        kind: "text" as const,
+        path: "/p[1]",
+        start: 12,
+        end: 20,
+        quote: "recorded",
+        prefix: "Changes are ",
+        suffix: " across computers.",
+        uniqueAtCapture: true,
+      };
+
+      async function sendFollowUp(
+        signer: typeof device,
+        intent: FollowUpIntent,
+        launchPayload?: FollowUpLaunch,
+      ) {
+        const input = { ...intent, ...(launchPayload && { launch: launchPayload }) };
+        const bytes = await signer.sign(followUpSigningBytes(account.accountId, input));
+        return service.fetch(
+          intent.revision === 1 ? list : `${list}/${intent.followUpId}/retarget`,
+          {
+            method: "POST",
+            headers: { ...auth, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...input,
+              publicKey: signer.key,
+              signature: normalizeFollowUpSignature(new Uint8Array(bytes).buffer),
+            }),
+          },
+        );
+      }
+
+      try {
+        // 1. Negative v1 check: Computer B has no local publication provenance, so v1 fails cleanly.
+        const followUpId = crypto.randomUUID();
+        const v1Intent: FollowUpIntent = {
+          id: first.id,
+          followUpId,
+          version: 1,
+          environmentId: destinationId,
+          revision: 1,
+          htmlDigest,
+          sourceNoteDigest,
+          anchor,
+          question: "Answer from the second Computer.",
+        };
+        expect((await sendFollowUp(device, v1Intent)).status).toBe(201);
+        const current = () =>
+          read().then((items) => items.find((item) => item.followUpId === followUpId));
+        await expect
+          .poll(current, { timeout: 25_000 })
+          .toMatchObject({ status: "failed", failure: "repository-unavailable" });
+
+        // 2. Negative AuthorizeFollowUp checks: wrong repository identity, missing commit, invalid agent.
+        const v2Intent: FollowUpIntent = { ...v1Intent, revision: 2 };
+        const intentDigest = await followUpHash(
+          followUpAuthorizationBytes(account.accountId, v2Intent),
+        );
+        expect(
+          (
+            await trusted.request(destinationId, followUpAuthorizationPath, {
+              accountId: account.accountId,
+              intentDigest,
+              repositoryIdentity: "0".repeat(64),
+              commit,
+              agent: "codex",
+            })
+          ).status,
+        ).toBe(404);
+        expect(
+          (
+            await trusted.request(destinationId, followUpAuthorizationPath, {
+              accountId: account.accountId,
+              intentDigest,
+              repositoryIdentity,
+              commit: "f".repeat(40),
+              agent: "codex",
+            })
+          ).status,
+        ).toBe(404);
+        expect(
+          (
+            await trusted.request(destinationId, followUpAuthorizationPath, {
+              accountId: account.accountId,
+              intentDigest,
+              repositoryIdentity,
+              commit,
+              agent: "bash",
+            })
+          ).status,
+        ).toBe(400);
+
+        // 3. Positive AuthorizeFollowUp + daemon restart persistence + v2 retarget delivery.
+        const authorized = await trusted.request(destinationId, followUpAuthorizationPath, {
+          accountId: account.accountId,
+          intentDigest,
+          repositoryIdentity,
+          commit,
+          agent: "codex",
+        });
+        expect(authorized.status).toBe(200);
+        const { capability } = followUpAuthorizationResponseSchema.parse(authorized.body);
+
+        // Mint capability for revokedDevice before revoking it and restarting Computer B.
+        const revokedFollowUpId = crypto.randomUUID();
+        const revokedIntent: FollowUpIntent = {
+          ...v1Intent,
+          followUpId: revokedFollowUpId,
+          revision: 1,
+          question: "Revoked after authorization.",
+        };
+        const revokedDigest = await followUpHash(
+          followUpAuthorizationBytes(account.accountId, revokedIntent),
+        );
+        const revokedAuth = await revokedChannel.request(destinationId, followUpAuthorizationPath, {
+          accountId: account.accountId,
+          intentDigest: revokedDigest,
+          repositoryIdentity,
+          commit,
+          agent: "codex",
+        });
+        expect(revokedAuth.status).toBe(200);
+        const { capability: revokedCapability } = followUpAuthorizationResponseSchema.parse(
+          revokedAuth.body,
+        );
+        trusted.dispose();
+        revokedChannel.dispose();
+
+        // Restart Computer B to prove the locally persisted capability survives daemon restart.
+        await fixture.restartDestination(destHost, fixtureHost, credentialInput);
+
+        const launchPayload: FollowUpLaunch = {
+          capability,
+          repositoryIdentity: repositoryIdentity!,
+          commit,
+          agent: "codex",
+        };
+        const retargeted = await sendFollowUp(device, v2Intent, launchPayload);
+        expect(retargeted.status).toBe(200);
+        const retargetedBody = await retargeted.json();
+        expect(retargetedBody).toMatchObject({
+          followUpId,
+          revision: 2,
+          environmentId: destinationId,
+          status: "waiting",
+          requiresRetargetAuthorization: true,
+        });
+        expect(retargetedBody).not.toHaveProperty("launch");
+
+        await expect.poll(current, { timeout: 30_000 }).toMatchObject({
+          status: "answered",
+          revision: 2,
+          environmentId: destinationId,
+          responder: "new-agent",
+          answer: "Answered from destination Computer.",
+        });
+
+        // 4. Forged capability UUID (not minted by Computer B) must fail with invalid-proof.
+        const forgedId = crypto.randomUUID();
+        const forgedIntent: FollowUpIntent = {
+          ...v1Intent,
+          followUpId: forgedId,
+          revision: 1,
+          question: "Forged capability.",
+        };
+        expect(
+          (
+            await sendFollowUp(device, forgedIntent, {
+              capability: crypto.randomUUID(),
+              repositoryIdentity: repositoryIdentity!,
+              commit,
+              agent: "codex",
+            })
+          ).status,
+        ).toBe(201);
+        await expect
+          .poll(() => read().then((items) => items.find((item) => item.followUpId === forgedId)), {
+            timeout: 25_000,
+          })
+          .toMatchObject({ status: "failed", failure: "invalid-proof" });
+
+        // 5. Revoking a device after capability minting must still block delivery (current trust).
+        const revokedFingerprint = createHash("sha256")
+          .update(
+            createPublicKey({ key: revokedDevice.key, format: "jwk" }).export({
+              type: "spki",
+              format: "der",
+            }),
+          )
+          .digest("hex");
+        expect(fixture.run(to, "device", "revoke", revokedFingerprint, "--yes").code).toBe(0);
+        expect(
+          (
+            await sendFollowUp(revokedDevice, revokedIntent, {
+              capability: revokedCapability,
+              repositoryIdentity: repositoryIdentity!,
+              commit,
+              agent: "codex",
+            })
+          ).status,
+        ).toBe(201);
+        await expect
+          .poll(
+            () =>
+              read().then((items) => items.find((item) => item.followUpId === revokedFollowUpId)),
+            { timeout: 25_000 },
+          )
+          .toMatchObject({ status: "failed", failure: "untrusted-device" });
+
+        // Only the single authorized v2 follow-up launched an agent terminal on Computer B.
+        const starts = readFileSync(join(destTemp, "dest-starts.jsonl"), "utf8").trim().split("\n");
+        expect(starts.map((line) => JSON.parse(line))).toEqual([
+          "Answer from the second Computer.",
+        ]);
+      } finally {
+        trusted.dispose();
+        revokedChannel.dispose();
       }
     },
     { bindings: { SIGO_EXPLAINERS_ENABLED: "true" }, destinationRequiresApproval: false },

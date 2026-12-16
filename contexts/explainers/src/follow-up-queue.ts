@@ -90,8 +90,10 @@ function readReceipt(row: Row) {
 
 function publicFollowUp(row: Row): FollowUp {
   const receipt = readReceipt(row);
+  const { launch, ...payload } = signedFollowUpSchema.parse(JSON.parse(row.payload));
   return followUpSchema.parse({
-    ...signedFollowUpSchema.parse(JSON.parse(row.payload)),
+    ...payload,
+    ...(launch && { requiresRetargetAuthorization: true }),
     createdAt: row.createdAt,
     status: receipt?.answer
       ? "answered"
@@ -148,6 +150,7 @@ export class FollowUpQueue {
         prior.status !== "waiting" ||
         (prior.delivery !== null && !readReceipt(prior)?.failure) ||
         input.revision !== previous.revision + 1 ||
+        (previous.launch !== undefined && input.launch === undefined) ||
         followUpQuestion(input) !== followUpQuestion(previous)
       )
         return { ok: false, code: "FOLLOW_UP_CONFLICT" };

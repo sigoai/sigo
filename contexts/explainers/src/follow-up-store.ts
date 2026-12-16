@@ -32,6 +32,15 @@ export async function verifyFollowUpSource(
   version: ExplainerResult<ExplainerVersion>,
 ): Promise<"NOT_FOUND" | "STORAGE_UNAVAILABLE" | "INVALID_FOLLOW_UP_PROOF" | undefined> {
   if (!version.ok) return version.code === "STORAGE_UNAVAILABLE" ? version.code : "NOT_FOUND";
+  const launch = input.launch;
+  const origin = version.value.origin;
+  if (
+    launch &&
+    (launch.repositoryIdentity !== origin?.repository?.identity ||
+      launch.commit !== origin?.repository?.commit ||
+      launch.agent !== origin?.conversation?.agent)
+  )
+    return "INVALID_FOLLOW_UP_PROOF";
   const [html, note] = await Promise.all([
     followUpHash(version.value.html),
     followUpHash(version.value.sourceNote),
@@ -106,7 +115,7 @@ export class ExplainerFollowUps {
       if (!summary) return { ok: false, code: "NOT_FOUND" };
       if (!(await verifyFollowUpProof(accountId, input)))
         return { ok: false, code: "INVALID_FOLLOW_UP_PROOF" };
-      if (!retarget) {
+      if (!retarget || input.launch) {
         const error = await verifyFollowUpSource(input, await this.deps.version(input, days));
         if (error) return { ok: false, code: error };
       }
