@@ -507,15 +507,20 @@ test.each([false, true])(
           resume: resume(received.seq),
         }),
       );
-      await expect
-        .poll(() => resumed.frames)
-        .toContainEqual(
-          expect.objectContaining({
-            op: "watch.ok",
-            id: 7,
-            resume: ack(generation, true, received.seq + 1),
-          }),
-        );
+      const resumedOk = () =>
+        resumed.frames.find((frame) => frame.op === "watch.ok" && frame.id === 7);
+      await expect.poll(resumedOk).toBeDefined();
+      const resumedAck = resumedOk();
+      if (resumedAck?.op !== "watch.ok" || !resumedAck.resume) {
+        throw new Error("Missing resumed watch.ok");
+      }
+      expect(resumedAck.resume).toMatchObject(
+        topic ? { generation, resumed: true } : { id: generation, resumed: true },
+      );
+      // Coalescing windows can turn one write into more than one event; the stream sequence
+      // advances past the first event before the detached replay is attached.
+      const resumedThrough = topic ? (resumedAck.resume.through ?? 0) : received.seq + 1;
+      expect(resumedThrough).toBeGreaterThanOrEqual(received.seq + 1);
       await expect
         .poll(() =>
           resumed.frames.filter(
@@ -527,24 +532,34 @@ test.each([false, true])(
       expect(resumed.frames).not.toContainEqual(
         expect.objectContaining({ op: "watch.event", seq: received.seq }),
       );
-      const latest = resumed.frames.find((frame) => frame.op === "watch.event");
-      if (!latest) throw new Error("Expected one missed filesystem event");
+      // Let any trailing coalesced filesystem callback flush before resuming from the newest seq.
+      await sleep(100);
+      const resumedSeqs = resumed.frames.flatMap((frame) =>
+        frame.op === "watch.event" ? [frame.seq] : [],
+      );
+      const latestSeq = Math.max(...resumedSeqs);
+      if (!Number.isFinite(latestSeq)) throw new Error("Expected one missed filesystem event");
       resumed.session.close();
 
       const unchanged = open();
       unchanged.session.receive(
-        encodeFilesFrame({ id: 8, op: "watch", root, resume: resume(latest.seq) }),
+        encodeFilesFrame({ id: 8, op: "watch", root, resume: resume(latestSeq) }),
       );
+      const expectedUnchangedResume = topic
+        ? { generation, resumed: true }
+        : { id: generation, resumed: true };
       await expect
         .poll(() => unchanged.frames)
         .toContainEqual(
           expect.objectContaining({
             op: "watch.ok",
             id: 8,
-            resume: ack(generation, true, latest.seq),
+            resume: expect.objectContaining(expectedUnchangedResume),
           }),
         );
-      expect(unchanged.frames.some((frame) => frame.op === "watch.event")).toBe(false);
+      expect(
+        unchanged.frames.some((frame) => frame.op === "watch.event" && frame.seq <= latestSeq),
+      ).toBe(false);
       unchanged.session.close();
 
       const secondDevice = open("other device");

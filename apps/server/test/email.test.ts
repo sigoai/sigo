@@ -17,6 +17,14 @@ import {
 
 const WEB = "https://web.test";
 
+// Miniflare emulates the Workers rate-limit binding with a fixed 60-second window aligned to wall-clock
+// minutes. Keep this test far enough from the rollover that the window cannot reset mid-assertion.
+function waitForRateLimitWindow(): Promise<void> {
+  const remainder = Date.now() % 60_000;
+  if (remainder < 50_000) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, 60_000 - remainder + 100));
+}
+
 function sendTestEmail(
   service: TestService,
   account: TestAccount,
@@ -90,6 +98,7 @@ describe("Email channel", () => {
   });
 
   test("rate-limits repeated emails per recipient and per initiating account", async () => {
+    await waitForRateLimitWindow();
     const { service, account } = await start({ email: "recording" });
     const second = await createTestAccount(await service.d1());
 
