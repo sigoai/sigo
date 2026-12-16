@@ -8,7 +8,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sigo_channel::rpc::{StatusCode, Trailer};
 use sigo_protocol::bots::v1::{
     BotSummary, ExportMigrationRequest, ExportMigrationResponse, ImportMigrationRequest,
     ImportMigrationResponse, RepointWebhookRouteTarget,
@@ -21,6 +20,7 @@ use sigo_protocol::{
     DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_DECRYPTION_FAILED, DOMAIN_CODE_HASH_MISMATCH,
     DOMAIN_CODE_INVALID_BUNDLE, DOMAIN_CODE_INVALID_REQUEST,
 };
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
 use uuid::Uuid;
 

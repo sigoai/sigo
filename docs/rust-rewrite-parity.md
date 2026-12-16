@@ -19,7 +19,7 @@ The inventory was taken at commit `178330c2` of the `feat/sigo-818-rust-rewrite`
 | 7     | Client switch: Web, Desktop, and Mobile use the generated daemon client; Desktop uses the Unix socket; pins use labels       |
 | 8     | Cutover: installer removes the old service; delete `apps/cli`, `apps/host-daemon`, and `packages/hc-rpc`                     |
 
-**Crates** (ADR-0072 process model and SIGO-818 module list): `sigo` (the executable and every CLI command), `sigo-daemon` (resident process), `sigo-runtime` (on-demand Runtime process), `sigo-channel` (Secure channel, mux, RPC framing), `sigo-records` (terminal records revision 6), `sigo-store` (SQLite), `sigo-protocol` (generated from `proto/`), `sigo-service-client` (Service API), `herdr-client` (herdr-core client).
+**Crates** (ADR-0072 process model and SIGO-818 module list): `sigo` (the executable and every CLI command), `sigo-daemon` (resident process), `sigo-runtime` (on-demand Runtime process), `sigo-channel` (Secure channel, mux), `sigo-rpc` (RPC framing and wire types), `sigo-records` (terminal records revision 6), `sigo-store` (SQLite), `sigo-protocol` (generated from `proto/`), `sigo-service-client` (Service API), `herdr-client` (herdr-core client).
 
 **Runnability classes** for E2E specs. Each spec in `tooling/tests` is assigned one class in [E2E runnability](#7-e2e-runnability):
 

@@ -29,7 +29,6 @@ use rusqlite::params;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::terminals::v1::{
     AgentLimitEntry, AgentLimitState, AgentLimitWindow, AgentLimitWindowKind,
     AgentPresetAvailability, EnterWorktreeRequest, EnterWorktreeResponse,
@@ -52,6 +51,7 @@ use sigo_protocol::{
     METHOD_WORKTREE_GET_AGENT_AVAILABILITY, METHOD_WORKTREE_GET_AGENT_LIMITS,
     METHOD_WORKTREE_GET_CATALOG, METHOD_WORKTREE_REMOVE_SCRATCH, METHOD_WORKTREE_SUMMON_SCRATCH,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_store::open_query_only_existing;
 use tokio::process::Command;
 use tokio::sync::{Mutex, watch};

@@ -19,10 +19,6 @@ use herdr_client::types::{
 };
 use prost::Message;
 use sigo_channel::mux_frames::StreamPriority;
-use sigo_channel::rpc::{
-    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, ServerPushStream, StatusCode,
-    Trailer,
-};
 use sigo_protocol::terminals::v1::{
     AgentRequest, AgentTerminalRef, DecideOperationApprovalRequest,
     DecideOperationApprovalResponse, GetInboxRequest, GetInboxResponse, InboxAgentSummary,
@@ -45,6 +41,10 @@ use sigo_protocol::{
     METHOD_INBOX_PREVIEW, METHOD_INBOX_REPLY, METHOD_INBOX_STREAM, METHOD_INBOX_STREAM_DISPLAY,
 };
 use sigo_records::records::ControlHolder;
+use sigo_rpc::{
+    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, ServerPushStream, StatusCode,
+    Trailer,
+};
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 

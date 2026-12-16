@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sigo_channel::rpc::RpcClient;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse};
 use sigo_protocol::model_access::v1::{
@@ -34,6 +33,7 @@ use sigo_protocol::{
     METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL, METHOD_MODEL_ACCESS_REPORT_QUOTA,
     METHOD_MODEL_ACCESS_UPDATE_SLOTS,
 };
+use sigo_rpc::RpcClient;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixStream};
 use uuid::Uuid;

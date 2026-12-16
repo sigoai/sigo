@@ -58,8 +58,6 @@ pub use wake::{
 mod tests {
     use std::fs;
 
-    use sigo_channel::error::RpcError;
-    use sigo_channel::rpc::{RpcClient, StatusCode};
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::bots::v1::{
         BotAvatar, BotImports, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
@@ -74,6 +72,7 @@ mod tests {
         METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
         METHOD_RUNTIME_INTERNAL_WAKE,
     };
+    use sigo_rpc::{RpcClient, RpcError, StatusCode};
     use tokio::net::UnixStream;
     use uuid::Uuid;
 

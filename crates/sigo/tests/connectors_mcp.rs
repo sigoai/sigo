@@ -11,8 +11,6 @@ use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcCallOptions, StatusCode};
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse};
 use sigo_protocol::connectors::v1::{
@@ -33,6 +31,7 @@ use sigo_protocol::{
     METHOD_CONNECTORS_MCP_SAVE, METHOD_CONNECTORS_OAUTH_COMPLETE, METHOD_CONNECTORS_OAUTH_START,
     METHOD_CONNECTORS_SET_GRANT, METHOD_CONNECTORS_TOKEN_CONNECT,
 };
+use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use sigo_store::ensure_private_dir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;

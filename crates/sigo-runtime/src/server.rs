@@ -6,7 +6,6 @@ use std::sync::Arc;
 #[cfg(unix)]
 use std::os::fd::FromRawFd;
 
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::{
     METHOD_RUNTIME_INTERNAL_BOT_EVENTS, METHOD_RUNTIME_INTERNAL_DRAIN,
@@ -14,6 +13,7 @@ use sigo_protocol::{
     METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW, METHOD_RUNTIME_INTERNAL_RELAY_SYNC,
     METHOD_RUNTIME_INTERNAL_WAKE, METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use thiserror::Error;
 use tokio::net::UnixStream;
 use tokio::sync::{Notify, watch};

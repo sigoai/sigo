@@ -3,8 +3,6 @@
 
 use std::fs;
 
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcClient, StatusCode};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse};
 use sigo_protocol::skills::v1::{
@@ -25,6 +23,7 @@ use sigo_protocol::{
     METHOD_SKILLS_LIST_VERSIONS, METHOD_SKILLS_PREVIEW_REVOCATION, METHOD_SKILLS_SAVE,
     METHOD_SKILLS_TOGGLE,
 };
+use sigo_rpc::{RpcClient, RpcError, StatusCode};
 use sigo_runtime::{RuntimeHostConfig, serve_runtime_unix_stream};
 use tokio::net::UnixStream;
 use uuid::Uuid;

@@ -10,8 +10,6 @@ use std::process::{Command, Stdio};
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalRunParams;
 use serde_json::json;
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcCallOptions, RpcClient, StatusCode};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
@@ -33,6 +31,7 @@ use sigo_protocol::{
     METHOD_WORKTREE_GET_AGENT_AVAILABILITY, METHOD_WORKTREE_GET_AGENT_LIMITS,
     METHOD_WORKTREE_GET_CATALOG, METHOD_WORKTREE_REMOVE_SCRATCH, METHOD_WORKTREE_SUMMON_SCRATCH,
 };
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use tokio::net::UnixStream;
 use uuid::Uuid;
 

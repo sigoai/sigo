@@ -1,4 +1,4 @@
-// Bidirectional Rust (sigo-channel / aws-lc-rs) <-> TypeScript (@sigo/secure-channel and
+// Bidirectional Rust (sigo-channel and sigo-rpc / aws-lc-rs) <-> TypeScript (@sigo/secure-channel and
 // @sigo/daemon-protocol) interoperability tests and seeded differential fuzzing harness (SIGO-824).
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -141,8 +141,8 @@ async function createDeviceSigner(key) {
 }
 
 function buildRustInteropPeer() {
-  console.error("$ cargo build --locked --example interop_peer -p sigo-channel");
-  execFileSync("cargo", ["build", "--locked", "--example", "interop_peer", "-p", "sigo-channel"], {
+  console.error("$ cargo build --locked --example interop_peer -p sigo-rpc");
+  execFileSync("cargo", ["build", "--locked", "--example", "interop_peer", "-p", "sigo-rpc"], {
     cwd: workspaceRoot,
     stdio: "inherit",
   });

@@ -4,9 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use prost::Message;
-use sigo_channel::error::RpcError;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
-use sigo_channel::rpc::{OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, encode_open_header};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, ApproveOwnerDeviceResponse, ConfirmOwnerDeviceRequest,
@@ -64,6 +62,9 @@ use sigo_protocol::{
     METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
     METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
     SUPPORTED_PROTOCOL_VERSIONS,
+};
+use sigo_rpc::{
+    OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, encode_open_header,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -1051,11 +1052,11 @@ fn map_rpc_error(err: RpcError) -> LocalClientError {
                 return LocalClientError::UpdateClient { daemon_version };
             }
             if domain_code == DOMAIN_CODE_UPDATE_DAEMON
-                || status == sigo_channel::rpc::StatusCode::Unimplemented as i32
+                || status == sigo_rpc::StatusCode::Unimplemented as i32
             {
                 return LocalClientError::UpdateDaemon { daemon_version };
             }
-            if status == sigo_channel::rpc::StatusCode::PermissionDenied as i32 {
+            if status == sigo_rpc::StatusCode::PermissionDenied as i32 {
                 return LocalClientError::PermissionDenied;
             }
             if !domain_code.is_empty() {
@@ -1070,7 +1071,7 @@ fn map_rpc_error(err: RpcError) -> LocalClientError {
                     request_id,
                 };
             }
-            if status == sigo_channel::rpc::StatusCode::Unauthenticated as i32 {
+            if status == sigo_rpc::StatusCode::Unauthenticated as i32 {
                 return LocalClientError::PermissionDenied;
             }
             LocalClientError::Rpc(if message.is_empty() {

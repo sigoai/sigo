@@ -19,6 +19,7 @@ sigo-explainer-capture = { version = "0.1.0", path = "crates/sigo-explainer-capt
 sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }
 sigo-records = { version = "0.1.0", path = "crates/sigo-records" }
 sigo-release = { version = "0.1.0", path = "crates/sigo-release" }
+sigo-rpc = { version = "0.1.0", path = "crates/sigo-rpc" }
 sigo-runtime = { version = "0.1.0", path = "crates/sigo-runtime" }
 sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-store = { version = "0.1.0", path = "crates/sigo-store" }
@@ -65,8 +66,8 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 # cargo-machete does not scan build scripts or macro expansions; list only those cases here.
 [workspace.metadata.cargo-machete]
 ignored = [
-  "prost-build", # crates/sigo-protocol/build.rs
-  "protox", # crates/sigo-protocol/build.rs
+  "prost-build", # crates/{sigo-protocol,sigo-rpc}/build.rs
+  "protox", # crates/{sigo-protocol,sigo-rpc}/build.rs
   "wasm-bindgen-futures", # expanded from `#[wasm_bindgen] async fn` in the terminal renderer
 ]
 

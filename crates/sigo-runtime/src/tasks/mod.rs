@@ -14,7 +14,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use herdr_client::types::{AgentStatusState, Terminal};
 use serde_json::Value;
-use sigo_channel::rpc::{StatusCode, Trailer};
 use sigo_protocol::bots::v1::{
     BotSummary, CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse,
     CreateBotTaskRequest, CreateBotTaskResponse, GetBotInboxResponse, ListBotTasksResponse,
@@ -24,6 +23,7 @@ use sigo_protocol::{
     DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_DELEGATED_ANSWER_NOT_FOUND, DOMAIN_CODE_INVALID_REQUEST,
     DOMAIN_CODE_TASK_NOT_FOUND,
 };
+use sigo_rpc::{StatusCode, Trailer};
 use tokio::sync::watch;
 use uuid::Uuid;
 

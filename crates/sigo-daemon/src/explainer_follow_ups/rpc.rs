@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prost::Message as _;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_service_client::explainer_delivery::{FollowUpOutcome, FollowUpResponder};
 
 use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_executable};

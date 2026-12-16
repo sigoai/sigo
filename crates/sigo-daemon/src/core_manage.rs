@@ -15,7 +15,6 @@ use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalListParams;
 use prost::Message;
 use rusqlite::{Connection, params};
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::environment::v1::{
     CoreCandidate, CoreDiagnostics, CoreHealthState, CoreLogEntry, CorePowerEventKind,
     CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
@@ -30,6 +29,7 @@ use sigo_protocol::{
     METHOD_CORE_GET_LOCAL_ENVIRONMENT, METHOD_CORE_LINK_ACCOUNT, METHOD_CORE_REPORT_CORE_POWER,
     METHOD_CORE_SELECT_CORE,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_store::open_query_only_existing;
 use tokio::sync::watch;
 
@@ -1474,8 +1474,8 @@ mod tests {
 
     #[tokio::test]
     async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
-        use sigo_channel::rpc::RpcClient;
         use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+        use sigo_rpc::RpcClient;
         use tokio::net::UnixStream;
 
         let dir = temp_dir("sigo-core-rpc-acl");
@@ -1653,7 +1653,7 @@ mod tests {
                     .await
                     .unwrap_err();
                 match err {
-                    sigo_channel::error::RpcError::Status {
+                    sigo_rpc::RpcError::Status {
                         status,
                         domain_code,
                         ..

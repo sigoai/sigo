@@ -23,9 +23,6 @@ use herdr_client::types::{
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sigo_channel::rpc::{
-    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
-};
 use sigo_protocol::environment::v1::{
     DirectoryFreshness, EnvironmentDirectory, LocalCoreConnectionState, LocalCoreStatus,
     ProjectedCoreDirectory, ProjectedMachine, ProjectedTerminal, ProjectedTerminalProgram,
@@ -47,6 +44,7 @@ use sigo_protocol::{
     METHOD_TERMINAL_DIRECTORY_RERUN, METHOD_TERMINAL_DIRECTORY_STAGE_SCREENSHOT,
     METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS,
 };
+use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
 use tokio::sync::{Mutex, Notify, watch};
 use uuid::Uuid;
 

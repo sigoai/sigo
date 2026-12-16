@@ -10,7 +10,6 @@ use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
 };
 use sigo_channel::error::MuxError;
-use sigo_channel::rpc::{OpenHeader, encode_open_header};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_channel::{StreamOptions, StreamPriority};
 use sigo_daemon::client::LocalDaemonClient;
@@ -26,6 +25,7 @@ use sigo_records::records::{
     InputRejection, MountMode, PasteResult, RecordDecoder, TakeResult, TerminalImageType,
     TerminalReference, UpstreamRecord, encode_upstream,
 };
+use sigo_rpc::{OpenHeader, encode_open_header};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::WebSocketStream;
