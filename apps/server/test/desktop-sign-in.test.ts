@@ -47,7 +47,14 @@ describe("desktop sign-in", () => {
   test("with configured webOrigin, desktop handoff redirects to Connected to Sigo with single-use Desktop auth code and Web token yielding independent sessions", async () => {
     const avatarUrl = "https://avatars.example.test/ada.png";
     const github = fakeGitHub({ ...DEFAULT_GITHUB_USER, avatarUrl });
-    service = await startService({ outbound: github.outbound });
+    service = await startService({
+      outbound: github.outbound,
+      bindings: {
+        SIGO_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ENABLED: "true",
+        SIGO_PUBLIC_EXPLAINERS_ORIGIN: "https://pages.sigo.sh",
+      },
+    });
     const login = createDesktopPkce();
     const result = await signInFromDesktop(service, github, login);
     assert.equal(result.cookies, "");
@@ -131,6 +138,30 @@ describe("desktop sign-in", () => {
     );
     assert.equal(desktopSession?.user.id, webSession?.user.id);
     assert.equal(desktopSession?.user.image, avatarUrl);
+
+    const draft = await service.fetch("/v1/explainers", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${webToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Public review test",
+        html: "<p>Architecture</p>",
+        sourceNote: "Code.",
+      }),
+    });
+    assert.equal(draft.status, 201);
+    const { id } = (await draft.json()) as { id: string };
+    for (const token of [webToken, desktopToken]) {
+      const reviewed = await service.fetch(`/v1/explainers/${id}/public-link`, {
+        method: "POST",
+        headers: {
+          Origin: service.webOrigin,
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ action: "review", author: false }),
+      });
+      assert.equal(reviewed.status, 200);
+    }
 
     // Establishing the Web Account session never creates a Trusted device or links any computer.
     const environmentsResponse = await service.fetch(ACCOUNT_ENVIRONMENTS_PATH, {

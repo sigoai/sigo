@@ -211,7 +211,8 @@ while True:
       theme,
     });
     const inbox = page.locator('[data-slot="sidebar-inbox"]');
-    await inbox.getByRole("button", { name: "Inbox", exact: true }).click();
+    const inboxToggle = inbox.getByRole("button", { name: "Inbox", exact: true });
+    if ((await inboxToggle.getAttribute("aria-expanded")) === "false") await inboxToggle.click();
     await expect(inbox.getByText("Codex wants to make v2 public")).toBeVisible();
     await inbox.getByRole("button", { name: "Review…" }).click();
     const publicDialog = page.getByRole("dialog", { name: "Make this page public" });
