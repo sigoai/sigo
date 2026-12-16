@@ -1,99 +1,25 @@
 import {
-  ChannelEndReason,
-  ChannelErrorCode,
-  ConfigFailureReason,
-  ImageFailureReason,
   MessageKind,
   NoticeTone,
+  PermissionFileChange,
   PlanTaskStatus,
-  SendFailureReason,
-  StopFailureReason,
   ToolKind,
   ToolResultStatus,
-  UnavailableReason,
   type ProtoConfigOption,
+  type ProtoConversationAsk,
   type ProtoConversationCommand,
   type ProtoConversationEntry,
+  type ProtoPermissionFile,
   type ProtoToolHunk,
 } from "@sigo/daemon-protocol";
 
-import type { ConversationUnavailableReason } from "../contract/availability.ts";
 import {
   PERMISSION_KEYS,
+  type ConversationAsk,
   type ConversationEntry,
   type ConversationToolKind,
 } from "../contract/entry.ts";
-import type {
-  ConversationCommand,
-  ConversationConfigFailure,
-  ConversationConfigOption,
-  ConversationImageFailure,
-  ConversationSendFailure,
-  ConversationStopFailure,
-  ConversationsEndReason,
-  ConversationsErrorCode,
-} from "../contract/protocol.ts";
-
-export const UNAVAILABLE_REASONS: Readonly<Record<number, ConversationUnavailableReason>> = {
-  [UnavailableReason.NOT_AGENT_TERMINAL]: "not_agent_terminal",
-  [UnavailableReason.UNSUPPORTED_AGENT]: "unsupported_agent",
-  [UnavailableReason.NO_FOREGROUND_PROCESS]: "no_foreground_process",
-  [UnavailableReason.NO_SESSION_FOR_PID]: "no_session_for_pid",
-  [UnavailableReason.INVALID_SESSION_FILE]: "invalid_session_file",
-  [UnavailableReason.TRANSCRIPT_NOT_FOUND]: "transcript_not_found",
-  [UnavailableReason.REMOTE_MACHINE]: "remote_machine",
-  [UnavailableReason.UNSUPPORTED_AGENT_VERSION]: "unsupported_agent_version",
-  [UnavailableReason.UNREADABLE_TRANSCRIPT]: "unreadable_transcript",
-  [UnavailableReason.NOT_LAUNCHED_BY_SIGO]: "not_launched_by_sigo",
-  [UnavailableReason.AGENT_SIGNED_OUT]: "agent_signed_out",
-};
-
-export const ERROR_CODES: Readonly<Record<number, ConversationsErrorCode>> = {
-  [ChannelErrorCode.INVALID_REQUEST]: "invalid_request",
-  [ChannelErrorCode.TERMINAL_NOT_FOUND]: "terminal_not_found",
-  [ChannelErrorCode.LIMIT_EXCEEDED]: "limit_exceeded",
-  [ChannelErrorCode.INTERNAL_ERROR]: "internal_error",
-};
-
-export const END_REASONS: Readonly<Record<number, ConversationsEndReason>> = {
-  [ChannelEndReason.PROTOCOL_ERROR]: "protocol_error",
-  [ChannelEndReason.ACCESS_REVOKED]: "access_revoked",
-  [ChannelEndReason.SESSION_ENDED]: "session_ended",
-  [ChannelEndReason.CORE_CHANGED]: "core_changed",
-  [ChannelEndReason.SHUTDOWN]: "shutdown",
-};
-
-export const SEND_FAILURES: Readonly<Record<number, ConversationSendFailure>> = {
-  [SendFailureReason.BLOCKED]: "blocked",
-  [SendFailureReason.FORBIDDEN]: "forbidden",
-  [SendFailureReason.UNAVAILABLE]: "unavailable",
-  [SendFailureReason.NOT_OPEN]: "not_open",
-  [SendFailureReason.UNKNOWN]: "unknown",
-};
-
-export const STOP_FAILURES: Readonly<Record<number, ConversationStopFailure>> = {
-  [StopFailureReason.NOT_STOPPED]: "not_stopped",
-  [StopFailureReason.FORBIDDEN]: "forbidden",
-  [StopFailureReason.UNAVAILABLE]: "unavailable",
-  [StopFailureReason.NOT_OPEN]: "not_open",
-  [StopFailureReason.UNKNOWN]: "unknown",
-};
-
-export const IMAGE_FAILURES: Readonly<Record<number, ConversationImageFailure>> = {
-  [ImageFailureReason.FORBIDDEN]: "forbidden",
-  [ImageFailureReason.INVALID]: "invalid",
-  [ImageFailureReason.UNAVAILABLE]: "unavailable",
-  [ImageFailureReason.NOT_OPEN]: "not_open",
-  [ImageFailureReason.FAILED]: "failed",
-};
-
-export const CONFIG_FAILURES: Readonly<Record<number, ConversationConfigFailure>> = {
-  [ConfigFailureReason.FORBIDDEN]: "forbidden",
-  [ConfigFailureReason.UNAVAILABLE]: "unavailable",
-  [ConfigFailureReason.NOT_OPEN]: "not_open",
-  [ConfigFailureReason.FAILED]: "failed",
-  [ConfigFailureReason.UNKNOWN]: "unknown",
-};
+import type { ConversationCommand, ConversationConfigOption } from "../contract/protocol.ts";
 
 type PermissionKey = (typeof PERMISSION_KEYS)[number];
 
@@ -165,6 +91,54 @@ function decodePlanStatus(status: PlanTaskStatus): "pending" | "in_progress" | "
   }
 }
 
+function decodeAskOption(opt: ProtoConversationAsk["options"][number]) {
+  return {
+    label: opt.label,
+    ...(opt.description !== undefined && { description: opt.description }),
+    ...(opt.keys.length > 0 && { keys: [...opt.keys] }),
+  };
+}
+
+function decodeAsk(ask: ProtoConversationAsk): ConversationAsk {
+  return {
+    ...(ask.header !== undefined && { header: ask.header }),
+    question: ask.question,
+    options: ask.options.map(decodeAskOption),
+    ...(ask.several && { several: true as const }),
+    ...(ask.questions.length > 0 && {
+      questions: ask.questions.map((q) => ({
+        ...(q.header !== undefined && { header: q.header }),
+        question: q.question,
+        options: q.options.map(decodeAskOption),
+        ...(q.multiple && { multiple: true as const }),
+      })),
+    }),
+    ...(ask.start.length > 0 && { start: [...ask.start] }),
+    ...(ask.next.length > 0 && { next: [...ask.next] }),
+    ...(ask.submit.length > 0 && { submit: [...ask.submit] }),
+  };
+}
+
+function decodePermissionFileChange(change: PermissionFileChange): "add" | "update" | "delete" {
+  switch (change) {
+    case PermissionFileChange.ADD:
+      return "add";
+    case PermissionFileChange.DELETE:
+      return "delete";
+    default:
+      return "update";
+  }
+}
+
+function decodePermissionFiles(files: readonly ProtoPermissionFile[]) {
+  return files.map((file) => ({
+    path: file.path,
+    change: decodePermissionFileChange(file.change),
+    ...(file.moveTo !== undefined && { moveTo: file.moveTo }),
+    lines: [...file.lines],
+  }));
+}
+
 /** Converts a Protobuf `ConversationEntry` into the canonical contract shape. */
 export function decodeProtoConversationEntry(
   entry: ProtoConversationEntry,
@@ -187,6 +161,7 @@ export function decodeProtoConversationEntry(
         ...(m.at !== undefined && { at: m.at }),
         ...(m.usage && { usage: { message: m.usage.message, output: m.usage.output } }),
         ...(m.continues && { continues: true as const }),
+        ...(m.ask && { ask: decodeAsk(m.ask) }),
       };
     }
     case "thinking": {
@@ -216,17 +191,7 @@ export function decodeProtoConversationEntry(
         }),
         ...(c.description !== undefined && { description: c.description }),
         ...(c.agentType !== undefined && { agentType: c.agentType }),
-        ...(c.ask && {
-          ask: {
-            ...(c.ask.header !== undefined && { header: c.ask.header }),
-            question: c.ask.question,
-            options: c.ask.options.map((opt) => ({
-              label: opt.label,
-              ...(opt.description !== undefined && { description: opt.description }),
-            })),
-            ...(c.ask.several && { several: true as const }),
-          },
-        }),
+        ...(c.ask && { ask: decodeAsk(c.ask) }),
         ...(c.parent !== undefined && { parent: c.parent }),
         ...(c.at !== undefined && { at: c.at }),
         ...(c.usage && { usage: { message: c.usage.message, output: c.usage.output } }),
@@ -308,6 +273,7 @@ export function decodeProtoConversationEntry(
         ...(p.hasHunks && { hunks: decodeHunks(p.hunks) }),
         ...(p.added !== undefined && { added: p.added }),
         ...(p.removed !== undefined && { removed: p.removed }),
+        ...(p.hasFiles && { files: decodePermissionFiles(p.files) }),
         ...(p.at !== undefined && { at: p.at }),
       };
     }

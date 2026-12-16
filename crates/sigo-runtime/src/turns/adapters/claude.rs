@@ -13,6 +13,7 @@ pub const MAX_CLAUDE_EVENT_BYTES: usize = 4 * 1024 * 1024;
 
 pub fn build_claude_args(
     model_id: &str,
+    effort: Option<&str>,
     mode_delta: bool,
     cli_session_id: Option<&str>,
     mcp_config_path: Option<&Path>,
@@ -32,6 +33,10 @@ pub fn build_claude_args(
     if include_model {
         args.push("--model".to_owned());
         args.push(model_id.to_owned());
+    }
+    if let Some(level) = effort.filter(|s| !s.is_empty()) {
+        args.push("--effort".to_owned());
+        args.push(level.to_owned());
     }
     if let Some(cfg) = mcp_config_path {
         args.push("--strict-mcp-config".to_owned());
@@ -265,12 +270,25 @@ mod tests {
 
     #[test]
     fn claude_args_include_resume_only_in_delta_mode() {
-        let seed = build_claude_args("claude-sonnet-4-5", false, Some("sess_1"), None);
+        let seed = build_claude_args("claude-sonnet-4-5", None, false, Some("sess_1"), None);
         assert!(!seed.contains(&"--resume".to_owned()));
         assert!(seed.contains(&"--model".to_owned()));
 
-        let delta = build_claude_args("claude-sonnet-4-5", true, Some("sess_1"), None);
+        let delta = build_claude_args("claude-sonnet-4-5", None, true, Some("sess_1"), None);
         let pos = delta.iter().position(|a| a == "--resume").unwrap();
         assert_eq!(delta[pos + 1], "sess_1");
+    }
+
+    #[test]
+    fn claude_args_pass_effort_and_omit_model_at_default() {
+        let args = build_claude_args("default", Some("xhigh"), false, None, None);
+        assert!(!args.contains(&"--model".to_owned()));
+        assert_eq!(
+            &args[args.len() - 2..],
+            &["--effort".to_owned(), "xhigh".to_owned()]
+        );
+
+        let no_effort = build_claude_args("default", None, false, None, None);
+        assert!(!no_effort.contains(&"--effort".to_owned()));
     }
 }

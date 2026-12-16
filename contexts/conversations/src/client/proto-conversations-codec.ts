@@ -1,4 +1,5 @@
 import {
+  AnswerQuestionSchema,
   ChannelRequestSchema,
   CloseConversationSchema,
   ConversationResumeSchema,
@@ -23,17 +24,20 @@ import {
 
 import { conversationsRequestSchema, type ConversationsResponse } from "../contract.ts";
 import {
-  CONFIG_FAILURES,
   decodeProtoConfigOptions,
   decodeProtoConversationCommands,
   decodeProtoConversationEntries,
+} from "./proto-conversations-entries.ts";
+import {
+  ANSWER_FAILURES,
+  CONFIG_FAILURES,
   END_REASONS,
   ERROR_CODES,
   IMAGE_FAILURES,
   SEND_FAILURES,
   STOP_FAILURES,
   UNAVAILABLE_REASONS,
-} from "./proto-conversations-entries.ts";
+} from "./proto-conversations-maps.ts";
 
 function decodeBase64(data: string): Uint8Array {
   const binary = atob(data);
@@ -191,6 +195,15 @@ export function decodeProtoConversationResponse(
         seq: response.payload.value.seq,
         reason: CONFIG_FAILURES[response.payload.value.reason] ?? "unknown",
       };
+    case "answered":
+      return { id, op: "answered", seq: response.payload.value.seq };
+    case "answerFailed":
+      return {
+        id,
+        op: "answer_failed",
+        seq: response.payload.value.seq,
+        reason: ANSWER_FAILURES[response.payload.value.reason] ?? "unknown",
+      };
     default:
       return undefined;
   }
@@ -339,6 +352,21 @@ export function encodeProtoConversationRequest(
               seq: req.seq,
               configId: req.configId,
               value: req.value,
+            }),
+          },
+        }),
+      };
+    case "answer":
+      return {
+        kind: "proto",
+        message: createProto(ChannelRequestSchema, {
+          id: req.id,
+          payload: {
+            case: "answer",
+            value: createProto(AnswerQuestionSchema, {
+              seq: req.seq,
+              entry: req.entry,
+              keys: [...req.keys],
             }),
           },
         }),

@@ -43,6 +43,7 @@ export { ModelAccessRequestError };
 
 import {
   decodeProtoCoalescedEvent,
+  decodeProtoCodingPlanChoices,
   decodeProtoCodingPlanReadiness,
   decodeProtoCredential,
   decodeProtoDetectedCli,
@@ -145,6 +146,9 @@ export async function callProtoModelAccessRoute(
         credentials: resp.credentials.map(decodeProtoCredential),
         detectedClis: resp.detectedClis.map(decodeProtoDetectedCli),
         codingPlans: resp.codingPlans.map(decodeProtoCodingPlanReadiness),
+        ...(resp.codingPlanChoices.length > 0 && {
+          codingPlanChoices: resp.codingPlanChoices.map(decodeProtoCodingPlanChoices),
+        }),
         ...(resp.botModel && { botModel: decodeProtoSlotConfig(resp.botModel) }),
         botModels: resp.botModels.map(decodeProtoSlotConfig),
         ...(resp.readiness && { readiness: decodeProtoReadiness(resp.readiness) }),

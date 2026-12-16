@@ -4,6 +4,7 @@
 //! (ADR-0007, ADR-0014, ADR-0066, ADR-0072).
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -54,7 +55,8 @@ use crate::agents::inbox::{
 };
 use crate::agents::inbox_store::{InboxEntryIdentity, InboxMarksStore, PersistedMarkAction};
 use crate::agents::projection::{
-    AgentProjectionManager, is_valid_quick_reply_key, is_valid_quick_reply_text,
+    ANSWER_KEY_PAUSE_MS, AgentProjectionManager, is_valid_quick_reply_key,
+    is_valid_quick_reply_keys, is_valid_quick_reply_text,
 };
 use crate::notifications::NotificationsManager;
 use crate::notifications::handoff::DesktopHandoffTracker;
@@ -306,7 +308,7 @@ fn identity_from_proto(proto: ProtoInboxEntryIdentity) -> Option<InboxEntryIdent
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct InboxHandlerRecord {
+pub(crate) struct InboxHandlerRecord {
     holder: ControlHolder,
     at: u64,
     input: Option<InboxQuickReplyInput>,
@@ -673,7 +675,10 @@ fn resolution_to_stale_status(resolution: &InboxResolution) -> Option<InboxReque
     }
 }
 
-fn resolve_caller_holder(caller: &SessionCaller, access: &AccessManager) -> ControlHolder {
+pub(crate) fn resolve_caller_holder(
+    caller: &SessionCaller,
+    access: &AccessManager,
+) -> ControlHolder {
     match caller {
         SessionCaller::Local(_) => ControlHolder::Computer,
         SessionCaller::Relay(relay) => {
@@ -1392,7 +1397,12 @@ impl InboxService {
         guard.insert(key, record)
     }
 
-    fn restore_handler(&self, core_id: &str, address: &str, previous: Option<InboxHandlerRecord>) {
+    pub(crate) fn restore_handler(
+        &self,
+        core_id: &str,
+        address: &str,
+        previous: Option<InboxHandlerRecord>,
+    ) {
         let key = format!("{core_id}\0{address}");
         let mut guard = self.handlers.lock().expect("handlers lock");
         match previous {
@@ -1403,6 +1413,55 @@ impl InboxService {
                 guard.remove(&key);
             }
         }
+    }
+
+    /// Atomically verifies no Sigo input has touched `(core_id, address)` since `since_ms`
+    /// and claims the handler slot before pressing answer keys (decision 0131).
+    pub(crate) fn try_claim_answer_handler(
+        &self,
+        core_id: &str,
+        address: &str,
+        holder: ControlHolder,
+        since_ms: Option<u64>,
+    ) -> Result<Option<InboxHandlerRecord>, ()> {
+        let key = format!("{core_id}\0{address}");
+        let mut guard = self.handlers.lock().expect("handlers lock");
+        if let Some(since) = since_ms
+            && guard.get(&key).is_some_and(|rec| rec.at >= since)
+        {
+            return Err(());
+        }
+        if guard.len() >= MAX_HANDLER_RECORDS
+            && !guard.contains_key(&key)
+            && let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, rec)| rec.at)
+                .map(|(k, _)| k.clone())
+        {
+            guard.remove(&oldest_key);
+        }
+        let previous = guard.insert(
+            key,
+            InboxHandlerRecord {
+                holder,
+                at: now_unix_ms(),
+                input: None,
+            },
+        );
+        Ok(previous)
+    }
+
+    /// Credits Chat input so subsequent stale checks know `holder` interacted with this terminal.
+    pub(crate) fn credit_chat_handler(&self, core_id: &str, address: &str, holder: ControlHolder) {
+        let _ = self.record_handler(
+            core_id,
+            address,
+            InboxHandlerRecord {
+                holder,
+                at: now_unix_ms(),
+                input: None,
+            },
+        );
     }
 
     /// Handles `InboxService/PreviewInbox` (ADR-0007 quick reply verification + trailing lines).
@@ -1559,7 +1618,16 @@ impl InboxService {
                     ));
                 }
             }
-            InboxQuickReplyInputKind::Keys | InboxQuickReplyInputKind::Unspecified => {
+            InboxQuickReplyInputKind::Keys => {
+                if !is_valid_quick_reply_keys(&input.keys) {
+                    return Err(Trailer::error(
+                        StatusCode::InvalidArgument,
+                        DOMAIN_CODE_INVALID_REQUEST,
+                        "Key sequence failed quick reply validation.",
+                    ));
+                }
+            }
+            InboxQuickReplyInputKind::Unspecified => {
                 return Err(Trailer::error(
                     StatusCode::InvalidArgument,
                     DOMAIN_CODE_INVALID_REQUEST,
@@ -1664,19 +1732,31 @@ impl InboxService {
             ));
         };
 
+        let recorded_input = if input_kind == InboxQuickReplyInputKind::Keys {
+            None
+        } else {
+            Some(input.clone())
+        };
         let previous_handler = self.record_handler(
             &request.reference.core_id,
             &request.reference.address,
             InboxHandlerRecord {
                 holder,
                 at: now_unix_ms(),
-                input: Some(input.clone()),
+                input: recorded_input,
             },
         );
 
         let input_opts = CoreRpcCallOptions {
             timeout: Some(CORE_INPUT_TIMEOUT),
             write: true,
+        };
+        let pressed = AtomicUsize::new(0);
+        let send_timeout = if input_kind == InboxQuickReplyInputKind::Keys {
+            QUICK_REPLY_TIMEOUT
+                + Duration::from_millis(ANSWER_KEY_PAUSE_MS * input.keys.len() as u64)
+        } else {
+            QUICK_REPLY_TIMEOUT
         };
         let send_fut = async {
             match input_kind {
@@ -1708,13 +1788,33 @@ impl InboxService {
                     )
                     .await
                     .map(|_| ()),
-                InboxQuickReplyInputKind::Keys | InboxQuickReplyInputKind::Unspecified => {
+                InboxQuickReplyInputKind::Keys => {
+                    for (idx, key) in input.keys.iter().enumerate() {
+                        if idx > 0 {
+                            tokio::time::sleep(Duration::from_millis(ANSWER_KEY_PAUSE_MS)).await;
+                        }
+                        session
+                            .call_typed::<_, KeysResult>(
+                                METHOD_TERMINAL_KEYS,
+                                &TerminalKeysParams {
+                                    caller: None,
+                                    keys: vec![key.clone()],
+                                    terminal: request.reference.address.clone(),
+                                },
+                                input_opts.clone(),
+                            )
+                            .await?;
+                        pressed.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Ok(())
+                }
+                InboxQuickReplyInputKind::Unspecified => {
                     unreachable!()
                 }
             }
         };
 
-        let send_res = tokio::time::timeout(QUICK_REPLY_TIMEOUT, send_fut).await;
+        let send_res = tokio::time::timeout(send_timeout, send_fut).await;
         match send_res {
             Err(_) => {
                 return Err(Trailer::error(
@@ -1723,7 +1823,9 @@ impl InboxService {
                     "Quick reply send timed out; outcome unknown.",
                 ));
             }
-            Ok(Err(err)) if err.is_write_outcome_unknown() => {
+            Ok(Err(err))
+                if err.is_write_outcome_unknown() || pressed.load(Ordering::Relaxed) > 0 =>
+            {
                 return Err(Trailer::error(
                     StatusCode::DeadlineExceeded,
                     DOMAIN_CODE_OUTCOME_UNKNOWN,

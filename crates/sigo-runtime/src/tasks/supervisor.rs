@@ -27,6 +27,8 @@ use herdr_client::types::{
 use sigo_store::open_query_only_existing;
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
+use super::asked::{prepare_run_chat_hook, press_run_keys, read_run_asked, shell_quote};
+use super::guardrails::RunAsked;
 use super::store::BotTerminalRef;
 use super::worktrees::{
     ActiveWorktreeEntry, BotWorktreeRegistry, remove_isolated_worktree, run_terminal_key,
@@ -233,13 +235,26 @@ impl RunSupervisor {
     ) -> Result<SpawnRunResult, String> {
         let session = self.ensure_connected_local_core().await?;
         let shell = default_login_shell();
+        let hook = if input
+            .command
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+        {
+            prepare_run_chat_hook(&input.agent_driver, &self.state_dir)
+        } else {
+            None
+        };
         let command = input
             .command
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
-            .unwrap_or_else(|| default_command_for_driver(&input.agent_driver, &input.title));
+            .unwrap_or_else(|| {
+                let extra = hook.as_ref().map(|h| h.args.as_slice()).unwrap_or(&[]);
+                default_command_for_driver(&input.agent_driver, &input.title, extra)
+            });
 
         let requested_cwd = input
             .cwd
@@ -283,6 +298,9 @@ impl RunSupervisor {
         labels.insert("sigo.bot_hidden".to_owned(), "1".to_owned());
         labels.insert(HERDR_SEEN_LABEL.to_owned(), "0".to_owned());
         labels.insert("sigo.name".to_owned(), terminal_name);
+        if let Some(ref h) = hook {
+            labels.insert(h.label_key.to_owned(), h.label_value.clone());
+        }
 
         let params = TerminalRunParams {
             argv: Some(vec![
@@ -358,6 +376,40 @@ impl RunSupervisor {
             tokio::time::timeout(CORE_RPC_TIMEOUT, session.terminal_send(params)).await,
             Ok(Ok(_))
         )
+    }
+
+    /// Presses answer keys one at a time (250 ms apart), then optionally types `text` + Enter.
+    pub async fn send_run_keys(
+        self: &Arc<Self>,
+        terminal: &BotTerminalRef,
+        keys: &[String],
+        text: Option<&str>,
+    ) -> bool {
+        let Ok(Some(session)) = self.find_core_session(&terminal.core_id).await else {
+            return false;
+        };
+        press_run_keys(&session, &terminal.address, keys, text).await
+    }
+
+    /// Reads the agent's own structured prompt from its conversation/hook for a blocked Run.
+    pub async fn read_run_asked(
+        self: &Arc<Self>,
+        core_id: &str,
+        address: &str,
+        blocked_message: Option<&str>,
+        blocked_at_ms: Option<i64>,
+    ) -> Option<(String, RunAsked)> {
+        let Ok(Some(session)) = self.find_core_session(core_id).await else {
+            return None;
+        };
+        read_run_asked(
+            &session,
+            &self.state_dir,
+            address,
+            blocked_message,
+            blocked_at_ms,
+        )
+        .await
     }
 
     /// Kills a supervised terminal and cleans up any tracked isolated Git worktree.
@@ -618,12 +670,14 @@ fn default_home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
-fn default_command_for_driver(driver: &str, title: &str) -> String {
-    let escaped = title.replace('\'', "'\\''");
+fn default_command_for_driver(driver: &str, title: &str, args: &[String]) -> String {
+    let mut parts: Vec<String> = args.iter().map(|a| shell_quote(a)).collect();
+    parts.push(shell_quote(title));
+    let escaped = parts.join(" ");
     match driver {
-        "codex" => format!("codex '{escaped}'"),
-        "opencode" => format!("opencode --prompt '{escaped}'"),
-        _ => format!("claude '{escaped}'"),
+        "codex" => format!("codex {escaped}"),
+        "opencode" => format!("opencode --prompt {}", shell_quote(title)),
+        _ => format!("claude {escaped}"),
     }
 }
 

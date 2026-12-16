@@ -34,8 +34,10 @@ use tokio::sync::{Mutex as AsyncMutex, Notify};
 
 use super::catalog::{
     PROVIDER_PROBE_ERROR_CODES, get_coding_plan_setup, get_model_provider, is_listed_provider,
-    is_valid_mode, is_valid_protocol, pick_recommended_coding_cli, undiscovered_host_runtimes,
+    is_valid_effort, is_valid_mode, is_valid_protocol, pick_recommended_coding_cli,
+    undiscovered_host_runtimes,
 };
+use super::choices::read_coding_plan_choices;
 use super::discovery::probe_host_runtimes;
 use super::endpoint_guard::{allow_loopback_custom_endpoints, read_provider_base_url_overrides};
 use super::probe::{
@@ -285,7 +287,7 @@ impl ModelAccessServiceState {
             bot_models,
             readiness,
             quota_windows,
-            coding_plan_choices: Vec::new(),
+            coding_plan_choices: read_coding_plan_choices(),
         })
     }
 
@@ -1353,6 +1355,9 @@ fn validate_slot_target(target: &ModelSlotTarget) -> Result<(), Trailer> {
     }
     if !target.cli_kind.is_empty() && get_coding_plan_setup(&target.cli_kind).is_none() {
         return Err(invalid_request("Invalid cliKind in model slot target."));
+    }
+    if !target.effort.is_empty() && !is_valid_effort(&target.effort) {
+        return Err(invalid_request("Invalid effort in model slot target."));
     }
     Ok(())
 }

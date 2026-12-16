@@ -5,6 +5,31 @@ use sigo_protocol::model_access::v1::DetectedCliAgent;
 
 pub const CLI_SUBSCRIPTION_KINDS: &[&str] = &["claude-code", "codex", "antigravity"];
 
+/// Canonical default model ID for coding plan targets (decision 0137).
+pub const CODING_PLAN_DEFAULT_MODEL_ID: &str = "default";
+
+/// Legacy placeholder model IDs stored before coding plans supported explicit model selection.
+pub const LEGACY_CODING_PLAN_MODEL_IDS: &[&str] =
+    &["claude-sonnet-4-5", "gpt-5-codex", "antigravity-pro"];
+
+/// Normalizes legacy coding plan placeholder IDs to `"default"`.
+pub fn coding_plan_model_id(model_id: &str) -> &str {
+    if LEGACY_CODING_PLAN_MODEL_IDS.contains(&model_id) {
+        CODING_PLAN_DEFAULT_MODEL_ID
+    } else {
+        model_id
+    }
+}
+
+/// Validates a coding plan thinking effort value (`^\w{1,32}$`).
+pub fn is_valid_effort(effort: &str) -> bool {
+    !effort.is_empty()
+        && effort.len() <= 32
+        && effort
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 pub const LISTED_MODEL_PROVIDER_IDS: &[&str] = &[
     "anthropic",
     "openai",
@@ -78,7 +103,7 @@ pub const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
         binaries: &["claude"],
         login_status_args: "auth status",
         brain_adapter_kind: "claude-agent-sdk",
-        default_model_id: "claude-sonnet-4-5",
+        default_model_id: CODING_PLAN_DEFAULT_MODEL_ID,
     },
     CodingPlanSetup {
         id: "codex",
@@ -89,7 +114,7 @@ pub const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
         binaries: &["codex"],
         login_status_args: "login status",
         brain_adapter_kind: "codex-app-server",
-        default_model_id: "gpt-5-codex",
+        default_model_id: CODING_PLAN_DEFAULT_MODEL_ID,
     },
     CodingPlanSetup {
         id: "antigravity",
@@ -100,7 +125,7 @@ pub const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
         binaries: &["agy", "antigravity"],
         login_status_args: "login --status",
         brain_adapter_kind: "antigravity-acp",
-        default_model_id: "antigravity-pro",
+        default_model_id: CODING_PLAN_DEFAULT_MODEL_ID,
     },
 ];
 
@@ -293,4 +318,32 @@ pub fn undiscovered_host_runtimes(now_ms: i64) -> Vec<DetectedCliAgent> {
             updated_at: now_ms,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_coding_plan_model_ids_normalize_to_default() {
+        for legacy in ["claude-sonnet-4-5", "gpt-5-codex", "antigravity-pro"] {
+            assert_eq!(coding_plan_model_id(legacy), "default");
+        }
+        assert_eq!(coding_plan_model_id("opus"), "opus");
+        assert_eq!(coding_plan_model_id("default"), "default");
+    }
+
+    #[test]
+    fn effort_validation_accepts_only_short_plain_words() {
+        for valid in ["low", "medium", "high", "xhigh", "max", "none", "level_2"] {
+            assert!(is_valid_effort(valid), "expected valid effort: {valid}");
+        }
+        let too_long = "a".repeat(33);
+        for invalid in ["", "high --yolo", "\"x\"", "low-med", too_long.as_str()] {
+            assert!(
+                !is_valid_effort(invalid),
+                "expected invalid effort: {invalid}"
+            );
+        }
+    }
 }

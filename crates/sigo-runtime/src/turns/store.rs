@@ -2274,7 +2274,44 @@ fn validate_card_answer(kind: &str, payload: &Value, answer: &Value) -> Result<(
                     Ok(())
                 }
             }
-            _ => Err("Question answer kind must be 'option' or 'text'.".to_owned()),
+            Some("picks") => {
+                let Some(questions) = payload.get("questions").and_then(Value::as_array) else {
+                    return Err("Picks do not answer every question.".to_owned());
+                };
+                let Some(picks) = obj.get("picks").and_then(Value::as_array) else {
+                    return Err("Picks do not answer every question.".to_owned());
+                };
+                if questions.is_empty() || picks.len() != questions.len() {
+                    return Err("Picks do not answer every question.".to_owned());
+                }
+                for (index, question) in questions.iter().enumerate() {
+                    let Some(picked) = picks.get(index).and_then(Value::as_array) else {
+                        return Err("Picks do not answer every question.".to_owned());
+                    };
+                    let multiple = question.get("multiple").and_then(Value::as_bool) == Some(true);
+                    if picked.is_empty() || (!multiple && picked.len() != 1) {
+                        return Err("Picks do not answer every question.".to_owned());
+                    }
+                    let valid_keys: std::collections::HashSet<&str> = question
+                        .get("options")
+                        .and_then(Value::as_array)
+                        .map(|opts| {
+                            opts.iter()
+                                .filter(|o| o.get("typed").and_then(Value::as_bool) != Some(true))
+                                .filter_map(|o| o.get("key").and_then(Value::as_str))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if !picked
+                        .iter()
+                        .all(|k| k.as_str().is_some_and(|s| valid_keys.contains(s)))
+                    {
+                        return Err("Picks do not answer every question.".to_owned());
+                    }
+                }
+                Ok(())
+            }
+            _ => Err("Question answer kind must be 'option', 'text', or 'picks'.".to_owned()),
         },
         "delivery" => match obj.get("decision").and_then(Value::as_str) {
             Some("approve_merge" | "request_changes") => Ok(()),

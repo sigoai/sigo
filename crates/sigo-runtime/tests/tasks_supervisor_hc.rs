@@ -240,11 +240,10 @@ time.sleep(0.15)
 osc("blocked", "Chrome also fails intermittently on repro. Fix only Safari this time, or both?", "question")
 log.write("STEP2=" + sys.stdin.readline().strip() + "\n")
 log.write("STEP3=" + sys.stdin.readline().strip() + "\n")
-log.write("STEP4=" + sys.stdin.readline().strip() + "\n")
 osc("working", "Applying")
 time.sleep(0.15)
 osc("blocked", "Ready to run git merge origin/main and push to main?", "question")
-log.write("STEP5=" + sys.stdin.readline().strip() + "\n")
+log.write("STEP4=" + sys.stdin.readline().strip() + "\n")
 osc("done", "Finished")
 time.sleep(0.15)
 sys.exit(0)
@@ -347,7 +346,7 @@ sys.exit(0)
     let inbox_entry: Value = serde_json::from_str(&inbox.entries_json[0]).unwrap();
     assert_eq!(inbox_entry["inboxGroup"], "attention");
 
-    // 6. Correct delegated answer (STEP2), send quoted reply to Question card (STEP3), answer option 1 (STEP4).
+    // 6. Correct delegated answer (STEP2), send quoted reply to Question card (STEP3, settles card).
     let corr: CorrectDelegatedAnswerResponse = rpc
         .unary(
             METHOD_BOTS_CORRECT_DELEGATED,
@@ -370,7 +369,7 @@ sys.exit(0)
                 card_id: question_card_id.clone(),
                 text: "Safari only please".to_owned(),
                 operation_id: "op_reply_1".to_owned(),
-                device_label: String::new(),
+                device_label: "Mac".to_owned(),
             },
             Default::default(),
         )
@@ -378,6 +377,7 @@ sys.exit(0)
         .unwrap();
     assert!(reply.routed_to_terminal);
 
+    // Decision 0141: quoting a reply to an open question card settles it immediately.
     let ans_q: AnswerDecisionCardResponse = rpc
         .unary(
             METHOD_BOTS_ANSWER_DECISION,
@@ -386,9 +386,8 @@ sys.exit(0)
                 card_id: question_card_id,
                 expected_version: 1,
                 answer_json: serde_json::json!({
-                    "kind": "option",
-                    "optionKey": "1",
-                    "label": "Proceed with recommended option"
+                    "kind": "text",
+                    "text": "Late duplicate"
                 })
                 .to_string(),
                 device_label: "Mac".to_owned(),
@@ -397,8 +396,8 @@ sys.exit(0)
         )
         .await
         .unwrap();
-    assert!(ans_q.ok);
-    assert!(!ans_q.task_json.is_empty());
+    assert!(!ans_q.ok);
+    assert_eq!(ans_q.reason, "already_settled");
 
     // 7. Wait for merge_main Guardrail DecisionCard.
     let guardrail_card_id = poll_until(Duration::from_secs(15), || {
@@ -501,8 +500,7 @@ sys.exit(0)
         log_text.contains("STEP3=Safari only please"),
         "transcript: {log_text}"
     );
-    assert!(log_text.contains("STEP4=1"), "transcript: {log_text}");
-    assert!(log_text.contains("STEP5=y"), "transcript: {log_text}");
+    assert!(log_text.contains("STEP4=y"), "transcript: {log_text}");
 
     // Mark Task #1 read & update Bot policy.
     let task1_id = task1["id"].as_str().unwrap().to_owned();

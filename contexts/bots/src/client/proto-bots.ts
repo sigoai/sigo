@@ -248,6 +248,7 @@ export async function callProtoBotRoute(
     }
     if (path === BOT_API_PATHS.replyDecision) {
       const req = replyDecisionCardRequestSchema.parse(body);
+      const deviceLabel = typeof body.deviceLabel === "string" ? body.deviceLabel : "";
       const resp = await rpc.unary(
         BotsService.method.replyDecisionCard,
         {
@@ -255,6 +256,7 @@ export async function callProtoBotRoute(
           cardId: req.cardId,
           text: req.text,
           operationId: req.operationId,
+          deviceLabel,
         },
         callOptions,
       );

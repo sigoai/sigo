@@ -132,17 +132,22 @@ pub fn is_default_model_placeholder(adapter: &str, model_id: &str) -> bool {
 pub fn build_cli_args(
     adapter: &str,
     model_id: &str,
+    effort: Option<&str>,
     mode_delta: bool,
     cli_session_id: Option<&str>,
     mcp_config_path: Option<&Path>,
     prompt: &str,
 ) -> Vec<String> {
     match adapter {
-        "claude-agent-sdk" => {
-            build_claude_args(model_id, mode_delta, cli_session_id, mcp_config_path)
-        }
-        "codex-app-server" => build_codex_args(model_id, mode_delta, cli_session_id),
-        _ => build_antigravity_args(model_id, mode_delta, cli_session_id, prompt),
+        "claude-agent-sdk" => build_claude_args(
+            model_id,
+            effort,
+            mode_delta,
+            cli_session_id,
+            mcp_config_path,
+        ),
+        "codex-app-server" => build_codex_args(model_id, effort, mode_delta, cli_session_id),
+        _ => build_antigravity_args(model_id, effort, mode_delta, cli_session_id, prompt),
     }
 }
 
@@ -273,6 +278,7 @@ pub async fn invoke_coding_plan_cli(
     adapter: &str,
     executable_path: &str,
     model_id: &str,
+    effort: Option<&str>,
     deadlines: CliTurnDeadlines,
     mcp_executor: Option<Arc<dyn McpToolExecutor>>,
     event_tx: mpsc::UnboundedSender<ProviderStreamEvent>,
@@ -299,6 +305,7 @@ pub async fn invoke_coding_plan_cli(
     let args = build_cli_args(
         adapter,
         model_id,
+        effort,
         req.mode_delta,
         req.cli_session_id.as_deref(),
         mcp_bridge.as_ref().map(|b| b.config_path.as_path()),

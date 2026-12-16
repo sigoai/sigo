@@ -421,22 +421,23 @@ ADR-0072 also introduces behaviors with no TypeScript equivalent. Add these case
 - Reading or migrating any TypeScript daemon state. Users link their Computers and approve their devices again.
 - The oRPC native protocol and the JSON HTTP route shapes. The Rust daemon keeps their behavior, not their wire format.
 
-## 9. Cutover Re-audit Against `main` HEAD (`82596c27`)
+## 10. Post-Cutover `origin/main` Reconciliation (`178330c2..d91f2357`)
 
-Before deleting `apps/cli`, `apps/host-daemon`, and `packages/hc-rpc` in `SIGO-874`, all single sources listed in [Method](#method) (`nativeProtocolContract`, HTTP route tables, stream channels, CLI command tree, background jobs, and context server code) were diffed across `178330c2..82596c27` (`main` HEAD).
+Before deleting `apps/cli`, `apps/host-daemon`, and `packages/hc-rpc` in `SIGO-874`, all single sources listed in [Method](#method) (`nativeProtocolContract`, HTTP route tables, stream channels, CLI command tree, background jobs, and context server code) were diffed across `178330c2..82596c27` (`main` HEAD), and then re-audited through `origin/main` HEAD `d91f2357` during the `origin/main` integration merge on `feat/sigo-818-rust-rewrite`.
 
 ### Reconciled in Rust (`feat/sigo-818-rust-rewrite`)
 
 - **macOS LaunchAgent interactive QoS (`82596c27`)**: `crates/sigo-daemon/src/service.rs` writes `<key>ProcessType</key><string>Interactive</string>` on macOS LaunchAgents and repairs legacy definitions via `ensure_interactive_definition` on `install`, `start`, and `restart`.
 - **Idempotent legacy cutover (`SIGO-874`, ADR-0072)**: Rust `sigo daemon install` and `sigo update --bootstrap` idempotently unregister legacy TypeScript `sh.sigo.daemon.*` LaunchAgents (macOS) and systemd user units + `default.target.wants` symlinks (Linux) without affecting `sh.sigo.host.*` services or Computer quota, and print clear `sigo computer link` / `sigo device approve` guidance.
 - **Hidden couplings migrated and deleted**: `apps/relay`, `apps/desktop`, `tooling/dev`, `tooling/check/measure-cli-completion.mjs`, `contexts/environment`, and all `SPEC_SERVER_IMPORT_ALLOWLIST` E2E specs were migrated off `apps/cli`, `apps/host-daemon`, and `packages/hc-rpc`; `SPEC_SERVER_IMPORT_ALLOWLIST` and all protocol build switches (`VITE_SIGO_DAEMON_PROTOCOL`, `EXPO_PUBLIC_SIGO_DAEMON_PROTOCOL`, `SIGO_TEST_DAEMON_PROTOCOL`) were deleted.
+- **Documents v4 (`SIGO-787`..`SIGO-800`, `94d65e80` et al.)**: `blockId`-addressed CLI document edits (`sigo document edit --block ...`), `delete` / `restore` / `trash` commands, and workspace replica document sync ported into `crates/sigo`, `crates/sigo-daemon`, and `crates/sigo-store`.
+- **Sub-tasks & task labels/explainers audit (`178330c2..d91f2357`)**: Workspace replica sub-task storage (`parent_id`), CLI `task` sub-task flags/rendering, and audit confirming explainer/task-label changes required no extra daemon wire surface.
+- **Pane rename layout intent (`e8ed5210`, `94276b5c`, `SIGO-875` / `SIGO-881`)**: `rename-pane` layout intent ported across `layout.proto`, `crates/sigo-daemon/src/layout.rs`, and client codecs.
+- **Reconnect takeover diagnostics (`d4364cff`)**: Terminal reconnect takeover timeout and structured diagnostic logging reconciled in `crates/sigo-daemon`.
+- **Coding plan choices & Bot `effort` (`5034c6a0`, PR #35)**: `ModelSlotTarget.effort` persistence/validation, `GetOverviewResponse.coding_plan_choices` discovery (`has_efforts`/`efforts`), legacy model ID -> `"default"` normalization, and Claude/Codex/Antigravity CLI effort flags ported into `crates/sigo-runtime` and Web client codecs.
+- **Chat / Bot interactive answer & Quick reply keys (`0d704e22`, `bc08d340`, PR #37)**:
+  - Quick reply key sequences (`INBOX_QUICK_REPLY_INPUT_KIND_KEYS`, 1..=48 allowlisted keys with 250 ms inter-key pause) in `crates/sigo-daemon/src/agents/inbox_service.rs` and `contexts/terminals/src/client/`.
+  - Conversations `answer` op (`AnswerQuestion`, `AnsweredEvent`, `AnswerFailedEvent`), multi-question `ask` (`AskQuestion`, `AskOption.keys`, `MessageEntry.ask`), `PermissionEntry.files` (`files`/`has_files`), Claude `PermissionRequest` hook (`CLAUDE_CHAT_LABEL`), and Codex Plan-mode/async questions in `crates/sigo-daemon/src/conversations/` and `contexts/conversations/src/client/`.
+  - Bot Run `read_run_asked` / `press_run_keys`, multi-question `picks` answers, guardrail `approveKeys`/`declineKeys`, `reply_decision` settling open `question` cards with `device_label`, and `!option.typed` push button filtering in `crates/sigo-runtime/src/{tasks,turns}/`, `crates/sigo-daemon/src/notifications/bot_push.rs`, and `contexts/bots/src/client/proto-bots.ts`.
 
-### Post-Branch `main` Feature Deltas to Reconcile on `main` Integration Merge
-
-The following five feature trains landed on `main` after branch-point `178330c2` together with their client/contract changes (those client/contract changes are not yet present on `feat/sigo-818-rust-rewrite`). They are explicitly cataloged here so the integration merge into `main` reconciles them cleanly without silent regression:
-
-1. **Documents v4 (`SIGO-787`..`SIGO-800`, `94d65e80` et al.)**: `blockId`-addressed CLI document edits and soft-delete/Trash operations in `workspace-document-command.ts` and `workspace-replica-documents.ts`.
-2. **Coding plan choices & Bot effort (`5034c6a0`, PR #35)**: `codingPlanChoices` in Model Access `overview` and optional `effort` field on Bot model targets.
-3. **Reconnect takeover diagnostics (`d4364cff`)**: terminal reconnect takeover timeout fix and structured diagnostic logging.
-4. **Chat / Bot interactive answer (`0d704e22`, `bc08d340`, PR #37)**: `answer` operation, Quick reply `keys`, `CLAUDE_CHAT_LABEL` `PermissionRequest` hook, and `bot-run-asked` handling.
-5. **Pane rename layout intent (`e8ed5210`, `94276b5c`, `SIGO-875` / `SIGO-881`)**: `rename-pane` layout intent across layout contract, Web/Desktop/Mobile clients, and daemon layout handler.
+All post-`178330c2` `origin/main` deltas through `d91f2357` have been reconciled and ported into Rust.

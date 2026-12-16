@@ -6,6 +6,7 @@ pub mod budget;
 pub mod claude;
 pub mod codex;
 pub mod commands;
+pub mod hooks;
 pub mod images;
 pub mod rpc;
 pub mod tail;
@@ -22,6 +23,37 @@ pub const ANTIGRAVITY_APP: &str = "antigravity";
 pub const AGY_BRIDGE_APP: &str = "agy";
 /// Label attached to Codex terminals launched by Sigo with the SessionStart/PermissionRequest hook.
 pub const CODEX_CHAT_LABEL: &str = "sigo.codex-chat";
+/// Label attached to Claude Code terminals launched by Sigo with the PermissionRequest hook.
+pub const CLAUDE_CHAT_LABEL: &str = "sigo.claude-chat";
+
+/// Maximum keys one conversation `answer` request may press (decision 0131).
+pub const ANSWER_MAX_KEYS: usize = 4;
+/// Maximum questions carried in one `ConversationAsk` (decision 0141).
+pub const ASK_MAX_QUESTIONS: usize = 8;
+/// Maximum files listed in one `PermissionEntry` (decision 0141).
+pub const PERMISSION_MAX_FILES: usize = 50;
+/// Allowlisted keys for conversation `answer` (`QUICK_REPLY_KEYS + ["shift+left"]`).
+pub const ANSWER_KEYS: &[&str] = &[
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "enter",
+    "esc",
+    "shift+left",
+];
+
+/// Validates the key list of a conversation `answer` request (`1..=4` allowlisted keys).
+pub fn is_valid_answer_keys(keys: &[String]) -> bool {
+    !keys.is_empty()
+        && keys.len() <= ANSWER_MAX_KEYS
+        && keys.iter().all(|key| ANSWER_KEYS.contains(&key.as_str()))
+}
 
 /// Entries returned when a conversation is opened.
 pub const CONVERSATIONS_OPEN_LATEST_COUNT: usize = 200;

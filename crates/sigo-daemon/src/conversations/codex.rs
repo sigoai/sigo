@@ -1,6 +1,7 @@
 //! Codex SessionStart/PermissionRequest hook reading, rollout JSONL parsing,
 //! paginated fork base history, and live conversation feed (ADR-0012, decision 0131, SIGO-845).
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -9,18 +10,21 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use sigo_protocol::conversations::v1::{
-    ConversationEntry, MessageEntry, MessageKind, NoticeEntry, NoticeTone, PermissionEntry,
-    PermissionOption, ThinkingEntry, ToolCallEntry, ToolHunk, ToolKind, ToolResultEntry,
-    ToolResultStatus, UnavailableReason, conversation_entry,
+    AskOption, ConversationAsk, ConversationEntry, MessageEntry, MessageKind, NoticeEntry,
+    NoticeTone, PermissionEntry, PermissionFile, PermissionFileChange, PermissionOption,
+    ThinkingEntry, ToolCallEntry, ToolHunk, ToolKind, ToolResultEntry, ToolResultStatus,
+    UnavailableReason, conversation_entry,
 };
 use tokio::sync::{mpsc, watch};
 
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
 use crate::conversations::claude::{
-    FeedEvent, OpenFeed, TOOL_OUTPUT_MAX_CHARS, cut_output, first_string_value, format_unix_ms_iso,
-    input_lines, kept_hunks, now_iso_utc, version_within,
+    FeedEvent, OpenFeed, TOOL_OUTPUT_MAX_CHARS, TOOL_OUTPUT_MAX_LINES, cut_output,
+    first_string_value, format_unix_ms_iso, input_lines, kept_hunks, now_iso_utc,
+    parse_ask_question, version_within,
 };
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
+use crate::conversations::{ASK_MAX_QUESTIONS, PERMISSION_MAX_FILES};
 
 const MAX_BASE_DEPTH: usize = 8;
 const DECLINE_TEXT: &str = "No, and tell Codex what to do differently";
@@ -29,7 +33,6 @@ const NETWORK_PREFIX: &str = "network-access ";
 const IGNORED_CODEX_RECORDS: &[&str] = &[
     "session_meta",
     "turn_context",
-    "response_item",
     "compacted",
     "token_usage_record",
     "world_state",
@@ -259,9 +262,11 @@ pub fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<Conversat
     entries
 }
 
-/// Stateful per-rollout Codex JSONL line parser (tracks `cwd` from `session_meta`).
+/// Stateful per-rollout Codex JSONL line parser (tracks `cwd` from `session_meta`
+/// and pending Plan-mode `request_user_input` call IDs).
 pub struct CodexLineParser {
     cwd: Option<String>,
+    asking: HashSet<String>,
 }
 
 impl Default for CodexLineParser {
@@ -272,7 +277,10 @@ impl Default for CodexLineParser {
 
 impl CodexLineParser {
     pub fn new() -> Self {
-        Self { cwd: None }
+        Self {
+            cwd: None,
+            asking: HashSet::new(),
+        }
     }
 
     pub fn parse(&mut self, line: &str) -> TranscriptLineResult {
@@ -291,6 +299,9 @@ impl CodexLineParser {
             && let Some(meta_cwd) = codex_session_meta(line).and_then(|m| m.cwd)
         {
             self.cwd = Some(meta_cwd);
+        }
+        if rec_type == "response_item" {
+            return codex_question_record(record.get("payload"), at, &mut self.asking);
         }
         if IGNORED_CODEX_RECORDS.contains(&rec_type) {
             return TranscriptLineResult::Ignored;
@@ -486,11 +497,12 @@ fn parse_codex_item(
             if text.is_empty() {
                 CodexItemParse::Entries(Vec::new())
             } else {
+                let shown = unwrap_question_reply(&text).unwrap_or(text);
                 CodexItemParse::Entries(vec![ConversationEntry {
                     kind: Some(conversation_entry::Kind::Message(MessageEntry {
                         id: id.to_owned(),
                         kind: MessageKind::User as i32,
-                        text,
+                        text: shown,
                         at,
                         usage: None,
                         continues: false,
@@ -504,6 +516,7 @@ fn parse_codex_item(
                 return CodexItemParse::Malformed;
             };
             let text = join_typed_text(content, "Text");
+            let ask = parse_codex_async_questions(item.get("questions"));
             if text.is_empty() {
                 CodexItemParse::Entries(Vec::new())
             } else {
@@ -515,7 +528,7 @@ fn parse_codex_item(
                         at,
                         usage: None,
                         continues: false,
-                        ask: None,
+                        ask,
                     })),
                 }])
             }
@@ -848,6 +861,267 @@ fn cut_ellipsis(text: &str, max: usize) -> String {
     }
 }
 
+/// Parses Codex's Plan-mode `request_user_input` `response_item` calls and outputs (decision 0141).
+fn codex_question_record(
+    payload: Option<&Value>,
+    at: Option<String>,
+    asking: &mut HashSet<String>,
+) -> TranscriptLineResult {
+    let Some(obj) = payload.and_then(Value::as_object) else {
+        return TranscriptLineResult::Ignored;
+    };
+    let Some(kind) = obj.get("type").and_then(Value::as_str) else {
+        return TranscriptLineResult::Ignored;
+    };
+    if kind == "function_call_output" {
+        let Some(call_id) = obj
+            .get("call_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty() && s.len() <= 256)
+        else {
+            return TranscriptLineResult::Ignored;
+        };
+        if !asking.remove(call_id) {
+            return TranscriptLineResult::Ignored;
+        }
+        return TranscriptLineResult::Entries {
+            entries: vec![ConversationEntry {
+                kind: Some(conversation_entry::Kind::ToolResult(ToolResultEntry {
+                    id: format!("{call_id}:output"),
+                    tool_use_id: call_id.to_owned(),
+                    status: ToolResultStatus::Done as i32,
+                    text: String::new(),
+                    line_count: 0,
+                    exit_code: None,
+                    first_line: None,
+                    total_lines: None,
+                    hunks: Vec::new(),
+                    has_hunks: false,
+                    added: None,
+                    removed: None,
+                    background: None,
+                    task_id: None,
+                    tool_count: None,
+                    has_duration_ms: false,
+                    duration_ms: 0,
+                    parent: None,
+                    at,
+                })),
+            }],
+            branch: None,
+        };
+    }
+    if kind != "function_call"
+        || obj.get("name").and_then(Value::as_str) != Some("request_user_input")
+    {
+        return TranscriptLineResult::Ignored;
+    }
+    let Some(call_id) = obj
+        .get("call_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && s.len() <= 256)
+    else {
+        return TranscriptLineResult::Ignored;
+    };
+    let Some(raw_args) = obj
+        .get("arguments")
+        .and_then(Value::as_str)
+        .filter(|s| s.len() <= 256 * 1024)
+    else {
+        return TranscriptLineResult::Ignored;
+    };
+    let Ok(Value::Object(args_obj)) = serde_json::from_str::<Value>(raw_args) else {
+        return TranscriptLineResult::Malformed;
+    };
+    let Some(raw_questions) = args_obj
+        .get("questions")
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+    else {
+        return TranscriptLineResult::Malformed;
+    };
+    let mut questions = Vec::new();
+    for raw_q in raw_questions.iter().take(ASK_MAX_QUESTIONS) {
+        let Some(q_obj) = raw_q.as_object() else {
+            return TranscriptLineResult::Malformed;
+        };
+        let Some(parsed) = parse_ask_question(q_obj) else {
+            return TranscriptLineResult::Malformed;
+        };
+        questions.push(parsed);
+    }
+    let Some(first) = questions.first().cloned() else {
+        return TranscriptLineResult::Malformed;
+    };
+    asking.insert(call_id.to_owned());
+    let several = questions.len() > 1;
+    let ask = ConversationAsk {
+        header: first.header,
+        question: first.question.clone(),
+        options: first.options,
+        several,
+        questions: if several { questions } else { Vec::new() },
+        start: Vec::new(),
+        next: Vec::new(),
+        submit: Vec::new(),
+    };
+    TranscriptLineResult::Entries {
+        entries: vec![ConversationEntry {
+            kind: Some(conversation_entry::Kind::ToolCall(ToolCallEntry {
+                id: call_id.to_owned(),
+                tool_use_id: call_id.to_owned(),
+                tool: ToolKind::Other as i32,
+                name: "request_user_input".to_owned(),
+                text: truncate_chars(&first.question, TOOL_OUTPUT_MAX_CHARS),
+                scope: None,
+                file: None,
+                input: Vec::new(),
+                has_input: false,
+                description: None,
+                agent_type: None,
+                ask: Some(ask),
+                parent: None,
+                at,
+                usage: None,
+            })),
+        }],
+        branch: None,
+    }
+}
+
+/// Parses Codex async `AgentMessage.questions` into `ConversationAsk` with `shift+left` keys (decision 0131).
+fn parse_codex_async_questions(raw: Option<&Value>) -> Option<ConversationAsk> {
+    let arr = raw?.as_array()?;
+    let first = arr.first()?.as_object()?;
+    let title = first.get("title")?.as_str()?;
+    if title.trim().is_empty() {
+        return None;
+    }
+    let raw_options: Vec<&str> = first
+        .get("options")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .take(16)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let several = arr.len() > 1 || raw_options.len() > 9;
+    let options = raw_options
+        .into_iter()
+        .enumerate()
+        .map(|(index, label)| AskOption {
+            label: truncate_chars(label, 512),
+            description: None,
+            keys: if several {
+                Vec::new()
+            } else {
+                vec!["shift+left".to_owned(), (index + 1).to_string()]
+            },
+        })
+        .collect();
+    Some(ConversationAsk {
+        header: None,
+        question: truncate_chars(title, 4096),
+        options,
+        several,
+        questions: Vec::new(),
+        start: Vec::new(),
+        next: Vec::new(),
+        submit: Vec::new(),
+    })
+}
+
+/// Unwraps Codex's `<send_user_message_question_reply>` JSON array into plain lines (decision 0131).
+fn unwrap_question_reply(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let inner = trimmed
+        .strip_prefix("<send_user_message_question_reply>")?
+        .strip_suffix("</send_user_message_question_reply>")?;
+    let arr = serde_json::from_str::<Value>(inner)
+        .ok()?
+        .as_array()?
+        .clone();
+    if arr.is_empty() {
+        return None;
+    }
+    let mut answers = Vec::with_capacity(arr.len());
+    for item in &arr {
+        let answer = item.as_object()?.get("answer")?.as_str()?;
+        answers.push(answer);
+    }
+    Some(answers.join("\n"))
+}
+
+fn parse_mcp_tool_name(tool: &str) -> Option<(&str, &str)> {
+    let rest = tool.strip_prefix("mcp__")?;
+    let sep = rest.find("__")?;
+    let server = &rest[..sep];
+    let name = &rest[sep + 2..];
+    (!server.is_empty() && !name.is_empty()).then_some((server, name))
+}
+
+/// Extracts touched files from Codex's `*** Begin Patch` text (decision 0141).
+pub fn codex_patch_files(patch: &str, cwd: Option<&str>) -> Vec<PermissionFile> {
+    let shown = |path: &str| -> String {
+        let rel = if let Some(c) = cwd
+            && let Some(rest) = path.strip_prefix(c).and_then(|r| r.strip_prefix('/'))
+        {
+            rest
+        } else {
+            path
+        };
+        cut_ellipsis(rel, 4096)
+    };
+    let mut files: Vec<PermissionFile> = Vec::new();
+    let mut budget = TOOL_OUTPUT_MAX_LINES;
+    for line in patch.split('\n') {
+        if let Some(rest) = line.strip_prefix("*** Add File: ") {
+            files.push(PermissionFile {
+                path: shown(rest.trim()),
+                change: PermissionFileChange::Add as i32,
+                move_to: None,
+                lines: Vec::new(),
+            });
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("*** Delete File: ") {
+            files.push(PermissionFile {
+                path: shown(rest.trim()),
+                change: PermissionFileChange::Delete as i32,
+                move_to: None,
+                lines: Vec::new(),
+            });
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("*** Update File: ") {
+            files.push(PermissionFile {
+                path: shown(rest.trim()),
+                change: PermissionFileChange::Update as i32,
+                move_to: None,
+                lines: Vec::new(),
+            });
+            continue;
+        }
+        let Some(file) = files.last_mut() else {
+            continue;
+        };
+        if let Some(rest) = line.strip_prefix("*** Move to: ") {
+            let trimmed = rest.trim();
+            if !trimmed.is_empty() {
+                file.move_to = Some(shown(trimmed));
+            }
+        } else if budget > 0 && (line.starts_with(['+', '-', ' ']) || line.starts_with("@@")) {
+            file.lines.push(truncate_chars(line, TOOL_OUTPUT_MAX_CHARS));
+            budget -= 1;
+        }
+    }
+    files.truncate(PERMISSION_MAX_FILES);
+    files
+}
+
 /// Converts a Codex PermissionRequest hook JSON report into a `PermissionEntry`.
 pub fn codex_permission_entry(
     json: &Value,
@@ -861,7 +1135,85 @@ pub fn codex_permission_entry(
     if obj.get("session_id").and_then(Value::as_str) != Some(session_id) {
         return None;
     }
-    if obj.get("tool_name").and_then(Value::as_str) != Some("Bash") {
+    let tool = obj.get("tool_name").and_then(Value::as_str)?;
+    if tool.len() > 256 {
+        return None;
+    }
+    let cwd = match obj.get("cwd") {
+        None => None,
+        Some(Value::String(s)) if s.len() <= 4096 => Some(s.as_str()),
+        Some(_) => return None,
+    };
+    let id = format!("codex-permission-{at_ms}");
+    let at = Some(format_unix_ms_iso(at_ms));
+
+    if tool == "apply_patch" {
+        let patch = obj
+            .get("tool_input")
+            .and_then(Value::as_object)
+            .and_then(|m| m.get("command"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())?;
+        let files = codex_patch_files(patch, cwd);
+        if files.is_empty() {
+            return None;
+        }
+        return Some(ConversationEntry {
+            kind: Some(conversation_entry::Kind::Permission(PermissionEntry {
+                id: id.clone(),
+                tool_use_id: id,
+                question: "Would you like to make the following edits?".to_owned(),
+                options: vec![
+                    PermissionOption {
+                        key: "1".to_owned(),
+                        text: "Yes, proceed".to_owned(),
+                    },
+                    PermissionOption {
+                        key: "2".to_owned(),
+                        text: "Yes, and don't ask again for these files".to_owned(),
+                    },
+                    PermissionOption {
+                        key: "3".to_owned(),
+                        text: DECLINE_TEXT.to_owned(),
+                    },
+                ],
+                escape: None,
+                command: None,
+                hunks: Vec::new(),
+                has_hunks: false,
+                added: None,
+                removed: None,
+                at,
+                files,
+                has_files: true,
+            })),
+        });
+    }
+
+    if let Some((server, mcp_tool)) = parse_mcp_tool_name(tool) {
+        return Some(ConversationEntry {
+            kind: Some(conversation_entry::Kind::Permission(PermissionEntry {
+                id: id.clone(),
+                tool_use_id: id,
+                question: cut_ellipsis(&format!("Allow {server} to run {mcp_tool}?"), 1024),
+                options: vec![PermissionOption {
+                    key: "1".to_owned(),
+                    text: "Allow".to_owned(),
+                }],
+                escape: Some("Cancel".to_owned()),
+                command: None,
+                hunks: Vec::new(),
+                has_hunks: false,
+                added: None,
+                removed: None,
+                at,
+                files: Vec::new(),
+                has_files: false,
+            })),
+        });
+    }
+
+    if tool != "Bash" {
         return None;
     }
     let tool_input = obj.get("tool_input")?.as_object()?;
@@ -871,7 +1223,6 @@ pub fn codex_permission_entry(
         .filter(|s| !s.is_empty())?;
     let description = tool_input.get("description").and_then(Value::as_str);
     let network = description.and_then(|d| d.strip_prefix(NETWORK_PREFIX));
-    let id = format!("codex-permission-{at_ms}");
     let question = if let Some(target) = network {
         format!("Allow network access to {target}?")
     } else {
@@ -881,27 +1232,40 @@ pub fn codex_permission_entry(
             .unwrap_or("Run this command?")
             .to_owned()
     };
-    let option_text = if network.is_some() {
-        "Yes, just this once"
+    let options = if network.is_some() {
+        vec![
+            PermissionOption {
+                key: "1".to_owned(),
+                text: "Yes, just this once".to_owned(),
+            },
+            PermissionOption {
+                key: "2".to_owned(),
+                text: "Yes, and allow this host for this conversation".to_owned(),
+            },
+            PermissionOption {
+                key: "3".to_owned(),
+                text: "Yes, and allow this host in the future".to_owned(),
+            },
+        ]
     } else {
-        "Yes, proceed"
+        vec![PermissionOption {
+            key: "1".to_owned(),
+            text: "Yes, proceed".to_owned(),
+        }]
     };
     Some(ConversationEntry {
         kind: Some(conversation_entry::Kind::Permission(PermissionEntry {
             id: id.clone(),
             tool_use_id: id,
             question: cut_ellipsis(&question, 1024),
-            options: vec![PermissionOption {
-                key: "1".to_owned(),
-                text: option_text.to_owned(),
-            }],
+            options,
             escape: Some(DECLINE_TEXT.to_owned()),
             command: Some(cut_ellipsis(command, 4096)),
             hunks: Vec::new(),
             has_hunks: false,
             added: None,
             removed: None,
-            at: Some(format_unix_ms_iso(at_ms)),
+            at,
             files: Vec::new(),
             has_files: false,
         })),
@@ -1182,5 +1546,100 @@ mod tests {
         let reports = Path::new("/tmp/codex-chat");
         assert!(codex_report_path(reports, "../escape").is_none());
         assert!(codex_report_path(reports, "019b0000-0000-7000-8000-000000000012").is_some());
+    }
+
+    #[test]
+    fn parses_codex_apply_patch_permission_with_files_and_mcp_permission() {
+        let patch = serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "session_id": "sess-1",
+            "cwd": "/work/repo",
+            "tool_name": "apply_patch",
+            "tool_input": {
+                "command": "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n-old\n+new1\n+new2\n*** Add File: src/extra.rs\n+hello\n*** End Patch"
+            }
+        });
+        let entry = codex_permission_entry(&patch, "sess-1", 1_700_000_000_000).unwrap();
+        match entry.kind {
+            Some(conversation_entry::Kind::Permission(p)) => {
+                assert_eq!(p.question, "Would you like to make the following edits?");
+                assert!(p.has_files);
+                assert_eq!(p.files.len(), 2);
+                assert_eq!(p.files[0].path, "src/lib.rs");
+                assert_eq!(p.files[0].change, PermissionFileChange::Update as i32);
+                assert_eq!(p.files[0].lines, vec!["@@", "-old", "+new1", "+new2"]);
+                assert_eq!(p.files[1].path, "src/extra.rs");
+                assert_eq!(p.files[1].change, PermissionFileChange::Add as i32);
+                assert_eq!(p.files[1].lines, vec!["+hello"]);
+            }
+            other => panic!("expected Permission, got {other:?}"),
+        }
+
+        let mcp = serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "session_id": "sess-1",
+            "tool_name": "mcp__github__list_prs",
+            "tool_input": { "repo": "sigo" }
+        });
+        let entry = codex_permission_entry(&mcp, "sess-1", 1_700_000_000_000).unwrap();
+        match entry.kind {
+            Some(conversation_entry::Kind::Permission(p)) => {
+                assert_eq!(p.question, "Allow github to run list_prs?");
+                assert_eq!(p.options.len(), 1);
+                assert_eq!(p.escape.as_deref(), Some("Cancel"));
+            }
+            other => panic!("expected Permission, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_codex_plan_mode_request_user_input_and_async_agent_questions() {
+        let mut parser = CodexLineParser::new();
+        let req_line = r#"{"type":"response_item","payload":{"type":"function_call","name":"request_user_input","call_id":"call-1","arguments":"{\"questions\":[{\"header\":\"Scope\",\"question\":\"Which package?\",\"options\":[{\"label\":\"Web\"},{\"label\":\"Mobile\"}]}]}"}}"#;
+        let TranscriptLineResult::Entries { entries, .. } = parser.parse(req_line) else {
+            panic!("expected tool_call for request_user_input");
+        };
+        assert_eq!(entries.len(), 1);
+        match entries[0].kind.as_ref() {
+            Some(conversation_entry::Kind::ToolCall(tc)) => {
+                assert_eq!(tc.tool_use_id, "call-1");
+                let ask = tc.ask.as_ref().expect("ask payload");
+                assert_eq!(ask.header.as_deref(), Some("Scope"));
+                assert_eq!(ask.options.len(), 2);
+                assert_eq!(ask.options[0].label, "Web");
+            }
+            other => panic!("expected ToolCall, got {other:?}"),
+        }
+
+        let out_line = r#"{"type":"response_item","payload":{"type":"function_call_output","call_id":"call-1","output":"ok"}}"#;
+        let TranscriptLineResult::Entries { entries, .. } = parser.parse(out_line) else {
+            panic!("expected tool_result for call-1");
+        };
+        assert_eq!(entries.len(), 1);
+
+        let async_q = r#"{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"a1","content":[{"type":"Text","text":"Need your choice"}],"questions":[{"title":"Pick one?","options":["Alpha","Beta"]}]}}}"#;
+        let TranscriptLineResult::Entries { entries, .. } = parser.parse(async_q) else {
+            panic!("expected agent message with ask");
+        };
+        match entries[0].kind.as_ref() {
+            Some(conversation_entry::Kind::Message(m)) => {
+                let ask = m.ask.as_ref().expect("message ask");
+                assert_eq!(ask.question, "Pick one?");
+                assert_eq!(ask.options[0].keys, vec!["shift+left", "1"]);
+                assert_eq!(ask.options[1].keys, vec!["shift+left", "2"]);
+            }
+            other => panic!("expected Message, got {other:?}"),
+        }
+
+        let reply_line = r#"{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"u2","content":[{"type":"text","text":"<send_user_message_question_reply>[{\"answer\":\"Alpha\"}]</send_user_message_question_reply>"}]}}}"#;
+        let TranscriptLineResult::Entries { entries, .. } = parser.parse(reply_line) else {
+            panic!("expected unwrapped user reply");
+        };
+        match entries[0].kind.as_ref() {
+            Some(conversation_entry::Kind::Message(m)) => {
+                assert_eq!(m.text, "Alpha");
+            }
+            other => panic!("expected Message, got {other:?}"),
+        }
     }
 }

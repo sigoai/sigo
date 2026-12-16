@@ -10,12 +10,63 @@ use sigo_protocol::bots::v1::BotGuardrailRule;
 
 use crate::presets::{DEFAULT_MAX_RUN_DURATION_MS, create_default_bot_guardrails};
 
+/// Allowlisted keys a Bot Run terminal may press (`QUICK_REPLY_KEYS + ["tab"]`, decision 0141).
+pub const RUN_SEQUENCE_KEYS: &[&str] = &[
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "enter", "esc", "tab",
+];
+
+pub fn is_valid_run_sequence_key(key: &str) -> bool {
+    RUN_SEQUENCE_KEYS.contains(&key)
+}
+
 /// Structured quick-reply option attached to a `Question` DecisionCard.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuestionDecisionOption {
     pub key: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<bool>,
+}
+
+/// One of several questions carried by a multi-question `Question` DecisionCard (decision 0141).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionDecisionQuestion {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    pub question: String,
+    pub options: Vec<QuestionDecisionOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiple: Option<bool>,
+}
+
+/// Structured prompt read from a Run's own agent conversation (decision 0141).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunAsked {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    pub options: Vec<QuestionDecisionOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub questions: Option<Vec<QuestionDecisionQuestion>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submit: Option<Vec<String>>,
+}
+
+/// What a settled DecisionCard presses and/or types into its Run's terminal (decision 0141).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunAnswer {
+    pub keys: Option<Vec<String>>,
+    pub text: Option<String>,
 }
 
 /// Outcome of evaluating a coding terminal's `blocked` (`Needs you`) interruption against
@@ -30,6 +81,7 @@ pub enum RunInterruptionDecision {
     },
     Delegate {
         answer: String,
+        keys: Option<Vec<String>>,
         policy_reason: String,
     },
     Question {
@@ -62,32 +114,157 @@ pub fn normalize_guardrails(incoming: &[BotGuardrailRule]) -> Vec<BotGuardrailRu
     ordered
 }
 
-/// Formats a settled DecisionCard answer into the text line sent to the live coding terminal PTY.
-pub fn answer_to_terminal_text(card_kind: &str, answer: &Value) -> Option<String> {
+fn json_string_array(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Formats a settled DecisionCard answer into keys and/or text sent to the live coding terminal
+/// PTY (parity with `contexts/bots/src/application/bot-task-orchestrator-view.ts::answerToRun`).
+pub fn answer_to_run(card_kind: &str, payload: &Value, answer: &Value) -> Option<RunAnswer> {
     match card_kind {
         "question" => match answer.get("kind").and_then(Value::as_str) {
-            Some("option") => answer
-                .get("optionKey")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned),
-            Some("text") => answer
-                .get("text")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned),
+            Some("picks") => {
+                let questions = payload.get("questions")?.as_array()?;
+                let picks = answer.get("picks")?.as_array()?;
+                let start = json_string_array(payload.get("start"));
+                let next = json_string_array(payload.get("next"));
+                let submit = json_string_array(payload.get("submit"));
+
+                let mut keys = start;
+                for (index, question) in questions.iter().enumerate() {
+                    let picked_keys: Vec<&str> = picks
+                        .get(index)
+                        .and_then(Value::as_array)
+                        .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+                        .unwrap_or_default();
+                    if let Some(opts) = question.get("options").and_then(Value::as_array) {
+                        for opt in opts {
+                            if let Some(key) = opt.get("key").and_then(Value::as_str)
+                                && picked_keys.contains(&key)
+                            {
+                                keys.extend(json_string_array(opt.get("keys")));
+                            }
+                        }
+                    }
+                    if question.get("multiple").and_then(Value::as_bool) == Some(true) {
+                        keys.extend(next.iter().cloned());
+                    }
+                }
+                keys.extend(submit);
+                Some(RunAnswer {
+                    keys: Some(keys),
+                    text: None,
+                })
+            }
+            Some("option") => {
+                let option_key = answer.get("optionKey").and_then(Value::as_str)?;
+                let found_keys = payload
+                    .get("options")
+                    .and_then(Value::as_array)
+                    .and_then(|opts| {
+                        opts.iter()
+                            .find(|opt| opt.get("key").and_then(Value::as_str) == Some(option_key))
+                    })
+                    .and_then(|opt| opt.get("keys"))
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(ToOwned::to_owned)
+                            .collect::<Vec<_>>()
+                    })
+                    .filter(|v| !v.is_empty());
+                if let Some(keys) = found_keys {
+                    Some(RunAnswer {
+                        keys: Some(keys),
+                        text: None,
+                    })
+                } else {
+                    Some(RunAnswer {
+                        keys: None,
+                        text: Some(option_key.to_owned()),
+                    })
+                }
+            }
+            Some("text") => {
+                let text = answer.get("text").and_then(Value::as_str)?.to_owned();
+                let options = payload.get("options").and_then(Value::as_array);
+                let typed_opt = options.and_then(|opts| {
+                    opts.iter()
+                        .find(|opt| opt.get("typed").and_then(Value::as_bool) == Some(true))
+                        .or_else(|| {
+                            opts.iter()
+                                .find(|opt| opt.get("key").and_then(Value::as_str) == Some("esc"))
+                        })
+                });
+                if let Some(opt) = typed_opt {
+                    let keys = json_string_array(opt.get("keys"));
+                    if !keys.is_empty() {
+                        return Some(RunAnswer {
+                            keys: Some(keys),
+                            text: Some(text),
+                        });
+                    }
+                }
+                if payload.get("questions").and_then(Value::as_array).is_some() {
+                    Some(RunAnswer {
+                        keys: Some(vec!["esc".to_owned()]),
+                        text: Some(text),
+                    })
+                } else {
+                    Some(RunAnswer {
+                        keys: None,
+                        text: Some(text),
+                    })
+                }
+            }
             _ => None,
         },
         "guardrail" => match answer.get("decision").and_then(Value::as_str) {
-            Some("approve") => Some("y".to_owned()),
+            Some("approve") => {
+                let approve_keys = json_string_array(payload.get("approveKeys"));
+                if !approve_keys.is_empty() {
+                    Some(RunAnswer {
+                        keys: Some(approve_keys),
+                        text: None,
+                    })
+                } else {
+                    Some(RunAnswer {
+                        keys: None,
+                        text: Some("y".to_owned()),
+                    })
+                }
+            }
             Some("reject") => {
                 let note = answer
                     .get("note")
                     .and_then(Value::as_str)
                     .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                Some(match note {
-                    Some(n) => format!("n\n{n}"),
-                    None => "n".to_owned(),
-                })
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+                let decline_keys = json_string_array(payload.get("declineKeys"));
+                if !decline_keys.is_empty() {
+                    Some(RunAnswer {
+                        keys: Some(decline_keys),
+                        text: note,
+                    })
+                } else {
+                    Some(RunAnswer {
+                        keys: None,
+                        text: Some(match note {
+                            Some(n) => format!("n\n{n}"),
+                            None => "n".to_owned(),
+                        }),
+                    })
+                }
             }
             _ => None,
         },
@@ -103,6 +280,7 @@ pub fn evaluate_run_interruption(
     prompt_text: &str,
     run_elapsed_ms: i64,
     action_command: Option<&str>,
+    asked: Option<&RunAsked>,
 ) -> RunInterruptionDecision {
     let prompt = prompt_text.trim();
     let command = extract_command_excerpt(prompt, action_command);
@@ -172,16 +350,41 @@ pub fn evaluate_run_interruption(
     }
 
     // 2. Apply AutonomyLevel for non-guardrail prompts.
-    if autonomy_level == "ask_everything" {
+    let options = asked
+        .map(|a| a.options.clone())
+        .unwrap_or_else(|| extract_quick_options(prompt));
+    let several = asked.is_some_and(|a| a.questions.is_some());
+    if autonomy_level == "ask_everything" || several {
         return RunInterruptionDecision::Question {
             prompt: prompt.to_owned(),
-            options: extract_quick_options(prompt),
+            options,
         };
     }
 
+    let first_non_typed = asked.and_then(|a| {
+        a.options
+            .iter()
+            .find(|opt| opt.typed != Some(true) && opt.key != "esc")
+    });
+    let delegated_keys = first_non_typed.and_then(|opt| {
+        opt.keys
+            .clone()
+            .or_else(|| is_valid_run_sequence_key(&opt.key).then(|| vec![opt.key.clone()]))
+    });
+    if asked.is_some() && delegated_keys.is_none() {
+        return RunInterruptionDecision::Question {
+            prompt: prompt.to_owned(),
+            options,
+        };
+    }
+    let delegated_answer = first_non_typed
+        .map(|opt| opt.label.clone())
+        .unwrap_or_else(|| "yes".to_owned());
+
     if autonomy_level == "all_except_guardrails" {
         return RunInterruptionDecision::Delegate {
-            answer: "yes".to_owned(),
+            answer: delegated_answer,
+            keys: delegated_keys,
             policy_reason: "Autonomy level allows answering all non-guardrail questions."
                 .to_owned(),
         };
@@ -194,18 +397,20 @@ pub fn evaluate_run_interruption(
 
     if is_routine {
         return RunInterruptionDecision::Delegate {
-            answer: "yes".to_owned(),
+            answer: delegated_answer,
+            keys: delegated_keys,
             policy_reason: "Routine engineering confirmation within autonomy policy.".to_owned(),
         };
     }
 
     RunInterruptionDecision::Question {
         prompt: prompt.to_owned(),
-        options: extract_quick_options(prompt),
+        options,
     }
 }
 
 /// Extracts 1..=3 structured quick options for a `Question` DecisionCard from an agent prompt.
+/// Never invents fallback choices when the prompt itself lists none (decision 0141).
 pub fn extract_quick_options(prompt_text: &str) -> Vec<QuestionDecisionOption> {
     let mut numbered = Vec::new();
     for line in prompt_text.lines() {
@@ -227,6 +432,9 @@ pub fn extract_quick_options(prompt_text: &str) -> Vec<QuestionDecisionOption> {
                 numbered.push(QuestionDecisionOption {
                     key,
                     label: clipped,
+                    description: None,
+                    keys: None,
+                    typed: None,
                 });
             }
         }
@@ -239,26 +447,23 @@ pub fn extract_quick_options(prompt_text: &str) -> Vec<QuestionDecisionOption> {
     if lower.contains("(y/n)") || lower.contains("[y/n]") || lower.contains("(yes/no)") {
         return vec![
             QuestionDecisionOption {
-                key: "1".to_owned(),
+                key: "y".to_owned(),
                 label: "Yes, continue".to_owned(),
+                description: None,
+                keys: None,
+                typed: None,
             },
             QuestionDecisionOption {
-                key: "2".to_owned(),
+                key: "n".to_owned(),
                 label: "No, stop and check with me".to_owned(),
+                description: None,
+                keys: None,
+                typed: None,
             },
         ];
     }
 
-    vec![
-        QuestionDecisionOption {
-            key: "1".to_owned(),
-            label: "Proceed with recommended option".to_owned(),
-        },
-        QuestionDecisionOption {
-            key: "2".to_owned(),
-            label: "Pause so I can inspect first".to_owned(),
-        },
-    ]
+    Vec::new()
 }
 
 fn extract_command_excerpt(prompt_text: &str, explicit: Option<&str>) -> String {
@@ -590,25 +795,26 @@ mod tests {
             "Install missing dev dependency vitest and run tests? (y/n)",
             5_000,
             None,
+            None,
         );
         assert!(matches!(
             d1,
-            RunInterruptionDecision::Delegate { ref answer, .. } if answer == "yes"
+            RunInterruptionDecision::Delegate { ref answer, keys: None, .. } if answer == "yes"
         ));
 
-        // 2. Non-routine product question -> Question DecisionCard
+        // 2. Non-routine product question -> Question DecisionCard with no invented options
         let d2 = evaluate_run_interruption(
             "routine_questions",
             &guardrails,
             "Chrome also fails intermittently on repro. Fix only Safari this time, or both?",
             10_000,
             None,
+            None,
         );
         match d2 {
             RunInterruptionDecision::Question { prompt, options } => {
                 assert!(prompt.contains("Safari"));
-                assert_eq!(options.len(), 2);
-                assert_eq!(options[0].key, "1");
+                assert!(options.is_empty());
             }
             other => panic!("expected Question, got {other:?}"),
         }
@@ -619,6 +825,7 @@ mod tests {
             &guardrails,
             "Ready to run git merge origin/main and push to main?",
             15_000,
+            None,
             None,
         );
         match d3 {
@@ -644,6 +851,7 @@ mod tests {
             "GitHub CLI requires 2FA verification code to continue.",
             1_000,
             None,
+            None,
         );
         assert!(matches!(
             auth,
@@ -656,6 +864,7 @@ mod tests {
             "Run vitest? (y/n)",
             DEFAULT_MAX_RUN_DURATION_MS + 1,
             None,
+            None,
         );
         assert!(matches!(
             timeout,
@@ -667,7 +876,8 @@ mod tests {
     fn ask_everything_never_delegates_and_extracts_numbered_options() {
         let guardrails = create_default_bot_guardrails();
         let prompt = "Choose strategy:\n1) Minimal fix\n2) Full refactor\n3) Skip";
-        let res = evaluate_run_interruption("ask_everything", &guardrails, prompt, 1_000, None);
+        let res =
+            evaluate_run_interruption("ask_everything", &guardrails, prompt, 1_000, None, None);
         match res {
             RunInterruptionDecision::Question { options, .. } => {
                 assert_eq!(options.len(), 3);
@@ -697,27 +907,112 @@ mod tests {
     }
 
     #[test]
-    fn answer_to_terminal_text_maps_question_and_guardrail_answers() {
+    fn answer_to_run_maps_picks_option_keys_typed_text_and_guardrail_keys() {
+        let multi_payload = serde_json::json!({
+            "options": [],
+            "questions": [
+                {
+                    "question": "Pick features",
+                    "multiple": true,
+                    "options": [
+                        { "key": "1", "label": "Auth", "keys": ["1"] },
+                        { "key": "2", "label": "Logs", "keys": ["2"] }
+                    ]
+                },
+                {
+                    "question": "Pick DB",
+                    "options": [
+                        { "key": "1", "label": "SQLite", "keys": ["1"] },
+                        { "key": "2", "label": "Postgres", "keys": ["2"] }
+                    ]
+                }
+            ],
+            "next": ["tab"],
+            "submit": ["1"]
+        });
         assert_eq!(
-            answer_to_terminal_text(
+            answer_to_run(
                 "question",
+                &multi_payload,
+                &serde_json::json!({ "kind": "picks", "picks": [["1", "2"], ["2"]] })
+            ),
+            Some(RunAnswer {
+                keys: Some(vec![
+                    "1".to_owned(),
+                    "2".to_owned(),
+                    "tab".to_owned(),
+                    "2".to_owned(),
+                    "1".to_owned()
+                ]),
+                text: None,
+            })
+        );
+        assert_eq!(
+            answer_to_run(
+                "question",
+                &multi_payload,
+                &serde_json::json!({ "kind": "text", "text": "Use Redis" })
+            ),
+            Some(RunAnswer {
+                keys: Some(vec!["esc".to_owned()]),
+                text: Some("Use Redis".to_owned()),
+            })
+        );
+
+        let typed_payload = serde_json::json!({
+            "options": [
+                { "key": "1", "label": "Yes", "keys": ["1"] },
+                { "key": "2", "label": "Other reply…", "keys": ["2"], "typed": true }
+            ]
+        });
+        assert_eq!(
+            answer_to_run(
+                "question",
+                &typed_payload,
                 &serde_json::json!({ "kind": "option", "optionKey": "1", "label": "Yes" })
-            )
-            .as_deref(),
-            Some("1")
+            ),
+            Some(RunAnswer {
+                keys: Some(vec!["1".to_owned()]),
+                text: None,
+            })
         );
         assert_eq!(
-            answer_to_terminal_text("guardrail", &serde_json::json!({ "decision": "approve" }))
-                .as_deref(),
-            Some("y")
+            answer_to_run(
+                "question",
+                &typed_payload,
+                &serde_json::json!({ "kind": "text", "text": "Custom" })
+            ),
+            Some(RunAnswer {
+                keys: Some(vec!["2".to_owned()]),
+                text: Some("Custom".to_owned()),
+            })
         );
+
+        let guardrail_keys_payload = serde_json::json!({
+            "approveKeys": ["1"],
+            "declineKeys": ["esc"]
+        });
         assert_eq!(
-            answer_to_terminal_text(
+            answer_to_run(
                 "guardrail",
+                &guardrail_keys_payload,
+                &serde_json::json!({ "decision": "approve" })
+            ),
+            Some(RunAnswer {
+                keys: Some(vec!["1".to_owned()]),
+                text: None,
+            })
+        );
+        assert_eq!(
+            answer_to_run(
+                "guardrail",
+                &guardrail_keys_payload,
                 &serde_json::json!({ "decision": "reject", "note": "Keep on branch" })
-            )
-            .as_deref(),
-            Some("n\nKeep on branch")
+            ),
+            Some(RunAnswer {
+                keys: Some(vec!["esc".to_owned()]),
+                text: Some("Keep on branch".to_owned()),
+            })
         );
     }
 }

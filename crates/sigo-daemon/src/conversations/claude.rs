@@ -9,16 +9,19 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use sigo_protocol::conversations::v1::{
-    AskOption, CommandEntry, CommandOutputEntry, ConfigOption, ConversationAsk, ConversationEntry,
-    ConversationUsage, MessageEntry, MessageKind, NoticeEntry, NoticeTone, PlanEntry, PlanTask,
+    AskOption, AskQuestion, CommandEntry, CommandOutputEntry, ConfigOption, ConversationAsk,
+    ConversationEntry, ConversationUsage, MessageEntry, MessageKind, NoticeEntry, NoticeTone,
+    PermissionEntry, PermissionFile, PermissionFileChange, PermissionOption, PlanEntry, PlanTask,
     PlanTaskStatus, ThinkingEntry, ToolCallEntry, ToolHunk, ToolInputPair, ToolKind,
     ToolResultEntry, ToolResultStatus, UnavailableReason, conversation_entry,
 };
 use tokio::sync::{mpsc, watch};
 
+use crate::chat_bridge::acp::text_change_hunks;
 use crate::conversations::bridge::BridgeFeedHandle;
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
-use crate::conversations::tail::{ActiveTail, TranscriptLineResult};
+use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
+use crate::conversations::{ASK_MAX_QUESTIONS, PERMISSION_MAX_FILES};
 
 /// Lines of output, excerpt, or diff kept per tool result.
 pub const TOOL_OUTPUT_MAX_LINES: usize = 200;
@@ -516,44 +519,79 @@ fn subject_key_for_name(name: &str) -> Option<&'static str> {
     }
 }
 
-fn parse_ask_input(input: &Map<String, Value>) -> Option<ConversationAsk> {
-    let questions = input.get("questions")?.as_array()?;
-    let first = questions.first()?.as_object()?;
-    let question = first.get("question")?.as_str()?;
-    let options_arr = first.get("options")?.as_array()?;
-    let mut options = Vec::new();
-    for opt in options_arr.iter().take(16) {
-        let obj = opt.as_object()?;
-        let label = obj.get("label")?.as_str()?;
-        let description = obj
-            .get("description")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(|s| truncate_chars(s, 4096));
-        options.push(AskOption {
-            label: truncate_chars(label, 512),
-            description,
-            keys: Vec::new(),
-        });
-    }
-    let header = first
+/// Parses one question item shared by Claude `AskUserQuestion` and Codex `request_user_input`.
+pub(crate) fn parse_ask_question(obj: &Map<String, Value>) -> Option<AskQuestion> {
+    let question = obj.get("question")?.as_str()?;
+    let header = obj
         .get("header")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(|s| truncate_chars(s, 256));
-    let multi_select = first
+    let mut options = Vec::new();
+    if let Some(options_arr) = obj.get("options").and_then(Value::as_array) {
+        for opt in options_arr.iter().take(16) {
+            let opt_obj = opt.as_object()?;
+            let label = opt_obj.get("label")?.as_str()?;
+            let description = opt_obj
+                .get("description")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(|s| truncate_chars(s, 4096));
+            options.push(AskOption {
+                label: truncate_chars(label, 512),
+                description,
+                keys: Vec::new(),
+            });
+        }
+    }
+    let multiple = obj
         .get("multiSelect")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    Some(ConversationAsk {
+    Some(AskQuestion {
         header,
         question: truncate_chars(question, 4096),
         options,
-        several: questions.len() > 1 || multi_select,
-        questions: Vec::new(),
+        multiple,
+    })
+}
+
+fn parse_ask_input(input: &Map<String, Value>) -> Option<ConversationAsk> {
+    let questions_arr = input.get("questions")?.as_array()?;
+    let mut shown = Vec::new();
+    for raw in questions_arr.iter().take(ASK_MAX_QUESTIONS) {
+        let obj = raw.as_object()?;
+        // Claude's AskUserQuestion requires an options array on each question.
+        obj.get("options").and_then(Value::as_array)?;
+        shown.push(parse_ask_question(obj)?);
+    }
+    let first = shown.first()?.clone();
+    if shown.len() == 1 && !first.multiple {
+        return Some(ConversationAsk {
+            header: first.header,
+            question: first.question,
+            options: first.options,
+            several: false,
+            questions: Vec::new(),
+            start: Vec::new(),
+            next: Vec::new(),
+            submit: Vec::new(),
+        });
+    }
+    let submit = if shown.len() == 1 {
+        vec!["enter".to_owned()]
+    } else {
+        vec!["1".to_owned()]
+    };
+    Some(ConversationAsk {
+        header: first.header,
+        question: first.question,
+        options: first.options,
+        several: true,
+        questions: shown,
         start: Vec::new(),
-        next: Vec::new(),
-        submit: Vec::new(),
+        next: vec!["tab".to_owned()],
+        submit,
     })
 }
 
@@ -1485,10 +1523,305 @@ pub(crate) fn format_unix_ms_iso(ms: i64) -> String {
     format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}.{rem_ms:03}Z")
 }
 
-/// Starts tailing a Claude Code conversation, its subagents, and its session file (for `/clear` switches).
+pub(crate) fn parse_iso_unix_ms(iso: &str) -> Option<i64> {
+    // Parse RFC 3339 / ISO 8601 timestamps like `2026-12-15T10:20:30.123Z` or `...+08:00`.
+    let bytes = iso.as_bytes();
+    if bytes.len() < 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || (bytes[10] != b'T' && bytes[10] != b't')
+    {
+        return None;
+    }
+    let year: i64 = iso.get(0..4)?.parse().ok()?;
+    let month: u32 = iso.get(5..7)?.parse().ok()?;
+    let day: u32 = iso.get(8..10)?.parse().ok()?;
+    let hour: i64 = iso.get(11..13)?.parse().ok()?;
+    let minute: i64 = iso.get(14..16)?.parse().ok()?;
+    let second: i64 = iso.get(17..19)?.parse().ok()?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+    let rest = &iso[19..];
+    let (frac_ms, tz_part) = if let Some(after_dot) = rest.strip_prefix('.') {
+        let digits_len = after_dot.bytes().take_while(u8::is_ascii_digit).count();
+        let digits = &after_dot[..digits_len];
+        let mut ms_str = String::with_capacity(3);
+        for ch in digits.chars().take(3) {
+            ms_str.push(ch);
+        }
+        while ms_str.len() < 3 {
+            ms_str.push('0');
+        }
+        let ms: i64 = ms_str.parse().ok()?;
+        (ms, &after_dot[digits_len..])
+    } else {
+        (0, rest)
+    };
+    let tz_offset_secs: i64 = if tz_part == "Z" || tz_part == "z" {
+        0
+    } else if tz_part.len() == 6 && (tz_part.starts_with('+') || tz_part.starts_with('-')) {
+        let sign = if tz_part.starts_with('+') { 1 } else { -1 };
+        let th: i64 = tz_part.get(1..3)?.parse().ok()?;
+        let tm: i64 = tz_part.get(4..6)?.parse().ok()?;
+        sign * (th * 3600 + tm * 60)
+    } else {
+        return None;
+    };
+    // Howard Hinnant days_from_civil.
+    let y = year - i64::from(month <= 2);
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m = u64::from(month);
+    let d = u64::from(day);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + (doe as i64) - 719_468;
+    let total_secs = days * 86_400 + hour * 3600 + minute * 60 + second - tz_offset_secs;
+    Some(total_secs * 1000 + frac_ms)
+}
+
+fn cut_ellipsis(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        text.to_owned()
+    } else {
+        let mut s: String = text.chars().take(max.saturating_sub(1)).collect();
+        s.push('\u{2026}');
+        s
+    }
+}
+
+fn parse_mcp_tool_name(tool: &str) -> Option<(&str, &str)> {
+    let rest = tool.strip_prefix("mcp__")?;
+    let sep = rest.find("__")?;
+    let server = &rest[..sep];
+    let name = &rest[sep + 2..];
+    (!server.is_empty() && !name.is_empty()).then_some((server, name))
+}
+
+fn claude_change_file(path: String, before: Option<&str>, after: &str) -> PermissionFile {
+    let lines: Vec<String> = text_change_hunks(before, after)
+        .into_iter()
+        .flat_map(|h| h.lines)
+        .take(TOOL_OUTPUT_MAX_LINES)
+        .map(|line| truncate_chars(&line, TOOL_OUTPUT_MAX_CHARS))
+        .collect();
+    PermissionFile {
+        path,
+        change: if before.is_none() {
+            PermissionFileChange::Add as i32
+        } else {
+            PermissionFileChange::Update as i32
+        },
+        move_to: None,
+        lines,
+    }
+}
+
+/// Converts a Claude Code `PermissionRequest` hook report into a `PermissionEntry` (decision 0141).
+pub fn claude_permission_entry(
+    json: &Value,
+    session_id: &str,
+    at_ms: i64,
+) -> Option<ConversationEntry> {
+    let obj = json.as_object()?;
+    if obj.get("hook_event_name").and_then(Value::as_str) != Some("PermissionRequest") {
+        return None;
+    }
+    let rep_session = obj.get("session_id").and_then(Value::as_str)?;
+    if rep_session.is_empty() || rep_session.len() > 256 || rep_session != session_id {
+        return None;
+    }
+    let tool = obj.get("tool_name").and_then(Value::as_str)?;
+    if tool.len() > 256 || tool == "AskUserQuestion" || tool == "ExitPlanMode" {
+        return None;
+    }
+    let empty_map = Map::new();
+    let input = match obj.get("tool_input") {
+        None => &empty_map,
+        Some(Value::Object(map)) => map,
+        Some(_) => return None,
+    };
+    let cwd = match obj.get("cwd") {
+        None => None,
+        Some(Value::String(s)) if s.len() <= 4096 => Some(s.as_str()),
+        Some(_) => return None,
+    };
+    let shown = |path: &str| -> String {
+        let rel = if let Some(c) = cwd
+            && let Some(rest) = path.strip_prefix(c).and_then(|r| r.strip_prefix('/'))
+        {
+            rest
+        } else {
+            path
+        };
+        cut_ellipsis(rel, 4096)
+    };
+    let id = format!("claude-permission-{at_ms}");
+    let options = vec![PermissionOption {
+        key: "1".to_owned(),
+        text: "Yes".to_owned(),
+    }];
+    let at = Some(format_unix_ms_iso(at_ms));
+    let file_path = input
+        .get("file_path")
+        .and_then(Value::as_str)
+        .or_else(|| input.get("notebook_path").and_then(Value::as_str));
+
+    if tool == "Bash" {
+        let command = input
+            .get("command")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())?;
+        let question = input
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Run this command?");
+        return Some(ConversationEntry {
+            kind: Some(conversation_entry::Kind::Permission(PermissionEntry {
+                id: id.clone(),
+                tool_use_id: id,
+                question: cut_ellipsis(question, 1024),
+                options,
+                escape: Some("No".to_owned()),
+                command: Some(cut_ellipsis(command, 4096)),
+                hunks: Vec::new(),
+                has_hunks: false,
+                added: None,
+                removed: None,
+                at,
+                files: Vec::new(),
+                has_files: false,
+            })),
+        });
+    }
+
+    if matches!(tool, "Edit" | "MultiEdit" | "Write")
+        && let Some(path) = file_path
+    {
+        let display_path = shown(path);
+        let files = if tool == "Write" {
+            let content = input.get("content").and_then(Value::as_str).unwrap_or("");
+            vec![claude_change_file(display_path.clone(), None, content)]
+        } else {
+            let mut edits: Vec<(Option<&str>, &str)> = Vec::new();
+            if tool == "MultiEdit"
+                && let Some(arr) = input.get("edits").and_then(Value::as_array)
+            {
+                for item in arr.iter().take(PERMISSION_MAX_FILES) {
+                    if let Some(edit_obj) = item.as_object() {
+                        let old_s = edit_obj
+                            .get("old_string")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let new_s = edit_obj
+                            .get("new_string")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        edits.push((Some(old_s), new_s));
+                    }
+                }
+            }
+            if edits.is_empty() {
+                let old_s = input
+                    .get("old_string")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let new_s = input
+                    .get("new_string")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                edits.push((Some(old_s), new_s));
+            }
+            edits
+                .into_iter()
+                .take(PERMISSION_MAX_FILES)
+                .map(|(before, after)| claude_change_file(display_path.clone(), before, after))
+                .collect()
+        };
+        let verb = if tool == "Write" {
+            "Write to"
+        } else {
+            "Make this edit to"
+        };
+        return Some(ConversationEntry {
+            kind: Some(conversation_entry::Kind::Permission(PermissionEntry {
+                id: id.clone(),
+                tool_use_id: id,
+                question: cut_ellipsis(&format!("{verb} {display_path}?"), 1024),
+                options,
+                escape: Some("No".to_owned()),
+                command: None,
+                hunks: Vec::new(),
+                has_hunks: false,
+                added: None,
+                removed: None,
+                at,
+                files,
+                has_files: true,
+            })),
+        });
+    }
+
+    let question = if let Some((server, mcp_tool)) = parse_mcp_tool_name(tool) {
+        format!("Allow {server} to run {mcp_tool}?")
+    } else if tool == "WebFetch"
+        && let Some(url) = input.get("url").and_then(Value::as_str)
+    {
+        format!("Fetch {url}?")
+    } else if let Some(path) = file_path {
+        format!("Allow {tool} on {}?", shown(path))
+    } else {
+        format!("Allow {tool}?")
+    };
+
+    Some(ConversationEntry {
+        kind: Some(conversation_entry::Kind::Permission(PermissionEntry {
+            id: id.clone(),
+            tool_use_id: id,
+            question: cut_ellipsis(&question, 1024),
+            options,
+            escape: Some("No".to_owned()),
+            command: None,
+            hunks: Vec::new(),
+            has_hunks: false,
+            added: None,
+            removed: None,
+            at,
+            files: Vec::new(),
+            has_files: false,
+        })),
+    })
+}
+
+/// Reads a Claude Code `PermissionRequest` report file at `path`, dated by mtime.
+pub fn read_claude_permission(path: &Path, session_id: &str) -> Option<(ConversationEntry, i64)> {
+    let raw = fs::read_to_string(path).ok()?;
+    let meta = fs::metadata(path).ok()?;
+    let mtime_ms = meta
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_millis() as i64;
+    let json: Value = serde_json::from_str(&raw).ok()?;
+    let entry = claude_permission_entry(&json, session_id, mtime_ms)?;
+    Some((entry, mtime_ms))
+}
+
+/// Starts tailing a Claude Code conversation, its subagents, its permission hook report,
+/// and its session file (for `/clear` switches).
 pub async fn start_claude_feed(
     claude_home: PathBuf,
     conversation: ClaudeConversation,
+    permission_path: Option<PathBuf>,
     latest_count: usize,
     poll_ms: Duration,
     event_tx: mpsc::UnboundedSender<FeedEvent>,
@@ -1511,14 +1844,70 @@ pub async fn start_claude_feed(
         guard.push(main_tail);
     }
 
-    let latest = latest_within_budget(&main_initial, latest_count, FRAME_ENTRIES_BUDGET);
-    let from = main_initial.len().saturating_sub(latest.len());
+    let mut opening_entries =
+        latest_within_budget(&main_initial, latest_count, FRAME_ENTRIES_BUDGET);
+    let from = main_initial.len().saturating_sub(opening_entries.len());
+
+    let mut initial_asked_at: Option<String> = None;
+    if let Some(ref perm_path) = permission_path {
+        let pp = perm_path.clone();
+        let sess = conversation.session_id.clone();
+        if let Ok(Some((perm_entry, perm_ms))) =
+            tokio::task::spawn_blocking(move || read_claude_permission(&pp, &sess)).await
+        {
+            let perm_at = entry_at(&perm_entry).map(ToOwned::to_owned);
+            initial_asked_at = perm_at;
+            let last_ms = main_initial
+                .last()
+                .and_then(entry_at)
+                .and_then(parse_iso_unix_ms);
+            let answered = last_ms.is_some_and(|last| last > perm_ms);
+            if !answered {
+                opening_entries.push(perm_entry);
+            }
+        }
+    }
+
     let mut handles = Vec::new();
+    let shared_session = Arc::new(StdMutex::new(conversation.session_id.clone()));
 
     if !unreadable {
+        if let Some(perm_path) = permission_path {
+            let perm_session = Arc::clone(&shared_session);
+            let perm_tx = event_tx.clone();
+            let mut perm_stop = stop_rx.clone();
+            let mut asked_at = initial_asked_at;
+            handles.push(tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(Duration::from_secs(1));
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                ticker.tick().await;
+                loop {
+                    tokio::select! {
+                        _ = async { let _ = perm_stop.wait_for(|&v| v).await; } => break,
+                        _ = ticker.tick() => {
+                            let cur = perm_session.lock().ok().map(|g| g.clone()).unwrap_or_default();
+                            let pp = perm_path.clone();
+                            if let Ok(Some((perm, _))) = tokio::task::spawn_blocking(move || {
+                                read_claude_permission(&pp, &cur)
+                            })
+                            .await
+                            {
+                                let perm_at = entry_at(&perm).map(ToOwned::to_owned);
+                                if perm_at != asked_at {
+                                    asked_at = perm_at;
+                                    let _ = perm_tx.send(FeedEvent::Entries(vec![perm]));
+                                }
+                            }
+                        }
+                    }
+                }
+            }));
+        }
+
         let watch_home = claude_home;
         let watch_pid = conversation.pid;
         let initial_session_id = conversation.session_id.clone();
+        let watch_session = Arc::clone(&shared_session);
         let watch_tx = event_tx;
         let mut watch_stop = stop_rx;
         let watch_tails = Arc::clone(&tails);
@@ -1545,6 +1934,9 @@ pub async fn start_claude_feed(
                             continue;
                         }
                         current_session = found.session_id.clone();
+                        if let Ok(mut guard) = watch_session.lock() {
+                            *guard = current_session.clone();
+                        }
                         if let Ok(mut guard) = watch_tails.lock() {
                             for tail in guard.iter_mut() {
                                 tail.stop();
@@ -1636,7 +2028,7 @@ pub async fn start_claude_feed(
 
     Ok(OpenFeed {
         conversation_id: conversation.session_id,
-        initial_entries: latest,
+        initial_entries: opening_entries,
         initial_more: from > 0,
         unreadable,
         refuses_images: false,
@@ -1874,5 +2266,107 @@ mod tests {
         assert!(supported_claude_version("2.1.341"));
         assert!(!supported_claude_version("2.0.9"));
         assert!(!supported_claude_version("3.0.0"));
+    }
+
+    #[test]
+    fn parses_multi_question_ask_user_question_with_navigation_keys() {
+        let input = serde_json::json!({
+            "questions": [
+                {
+                    "header": "Database",
+                    "question": "Which DB?",
+                    "multiSelect": true,
+                    "options": [
+                        { "label": "SQLite", "description": "Embedded" },
+                        { "label": "Postgres" }
+                    ]
+                },
+                {
+                    "header": "Region",
+                    "question": "Where?",
+                    "options": [{ "label": "us-east" }]
+                }
+            ]
+        });
+        let ask = parse_ask_input(input.as_object().unwrap()).unwrap();
+        assert_eq!(ask.header.as_deref(), Some("Database"));
+        assert_eq!(ask.questions.len(), 2);
+        assert!(ask.questions[0].multiple);
+        assert_eq!(ask.questions[0].options.len(), 2);
+        assert_eq!(ask.questions[0].options[0].label, "SQLite");
+        assert_eq!(
+            ask.questions[0].options[0].description.as_deref(),
+            Some("Embedded")
+        );
+        assert_eq!(ask.next, vec!["tab"]);
+        assert_eq!(ask.submit, vec!["1"]);
+    }
+
+    #[test]
+    fn parses_claude_permission_entries_for_bash_edit_write_mcp_webfetch_and_ignores_exit_plan() {
+        let bash = serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "session_id": "s1",
+            "tool_name": "Bash",
+            "tool_input": { "command": "rm -rf /tmp/x", "description": "Remove temp" }
+        });
+        let entry = claude_permission_entry(&bash, "s1", 1_700_000_000_000).unwrap();
+        match entry.kind {
+            Some(conversation_entry::Kind::Permission(p)) => {
+                assert_eq!(p.question, "Remove temp");
+                assert_eq!(p.command.as_deref(), Some("rm -rf /tmp/x"));
+                assert_eq!(p.options.len(), 1);
+                assert_eq!(p.escape.as_deref(), Some("No"));
+                assert!(!p.has_files);
+            }
+            other => panic!("expected Permission, got {other:?}"),
+        }
+
+        let edit = serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "session_id": "s1",
+            "cwd": "/repo",
+            "tool_name": "Edit",
+            "tool_input": {
+                "file_path": "/repo/src/app.rs",
+                "old_string": "let a = 1;",
+                "new_string": "let a = 2;\nlet b = 3;"
+            }
+        });
+        let entry = claude_permission_entry(&edit, "s1", 1_700_000_000_000).unwrap();
+        match entry.kind {
+            Some(conversation_entry::Kind::Permission(p)) => {
+                assert_eq!(p.question, "Make this edit to src/app.rs?");
+                assert!(p.has_files);
+                assert_eq!(p.files.len(), 1);
+                assert_eq!(p.files[0].path, "src/app.rs");
+                assert_eq!(p.files[0].change, PermissionFileChange::Update as i32);
+                assert!(p.files[0].lines.iter().any(|l| l == "-let a = 1;"));
+                assert!(p.files[0].lines.iter().any(|l| l == "+let a = 2;"));
+            }
+            other => panic!("expected Permission, got {other:?}"),
+        }
+
+        let mcp = serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "session_id": "s1",
+            "tool_name": "mcp__linear__create_issue",
+            "tool_input": { "title": "Fix bug" }
+        });
+        let entry = claude_permission_entry(&mcp, "s1", 1_700_000_000_000).unwrap();
+        match entry.kind {
+            Some(conversation_entry::Kind::Permission(p)) => {
+                assert_eq!(p.question, "Allow linear to run create_issue?");
+            }
+            other => panic!("expected Permission, got {other:?}"),
+        }
+
+        let exit_plan = serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "session_id": "s1",
+            "tool_name": "ExitPlanMode",
+            "tool_input": {}
+        });
+        assert!(claude_permission_entry(&exit_plan, "s1", 1_700_000_000_000).is_none());
     }
 }

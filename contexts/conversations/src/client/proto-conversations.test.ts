@@ -1,10 +1,12 @@
 import {
+  AnswerFailureReason,
   ChannelEndReason,
   ChannelResponseSchema,
   ConfigFailureReason,
   createProto,
   MessageKind,
   NoticeTone,
+  PermissionFileChange,
   ToolKind,
   ToolResultStatus,
   UnavailableReason,
@@ -304,6 +306,175 @@ describe("proto conversations codec", () => {
       entries: [],
       images: false,
       configFollows: true,
+    });
+  });
+
+  it("encodes answer requests and decodes answered, answer_failed, multi-question ask, and permission files", () => {
+    const answerReq = encodeProtoConversationRequest({
+      id: 1,
+      op: "answer",
+      seq: 12,
+      entry: "m-ask",
+      keys: ["shift+left", "1"],
+    });
+    expect(answerReq).toMatchObject({
+      kind: "proto",
+      message: {
+        id: 1,
+        payload: {
+          case: "answer",
+          value: {
+            seq: 12,
+            entry: "m-ask",
+            keys: ["shift+left", "1"],
+          },
+        },
+      },
+    });
+
+    const answered = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 1,
+        payload: { case: "answered", value: { seq: 12 } },
+      }),
+    );
+    expect(conversationsResponseSchema.safeParse(answered).success).toBe(true);
+    expect(answered).toEqual({ id: 1, op: "answered", seq: 12 });
+
+    const answerFailed = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 1,
+        payload: {
+          case: "answerFailed",
+          value: { seq: 13, reason: AnswerFailureReason.STALE },
+        },
+      }),
+    );
+    expect(conversationsResponseSchema.safeParse(answerFailed).success).toBe(true);
+    expect(answerFailed).toEqual({
+      id: 1,
+      op: "answer_failed",
+      seq: 13,
+      reason: "stale",
+    });
+
+    const richOpened = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 1,
+        payload: {
+          case: "opened",
+          value: {
+            conversationId: "sess-2",
+            more: false,
+            entries: [
+              {
+                kind: {
+                  case: "message",
+                  value: {
+                    id: "m-ask",
+                    kind: MessageKind.ASSISTANT,
+                    text: "Pick one",
+                    ask: {
+                      question: "Pick one",
+                      options: [
+                        { label: "Alpha", keys: ["shift+left", "1"] },
+                        { label: "Beta", description: "Second choice", keys: ["shift+left", "2"] },
+                      ],
+                    },
+                  },
+                },
+              },
+              {
+                kind: {
+                  case: "toolCall",
+                  value: {
+                    id: "tc-ask",
+                    toolUseId: "tu-ask",
+                    tool: ToolKind.OTHER,
+                    name: "AskUserQuestion",
+                    text: "Which DB?",
+                    hasInput: false,
+                    input: [],
+                    ask: {
+                      header: "Database",
+                      question: "Which DB?",
+                      questions: [
+                        {
+                          header: "Database",
+                          question: "Which DB?",
+                          multiple: true,
+                          options: [{ label: "SQLite" }],
+                        },
+                        {
+                          question: "Region?",
+                          options: [{ label: "us-east" }],
+                        },
+                      ],
+                      next: ["tab"],
+                      submit: ["1"],
+                    },
+                  },
+                },
+              },
+              {
+                kind: {
+                  case: "permission",
+                  value: {
+                    id: "perm-1",
+                    toolUseId: "perm-1",
+                    question: "Make this edit to src/app.rs?",
+                    hasFiles: true,
+                    files: [
+                      {
+                        path: "src/app.rs",
+                        change: PermissionFileChange.UPDATE,
+                        lines: ["-old", "+new1", "+new2"],
+                      },
+                    ],
+                    options: [
+                      { key: "1", text: "Yes" },
+                      { key: "esc", text: "No" },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(conversationsResponseSchema.safeParse(richOpened).success).toBe(true);
+    expect(richOpened).toMatchObject({
+      id: 1,
+      op: "opened",
+      entries: [
+        {
+          kind: "assistant",
+          ask: {
+            question: "Pick one",
+            options: [
+              { label: "Alpha", keys: ["shift+left", "1"] },
+              { label: "Beta", description: "Second choice", keys: ["shift+left", "2"] },
+            ],
+          },
+        },
+        {
+          kind: "tool_call",
+          ask: {
+            header: "Database",
+            questions: [
+              { header: "Database", question: "Which DB?", multiple: true },
+              { question: "Region?" },
+            ],
+            next: ["tab"],
+            submit: ["1"],
+          },
+        },
+        {
+          kind: "permission",
+          files: [{ path: "src/app.rs", change: "update", lines: ["-old", "+new1", "+new2"] }],
+        },
+      ],
     });
   });
 });

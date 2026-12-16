@@ -3,6 +3,7 @@
 //! (ADR-0057, ADR-0070, ADR-0072, SIGO-848).
 
 pub mod catalog;
+pub mod choices;
 pub mod crypto;
 pub mod discovery;
 pub mod endpoint_guard;

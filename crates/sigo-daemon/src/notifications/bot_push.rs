@@ -127,6 +127,7 @@ fn extract_question_options(category: BotPushCategory, payload: &Value) -> Vec<B
         return Vec::new();
     };
     arr.iter()
+        .filter(|item| item.get("typed").and_then(Value::as_bool) != Some(true))
         .take(3)
         .filter_map(|item| {
             let key = item.get("key")?.as_str()?.to_owned();
@@ -604,5 +605,20 @@ mod tests {
         assert_eq!(la.front_message.as_deref(), Some("#2 Approve deploy"));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn omits_typed_question_options_from_lock_screen_push_buttons() {
+        let payload = serde_json::json!({
+            "options": [
+                { "key": "1", "label": "Yes" },
+                { "key": "2", "label": "Other reply…", "typed": true },
+                { "key": "3", "label": "Always" },
+                { "key": "4", "label": "Never" }
+            ]
+        });
+        let options = extract_question_options(BotPushCategory::Question, &payload);
+        let keys: Vec<&str> = options.iter().map(|o| o.key.as_str()).collect();
+        assert_eq!(keys, vec!["1", "3", "4"]);
     }
 }

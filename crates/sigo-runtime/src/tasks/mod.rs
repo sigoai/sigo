@@ -1,6 +1,7 @@
 //! Bot Tasks, Delegation, Policy, Inbox projection, and `herdr-core` Run Supervision
 //! coordinator for `sigo-runtime` (ADR-0030, ADR-0032, ADR-0072, SIGO-865).
 
+pub mod asked;
 pub mod guardrails;
 pub mod store;
 pub mod supervisor;
@@ -27,7 +28,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use self::guardrails::{
-    RunInterruptionDecision, answer_to_terminal_text, evaluate_run_interruption,
+    RunAsked, RunInterruptionDecision, answer_to_run, evaluate_run_interruption,
     is_valid_autonomy_level, normalize_guardrails,
 };
 use self::store::{
@@ -754,9 +755,20 @@ impl TaskCoordinator {
         }
 
         if let Some(ref term) = terminal
-            && let Some(text) = answer_to_terminal_text(&card.kind, answer)
+            && let Some(reply) = answer_to_run(&card.kind, &card.payload, answer)
         {
-            let _ = self.supervisor.send_run_input(term, &text).await;
+            let _ = match reply.keys {
+                Some(ref keys) => {
+                    self.supervisor
+                        .send_run_keys(term, keys, reply.text.as_deref())
+                        .await
+                }
+                None => {
+                    self.supervisor
+                        .send_run_input(term, reply.text.as_deref().unwrap_or(""))
+                        .await
+                }
+            };
             if let Some(run_id) = card.payload.get("runId").and_then(Value::as_str) {
                 let _ = self.task_store.update_run(
                     run_id,
@@ -767,6 +779,16 @@ impl TaskCoordinator {
                 );
             }
         }
+    }
+
+    /// Returns true when the card or its linked task points to an active terminal reference.
+    pub fn has_terminal_for_card(&self, card: &DecisionCardView) -> bool {
+        let task_term = card
+            .task_id
+            .as_deref()
+            .and_then(|tid| self.task_store.get_task(tid).ok().flatten())
+            .and_then(|t| t.active_terminal);
+        extract_terminal_ref(&card.payload).or(task_term).is_some()
     }
 
     /// Attempts to route a quoted DecisionCard reply directly to the live coding terminal PTY.
@@ -918,7 +940,30 @@ impl TaskCoordinator {
                 }
                 let prefix: String = prompt_text.chars().take(160).collect();
                 let prompt_key = format!("{status_ms}:{prefix}");
-                self.handle_run_interruption(&run.id, &prompt_text, &prompt_key, None)
+                if run.last_prompt_key.as_deref() == Some(prompt_key.as_str()) {
+                    return;
+                }
+                let asked = self
+                    .supervisor
+                    .read_run_asked(
+                        core_id,
+                        &terminal.address,
+                        msg_opt.map(str::trim).filter(|s| !s.is_empty()),
+                        (status_ms > 0).then_some(status_ms as i64),
+                    )
+                    .await;
+                let (full_prompt, run_asked) = match asked {
+                    Some((asked_q, a)) => {
+                        let combined = if prompt_text.contains(&asked_q) {
+                            prompt_text
+                        } else {
+                            format!("{asked_q}\n{prompt_text}")
+                        };
+                        (combined, Some(a))
+                    }
+                    None => (prompt_text, None),
+                };
+                self.handle_run_interruption(&run.id, &full_prompt, &prompt_key, None, run_asked)
                     .await;
             }
             Some(AgentStatusState::Error) => {
@@ -953,6 +998,7 @@ impl TaskCoordinator {
         prompt_text: &str,
         prompt_key: &str,
         action_command: Option<&str>,
+        asked: Option<RunAsked>,
     ) {
         let Ok(Some(run)) = self.task_store.get_run(run_id) else {
             return;
@@ -988,20 +1034,42 @@ impl TaskCoordinator {
             space_id: run.space_id.clone(),
         };
 
+        let approve_keys = asked.as_ref().and_then(|a| {
+            a.options
+                .iter()
+                .find(|opt| opt.key == "1")
+                .and_then(|opt| opt.keys.clone())
+        });
+        let decline_keys = asked.as_ref().and_then(|a| {
+            a.options
+                .iter()
+                .find(|opt| opt.key == "esc")
+                .and_then(|opt| opt.keys.clone())
+        });
+
         let decision = evaluate_run_interruption(
             &bot.autonomy_level,
             &bot.guardrails,
             prompt_text,
             run_elapsed_ms,
             action_command,
+            asked.as_ref(),
         );
 
         match decision {
             RunInterruptionDecision::Delegate {
                 answer,
+                keys,
                 policy_reason,
             } => {
-                let _ = self.supervisor.send_run_input(&terminal_ref, &answer).await;
+                let _ = match keys {
+                    Some(ref seq) => {
+                        self.supervisor
+                            .send_run_keys(&terminal_ref, seq, None)
+                            .await
+                    }
+                    None => self.supervisor.send_run_input(&terminal_ref, &answer).await,
+                };
                 let _ = self.task_store.update_run(
                     &run.id,
                     RunPatch {
@@ -1061,7 +1129,7 @@ impl TaskCoordinator {
                 action_command: cmd_excerpt,
                 detail,
             } => {
-                let payload = serde_json::json!({
+                let mut payload = serde_json::json!({
                     "taskId": task.id,
                     "taskNumber": task.number,
                     "title": task.title,
@@ -1072,12 +1140,18 @@ impl TaskCoordinator {
                     "terminalRef": terminal_ref,
                     "runId": run.id,
                 });
+                if let (Some(approve), Some(decline)) = (approve_keys, decline_keys)
+                    && let Some(obj) = payload.as_object_mut()
+                {
+                    obj.insert("approveKeys".to_owned(), serde_json::json!(approve));
+                    obj.insert("declineKeys".to_owned(), serde_json::json!(decline));
+                }
                 let intent_key = format!("{}:{prompt_key}:{rule_id}", run.id);
                 self.open_and_broadcast_card(&bot.id, "guardrail", &intent_key, payload, now_ms)
                     .await;
             }
             RunInterruptionDecision::Question { prompt, options } => {
-                let payload = serde_json::json!({
+                let mut payload = serde_json::json!({
                     "taskId": task.id,
                     "taskNumber": task.number,
                     "title": task.title,
@@ -1087,6 +1161,25 @@ impl TaskCoordinator {
                     "terminalRef": terminal_ref,
                     "runId": run.id,
                 });
+                if let Some(a) = asked
+                    && let Some(obj) = payload.as_object_mut()
+                {
+                    if let Some(header) = a.header {
+                        obj.insert("header".to_owned(), Value::String(header));
+                    }
+                    if let Some(questions) = a.questions {
+                        obj.insert("questions".to_owned(), serde_json::json!(questions));
+                    }
+                    if let Some(start) = a.start {
+                        obj.insert("start".to_owned(), serde_json::json!(start));
+                    }
+                    if let Some(next) = a.next {
+                        obj.insert("next".to_owned(), serde_json::json!(next));
+                    }
+                    if let Some(submit) = a.submit {
+                        obj.insert("submit".to_owned(), serde_json::json!(submit));
+                    }
+                }
                 let intent_key = format!("{}:{prompt_key}:question", run.id);
                 self.open_and_broadcast_card(&bot.id, "question", &intent_key, payload, now_ms)
                     .await;
@@ -1366,6 +1459,7 @@ impl TaskCoordinator {
                     &run.id,
                     "Single-session duration limit reached. Continue?",
                     &prompt_key,
+                    None,
                     None,
                 )
                 .await;

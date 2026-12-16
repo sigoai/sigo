@@ -65,8 +65,8 @@ use crate::connectors::mcp_manifest::format_untrusted_mcp_description;
 use crate::files::BotFileStore;
 use crate::model_access::ModelAccessServiceState;
 use crate::model_access::catalog::{
-    CLI_SUBSCRIPTION_KINDS, brain_adapter_for_cli_kind, get_provider_endpoint,
-    subscription_key_for_cli,
+    CLI_SUBSCRIPTION_KINDS, CODING_PLAN_DEFAULT_MODEL_ID, brain_adapter_for_cli_kind,
+    coding_plan_model_id, get_provider_endpoint, subscription_key_for_cli,
 };
 use crate::model_access::readiness::bot_model_readiness;
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
@@ -756,7 +756,8 @@ impl TurnEngine {
                     adapter,
                     cli_kind,
                     executable_path: agent.executable_path.clone(),
-                    model_id: brain.model_id,
+                    model_id: coding_plan_model_id(&brain.model_id).to_owned(),
+                    effort: (!brain.effort.is_empty()).then(|| brain.effort.clone()),
                 })
             }
             "byok_api" | "custom_https" => {
@@ -1378,6 +1379,71 @@ impl TurnEngine {
         }
 
         let now_ms = now_unix_ms();
+
+        // A reply quoted from an open `question` card settles it with `{ kind: "text", text }`
+        // and routes the answer to the live Run via `answer_to_run` (decision 0141).
+        if card.kind == "question" && card.status == "pending" {
+            let has_terminal = self
+                .tasks()
+                .is_some_and(|coord| coord.has_terminal_for_card(&card));
+            let user_item_and_bot = if let Some(coord) = self.tasks() {
+                let task_store = coord.task_store().clone();
+                let bid = bot_id.to_owned();
+                let card_clone = card.clone();
+                let text_owned = text.to_owned();
+                tokio::task::spawn_blocking(move || {
+                    task_store.append_decision_reply_item(&bid, &card_clone, &text_owned, now_ms)
+                })
+                .await
+                .map_err(internal_err)?
+                .map_err(internal_err)?
+            } else {
+                None
+            };
+            if let Some((user_item, bot)) = user_item_and_bot {
+                let rev = self.next_revision();
+                self.emit_event(
+                    "conversation_item",
+                    rev,
+                    Some(bot_id),
+                    &serde_json::json!({
+                        "kind": "conversation_item",
+                        "revision": rev,
+                        "botId": bot_id,
+                        "item": bot_item_to_json(&user_item),
+                    }),
+                );
+                self.emit_bots_updated();
+
+                let answer_resp = self
+                    .answer_decision(AnswerDecisionCardRequest {
+                        bot_id: bot_id.to_owned(),
+                        card_id: card.id.clone(),
+                        expected_version: card.version,
+                        answer_json: serde_json::json!({ "kind": "text", "text": text })
+                            .to_string(),
+                        device_label: req.device_label.clone(),
+                    })
+                    .await?;
+                if answer_resp.ok {
+                    return Ok(ReplyDecisionCardResponse {
+                        bot: answer_resp.bot,
+                        user_item: Some(user_item),
+                        routed_to_terminal: has_terminal,
+                    });
+                }
+                let routed = if let Some(coord) = self.tasks() {
+                    coord.route_decision_reply(&card, text).await
+                } else {
+                    false
+                };
+                return Ok(ReplyDecisionCardResponse {
+                    bot: Some(bot),
+                    user_item: Some(user_item),
+                    routed_to_terminal: routed,
+                });
+            }
+        }
 
         // Attempt to route quoted replies to the card's live coding terminal PTY first.
         if let Some(coord) = self.tasks()
@@ -3949,12 +4015,8 @@ pub fn model_readiness_to_json(r: &ModelReadiness) -> Value {
     out
 }
 
-fn default_model_id_for_cli(cli_kind: &str) -> &'static str {
-    match cli_kind {
-        "codex" => "gpt-5-codex",
-        "antigravity" => "antigravity-default",
-        _ => "claude-sonnet-4-5",
-    }
+fn default_model_id_for_cli(_cli_kind: &str) -> &'static str {
+    CODING_PLAN_DEFAULT_MODEL_ID
 }
 
 fn short_hex_12() -> String {

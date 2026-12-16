@@ -556,6 +556,7 @@ impl LayoutManager {
         &self,
         req: EditLayoutRequest,
         may_control: bool,
+        state_dir: Option<&std::path::Path>,
     ) -> Result<EditLayoutResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
         let parsed = parse_proto_intent(req.intent)?;
@@ -583,6 +584,7 @@ impl LayoutManager {
                     on.as_deref(),
                     req.version,
                     create,
+                    state_dir,
                 )
                 .await
             }
@@ -726,6 +728,7 @@ impl LayoutManager {
         on: Option<&str>,
         expected_version: u64,
         req: ParsedCreateTerminal,
+        state_dir: Option<&std::path::Path>,
     ) -> Result<EditLayoutResponse, Trailer> {
         let initial = read_layout_doc(session, on)
             .await
@@ -867,12 +870,6 @@ impl LayoutManager {
             | CreateTerminalPlacement::SplitCurrentDirectory { tab_id, .. } => tab_id.clone(),
         };
 
-        let argv = if on.is_some() && matches!(req.run, ParsedTerminalLaunch::Shell) {
-            Some(Vec::new())
-        } else {
-            let shell = login_shell();
-            Some(terminal_argv(&shell, &req.run))
-        };
         let mut labels = BTreeMap::new();
         labels.insert(HERDR_SPACE_LABEL.to_owned(), target_space_id);
         labels.insert(HERDR_TAB_LABEL.to_owned(), target_tab_id);
@@ -882,6 +879,34 @@ impl LayoutManager {
         {
             labels.insert(TERMINAL_NAME_LABEL.to_owned(), name.clone());
         }
+
+        let mut agent_extra_args: Vec<String> = Vec::new();
+        if on.is_none()
+            && let Some(dir) = state_dir
+            && let ParsedTerminalLaunch::AgentPreset(preset) = req.run
+        {
+            let hook_agent = match preset {
+                ParsedAgentPreset::Claude => Some("claude"),
+                ParsedAgentPreset::Codex => Some("codex"),
+                _ => None,
+            };
+            if let Some(agent_name) = hook_agent {
+                let reports = dir.join("codex-chat");
+                if let Some(hook) =
+                    crate::conversations::hooks::prepare_agent_chat_hook(agent_name, &reports, &[])
+                {
+                    agent_extra_args = hook.args;
+                    labels.insert(hook.label_key.to_owned(), hook.label_value);
+                }
+            }
+        }
+
+        let argv = if on.is_some() && matches!(req.run, ParsedTerminalLaunch::Shell) {
+            Some(Vec::new())
+        } else {
+            let shell = login_shell();
+            Some(terminal_argv(&shell, &req.run, &agent_extra_args))
+        };
 
         let raw_address =
             run_session_terminal(session, on, argv, cwd.clone(), fallback_cwd, labels)
@@ -1412,7 +1437,10 @@ pub fn register_layout_handlers_for_caller(
                     )
                 })?;
                 let may_control = caller.is_local_owner() || state.allow_remote_writes;
-                let resp = state.layout.edit_layout(req, may_control).await?;
+                let resp = state
+                    .layout
+                    .edit_layout(req, may_control, Some(&state.state_dir))
+                    .await?;
                 Ok(resp.encode_to_vec())
             }
         });
@@ -1860,7 +1888,11 @@ enum ParsedIntent {
     },
 }
 
-fn terminal_argv(shell: &str, launch: &ParsedTerminalLaunch) -> Vec<String> {
+fn terminal_argv(
+    shell: &str,
+    launch: &ParsedTerminalLaunch,
+    agent_extra_args: &[String],
+) -> Vec<String> {
     match launch {
         ParsedTerminalLaunch::Shell => vec![shell.to_owned(), "-l".to_owned()],
         ParsedTerminalLaunch::Command(cmd) => {
@@ -1872,7 +1904,19 @@ fn terminal_argv(shell: &str, launch: &ParsedTerminalLaunch) -> Vec<String> {
             ]
         }
         ParsedTerminalLaunch::AgentPreset(preset) => {
-            target_login_argv(&format!("{} <&3 >&4 2>&5 3<&- 4>&- 5>&-", preset.program()))
+            if agent_extra_args.is_empty() {
+                target_login_argv(&format!("{} <&3 >&4 2>&5 3<&- 4>&- 5>&-", preset.program()))
+            } else {
+                let quoted_args: Vec<String> = agent_extra_args
+                    .iter()
+                    .map(|arg| crate::conversations::hooks::shell_quote(arg))
+                    .collect();
+                target_login_argv(&format!(
+                    "{} {} <&3 >&4 2>&5 3<&- 4>&- 5>&-",
+                    preset.program(),
+                    quoted_args.join(" ")
+                ))
+            }
         }
     }
 }

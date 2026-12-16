@@ -23,6 +23,7 @@ import {
   type InboxReplyResult,
   type QuickReplyInput,
   type QuickReplyKey,
+  type QuickReplySend,
   type StaleRequestStatus,
 } from "../quick-reply.ts";
 import { mapAgentStateFromProto, mapInboxRpcError } from "./proto-inbox-codec.ts";
@@ -44,10 +45,14 @@ function encodeProtoAgentRequest(request: InboxRequest) {
   };
 }
 
-function encodeProtoQuickReplyInput(input: QuickReplyInput) {
-  return input.kind === "key"
-    ? { kind: InboxQuickReplyInputKind.KEY, value: input.key }
-    : { kind: InboxQuickReplyInputKind.TEXT, value: input.text };
+function encodeProtoQuickReplyInput(input: QuickReplySend) {
+  if (input.kind === "key") {
+    return { kind: InboxQuickReplyInputKind.KEY, value: input.key };
+  }
+  if (input.kind === "text") {
+    return { kind: InboxQuickReplyInputKind.TEXT, value: input.text };
+  }
+  return { kind: InboxQuickReplyInputKind.KEYS, value: "", keys: [...input.keys] };
 }
 
 function decodeProtoAgentSummary(summary: ProtoInboxAgentSummary | undefined): InboxAgent | null {
@@ -152,7 +157,7 @@ export async function previewProtoInbox(
 export async function replyProtoInbox(
   session: Session,
   request: InboxRequest,
-  input: QuickReplyInput,
+  input: QuickReplySend,
   signal?: AbortSignal,
 ): Promise<InboxReplyResult> {
   const client = createDaemonRpcClient(session, { acceptServerStreams: false });

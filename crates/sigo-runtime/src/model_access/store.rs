@@ -119,6 +119,8 @@ struct StoredSlotTarget {
     credential_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cli_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effort: Option<String>,
 }
 
 impl From<&ModelSlotTarget> for StoredSlotTarget {
@@ -129,6 +131,7 @@ impl From<&ModelSlotTarget> for StoredSlotTarget {
             model_id: target.model_id.clone(),
             credential_id: (!target.credential_id.is_empty()).then(|| target.credential_id.clone()),
             cli_kind: (!target.cli_kind.is_empty()).then(|| target.cli_kind.clone()),
+            effort: (!target.effort.is_empty()).then(|| target.effort.clone()),
         }
     }
 }
@@ -141,7 +144,7 @@ impl From<StoredSlotTarget> for ModelSlotTarget {
             model_id: target.model_id,
             credential_id: target.credential_id.unwrap_or_default(),
             cli_kind: target.cli_kind.unwrap_or_default(),
-            effort: String::new(),
+            effort: target.effort.unwrap_or_default(),
         }
     }
 }
@@ -1047,4 +1050,42 @@ fn short_hex_12() -> String {
     let mut buf = Uuid::encode_buffer();
     let hex = Uuid::new_v4().simple().encode_lower(&mut buf);
     hex[..12].to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sigo_store::StoreConfig;
+
+    #[test]
+    fn bot_model_slot_persists_effort_round_trip() {
+        let dir = std::env::temp_dir().join(format!("sigo-model-store-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let sqlite =
+            SqliteStore::open(dir.join("bots.sqlite"), None, StoreConfig::default()).unwrap();
+        let store = ModelAccessStore::open(sqlite, &dir, "env_test".to_owned()).unwrap();
+
+        let brain = ModelSlotTarget {
+            mode: "subscription_cli".to_owned(),
+            provider: "claude-agent-sdk".to_owned(),
+            model_id: "opus".to_owned(),
+            credential_id: String::new(),
+            cli_kind: "claude-code".to_owned(),
+            effort: "xhigh".to_owned(),
+        };
+        let saved = store
+            .upsert_bot_model("bot_1", &brain, None, 1_000)
+            .unwrap();
+        assert_eq!(saved.brain.as_ref().unwrap().effort, "xhigh");
+
+        let loaded = store.get_bot_model("bot_1").unwrap().unwrap();
+        assert_eq!(loaded.brain.as_ref().unwrap().model_id, "opus");
+        assert_eq!(loaded.brain.as_ref().unwrap().effort, "xhigh");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

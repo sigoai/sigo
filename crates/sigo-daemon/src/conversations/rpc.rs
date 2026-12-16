@@ -16,41 +16,47 @@ use std::time::Duration;
 use herdr_client::error::CoreError;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
-    CoreErrorKind, InterruptOutcome, InterruptResult, KeysResult, METHOD_TERMINAL_INTERRUPT,
-    METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult, TerminalInterruptParams,
-    TerminalKeysParams, TerminalReadParams, TerminalSendParams, TerminalState,
+    AgentStatusState, CoreErrorKind, InterruptOutcome, InterruptResult, KeysResult,
+    METHOD_TERMINAL_INTERRUPT, METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult,
+    TerminalInterruptParams, TerminalKeysParams, TerminalReadParams, TerminalSendParams,
+    TerminalState,
 };
 use sigo_channel::rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, Trailer};
 use sigo_protocol::METHOD_CONVERSATIONS_CHANNEL;
 use sigo_protocol::conversations::v1::{
-    ChannelEndReason, ChannelErrorCode, ChannelRequest, ChannelResponse, CommandsEvent,
-    ConfigEvent, ConfigFailedEvent, ConfigFailureReason, ConfigSetEvent, ConversationTerminalRef,
-    EndEvent, EntriesEvent, ErrorEvent, ImageFailureReason, NotStartedEvent, OlderEvent,
+    AnswerFailedEvent, AnswerFailureReason, AnsweredEvent, ChannelEndReason, ChannelErrorCode,
+    ChannelRequest, ChannelResponse, CommandsEvent, ConfigEvent, ConfigFailedEvent,
+    ConfigFailureReason, ConfigSetEvent, ConversationEntry, ConversationTerminalRef, EndEvent,
+    EntriesEvent, ErrorEvent, ImageFailureReason, MessageKind, NotStartedEvent, OlderEvent,
     OpenedEvent, SendFailedEvent, SendFailureReason, SentEvent, StopFailedEvent, StopFailureReason,
     StoppedEvent, SuggestionEvent, UnavailableEvent, UnavailableReason, channel_request,
-    channel_response,
+    channel_response, conversation_entry,
 };
 use tokio::sync::{mpsc, watch};
 
 use crate::access::SessionCaller;
+use crate::agents::inbox_service::resolve_caller_holder;
+use crate::agents::projection::ANSWER_KEY_PAUSE_MS;
 use crate::chat_bridge::bridge_agent_for_app;
 use crate::conversations::bridge::{BridgeFeedHandle, connect_bridge_feed};
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, chunk_within_budget};
 use crate::conversations::claude::{
-    FeedEvent, OpenFeed, claude_suggestion, resolve_claude_conversation, start_claude_feed,
+    FeedEvent, OpenFeed, claude_suggestion, parse_iso_unix_ms, resolve_claude_conversation,
+    start_claude_feed,
 };
 use crate::conversations::codex::{
     codex_report_path, resolve_codex_conversation, start_codex_feed,
 };
 use crate::conversations::commands::list_claude_commands;
+use crate::conversations::hooks::claude_permission_path;
 use crate::conversations::images::{
     ChatImageUploads, SaveImageFn, put_terminal_file, terminal_image_extension,
     terminal_image_path_argument,
 };
 use crate::conversations::{
-    ANTIGRAVITY_APP, CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL, CONVERSATIONS_MAX_SUBSCRIPTIONS,
-    CONVERSATIONS_OLDER_PAGE_COUNT, CONVERSATIONS_OPEN_LATEST_COUNT,
-    is_valid_conversation_message_text,
+    ANTIGRAVITY_APP, CLAUDE_CHAT_LABEL, CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL,
+    CONVERSATIONS_MAX_SUBSCRIPTIONS, CONVERSATIONS_OLDER_PAGE_COUNT,
+    CONVERSATIONS_OPEN_LATEST_COUNT, is_valid_answer_keys, is_valid_conversation_message_text,
 };
 use crate::peer::PeerCredentials;
 use crate::rpc_server::DaemonRpcState;
@@ -113,9 +119,42 @@ fn caller_may_control(state: &DaemonRpcState, caller: &SessionCaller) -> bool {
 #[derive(Debug, Clone)]
 struct TerminalFacts {
     app: Option<String>,
+    state: Option<AgentStatusState>,
     pid: Option<u32>,
     remote_machine: bool,
     codex_chat: Option<String>,
+    claude_chat: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct AskedQuestion {
+    entry: String,
+    at_ms: Option<u64>,
+}
+
+fn update_open_question(
+    mut current: Option<AskedQuestion>,
+    entries: &[ConversationEntry],
+) -> Option<AskedQuestion> {
+    for entry in entries {
+        if let Some(conversation_entry::Kind::Message(m)) = entry.kind.as_ref() {
+            if m.kind == MessageKind::Assistant as i32 && m.ask.is_some() {
+                let at_ms =
+                    m.at.as_deref()
+                        .and_then(parse_iso_unix_ms)
+                        .and_then(|ms| u64::try_from(ms).ok());
+                current = Some(AskedQuestion {
+                    entry: m.id.clone(),
+                    at_ms,
+                });
+            } else if m.kind == MessageKind::User as i32
+                || m.kind == MessageKind::NewConversation as i32
+            {
+                current = None;
+            }
+        }
+    }
+    current
 }
 
 async fn resolve_terminal_facts(
@@ -131,9 +170,11 @@ async fn resolve_terminal_facts(
     if reference.address.contains('/') {
         return Some(TerminalFacts {
             app: None,
+            state: None,
             pid: None,
             remote_machine: true,
             codex_chat: None,
+            claude_chat: None,
         });
     }
     if let Some((_, session)) = state.streams.find_core_session(&reference.core_id).await {
@@ -144,6 +185,7 @@ async fn resolve_terminal_facts(
             .and_then(|s| s.app.as_deref())
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned);
+        let term_state = term.status.as_ref().map(|s| s.state.clone());
         let pid = term
             .foreground
             .as_ref()
@@ -154,11 +196,18 @@ async fn resolve_terminal_facts(
             .get(CODEX_CHAT_LABEL)
             .filter(|s| !s.is_empty())
             .cloned();
+        let claude_chat = term
+            .labels
+            .get(CLAUDE_CHAT_LABEL)
+            .filter(|s| !s.is_empty())
+            .cloned();
         return Some(TerminalFacts {
             app,
+            state: term_state,
             pid,
             remote_machine: false,
             codex_chat,
+            claude_chat,
         });
     }
 
@@ -181,11 +230,14 @@ async fn resolve_terminal_facts(
                 .and_then(|s| s.app.as_deref())
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned);
+            let term_state = term.status.as_ref().map(|s| s.state.clone());
             return Some(TerminalFacts {
                 app,
+                state: term_state,
                 pid: None,
                 remote_machine: true,
                 codex_chat: None,
+                claude_chat: None,
             });
         }
     }
@@ -260,7 +312,13 @@ async fn send_chat_message_to_terminal(
         )
         .await
     {
-        Ok(_) => Ok(()),
+        Ok(_) => {
+            let holder = resolve_caller_holder(caller, &state.access);
+            state
+                .inbox
+                .credit_chat_handler(&reference.core_id, &reference.address, holder);
+            Ok(())
+        }
         Err(err) => Err(map_send_core_error(&err)),
     }
 }
@@ -422,9 +480,14 @@ async fn run_open_subscription(mut cfg: OpenTaskConfig) {
                                 }
                             }
                         });
+                        let permission_path = facts
+                            .claude_chat
+                            .as_deref()
+                            .and_then(|token| claude_permission_path(&cfg.codex_reports, token));
                         start_claude_feed(
                             cfg.claude_home.clone(),
                             conv,
+                            permission_path,
                             CONVERSATIONS_OPEN_LATEST_COUNT,
                             NOT_STARTED_POLL_INTERVAL,
                             ftx,
@@ -657,6 +720,8 @@ async fn run_channel_coordinator(
     let mut openings: HashMap<u64, OpeningHandle> = HashMap::new();
     let mut feeds: HashMap<u64, OpenFeed> = HashMap::new();
     let mut references: HashMap<u64, ConversationTerminalRef> = HashMap::new();
+    let asked_by_sub: Arc<StdMutex<HashMap<u64, AskedQuestion>>> =
+        Arc::new(StdMutex::new(HashMap::new()));
     let bridge_image_targets: Arc<
         StdMutex<HashMap<u64, (ConversationTerminalRef, BridgeFeedHandle)>>,
     > = Arc::new(StdMutex::new(HashMap::new()));
@@ -776,9 +841,17 @@ async fn run_channel_coordinator(
                             }
                         }
                         let config_follows = !initial_config.is_empty();
+                        let initial_entries = std::mem::take(&mut feed.initial_entries);
+                        if let Ok(mut guard) = asked_by_sub.lock() {
+                            if let Some(q) = update_open_question(None, &initial_entries) {
+                                guard.insert(id, q);
+                            } else {
+                                guard.remove(&id);
+                            }
+                        }
                         let opened = OpenedEvent {
                             conversation_id: feed.conversation_id.clone(),
-                            entries: std::mem::take(&mut feed.initial_entries),
+                            entries: initial_entries,
                             more: feed.initial_more,
                             refuses_images: feed.refuses_images,
                             cursor: None,
@@ -805,6 +878,12 @@ async fn run_channel_coordinator(
                         }
                         match event {
                             FeedEvent::Entries(entries) => {
+                                if let Ok(mut guard) = asked_by_sub.lock() {
+                                    let prev = guard.remove(&id);
+                                    if let Some(next) = update_open_question(prev, &entries) {
+                                        guard.insert(id, next);
+                                    }
+                                }
                                 for chunk in chunk_within_budget(&entries, FRAME_ENTRIES_BUDGET) {
                                     let _ = out_tx.send(ChannelResponse {
                                         id,
@@ -831,6 +910,9 @@ async fn run_channel_coordinator(
                                     feed.stop();
                                 }
                                 if let Ok(mut guard) = bridge_image_targets.lock() {
+                                    guard.remove(&id);
+                                }
+                                if let Ok(mut guard) = asked_by_sub.lock() {
                                     guard.remove(&id);
                                 }
                                 references.remove(&id);
@@ -915,6 +997,9 @@ async fn run_channel_coordinator(
                                     feed.stop();
                                 }
                                 if let Ok(mut guard) = bridge_image_targets.lock() {
+                                    guard.remove(&id);
+                                }
+                                if let Ok(mut guard) = asked_by_sub.lock() {
                                     guard.remove(&id);
                                 }
                                 references.remove(&id);
@@ -1177,14 +1262,94 @@ async fn run_channel_coordinator(
                                 });
                             }
                             channel_request::Payload::Answer(answer_req) => {
-                                let _ = out_tx.send(ChannelResponse {
-                                    id,
-                                    payload: Some(channel_response::Payload::Unsupported(
-                                        sigo_protocol::conversations::v1::UnsupportedEvent {
-                                            has_seq: true,
-                                            seq: answer_req.seq,
-                                        },
-                                    )),
+                                let seq = answer_req.seq;
+                                if answer_req.entry.is_empty()
+                                    || answer_req.entry.len() > 256
+                                    || !is_valid_answer_keys(&answer_req.keys)
+                                {
+                                    let _ = out_tx.send(ChannelResponse {
+                                        id: 0,
+                                        payload: Some(channel_response::Payload::End(EndEvent {
+                                            reason: ChannelEndReason::ProtocolError as i32,
+                                        })),
+                                    });
+                                    break;
+                                }
+                                let Some(reference) = references.get(&id).cloned() else {
+                                    let _ = out_tx.send(ChannelResponse {
+                                        id,
+                                        payload: Some(channel_response::Payload::AnswerFailed(
+                                            AnswerFailedEvent {
+                                                seq,
+                                                reason: AnswerFailureReason::NotOpen as i32,
+                                            },
+                                        )),
+                                    });
+                                    continue;
+                                };
+                                if !caller_may_control(&state, &caller) {
+                                    let _ = out_tx.send(ChannelResponse {
+                                        id,
+                                        payload: Some(channel_response::Payload::AnswerFailed(
+                                            AnswerFailedEvent {
+                                                seq,
+                                                reason: AnswerFailureReason::Forbidden as i32,
+                                            },
+                                        )),
+                                    });
+                                    continue;
+                                }
+                                let current_asked = asked_by_sub
+                                    .lock()
+                                    .ok()
+                                    .and_then(|g| g.get(&id).cloned());
+                                let Some(asked) = current_asked
+                                    .filter(|a| a.entry == answer_req.entry)
+                                else {
+                                    let _ = out_tx.send(ChannelResponse {
+                                        id,
+                                        payload: Some(channel_response::Payload::AnswerFailed(
+                                            AnswerFailedEvent {
+                                                seq,
+                                                reason: AnswerFailureReason::Stale as i32,
+                                            },
+                                        )),
+                                    });
+                                    continue;
+                                };
+                                let st = Arc::clone(&state);
+                                let cl = caller.clone();
+                                let tx = out_tx.clone();
+                                let asked_map = Arc::clone(&asked_by_sub);
+                                let entry = answer_req.entry;
+                                let keys = answer_req.keys;
+                                tokio::spawn(async move {
+                                    let outcome = answer_open_question(
+                                        &st,
+                                        &cl,
+                                        id,
+                                        &reference,
+                                        &entry,
+                                        &keys,
+                                        asked.at_ms,
+                                        &asked_map,
+                                    )
+                                    .await;
+                                    let payload = match outcome {
+                                        Ok(()) => channel_response::Payload::Answered(
+                                            AnsweredEvent { seq },
+                                        ),
+                                        Err(reason) => channel_response::Payload::AnswerFailed(
+                                            AnswerFailedEvent {
+                                                seq,
+                                                reason: reason as i32,
+                                            },
+                                        ),
+                                    };
+                                    let _ = tx.send(ChannelResponse {
+                                        id,
+                                        payload: Some(payload),
+                                    });
                                 });
                             }
                         }
@@ -1205,6 +1370,97 @@ async fn run_channel_coordinator(
     if let Ok(mut guard) = bridge_image_targets.lock() {
         guard.clear();
     }
+    if let Ok(mut guard) = asked_by_sub.lock() {
+        guard.clear();
+    }
     uploads.close_all();
     references.clear();
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn answer_open_question(
+    state: &DaemonRpcState,
+    caller: &SessionCaller,
+    sub_id: u64,
+    reference: &ConversationTerminalRef,
+    entry: &str,
+    keys: &[String],
+    since_ms: Option<u64>,
+    asked_by_sub: &Arc<StdMutex<HashMap<u64, AskedQuestion>>>,
+) -> Result<(), AnswerFailureReason> {
+    if !caller_may_control(state, caller) {
+        return Err(AnswerFailureReason::Forbidden);
+    }
+    if reference.environment_id != state.environment_id() {
+        return Err(AnswerFailureReason::Unavailable);
+    }
+    let holder = resolve_caller_holder(caller, &state.access);
+    let Ok(previous) = state.inbox.try_claim_answer_handler(
+        &reference.core_id,
+        &reference.address,
+        holder.clone(),
+        since_ms,
+    ) else {
+        return Err(AnswerFailureReason::Stale);
+    };
+
+    let mut pressed = 0usize;
+    let result = async {
+        let Some(session) = find_live_local_core_for_terminal(state, reference).await else {
+            return Err(AnswerFailureReason::Unavailable);
+        };
+        let opts = CoreRpcCallOptions {
+            timeout: Some(CORE_INPUT_TIMEOUT),
+            write: true,
+        };
+        for key in keys {
+            if pressed > 0 {
+                tokio::time::sleep(Duration::from_millis(ANSWER_KEY_PAUSE_MS)).await;
+            }
+            let still_asked = asked_by_sub
+                .lock()
+                .ok()
+                .and_then(|g| g.get(&sub_id).map(|a| a.entry == entry))
+                .unwrap_or(false);
+            let still_working = still_asked
+                && resolve_terminal_facts(state, reference)
+                    .await
+                    .and_then(|f| f.state)
+                    == Some(AgentStatusState::Working);
+            if !still_working {
+                return Err(AnswerFailureReason::Stale);
+            }
+            match session
+                .call_typed::<_, KeysResult>(
+                    METHOD_TERMINAL_KEYS,
+                    &TerminalKeysParams {
+                        caller: None,
+                        keys: vec![key.clone()],
+                        terminal: reference.address.clone(),
+                    },
+                    opts.clone(),
+                )
+                .await
+            {
+                Ok(_) => pressed += 1,
+                Err(err) if err.is_write_outcome_unknown() => {
+                    return Err(AnswerFailureReason::Unknown);
+                }
+                Err(_) => return Err(AnswerFailureReason::Unavailable),
+            }
+        }
+        Ok(())
+    }
+    .await;
+
+    if pressed > 0 {
+        state
+            .inbox
+            .credit_chat_handler(&reference.core_id, &reference.address, holder);
+    } else {
+        state
+            .inbox
+            .restore_handler(&reference.core_id, &reference.address, previous);
+    }
+    result
 }

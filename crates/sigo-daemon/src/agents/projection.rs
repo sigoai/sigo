@@ -49,6 +49,17 @@ pub const MAX_QUICK_REPLY_TEXT: usize = 1_000;
 pub const QUICK_REPLY_KEYS: &[&str] =
     &["1", "2", "3", "4", "5", "6", "7", "8", "9", "enter", "esc"];
 
+/// Maximum keys one Quick reply sequence may press (`QUICK_REPLY_MAX_KEYS`, decision 0141).
+pub const QUICK_REPLY_MAX_KEYS: usize = 48;
+
+/// Allowlisted keys for Quick reply key sequences (`QUICK_REPLY_KEYS + ["tab"]`).
+pub const QUICK_REPLY_SEQUENCE_KEYS: &[&str] = &[
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "enter", "esc", "tab",
+];
+
+/// Pause between keys of an answer sequence (`ANSWER_KEY_PAUSE_MS`, 250 ms).
+pub const ANSWER_KEY_PAUSE_MS: u64 = 250;
+
 /// Timeout for write RPCs (`reply`, `stop`) wrapping `INPUT_TIMEOUT_MS` (10 s).
 const WRITE_TIMEOUT: Duration = Duration::from_secs(12);
 
@@ -101,6 +112,15 @@ fn is_forbidden_reply_char(ch: char) -> bool {
 /// Validates a Quick reply key name against the allowlist (`1`..`9`, `enter`, `esc`).
 pub fn is_valid_quick_reply_key(key: &str) -> bool {
     QUICK_REPLY_KEYS.contains(&key)
+}
+
+/// Validates a Quick reply key sequence (`1..=48` allowlisted sequence keys including `tab`).
+pub fn is_valid_quick_reply_keys(keys: &[String]) -> bool {
+    !keys.is_empty()
+        && keys.len() <= QUICK_REPLY_MAX_KEYS
+        && keys
+            .iter()
+            .all(|key| QUICK_REPLY_SEQUENCE_KEYS.contains(&key.as_str()))
 }
 
 struct TrackedTerminal {
@@ -1654,6 +1674,16 @@ mod tests {
         assert!(is_valid_quick_reply_key("esc"));
         assert!(!is_valid_quick_reply_key("0"));
         assert!(!is_valid_quick_reply_key("ctrl+c"));
+        assert!(!is_valid_quick_reply_key("tab"));
+
+        assert!(is_valid_quick_reply_keys(&[
+            "1".to_owned(),
+            "tab".to_owned(),
+            "enter".to_owned(),
+        ]));
+        assert!(!is_valid_quick_reply_keys(&[]));
+        assert!(!is_valid_quick_reply_keys(&vec!["1".to_owned(); 49]));
+        assert!(!is_valid_quick_reply_keys(&["shift+left".to_owned()]));
 
         assert!(is_valid_quick_reply_text("approved"));
         assert!(is_valid_quick_reply_text("继续执行 🚀"));

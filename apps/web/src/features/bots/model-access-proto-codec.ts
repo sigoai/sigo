@@ -1,5 +1,7 @@
 import type {
   ProtoCoalescedQuotaEvent,
+  ProtoCodingPlanChoice,
+  ProtoCodingPlanChoices,
   ProtoCodingPlanReadiness,
   ProtoDetectedCliAgent,
   ProtoModelCredentialSummary,
@@ -11,6 +13,7 @@ import type {
 } from "@sigo/daemon-protocol";
 import {
   coalescedQuotaEventSchema,
+  codingPlanChoicesSchema,
   codingPlanReadinessSchema,
   detectedCliAgentSchema,
   modelCredentialSummarySchema,
@@ -20,6 +23,8 @@ import {
   modelSlotTargetSchema,
   quotaWindowStateSchema,
   type CoalescedQuotaEvent,
+  type CodingPlanChoice,
+  type CodingPlanChoices,
   type CodingPlanReadiness,
   type DetectedCliAgent,
   type ModelCredentialSummary,
@@ -36,6 +41,7 @@ export function encodeProtoSlotTarget(target: ModelSlotTarget): {
   modelId: string;
   credentialId: string;
   cliKind: string;
+  effort: string;
 } {
   return {
     mode: target.mode,
@@ -43,6 +49,7 @@ export function encodeProtoSlotTarget(target: ModelSlotTarget): {
     modelId: target.modelId,
     credentialId: target.credentialId ?? "",
     cliKind: target.cliKind ?? "",
+    effort: target.effort ?? "",
   };
 }
 
@@ -85,6 +92,7 @@ export function decodeProtoSlotTarget(proto: ProtoModelSlotTarget): ModelSlotTar
     modelId: proto.modelId,
     ...(proto.credentialId.length > 0 && { credentialId: proto.credentialId }),
     ...(proto.cliKind.length > 0 && { cliKind: proto.cliKind }),
+    ...(proto.effort.length > 0 && { effort: proto.effort }),
   });
 }
 
@@ -157,6 +165,29 @@ export function decodeProtoCodingPlanReadiness(
     codingPlan: proto.codingPlan,
     displayName: proto.displayName,
     readiness: decodeProtoReadiness(proto.readiness),
+  });
+}
+
+function decodeProtoCodingPlanChoice(proto: ProtoCodingPlanChoice): CodingPlanChoice {
+  return {
+    value: proto.value,
+    name: proto.name,
+    ...(proto.description.length > 0 && { description: proto.description }),
+  };
+}
+
+export function decodeProtoCodingPlanChoices(proto: ProtoCodingPlanChoices): CodingPlanChoices {
+  return codingPlanChoicesSchema.parse({
+    codingPlan: proto.codingPlan,
+    models: proto.models.map((model) => ({
+      value: model.value,
+      name: model.name,
+      ...(model.description.length > 0 && { description: model.description }),
+      ...(model.hasEfforts && {
+        efforts: model.efforts.map(decodeProtoCodingPlanChoice),
+      }),
+    })),
+    efforts: proto.efforts.map(decodeProtoCodingPlanChoice),
   });
 }
 

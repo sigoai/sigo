@@ -307,6 +307,7 @@ describe("proto-inbox client", () => {
       turn: 3,
       blockedAt: 2000,
     };
+    let seenKeys: string[] | undefined;
     const endpoint = createTestProtoEndpoint((server) => {
       server.handleUnary(InboxService.method.previewInbox, () => ({
         status: InboxRequestStatus.CURRENT,
@@ -314,6 +315,13 @@ describe("proto-inbox client", () => {
         agent: { state: AgentState.BLOCKED, title: "Review PR", hasSince: true, since: 2000 },
       }));
       server.handleUnary(InboxService.method.replyInbox, (req) => {
+        if (req.input?.kind === InboxQuickReplyInputKind.KEYS) {
+          seenKeys = [...req.input.keys];
+          return {
+            status: InboxRequestStatus.SENT,
+            agent: { state: AgentState.WORKING, title: "Review PR", hasSince: true, since: 2100 },
+          };
+        }
         if (req.input?.kind === InboxQuickReplyInputKind.KEY && req.input.value === "2") {
           throw new DaemonRpcError(StatusCode.DEADLINE_EXCEEDED, "outcome_unknown", "Timed out");
         }
@@ -458,6 +466,21 @@ describe("proto-inbox client", () => {
       await expect(
         replyProtoInbox(session, request, { kind: "key", key: "2" }, AbortSignal.timeout(5_000)),
       ).rejects.toBeInstanceOf(ProtoInboxOutcomeUnknownError);
+
+      const keysReply = await callProtoInboxChannelRoute(
+        session,
+        "/api/inbox/reply",
+        { request, input: { kind: "keys", keys: ["1", "tab", "enter"] } },
+        AbortSignal.timeout(5_000),
+      );
+      expect(keysReply).toEqual({
+        status: 200,
+        body: {
+          status: "sent",
+          agent: { state: "working", title: "Review PR", since: 2100 },
+        },
+      });
+      expect(seenKeys).toEqual(["1", "tab", "enter"]);
 
       const unknownHttp = await callProtoInboxChannelRoute(
         session,

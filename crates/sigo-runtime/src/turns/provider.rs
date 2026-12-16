@@ -84,6 +84,7 @@ pub enum ResolvedBrainTarget {
         cli_kind: String,
         executable_path: String,
         model_id: String,
+        effort: Option<String>,
     },
     HttpApi {
         credential_id: String,
@@ -120,6 +121,7 @@ pub async fn invoke_brain_provider(
             adapter,
             executable_path,
             model_id,
+            effort,
             ..
         } => {
             let deadlines = CliTurnDeadlines::from_env();
@@ -128,6 +130,7 @@ pub async fn invoke_brain_provider(
                 &adapter,
                 &executable_path,
                 &model_id,
+                effort.as_deref(),
                 deadlines,
                 req.mcp_executor.clone(),
                 event_tx,
