@@ -121,7 +121,11 @@ function removedMarkup(change: PassageChange): string {
   return changeMarker(change) + renderStaticNodes([change.node]).markup + "</del>";
 }
 
-function renderStaticNodes(nodes: readonly Node[], comparison?: ComparedPassages): StaticDocument {
+function renderStaticNodes(
+  nodes: readonly Node[],
+  comparison?: ComparedPassages,
+  expandDetails = false,
+): StaticDocument {
   const pieces: string[] = [];
   const stack: (Node | string)[] = nodes.toReversed();
   let htmlAttributes = "";
@@ -182,7 +186,9 @@ function renderStaticNodes(nodes: readonly Node[], comparison?: ComparedPassages
     if (tagName === "html" && namespaceURI === parserHtml.NS.HTML) htmlAttributes = attributes;
     if (tagName === "body" && namespaceURI === parserHtml.NS.HTML) bodyAttributes = attributes;
     if (allowed) {
-      pieces.push(`<${tagName}${attributes}>`);
+      pieces.push(
+        `<${tagName}${attributes}${expandDetails && !svg && tagName === "details" ? " open" : ""}>`,
+      );
       if (VOID_TAGS.has(tagName)) continue;
       stack.push(`</${tagName}>`);
     }
@@ -227,6 +233,11 @@ export function staticExplainerDocument(html: string, y: number, match?: string)
     undefined,
     match,
   );
+}
+
+export function publicExplainerDocument(html: string): string {
+  const nodes = parse(html, { scriptingEnabled: false }).childNodes;
+  return readerDocument(renderStaticNodes(nodes, undefined, true), 0);
 }
 
 function readerDocument(

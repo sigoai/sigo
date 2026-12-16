@@ -19,15 +19,14 @@ import {
   type ExplainerThumbnail,
   type ExplainerThumbnailInput,
 } from "./contract.ts";
-import type {
-  FollowUp,
-  FollowUpList,
-  FollowUpResult,
-  SignedFollowUp,
-  WithdrawFollowUp,
-} from "./follow-up-contract.ts";
-import { followUpHash, followUpSigningBytes, verifyFollowUpProof } from "./follow-up-proof.ts";
-import { followUpMigrations, FollowUpQueue, verifyFollowUpSource } from "./follow-up-store.ts";
+import { ExplainerFollowUps, followUpMigrations } from "./follow-up-store.ts";
+import type { PublicLinkCommand, PublicLinkValue } from "./public-link-contract.ts";
+import {
+  ExplainerPublicLinks,
+  PUBLIC_LINK_ALARM,
+  publicLinkMigrations,
+  type PublicExplainerBucket,
+} from "./public-link-store.ts";
 import type { ExplainerResult, ValidatedPublication } from "./server.ts";
 import {
   ExplainerSharing,
@@ -75,13 +74,15 @@ export class ExplainerKernel {
   private readonly sqlite: SqliteStore;
   private readonly content: ExplainerContent;
   private readonly render: ExplainerRenderer | undefined;
+  private readonly publicLinks: ExplainerPublicLinks;
   readonly sharing: ExplainerSharing;
-  private readonly followUps: FollowUpQueue;
+  readonly followUps: ExplainerFollowUps;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(
     content: ExplainerContent,
     options: Pick<SyncStoreOptions, "store" | "onBroadcastChanges" | "alarmScheduler"> & {
+      publicBucket?: PublicExplainerBucket | undefined;
       render?: ExplainerRenderer | undefined;
       projectShare: (projection: ExplainerShareProjection) => Promise<void>;
     },
@@ -89,7 +90,6 @@ export class ExplainerKernel {
     this.content = content;
     this.render = options.render;
     this.sqlite = options.store;
-    this.followUps = new FollowUpQueue(this.sqlite);
     this.sync = new SyncStore({
       ...options,
       migrations: [
@@ -97,18 +97,32 @@ export class ExplainerKernel {
         followUpMigrations,
         explainerSharingMigrations,
         explainerSearchMigrations,
+        publicLinkMigrations,
       ],
       changeLogRetentionMs: EXPLAINER_RETENTION_MS,
       mutationRetentionMs: EXPLAINER_RETENTION_MS,
     });
+    this.followUps = new ExplainerFollowUps({
+      sqlite: this.sqlite,
+      sync: this.sync,
+      current: (id) => this.current(id),
+      exclusive: (operation) => this.exclusive(operation),
+      version: (key, days) => this.version(key, days),
+    });
+    this.publicLinks = new ExplainerPublicLinks({
+      sqlite: this.sqlite,
+      sync: this.sync,
+      bucket: options.publicBucket,
+      read: (id, version) => this.version({ id, version }, null),
+      thumbnail: async (id, version) => {
+        const thumbnail = await this.thumbnail({ id, version, width: "desktop" }, null);
+        return thumbnail.ok ? thumbnail.value.png : undefined;
+      },
+    });
     this.sharing = new ExplainerSharing({
       sqlite: this.sqlite,
       sync: this.sync,
-      current: (id) => {
-        if (this.isDeleting()) return undefined;
-        const summary = readExplainerSummary(this.sqlite, id);
-        return summary?.deletedAt == null ? summary : undefined;
-      },
+      current: (id) => this.current(id),
       exclusive: (operation) => this.exclusive(operation),
       project: options.projectShare,
     });
@@ -189,7 +203,10 @@ export class ExplainerKernel {
     if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
     const latest = readExplainerSummary(this.sqlite, id);
     if (!latest || latest.deletedAt != null) return { ok: false, code: "NOT_FOUND" };
-    return { ok: true, value: readExplainerHistory(this.sqlite, latest, days) };
+    return {
+      ok: true,
+      value: readExplainerHistory(this.sqlite, latest, days, this.publicLinks.state(id)?.version),
+    };
   }
 
   restoreVersion(
@@ -220,8 +237,13 @@ export class ExplainerKernel {
     days: ExplainerHistoryDays,
   ): ExplainerResultPromise<ExplainerVersion> {
     this.sync.ensureMigrated();
-    return readExplainerVersion(this.sqlite, this.content, key, days, () =>
-      this.isDeleting() ? undefined : readExplainerSummary(this.sqlite, key.id),
+    return readExplainerVersion(
+      this.sqlite,
+      this.content,
+      key,
+      days,
+      () => (this.isDeleting() ? undefined : readExplainerSummary(this.sqlite, key.id)),
+      () => this.publicLinks.state(key.id)?.version,
     );
   }
 
@@ -237,56 +259,6 @@ export class ExplainerKernel {
           .parse(tx.get("SELECT COALESCE(SUM(bytes), 0) AS total FROM explainer_versions")).total,
       })),
     };
-  }
-
-  listFollowUps(id: string): FollowUpResult<FollowUpList> {
-    this.sync.ensureMigrated();
-    const summary = readExplainerSummary(this.sqlite, id);
-    if (this.isDeleting() || !summary || summary.deletedAt != null)
-      return { ok: false, code: "NOT_FOUND" };
-    return { ok: true, value: this.followUps.list(id) };
-  }
-
-  enqueueFollowUp(
-    accountId: string,
-    input: SignedFollowUp,
-    retarget: boolean,
-    days: ExplainerHistoryDays,
-  ): Promise<FollowUpResult<FollowUp>> {
-    return this.exclusive(async () => {
-      this.sync.ensureMigrated();
-      const summary = readExplainerSummary(this.sqlite, input.id);
-      if (this.isDeleting() || !summary || summary.deletedAt != null)
-        return { ok: false, code: "NOT_FOUND" };
-      if (!(await verifyFollowUpProof(accountId, input)))
-        return { ok: false, code: "INVALID_FOLLOW_UP_PROOF" };
-      if (!retarget) {
-        const error = await verifyFollowUpSource(input, await this.version(input, days));
-        if (error) return { ok: false, code: error };
-      }
-      const digest = await followUpHash(followUpSigningBytes(accountId, input));
-      const now = Date.now();
-      return this.sync.write(now, (system) => {
-        const { changed, ...result } = new FollowUpQueue(system.tx).write(
-          input,
-          retarget,
-          digest,
-          now,
-        );
-        if (changed) markExplainerUsed(system, summary, now);
-        return result;
-      });
-    });
-  }
-
-  withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
-    return this.exclusive(async () => {
-      this.sync.ensureMigrated();
-      const summary = readExplainerSummary(this.sqlite, input.id);
-      if (this.isDeleting() || !summary || summary.deletedAt != null)
-        return { ok: false, code: "NOT_FOUND" };
-      return this.followUps.withdraw(input);
-    });
   }
 
   subscribe(
@@ -330,9 +302,28 @@ export class ExplainerKernel {
     });
   }
 
+  publicLink(
+    id: string,
+    command?: PublicLinkCommand,
+    name: string | null = null,
+  ): ExplainerResultPromise<PublicLinkValue> {
+    return this.exclusive(async () => {
+      this.sync.ensureMigrated();
+      const summary = this.current(id);
+      if (!summary) return { ok: false, code: "NOT_FOUND" };
+      return command
+        ? this.publicLinks.change(id, summary.version, command, name)
+        : ({
+            ok: true,
+            value: { latest: summary.version, link: this.publicLinks.state(id) },
+          } as const);
+    });
+  }
+
   delete(id: string): ExplainerResultPromise<ExplainerSummary> {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
+      if (!(await this.publicLinks.revoke(id))) return { ok: false, code: "STORAGE_UNAVAILABLE" };
       const result = await softDeleteExplainer(
         this.sync,
         this.isDeleting() ? undefined : readExplainerSummary(this.sqlite, id),
@@ -375,7 +366,12 @@ export class ExplainerKernel {
         (await backfillExplainerSearch(this.sqlite, (key) => this.content.get(key)));
       const sharingPending =
         due.some(({ owner }) => owner === SHARE_PROJECTION_ALARM) && (await this.sharing.flush());
+      const publicPending =
+        !this.isDeleting() &&
+        due.some(({ owner }) => owner === PUBLIC_LINK_ALARM) &&
+        (await this.publicLinks.flush());
       await this.sync.processAlarms(now, due, ({ owner }) => {
+        if (owner === PUBLIC_LINK_ALARM) return publicPending ? now + 30_000 : undefined;
         if (owner === DELETED_CONTENT_ALARM) return nextDeletion;
         if (owner === SEARCH_BACKFILL_ALARM && searchPending) return now + HOUR;
         return owner === SHARE_PROJECTION_ALARM && sharingPending ? now + 30_000 : undefined;
@@ -388,6 +384,7 @@ export class ExplainerKernel {
       this.sync.ensureMigrated();
       if (!this.isDeleting()) this.sqlite.run("INSERT INTO explainer_lifecycle VALUES (1)");
       await this.cleanStagedContent();
+      await this.publicLinks.revokeAll();
       await this.sharing.stopAll();
       await this.content.purgePrefix(`${accountId}/`);
       this.sqlite.transaction((tx) => {
@@ -398,6 +395,12 @@ export class ExplainerKernel {
       await this.sharing.retryAfterPurge();
       await this.sync.syncDurableAlarm();
     });
+  }
+
+  private current(id: string): ExplainerSummary | undefined {
+    if (this.isDeleting()) return undefined;
+    const summary = readExplainerSummary(this.sqlite, id);
+    return summary?.deletedAt == null ? summary : undefined;
   }
 
   private isDeleting(): boolean {

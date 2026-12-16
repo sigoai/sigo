@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=clean / named / secret / suspicious / update | desktop | not-started | 0 |
-| view=clean / named / secret / suspicious / update | web | not-started | 0 |
+| view=clean / named / secret / suspicious / update | desktop | partial | 1 |
+| view=clean / named / secret / suspicious / update | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskExplainerPublicReview` into `docs/design/export/DeskExplainerPublicReview/`, 2×, not committed):
 

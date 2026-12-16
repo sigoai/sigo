@@ -8,6 +8,7 @@ import {
   type SignedFollowUp,
   type WithdrawFollowUp,
   type ExplainerList,
+  type PublicLinkCommand,
   type ExplainerPublishReceipt,
   type ExplainerSearchResult,
   type ExplainerThumbnail,
@@ -26,6 +27,7 @@ import {
   explainerInitialSyncEvents,
   explainerSyncRouter,
   type ExplainerContent,
+  type PublicExplainerCopy,
   type ExplainerResult,
   type ValidatedPublication,
 } from "@sigo/explainers/server";
@@ -40,6 +42,7 @@ import type { WorkspaceStore } from "./workspace-store.ts";
 
 interface ExplainerStoreBindings {
   EXPLAINER_CONTENT: R2Bucket;
+  EXPLAINER_PUBLIC_CONTENT?: R2Bucket;
   EXPLAINER_BROWSER?: Parameters<typeof createExplainerBrowserRenderer>[0];
   WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
 }
@@ -85,8 +88,18 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
   constructor(ctx: DurableObjectState, env: ExplainerStoreBindings) {
     super(ctx, env);
     this.sockets = new SyncSocketTransport(ctx, readAttachment);
+    const publicBucket = env.EXPLAINER_PUBLIC_CONTENT;
     this.kernel = new ExplainerKernel(privateContent(env.EXPLAINER_CONTENT), {
       render: env.EXPLAINER_BROWSER && createExplainerBrowserRenderer(env.EXPLAINER_BROWSER),
+      publicBucket: publicBucket && {
+        async get(slug) {
+          return (await publicBucket.get(slug))?.json<PublicExplainerCopy>();
+        },
+        async put(slug, copy) {
+          await publicBucket.put(slug, JSON.stringify(copy));
+        },
+        delete: (slug) => publicBucket.delete(slug),
+      },
       store: openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage)),
       alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
       projectShare: (projection) =>
@@ -132,6 +145,10 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
     days: ExplainerHistoryDays,
   ): Promise<ExplainerResult<ExplainerThumbnail>> {
     return this.kernel.thumbnail(input, days);
+  }
+
+  publicLink(id: string, command?: PublicLinkCommand, name?: string | null) {
+    return this.kernel.publicLink(id, command, name);
   }
 
   share(id: string) {
@@ -220,7 +237,7 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
   }
 
   async listFollowUps(id: string): Promise<FollowUpResult<FollowUpList>> {
-    return this.kernel.listFollowUps(id);
+    return this.kernel.followUps.list(id);
   }
 
   enqueueFollowUp(
@@ -230,11 +247,11 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
   ): Promise<FollowUpResult<FollowUp>> {
     const accountId = this.ctx.id.name;
     if (!accountId) throw new Error("ExplainerStore requires an Account name");
-    return this.kernel.enqueueFollowUp(accountId, input, retarget, days);
+    return this.kernel.followUps.enqueue(accountId, input, retarget, days);
   }
 
   withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
-    return this.kernel.withdrawFollowUp(input);
+    return this.kernel.followUps.withdraw(input);
   }
 
   async purge(): Promise<void> {

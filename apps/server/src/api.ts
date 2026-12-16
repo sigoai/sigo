@@ -73,6 +73,7 @@ import type { CloudEnvironmentDO } from "./cloud-environment.ts";
 import type { CollabRoom } from "./collab-room.ts";
 import { openDatabase, type Database } from "./database.ts";
 import { handleEmailTest } from "./email-test-api.ts";
+import { publicExplainersOrigin } from "./explainer-public-api.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
 import { handleExplainersApi } from "./explainers-api.ts";
 import {
@@ -111,6 +112,8 @@ export interface ApiEnv extends ApnsBindings, EmailEnv {
   COLLAB_ROOM: DurableObjectNamespace<CollabRoom>;
   EXPLAINER_STORE: DurableObjectNamespace<ExplainerStore>;
   SIGO_EXPLAINERS_ENABLED?: string;
+  SIGO_PUBLIC_EXPLAINERS_ENABLED?: string;
+  SIGO_PUBLIC_EXPLAINERS_ORIGIN?: string;
   CLOUD_STORAGE: R2Bucket;
   DB: D1Database;
   SIGO_WEB_ORIGIN?: string;
@@ -207,6 +210,10 @@ async function routeAccount(
       stores: env.EXPLAINER_STORE,
       workspaceStore: env.WORKSPACE_STORE,
       enabled: env.SIGO_EXPLAINERS_ENABLED === "true",
+      publicOrigin:
+        env.SIGO_PUBLIC_EXPLAINERS_ENABLED === "true"
+          ? publicExplainersOrigin(env.SIGO_PUBLIC_EXPLAINERS_ORIGIN)
+          : undefined,
     });
   }
   if (isWorkspacesPath(url.pathname)) {
@@ -413,6 +420,13 @@ export async function handleApiRequest(
   relay: RelayControlPort,
   options: ApiOptions = {},
 ): Promise<Response> {
+  const origin = request.headers.get("Origin");
+  if (
+    origin &&
+    (origin === "https://pages.sigo.sh" ||
+      origin === publicExplainersOrigin(env.SIGO_PUBLIC_EXPLAINERS_ORIGIN))
+  )
+    return withResourcePolicy(new Response(null, { status: 403 }));
   return withResourcePolicy(await route(request, env, relay, options));
 }
 

@@ -342,7 +342,11 @@ describe("Worker build globalSetup", () => {
     const relaySetup = await import(
       pathToFileURL(join(REPO_ROOT, "tooling/check/worker-build-relay.mjs")).href
     );
-    expect(serverSetup.WORKER_PACKAGES).toEqual(["@sigo/server", "@sigo/relay-worker"]);
+    expect(serverSetup.WORKER_PACKAGES).toEqual([
+      "@sigo/server",
+      "@sigo/relay-worker",
+      "@sigo/explainer-public",
+    ]);
     expect(typeof serverSetup.setup).toBe("function");
     expect(relaySetup.WORKER_PACKAGES).toEqual(["@sigo/relay-worker"]);
     expect(typeof relaySetup.setup).toBe("function");

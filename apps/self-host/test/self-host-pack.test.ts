@@ -43,6 +43,7 @@ describe("自建一体包", () => {
     assert.deepEqual(config["r2_buckets"], [
       { binding: "CLOUD_STORAGE", bucket_name: "sigo-cloud" },
       { binding: "EXPLAINER_CONTENT", bucket_name: "sigo-explainers" },
+      { binding: "EXPLAINER_PUBLIC_CONTENT", bucket_name: "sigo-explainers-public" },
     ]);
     assert.deepEqual(config["durable_objects"], {
       bindings: [

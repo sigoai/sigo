@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=published / named / report / reported / off / removed | web | not-started | 0 |
+| view=published / named / report / reported / off / removed | web | partial | 1 |
 
 State screenshots (run `pnpm design:render WebExplainerPublic` into `docs/design/export/WebExplainerPublic/`, 2×, not committed):
 

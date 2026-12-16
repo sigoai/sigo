@@ -132,3 +132,5 @@ export async function handleExplainersRequest(
 export { handleFollowUpRequest } from "./follow-up-api.ts";
 
 export type { ExplainerShareProjection } from "./share-store.ts";
+
+export type { PublicExplainerCopy } from "./public-link-store.ts";

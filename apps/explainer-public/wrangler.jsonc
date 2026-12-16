@@ -1,0 +1,12 @@
+{
+  "name": "sigo-explainer-public",
+  "send_metrics": false,
+  "main": "src/index.ts",
+  "compatibility_date": "2026-02-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Attach pages.sigo.sh and enable the public feature after SIGO-908 and SIGO-909.
+  "r2_buckets": [
+    { "binding": "EXPLAINER_PUBLIC_CONTENT", "bucket_name": "sigo-explainers-public" },
+  ],
+}

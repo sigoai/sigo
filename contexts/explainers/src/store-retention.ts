@@ -75,6 +75,7 @@ export function readExplainerHistory(
   sqlite: SqliteStore,
   latest: ExplainerSummary,
   days: ExplainerHistoryDays,
+  publicVersion?: number,
 ): ExplainerHistory {
   const rows = z
     .array(
@@ -92,7 +93,7 @@ export function readExplainerHistory(
     );
   const now = Date.now();
   const versions = rows
-    .filter((row) => versionVisible(row, latest.version, days, now))
+    .filter((row) => versionVisible(row, latest.version, days, now, publicVersion))
     .map(({ version, publishedAt, reason }) => ({
       version,
       publishedAt,
@@ -115,6 +116,7 @@ export async function readExplainerVersion(
   { id, version }: ExplainerVersionKey,
   days: ExplainerHistoryDays,
   currentSummary: () => ExplainerSummary | undefined,
+  publicVersion?: () => number | undefined,
 ): Promise<ExplainerResult<ExplainerVersion>> {
   const latest = currentSummary();
   if (!latest || latest.deletedAt != null) return { ok: false, code: "NOT_FOUND" };
@@ -126,7 +128,9 @@ export async function readExplainerVersion(
   );
   if (!stored) return { ok: false, code: "NOT_FOUND" };
   const { objectKey, ...metadata } = versionRowSchema.parse(stored);
-  if (!versionVisible({ version, ...metadata }, latest.version, days, Date.now()))
+  if (
+    !versionVisible({ version, ...metadata }, latest.version, days, Date.now(), publicVersion?.())
+  )
     return { ok: false, code: "NOT_FOUND" };
   try {
     const html = await content.get(objectKey);
@@ -134,7 +138,13 @@ export async function readExplainerVersion(
     if (
       !current ||
       current.deletedAt != null ||
-      !versionVisible({ version, ...metadata }, current.version, days, Date.now())
+      !versionVisible(
+        { version, ...metadata },
+        current.version,
+        days,
+        Date.now(),
+        publicVersion?.(),
+      )
     )
       return { ok: false, code: "NOT_FOUND" };
     if (html !== undefined) return { ok: true, value: { id, version, html, ...metadata } };

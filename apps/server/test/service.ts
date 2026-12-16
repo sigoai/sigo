@@ -169,7 +169,11 @@ export async function waitForWorkerOrigin(worker: Miniflare, signal: AbortSignal
  * List a single-file module explicitly to avoid Miniflare statically scanning dynamic variable imports inside better-auth
  * (only executed on the node:sqlite branch; Workers deployment is unaffected).
  */
-function builtWorkerOptions(app: "server" | "relay", name: string, bundle = "index.js") {
+function builtWorkerOptions(
+  app: "server" | "relay" | "explainer-public",
+  name: string,
+  bundle = "index.js",
+) {
   const config = fileURLToPath(new URL(`../../${app}/wrangler.jsonc`, import.meta.url).href);
   const script = fileURLToPath(new URL(`../../${app}/dist/${bundle}`, import.meta.url).href);
   const { workerOptions } = unstable_getMiniflareWorkerOptions(config);
@@ -227,6 +231,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
   const r2Buckets = {
     CLOUD_STORAGE: options.persistRoot ? "sigo-cloud" : randomUUID(),
     EXPLAINER_CONTENT: options.persistRoot ? "sigo-explainers" : randomUUID(),
+    EXPLAINER_PUBLIC_CONTENT: options.persistRoot ? "sigo-explainers-public" : randomUUID(),
   };
   const outbound = options.outbound;
   const outboundOptions = outbound && { outboundService: (request: Request) => outbound(request) };
@@ -244,6 +249,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       ...builtWorkerOptions("server", SERVER, serverBundle(options)),
       d1Databases,
       r2Buckets: {
+        EXPLAINER_PUBLIC_CONTENT: r2Buckets.EXPLAINER_PUBLIC_CONTENT,
         ...(!faults.cloudStorageUnavailable && { CLOUD_STORAGE: r2Buckets.CLOUD_STORAGE }),
         ...(!faults.explainerContentUnavailable && {
           EXPLAINER_CONTENT: r2Buckets.EXPLAINER_CONTENT,
@@ -323,6 +329,19 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       workers: [
         server,
         relay,
+        ...(options.bindings?.SIGO_PUBLIC_EXPLAINERS_ORIGIN
+          ? [
+              {
+                ...builtWorkerOptions("explainer-public", "sigo-explainer-public"),
+                r2Buckets: { EXPLAINER_PUBLIC_CONTENT: r2Buckets.EXPLAINER_PUBLIC_CONTENT },
+                bindings: {
+                  SIGO_PUBLIC_EXPLAINERS_ENABLED:
+                    options.bindings.SIGO_PUBLIC_EXPLAINERS_ENABLED ?? "",
+                },
+                routes: [`${new URL(options.bindings.SIGO_PUBLIC_EXPLAINERS_ORIGIN).hostname}/*`],
+              },
+            ]
+          : []),
         ...(relayFault
           ? [
               {

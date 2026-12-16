@@ -10466,11 +10466,11 @@
       "exceptions": [
         {
           "state": {
-            "view": "public|both|public-behind|link-menu|turn-off|reset|taken-down"
+            "view": "taken-down"
           },
-          "what": "Public link controls",
-          "reason": "The Share panel contains the Workspace row. Public link controls arrive with public link approval.",
-          "ticket": "SIGO-906"
+          "what": "Moderation state in Share",
+          "reason": "Sigo takedowns and owner notices arrive with public page moderation.",
+          "ticket": "SIGO-909"
         }
       ]
     },
@@ -10488,11 +10488,11 @@
       "exceptions": [
         {
           "state": {
-            "view": "public|both|public-behind|link-menu|turn-off|reset|taken-down"
+            "view": "taken-down"
           },
-          "what": "Public link controls",
-          "reason": "The Share panel contains the Workspace row. Public link controls arrive with public link approval.",
-          "ticket": "SIGO-906"
+          "what": "Moderation state in Share",
+          "reason": "Sigo takedowns and owner notices arrive with public page moderation.",
+          "ticket": "SIGO-909"
         }
       ]
     },
@@ -10502,8 +10502,19 @@
         "view": "clean|named|secret|suspicious|update"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-public-link.tsx#ExplainerPublicLinkRow"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
+      "exceptions": [
+        {
+          "state": { "view": "clean|named|secret|suspicious|update" },
+          "what": "Check results and change findings",
+          "reason": "The exact public preview and signed-in approval are wired. Scan results, finding markers, comparison and server enforcement arrive with content checks.",
+          "ticket": "SIGO-908"
+        }
+      ]
     },
     {
       "board": "DeskExplainerPublicReview",
@@ -10511,8 +10522,19 @@
         "view": "clean|named|secret|suspicious|update"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-public-link.tsx#ExplainerPublicLinkRow"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
+      "exceptions": [
+        {
+          "state": { "view": "clean|named|secret|suspicious|update" },
+          "what": "Check results and change findings",
+          "reason": "The exact public preview and signed-in approval are wired. Scan results, finding markers, comparison and server enforcement arrive with content checks.",
+          "ticket": "SIGO-908"
+        }
+      ]
     },
     {
       "board": "WebExplainerPublic",
@@ -10520,8 +10542,17 @@
         "view": "published|named|report|reported|off|removed"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": { "component": "apps/explainer-public/src/index.ts#shell" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
+      "exceptions": [
+        {
+          "state": { "view": "published|named|report|reported|removed" },
+          "what": "Report action and moderation states",
+          "reason": "The public reader and footer are wired. The Report action and moderation states arrive with public page moderation.",
+          "ticket": "SIGO-909"
+        }
+      ]
     },
     {
       "board": "WebExplainerPublicPhone",
@@ -10529,8 +10560,17 @@
         "view": "published|named|report|reported|off|removed"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": { "component": "apps/explainer-public/src/index.ts#shell" },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
+      "exceptions": [
+        {
+          "state": { "view": "published|named|report|reported|removed" },
+          "what": "Report action and moderation states",
+          "reason": "The public reader and footer are wired. The Report action and moderation states arrive with public page moderation.",
+          "ticket": "SIGO-909"
+        }
+      ]
     },
     {
       "board": "IOSExplainers",

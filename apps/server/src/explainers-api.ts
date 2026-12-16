@@ -27,6 +27,7 @@ import {
 } from "./account-sync-auth.ts";
 import { isActiveAccountLink, readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
+import { handlePublicLink, PUBLIC_LINK_PATH } from "./explainer-public-api.ts";
 import { handleExplainerSharing, searchSharedExplainers } from "./explainer-sharing-api.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
@@ -50,6 +51,7 @@ export async function handleExplainersApi(
     stores: DurableObjectNamespace<ExplainerStore>;
     workspaceStore: DurableObjectNamespace<WorkspaceStore>;
     enabled: boolean;
+    publicOrigin: string | undefined;
   },
 ): Promise<Response> {
   const { db, accounts, config, stores } = deps;
@@ -114,6 +116,19 @@ export async function handleExplainersApi(
       ),
     );
   }
+
+  const publicId = PUBLIC_LINK_PATH.exec(pathname)?.[1];
+  if (publicId)
+    return respond(
+      await handlePublicLink(request, {
+        id: publicId,
+        origin: deps.publicOrigin,
+        webOrigin: config.webOrigin,
+        db,
+        store: stores.getByName(accountId),
+        accountId,
+      }),
+    );
 
   if (request.method === "GET" && pathname === EXPLAINER_AVAILABILITY_PATH)
     return respond(new Response(null, { status: 204 }));

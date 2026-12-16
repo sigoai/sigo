@@ -17,6 +17,7 @@
   "r2_buckets": [
     { "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" },
     { "binding": "EXPLAINER_CONTENT", "bucket_name": "sigo-explainers" },
+    { "binding": "EXPLAINER_PUBLIC_CONTENT", "bucket_name": "sigo-explainers-public" },
   ],
   // Scheduled cleanup for Lock Screen Live Activities (end when counts hit zero, expire after 8 hours).
   "triggers": { "crons": ["*/5 * * * *"] },
@@ -76,6 +77,7 @@
       "r2_buckets": [
         { "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud" },
         { "binding": "EXPLAINER_CONTENT", "bucket_name": "sigo-explainers" },
+        { "binding": "EXPLAINER_PUBLIC_CONTENT", "bucket_name": "sigo-explainers-public" },
       ],
       "durable_objects": {
         "bindings": [
@@ -113,6 +115,7 @@
       "r2_buckets": [
         { "binding": "CLOUD_STORAGE", "bucket_name": "sigo-cloud-staging" },
         { "binding": "EXPLAINER_CONTENT", "bucket_name": "sigo-explainers-staging" },
+        { "binding": "EXPLAINER_PUBLIC_CONTENT", "bucket_name": "sigo-explainers-public-staging" },
       ],
       "durable_objects": {
         "bindings": [

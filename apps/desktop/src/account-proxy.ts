@@ -34,6 +34,13 @@ export function isAccountProxyPath(path: string): boolean {
   );
 }
 
+export function isExplainerPublicLinkProxyPath(path: string, method: string): boolean {
+  return (
+    (method === "GET" || method === "POST") &&
+    /^\/v1\/explainers\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/public-link$/i.test(path)
+  );
+}
+
 /** Explainer owner controls may carry the Account bearer through the Workbench. */
 export function isExplainerProxyPath(
   path: string,

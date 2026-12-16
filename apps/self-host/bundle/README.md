@@ -74,6 +74,14 @@ Next:
 
 Accounts and computers belong to a single service: switching services requires signing in again, and computers need to be unlinked and then linked to the new Service.
 
+## Public Explainers
+
+Public Explainers are disabled pending the content checks and abuse reporting in SIGO-908 and SIGO-909. Keep `SIGO_PUBLIC_EXPLAINERS_ENABLED` unset on both Workers until those controls ship.
+
+Public pages use a separate Worker and an HTTPS hostname dedicated to them. Configure that hostname as `SIGO_PUBLIC_EXPLAINERS_ORIGIN` on the self-hosted Service. Configure the reader from `apps/explainer-public/wrangler.jsonc` in the source checkout and give it the same `EXPLAINER_PUBLIC_CONTENT` R2 bucket name as the Service. Use a separate bucket from `EXPLAINER_CONTENT` and keep the bucket's R2 public access disabled. The reader Worker needs only the public bucket binding. Keep the hostname separate from the Service and Workbench origins, and keep Account cookies scoped to the Service host.
+
+The Service writes only approved versions to the public bucket. The reader serves the current approved copy with `Cache-Control: no-store`. Leave any custom edge cache rules disabled for the reader hostname so turning off a link takes effect immediately.
+
 ## Not supported
 
 - Native Sign in with Apple / Google one-tap in the official mobile app is only available for the official service; self-hosted services sign in via the system browser. See `docs/self-host.md` in the upstream repository for the security rationale.

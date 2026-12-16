@@ -1,7 +1,13 @@
-import type { NamespaceMigrationSet, SqliteExecutor } from "@sigo/sqlite-store";
+import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
+import type { SyncStore } from "@sigo/sync-store";
 import { z } from "zod";
 
-import type { ExplainerVersion } from "./contract.ts";
+import type {
+  ExplainerHistoryDays,
+  ExplainerSummary,
+  ExplainerVersion,
+  ExplainerVersionKey,
+} from "./contract.ts";
 import {
   followUpSchema,
   signedFollowUpSchema,
@@ -11,8 +17,14 @@ import {
   type SignedFollowUp,
   type WithdrawFollowUp,
 } from "./follow-up-contract.ts";
-import { followUpHash, followUpQuestion } from "./follow-up-proof.ts";
+import {
+  followUpHash,
+  followUpQuestion,
+  followUpSigningBytes,
+  verifyFollowUpProof,
+} from "./follow-up-proof.ts";
 import type { ExplainerResult } from "./server.ts";
+import { markExplainerUsed } from "./store-lifecycle.ts";
 
 export const followUpMigrations: NamespaceMigrationSet = {
   namespace: "explainer-follow-ups",
@@ -167,4 +179,71 @@ export async function verifyFollowUpSource(
   ]);
   if (input.htmlDigest !== html || input.sourceNoteDigest !== note)
     return "INVALID_FOLLOW_UP_PROOF";
+}
+
+interface FollowUpDependencies {
+  sqlite: SqliteStore;
+  sync: SyncStore;
+  current(id: string): ExplainerSummary | undefined;
+  exclusive<T>(operation: () => Promise<T>): Promise<T>;
+  version(
+    key: ExplainerVersionKey,
+    days: ExplainerHistoryDays,
+  ): Promise<ExplainerResult<ExplainerVersion>>;
+}
+
+export class ExplainerFollowUps {
+  private readonly deps: FollowUpDependencies;
+  private readonly queue: FollowUpQueue;
+
+  constructor(deps: FollowUpDependencies) {
+    this.deps = deps;
+    this.queue = new FollowUpQueue(deps.sqlite);
+  }
+
+  list(id: string): FollowUpResult<FollowUpList> {
+    this.deps.sync.ensureMigrated();
+    if (!this.deps.current(id)) return { ok: false, code: "NOT_FOUND" };
+    return { ok: true, value: this.queue.list(id) };
+  }
+
+  enqueue(
+    accountId: string,
+    input: SignedFollowUp,
+    retarget: boolean,
+    days: ExplainerHistoryDays,
+  ): Promise<FollowUpResult<FollowUp>> {
+    return this.deps.exclusive(async () => {
+      this.deps.sync.ensureMigrated();
+      const summary = this.deps.current(input.id);
+      if (!summary) return { ok: false, code: "NOT_FOUND" };
+      if (!(await verifyFollowUpProof(accountId, input)))
+        return { ok: false, code: "INVALID_FOLLOW_UP_PROOF" };
+      if (!retarget) {
+        const error = await verifyFollowUpSource(input, await this.deps.version(input, days));
+        if (error) return { ok: false, code: error };
+      }
+      const digest = await followUpHash(followUpSigningBytes(accountId, input));
+      const now = Date.now();
+      return this.deps.sync.write(now, (system) => {
+        const { changed, ...result } = new FollowUpQueue(system.tx).write(
+          input,
+          retarget,
+          digest,
+          now,
+        );
+        if (changed) markExplainerUsed(system, summary, now);
+        return result;
+      });
+    });
+  }
+
+  withdraw(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
+    return this.deps.exclusive(async () => {
+      this.deps.sync.ensureMigrated();
+      const summary = this.deps.current(input.id);
+      if (!summary) return { ok: false, code: "NOT_FOUND" };
+      return this.queue.withdraw(input);
+    });
+  }
 }

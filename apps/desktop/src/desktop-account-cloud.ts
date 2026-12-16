@@ -1,4 +1,5 @@
 import { AccountApi, AccountSessionExpired } from "@sigo/accounts/client";
+import { DESKTOP_WORKBENCH_ORIGIN } from "@sigo/accounts/contract";
 import type {
   AddDeviceLogin,
   AccountProvider,
@@ -9,6 +10,7 @@ import type { DeviceKey } from "@sigo/relay/contract";
 import {
   isAccountProxyPath,
   isExplainerProxyPath,
+  isExplainerPublicLinkProxyPath,
   isExplainerFollowUpProxyPath,
   isPublicAccountProxyPath,
 } from "./account-proxy.ts";
@@ -94,7 +96,9 @@ export class DesktopAccountCloud {
     const service = this.#host.service();
     const session = this.#host.session();
     if (!service) return undefined;
+    const publicLink = isExplainerPublicLinkProxyPath(input.path, input.method);
     if (
+      !publicLink &&
       !isAccountProxyPath(input.path) &&
       !isExplainerProxyPath(input.path, input.method) &&
       !isExplainerFollowUpProxyPath(input.method, input.path)
@@ -107,6 +111,7 @@ export class DesktopAccountCloud {
       throw new Error("Cloud API path must stay on the configured service origin.");
     }
     const headers: Record<string, string> = {};
+    if (publicLink) headers["Origin"] = DESKTOP_WORKBENCH_ORIGIN;
     if (session) headers["Authorization"] = `Bearer ${session.token}`;
     if (input.body !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(url, {

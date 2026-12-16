@@ -7,6 +7,8 @@ import { pageHrefOr } from "../account/page-location.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
+import { ExplainerPublicLinkRow } from "./explainer-public-link.tsx";
+import { useExplainerPublicLink } from "./use-explainer-public-link.ts";
 import { useExplainerShare, useShareProjects } from "./use-explainer-sharing.ts";
 
 export function ExplainerSharePopover({
@@ -30,6 +32,7 @@ function SharePanel({
   api: NonNullable<ReturnType<typeof useWorkspacesApi>>;
 }) {
   const workspaces = useWorkspaces(api);
+  const publicLink = useExplainerPublicLink(access, id);
   const { sharing, update } = useExplainerShare(access, id);
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState("");
@@ -40,6 +43,13 @@ function SharePanel({
   const eligible = (workspaces.data ?? []).filter(({ role }) => role !== "guest");
   const workspace = (workspaces.data ?? []).find(({ id }) => id === share?.workspaceId);
   const audience = share ? (workspace?.name ?? "Workspace") : "Only you";
+  const publicVersion = publicLink.status.data?.link?.version;
+  const visibleAudience =
+    publicVersion === undefined
+      ? audience
+      : share
+        ? `${audience}, public v${publicVersion}`
+        : `Public v${publicVersion}`;
   const projects = useShareProjects(access, id, addingProject ? share?.workspaceId : undefined);
   const validChoice = eligible.some(({ id }) => id === choice);
 
@@ -76,7 +86,7 @@ function SharePanel({
       <PopoverTrigger asChild>
         <Button type="button" size="small" variant="secondary" className="shrink-0 rounded-capsule">
           {share ? <Building2 aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}
-          {sharing.isSuccess && <span>{audience} </span>}
+          {sharing.isSuccess && <span>{visibleAudience} </span>}
           <span className="rounded-capsule bg-surface-popover px-2 text-body-sm">Share</span>
         </Button>
       </PopoverTrigger>
@@ -215,6 +225,7 @@ function SharePanel({
                 </div>
               </div>
             )}
+            <ExplainerPublicLinkRow publicLink={publicLink} />
             {update.isError && (
               <p role="alert" className="m-0 text-danger">
                 Could not confirm the change. Check the sharing status and try again.
