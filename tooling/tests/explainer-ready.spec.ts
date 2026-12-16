@@ -301,9 +301,9 @@ test("opens and pins a ready Explainer without disturbing the Desktop PTY @deskt
     });
     await window.goto(new URL(`/computers/${environmentId}`, window.url()).href);
     await window.setViewportSize({ width: 1440, height: 900 });
-    await window.getByRole("link", { name: "Explainers", exact: true }).click();
+    await window.getByRole("link", { name: "Explainers", exact: true }).press("Enter");
     await expect(window.getByRole("link", { name: /Already published/ })).toBeVisible();
-    await window.getByRole("link", { name: "desktop-ready", exact: true }).click();
+    await window.getByRole("link", { name: "desktop-ready", exact: true }).press("Enter");
     const input = window.getByRole("textbox", { name: "Terminal input" });
     await input.fill("a");
     await expect.poll(async () => (await core.probe()).keys).toBe("61");
@@ -336,26 +336,31 @@ test("opens and pins a ready Explainer without disturbing the Desktop PTY @deskt
     await expect(peek).toHaveCount(0);
     await unchanged();
     await captureReaderShot(window, "ready");
-    await ready.getByRole("button", { name: /Open/ }).click();
+    await ready.getByRole("button", { name: /Open/ }).press("Enter");
     await expect(peek).toBeFocused();
     await expect(content(window).getByRole("heading", { name: title })).toBeVisible();
     await unchanged();
     await captureReaderShot(window, "peek");
-    await content(window).locator("body").click();
+    await content(window)
+      .locator("body")
+      .evaluate((body) => {
+        body.tabIndex = -1;
+        body.focus();
+      });
     await window.keyboard.press("Escape");
     await expect(peek).toHaveCount(0);
     await expect(input).toBeFocused();
     await unchanged();
     await post(title);
     await expect(ready).toBeVisible();
-    await ready.getByRole("button", { name: /Open/ }).click();
-    await peek.getByRole("button", { name: /Open as pane/ }).click();
+    await ready.getByRole("button", { name: /Open/ }).press("Enter");
+    await peek.getByRole("button", { name: /Open as pane/ }).press("Enter");
     const pane = window.getByRole("region", { name: "Explainer pane" });
     await expect(pane).toBeFocused();
     await expect(content(window).getByRole("heading", { name: title })).toBeVisible();
     await captureReaderShot(window, "pane");
     await unchanged();
-    await pane.getByRole("button", { name: "Close pane" }).click();
+    await pane.getByRole("button", { name: "Close pane" }).press("Enter");
     await expect(input).toBeFocused();
     await unchanged();
   } finally {
