@@ -1,6 +1,7 @@
 import type { NamespaceMigrationSet, SqliteExecutor } from "@sigo/sqlite-store";
+import { z } from "zod";
 
-import { explainerSummarySchema, type ExplainerSummary } from "./contract.ts";
+import { explainerSummarySchema, type ExplainerList, type ExplainerSummary } from "./contract.ts";
 
 export const explainerMigrations: NamespaceMigrationSet = {
   namespace: "explainer",
@@ -60,3 +61,27 @@ export function readExplainerSummary(
   const row = sqlite.get(`SELECT ${summaryColumns} FROM explainer_summaries WHERE id = ?`, id);
   return row ? explainerSummarySchema.parse(row) : undefined;
 }
+
+export function readExplainerSummaries(
+  tx: SqliteExecutor,
+  oldestDeletedAt: number,
+): ExplainerSummary[] {
+  return tx
+    .all(
+      `SELECT ${summaryColumns} FROM explainer_summaries
+         WHERE deleted_at IS NULL OR deleted_at > ? ORDER BY updated_at DESC, id`,
+      oldestDeletedAt,
+    )
+    .map((row) => explainerSummarySchema.parse(row));
+}
+
+export function readExplainerList(tx: SqliteExecutor, oldestDeletedAt: number): ExplainerList {
+  return {
+    items: readExplainerSummaries(tx, oldestDeletedAt).filter(({ deletedAt }) => deletedAt == null),
+    bytes: z
+      .object({ total: z.number().int().nonnegative() })
+      .parse(tx.get("SELECT COALESCE(SUM(bytes), 0) AS total FROM explainer_versions")).total,
+  };
+}
+
+export const stagedRowSchema: z.ZodObject<{ key: z.ZodString }> = z.object({ key: z.string() });

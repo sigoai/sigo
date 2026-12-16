@@ -38,6 +38,7 @@ test("keeps Explainer mentions private until their author shares, then revokes l
   page,
   browser,
 }) => {
+  test.setTimeout(75_000);
   const site = await startAccountSite({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
   const memberContext = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -47,10 +48,12 @@ test("keeps Explainer mentions private until their author shares, then revokes l
   try {
     const { service, entry } = site;
     const db = await service.d1();
+    const owner = await createTestAccount(db);
     const author = await createTestAccount(db, { name: "Leen" });
     const member = await createTestAccount(db, { name: "Mei" });
     const workspaceId = crypto.randomUUID();
-    await seedWorkspaces(db, author, [{ id: workspaceId, name: "Payments", key: "PAY" }]);
+    await seedWorkspaces(db, owner, [{ id: workspaceId, name: "Payments", key: "PAY" }]);
+    await addWorkspaceMember(db, workspaceId, author);
     await addWorkspaceMember(db, workspaceId, member);
     const authorClient = createWorkspaceHttpClient({
       serviceOrigin: service.origin.origin,
@@ -179,6 +182,43 @@ test("keeps Explainer mentions private until their author shares, then revokes l
     await expect(preview).toHaveCount(0);
     await expect(memberBody.locator(chip)).toHaveText("Private Explainer");
     await expect(memberBody.getByRole("button", { name: revisedTitle })).toHaveCount(0);
+
+    const sharedAgain = await request(`/${id}/share`, { workspaceId });
+    expect(sharedAgain.status).toBe(200);
+    const retainedChip = memberBody.getByRole("button", { name: revisedTitle });
+    await expect(retainedChip).toBeVisible();
+    const left = await service.fetch(`/v1/workspaces/${workspaceId}/leave`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${author.sessionToken}` },
+    });
+    expect(left.status).toBe(200);
+    await expect
+      .poll(
+        async () => {
+          if (await retainedChip.isVisible()) await retainedChip.focus();
+          return (await preview.allTextContents()).join("");
+        },
+        { timeout: 15_000 },
+      )
+      .toContain("Leen, former member");
+
+    await addWorkspaceMember(db, workspaceId, author);
+    const newer = await request("", {
+      id,
+      title: "Separate original after rejoining",
+      html: "<h1>A new original version</h1>",
+      sourceNote: "Based on the new original protocol documentation.",
+    });
+    expect(newer.status).toBe(201);
+    expect((await request(`/${id}/share`, { workspaceId })).status).toBe(200);
+    await retainedChip.click();
+    await expect(memberPage).toHaveURL(/[?&]sharedExplainer=/);
+    await expect(memberPage.getByText("by Leen, former member")).toBeVisible();
+    await expect(
+      memberPage.frameLocator('iframe[title="Explainer content"]').getByRole("heading", {
+        name: "Revised terminal link",
+      }),
+    ).toBeVisible();
   } finally {
     await memberContext.close();
     await site.dispose();

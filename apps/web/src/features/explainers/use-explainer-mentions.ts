@@ -17,6 +17,7 @@ export function useExplainerMentions(
   const canRead = Boolean(
     enabled &&
     workspaceId &&
+    id !== "" &&
     access.enabled &&
     !["revoked", "closed"].includes(session.getStatus()),
   );
@@ -26,7 +27,7 @@ export function useExplainerMentions(
       "mentions",
       workspaceId,
       id ?? "picker",
-      shares.items.map(({ id, version }) => [id, version]),
+      shares.items.map(({ id, version, copyState }) => [id, version, copyState]),
     ],
     queryFn: async ({ signal }) => {
       const response = await requestExplainerSharing(

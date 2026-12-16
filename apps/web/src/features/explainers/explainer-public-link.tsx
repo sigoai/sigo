@@ -43,7 +43,7 @@ export function ExplainerPublicLinkRow({ publicLink }: { publicLink: PublicLink 
   }
 
   return (
-    <div className="grid gap-2 border-t border-line pt-3">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 border-t border-line pt-3">
       <div className="flex items-start gap-2.5">
         <span className="grid size-8 shrink-0 place-content-center rounded-inner bg-fill-regular text-fg-muted">
           <Globe2 className="size-4" aria-hidden="true" />
@@ -69,7 +69,7 @@ export function ExplainerPublicLinkRow({ publicLink }: { publicLink: PublicLink 
       </div>
       {link && url && (
         <>
-          <div className="flex items-center gap-1 rounded-inner bg-fill-faint p-1">
+          <div className="flex min-w-0 items-center gap-1 rounded-inner bg-fill-faint p-1">
             <span className="min-w-0 flex-1 truncate px-1 text-body-sm text-fg-muted" title={url}>
               {url.replace(/^https:\/\//, "")}
             </span>

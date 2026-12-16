@@ -13,6 +13,7 @@ export interface SharedExplainerSummary extends ExplainerShare {
   version: number;
   updatedAt: number;
   authorName: string;
+  formerMember?: boolean | undefined;
   thumbnail?: number | undefined;
 }
 
@@ -46,6 +47,7 @@ export const sharedExplainerSummarySchema: z.ZodType<SharedExplainerSummary> = z
   version: z.number().int().positive(),
   updatedAt: z.number().int().nonnegative(),
   authorName: z.string(),
+  formerMember: z.boolean().optional(),
   thumbnail: z.union([z.literal(0), z.literal(1)]).optional(),
 });
 
@@ -61,6 +63,7 @@ export const sharedExplainerVersionSchema: z.ZodType<SharedExplainerVersion> = z
   version: z.number().int().positive(),
   updatedAt: z.number().int().nonnegative(),
   authorName: z.string(),
+  formerMember: z.boolean().optional(),
   html: z.string(),
   latestVersion: z.number().int().positive(),
 });
@@ -82,6 +85,7 @@ export type ExplainerShareReplicaRow = {
   id: string;
   version: number;
   discussionRevision?: number | undefined;
+  copyState?: "pending" | "retained" | undefined;
   projectId: string | null;
 };
 
@@ -89,6 +93,7 @@ export const explainerShareReplicaSchema: z.ZodType<ExplainerShareReplicaRow> = 
   id: z.uuid(),
   version: z.number().int().positive(),
   discussionRevision: z.number().int().positive().optional(),
+  copyState: z.enum(["pending", "retained"]).optional(),
   projectId: z.uuid().nullable(),
 });
 

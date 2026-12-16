@@ -37,11 +37,13 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
 import { createExplainerBrowserRenderer } from "./explainer-browser-renderer.ts";
+import { explainerWorkspaceMembership } from "./explainer-departures.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage, durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
 interface ExplainerStoreBindings {
+  DB: D1Database;
   EXPLAINER_CONTENT: R2Bucket;
   EXPLAINER_PUBLIC_CONTENT?: R2Bucket;
   EXPLAINER_BROWSER?: Parameters<typeof createExplainerBrowserRenderer>[0];
@@ -103,6 +105,12 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
       },
       store: openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage)),
       alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
+      workspaceCopies: {
+        membership: (workspaceId, generation) =>
+          explainerWorkspaceMembership(env.DB, this.accountId(), workspaceId, generation),
+        deliver: (copy) =>
+          env.WORKSPACE_STORE.getByName(copy.workspaceId).retainExplainer(this.accountId(), copy),
+      },
       projectShare: (projection) =>
         env.WORKSPACE_STORE.getByName(projection.workspaceId).projectExplainerShare(
           this.accountId(),
@@ -281,6 +289,10 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
 
   withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
     return this.kernel.followUps.withdraw(input);
+  }
+
+  retainDepartedShares(workspaceId: string): Promise<void> {
+    return this.kernel.sharing.reconcileDeparted(workspaceId);
   }
 
   async purge(): Promise<void> {

@@ -6,3 +6,4 @@ export * from "@sigo/accounts/schema";
 export * from "@sigo/notifications/schema";
 export * from "@sigo/cloud-environments/schema";
 export * from "@sigo/workspaces/schema";
+export { workspaceExplainerDepartures } from "./explainer-departure-schema.ts";

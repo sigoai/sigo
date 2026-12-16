@@ -1,0 +1,38 @@
+import { sweepLiveActivities } from "@sigo/notifications/gateway";
+import { purgeExpiredWorkspaces } from "@sigo/workspaces/server";
+
+import type { ApiEnv } from "./api.ts";
+import { openDatabase } from "./database.ts";
+import { sweepExplainerDepartures } from "./explainer-departures.ts";
+import { readApns } from "./live-activity.ts";
+import { createWorkspaceStorePort } from "./workspace-store.ts";
+
+async function logFailure(job: string, run: Promise<void>): Promise<void> {
+  try {
+    await run;
+  } catch (error) {
+    console.error(`${job} failed`, error);
+    throw error;
+  }
+}
+
+/**
+ * Periodic sweep: zeroed Live Activities ending after 30 minutes, 8-hour expirations, and stale reports do not generate
+ * requests on their own, and Workspaces past their 7-day restore window are purged for good (ADR-0045).
+ */
+export async function sweepApi(env: ApiEnv): Promise<void> {
+  const db = openDatabase(env.DB);
+  // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
+  const results = await Promise.allSettled([
+    logFailure("Live Activity sweep", sweepLiveActivities({ db, apns: readApns(env) })),
+    logFailure("Explainer departure sweep", sweepExplainerDepartures(env.DB, env.EXPLAINER_STORE)),
+    logFailure(
+      "Workspace purge",
+      purgeExpiredWorkspaces(db, Date.now(), createWorkspaceStorePort(env.WORKSPACE_STORE)),
+    ),
+  ]);
+  const failures = results.flatMap((result) =>
+    result.status === "rejected" ? [result.reason] : [],
+  );
+  if (failures.length > 0) throw new AggregateError(failures, "API sweep failed");
+}

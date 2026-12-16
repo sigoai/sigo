@@ -20,18 +20,21 @@ export async function handleExplainerComments(
     access: { workspaceId: string; entryId: string; accountId: string; rosterVersion: number };
     isCurrentMember: (accountId: string) => Promise<boolean>;
     historyDays: (accountId: string) => Promise<ExplainerHistoryDays>;
+    liveAuthor: () => Promise<string | undefined>;
   },
 ): Promise<Response> {
-  const { owner, entry, access, workspace, isCurrentMember, historyDays } = context;
-  if (!(await isCurrentMember(entry.authorId))) return gone();
+  const { owner, entry, access, workspace, isCurrentMember, historyDays, liveAuthor } = context;
+  const retained = entry.copyState === "retained";
+  if (!retained && !(await liveAuthor())) return gone();
   if (request.method === "GET") {
     const comments = await workspace.explainerComments(access);
     if (
       !comments ||
       typeof comments === "string" ||
       !(await isCurrentMember(access.accountId)) ||
-      !(await isCurrentMember(entry.authorId)) ||
-      !(await owner.sharedSummary(entry.id, access.workspaceId, access.entryId))
+      (!retained &&
+        (!(await liveAuthor()) ||
+          !(await owner.sharedSummary(entry.id, access.workspaceId, access.entryId))))
     )
       return gone();
     return Response.json(comments);
@@ -47,12 +50,18 @@ export async function handleExplainerComments(
   }
   const command = explainerCommentCommandSchema.safeParse(value);
   if (!command.success) return code(400, "INVALID_REQUEST");
-  const result = await owner.mutateSharedComments({
-    ...access,
-    id: entry.id,
-    command: command.data,
-    historyDays: command.data.kind === "create" ? await historyDays(entry.authorId) : null,
-  });
+  if (!(await isCurrentMember(access.accountId))) return gone();
+  const result = retained
+    ? await workspace.explainerComments({
+        ...access,
+        write: { authorId: entry.authorId, command: command.data },
+      })
+    : await owner.mutateSharedComments({
+        ...access,
+        id: entry.id,
+        command: command.data,
+        historyDays: command.data.kind === "create" ? await historyDays(entry.authorId) : null,
+      });
   if (result === "unavailable") return code(503, "STORAGE_UNAVAILABLE");
   if (result === "conflict") return code(409, "CONFLICT");
   if (result === "forbidden") return code(403, "FORBIDDEN");

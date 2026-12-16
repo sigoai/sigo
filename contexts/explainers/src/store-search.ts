@@ -59,6 +59,10 @@ const normalizeTokens = (text: string) =>
     .flatMap((part) => part.split(/[^\p{L}\p{N}]+/u))
     .filter(Boolean);
 
+export function explainerSearchTerms(text: string): string {
+  return normalizeTokens(text).join(" ");
+}
+
 export function replaceExplainerSearch(
   tx: SqliteExecutor,
   id: string,
@@ -69,8 +73,8 @@ export function replaceExplainerSearch(
   tx.run(
     "INSERT INTO explainersearch_index VALUES (?, ?, ?)",
     id,
-    normalizeTokens(title).join(" "),
-    normalizeTokens(body ?? "").join(" "),
+    explainerSearchTerms(title),
+    explainerSearchTerms(body ?? ""),
   );
   tx.run("INSERT OR REPLACE INTO explainersearch_text VALUES (?, ?)", id, body);
 }
@@ -114,11 +118,10 @@ export function searchExplainers(
   query: string,
   ids?: readonly string[],
 ): ExplainerSearchResult {
-  const tokens = [...new Set(normalizeTokens(query))].slice(0, 16);
-  if (tokens.length === 0 || ids?.length === 0) return { hits: [] };
-  const expression = tokens.map((token) => `"${token}"*`).join(" ");
-  const rows = tx.all(
-    `SELECT s.id, s.version, s.title, s.updated_at AS updatedAt, COALESCE(t.body, '') AS body, COALESCE(p.desktop, 0) AS thumbnail
+  if (ids?.length === 0) return { hits: [] };
+  return searchExplainerIndex(query, (expression) =>
+    tx.all(
+      `SELECT s.id, s.version, s.title, s.updated_at AS updatedAt, COALESCE(t.body, '') AS body, COALESCE(p.desktop, 0) AS thumbnail
        FROM explainersearch_index
        JOIN explainer_summaries s ON s.id = explainersearch_index.id
        JOIN explainersearch_text t ON t.id = s.id
@@ -127,10 +130,21 @@ export function searchExplainers(
          AND (? IS NULL OR s.id IN (SELECT value FROM json_each(?)))
        ORDER BY bm25(explainersearch_index, 0, 5, 1), s.updated_at DESC, s.id
        LIMIT 30`,
-    expression,
-    ids ? 1 : null,
-    ids ? JSON.stringify(ids) : null,
+      expression,
+      ids ? 1 : null,
+      ids ? JSON.stringify(ids) : null,
+    ),
   );
+}
+
+export function searchExplainerIndex(
+  query: string,
+  read: (expression: string) => unknown[],
+): ExplainerSearchResult {
+  const tokens = [...new Set(normalizeTokens(query))].slice(0, 16);
+  if (tokens.length === 0) return { hits: [] };
+  const expression = tokens.map((token) => `"${token}"*`).join(" ");
+  const rows = read(expression);
   return {
     hits: rows.map((raw) => {
       const { id, version, title, updatedAt, body, thumbnail } = searchRowSchema.parse(raw);

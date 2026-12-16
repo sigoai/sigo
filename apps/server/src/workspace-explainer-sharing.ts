@@ -2,7 +2,11 @@ import {
   EXPLAINER_SHARE_COLLECTION,
   type ExplainerCommentCommand,
 } from "@sigo/explainers/contract";
-import type { ExplainerShareProjection } from "@sigo/explainers/server";
+import {
+  explainerSearchTerms,
+  type ExplainerShareProjection,
+  type ExplainerWorkspaceCopy,
+} from "@sigo/explainers/server";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import {
   readProject,
@@ -35,6 +39,10 @@ export const workspaceExplainerEntrySchema = z.object({
   version: z.number().int().positive(),
   updatedAt: z.number().int().nonnegative(),
   discussionRevision: z.number().int().nonnegative().optional(),
+  generation: z.number().int().nonnegative().optional(),
+  copyState: z.enum(["pending", "retained"]).optional(),
+  retainedAuthorName: z.string().optional(),
+  thumbnail: z.number().optional(),
 });
 export type WorkspaceExplainerEntry = z.infer<typeof workspaceExplainerEntrySchema>;
 
@@ -60,9 +68,12 @@ function projectExists(tx: SqliteExecutor, id: string): boolean {
   return readProject(tx, id)?.deletedAt === null;
 }
 
-export function createWorkspaceExplainersModule(): WorkspaceContentModule {
+export function createWorkspaceExplainersModule(
+  copyLifecycle?: Pick<WorkspaceContentModule, "hooks" | "onAlarm">,
+): WorkspaceContentModule {
   return {
     name: "explainerShares",
+    ...copyLifecycle,
     migrations: {
       namespace: "explainer-shares",
       prefix: "wsx_explainer_",
@@ -86,6 +97,24 @@ export function createWorkspaceExplainersModule(): WorkspaceContentModule {
             ${workspaceExplainerCommentTables}
           `,
         },
+        {
+          version: 3,
+          name: "create_workspace_copies",
+          sql: `
+            ALTER TABLE wsx_explainer_entries ADD COLUMN copy_fence INTEGER NOT NULL DEFAULT 0;
+            CREATE TABLE wsx_explainer_copies (
+              entry_id TEXT PRIMARY KEY,
+              bytes INTEGER NOT NULL,
+              desktop INTEGER NOT NULL,
+              phone INTEGER NOT NULL,
+              body TEXT NOT NULL,
+              removed INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE VIRTUAL TABLE wsx_explainer_copy_index USING fts5(
+              id UNINDEXED, title, body, tokenize = 'unicode61 remove_diacritics 2'
+            );
+          `,
+        },
       ],
     },
     queries: {
@@ -95,15 +124,18 @@ export function createWorkspaceExplainersModule(): WorkspaceContentModule {
         // oldest surviving projection when an original has been shared here more than once.
         const exact = readWorkspaceExplainerEntries(store, id);
         if (exact.length) return exact;
-        const entries = store.all(
+        const first = store.get(
           `SELECT entry_id AS entryId FROM wsx_explainer_entries
            WHERE payload IS NOT NULL AND json_extract(payload, '$.id') = ?
-           ORDER BY rowid`,
+           ORDER BY rowid LIMIT 1`,
           id,
         );
-        return entries.flatMap((raw) =>
-          readWorkspaceExplainerEntries(store, z.object({ entryId: z.uuid() }).parse(raw).entryId),
-        );
+        return first
+          ? readWorkspaceExplainerEntries(
+              store,
+              z.object({ entryId: z.uuid() }).parse(first).entryId,
+            )
+          : [];
       },
       [WORKSPACE_EXPLAINERS_QUERY]: ({ store }, payload) =>
         readWorkspaceExplainerEntries(store, z.uuid().nullable().parse(payload)),
@@ -143,6 +175,7 @@ function memberEntry({
   version,
   updatedAt,
   discussionRevision,
+  copyState,
 }: WorkspaceExplainerEntry) {
   return {
     id: entryId,
@@ -153,6 +186,7 @@ function memberEntry({
     version,
     updatedAt,
     ...(discussionRevision && { discussionRevision }),
+    ...(copyState && { copyState }),
   };
 }
 
@@ -172,13 +206,15 @@ export function applyWorkspaceExplainerProjection(
   { entryId, sequence, payload }: ExplainerShareProjection,
 ): void {
   const prior = context.tx.get(
-    "SELECT sequence, discussion_revision FROM wsx_explainer_entries WHERE entry_id = ?",
+    "SELECT sequence, discussion_revision, copy_fence FROM wsx_explainer_entries WHERE entry_id = ?",
     entryId,
   );
   const previous = prior
-    ? z.object({ sequence: z.number(), discussion_revision: z.number() }).parse(prior)
+    ? z
+        .object({ sequence: z.number(), discussion_revision: z.number(), copy_fence: z.number() })
+        .parse(prior)
     : undefined;
-  if (previous && previous.sequence >= sequence) return;
+  if (previous && (previous.copy_fence || previous.sequence >= sequence)) return;
   const row: WorkspaceExplainerEntry | null = payload
     ? {
         ...payload,
@@ -199,6 +235,102 @@ export function applyWorkspaceExplainerProjection(
   );
   if (row) emitEntry(context, row);
   else context.emitChange({ collection, op: "delete", entityId: entryId, payload: null });
+}
+
+export function stageWorkspaceExplainerCopy(
+  context: WorkspaceSystemTxContext,
+  authorId: string,
+  copy: ExplainerWorkspaceCopy,
+): boolean {
+  const { entryId, id, projectId, authorName, title, version, updatedAt } = copy;
+  const previous = context.tx.get(
+    "SELECT payload FROM wsx_explainer_entries WHERE entry_id = ?",
+    entryId,
+  );
+  const [entry] = readWorkspaceExplainerEntries(context.tx, entryId);
+  if (previous && (!entry || entry.id !== id || entry.authorId !== authorId)) return false;
+  if (entry?.copyState) return entry.copyState === "pending" && entry.version === version;
+  const pending: WorkspaceExplainerEntry = {
+    entryId,
+    id,
+    authorId,
+    title,
+    version,
+    updatedAt,
+    projectId: projectId && projectExists(context.tx, projectId) ? projectId : null,
+    copyState: "pending",
+    retainedAuthorName: authorName,
+    ...(entry?.discussionRevision && { discussionRevision: entry.discussionRevision }),
+  };
+  context.tx.run(
+    `INSERT INTO wsx_explainer_entries (entry_id, sequence, payload, copy_fence) VALUES (?, 0, ?, 1)
+     ON CONFLICT(entry_id) DO UPDATE SET payload = excluded.payload, copy_fence = 1`,
+    entryId,
+    JSON.stringify(pending),
+  );
+  emitEntry(context, pending);
+  return true;
+}
+
+export function publishWorkspaceExplainerCopy(
+  context: WorkspaceSystemTxContext,
+  entryId: string,
+  version: number,
+  data: { bytes: number; desktop: number; phone: number; body: string },
+): boolean {
+  const [entry] = readWorkspaceExplainerEntries(context.tx, entryId);
+  if (entry?.copyState !== "pending" || entry.version !== version) return false;
+  const retained: WorkspaceExplainerEntry = {
+    ...entry,
+    copyState: "retained",
+    thumbnail: data.desktop,
+  };
+  context.tx.run(
+    "INSERT INTO wsx_explainer_copies (entry_id, bytes, desktop, phone, body) VALUES (?, ?, ?, ?, ?)",
+    entryId,
+    data.bytes,
+    data.desktop,
+    data.phone,
+    data.body,
+  );
+  context.tx.run(
+    "INSERT INTO wsx_explainer_copy_index (id, title, body) VALUES (?, ?, ?)",
+    entryId,
+    explainerSearchTerms(entry.title),
+    explainerSearchTerms(data.body),
+  );
+  context.tx.run(
+    "UPDATE wsx_explainer_entries SET payload = ? WHERE entry_id = ?",
+    JSON.stringify(retained),
+    entryId,
+  );
+  emitEntry(context, retained);
+  return true;
+}
+
+export function changeWorkspaceExplainerCopy(
+  context: WorkspaceSystemTxContext,
+  entryId: string,
+  change: { projectId: string | null } | { remove: true },
+): boolean {
+  const [entry] = readWorkspaceExplainerEntries(context.tx, entryId);
+  if (entry?.copyState !== "retained") return false;
+  if ("remove" in change) {
+    context.tx.run("UPDATE wsx_explainer_entries SET payload = NULL WHERE entry_id = ?", entryId);
+    context.tx.run("UPDATE wsx_explainer_copies SET removed = 1 WHERE entry_id = ?", entryId);
+    context.tx.run("DELETE FROM wsx_explainer_copy_index WHERE id = ?", entryId);
+    context.emitChange({ collection, op: "delete", entityId: entryId, payload: null });
+    return true;
+  }
+  if (change.projectId && !projectExists(context.tx, change.projectId)) return false;
+  const updated = { ...entry, projectId: change.projectId };
+  context.tx.run(
+    "UPDATE wsx_explainer_entries SET payload = ? WHERE entry_id = ?",
+    JSON.stringify(updated),
+    entryId,
+  );
+  emitEntry(context, updated);
+  return true;
 }
 
 export function emitWorkspaceExplainerDiscussionChange(
@@ -233,15 +365,25 @@ export interface WorkspaceExplainerCommentAccess {
   write?: { authorId: string; command: ExplainerCommentCommand };
 }
 
+function discussionOwner(store: SqliteExecutor, entry: WorkspaceExplainerEntry): string {
+  if (entry.copyState !== "retained") return entry.authorId;
+  const owner = store.get("SELECT account_id AS id FROM ws_roster WHERE role = 'owner' LIMIT 1");
+  return z.object({ id: z.string() }).parse(owner).id;
+}
+
 export async function accessWorkspaceExplainerComments(
   kernel: WorkspaceStoreKernel,
   store: SqliteExecutor,
   { entryId, accountId, write }: WorkspaceExplainerCommentAccess,
-) {
+): Promise<
+  WorkspaceExplainerCommentResult | ReturnType<typeof readWorkspaceExplainerComments> | null
+> {
   if (!write) {
     const [entry] = readWorkspaceExplainerEntries(store, entryId);
-    return entry && kernel.getMemberRole(accountId) && kernel.getMemberRole(entry.authorId)
-      ? readWorkspaceExplainerComments(store, entryId, accountId, entry.authorId)
+    return entry &&
+      kernel.getMemberRole(accountId) &&
+      (entry.copyState === "retained" || kernel.getMemberRole(entry.authorId))
+      ? readWorkspaceExplainerComments(store, entryId, accountId, discussionOwner(store, entry))
       : null;
   }
   const { authorId, command } = write;
@@ -249,8 +391,24 @@ export async function accessWorkspaceExplainerComments(
   await kernel.writeSystemContent((context) => {
     const [entry] = readWorkspaceExplainerEntries(context.tx, entryId);
     const actor = kernel.getMemberInfo(accountId);
-    if (!entry || entry.authorId !== authorId || !actor || !kernel.getMemberRole(authorId)) return;
-    result = mutateWorkspaceExplainerComments(context, entryId, authorId, actor, command);
+    if (
+      !entry ||
+      entry.authorId !== authorId ||
+      !actor ||
+      (entry.copyState !== "retained" && !kernel.getMemberRole(authorId)) ||
+      entry.copyState === "pending" ||
+      (entry.copyState === "retained" &&
+        command.kind === "create" &&
+        command.version !== entry.version)
+    )
+      return;
+    result = mutateWorkspaceExplainerComments(
+      context,
+      entryId,
+      discussionOwner(context.tx, entry),
+      actor,
+      command,
+    );
     if (result === "updated") emitWorkspaceExplainerDiscussionChange(context, entry);
   });
   return result;

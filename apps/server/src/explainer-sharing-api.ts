@@ -1,37 +1,33 @@
 import { isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
-import { readAccountProfiles } from "@sigo/accounts/server";
 import {
   explainerShareInputSchema,
   EXPLAINERS_PATH,
   EXPLAINER_SHARE_AUDIENCES_PATH,
   type ExplainerSearchHit,
-  type ExplainerHistoryDays,
 } from "@sigo/explainers/contract";
 import { findWorkspace, listMemberWorkspaceRosters, listWorkspaces } from "@sigo/workspaces/server";
 import { z } from "zod";
 
 import { readBearerToken } from "./account-sync-auth.ts";
 import { readBoundedText } from "./cloud-api-support.ts";
-import type { Database } from "./database.ts";
 import { handleExplainerComments } from "./explainer-comments-api.ts";
+import { handleRetainedExplainer } from "./explainer-copy-api.ts";
 import { handleExplainerMentions } from "./explainer-mention-api.ts";
-import type { ExplainerStore } from "./explainer-store.ts";
+import {
+  liveAuthor,
+  ownerStub,
+  readSharedExplainerSummary,
+  reconcileDepartedExplainerEntry,
+  workspaceEntries,
+  workspaceRoster,
+  type SharingDeps,
+} from "./explainer-shared-access.ts";
 import {
   EXPLAINER_PROJECT_QUERY,
   EXPLAINER_PROJECTS_QUERY,
-  WORKSPACE_EXPLAINERS_QUERY,
-  workspaceExplainerEntrySchema,
   type WorkspaceExplainerEntry,
 } from "./workspace-explainer-sharing.ts";
-import type { WorkspaceStore } from "./workspace-store.ts";
-
-interface SharingDeps {
-  db: Database;
-  stores: DurableObjectNamespace<ExplainerStore>;
-  workspaceStore: DurableObjectNamespace<WorkspaceStore>;
-  accountId: string;
-  historyDays: (accountId: string) => Promise<ExplainerHistoryDays>;
-}
+export { readSharedExplainerSummary } from "./explainer-shared-access.ts";
 
 type Route =
   | { kind: "owner"; id: string }
@@ -63,43 +59,6 @@ function matchRoute(pathname: string): Route | undefined {
   }
   if (second === "share" && path.length === 2 && z.uuid().safeParse(first).success && first)
     return { kind: "owner", id: first };
-}
-
-async function workspaceEntries(
-  deps: SharingDeps,
-  workspaceId: string,
-  rosterVersion: number,
-  entryId: string | null,
-): Promise<WorkspaceExplainerEntry[]> {
-  const json = await deps.workspaceStore.getByName(workspaceId).queryJson({
-    workspaceId,
-    accountId: deps.accountId,
-    expectedRosterVersion: rosterVersion,
-    type: WORKSPACE_EXPLAINERS_QUERY,
-    payloadJson: JSON.stringify(entryId),
-  });
-  return (
-    z
-      .array(workspaceExplainerEntrySchema)
-      .nullable()
-      .parse(JSON.parse(json) as unknown) ?? []
-  );
-}
-
-async function workspaceRoster(deps: SharingDeps, workspaceId: string) {
-  return (await listMemberWorkspaceRosters(deps.db, deps.accountId)).find(
-    ({ id }) => id === workspaceId,
-  );
-}
-
-function ownerStub(deps: SharingDeps, authorId: string) {
-  return deps.stores.getByName(authorId);
-}
-
-async function authorName(deps: SharingDeps, workspaceId: string, authorId: string) {
-  if (!(await findWorkspace(deps.db, authorId, workspaceId))) return undefined;
-  const [profile] = await readAccountProfiles(deps.db, [authorId]);
-  return profile?.name ?? "Workspace member";
 }
 
 async function shareOwner(request: Request, deps: SharingDeps, id: string) {
@@ -155,6 +114,7 @@ async function shareOwner(request: Request, deps: SharingDeps, id: string) {
     workspaceId ? { workspaceId, projectId } : null,
     ifUnshared ? null : undefined,
   );
+  if (next === "forbidden") return code(403, "FORBIDDEN");
   if (next === "conflict") return code(409, "ALREADY_SHARED");
   if (next === "not_found") return code(404, "NOT_FOUND");
   if (next === "pending") return code(503, "PROJECTION_PENDING");
@@ -169,7 +129,7 @@ export async function searchSharedExplainers(
   const groups = await Promise.all(
     rosters.map(async ({ id, rosterVersion }) => {
       const entries = (await workspaceEntries(deps, id, rosterVersion, null))
-        .filter(({ authorId }) => authorId !== deps.accountId)
+        .filter(({ authorId, copyState }) => !copyState && authorId !== deps.accountId)
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, 50);
       const authors = new Map<string, WorkspaceExplainerEntry[]>();
@@ -180,18 +140,37 @@ export async function searchSharedExplainers(
       }
       const matches = await Promise.all(
         Array.from(authors, async ([authorId, candidates]) => {
-          if (!(await findWorkspace(deps.db, authorId, id))) return [];
+          const live = (
+            await Promise.all(
+              candidates.map(async (entry) =>
+                (await liveAuthor(deps, id, entry)) ? entry : undefined,
+              ),
+            )
+          ).filter((entry) => entry !== undefined);
+          if (!live.length) return [];
           const result = await ownerStub(deps, authorId).searchShared(
             query,
             id,
-            candidates.map(({ id, entryId }) => ({ id, entryId })),
+            live.map(({ id, entryId }) => ({ id, entryId })),
           );
-          if (!result.ok || !(await findWorkspace(deps.db, authorId, id))) return [];
-          return result.value.hits;
+          if (!result.ok) return [];
+          const stillLive = new Set(
+            (
+              await Promise.all(
+                live.map(async (entry) =>
+                  (await liveAuthor(deps, id, entry)) ? entry.entryId : undefined,
+                ),
+              )
+            ).filter(Boolean),
+          );
+          return result.value.hits.filter((hit) => stillLive.has(hit.id));
         }),
       );
+      const copies = await deps.workspaceStore
+        .getByName(id)
+        .searchExplainerCopies(id, deps.accountId, rosterVersion, query);
       const current = await workspaceRoster(deps, id);
-      return current?.rosterVersion === rosterVersion ? matches.flat() : [];
+      return current?.rosterVersion === rosterVersion ? matches.flat().concat(copies) : [];
     }),
   );
   return groups
@@ -208,27 +187,9 @@ async function listShared(deps: SharingDeps, workspaceId?: string): Promise<Resp
     workspaces.map(async ({ id, rosterVersion }) => {
       const entries = await workspaceEntries(deps, id, rosterVersion, null);
       const items = await Promise.all(
-        entries.map(async (entry) => {
-          if (!workspaceId && entry.authorId === deps.accountId) return;
-          const name = await authorName(deps, id, entry.authorId);
-          if (name === undefined) return;
-          const summary = await ownerStub(deps, entry.authorId).sharedSummary(
-            entry.id,
-            id,
-            entry.entryId,
-          );
-          if (summary)
-            return {
-              entryId: entry.entryId,
-              workspaceId: id,
-              projectId: entry.projectId,
-              title: summary.title,
-              version: summary.version,
-              updatedAt: summary.updatedAt,
-              thumbnail: summary.thumbnail,
-              authorName: name || "Workspace member",
-            };
-        }),
+        entries
+          .filter((entry) => workspaceId || entry.authorId !== deps.accountId || entry.copyState)
+          .map((entry) => readSharedExplainerSummary(deps, id, entry)),
       );
       return { id, items };
     }),
@@ -252,12 +213,25 @@ async function sharedEntry(
 ): Promise<Response> {
   const roster = await workspaceRoster(deps, workspaceId);
   if (!roster) return gone();
-  const [entry] = await workspaceEntries(deps, workspaceId, roster.rosterVersion, entryId);
+  let [entry] = await workspaceEntries(deps, workspaceId, roster.rosterVersion, entryId);
   if (!entry) return gone();
   const store = ownerStub(deps, entry.authorId);
+  const name = entry.copyState ? undefined : await liveAuthor(deps, workspaceId, entry);
+  if (!name && entry.copyState !== "retained") {
+    const current = await reconcileDepartedExplainerEntry(
+      deps,
+      workspaceId,
+      roster.rosterVersion,
+      entry,
+    );
+    if (current === "pending") return code(503, "COPY_PENDING");
+    if (!current) return gone();
+    entry = current;
+  }
+  const resolvedEntry = entry;
   if (comments)
     return handleExplainerComments(request, {
-      entry,
+      entry: resolvedEntry,
       owner: store,
       workspace: deps.workspaceStore.getByName(workspaceId),
       access: {
@@ -268,8 +242,11 @@ async function sharedEntry(
       },
       isCurrentMember: async (accountId) =>
         Boolean(await findWorkspace(deps.db, accountId, workspaceId)),
+      liveAuthor: () => liveAuthor(deps, workspaceId, resolvedEntry),
       historyDays: deps.historyDays,
     });
+  if (entry.copyState === "retained")
+    return handleRetainedExplainer(request, deps, workspaceId, entry, roster.rosterVersion);
   if (request.method === "POST") {
     const workspace = await findWorkspace(deps.db, deps.accountId, workspaceId);
     if (!workspace || workspace.role !== "owner") return code(403, "FORBIDDEN");
@@ -277,8 +254,6 @@ async function sharedEntry(
     return result === "not_found" ? gone() : new Response(null, { status: 204 });
   }
   if (request.method !== "GET") return code(405, "METHOD_NOT_ALLOWED");
-  const name = await authorName(deps, workspaceId, entry.authorId);
-  if (name === undefined) return gone();
   const params = new URL(request.url).searchParams;
   const version = params.get("version");
   const known = params.get("known");
@@ -287,6 +262,10 @@ async function sharedEntry(
   const knownVersion = known === null ? undefined : versionNumber.safeParse(known);
   if ((key && !key.success) || (knownVersion && (!knownVersion.success || key)))
     return code(400, "INVALID_VERSION");
+  async function canReadLive() {
+    if (!(await findWorkspace(deps.db, deps.accountId, workspaceId))) return gone();
+    return (await liveAuthor(deps, workspaceId, resolvedEntry)) ? null : code(503, "COPY_PENDING");
+  }
   const thumbnail = params.get("thumbnail");
   if (thumbnail !== null) {
     if (!key?.success || (thumbnail !== "desktop" && thumbnail !== "phone"))
@@ -298,21 +277,15 @@ async function sharedEntry(
       { version: key.data, width: thumbnail },
       await deps.historyDays(entry.authorId),
     );
-    if (
-      !result ||
-      !(await findWorkspace(deps.db, deps.accountId, workspaceId)) ||
-      !(await findWorkspace(deps.db, entry.authorId, workspaceId))
-    )
-      return gone();
+    const denial = await canReadLive();
+    if (denial) return denial;
+    if (!result) return gone();
     return Response.json(result);
   }
   const summary = knownVersion && (await store.sharedSummary(entry.id, workspaceId, entryId));
   if (summary && summary.version === knownVersion?.data) {
-    if (
-      !(await findWorkspace(deps.db, deps.accountId, workspaceId)) ||
-      !(await findWorkspace(deps.db, entry.authorId, workspaceId))
-    )
-      return gone();
+    const denial = await canReadLive();
+    if (denial) return denial;
     return new Response(null, { status: 204 });
   }
   const value = await store.sharedVersion(
@@ -322,12 +295,9 @@ async function sharedEntry(
     await deps.historyDays(entry.authorId),
     key?.data,
   );
-  if (
-    !value ||
-    !(await findWorkspace(deps.db, deps.accountId, workspaceId)) ||
-    !(await findWorkspace(deps.db, entry.authorId, workspaceId))
-  )
-    return gone();
+  const denial = await canReadLive();
+  if (denial) return denial;
+  if (!value) return gone();
   if (value === "unavailable") return code(503, "STORAGE_UNAVAILABLE");
   return Response.json({
     ...value,
@@ -342,23 +312,7 @@ export async function handleExplainerSharing(
   request: Request,
   deps: SharingDeps,
 ): Promise<Response | undefined> {
-  const mention = await handleExplainerMentions(request, deps, async (workspaceId, entry) => {
-    const name = await authorName(deps, workspaceId, entry.authorId);
-    if (name === undefined) return;
-    const summary = await ownerStub(deps, entry.authorId).sharedSummary(
-      entry.id,
-      workspaceId,
-      entry.entryId,
-    );
-    if (!summary || !(await findWorkspace(deps.db, entry.authorId, workspaceId))) return;
-    return {
-      ...summary,
-      entryId: entry.entryId,
-      workspaceId,
-      projectId: entry.projectId,
-      authorName: name,
-    };
-  });
+  const mention = await handleExplainerMentions(request, deps);
   if (mention) return mention;
   if (new URL(request.url).pathname === EXPLAINER_SHARE_AUDIENCES_PATH) {
     if (request.method !== "GET") return code(405, "METHOD_NOT_ALLOWED");

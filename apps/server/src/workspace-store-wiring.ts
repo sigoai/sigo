@@ -15,6 +15,7 @@ import type { CollabRoom } from "./collab-room.ts";
 import { createCollabRoomsWorkspaceModule } from "./collab-rooms-module.ts";
 import type { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
+import { workspaceCopyLifecycle } from "./workspace-explainer-copies.ts";
 import { createWorkspaceExplainersModule } from "./workspace-explainer-sharing.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 
@@ -28,6 +29,7 @@ export const WORKSPACE_STORE_HEADER_ROSTER_VERSION = "x-sigo-roster-version";
 export interface WorkspaceStoreBindings {
   DB: D1Database;
   CLOUD_STORAGE?: R2Bucket;
+  EXPLAINER_CONTENT?: R2Bucket;
   COLLAB_ROOM?: DurableObjectNamespace<CollabRoom>;
 }
 
@@ -58,7 +60,7 @@ export function defaultWorkspaceContentModules(
     createTasksWorkspaceModule(),
     createWorkspaceDocumentsModule(),
     createProjectsWorkspaceModule(),
-    createWorkspaceExplainersModule(),
+    createWorkspaceExplainersModule(workspaceCopyLifecycle(env.EXPLAINER_CONTENT)),
     ...(env.COLLAB_ROOM
       ? [
           createCollabRoomsWorkspaceModule({

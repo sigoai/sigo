@@ -1,11 +1,9 @@
-import type { SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
+import type { SqliteStore } from "@sigo/sqlite-store";
 import { SyncStore, type SyncPullResult, type SyncStoreOptions } from "@sigo/sync-store";
-import { z } from "zod";
 
 import {
   EXPLAINER_COLLECTION,
   EXPLAINER_RETENTION_MS,
-  explainerSummarySchema,
   type ExplainerList,
   type ExplainerHistory,
   type ExplainerHistoryDays,
@@ -47,18 +45,24 @@ import {
   readExplainerHistory,
   readExplainerVersion,
 } from "./store-retention.ts";
-import { explainerMigrations, readExplainerSummary, summaryColumns } from "./store-schema.ts";
+import {
+  explainerMigrations,
+  readExplainerList,
+  readExplainerSummaries,
+  readExplainerSummary,
+  stagedRowSchema,
+} from "./store-schema.ts";
 import {
   backfillExplainerSearch,
   explainerSearchMigrations,
   searchExplainers,
 } from "./store-search.ts";
+import type { ExplainerWorkspaceCopyPort } from "./store-workspace-copy.ts";
 
 const HOUR = 60 * 60 * 1000;
 
 const SEARCH_BACKFILL_ALARM = "search-backfill";
 
-const stagedRowSchema = z.object({ key: z.string() });
 export interface ExplainerContent {
   put(key: string, html: ArrayBuffer): Promise<void>;
   get(key: string): Promise<string | undefined>;
@@ -85,6 +89,7 @@ export class ExplainerKernel {
       publicBucket?: PublicExplainerBucket | undefined;
       render?: ExplainerRenderer | undefined;
       projectShare: (projection: ExplainerShareProjection) => Promise<void>;
+      workspaceCopies?: ExplainerWorkspaceCopyPort | undefined;
     },
   ) {
     this.content = content;
@@ -125,6 +130,7 @@ export class ExplainerKernel {
       current: (id) => this.current(id),
       exclusive: (operation) => this.exclusive(operation),
       project: options.projectShare,
+      workspaceCopies: options.workspaceCopies,
     });
   }
 
@@ -141,6 +147,7 @@ export class ExplainerKernel {
   ): ExplainerResultPromise<ExplainerPublishReceipt> {
     this.sync.ensureMigrated();
     if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
+    if (input.id) await this.sharing.retainDeparted({ id: input.id });
     const result = await commitExplainerPublication({
       accountId,
       input,
@@ -252,12 +259,9 @@ export class ExplainerKernel {
     if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
     return {
       ok: true,
-      value: this.sqlite.transaction((tx) => ({
-        items: this.readSummaries(tx).filter(({ deletedAt }) => deletedAt == null),
-        bytes: z
-          .object({ total: z.number().int().nonnegative() })
-          .parse(tx.get("SELECT COALESCE(SUM(bytes), 0) AS total FROM explainer_versions")).total,
-      })),
+      value: this.sqlite.transaction((tx) =>
+        readExplainerList(tx, Date.now() - EXPLAINER_RETENTION_MS),
+      ),
     };
   }
 
@@ -274,20 +278,15 @@ export class ExplainerKernel {
       const initial = await this.sync.pull({
         sinceSeq,
         authorize: () => ({}),
-        readSnapshot: (tx) => [{ collection: EXPLAINER_COLLECTION, items: this.readSummaries(tx) }],
+        readSnapshot: (tx) => [
+          {
+            collection: EXPLAINER_COLLECTION,
+            items: readExplainerSummaries(tx, Date.now() - EXPLAINER_RETENTION_MS),
+          },
+        ],
       });
       onReady(initial);
     });
-  }
-
-  private readSummaries(tx: SqliteExecutor): ExplainerSummary[] {
-    return tx
-      .all(
-        `SELECT ${summaryColumns} FROM explainer_summaries
-         WHERE deleted_at IS NULL OR deleted_at > ? ORDER BY updated_at DESC, id`,
-        Date.now() - EXPLAINER_RETENTION_MS,
-      )
-      .map((row) => explainerSummarySchema.parse(row));
   }
 
   recordUse(id: string): ExplainerResultPromise<ExplainerSummary> {
@@ -324,6 +323,7 @@ export class ExplainerKernel {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       if (!(await this.publicLinks.revoke(id))) return { ok: false, code: "STORAGE_UNAVAILABLE" };
+      if (!this.isDeleting()) await this.sharing.retainDeparted({ id });
       const result = await softDeleteExplainer(
         this.sync,
         this.isDeleting() ? undefined : readExplainerSummary(this.sqlite, id),
@@ -385,6 +385,7 @@ export class ExplainerKernel {
       if (!this.isDeleting()) this.sqlite.run("INSERT INTO explainer_lifecycle VALUES (1)");
       await this.cleanStagedContent();
       await this.publicLinks.revokeAll();
+      await this.sharing.retainDeparted({ accountPurge: true });
       await this.sharing.stopAll();
       await this.content.purgePrefix(`${accountId}/`);
       this.sqlite.transaction((tx) => {

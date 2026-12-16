@@ -32,7 +32,9 @@ function SharedCard({
         />
         <span className="block truncate px-0.5 pt-3 text-body-lg font-semibold">{item.title}</span>
         <span className="mt-0.5 block truncate px-0.5 text-body-sm text-fg-muted">
-          By {item.authorName} · v{item.version}
+          {item.formerMember
+            ? `by ${item.authorName}, former member`
+            : `By ${item.authorName} · v${item.version}`}
         </span>
       </Link>
     </li>

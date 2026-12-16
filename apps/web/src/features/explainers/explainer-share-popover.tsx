@@ -1,12 +1,12 @@
 import { useWorkspaces } from "@sigo/workspaces/headless";
-import { Building2, Copy, LockKeyhole } from "lucide-react";
+import { Building2, Copy, Globe2, LockKeyhole } from "lucide-react";
 import { useState } from "react";
 
 import { Button, Popover, PopoverContent, PopoverTrigger, Switch, toast } from "../../ui/index.ts";
-import { pageHrefOr } from "../account/page-location.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
+import { workspaceExplainerHref } from "./explainer-links.ts";
 import { ExplainerPublicLinkRow } from "./explainer-public-link.tsx";
 import { useExplainerPublicLink } from "./use-explainer-public-link.ts";
 import { useExplainerShare, useShareProjects } from "./use-explainer-sharing.ts";
@@ -55,16 +55,10 @@ function SharePanel({
 
   async function copyLink() {
     if (!share) return;
-    const url = new URL("/", pageHrefOr("https://sigo.sh/"));
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      url.href = "https://sigo.sh/";
-    }
-    if (access.origin) url.searchParams.set("service", access.origin);
-    url.searchParams.set("workspaces", share.workspaceId);
-    url.searchParams.set("tab", "explainers");
-    url.searchParams.set("sharedExplainer", share.entryId);
     try {
-      await (desktop?.clipboard ?? navigator.clipboard).writeText(url.href);
+      await (desktop?.clipboard ?? navigator.clipboard).writeText(
+        workspaceExplainerHref(share.workspaceId, share.entryId, access.origin),
+      );
       toast.success("Link copied");
     } catch {
       toast.error("Could not copy link");
@@ -85,7 +79,13 @@ function SharePanel({
     >
       <PopoverTrigger asChild>
         <Button type="button" size="small" variant="secondary" className="shrink-0 rounded-capsule">
-          {share ? <Building2 aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}
+          {publicVersion !== undefined ? (
+            <Globe2 aria-hidden="true" />
+          ) : share ? (
+            <Building2 aria-hidden="true" />
+          ) : (
+            <LockKeyhole aria-hidden="true" />
+          )}
           {sharing.isSuccess && <span>{visibleAudience} </span>}
           <span className="rounded-capsule bg-surface-popover px-2 text-body-sm">Share</span>
         </Button>
@@ -97,7 +97,7 @@ function SharePanel({
         ) : sharing.isError || workspaces.isError ? (
           <p role="alert">Could not check sharing.</p>
         ) : (
-          <div className="mt-3 grid gap-2">
+          <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2">
             <div className="flex items-start gap-2.5">
               <span className="grid size-8 shrink-0 place-content-center rounded-inner bg-fill-regular text-fg-muted">
                 <Building2 className="size-4" aria-hidden="true" />

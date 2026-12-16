@@ -12,10 +12,12 @@ import { DiscussionButton } from "./explainer-discussion.tsx";
 import { readExplainerMatch } from "./explainer-links.ts";
 import { useExplainerComments } from "./use-explainer-comments.ts";
 import {
+  ExplainerCopyPending,
   useLiveExplainerSharing,
   useRemoveSharedExplainer,
   useSharedExplainer,
 } from "./use-explainer-sharing.ts";
+import { WorkspaceExplainerCopyMenu } from "./workspace-explainer-copy-menu.tsx";
 import { WorkspaceExplainerDiscussion } from "./workspace-explainer-discussion.tsx";
 import { WorkspaceExplainerList } from "./workspace-explainer-list.tsx";
 
@@ -68,7 +70,7 @@ function WorkspaceExplainerReader({
   if (previousSelection === undefined && latest.data) {
     setPreviousVersion(match && match.version < latest.data.version ? match.version : null);
   }
-  const previousVersion = previousSelection ?? undefined;
+  const previousVersion = latest.data?.formerMember ? undefined : (previousSelection ?? undefined);
   const earlier = useSharedExplainer(
     access,
     workspace.id,
@@ -79,7 +81,12 @@ function WorkspaceExplainerReader({
   const available =
     latest.isSuccess && latest.fetchStatus !== "paused" && !remove.isSuccess ? latest.data : null;
   const page =
-    available && (previousVersion ? earlier.isSuccess && earlier.data : (shown ?? available));
+    available &&
+    (available.formerMember
+      ? available
+      : previousVersion
+        ? earlier.isSuccess && earlier.data
+        : (shown ?? available));
   const [railOpen, setRailOpen] = useState(false);
   const comments = useExplainerComments(
     access,
@@ -97,7 +104,12 @@ function WorkspaceExplainerReader({
   if (!available && shown) setShown(undefined);
   return (
     <section aria-label="Explainer reader" className="flex min-h-0 flex-1 flex-col">
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-3 py-2">
+      <header
+        className={cn(
+          "flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-3 py-2",
+          page && page.formerMember && "border-b border-line bg-surface-ground",
+        )}
+      >
         <Link
           {...workspaceExplainersLink(workspace.id)}
           aria-label="Back to Workspace Explainers"
@@ -110,7 +122,14 @@ function WorkspaceExplainerReader({
         </Link>
         {page && (
           <>
-            <h1 className="m-0 min-w-0 flex-1 truncate text-body-lg font-semibold">{page.title}</h1>
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
+              <h1 className="m-0 min-w-0 truncate text-body-lg font-semibold">{page.title}</h1>
+              {page.formerMember && (
+                <span className="text-body-sm text-fg-muted">
+                  by {page.authorName}, former member
+                </span>
+              )}
+            </div>
             {latest.data && latest.data.version > page.version && (
               <Button
                 size="small"
@@ -123,7 +142,7 @@ function WorkspaceExplainerReader({
                 v{latest.data.version} is ready · Show
               </Button>
             )}
-            {page.version > 1 && (
+            {!page.formerMember && page.version > 1 && (
               <Button
                 size="small"
                 variant="ghost"
@@ -132,13 +151,17 @@ function WorkspaceExplainerReader({
                 View v{page.version - 1}
               </Button>
             )}
-            <span className="text-body-sm text-fg-muted">
-              v{page.version} · By {page.authorName}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-capsule bg-fill-regular px-2.5 py-1 text-body-sm text-fg-muted">
-              <Building2 className="size-3.5" aria-hidden="true" />
-              {workspace.name}
-            </span>
+            {!page.formerMember && (
+              <>
+                <span className="text-body-sm text-fg-muted">
+                  v{page.version} · By {page.authorName}
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-capsule bg-fill-regular px-2.5 py-1 text-body-sm text-fg-muted">
+                  <Building2 className="size-3.5" aria-hidden="true" />
+                  {workspace.name}
+                </span>
+              </>
+            )}
             {comments.authorized && (
               <DiscussionButton
                 count={comments.items.length}
@@ -147,7 +170,15 @@ function WorkspaceExplainerReader({
                 label="comments"
               />
             )}
-            {workspace.role === "owner" && (
+            {workspace.role === "owner" && page.formerMember && (
+              <WorkspaceExplainerCopyMenu
+                access={access}
+                workspace={workspace}
+                page={page}
+                onRemove={() => setConfirm(true)}
+              />
+            )}
+            {workspace.role === "owner" && !page.formerMember && (
               <Button type="button" size="small" variant="ghost" onClick={() => setConfirm(true)}>
                 Remove sharing
               </Button>
@@ -158,12 +189,13 @@ function WorkspaceExplainerReader({
       {confirm && page && (
         <div
           role="group"
-          aria-label="Remove sharing"
+          aria-label={page.formerMember ? "Remove Workspace copy" : "Remove sharing"}
           className="flex flex-wrap items-center gap-2 bg-fill-faint p-3"
         >
           <span>
-            Remove this Explainer from {workspace.name}? Members will lose access. The author keeps
-            the original.
+            {page.formerMember
+              ? `Remove this copy from ${workspace.name}? Members will lose access to the copy.`
+              : `Remove this Explainer from ${workspace.name}? Members will lose access. The author keeps the original.`}
           </span>
           <Button type="button" size="small" variant="secondary" onClick={() => setConfirm(false)}>
             Cancel
@@ -175,7 +207,7 @@ function WorkspaceExplainerReader({
             disabled={remove.isPending}
             onClick={() => remove.mutate(undefined, { onSuccess: () => setConfirm(false) })}
           >
-            Remove sharing
+            {page.formerMember ? `Remove from ${workspace.name}` : "Remove sharing"}
           </Button>
           {remove.isError && <p role="alert">Could not remove sharing.</p>}
         </div>
@@ -193,7 +225,9 @@ function WorkspaceExplainerReader({
         <div className="grid flex-1 place-content-center justify-items-center gap-2 p-8 text-center">
           {latest.fetchStatus === "paused" ? (
             <p role="status">Shared Explainers are unavailable offline.</p>
-          ) : latest.isPending || (previousVersion && earlier.isPending) ? (
+          ) : latest.isPending ||
+            latest.error instanceof ExplainerCopyPending ||
+            (previousVersion && earlier.isPending) ? (
             <p role="status">Opening Explainer</p>
           ) : latest.isError || (previousVersion && earlier.isError) ? (
             <p role="alert">This page did not open.</p>

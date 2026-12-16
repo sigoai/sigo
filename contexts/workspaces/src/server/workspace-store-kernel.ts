@@ -318,8 +318,11 @@ export class WorkspaceStoreKernel {
     return true;
   }
 
-  async writeSystemContent(fn: (context: WorkspaceSystemTxContext) => void): Promise<void> {
-    if (!this.getWorkspaceId() || this.isDeleted()) return;
+  async writeSystemContent(
+    fn: (context: WorkspaceSystemTxContext) => void,
+    options?: { allowDeleted?: boolean },
+  ): Promise<void> {
+    if (!this.getWorkspaceId() || (this.isDeleted() && !options?.allowDeleted)) return;
     await this.createHookContext(this.now()).runSystemTransaction(fn);
   }
 
