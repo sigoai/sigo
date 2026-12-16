@@ -19,7 +19,7 @@ import { ExplainerShareSheet, workspaceExplainerLink } from "./explainer-share-s
 import {
   useMobileExplainerShare,
   useMobilePublicLink,
-  useMobileShareAudiences,
+  useMobileShareWorkspaces,
 } from "./explainer-sharing.ts";
 
 type Body =
@@ -57,21 +57,30 @@ export function MobileExplainerInteractions({
     share ? { id: share.entryId, workspaceId: share.workspaceId } : undefined,
   );
   const directory = useMobileFollowUpComputers(access, !!owner);
-  const audiences = useMobileShareAudiences(access, !!owner);
+  const audiences = useMobileShareWorkspaces(access, !!owner || !!shared);
   const publicLink = useMobilePublicLink(access, id, !!owner);
   const workspaceName =
-    audiences.data?.find((item) => item.id === share?.workspaceId)?.workspaceName ?? "Workspace";
+    audiences.data?.find((item) => item.id === share?.workspaceId)?.name ?? "Workspace";
   const questions = owner && followUps.list.isSuccess ? followUps.list.data : [];
   const threads = share && comments.list.isSuccess ? comments.list.data : [];
   const availableComputers = directory.isSuccess ? directory.data : [];
   const count =
     questions.filter(({ status }) => status === "waiting").length +
     threads.filter(({ resolvedAt }) => resolvedAt === null).length;
-  const audience = share
-    ? workspaceName
-    : publicLink.status.data?.link
-      ? "Public link"
-      : "Only you";
+  const publicVersion = publicLink.status.isSuccess
+    ? publicLink.status.data?.link?.version
+    : undefined;
+  const knownAudiences = [
+    ...(share ? [workspaceName] : []),
+    ...(publicVersion ? [`public v${publicVersion}`] : []),
+  ];
+  const audience = knownAudiences.length
+    ? knownAudiences.join(", ")
+    : workspace.share.isSuccess && publicLink.status.isSuccess && publicLink.status.data
+      ? "Only you"
+      : "Share";
+  const shareLabel =
+    knownAudiences.length || audience === "Only you" ? `Visible to ${audience}. Share` : "Share";
 
   function askQuestion(anchor: SelectionAnchor) {
     if (owner) void openAsk({ body: owner, anchor });
@@ -118,7 +127,7 @@ export function MobileExplainerInteractions({
           {owner ? (
             <Button
               variant="ghost"
-              accessibilityLabel={`Visible to ${audience}. Share`}
+              accessibilityLabel={shareLabel}
               onPress={() => void openShare()}
             >
               {audience}
@@ -177,9 +186,8 @@ export function MobileExplainerInteractions({
               owner &&
               ((thread) =>
                 discussion.controller.confirm({
-                  body: owner,
                   anchor: thread.anchor,
-                  question: thread.messages
+                  commentDraft: thread.messages
                     .map(
                       (message) =>
                         `${message.authorName}: ${message.text.split("\n").join("\n> ")}`,

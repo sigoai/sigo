@@ -1,9 +1,10 @@
 import { EXPLAINER_SEARCH_BRIDGE } from "./reader-search-bridge.ts";
-import { EXPLAINER_SELECTION_BRIDGE } from "./reader-selection-bridge.ts";
+import { explainerSelectionBridge } from "./reader-selection-bridge.ts";
 
 // This program is the only script admitted by the static reader's CSP. Keep the byte-for-byte
 // hash in the Workbench response policies in sync with the source.
-export const EXPLAINER_READER_BRIDGE: string = `(() => {
+function readerBridge(mobile: boolean): string {
+  return `(() => {
   if (self === parent || self.origin !== "null") return;
   for (const target of document.querySelectorAll("[data-sigo-style]")) {
     target.style.cssText = target.getAttribute("data-sigo-style");
@@ -35,11 +36,7 @@ export const EXPLAINER_READER_BRIDGE: string = `(() => {
     addEventListener("message", (event) => {
       if (event.source !== parent || event.data?.kind !== "explainer-change" ||
         !Number.isSafeInteger(event.data.order) || event.data.order < 1 || event.data.order > changes.length) return;
-      for (const mark of changes) {
-        if (Number(mark.getAttribute("data-sigo-change")) !== event.data.order) continue;
-        mark.scrollIntoView({ block: "center" });
-        break;
-      }
+      changes[event.data.order - 1]?.scrollIntoView({ block: "center" });
     });
   }
   const reportPosition = () => parent.postMessage({ kind: "explainer-position", y: scrollY }, "*");
@@ -73,7 +70,12 @@ ${EXPLAINER_SEARCH_BRIDGE}
     try { decoded = decodeURIComponent(name); } catch { decoded = name; }
     document.getElementById(decoded)?.scrollIntoView();
   });
-${EXPLAINER_SELECTION_BRIDGE}
+${explainerSelectionBridge(mobile)}
 })();`;
+}
 
-export const EXPLAINER_READER_HASH = "sha256-KbX2OMSrYKP5jzyxW2HA5JHZM6CW6jKrDeOEwqevxOA=";
+export const EXPLAINER_READER_BRIDGE: string = readerBridge(false);
+export const MOBILE_EXPLAINER_READER_BRIDGE: string = readerBridge(true);
+export const MOBILE_EXPLAINER_READER_HASH = "sha256-bL1jxgybr1GxczsnpRssCv/rXtr8KUeUIJ3iRFRpiXY=";
+
+export const EXPLAINER_READER_HASH = "sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=";

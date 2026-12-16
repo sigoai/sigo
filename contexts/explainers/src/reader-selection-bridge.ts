@@ -1,6 +1,5 @@
-// This script runs inside the opaque static preview. It reports positions and renders marks;
-// the parent owns the document version, all user controls, and every queue mutation.
-export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
+export function explainerSelectionBridge(mobile: boolean): string {
+  return String.raw`
   const scopeSelector = "p,div,section,article,aside,main,figure,figcaption,blockquote,li,dt,dd,pre,td,th,h1,h2,h3,h4,h5,h6,summary";
   const skipText = "script,style,template,noscript,svg";
   const parts = new Map();
@@ -19,9 +18,14 @@ export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
     return segments.length ? "/" + segments.join("/") : "";
   };
   const isVisible = (element) =>
-    element.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ??
+${
+  mobile
+    ? String.raw`    element.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ??
     (getComputedStyle(element).visibility === "visible" && element.getClientRects().length > 0);
-  const textScope = (node) => node.parentElement?.closest(scopeSelector) ?? document.body;
+`
+    : String.raw`    element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+`
+}  const textScope = (node) => node.parentElement?.closest(scopeSelector) ?? document.body;
   function readDocument() {
     if (ledger) return ledger;
     const scopes = new Map();
@@ -90,8 +94,13 @@ export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
     return { kind: "text", path, start, end };
   }
   function marks(locations) {
-    const highlight = typeof Highlight === "function" ? new Highlight() : null;
-    const diagrams = [];
+${
+  mobile
+    ? String.raw`    const highlight = typeof Highlight === "function" ? new Highlight() : null;
+`
+    : String.raw`    const highlight = new Highlight();
+`
+}    const diagrams = [];
     for (const location of locations) {
       if (!location || typeof location.path !== "string") continue;
       const part = parts.get(location.path);
@@ -107,18 +116,35 @@ export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
       const range = new Range();
       range.setStart(start.node, location.start - start.start);
       range.setEnd(end.node, location.end - end.start);
-      highlight?.add(range);
-    }
-    if (highlight) CSS.highlights.set("sigo-follow-up", highlight);
-    for (const prior of document.querySelectorAll("[data-sigo-follow-up-mark]")) prior.removeAttribute("data-sigo-follow-up-mark");
+${
+  mobile
+    ? String.raw`      highlight?.add(range);
+`
+    : String.raw`      highlight.add(range);
+`
+}    }
+${
+  mobile
+    ? String.raw`    if (highlight) CSS.highlights.set("sigo-follow-up", highlight);
+`
+    : String.raw`    CSS.highlights.set("sigo-follow-up", highlight);
+`
+}    for (const prior of document.querySelectorAll("[data-sigo-follow-up-mark]")) prior.removeAttribute("data-sigo-follow-up-mark");
     for (const element of diagrams) element.setAttribute("data-sigo-follow-up-mark", "");
   }
-  if (typeof CSSStyleSheet.prototype.replaceSync === "function" && "adoptedStyleSheets" in document) {
+${
+  mobile
+    ? String.raw`  if (typeof CSSStyleSheet.prototype.replaceSync === "function" && "adoptedStyleSheets" in document) {
     const selectionStyle = new CSSStyleSheet();
     selectionStyle.replaceSync("::highlight(sigo-follow-up) { background-color: color-mix(in srgb, Highlight 25%, transparent); text-decoration: underline Highlight; } [data-sigo-follow-up-mark] { outline: 2px solid Highlight; }");
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, selectionStyle];
   }
-  function refreshModel() {
+`
+    : String.raw`  const selectionStyle = new CSSStyleSheet();
+  selectionStyle.replaceSync("::highlight(sigo-follow-up) { background-color: color-mix(in srgb, Highlight 25%, transparent); text-decoration: underline Highlight; } [data-sigo-follow-up-mark] { outline: 2px solid Highlight; }");
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, selectionStyle];
+`
+}  function refreshModel() {
     ledger = undefined;
     parts.clear();
     parent.postMessage({ kind: "explainer-selection-page", page: readDocument() }, "*");
@@ -146,7 +172,9 @@ export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
       parent.postMessage({ kind: "explainer-selection-clear" }, "*");
     }
   }
-  if (document.querySelector("meta[name=sigo-text-scale]")) document.addEventListener("selectionchange", () => {
+${
+  mobile
+    ? String.raw`  if (document.querySelector("meta[name=sigo-text-scale]")) document.addEventListener("selectionchange", () => {
     if (priorSelected?.kind === "svg" && getSelection()?.isCollapsed) return;
     const selection = selectedText();
     if (selection) {
@@ -156,7 +184,9 @@ export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
       parent.postMessage({ kind: "explainer-selection-clear" }, "*");
     }
   });
-  document.addEventListener("pointerup", reportSelection);
+`
+    : String.raw``
+}  document.addEventListener("pointerup", reportSelection);
   document.addEventListener("keyup", reportSelection);
   addEventListener("scroll", () => {
     if (!priorSelected) return;
@@ -172,3 +202,4 @@ export const EXPLAINER_SELECTION_BRIDGE: string = String.raw`
     marks(event.data.locations);
   });
 `;
+}

@@ -284,7 +284,7 @@ function Reader({
       ) : document && !unavailable ? (
         body && accountId && bearerHash && !queryData?.offline ? (
           <MobileExplainerInteractions
-            key={`${service.origin}:${accountId}:${body.version.version}`}
+            key={`${service.origin}:${accountId}:${bearerHash}:${body.version.version}`}
             access={{ service, accountId, bearerHash }}
             body={body}
             document={document}
@@ -350,7 +350,7 @@ function ReviewDestination({
     );
   return (
     <MobileExplainerPublicReview
-      key={`${service.origin}:${account.accountId}:${id}`}
+      key={`${service.origin}:${account.accountId}:${account.bearerHash}:${id}`}
       access={{ service, accountId: account.accountId, bearerHash: account.bearerHash }}
       id={id}
       onBack={onBack}

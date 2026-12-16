@@ -6,7 +6,7 @@ import { Button, SheetHeader, SheetScrollView, Toggle } from "../ui/index.ts";
 import type {
   useMobileExplainerShare,
   useMobilePublicLink,
-  useMobileShareAudiences,
+  useMobileShareWorkspaces,
 } from "./explainer-sharing.ts";
 
 export function workspaceExplainerLink(service: URL, workspaceId: string, id: string): string {
@@ -30,7 +30,7 @@ export function ExplainerShareSheet({
   service: URL;
   workspace: ReturnType<typeof useMobileExplainerShare>;
   publicLink: ReturnType<typeof useMobilePublicLink>;
-  audiences: ReturnType<typeof useMobileShareAudiences>;
+  audiences: ReturnType<typeof useMobileShareWorkspaces>;
   openReview: () => void;
 }) {
   const [choosing, setChoosing] = useState(false);
@@ -39,7 +39,9 @@ export function ExplainerShareSheet({
   const publicState = publicLink.status.isSuccess ? publicLink.status.data : undefined;
   const publicCopy = publicState?.link;
   const workspaceName =
-    audiences.data?.find(({ id }) => current?.workspaceId === id)?.workspaceName ?? "Workspace";
+    audiences.data?.find(({ id }) => current?.workspaceId === id)?.name ?? "Workspace";
+
+  const eligible = audiences.isSuccess ? audiences.data.filter(({ role }) => role !== "guest") : [];
 
   async function copy(url: string) {
     const copied = await setStringAsync(url).catch(() => false);
@@ -118,7 +120,7 @@ export function ExplainerShareSheet({
           )}
           {choosing && !current && (
             <View className="gap-2">
-              {audiences.data?.map(({ id, workspaceName: name }) => (
+              {eligible.map(({ id, name }) => (
                 <Button
                   key={id}
                   variant="secondary"
@@ -131,7 +133,7 @@ export function ExplainerShareSheet({
                   {name}
                 </Button>
               ))}
-              {audiences.isSuccess && !audiences.data.length && (
+              {audiences.isSuccess && !eligible.length && (
                 <Text className="text-caption text-fg-muted">
                   No Workspaces are available for sharing.
                 </Text>

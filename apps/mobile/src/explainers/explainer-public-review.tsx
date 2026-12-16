@@ -7,7 +7,7 @@ import { backItem } from "../page-header/page-header.ts";
 import { Button, LoadingPanel, Toggle } from "../ui/index.ts";
 import type { MobileExplainerAccess } from "./explainer-request.ts";
 import { MobileReviewFindings } from "./explainer-review-findings.tsx";
-import { useMobilePublicLink } from "./explainer-sharing.ts";
+import { ExplainerPublicReviewConflict, useMobilePublicLink } from "./explainer-sharing.ts";
 import { NativeExplainerReader } from "./native-explainer-reader.tsx";
 
 export function MobileExplainerPublicReview({
@@ -36,7 +36,8 @@ export function MobileExplainerPublicReview({
     | { kind: "explainer-change"; order: number; count: number }
     | { kind: "explainer-review-finding"; id: number; count: number }
   >();
-  const [unavailable, setUnavailable] = useState(false);
+  const [previewEpoch, setPreviewEpoch] = useState(0);
+  const [load, setLoad] = useState<{ key: string; outcome: "ready" | "failed" }>();
   const preview = review.data;
   const comparison = preview?.comparison;
   const source = comparison && showChanges ? comparison.html : preview?.html;
@@ -44,19 +45,30 @@ export function MobileExplainerPublicReview({
     () => source && mobileExplainerReviewDocument(source, fontScale),
     [source, fontScale],
   );
+  const previewKey = `${preview?.token}:${previewEpoch}:${fontScale}`;
+  const outcome = load?.key === previewKey ? load.outcome : undefined;
+  const unavailable = outcome === "failed";
+  useEffect(() => {
+    if (!document || outcome) return;
+    const timer = setTimeout(() => setLoad({ key: previewKey, outcome: "failed" }), 10_000);
+    return () => clearTimeout(timer);
+  }, [document, outcome, previewKey]);
   const changes = comparison && comparison.added + comparison.removed + comparison.modified;
   const outdated = !!preview && status.data?.latest !== preview.version;
+  const conflict = change.error instanceof ExplainerPublicReviewConflict;
   const enabled =
     status.isSuccess &&
     !status.data?.removedAt &&
     !outdated &&
-    !unavailable &&
+    outcome === "ready" &&
+    !conflict &&
     !review.isPending &&
     !review.isError &&
     !change.isPending;
   const byline = Boolean(preview?.byline);
 
   function showFinding(findingId: number) {
+    if (comparison && showChanges) setPreviewEpoch((epoch) => epoch + 1);
     setShowChanges(false);
     setJump((previous) => ({
       kind: "explainer-review-finding",
@@ -67,6 +79,7 @@ export function MobileExplainerPublicReview({
 
   function jumpToChange() {
     if (!changes) return;
+    if (!showChanges) setPreviewEpoch((epoch) => epoch + 1);
     setShowChanges(true);
     setJump((previous) => ({
       kind: "explainer-change",
@@ -86,11 +99,20 @@ export function MobileExplainerPublicReview({
       {document && !unavailable ? (
         <View style={styles.fill}>
           <NativeExplainerReader
+            key={previewKey}
             style={styles.fill}
             document={document}
             find=""
             command={jump && JSON.stringify(jump)}
-            onUnavailable={() => setUnavailable(true)}
+            onReaderEvent={({ nativeEvent: { data } }) => {
+              if (data !== '{"kind":"explainer-review-ready"}') return;
+              setLoad((previous) =>
+                previous?.key === previewKey && previous.outcome === "failed"
+                  ? previous
+                  : { key: previewKey, outcome: "ready" },
+              );
+            }}
+            onUnavailable={() => setLoad({ key: previewKey, outcome: "failed" })}
           />
           {preview && (
             <Text className="border-t border-line-hair px-3 py-2 text-caption text-fg-muted">
@@ -129,6 +151,7 @@ export function MobileExplainerPublicReview({
                 variant="ghost"
                 onPress={() => {
                   setJump(undefined);
+                  setPreviewEpoch((epoch) => epoch + 1);
                   setShowChanges(!showChanges);
                 }}
               >
@@ -142,14 +165,16 @@ export function MobileExplainerPublicReview({
               id={id}
               version={preview.version}
               findings={preview.findings}
+              html={preview.html}
               show={showFinding}
             />
           )}
-          {(outdated || review.isError || unavailable) && (
+          {(outdated || review.isError || unavailable || conflict) && (
             <Button
               variant="secondary"
               onPress={() => {
-                setUnavailable(false);
+                setPreviewEpoch((epoch) => epoch + 1);
+                change.reset();
                 setJump(undefined);
                 prepare(byline);
               }}
@@ -165,7 +190,9 @@ export function MobileExplainerPublicReview({
             on={byline}
             disabled={!preview || review.isPending || change.isPending}
             onChange={(author) => {
+              setPreviewEpoch((epoch) => epoch + 1);
               setJump(undefined);
+              change.reset();
               prepare(author);
             }}
           />

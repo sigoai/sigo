@@ -27,11 +27,13 @@ export function MobileReviewFindings({
   id,
   version,
   findings,
+  html,
   show,
 }: {
   id: string;
   version: number;
   findings: PublicReviewFinding[];
+  html: string;
   show: (id: number) => void;
 }) {
   const [draft, setDraft] = useState<string>();
@@ -77,13 +79,15 @@ export function MobileReviewFindings({
                 Ask agent to remove
               </Button>
             )}
-            <Button
-              variant="secondary"
-              accessibilityLabel={`Show on page, finding ${item.id}`}
-              onPress={() => show(item.id)}
-            >
-              Show on page
-            </Button>
+            {html.includes(`<mark data-sigo-finding="${item.id}"`) && (
+              <Button
+                variant="secondary"
+                accessibilityLabel={`Show on page, finding ${item.id}`}
+                onPress={() => show(item.id)}
+              >
+                Show on page
+              </Button>
+            )}
           </View>
         </View>
       ))}

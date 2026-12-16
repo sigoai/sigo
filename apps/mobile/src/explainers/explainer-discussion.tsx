@@ -115,7 +115,11 @@ export function ExplainerDiscussion({
                   setReply(thread);
                 }}
                 onResolve={() => void comment({ kind: "resolve", threadId: thread.id })}
-                onAsk={onAskAboutComment && (() => onAskAboutComment(thread))}
+                onAsk={
+                  onAskAboutComment && thread.version === version
+                    ? () => onAskAboutComment(thread)
+                    : undefined
+                }
               />
             ))
           : questions.map((item) => (

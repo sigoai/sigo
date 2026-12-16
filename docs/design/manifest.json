@@ -10589,6 +10589,14 @@
       "exceptions": [
         {
           "state": {
+            "view": "comments"
+          },
+          "what": "Ask about a comment",
+          "reason": "Comments on the open version can prepare a prompt for copying. Verified delivery of comment context arrives with SIGO-922.",
+          "ticket": "SIGO-922"
+        },
+        {
+          "state": {
             "view": "offline"
           },
           "what": "Offline reader actions",
@@ -10641,6 +10649,14 @@
       },
       "status": "partial",
       "exceptions": [
+        {
+          "state": {
+            "view": "comments"
+          },
+          "what": "Ask about a comment",
+          "reason": "Comments on the open version can prepare a prompt for copying. Verified delivery of comment context arrives with SIGO-922.",
+          "ticket": "SIGO-922"
+        },
         {
           "state": {
             "view": "offline"

@@ -12,7 +12,12 @@ import {
   type PassageChange,
 } from "./compare-passages.ts";
 import { PUBLIC_REVIEW_BRIDGE, PUBLIC_REVIEW_BRIDGE_HASH } from "./public-review-bridge.ts";
-import { EXPLAINER_READER_BRIDGE, EXPLAINER_READER_HASH } from "./reader-bridge.ts";
+import {
+  EXPLAINER_READER_BRIDGE,
+  EXPLAINER_READER_HASH,
+  MOBILE_EXPLAINER_READER_BRIDGE,
+  MOBILE_EXPLAINER_READER_HASH,
+} from "./reader-bridge.ts";
 
 const HTML_TAGS = new Set(
   (
@@ -272,12 +277,18 @@ export function comparedExplainerDocument(
 }
 
 /** Builds a static preview using allowlisted markup and the trusted reader bridge. */
-export function staticExplainerDocument(html: string, y: number, match?: string): string {
+export function staticExplainerDocument(
+  html: string,
+  y: number,
+  match?: string,
+  mobile = false,
+): string {
   return readerDocument(
     renderStaticNodes(parse(html, { scriptingEnabled: false }).childNodes),
     y,
     undefined,
     match,
+    mobile ? "mobile" : "reader",
   );
 }
 
@@ -290,7 +301,7 @@ export function publicReviewDocument(
     0,
     undefined,
     undefined,
-    true,
+    "review",
   );
 }
 
@@ -305,7 +316,7 @@ export function publicReviewComparison(
       0,
       undefined,
       undefined,
-      true,
+      "review",
     ),
     added: passages.additionCount,
     removed: passages.removalCount,
@@ -323,11 +334,17 @@ function readerDocument(
   y: number,
   colors?: ExplainerComparisonColors,
   match?: string,
-  review = false,
+  mode: "reader" | "review" | "mobile" = "reader",
 ): string {
+  const [script, hash] =
+    mode === "mobile"
+      ? [MOBILE_EXPLAINER_READER_BRIDGE, MOBILE_EXPLAINER_READER_HASH]
+      : mode === "review"
+        ? [PUBLIC_REVIEW_BRIDGE, PUBLIC_REVIEW_BRIDGE_HASH]
+        : [EXPLAINER_READER_BRIDGE, EXPLAINER_READER_HASH];
   const policy = [
     "default-src 'none'",
-    `script-src '${review ? PUBLIC_REVIEW_BRIDGE_HASH : EXPLAINER_READER_HASH}'`,
+    `script-src '${hash}'`,
     "img-src data:",
     "font-src data:",
     "media-src data:",
@@ -344,5 +361,5 @@ function readerDocument(
   const diffMeta = colors
     ? `<meta name="sigo-diff-added"${attr("content", colors.added)}><meta name="sigo-diff-removed"${attr("content", colors.removed)}>`
     : "";
-  return `<!doctype html><html${htmlAttributes}><head><meta charset="utf-8">${colorSchemeMeta}${diffMeta}${searchMeta}<meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="sigo-position" content="${position}"></head><body${bodyAttributes}>${markup}<script>${review ? PUBLIC_REVIEW_BRIDGE : EXPLAINER_READER_BRIDGE}</script></body></html>`;
+  return `<!doctype html><html${htmlAttributes}><head><meta charset="utf-8">${colorSchemeMeta}${diffMeta}${searchMeta}<meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="sigo-position" content="${position}"></head><body${bodyAttributes}>${markup}<script>${script}</script></body></html>`;
 }

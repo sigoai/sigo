@@ -1,6 +1,4 @@
 import {
-  EXPLAINER_SHARE_AUDIENCES_PATH,
-  explainerShareAudiencesSchema,
   explainerSharePath,
   explainerShareSchema,
   publicLinkPath,
@@ -10,6 +8,7 @@ import {
   type PublicLinkCommand,
 } from "@sigo/explainers/contract";
 import { queryKeys } from "@sigo/state/react";
+import { WORKSPACES_PATH, workspaceListSchema } from "@sigo/workspaces/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { mobileExplainerRequest, type MobileExplainerAccess } from "./explainer-request.ts";
@@ -19,7 +18,13 @@ export function useMobileExplainerShare(
   id: string,
   enabled: boolean,
 ) {
-  const key = queryKeys.service(access.service.origin, "explainer-share", access.accountId, id);
+  const key = queryKeys.service(
+    access.service.origin,
+    "explainer-share",
+    access.accountId,
+    access.bearerHash,
+    id,
+  );
   const path = explainerSharePath(id);
   const client = useQueryClient();
   const share = useQuery({
@@ -49,31 +54,35 @@ export function useMobileExplainerShare(
   return { share, destination };
 }
 
-export function useMobileShareAudiences(access: MobileExplainerAccess, enabled: boolean) {
+export function useMobileShareWorkspaces(access: MobileExplainerAccess, enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.service(
       access.service.origin,
-      "explainer-share-audiences",
+      "explainer-share-workspaces",
       access.accountId,
+      access.bearerHash,
     ),
     enabled,
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) => {
-      const response = await mobileExplainerRequest(access, EXPLAINER_SHARE_AUDIENCES_PATH, {
+      const response = await mobileExplainerRequest(access, WORKSPACES_PATH, {
         signal,
       });
       if (!response.ok) throw new Error("Could not load Workspaces.");
-      return explainerShareAudiencesSchema.parse(await response.json());
+      return workspaceListSchema.parse(await response.json());
     },
   });
 }
+
+export class ExplainerPublicReviewConflict extends Error {}
 
 export function useMobilePublicLink(access: MobileExplainerAccess, id: string, enabled: boolean) {
   const key = queryKeys.service(
     access.service.origin,
     "explainer-public-link",
     access.accountId,
+    access.bearerHash,
     id,
   );
   const path = publicLinkPath(id);
@@ -108,7 +117,7 @@ export function useMobilePublicLink(access: MobileExplainerAccess, id: string, e
       if (!enabled) throw new Error("The public link is unavailable.");
       const response = await mobileExplainerRequest(access, path, { payload });
       if (response.status === 409)
-        throw new Error("The Explainer changed. Review the latest version.");
+        throw new ExplainerPublicReviewConflict("Review the latest preview before continuing.");
       if (response.status === 422)
         throw new Error("Remove secrets before making this Explainer public.");
       if (!response.ok) throw new Error("Could not confirm the public link change.");

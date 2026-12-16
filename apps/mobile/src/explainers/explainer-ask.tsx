@@ -1,15 +1,17 @@
 import type { ExplainerVersion, FollowUp, SelectionAnchor } from "@sigo/explainers/contract";
+import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, SheetHeader, SheetScrollView } from "../ui/index.ts";
+import { Button, SheetHeader, SheetScrollView, useSheetBodyAlive } from "../ui/index.ts";
 import type { FollowUpComputer } from "./explainer-follow-up-device.ts";
 import type { useMobileFollowUpComputers, useMobileFollowUps } from "./explainer-follow-ups.ts";
 
 export type AskSubject =
-  | { body: ExplainerVersion; anchor: SelectionAnchor; question?: string | undefined }
+  | { body: ExplainerVersion; anchor: SelectionAnchor }
+  | { commentDraft: string; anchor: SelectionAnchor }
   | { followUp: FollowUp };
 
 export function ExplainerAsk({
@@ -23,11 +25,78 @@ export function ExplainerAsk({
   change: ReturnType<typeof useMobileFollowUps>["change"];
   onSaved: () => void;
 }) {
+  if ("commentDraft" in subject) return <ExplainerCommentDraft subject={subject} />;
+  return (
+    <ExplainerFollowUpComposer
+      subject={subject}
+      directory={directory}
+      change={change}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function ExplainerCommentDraft({
+  subject,
+}: {
+  subject: Extract<AskSubject, { commentDraft: string }>;
+}) {
+  const [draft, setDraft] = useState(subject.commentDraft);
+  const [status, setStatus] = useState<string>();
+  const colors = useThemeColors();
+  return (
+    <>
+      <SheetHeader title="Ask about this comment" />
+      <SheetScrollView contentContainerClassName="gap-3 px-4 pb-4">
+        <Text className="text-body text-fg-muted">{subject.anchor.quote}</Text>
+        <TextInput
+          accessibilityLabel="Draft for your agent"
+          value={draft}
+          onChangeText={setDraft}
+          placeholder="Your question"
+          placeholderTextColor={colors.fgMuted}
+          className="min-h-24 text-body text-fg"
+          multiline
+          maxLength={4000}
+        />
+        <Button
+          variant="secondary"
+          disabled={!draft.trim()}
+          onPress={() => {
+            void setStringAsync(draft)
+              .catch(() => false)
+              .then((copied) =>
+                setStatus(copied ? "Prompt copied." : "Could not copy the prompt."),
+              );
+          }}
+        >
+          Copy prompt
+        </Button>
+        {status && (
+          <Text accessibilityLiveRegion="polite" className="text-caption text-fg-muted">
+            {status}
+          </Text>
+        )}
+      </SheetScrollView>
+    </>
+  );
+}
+
+function ExplainerFollowUpComposer({
+  subject,
+  directory,
+  change,
+  onSaved,
+}: {
+  subject: Exclude<AskSubject, { commentDraft: string }>;
+  directory: ReturnType<typeof useMobileFollowUpComputers>;
+  change: ReturnType<typeof useMobileFollowUps>["change"];
+  onSaved: () => void;
+}) {
+  const alive = useSheetBodyAlive();
   const retarget = "followUp" in subject;
   const anchor = retarget ? subject.followUp.anchor : subject.anchor;
-  const [draft, setDraft] = useState(
-    retarget ? subject.followUp.question : (subject.question ?? ""),
-  );
+  const [draft, setDraft] = useState(retarget ? subject.followUp.question : "");
   const [followUpId] = useState(randomUUID);
   const [computerId, setComputerId] = useState<string>();
   const [choosing, setChoosing] = useState(false);
@@ -53,9 +122,10 @@ export function ExplainerAsk({
           ? { kind: "retarget", followUp: subject.followUp, computer }
           : { kind: "ask", body: subject.body, anchor, question: draft, computer, followUpId },
       );
-      onSaved();
+      if (alive.current) onSaved();
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Could not save the follow-up.");
+      if (alive.current)
+        setError(problem instanceof Error ? problem.message : "Could not save the follow-up.");
     }
   }
 
