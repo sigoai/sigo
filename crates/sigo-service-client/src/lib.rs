@@ -21,6 +21,10 @@ pub use crate::error::{ServiceError, ServiceResult};
 pub use crate::origin::{DEFAULT_SERVICE_ORIGIN, ServiceOrigin};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
+// Stay below common 5s HTTP/1.1 server keep-alive timeouts (e.g., Node/Miniflare defaults, matching
+// undici's < 5s idle TTL) so 5s polling loops like RFC 8628 device authorization do not write
+// non-idempotent POSTs onto a socket the server is closing at t = 5s.
+const DEFAULT_POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(3);
 
 fn rustls_client_config() -> Arc<rustls::ClientConfig> {
     static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
@@ -65,10 +69,19 @@ impl ServiceClient {
     }
 
     pub fn with_timeout(origin: ServiceOrigin, timeout: Duration) -> ServiceResult<Self> {
+        Self::with_timeouts(origin, timeout, DEFAULT_POOL_IDLE_TIMEOUT)
+    }
+
+    fn with_timeouts(
+        origin: ServiceOrigin,
+        timeout: Duration,
+        pool_idle_timeout: Duration,
+    ) -> ServiceResult<Self> {
         let tls_config = (*rustls_client_config()).clone();
         let http = reqwest::Client::builder()
             .redirect(Policy::none())
             .timeout(timeout)
+            .pool_idle_timeout(pool_idle_timeout)
             .use_preconfigured_tls(tls_config)
             .build()
             .map_err(ServiceError::Http)?;
@@ -85,5 +98,68 @@ impl ServiceClient {
 
     pub(crate) fn endpoint(&self, path: &str) -> ServiceResult<Url> {
         self.origin.join(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+    use crate::account::DeviceTokenPoll;
+
+    #[tokio::test]
+    async fn idle_pool_evicts_before_server_keep_alive_close() {
+        assert!(DEFAULT_POOL_IDLE_TIMEOUT < Duration::from_secs(5));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let accepted_server = Arc::clone(&accepted);
+
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                accepted_server.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 2048];
+                let _ = socket.read(&mut buf).await.unwrap();
+                let body = r#"{"error":"authorization_pending"}"#;
+                let response = format!(
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+                // Simulate a server keep-alive timeout closing the idle socket shortly after the response.
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(80)).await;
+                    drop(socket);
+                });
+            }
+        });
+
+        let origin = ServiceOrigin::parse(&format!("http://{addr}")).unwrap();
+        let client =
+            ServiceClient::with_timeouts(origin, DEFAULT_TIMEOUT, Duration::from_millis(40))
+                .unwrap();
+
+        assert_eq!(
+            client.poll_device_token("dev-code").await.unwrap(),
+            DeviceTokenPoll::AuthorizationPending
+        );
+        // Wait past both client idle eviction (40ms) and server keep-alive close (80ms).
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(
+            client.poll_device_token("dev-code").await.unwrap(),
+            DeviceTokenPoll::AuthorizationPending
+        );
+
+        server.await.unwrap();
+        assert_eq!(accepted.load(Ordering::SeqCst), 2);
     }
 }
