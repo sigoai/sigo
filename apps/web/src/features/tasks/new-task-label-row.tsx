@@ -1,5 +1,6 @@
 import {
   TASK_LABEL_LIMIT,
+  planTaskLabelDiff,
   resolveTaskLabel,
   resolveTaskLabels,
   type TaskLabelRow,
@@ -61,22 +62,36 @@ export function NewTaskLabelRow({
               onClick={() => onOpenChange(true)}
             />
           ))}
-          {suggestions.map((label) => (
-            <button
-              type="button"
-              key={label.id}
-              aria-label={"Add suggested label " + label.name}
-              onClick={() => onToggle(label.id, true)}
-              className={cn(
-                TASK_LABEL_CHIP_CLASS,
-                "h-6.5 shrink-0 cursor-pointer border-dashed outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
-              )}
-            >
-              <Plus aria-hidden="true" className="size-3 flex-none" />
-              <TaskLabelDot color={label.color} />
-              <span className="truncate">{label.name}</span>
-            </button>
-          ))}
+          {suggestions.map((label) => {
+            const group = label.groupId === null ? undefined : labels.groups.get(label.groupId);
+            const replacements =
+              group?.selection === "one"
+                ? assigned.filter((entry) => entry.groupId === group.id).map((entry) => entry.name)
+                : [];
+            const effect =
+              replacements.length > 0
+                ? "Replaces " + new Intl.ListFormat("en").format(replacements)
+                : undefined;
+            return (
+              <button
+                type="button"
+                key={label.id}
+                aria-label={["Add suggested label " + label.name, group?.name, effect]
+                  .filter(Boolean)
+                  .join(", ")}
+                title={effect ?? group?.name}
+                onClick={() => onToggle(label.id, true)}
+                className={cn(
+                  TASK_LABEL_CHIP_CLASS,
+                  "h-6.5 shrink-0 cursor-pointer border-dashed outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
+                )}
+              >
+                <Plus aria-hidden="true" className="size-3 flex-none" />
+                <TaskLabelDot color={label.color} />
+                <span className="truncate">{label.name}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
       <PopoverContent
@@ -94,6 +109,8 @@ export function NewTaskLabelRow({
         {open && (
           <TaskLabelPicker
             labels={labels.vocabulary}
+            groups={labels.groups}
+            onAddStarterLabels={labels.addStarterLabels}
             assigned={assigned}
             inputRef={inputRef}
             getSuggestions={() => suggestions.map(({ id }) => id)}
@@ -143,7 +160,7 @@ export function useNewTaskLabels({
     return () => window.clearTimeout(timer);
   }, [labels, title, composingTitle, projectId, parentId, selectedIds]);
 
-  const assigned = labels ? resolveTaskLabels(selectedIds ?? [], labels.byId) : [];
+  const assigned = labels ? resolveTaskLabels(selectedIds ?? [], labels.byId, labels.groups) : [];
   const assignedIds = new Set(assigned.map(({ id }) => id));
 
   function resolveActiveLabel(id: string) {
@@ -151,27 +168,40 @@ export function useNewTaskLabels({
     return label && label.archivedAt === null ? label : undefined;
   }
 
-  const suggestions =
-    title.trim() && assigned.length < TASK_LABEL_LIMIT
-      ? [
-          ...new Map(
-            suggestedIds.flatMap((id) => {
-              const label = resolveActiveLabel(id);
-              return label && !assignedIds.has(label.id) ? [[label.id, label] as const] : [];
-            }),
-          ).values(),
-        ]
-      : [];
+  const suggestions = title.trim()
+    ? [
+        ...new Map(
+          suggestedIds.flatMap((id) => {
+            const label = resolveActiveLabel(id);
+            const group = label?.groupId == null ? undefined : labels?.groups.get(label.groupId);
+            const replaces =
+              group?.selection === "one" && assigned.some((entry) => entry.groupId === group.id);
+            return label &&
+              !assignedIds.has(label.id) &&
+              (assigned.length < TASK_LABEL_LIMIT || replaces)
+              ? [[label.id, label] as const]
+              : [];
+          }),
+        ).values(),
+      ]
+    : [];
 
   return {
     assigned,
     suggestions,
     toggleLabel: (id: string, add: boolean) => {
-      if (!labels || (add && assignedIds.size >= TASK_LABEL_LIMIT)) return;
-      const remaining = (selectedIds ?? []).filter(
-        (selected) => (resolveTaskLabel(selected, labels.byId)?.id ?? selected) !== id,
+      if (!labels) return;
+      const { nextIds, unknownAdds } = planTaskLabelDiff(
+        selectedIds ?? [],
+        add ? { addLabelIds: [id] } : { removeLabelIds: [id] },
+        labels.byId,
+        labels.groups,
       );
-      updateDraft({ labelIds: add ? [...remaining, id] : remaining });
+      // A label created in this click is present in the replica on the next render.
+      const labelIds = [...nextIds, ...unknownAdds];
+      if (resolveTaskLabels(nextIds, labels.byId).length + unknownAdds.length <= TASK_LABEL_LIMIT) {
+        updateDraft({ labelIds });
+      }
     },
     recordRecent: () => {
       if (!labels) return;

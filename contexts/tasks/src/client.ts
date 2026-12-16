@@ -2,6 +2,7 @@ export {
   TASK_SYNC_COLLECTIONS,
   taskCompletionsCollectionDescriptor,
   taskLabelsCollectionDescriptor,
+  taskLabelGroupsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
 } from "./client/task-collections.ts";
@@ -57,3 +58,4 @@ export {
   undoTaskLabelsOptimistically,
   type CreateTaskLabelOptimisticallyInput,
 } from "./client/task-label-mutations.ts";
+export { editTaskLabelGroupsOptimistically } from "./client/task-label-groups.ts";

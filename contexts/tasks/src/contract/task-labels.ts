@@ -90,6 +90,7 @@ export const createTaskLabelInputSchema: z.ZodType<{
   name: string;
   description?: string | undefined;
   color?: TaskLabelColor | undefined;
+  groupId?: string | null | undefined;
   taskId?: string | undefined;
   labelOperationId?: string | undefined;
 }> = z.strictObject({
@@ -97,6 +98,7 @@ export const createTaskLabelInputSchema: z.ZodType<{
   name: taskLabelNameSchema,
   description: taskLabelDescriptionSchema.optional(),
   color: taskLabelColorSchema.optional(),
+  groupId: labelIdSchema.nullable().optional(),
   taskId: labelIdSchema.optional(),
   labelOperationId: taskLabelOperationIdSchema.optional(),
 });

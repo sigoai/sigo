@@ -5,24 +5,42 @@ import { resolveTaskLabel, type TaskLabelReference } from "./task-labels.ts";
 
 export const TASK_LABEL_MATCH_MODES = ["any", "all", "none"] as const;
 export type TaskLabelMatchMode = (typeof TASK_LABEL_MATCH_MODES)[number];
-export type TaskLabelFilterOption = string | null;
+export interface TaskLabelGroupFilterOption {
+  readonly groupId: string;
+}
+export type TaskLabelFilterOption = string | null | TaskLabelGroupFilterOption;
+
+export function taskLabelFilterOptionKey(option: TaskLabelFilterOption): string {
+  return option === null
+    ? "empty"
+    : typeof option === "string"
+      ? "label-" + option
+      : "group-" + option.groupId;
+}
 export type TaskLabelFilter = Readonly<
   Record<TaskLabelMatchMode, readonly TaskLabelFilterOption[]>
 >;
-export type TaskLabelIndex = ReadonlyMap<string, TaskLabelReference>;
+export interface TaskLabelIndex<
+  T extends TaskLabelReference = TaskLabelReference,
+> extends ReadonlyMap<string, T> {
+  readonly groupOptions?: ReadonlyMap<string, TaskLabelGroupFilterOption>;
+}
 
 export const EMPTY_TASK_LABEL_FILTER: TaskLabelFilter = { any: [], all: [], none: [] };
 
 export function buildTaskLabelIndex<T extends TaskLabelReference>(
   labels: readonly T[],
-): ReadonlyMap<string, T> {
+  groups?: ReadonlyMap<string, unknown>,
+): TaskLabelIndex<T> {
   const byId = new Map(labels.map((label) => [label.id, label]));
   const resolved = new Map<string, T>();
   for (const label of labels) {
     const target = resolveTaskLabel(label.id, byId);
     if (target) resolved.set(label.id, target);
   }
-  return resolved;
+  if (!groups?.size) return resolved;
+  const groupOptions = new Map([...groups.keys()].map((groupId) => [groupId, { groupId }]));
+  return Object.assign(resolved, { groupOptions });
 }
 
 export function normalizeTaskLabelFilter(
@@ -38,7 +56,12 @@ export function normalizeTaskLabelFilter(
   // A merge can make distinct selections collide. The most restrictive mode takes precedence.
   for (const mode of ["none", "all", "any"] as const) {
     for (const option of filter[mode]) {
-      const id = option === null ? null : labels.get(option)?.id;
+      const id =
+        option === null
+          ? null
+          : typeof option === "string"
+            ? labels.get(option)?.id
+            : labels.groupOptions?.get(option.groupId);
       if (id === undefined || seen.has(id)) continue;
       seen.add(id);
       normalized[mode].push(id);
@@ -57,7 +80,10 @@ export function taskLabelMembership(
   const membership = new Set<TaskLabelFilterOption>();
   for (const labelId of labelIds) {
     const label = labels.get(labelId);
-    if (label) membership.add(label.id);
+    if (!label) continue;
+    membership.add(label.id);
+    const group = label.groupId == null ? undefined : labels.groupOptions?.get(label.groupId);
+    if (group) membership.add(group);
   }
   return membership.size > 0 ? membership : unlabeled;
 }

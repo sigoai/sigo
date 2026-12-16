@@ -2,13 +2,27 @@ import { describe, expect, it } from "vitest";
 
 import resolutionFixture from "../../fixtures/resolve-task-labels.json";
 import similarityFixture from "../../fixtures/similar-task-label-names.json";
-import { areTaskLabelNamesSimilar, resolveTaskLabels, taskLabelNameKey } from "../contract.ts";
+import {
+  areTaskLabelNamesSimilar,
+  resolveTaskLabels,
+  taskLabelNameKey,
+  type TaskLabelGroupRow,
+} from "../contract.ts";
 
 describe("Task labels", () => {
   it("resolves stored references through aliases, deduplicates, and sorts visible labels", () => {
     const labels = new Map(resolutionFixture.labels.map((label) => [label.id, label]));
+    const groups = new Map(
+      resolutionFixture.groups.map(({ id, nameKey, selection }) => [
+        id,
+        { nameKey, selection: selection === "one" ? "one" : "many" } satisfies Pick<
+          TaskLabelGroupRow,
+          "nameKey" | "selection"
+        >,
+      ]),
+    );
     for (const { labelIds, resolvedIds } of resolutionFixture.cases) {
-      expect(resolveTaskLabels(labelIds, labels).map(({ id }) => id)).toEqual(resolvedIds);
+      expect(resolveTaskLabels(labelIds, labels, groups).map(({ id }) => id)).toEqual(resolvedIds);
     }
   });
 

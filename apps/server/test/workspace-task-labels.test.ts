@@ -3,6 +3,7 @@ import {
   TASK_SYNC_COLLECTIONS,
   createTaskOptimistically,
   createTaskLabelOptimistically,
+  editTaskLabelGroupsOptimistically,
   updateTaskOptimistically,
   undoTaskLabelsOptimistically,
   taskLabelsCollectionDescriptor,
@@ -134,10 +135,8 @@ it("converges offline labels and keeps concurrent Task additions, alias removals
     const [firstAck, duplicateAck] = await writes;
     expect(firstAck).toMatchObject({ id: "bug", name: "Bug" });
     expect(duplicateAck).toMatchObject({ id: "bug", name: "Bug" });
-    await expect
-      .poll(() => read(b.session, task.id)?.labelIds)
-      .toEqual(["bug", "bug-alias", "checkout"]);
-    expect(read(b.session, other.id)?.labelIds).toEqual(["bug-alias"]);
+    await expect.poll(() => read(b.session, task.id)?.labelIds).toEqual(["bug", "checkout"]);
+    expect(read(b.session, other.id)?.labelIds).toEqual(["bug"]);
 
     await updateLabels(a.session, "remove-via-alias", task.id, { removeLabelIds: ["bug-alias"] });
     await updateLabels(a.session, "remove-via-target", other.id, { removeLabelIds: ["bug"] });
@@ -361,6 +360,25 @@ it("searches unopened Workspace labels, with alias-aware open counts and current
       sessions.push(session);
       await session.ready;
       await createLabel(session, "bug", "Bug");
+      await editTaskLabelGroupsOptimistically(
+        session,
+        {
+          kind: "create",
+          id: "type",
+          name: "Type",
+          selection: "one",
+        },
+        owner.accountId,
+      );
+      await editTaskLabelGroupsOptimistically(
+        session,
+        {
+          kind: "move",
+          labelId: "bug",
+          groupId: "type",
+        },
+        owner.accountId,
+      );
       await createLabel(session, "bug-alias", "ＢＵＧ");
       await createLabel(session, "bugs", "Bugs");
       await createTaskOptimistically(session, { title: "Open fix", labelIds: ["bug", "bug-alias"] })
@@ -382,6 +400,7 @@ it("searches unopened Workspace labels, with alias-aware open counts and current
           workspaceName: "Payments",
           labelId: "bug",
           name: "Bug",
+          groupName: "Type",
           openCount: 1,
         }),
         expect.objectContaining({
@@ -389,6 +408,19 @@ it("searches unopened Workspace labels, with alias-aware open counts and current
           labelId: "bugs",
           name: "Bugs",
           openCount: 0,
+        }),
+      ],
+    });
+    const groupEndpoint = new URL("/v1/workspaces/tasks/labels/search?q=Type", service.origin);
+    expect(
+      await (await accountFetch(service, guest.sessionToken)(new Request(groupEndpoint))).json(),
+    ).toEqual({
+      hits: [
+        expect.objectContaining({
+          workspaceId: payments.id,
+          labelId: "bug",
+          groupName: "Type",
+          openCount: 1,
         }),
       ],
     });

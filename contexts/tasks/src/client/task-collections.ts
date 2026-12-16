@@ -19,6 +19,11 @@ import {
   type TaskRow,
   type TaskStatusRow,
 } from "../contract.ts";
+import {
+  TASK_LABEL_GROUPS_COLLECTION,
+  taskLabelGroupRowSchema,
+  type TaskLabelGroupRow,
+} from "../contract/task-label-groups.ts";
 
 // Task sync collections owned by `@sigo/tasks` (SIGO-652).
 
@@ -153,10 +158,18 @@ export const taskLabelsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<T
     getKey: (label) => label.id,
   });
 
+export const taskLabelGroupsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskLabelGroupRow> =
+  defineWorkspaceCollection({
+    name: TASK_LABEL_GROUPS_COLLECTION,
+    schema: taskLabelGroupRowSchema,
+    getKey: (group) => group.id,
+  });
+
 /** Convenience list of all sync collections owned by `@sigo/tasks` for `openWorkspaceSyncSession`. */
 export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
   taskCompletionsCollectionDescriptor,
   taskLabelsCollectionDescriptor,
+  taskLabelGroupsCollectionDescriptor,
 ];

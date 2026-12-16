@@ -139,6 +139,7 @@ export {
 
 export {
   areTaskLabelNamesSimilar,
+  compareGroupedTaskLabels,
   compareTaskLabels,
   resolveTaskLabel,
   resolveTaskLabels,
@@ -160,8 +161,10 @@ export {
   countOpenTaskLabels,
   normalizeTaskLabelFilter,
   taskLabelMembership,
+  taskLabelFilterOptionKey,
   type TaskLabelFilter,
   type TaskLabelFilterOption,
+  type TaskLabelGroupFilterOption,
   type TaskLabelIndex,
   type TaskLabelMatchMode,
 } from "./domain/task-label-filter.ts";
@@ -176,3 +179,6 @@ export {
   workspaceLabelSearchResultSchema,
   type TaskLabelSearchHit,
 } from "./task-label-search.ts";
+
+export * from "./contract/task-label-groups.ts";
+export { planTaskLabelDiff } from "./domain/task-label-diff.ts";

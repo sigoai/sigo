@@ -7504,7 +7504,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "suggested|no-suggestions|label-picker" },
+          "state": {
+            "state": "suggested|no-suggestions|label-picker"
+          },
           "what": "The shared New Task form retains its existing placement, Project control, and footer. The board also shows an overflow and GitHub Issue import control.",
           "reason": "The labels feature adds the fixed row and picker to the existing capture flow. The rest of the New Task form remains governed by the capture flow scope.",
           "ticket": "SIGO-647"
@@ -7526,7 +7528,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "suggested|no-suggestions|label-picker" },
+          "state": {
+            "state": "suggested|no-suggestions|label-picker"
+          },
           "what": "The shared New Task form retains its existing placement, Project control, and footer. The board also shows an overflow and GitHub Issue import control.",
           "reason": "The labels feature adds the fixed row and picker to the existing capture flow. The rest of the New Task form remains governed by the capture flow scope.",
           "ticket": "SIGO-647"
@@ -7644,7 +7648,7 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "active|filter|no-match|create|edit|name-taken|color|menu|empty",
+        "state": "active|filter|no-match|create|edit|name-taken|color|menu",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -7659,26 +7663,17 @@
             "state": "active|filter|no-match|create|edit|color",
             "platform": "desktop"
           },
-          "what": "This slice uses the shared Workspace settings frame, a flat active label list, and an editor for name, description, and color.",
-          "reason": "Label groups, lifecycle tabs, and group editing arrive in SIGO-935 and SIGO-937.",
+          "what": "Workspace settings uses the shared dialog frame and shows active labels.",
+          "reason": "The shared settings frame follows Workspace settings. The archive and delete views follow in SIGO-937.",
           "ticket": "SIGO-934"
-        },
-        {
-          "state": {
-            "state": "empty",
-            "platform": "desktop"
-          },
-          "what": "The empty panel offers New label without a starter group preview.",
-          "reason": "Starter labels create a label group and follow with the group workflow.",
-          "ticket": "SIGO-935"
         },
         {
           "state": {
             "state": "menu|name-taken",
             "platform": "desktop"
           },
-          "what": "The row menu and duplicate-name warning omit merge, group, and lifecycle actions.",
-          "reason": "The label vocabulary settings exposes working edit actions while the remaining actions are added in separate tickets.",
+          "what": "The row menu and duplicate-name warning expose label and group editing.",
+          "reason": "Merge and lifecycle management follow in SIGO-936 and SIGO-937.",
           "ticket": "SIGO-934"
         }
       ]
@@ -7686,7 +7681,31 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "move-to-group|merge|group-menu|new-group|archived|deleted|restore-name|merged|label-archived|label-deleted|group-one|group-deleted|undo-refused",
+        "state": "empty|move-to-group|group-menu|new-group|group-one|group-deleted",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-groups.spec.ts#manages Task label groups and replaces exclusive labels in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "empty|move-to-group|group-menu|new-group|group-one|group-deleted",
+            "platform": "desktop"
+          },
+          "what": "Group settings uses the shared Workspace settings frame, menus, and form controls. The starter action sits below its preview and New label stays in the toolbar.",
+          "reason": "The Workspace settings frame owns navigation and sizing. Shared controls supply keyboard and focus behavior; the archive and delete filters follow in SIGO-937.",
+          "ticket": "SIGO-935"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "merge|archived|deleted|restore-name|merged|label-archived|label-deleted|undo-refused",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -7696,7 +7715,7 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "active|filter|no-match|create|edit|name-taken|color|menu|empty",
+        "state": "active|filter|no-match|create|edit|name-taken|color|menu",
         "platform": "web"
       },
       "platform": "web",
@@ -7711,26 +7730,17 @@
             "state": "active|filter|no-match|create|edit|color",
             "platform": "web"
           },
-          "what": "This slice uses the shared Workspace settings frame, a flat active label list, and an editor for name, description, and color.",
-          "reason": "Label groups, lifecycle tabs, and group editing arrive in SIGO-935 and SIGO-937.",
+          "what": "Workspace settings uses the shared dialog frame and shows active labels.",
+          "reason": "The shared settings frame follows Workspace settings. The archive and delete views follow in SIGO-937.",
           "ticket": "SIGO-934"
-        },
-        {
-          "state": {
-            "state": "empty",
-            "platform": "web"
-          },
-          "what": "The empty panel offers New label without a starter group preview.",
-          "reason": "Starter labels create a label group and follow with the group workflow.",
-          "ticket": "SIGO-935"
         },
         {
           "state": {
             "state": "menu|name-taken",
             "platform": "web"
           },
-          "what": "The row menu and duplicate-name warning omit merge, group, and lifecycle actions.",
-          "reason": "The label vocabulary settings exposes working edit actions while the remaining actions are added in separate tickets.",
+          "what": "The row menu and duplicate-name warning expose label and group editing.",
+          "reason": "Merge and lifecycle management follow in SIGO-936 and SIGO-937.",
           "ticket": "SIGO-934"
         }
       ]
@@ -7738,7 +7748,31 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "move-to-group|merge|group-menu|new-group|archived|deleted|restore-name|merged|label-archived|label-deleted|group-one|group-deleted|undo-refused",
+        "state": "empty|move-to-group|group-menu|new-group|group-one|group-deleted",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-groups.spec.ts#manages Task label groups and replaces exclusive labels",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "empty|move-to-group|group-menu|new-group|group-one|group-deleted",
+            "platform": "web"
+          },
+          "what": "Group settings uses the shared Workspace settings frame, menus, and form controls. The starter action sits below its preview and New label stays in the toolbar.",
+          "reason": "The Workspace settings frame owns navigation and sizing. Shared controls supply keyboard and focus behavior; the archive and delete filters follow in SIGO-937.",
+          "ticket": "SIGO-935"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "merge|archived|deleted|restore-name|merged|label-archived|label-deleted|undo-refused",
         "platform": "web"
       },
       "platform": "web",
@@ -8170,7 +8204,19 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "groups|search-group|restore|selection|merge"
+        "state": "empty|groups|search-group"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-groups.spec.ts#manages Task label groups and replaces exclusive labels in Electron @desktop",
+      "status": "partial"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "restore|selection|merge"
       },
       "platform": "desktop",
       "target": {},
@@ -8179,7 +8225,19 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "groups|search-group|restore|selection|merge"
+        "state": "empty|groups|search-group"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-groups.spec.ts#manages Task label groups and replaces exclusive labels",
+      "status": "partial"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "restore|selection|merge"
       },
       "platform": "web",
       "target": {},
@@ -10776,24 +10834,14 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "open|search|create|create-new|empty|full"
+        "state": "open|search|create|create-new|full"
       },
       "platform": "web",
       "target": {
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail",
-      "exceptions": [
-        {
-          "state": {
-            "state": "empty"
-          },
-          "what": "The empty picker prompts for a name without the starter labels or group button.",
-          "reason": "Starter labels create a single-selection group and depend on the label group workflow.",
-          "ticket": "SIGO-935"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail"
     },
     {
       "board": "DeskTaskList",
@@ -10841,24 +10889,14 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "open|search|create|create-new|empty|full"
+        "state": "open|search|create|create-new|full"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop",
-      "exceptions": [
-        {
-          "state": {
-            "state": "empty"
-          },
-          "what": "The empty picker prompts for a name without the starter labels or group button.",
-          "reason": "Starter labels create a single-selection group and depend on the label group workflow.",
-          "ticket": "SIGO-935"
-        }
-      ]
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop"
     }
   ]
 }

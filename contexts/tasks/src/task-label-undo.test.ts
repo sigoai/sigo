@@ -50,8 +50,14 @@ async function fixture() {
   await mutate("tasks.create", {
     id: "task",
     title: "Verify payments",
-    labelIds: ["bug", "alias"],
+    labelIds: ["bug"],
   });
+  // Releases before canonicalized writes could retain both original raw references.
+  store.run(
+    "INSERT INTO task_label_assignments (task_id, label_id) VALUES (?, ?)",
+    "task",
+    "alias",
+  );
   const events = () =>
     kernel.query({ accountId: "leen", type: LIST_TASK_EVENTS_QUERY, payload: { taskId: "task" } });
   return { mutate, undo, update, snapshot, task, events, close: () => store.close() };
