@@ -5,6 +5,7 @@ import {
   type FollowUp,
   type SelectionAnchor,
 } from "@sigo/explainers/contract";
+import type { TerminalReference } from "@sigo/terminals/contract";
 import { randomUUID } from "expo-crypto";
 import { useState } from "react";
 import { Keyboard, Text, TextInput, View } from "react-native";
@@ -30,6 +31,7 @@ export function ExplainerDiscussion({
   version,
   workspace,
   onRetarget,
+  openTerminal,
   onAskAboutComment,
 }: {
   subject: DiscussionSubject;
@@ -39,6 +41,7 @@ export function ExplainerDiscussion({
   version: number;
   workspace: string;
   onRetarget: (item: FollowUp) => void;
+  openTerminal?: ((reference: TerminalReference) => void) | undefined;
   onAskAboutComment?: ((thread: ExplainerCommentThread) => void) | undefined;
 }) {
   const [tab, setTab] = useState<Tab>(subject.tab);
@@ -152,7 +155,16 @@ export function ExplainerDiscussion({
                     </View>
                   </>
                 ) : (
-                  <Text className="text-caption text-fg-muted">Withdrawn</Text>
+                  <FollowUpOutcome
+                    item={item}
+                    retry={() => onRetarget(item)}
+                    openTerminal={openTerminal}
+                  />
+                )}
+                {item.publishedVersion && (
+                  <Text className="text-caption text-fg-muted">
+                    Updated in v{item.publishedVersion}
+                  </Text>
                 )}
               </View>
             ))}
@@ -255,6 +267,57 @@ function CommentThread({
           </Button>
         )}
       </View>
+    </View>
+  );
+}
+
+function FollowUpOutcome({
+  item,
+  retry,
+  openTerminal,
+}: {
+  item: FollowUp;
+  retry: () => void;
+  openTerminal?: ((reference: TerminalReference) => void) | undefined;
+}) {
+  if (item.status === "answered") {
+    return (
+      <>
+        <Text className="text-caption text-fg-muted">New agent</Text>
+        <Text className="text-body text-fg">{item.answer}</Text>
+      </>
+    );
+  }
+  if (item.status === "failed") {
+    return (
+      <>
+        <Text className="text-caption text-fg-muted">
+          {item.failure === "repository-unavailable"
+            ? "The repository is unavailable on this computer."
+            : item.failure === "agent-exited"
+              ? "The agent stopped before answering."
+              : "The computer couldn't deliver this follow-up."}
+        </Text>
+        <Button variant="ghost" onPress={retry}>
+          Try again
+        </Button>
+      </>
+    );
+  }
+  const terminal = item.terminal;
+  return (
+    <View className="flex-row items-center gap-2">
+      <Text className="text-caption text-fg-muted">
+        {item.status === "active" ? "In progress" : "Withdrawn"}
+      </Text>
+      {item.status === "active" && terminal && openTerminal && (
+        <Button
+          variant="ghost"
+          onPress={() => openTerminal({ environmentId: item.environmentId, ...terminal })}
+        >
+          Open
+        </Button>
+      )}
     </View>
   );
 }

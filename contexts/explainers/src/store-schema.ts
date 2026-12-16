@@ -113,10 +113,14 @@ export function readExplainerSummaries(
 export function readExplainerList(tx: SqliteExecutor, oldestDeletedAt: number): ExplainerList {
   return {
     items: readExplainerSummaries(tx, oldestDeletedAt).filter(({ deletedAt }) => deletedAt == null),
-    bytes: z
-      .object({ total: z.number().int().nonnegative() })
-      .parse(tx.get("SELECT COALESCE(SUM(bytes), 0) AS total FROM explainer_versions")).total,
+    bytes: readExplainerBytes(tx),
   };
+}
+
+export function readExplainerBytes(tx: SqliteExecutor): number {
+  return z
+    .object({ total: z.number().int().nonnegative() })
+    .parse(tx.get("SELECT COALESCE(SUM(bytes), 0) AS total FROM explainer_versions")).total;
 }
 
 export const stagedRowSchema: z.ZodObject<{ key: z.ZodString }> = z.object({ key: z.string() });

@@ -1,6 +1,7 @@
 import type { ControlHolder } from "@sigo/terminals/contract";
 import { use, useEffect, useEffectEvent, useState } from "react";
 
+import { ExplainerPublicationConsentCorner } from "../explainers/explainer-publication-consent.tsx";
 import { TerminalExplainerReady } from "../explainers/explainer-ready-card.tsx";
 import { useSeenAgent } from "../inbox/use-seen-agent.ts";
 import { useAppearance, useResolvedTheme } from "../settings/appearance.ts";
@@ -354,7 +355,13 @@ export function TerminalObserver({
           </div>
         </div>
         {!peek && canUseTerminal && panePresented && (
-          <TerminalExplainerReady reference={reference} viewport={viewport} />
+          <ExplainerPublicationConsentCorner
+            client={client}
+            coreId={reference.coreId}
+            address={address}
+            viewport={viewport}
+            fallback={<TerminalExplainerReady reference={reference} viewport={viewport} />}
+          />
         )}
         {viewing && visible && !exited && (
           <TerminalHistoryBoundary atTop={atHistoryTop} trimmed={historyTrimmed} />

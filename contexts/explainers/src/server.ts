@@ -140,3 +140,12 @@ export type { PublicExplainerCopy } from "./public-link-contract.ts";
 export type { ExplainerWorkspaceCopy } from "./store-workspace-copy.ts";
 export { encodeThumbnail, extractExplainerText } from "./store-preview.ts";
 export { explainerSearchTerms, searchExplainerIndex } from "./store-search.ts";
+export {
+  followUpClaimSchema,
+  followUpDeliveryScopeSchema,
+  followUpOutcomeSchema,
+  type FollowUpClaim,
+  type FollowUpDeliveryScope,
+  type FollowUpJob,
+  type FollowUpOutcome,
+} from "./follow-up-delivery-contract.ts";

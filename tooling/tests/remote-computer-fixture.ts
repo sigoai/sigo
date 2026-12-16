@@ -71,6 +71,7 @@ interface Computers {
   sourceOrigin: string;
   browserAccountSession: string;
   destinationSocket: string;
+  destinationOrigin(): Promise<string>;
   sourceProbe(): Promise<ProbeReading>;
   destinationProbe(): Promise<ProbeReading>;
   clientEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
@@ -79,7 +80,11 @@ interface Computers {
   runAsync(env: NodeJS.ProcessEnv, ...args: string[]): ReturnType<typeof startSigoCapture>;
   restartSource(env?: NodeJS.ProcessEnv, executable?: string): Promise<void>;
   stopSource(): Promise<void>;
-  restartDestination(env?: NodeJS.ProcessEnv, executable?: string): Promise<void>;
+  restartDestination(
+    env?: NodeJS.ProcessEnv,
+    executable?: string,
+    fixtureInput?: string,
+  ): Promise<void>;
   destinationLog(): string;
   stopDestination(): Promise<void>;
   registerLegacy(): ReturnType<typeof registerLegacyComputer>;
@@ -521,6 +526,10 @@ export async function withComputers(
       sourceOrigin,
       browserAccountSession: account.sessionToken,
       destinationSocket: destinationCore.socketPath,
+      async destinationOrigin() {
+        if (!destination) throw new Error("Destination Host daemon is unavailable.");
+        return destination.origin;
+      },
       sourceProbe: sourceCore.probe,
       destinationProbe: destinationCore.probe,
       destinationLog: () => destination?.output() ?? "",
@@ -565,9 +574,9 @@ export async function withComputers(
       async stopDestination() {
         await destination?.stop();
       },
-      async restartDestination(env = to, executable) {
+      async restartDestination(env = to, executable, fixtureInput) {
         await destination?.stop();
-        destination = runHostDaemon(env, 15_000, false, executable);
+        destination = runHostDaemon(env, 15_000, false, executable, fixtureInput);
         await destination.origin;
         await expect
           .poll(

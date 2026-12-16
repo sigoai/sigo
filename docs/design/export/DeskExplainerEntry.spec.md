@@ -22,8 +22,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=first-publish / share-request / public-request / delete-request / search | desktop | not-started | 0 |
-| view=first-publish / share-request / public-request / delete-request / search | web | not-started | 0 |
+| view=first-publish | desktop | partial | 1 |
+| view=share-request / public-request / delete-request / search | desktop | not-started | 0 |
+| view=first-publish | web | partial | 1 |
+| view=share-request / public-request / delete-request / search | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskExplainerEntry` into `docs/design/export/DeskExplainerEntry/`, 2×, not committed):
 

@@ -366,7 +366,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     );
     let workspace_replica = WorkspaceReplicaManager::new(
         options.state_dir.clone(),
-        options.replica_credential_reader.map(|p| p.0),
+        options.replica_credential_reader.clone().map(|p| p.0),
     );
     let agents = AgentProjectionManager::new(
         options.state_dir.clone(),
@@ -379,6 +379,14 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         supervision.clone(),
     );
     let inbox = InboxService::new(agents.clone(), inbox_marks.clone());
+    if let Ok(outbox) = crate::explainer_outbox::ExplainerOutbox::start(
+        &options.state_dir,
+        options.replica_credential_reader.map(|provider| provider.0),
+        shutdown_rx.clone(),
+    ) {
+        inbox.attach_explainer_outbox(outbox);
+    }
+
     let desktop_handoff = DesktopHandoffTracker::new(
         streams.local_environment_id(),
         agents.clone(),
@@ -564,6 +572,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand();
     cloud_host.spawn(shutdown_rx.clone());
+    crate::explainer_follow_ups::spawn(Arc::clone(&rpc_state), shutdown_rx.clone());
     spawn_relay_supervisor(rpc_state, shutdown_rx);
 
     // Log only the loopback origin and socket path, never the local owner secret or workbench URL.

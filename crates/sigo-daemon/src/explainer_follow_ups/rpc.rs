@@ -1,0 +1,162 @@
+use std::sync::Arc;
+
+use prost::Message as _;
+use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
+use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
+use sigo_service_client::explainer_delivery::FollowUpOutcome;
+
+use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger};
+use crate::agent_context::{AgentContext, classify_native_caller};
+use crate::peer::{PeerCredentials, PeerOrigin};
+use crate::rpc_server::DaemonRpcState;
+
+pub const ANSWER_METHOD: &str = "/sigo.explainers.v1.ExplainerService/Answer";
+
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct AnswerRequest {
+    #[prost(string, tag = "1")]
+    pub answer: String,
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct AnswerResponse {
+    #[prost(string, tag = "1")]
+    pub follow_up_id: String,
+}
+
+pub(crate) struct ExplainerAssignment {
+    pub(crate) explainer_id: String,
+    pub(crate) publish_id: String,
+}
+
+pub(crate) async fn assignment_for_caller(
+    state: &DaemonRpcState,
+    peer: &PeerCredentials,
+) -> Result<Option<ExplainerAssignment>, Trailer> {
+    if peer.origin != PeerOrigin::UnixSocket || !peer.is_local_owner {
+        return Err(permission_denied());
+    }
+    let Some((_, attempt)) = find_assignment(state, peer).await? else {
+        return Ok(None);
+    };
+    if attempt.phase == ledger::Phase::Active
+        || matches!(attempt.outcome, Some(FollowUpOutcome::Answered { .. }))
+    {
+        return Ok(Some(ExplainerAssignment {
+            explainer_id: attempt.claim.id,
+            publish_id: attempt.claim.attempt,
+        }));
+    }
+    Err(permission_denied())
+}
+
+async fn find_assignment(
+    state: &DaemonRpcState,
+    peer: &PeerCredentials,
+) -> Result<Option<(String, ledger::Attempt)>, Trailer> {
+    let Some(link) = current_link(&state.state_dir) else {
+        return Ok(None);
+    };
+    let scope = ledger::scope(&link);
+    let AgentContext::Agent(pane) =
+        classify_native_caller(peer, &state.streams, &link.environment_id).await
+    else {
+        return Ok(None);
+    };
+    let created = pane.created_at.ok_or_else(permission_denied)?;
+    if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope) {
+        return Err(permission_denied());
+    }
+    let attempt = ledger::for_pane(
+        &ledger::open(&state.state_dir).map_err(|_| unavailable())?,
+        &scope,
+        &pane.terminal.core_id,
+        &pane.terminal.address,
+        created,
+    )
+    .map_err(|_| unavailable())?;
+    if let Some(attempt) = attempt {
+        return Ok(Some((scope, attempt)));
+    }
+    // Core may have accepted the terminal before the worker records the pane in its ledger.
+    // Refuse an unbound publication until that assignment is visible.
+    let (_, core) = state
+        .streams
+        .find_core_session(&pane.terminal.core_id)
+        .await
+        .ok_or_else(unavailable)?;
+    let terminal = tokio::time::timeout(CORE_TIMEOUT, core.terminal_get(&pane.terminal.address))
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())?;
+    if terminal.created_ms != created || terminal.labels.contains_key(LABEL) {
+        return Err(unavailable());
+    }
+    Ok(None)
+}
+pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, peer: PeerCredentials) {
+    server.handle_unary_bytes(ANSWER_METHOD, move |body, _ctx| {
+        let state = Arc::clone(&state);
+        let peer = peer.clone();
+        async move {
+            if peer.origin != PeerOrigin::UnixSocket || !peer.is_local_owner {
+                return Err(permission_denied());
+            }
+            let request = AnswerRequest::decode(body.as_slice()).map_err(|_| invalid_answer())?;
+            let answer = request.answer.trim();
+            if answer.is_empty() || answer.encode_utf16().count() > 8000 {
+                return Err(invalid_answer());
+            }
+            let (scope, attempt) = find_assignment(&state, &peer)
+                .await?
+                .ok_or_else(permission_denied)?;
+            let db = ledger::open(&state.state_dir).map_err(|_| unavailable())?;
+            let response = AnswerResponse {
+                follow_up_id: attempt.claim.follow_up_id.clone(),
+            };
+            if let Some(FollowUpOutcome::Answered { answer: prior }) = &attempt.outcome
+                && prior == answer
+            {
+                return Ok(response.encode_to_vec());
+            }
+            if attempt.phase != ledger::Phase::Active {
+                return Err(permission_denied());
+            }
+            let mut result = attempt.clone();
+            result.phase = ledger::Phase::Settled;
+            result.reported = false;
+            result.outcome = Some(FollowUpOutcome::Answered {
+                answer: answer.to_owned(),
+            });
+            if !ledger::save(&db, &scope, &attempt, &result).map_err(|_| unavailable())? {
+                return Err(unavailable());
+            }
+            let _ = clean_bundle(&state.state_dir, &scope, &result);
+            Ok(response.encode_to_vec())
+        }
+    });
+}
+
+fn permission_denied() -> Trailer {
+    Trailer::error(
+        StatusCode::PermissionDenied,
+        DOMAIN_CODE_PERMISSION_DENIED,
+        "Answer from the agent terminal assigned to this Explainer follow-up.",
+    )
+}
+
+fn invalid_answer() -> Trailer {
+    Trailer::error(
+        StatusCode::InvalidArgument,
+        "",
+        "Enter an answer of 1 to 8000 characters.",
+    )
+}
+
+fn unavailable() -> Trailer {
+    Trailer::error(
+        StatusCode::Unavailable,
+        "",
+        "Could not save the answer. Try again.",
+    )
+}

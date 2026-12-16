@@ -78,6 +78,7 @@ export class ExplainerKernel {
   private readonly sqlite: SqliteStore;
   private readonly content: ExplainerContent;
   private readonly render: ExplainerRenderer | undefined;
+  private readonly publicationBudget: ((accountId: string) => Promise<number>) | undefined;
   private readonly publicLinks: ExplainerPublicLinks;
   readonly sharing: ExplainerSharing;
   readonly followUps: ExplainerFollowUps;
@@ -89,12 +90,14 @@ export class ExplainerKernel {
     options: Pick<SyncStoreOptions, "store" | "onBroadcastChanges" | "alarmScheduler"> & {
       publicBucket?: PublicExplainerBucket | undefined;
       render?: ExplainerRenderer | undefined;
+      publicationBudget?: (accountId: string) => Promise<number>;
       projectShare: (projection: ExplainerShareProjection) => Promise<void>;
       workspaceCopies?: ExplainerWorkspaceCopyPort | undefined;
     },
   ) {
     this.content = content;
     this.render = options.render;
+    this.publicationBudget = options.publicationBudget;
     this.sqlite = options.store;
     this.sync = new SyncStore({
       ...options,
@@ -158,6 +161,7 @@ export class ExplainerKernel {
       sync: this.sync,
       getSummary: (id) => readExplainerSummary(this.sqlite, id),
       render: this.render,
+      publicationBudget: this.publicationBudget,
       beforeCommit: (id) => this.sharing.retainDeparted({ id }),
     });
     if (result.ok) await this.sharing.flush();

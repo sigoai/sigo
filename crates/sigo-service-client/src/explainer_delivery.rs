@@ -1,0 +1,208 @@
+//! Environment-authenticated Explainer follow-up delivery.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+use crate::signing::{DeviceKeyJwk, EnvironmentSigner, format_environment_auth_header};
+use crate::{ServiceClient, ServiceError, ServiceResult};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowUpJob {
+    pub intent: FollowUpIntent,
+    pub html: String,
+    pub source_note: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowUpIntent {
+    pub id: String,
+    pub follow_up_id: String,
+    pub revision: u64,
+    pub version: u64,
+    pub environment_id: String,
+    pub html_digest: String,
+    pub source_note_digest: String,
+    pub anchor: FollowUpAnchor,
+    pub question: String,
+    pub public_key: DeviceKeyJwk,
+    pub signature: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowUpAnchor {
+    pub path: String,
+    pub quote: String,
+    pub prefix: String,
+    pub suffix: String,
+    pub unique_at_capture: bool,
+    #[serde(flatten)]
+    pub location: AnchorLocation,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum AnchorLocation {
+    Text { start: u32, end: u32 },
+    Svg { key: Option<String> },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowUpClaim {
+    pub id: String,
+    pub follow_up_id: String,
+    pub revision: u64,
+    pub attempt: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowUpTerminal {
+    pub core_id: String,
+    pub address: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FollowUpFailure {
+    UntrustedDevice,
+    InvalidProof,
+    SourceUnavailable,
+    RepositoryUnavailable,
+    AgentUnavailable,
+    LaunchUnconfirmed,
+    AgentExited,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum FollowUpOutcome {
+    Active { terminal: FollowUpTerminal },
+    Answered { answer: String },
+    Failed { failure: FollowUpFailure },
+    Revision { version: u32 },
+}
+
+#[derive(Serialize)]
+struct ResultBody<'a> {
+    #[serde(flatten)]
+    claim: &'a FollowUpClaim,
+    #[serde(flatten)]
+    outcome: &'a FollowUpOutcome,
+}
+
+#[derive(Deserialize)]
+struct PendingJob {
+    job: Option<FollowUpJob>,
+}
+
+#[derive(Deserialize)]
+struct Decision {
+    accepted: bool,
+}
+
+impl ServiceClient {
+    pub async fn pull_explainer_follow_up(
+        &self,
+        environment_id: &str,
+        signer: &EnvironmentSigner,
+    ) -> ServiceResult<Option<FollowUpJob>> {
+        let pending: PendingJob = self
+            .explainer_delivery(environment_id, signer, "pull", &serde_json::json!({}))
+            .await?;
+        Ok(pending.job)
+    }
+
+    pub async fn claim_explainer_follow_up(
+        &self,
+        environment_id: &str,
+        signer: &EnvironmentSigner,
+        claim: &FollowUpClaim,
+    ) -> ServiceResult<bool> {
+        let decision: Decision = self
+            .explainer_delivery(environment_id, signer, "claim", claim)
+            .await?;
+        Ok(decision.accepted)
+    }
+
+    pub async fn report_explainer_follow_up(
+        &self,
+        environment_id: &str,
+        signer: &EnvironmentSigner,
+        claim: &FollowUpClaim,
+        outcome: &FollowUpOutcome,
+    ) -> ServiceResult<bool> {
+        let decision: Decision = self
+            .explainer_delivery(
+                environment_id,
+                signer,
+                "outcome",
+                &ResultBody { claim, outcome },
+            )
+            .await?;
+        Ok(decision.accepted)
+    }
+
+    async fn explainer_delivery<T: DeserializeOwned>(
+        &self,
+        environment_id: &str,
+        signer: &EnvironmentSigner,
+        operation: &str,
+        body: &impl Serialize,
+    ) -> ServiceResult<T> {
+        if environment_id.is_empty()
+            || environment_id.len() > 128
+            || !environment_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            return Err(ServiceError::InvalidResponse(
+                "Invalid Environment identity".into(),
+            ));
+        }
+        let path = format!("/v1/explainers/delivery/{environment_id}/{operation}");
+        let body = serde_json::to_vec(body)
+            .map_err(|_| ServiceError::InvalidResponse("Invalid follow-up message".into()))?;
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let header = format_environment_auth_header(signer, "POST", &path, &body, timestamp)?;
+        let mut response = self
+            .http()
+            .post(self.endpoint(&path)?)
+            .header("Authorization", header)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        match status {
+            200 => {
+                const MAX_DELIVERY_BYTES: usize = 6 * 16 * 1024 * 1024 + 64 * 1024;
+                let mut bytes = Vec::new();
+                while let Some(chunk) = response.chunk().await? {
+                    if chunk.len() > MAX_DELIVERY_BYTES - bytes.len() {
+                        return Err(ServiceError::InvalidResponse(
+                            "Follow-up message is too large".into(),
+                        ));
+                    }
+                    bytes.extend_from_slice(&chunk);
+                }
+                serde_json::from_slice(&bytes)
+                    .map_err(|_| ServiceError::InvalidResponse("Invalid follow-up message".into()))
+            }
+            401 => Err(ServiceError::Unauthorized),
+            429 => Err(ServiceError::RateLimited),
+            status => Err(ServiceError::Status {
+                status,
+                code: None,
+                message: None,
+            }),
+        }
+    }
+}

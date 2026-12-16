@@ -96,11 +96,12 @@ export function useExplainerDiscussion(
   }
   function startRetarget(item: FollowUp) {
     dismiss();
-    setComputerId("");
+    setComputerId(item.status === "failed" ? item.environmentId : "");
     setRetargeting(item);
   }
   function retarget() {
-    if (!retargeting || !target || !device.data || target.id === retargeting.environmentId) return;
+    if (!retargeting || !target || !device.data) return;
+    if (retargeting.status !== "failed" && target.id === retargeting.environmentId) return;
     mutation.mutate(
       { kind: "retarget", item: retargeting, environmentId: target.id, keys: device.data },
       { onSuccess: () => setRetargeting(undefined) },

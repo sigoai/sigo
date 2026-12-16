@@ -154,13 +154,17 @@ export function runHostDaemon(
   startupTimeoutMs?: number,
   json = false,
   executable = compiledSigo(),
+  fixtureInput?: string,
 ) {
   const child = spawn(executable, ["daemon", "run", ...(json ? ["--json"] : [])], {
     env,
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: [fixtureInput === undefined ? "ignore" : "pipe", "pipe", "inherit"],
   });
+  if (fixtureInput !== undefined) child.stdin?.end(fixtureInput);
+  const { stdout } = child;
+  if (!stdout) throw new Error("Host daemon stdout must be piped.");
   let printed = "";
-  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+  stdout.setEncoding("utf8").on("data", (chunk: string) => {
     printed += chunk;
   });
   let startupTimer: NodeJS.Timeout | undefined;
@@ -174,7 +178,7 @@ export function runHostDaemon(
     child.once("error", reject);
     child.once("exit", (code) => reject(new Error(`Host daemon exited: ${code}`)));
     let output = "";
-    child.stdout.on("data", (chunk: string) => {
+    stdout.on("data", (chunk: string) => {
       output += chunk;
       const match = json
         ? /"type":"daemon_ready","origin":"(http:\/\/127\.0\.0\.1:\d+)".*\n/.exec(output)
