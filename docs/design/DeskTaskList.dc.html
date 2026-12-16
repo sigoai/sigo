@@ -51,7 +51,8 @@ body{margin:0}
   <!-- Main area per decisions 0065 / 0070 / 0073 / 0076: an inset card below the top bar; header with the view and layout switches (Tasks tab only); filter row with Display options; List or Kanban layout -->
   <main aria-label="{{workspaceName}} {{tabName}}" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
     <sc-if value="{{hasTasks}}" hint-placeholder-val="{{ true }}">
-    <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px">
+    <!-- One toolbar row (decision 0147): whose Tasks on the left, filters after it, then the count, the layout, and Display. A filter in use turns its own button into a chip that says what it keeps, so no second row is needed. In a narrow window unused filters fold into Filter -->
+    <div role="toolbar" aria-label="Tasks" style="position: relative; z-index: 3; height: 48px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 16px">
     <!-- View switch: a capsule segmented control; the thumb is flat with no shadow (decision 0059) -->
     <!-- Guests are never Task owners, so they get no My tasks view (decision 0124) -->
     <sc-if value="{{showViewSwitch}}" hint-placeholder-val="{{ true }}">
@@ -60,6 +61,68 @@ body{margin:0}
       <button type="button" role="radio" aria-checked="{{allChecked}}" style="{{allSeg}}">All tasks</button>
     </div>
     </sc-if>
+    <sc-if value="{{showViewSwitch}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="width: 6px; flex: none"></span></sc-if>
+      <sc-for list="{{filters}}" as="f" hint-placeholder-count="5">
+        <sc-if value="{{f.isIdle}}" hint-placeholder-val="{{ true }}">
+          <button type="button" aria-haspopup="dialog" aria-expanded="false" style="{{f.style}}"><span>{{f.label}}</span><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg></button>
+        </sc-if>
+        <sc-if value="{{f.isOn}}" hint-placeholder-val="{{ false }}">
+          <div style="position: relative; flex: none; display: flex">
+            <div role="group" aria-label="{{f.aria}}" style="height: 26px; display: flex; align-items: center; border-radius: var(--radius-capsule); background: var(--fill-selected); font-size: 12px; line-height: 18px; white-space: nowrap">
+              <button type="button" aria-haspopup="dialog" aria-expanded="{{f.expanded}}" aria-label="{{f.aria}}" style="height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 11px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit">
+                <span style="color: var(--fg-subtle)">{{f.label}}</span>
+                <sc-if value="{{f.hasOperator}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-muted)">{{f.operator}}</span></sc-if>
+                <sc-for list="{{f.values}}" as="v" hint-placeholder-count="2">
+                  <span style="display: inline-flex; align-items: center; gap: 5px; font-weight: 500"><sc-if value="{{v.hasDot}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{v.dot}}"></span></sc-if>{{v.name}}</span>
+                </sc-for>
+              </button>
+              <button type="button" aria-label="Clear the {{f.label}} filter" style="width: 22px; height: 22px; margin-right: 2px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg></button>
+            </div>
+
+            <!-- Labels filter (decision 0147). Its own surface with the row anatomy of LabelPicker: mark, dot, name, trailing text. All marks are square, because a filter can hold several labels of a single-select group. A group is a row too and stands for any of its labels. Counts are the open Tasks with that label under the other filters -->
+            <sc-if value="{{f.expanded}}" hint-placeholder-val="{{ false }}">
+              <div role="dialog" aria-label="Filter by label" style="position: absolute; z-index: 6; top: 32px; left: 0; width: 320px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
+                <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; box-shadow: inset 0 -.5px 0 var(--line-overlay-divider)">
+                  <div role="combobox" aria-expanded="true" aria-controls="label-filter-options" aria-label="Filter by label" style="flex: 1; min-width: 0; display: flex; align-items: center; font-size: 14px; line-height: 20px">
+                    <span>{{filterQuery}}</span>
+                    <span aria-hidden="true" style="width: 1.5px; height: 18px; flex: none; background: var(--accent)"></span>
+                    <sc-if value="{{noFilterQuery}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-subtle)">Filter by label</span></sc-if>
+                  </div>
+                  <sc-if value="{{hasFilterQuery}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Clear search" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg></button></sc-if>
+                </div>
+                <div style="flex: none; padding: 8px 8px 6px">
+                  <div role="radiogroup" aria-label="Match" style="height: 28px; box-sizing: border-box; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-regular)">
+                    <sc-for list="{{operators}}" as="o" hint-placeholder-count="3"><button type="button" role="radio" aria-checked="{{o.checked}}" style="{{o.style}}">{{o.label}}</button></sc-for>
+                  </div>
+                </div>
+                <div style="position: relative; overflow: hidden; {{filterViewport}}">
+                  <div id="label-filter-options" role="listbox" aria-multiselectable="true" aria-label="Labels" style="{{filterListStyle}}">
+                    <sc-for list="{{filterRows}}" as="r" hint-placeholder-count="9">
+                      <sc-if value="{{r.isTitle}}" hint-placeholder-val="{{ false }}"><div style="padding: 10px 10px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{r.name}}</div></sc-if>
+                      <sc-if value="{{r.isRow}}" hint-placeholder-val="{{ true }}">
+                        <div role="option" aria-selected="{{r.checked}}" aria-label="{{r.aria}}" style="{{r.style}}">
+                          <span aria-hidden="true" style="{{r.mark}}"><sc-if value="{{r.isOn}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg></sc-if></span>
+                          <sc-if value="{{r.hasDot}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{r.dot}}"></span></sc-if>
+                          <span style="{{r.nameStyle}}">{{r.pre}}<span style="color: var(--accent)">{{r.hit}}</span>{{r.post}}</span>
+                          <sc-if value="{{r.hasMatch}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{r.matchPre}}<span style="color: var(--accent)">{{r.matchHit}}</span>{{r.matchPost}}</span></sc-if>
+                          <span style="flex: none; min-width: 16px; text-align: right; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.count}}</span>
+                        </div>
+                      </sc-if>
+                    </sc-for>
+                  </div>
+                  <sc-if value="{{filterScrolled}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="position: absolute; right: 3px; bottom: 6px; width: 5px; height: 170px; border-radius: var(--radius-capsule); background: var(--fill-scrollbar-hover)"></span></sc-if>
+                </div>
+              </div>
+            </sc-if>
+          </div>
+        </sc-if>
+      </sc-for>
+      <button type="button" aria-haspopup="menu" aria-expanded="false" style="{{filterBtn}}">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"></path></svg>
+        Filter
+      </button>
+      <span style="flex: 1"></span>
+      <span style="flex: none; padding: 0 6px; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{openCount}}</span>
     <!-- Layout switch (decision 0073): List and Kanban, remembered per person per Workspace -->
     <div role="radiogroup" aria-label="Layout" style="height: 28px; display: flex; gap: 2px; padding: 2px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--fill-regular)">
       <button type="button" role="radio" aria-checked="{{listChecked}}" aria-label="List" title="List" style="{{listSeg}}">
@@ -69,45 +132,33 @@ body{margin:0}
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="3.5" height="11" rx="1"></rect><rect x="6.25" y="2.5" width="3.5" height="7.5" rx="1"></rect><rect x="10.5" y="2.5" width="3.5" height="9.5" rx="1"></rect></svg>
       </button>
     </div>
-    </header>
-    </sc-if>
-
-    <sc-if value="{{hasTasks}}" hint-placeholder-val="{{ true }}">
-      <!-- Filters (decision 0073): Owner, Bot, Status, Priority and Labels as chips; Relations, Due date and Creator behind Filter. Display options sit at the right end -->
-      <div role="toolbar" aria-label="Filters" style="position: relative; height: 40px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 16px">
-        <sc-for list="{{filters}}" as="f" hint-placeholder-count="6">
-          <button type="button" aria-haspopup="menu" aria-expanded="{{f.expanded}}" aria-label="{{f.aria}}" style="{{f.style}}">
-            <span style="color: var(--fg-subtle)">{{f.label}}</span>
-            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
-          </button>
-        </sc-for>
-        <button type="button" aria-haspopup="menu" aria-expanded="false" style="{{filterBtn}}">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"></path></svg>
-          Filter
-        </button>
-        <span style="flex: 1"></span>
-        <span style="font-size: 12px; color: var(--fg-subtle)">{{openCount}}</span>
-        <button type="button" aria-haspopup="dialog" aria-expanded="{{displayExpanded}}" style="{{displayBtn}}">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 5h11M2.5 11h11"></path><circle cx="10.5" cy="5" r="1.8" style="fill: var(--surface-card)"></circle><circle cx="5.5" cy="11" r="1.8" style="fill: var(--surface-card)"></circle></svg>
-          Display
-        </button>
-      </div>
+      <button type="button" aria-haspopup="dialog" aria-expanded="{{displayExpanded}}" style="{{displayBtn}}">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 5h11M2.5 11h11"></path><circle cx="10.5" cy="5" r="1.8" style="fill: var(--surface-card)"></circle><circle cx="5.5" cy="11" r="1.8" style="fill: var(--surface-card)"></circle></svg>
+        Display
+      </button>
+    </div>
     </sc-if>
 
     <!-- List layout: groups in category order (decision 0071): Started (In review, Changes requested, In progress), Unstarted (Planned), Backlog; empty groups hidden; Accepted and Canceled fold into one line each -->
     <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
-      <section aria-label="Task groups" style="flex: 1; min-height: 0; overflow: hidden; padding: 2px 12px 24px; display: flex; flex-direction: column; gap: 8px">
+      <section aria-label="Task groups" style="flex: 1; min-height: 0; overflow: hidden; padding: 0 12px 24px; display: flex; flex-direction: column; gap: 8px">
         <sc-for list="{{groups}}" as="g" hint-placeholder-count="5">
           <section aria-label="{{g.label}}" style="display: flex; flex-direction: column; gap: 1px">
-            <h2 style="margin: 0; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-size: 13px; line-height: 20px; font-weight: 600">
+            <!-- The gutter left of every row holds the checkbox and the sub-task disclosure, so selecting never moves a column. A group header has the same checkbox for all of its rows -->
+            <h2 style="position: relative; margin: 0; height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 40px; border-radius: var(--radius-row); background: var(--fill-faint); font-size: 13px; line-height: 20px; font-weight: 600">
+              <sc-if value="{{bulk}}" hint-placeholder-val="{{ false }}">
+                <span role="checkbox" aria-checked="{{g.checked}}" aria-label="Select all in {{g.label}}" style="{{g.checkStyle}}"><sc-if value="{{g.isChecked}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{g.checkIcon}}"></path></svg></sc-if></span>
+              </sc-if>
+              <sc-if value="{{g.hasDot}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 14px; height: 14px; flex: none; display: grid; place-items: center"><span style="{{g.dot}}"></span></span></sc-if>
               <sc-if value="{{g.hasStatus}}" hint-placeholder-val="{{ true }}">
               <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{g.s.ring}}" stroke-width="1.5" stroke-dasharray="{{g.s.dash}}"></circle><path d="{{g.s.pie}}" style="{{g.s.pieStyle}}"></path><path d="{{g.s.mark}}" fill="none" style="{{g.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
               </sc-if>
               <sc-if value="{{g.hasProject}}" hint-placeholder-val="{{ false }}">
                 <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" style="{{g.iconStyle}}"><path d="{{g.icon}}"></path></svg>
               </sc-if>
-              <span>{{g.label}}</span>
-              <span style="font-weight: 400; color: var(--fg-subtle)">{{g.count}}</span>
+              <span style="{{g.labelStyle}}">{{g.label}}</span>
+              <span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{g.count}}</span>
+              <span style="flex: 1; min-width: 0; text-align: right; font-size: 12px; font-weight: 400; color: var(--fg-subtle)">{{g.note}}</span>
             </h2>
             <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 1px">
               <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
@@ -117,12 +168,10 @@ body{margin:0}
                     <sc-if value="{{r.canExpand}}" hint-placeholder-val="{{ false }}">
                       <span role="button" aria-expanded="{{r.expanded}}" aria-label="{{r.toggleLabel}}" style="{{r.toggleStyle}}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{r.chevron}}"><path d="M4 6l4 4 4-4"></path></svg></span>
                     </sc-if>
-                    <!-- Bulk edit (decision 0073): the checkbox shows on hover, and on every row once something is selected -->
-                    <sc-if value="{{bulk}}" hint-placeholder-val="{{ false }}">
+                    <!-- Bulk edit (decision 0073): the checkbox shows on hover, and on every row once something is selected. Neutral like every other mark, so color stays with status, priority, and labels -->
+                    <sc-if value="{{r.hasCheck}}" hint-placeholder-val="{{ false }}">
                       <span role="checkbox" aria-checked="{{r.checked}}" aria-label="Select {{r.num}}" style="{{r.checkStyle}}">
-                        <sc-if value="{{r.selected}}" hint-placeholder-val="{{ false }}">
-                          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg>
-                        </sc-if>
+                        <sc-if value="{{r.selected}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg></sc-if>
                       </span>
                     </sc-if>
                     <!-- Priority glyph (decision 0072): rising bars, Urgent as a filled square, No priority as dashes -->
@@ -139,14 +188,8 @@ body{margin:0}
                       </sc-if>
                       <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 14px">{{r.title}}</span>
                     </span>
-                    <!-- Meta: labels (two, then +N), blocked count, sub-task progress, due date when near or past -->
-                    <span style="flex: none; display: flex; align-items: center; gap: 6px">
-                      <sc-for list="{{r.labels}}" as="l" hint-placeholder-count="1">
-                        <span style="{{labelChip}}"><span aria-hidden="true" style="{{l.dot}}"></span>{{l.name}}</span>
-                      </sc-for>
-                      <sc-if value="{{r.hasMore}}" hint-placeholder-val="{{ false }}">
-                        <span style="{{labelChip}}">{{r.more}}</span>
-                      </sc-if>
+                    <!-- Meta: blocked count, sub-task progress, and due date as plain text, then labels (two, then +N) as the only chips, next to the owner. +N lists the rest on hover and focus -->
+                    <span style="position: relative; flex: none; display: flex; align-items: center; gap: 6px">
                       <sc-if value="{{r.isBlocked}}" hint-placeholder-val="{{ false }}">
                         <span role="img" aria-label="{{r.blockedLabel}}" title="{{r.blockedLabel}}" style="{{metaChip}} color: var(--status-attention)">
                           <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" style="fill: var(--status-attention)"></circle><path d="M5 8h6" fill="none" stroke-width="2" stroke-linecap="round" style="stroke: var(--fg-on-accent)"></path></svg>{{r.blocked}}
@@ -170,6 +213,16 @@ body{margin:0}
                           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="2"></rect><path d="M2.5 7h11M5.5 2v3M10.5 2v3"></path></svg>{{r.due}}
                         </span>
                       </sc-if>
+                      <sc-for list="{{r.labels}}" as="l" hint-placeholder-count="1">
+                        <span title="{{l.name}}" style="{{l.chip}}"><span aria-hidden="true" style="{{l.dot}}"></span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{l.name}}</span></span>
+                      </sc-for>
+                      <sc-if value="{{r.hasMore}}" hint-placeholder-val="{{ false }}">
+                        <span aria-label="{{r.moreLabel}}" style="position: relative; {{r.moreStyle}}">{{r.more}}<sc-if value="{{r.moreOpen}}" hint-placeholder-val="{{ false }}"><span role="tooltip" style="position: absolute; z-index: 6; top: 24px; right: 0; min-width: 132px; max-width: 240px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 12px; line-height: 20px"><sc-for list="{{r.rest}}" as="l" hint-placeholder-count="2"><span style="display: flex; align-items: center; gap: 8px; white-space: nowrap"><span aria-hidden="true" style="{{l.dot}}"></span>{{l.name}}</span></sc-for></span></sc-if></span>
+                      </sc-if>
+                      <!-- L on the active row: the shared picker under the row's labels, so the title stays readable and the chips change in view -->
+                      <sc-if value="{{r.pickerOpen}}" hint-placeholder-val="{{ false }}">
+                        <span style="position: absolute; z-index: 6; top: 28px; right: 0; width: 320px"><dc-import name="LabelPicker" theme="{{theme}}" state="open" labels="Bug,Safari" toggled="Checkout" suggested="Checkout,Accessibility" placed="true" hint-size="320px,466px"></dc-import></span>
+                      </sc-if>
                     </span>
                     <sc-if value="{{r.hasProject}}" hint-placeholder-val="{{ false }}">
                       <span style="{{metaChip}}">
@@ -191,10 +244,15 @@ body{margin:0}
           </section>
         </sc-for>
 
+        <!-- Grouped by label, closed Tasks are left out until asked for -->
+        <sc-if value="{{closedHidden}}" hint-placeholder-val="{{ false }}">
+          <div style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 40px; font-size: 12px; color: var(--fg-subtle)">16 completed and canceled Tasks are not shown<button type="button" style="height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg); font: inherit; font-weight: 500">Show completed</button></div>
+        </sc-if>
+
         <!-- Completed and Canceled statuses fold into one line each; clicking expands in place -->
         <div style="display: flex; flex-direction: column; gap: 1px">
           <sc-for list="{{folded}}" as="z" hint-placeholder-count="2">
-            <button type="button" aria-expanded="false" style="height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px; text-align: left">
+            <button type="button" aria-expanded="false" style="height: 32px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 40px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px; text-align: left">
               <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{z.s.ring}}" stroke-width="1.5" stroke-dasharray="{{z.s.dash}}"></circle><path d="{{z.s.pie}}" style="{{z.s.pieStyle}}"></path><path d="{{z.s.mark}}" fill="none" style="{{z.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
               <span style="font-weight: 600">{{z.label}}</span>
               <span style="color: var(--fg-subtle)">{{z.count}}</span>
@@ -205,25 +263,32 @@ body{margin:0}
       </section>
     </sc-if>
 
-    <!-- Kanban layout (decision 0073): one column per open status in category order; Completed and Canceled columns hidden and listed at the end; dragging a card changes its status under decision 0071 -->
+    <!-- Kanban layout (decisions 0073 / 0147): one column per open status, or per label when grouped by label. Statuses share the width so the whole flow shows at once; Completed and Canceled statuses are collapsed columns at the end. Label columns keep their width and scroll under No labels, which stays at the right edge so a label can always be dragged off -->
     <sc-if value="{{isBoard}}" hint-placeholder-val="{{ false }}">
-      <section aria-label="Kanban" style="flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 8px; padding: 4px 12px 12px">
+      <section aria-label="Kanban" style="position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 8px; padding: 0 12px 12px">
+        <div style="flex: 1; min-width: 0; min-height: 0; display: flex; gap: 8px; {{columnsClip}}">
         <sc-for list="{{columns}}" as="c" hint-placeholder-count="5">
-          <section aria-label="{{c.label}}" style="width: 188px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 0 4px 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--fill-faint)">
+          <section aria-label="{{c.label}}" style="{{c.style}}">
             <h2 style="margin: 0; height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 6px; font-size: 13px; line-height: 20px; font-weight: 600">
-              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{c.s.ring}}" stroke-width="1.5" stroke-dasharray="{{c.s.dash}}"></circle><path d="{{c.s.pie}}" style="{{c.s.pieStyle}}"></path><path d="{{c.s.mark}}" fill="none" style="{{c.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-              <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.label}}</span>
-              <span style="font-weight: 400; color: var(--fg-subtle)">{{c.count}}</span>
-              <!-- New Task in this status appears on column hover only, so long status names keep their full width (Backlog shows the hovered state) -->
-              <button type="button" aria-label="New Task in {{c.label}}" style="{{c.addStyle}}">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-              </button>
+              <sc-if value="{{c.hasStatus}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{c.s.ring}}" stroke-width="1.5" stroke-dasharray="{{c.s.dash}}"></circle><path d="{{c.s.pie}}" style="{{c.s.pieStyle}}"></path><path d="{{c.s.mark}}" fill="none" style="{{c.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>
+              <sc-if value="{{c.hasDot}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{c.dot}}"></span></sc-if>
+              <span title="{{c.label}}" style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.label}}</span>
+              <span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{c.count}}</span>
+              <!-- New Task in this column appears on column hover only, so long names keep their full width (the first column shows the hovered state) -->
+              <button type="button" aria-label="New Task in {{c.label}}" style="{{c.addStyle}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button>
             </h2>
+            <!-- The slot says what dropping does to the Task's labels, before it happens -->
+            <sc-if value="{{c.hasSlot}}" hint-placeholder-val="{{ false }}">
+              <div style="height: 64px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 12px; border: 1px dashed var(--accent); border-radius: var(--radius-inner); background: var(--accent-dim); font-size: 12px; line-height: 16px; font-weight: 500; text-align: center; color: var(--fg)">{{c.slot}}</div>
+            </sc-if>
             <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px">
               <sc-for list="{{c.cards}}" as="r" hint-placeholder-count="2">
                 <li>
-                  <a href="#" aria-label="{{r.aria}}" style="display: flex; flex-direction: column; gap: 6px; padding: 9px 10px 10px; border-radius: var(--radius-inner); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); text-decoration: none; color: var(--fg)">
+                  <sc-if value="{{r.isGap}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="{{r.gapStyle}}"></div></sc-if>
+                  <sc-if value="{{r.isCard}}" hint-placeholder-val="{{ true }}">
+                  <a href="#" aria-label="{{r.aria}}" style="{{r.cardStyle}}">
                     <span style="display: flex; align-items: center; gap: 6px; min-width: 0; height: 20px">
+                      <span role="img" aria-label="{{r.p.label}}" title="{{r.p.label}}" style="width: 14px; height: 14px; flex: none; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" style="{{r.p.urgent}}"></rect><path d="M8 4.5v4.5M8 11.4v.1" fill="none" stroke-width="2" stroke-linecap="round" style="{{r.p.bang}}"></path><rect x="2" y="9" width="3" height="4.5" rx=".8" style="{{r.p.b1}}"></rect><rect x="6.5" y="6" width="3" height="7.5" rx=".8" style="{{r.p.b2}}"></rect><rect x="11" y="3" width="3" height="10.5" rx=".8" style="{{r.p.b3}}"></rect></svg></span>
                       <span aria-label="{{r.numLabel}}" style="{{r.numCard}}">{{r.num}}</span>
                       <span style="flex: 1"></span>
                       <sc-if value="{{r.hasBot}}" hint-placeholder-val="{{ false }}">
@@ -233,23 +298,23 @@ body{margin:0}
                     </span>
                     <!-- Kanban is always flat (decision 0145): a sub-task's card has its parent's title on a line of its own, above its own title -->
                     <sc-if value="{{r.hasParent}}" hint-placeholder-val="{{ false }}">
-                      <span title="{{r.parent}} {{r.parentTitle}}" style="margin-bottom: -4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{r.parentTitle}}</span>
+                      <span title="{{r.parent}} {{r.parentTitle}}" style="margin-bottom: -6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{r.parentTitle}}</span>
                     </sc-if>
                     <span style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 18px; font-weight: 500">{{r.title}}</span>
+                    <sc-if value="{{r.hasCardLabels}}" hint-placeholder-val="{{ true }}">
                     <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px">
-                      <span role="img" aria-label="{{r.p.label}}" title="{{r.p.label}}" style="{{metaChip}} width: 22px; justify-content: center; padding: 0">
-                        <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" style="{{r.p.urgent}}"></rect><path d="M8 4.5v4.5M8 11.4v.1" fill="none" stroke-width="2" stroke-linecap="round" style="{{r.p.bang}}"></path><rect x="2" y="9" width="3" height="4.5" rx=".8" style="{{r.p.b1}}"></rect><rect x="6.5" y="6" width="3" height="7.5" rx=".8" style="{{r.p.b2}}"></rect><rect x="11" y="3" width="3" height="10.5" rx=".8" style="{{r.p.b3}}"></rect></svg>
-                      </span>
+                      <sc-for list="{{r.cardLabels}}" as="l" hint-placeholder-count="1">
+                        <span title="{{l.name}}" style="{{l.chip}}"><span aria-hidden="true" style="{{l.dot}}"></span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{l.name}}</span></span>
+                      </sc-for>
+                      <sc-if value="{{r.cardHasMore}}" hint-placeholder-val="{{ false }}"><span aria-label="{{r.cardMoreLabel}}" style="{{r.moreStyle}}">{{r.cardMore}}</span></sc-if>
+                    </span>
+                    </sc-if>
+                    <sc-if value="{{r.hasCardMeta}}" hint-placeholder-val="{{ false }}">
+                    <span style="display: flex; align-items: center; gap: 10px">
                       <sc-if value="{{r.isBlocked}}" hint-placeholder-val="{{ false }}">
                         <span role="img" aria-label="{{r.blockedLabel}}" style="{{metaChip}} color: var(--status-attention)">
                           <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" style="fill: var(--status-attention)"></circle><path d="M5 8h6" fill="none" stroke-width="2" stroke-linecap="round" style="stroke: var(--fg-on-accent)"></path></svg>{{r.blocked}}
                         </span>
-                      </sc-if>
-                      <sc-for list="{{r.labels}}" as="l" hint-placeholder-count="1">
-                        <span style="{{labelChip}}"><span aria-hidden="true" style="{{l.dot}}"></span>{{l.name}}</span>
-                      </sc-for>
-                      <sc-if value="{{r.hasMore}}" hint-placeholder-val="{{ false }}">
-                        <span style="{{labelChip}}">{{r.more}}</span>
                       </sc-if>
                       <sc-if value="{{r.hasSubs}}" hint-placeholder-val="{{ false }}">
                         <span role="img" aria-label="{{r.ring.label}}" style="position: relative; {{metaChip}}">
@@ -269,42 +334,75 @@ body{margin:0}
                         </span>
                       </sc-if>
                     </span>
+                    </sc-if>
                   </a>
+                  </sc-if>
                 </li>
               </sc-for>
             </ul>
           </section>
         </sc-for>
-        <!-- Hidden columns: Completed and Canceled statuses; clicking one shows its column -->
-        <section aria-label="Hidden columns" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 0 4px">
-          <h2 style="margin: 0; height: 36px; display: flex; align-items: center; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--fg-subtle)">Hidden columns</h2>
-          <sc-for list="{{folded}}" as="z" hint-placeholder-count="3">
-            <button type="button" style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: var(--fill-faint); color: var(--fg-muted); font: inherit; font-size: 13px; text-align: left">
+        </div>
+        <!-- Collapsed columns: click to open one, or drop a card on it -->
+        <sc-if value="{{hasCollapsed}}" hint-placeholder-val="{{ true }}">
+        <div role="group" aria-label="Collapsed columns" style="width: 36px; flex: none; display: flex; flex-direction: column; gap: 8px">
+          <sc-for list="{{collapsed}}" as="z" hint-placeholder-count="3">
+            <button type="button" aria-expanded="false" aria-label="{{z.label}}, {{z.count}} Tasks, show column" style="width: 36px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 11px 0 12px; border: 0; border-radius: var(--radius-card); background: var(--fill-faint); color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px">
               <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{z.s.ring}}" stroke-width="1.5" stroke-dasharray="{{z.s.dash}}"></circle><path d="{{z.s.pie}}" style="{{z.s.pieStyle}}"></path><path d="{{z.s.mark}}" fill="none" style="{{z.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-              <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{z.label}}</span>
-              <span style="color: var(--fg-subtle)">{{z.count}}</span>
+              <span style="writing-mode: vertical-rl; font-weight: 500">{{z.label}}</span>
+              <span style="color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{z.count}}</span>
             </button>
           </sc-for>
-        </section>
+        </div>
+        </sc-if>
+      </section>
+    </sc-if>
+
+    <!-- Nothing matches: the filters stay in the toolbar, so one of them can be changed instead of starting over -->
+    <sc-if value="{{isNoMatch}}" hint-placeholder-val="{{ false }}">
+      <section aria-label="No matching Tasks" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 40px 96px; text-align: center">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">No Tasks match these filters</h2>
+          <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">No open Task has both Bug and Copy.</p>
+        </div>
+        <button type="button" style="height: 34px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Clear filters</button>
       </section>
     </sc-if>
 
     <!-- Display options (decision 0073): grouping, ordering, sub-tasks, completed Tasks, and which properties rows and cards show -->
     <sc-if value="{{displayOpen}}" hint-placeholder-val="{{ false }}">
-      <div role="dialog" aria-label="Display options" style="position: absolute; z-index: 4; top: 86px; right: 12px; width: 320px; box-sizing: border-box; padding: 6px 0 12px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px">
-        <div style="padding: 6px 14px 8px">
-          <div role="radiogroup" aria-label="Layout" style="height: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--fill-regular)">
-            <button type="button" role="radio" aria-checked="{{listChecked}}" style="{{popListSeg}}">List</button>
-            <button type="button" role="radio" aria-checked="{{boardChecked}}" style="{{popBoardSeg}}">Kanban</button>
-          </div>
-        </div>
+      <div role="dialog" aria-label="Display options" style="position: absolute; z-index: 4; top: 44px; right: 12px; width: 320px; box-sizing: border-box; padding: 8px 0 14px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px">
         <sc-for list="{{displayRows}}" as="d" hint-placeholder-count="4">
           <div style="height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 14px">
             <span style="flex: 1; color: var(--fg-muted)">{{d.label}}</span>
-            <button type="button" aria-haspopup="menu" aria-expanded="{{d.expanded}}" aria-label="{{d.label}}: {{d.value}}" style="height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border: 0; border-radius: var(--radius-inner); background: var(--fill-regular); color: inherit; font: inherit; font-size: 12px; font-weight: 500">
-              {{d.value}}
-              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
-            </button>
+            <sc-if value="{{d.isMenu}}" hint-placeholder-val="{{ true }}">
+            <div style="position: relative; display: flex">
+              <button type="button" aria-haspopup="menu" aria-expanded="{{d.expanded}}" aria-label="{{d.label}}: {{d.value}}" style="{{d.btn}}">
+                {{d.value}}
+                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
+              </button>
+              <!-- Sub-tasks (decision 0145): Hidden leaves sub-tasks out of rows, cards, and counts only; search, the Command palette, the Task page, and progress ignore it. Grouping (decision 0147) lists Label and each label group by name -->
+              <sc-if value="{{d.isOpen}}" hint-placeholder-val="{{ false }}">
+              <div role="menu" aria-label="{{d.label}}" style="position: absolute; z-index: 5; top: 30px; right: 0; width: {{d.menuWidth}}; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
+                <sc-for list="{{d.menu}}" as="m" hint-placeholder-count="3">
+                  <sc-if value="{{m.isTitle}}" hint-placeholder-val="{{ false }}"><div style="padding: 10px 10px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">{{m.label}}</div></sc-if>
+                  <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
+                  <button type="button" role="menuitemradio" aria-checked="{{m.on}}" style="{{m.style}}">
+                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+                      <span style="{{m.labelStyle}}">{{m.label}}</span>
+                      <sc-if value="{{m.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span></sc-if>
+                    </span>
+                    <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
+                  </button>
+                  </sc-if>
+                </sc-for>
+              </div>
+              </sc-if>
+            </div>
+            </sc-if>
+            <sc-if value="{{d.isSwitch}}" hint-placeholder-val="{{ false }}">
+              <button type="button" role="switch" aria-checked="false" aria-label="{{d.label}}" style="width: 30px; height: 18px; box-sizing: border-box; display: flex; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off)"><span style="display: block; width: 14px; height: 14px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb)"></span></button>
+            </sc-if>
           </div>
         </sc-for>
         <div role="separator" style="height: 1px; margin: 6px 0; background: var(--line-overlay)"></div>
@@ -317,41 +415,35 @@ body{margin:0}
       </div>
     </sc-if>
 
-    <!-- Sub-tasks option (decision 0145), in place of Show sub-tasks. Hidden leaves sub-tasks out of rows, cards, and counts only; search, the Command palette, the Task page, and progress ignore it. Kanban is flat for both Nested and Flat -->
-    <sc-if value="{{subtaskMenuOpen}}" hint-placeholder-val="{{ false }}">
-      <div role="menu" aria-label="Sub-tasks" style="position: absolute; z-index: 5; top: 238px; right: 26px; width: 268px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
-        <sc-for list="{{subtaskModes}}" as="m" hint-placeholder-count="3">
-          <button type="button" role="menuitemradio" aria-checked="{{m.on}}" style="{{m.style}}">
-            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-              <span style="font-weight: 500">{{m.label}}</span>
-              <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{m.hint}}</span>
-            </span>
-            <sc-if value="{{m.isOn}}" hint-placeholder-val="{{ false }}">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.5 8.5l3 3 6-7"></path></svg>
-            </sc-if>
-          </button>
-        </sc-for>
-      </div>
-    </sc-if>
-
-    <!-- Bulk edit bar (decision 0073): floats above the list while rows are selected -->
+    <!-- Bulk edit bar (decisions 0073 / 0147): floats above the list while rows are selected. Each action opens the same picker a single Task uses, above its button -->
     <sc-if value="{{bulk}}" hint-placeholder-val="{{ false }}">
-      <div role="toolbar" aria-label="Selected Tasks" style="position: absolute; z-index: 3; left: 50%; bottom: 24px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 2px; padding: 0 4px 0 6px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px; white-space: nowrap">
-        <span style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 1px var(--line-overlay); font-weight: 600">3 selected
-          <button type="button" aria-label="Clear selection" style="width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-subtle)"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
-        </span>
-        <span aria-hidden="true" style="width: 1px; height: 20px; margin: 0 6px; background: var(--line-overlay)"></span>
-        <sc-for list="{{bulkActions}}" as="b" hint-placeholder-count="6">
-          <button type="button" aria-keyshortcuts="{{b.key}}" style="{{b.style}}">{{b.label}}</button>
+      <div role="toolbar" aria-label="Selected Tasks" style="position: absolute; z-index: 4; left: 50%; bottom: 20px; transform: translateX(-50%); height: 44px; display: flex; align-items: center; gap: 2px; padding: 0 7px 0 16px; box-sizing: border-box; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 18px; white-space: nowrap">
+        <span aria-live="polite" style="font-weight: 600; font-variant-numeric: tabular-nums">8 selected</span>
+        <span aria-hidden="true" style="width: 1px; height: 20px; margin: 0 8px 0 14px; background: var(--line-overlay)"></span>
+        <sc-for list="{{bulkActions}}" as="b" hint-placeholder-count="4">
+          <div style="position: relative; display: flex">
+            <button type="button" aria-haspopup="dialog" aria-expanded="{{b.expanded}}" aria-keyshortcuts="{{b.key}}" style="{{b.style}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{b.icon}}"></path><path d="{{b.fill}}" fill="currentColor" stroke="none"></path></svg>{{b.label}}<kbd style="font-family: var(--font-sans); font-size: 11px; line-height: 16px; color: var(--fg-subtle)">{{b.key}}</kbd></button>
+            <sc-if value="{{b.isOpen}}" hint-placeholder-val="{{ false }}">
+              <div style="position: absolute; left: 0; bottom: 45px; width: 320px; white-space: normal"><dc-import name="LabelPicker" theme="{{theme}}" state="selection" placed="true" hint-size="320px,466px"></dc-import></div>
+            </sc-if>
+          </div>
         </sc-for>
+        <span aria-hidden="true" style="width: 1px; height: 20px; margin: 0 6px; background: var(--line-overlay)"></span>
+        <button type="button" aria-keyshortcuts="Meta+Backspace" style="height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: transparent; font: inherit; color: var(--danger)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3 4.500h10M6.500 4.500V3h3v1.500M4.500 4.500l.5 8.500h6l.5-8.500M7 7v3.500M9 7v3.500"></path></svg>Delete</button>
+        <button type="button" aria-label="Clear selection" aria-keyshortcuts="Escape" title="Clear selection (Esc)" style="width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg></button>
       </div>
     </sc-if>
 
-    <!-- Undo toast (decision 0124): every Task change applies in the same frame, then offers Undo; ⌘Z undoes the last Task change in this window. Same toast as DeskShell -->
+    <!-- Task notice (decisions 0124 / 0147), the same one as on the Task page: every Task change applies in the same frame, then offers Undo; ⌘Z undoes the last Task change in this window. It sits above the bulk bar. A refused undo or a label that could not be added says who and why, without Undo -->
     <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
-      <div role="status" aria-live="polite" style="position: absolute; z-index: 4; bottom: 24px; left: 0; right: 0; width: fit-content; margin: 0 auto; max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
-        <span style="min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{toastText}}</span>
+      <div role="status" aria-live="polite" style="{{toastStyle}}">
+        <span style="min-width: 0; display: flex; flex-direction: column; padding: 4px 0">
+          <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{toastText}}</span>
+          <sc-if value="{{hasToastDetail}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{toastDetail}}</span></sc-if>
+        </span>
+        <sc-if value="{{toastUndo}}" hint-placeholder-val="{{ true }}">
         <button type="button" aria-keyshortcuts="Meta+Z" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 12px; font-weight: 600">Undo<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘Z</kbd></button>
+        </sc-if>
         <button type="button" aria-label="Dismiss notice" style="flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
       </div>
     </sc-if>
@@ -441,7 +533,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError","pending-number","offline-pending","undo-toast","guest","first-load","project-filter","project-group","nested","flat","hidden","parent-filtered","progress-tip","sub-tasks-board","sub-tasks-display","parent-deleted"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError","pending-number","offline-pending","undo-toast","guest","first-load","project-filter","project-group","nested","flat","hidden","parent-filtered","progress-tip","sub-tasks-board","sub-tasks-display","parent-deleted","label-picker","labels-more","labels-changed","labels-changed-many","label-not-added","labels-undo-refused","filter-any","filter-all","filter-none","filter-group","filter-no-labels","filter-search","filter-empty","label-group","label-group-type","label-display","label-board","label-board-drag","label-board-drag-off","bulk-labels"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -465,12 +557,15 @@ class Component extends DCLogic {
     const tipState = state === 'progress-tip' || state === 'sub-tasks-board';
     const mine = state === 'mine' || state === 'parent-filtered';
     const isEmpty = state === 'empty';
-    const isBoard = state === 'board' || state === 'sub-tasks-board';
-    const bulk = state === 'bulk';
+    const labelBoard = state.startsWith('label-board');
+    const isBoard = state === 'board' || state === 'sub-tasks-board' || labelBoard;
+    const bulk = state === 'bulk' || state === 'bulk-labels' || state === 'labels-changed-many';
+    // Label grouping (decision 0147): flat, every Task under each of its labels, No labels last, closed Tasks left out
+    const labelGroup = { 'label-group': 'Label', 'label-display': 'Label', 'label-group-type': 'Type' }[state] ?? '';
     const projectFilter = state === 'project-filter';
     const projectGroup = state === 'project-group';
     const showProjects = projectFilter || projectGroup;
-    const displayOpen = state === 'display' || state === 'sub-tasks-display' || projectGroup;
+    const displayOpen = state === 'display' || state === 'sub-tasks-display' || state === 'label-display' || projectGroup;
     // First-release states (decision 0124): a just-created Task with its pending number, offline with changes waiting to sync, the undo toast after a status move, and a Guest's view
     const pendingNumber = state === 'pending-number';
     const offlinePending = state === 'offline-pending';
@@ -534,14 +629,28 @@ class Component extends DCLogic {
         urgent: p === 'urgent' ? 'fill: var(--status-attention);' : 'fill: transparent;',
         bang: p === 'urgent' ? 'stroke: var(--fg-on-accent);' : 'stroke: transparent;',
         // No priority draws three short dashes by flattening the bars
-        b1: bar(1) + (p === 'none' ? ' transform: translateY(2.5px) scaleY(.33); transform-origin: 3.5px 11px;' : ''),
-        b2: bar(2) + (p === 'none' ? ' transform: scaleY(.2); transform-origin: 8px 11px;' : ''),
-        b3: bar(3) + (p === 'none' ? ' transform: scaleY(.143); transform-origin: 12.5px 11px;' : '') };
+        b1: bar(1) + (p === 'none' ? ' transform: translateY(-3.25px) scaleY(.33); transform-origin: 3.5px 11.25px;' : ''),
+        b2: bar(2) + (p === 'none' ? ' transform: translateY(-1.75px) scaleY(.2); transform-origin: 8px 9.75px;' : ''),
+        b3: bar(3) + (p === 'none' ? ' transform: translateY(-.25px) scaleY(.143); transform-origin: 12.5px 8.25px;' : '') };
     };
 
-    // Workspace-scoped labels with their label-* palette colors (decision 0072); same names and colors as DeskWorkspaceLabels
-    const LABELS = { Bug: 'var(--label-red)', Safari: 'var(--label-teal)', Checkout: 'var(--label-blue)', Infra: 'var(--label-violet)', Payouts: 'var(--label-green)', Copy: 'var(--label-orange)' };
-    const lab = (name) => ({ name, dot: 'width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: ' + LABELS[name] + ';' });
+    // Labels of the Payments Workspace: the same names, colors, and groups as LabelPicker and DeskWorkspaceLabels. Stripe v2 is archived: hollow dot, muted name
+    const LABELS = { Accessibility: 'var(--label-orange)', Bug: 'var(--label-red)', Bugs: 'var(--label-yellow)', Checkout: 'var(--label-blue)', Copy: 'var(--label-orange)', Feature: 'var(--label-violet)', Improvement: 'var(--label-blue)', Infra: 'var(--label-violet)', 'Needs reproduction on a physical iPhone or iPad': 'var(--label-red)', Payouts: 'var(--label-green)', Refund: 'var(--label-green)', Safari: 'var(--label-teal)', 'Tech debt': 'var(--label-gray)', Triage: 'var(--label-gray)', 'Stripe v2': 'var(--label-gray)', Refunds: 'var(--label-yellow)' };
+    const GROUPS = { Area: ['Checkout', 'Infra', 'Payouts'], Type: ['Bug', 'Feature', 'Improvement'] };
+    const ARCHIVED = ['Refunds', 'Stripe v2'];
+    const dotStyle = (name, size) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); '
+      + (!LABELS[name] ? 'border: 1px dashed var(--fg-subtle);' : ARCHIVED.includes(name) ? 'border: 1.5px solid ' + LABELS[name] + ';' : 'background: ' + LABELS[name] + ';');
+    const chipBase = 'height: 20px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 7px; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 .5px var(--line-control); font-size: 12px; line-height: 18px; white-space: nowrap;';
+    const lab = (name) => ({ name, dot: dotStyle(name, 8), chip: chipBase + ' max-width: 148px; color: var(' + (ARCHIVED.includes(name) ? '--fg-subtle' : '--fg-muted') + ');' });
+    // A long name is cut earlier on a card, so it still shares a line with a short one
+    const onCard = (l) => ({ ...l, chip: l.chip.replace('148px', '124px') });
+    // One order everywhere: labels from single-select groups first, then the rest by name
+    const inOrder = (names) => [...names].sort((a, b) => Number(GROUPS.Type.includes(b)) - Number(GROUPS.Type.includes(a)) || a.localeCompare(b));
+    const LABELS_OF = { 36: ['Improvement', 'Infra'], 38: ['Copy'], 39: ['Feature', 'Checkout', 'Payouts', 'Refund'], 40: ['Bug', 'Checkout', 'Safari'], 41: ['Bug', 'Safari'], 43: ['Infra'], 44: ['Bug', 'Payouts'],
+      45: ['Bug', 'Needs reproduction on a physical iPhone or iPad', 'Safari'], 46: ['Feature', 'Checkout'], 49: ['Payouts', 'Stripe v2'], 50: ['Checkout'], 61: ['Infra'] };
+    // Label changes show in the same frame, also while the picker is still open
+    if (state === 'label-picker' || state === 'labels-changed') LABELS_OF[41].push('Checkout');
+    if (state === 'label-not-added') LABELS_OF[41].push('Accessibility');
 
     const parents = { 40: 'Safari checkout fixes', 41: 'Fix Safari pay click', 51: 'Replace the passive click listener on the pay button', 56: 'Rebind the listener after the pay window closes', 43: 'Move invoices to the new PDF renderer', 39: 'Refund flow for partial captures' };
     // Two-segment ring, the same drawing as DeskTaskDetail: solid for Completed, the same color at 40% for Started; r=6, so the circumference is 37.7
@@ -550,18 +659,24 @@ class Component extends DCLogic {
       solid: 'stroke: var(--accent); stroke-dasharray: ' + (RING * done / total).toFixed(2) + ' ' + RING + ';' + (done ? '' : ' display: none;'),
       light: 'stroke: var(--accent); stroke-opacity: .4; stroke-dasharray: ' + (RING * (done + started) / total).toFixed(2) + ' ' + RING + ';' + (started ? '' : ' display: none;') });
     const people = { You: 'Z', Mei: 'M', Leen: 'L' };
-    const selectedNums = [41, 36, 39];
+    const selectedNums = [41, 40, 39, 46, 45, 44, 42, 48];
+    if (state === 'bulk-labels' || state === 'labels-changed-many') selectedNums.forEach((num) => { LABELS_OF[num] = [...(LABELS_OF[num] ?? []), 'Tech debt']; });
     const projects = {
       payments: { name: 'Payments v2', icon: 'M2.5 4.5h11v7h-11zM2.5 7h11', iconStyle: 'color: var(--fg-on-tile-1);' },
       payouts: { name: 'Instant payouts', icon: 'M9 1.75L4 9h4l-1 5.25L12 7H8z', iconStyle: 'color: var(--fg-on-tile-3);' }
     };
+    const checkBox = (on) => 'width: 16px; height: 16px; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); ' + (on ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);');
     const task = (num, status, title, owner, bot, time, o) => { o = o || {};
       // A Guest is never a Task owner, so their view shows Leen where the sample data has you
       const project = showProjects ? projects[o.project] : undefined;
       if (guest && owner === 'You') owner = 'Leen';
       const id = workspace.key + '-' + num;
-      const labels = (o.labels || []).slice(0, 2).map(lab);
-      const more = (o.labels || []).length - 2;
+      // Rows show two labels and cards three, then +N
+      const labelNames = inOrder(LABELS_OF[num] ?? []);
+      const shown = (names, max) => ({ labels: names.slice(0, max).map(lab), rest: names.slice(max).map(lab), more: names.length > max ? '+' + (names.length - max) : '' });
+      const tagged = shown(labelNames, 2), card = shown(labelNames, 3);
+      // The row the pointer or keyboard is on
+      const pickerOpen = state === 'label-picker' && num === 41, moreOpen = state === 'labels-more' && num === 39, isActive = pickerOpen || moreOpen;
       const selected = bulk && selectedNums.includes(num);
       const due = o.due || null;
       // A Task created on this device shows `PAY-…` muted until the service confirms its number
@@ -572,12 +687,15 @@ class Component extends DCLogic {
         numStyle: 'width: 52px; flex: none; font-size: 12px; color: ' + numColor + '; font-variant-numeric: tabular-nums;',
         numCard: 'flex: none; font-size: 12px; color: ' + numColor + '; font-variant-numeric: tabular-nums;', status, s: S[status][1], p: prio(o.prio || 'none'),
         parentNum: o.parent || 0, n: num, hasParent: !!o.parent, parent: o.parent ? workspace.key + '-' + o.parent : '', parentTitle: o.parent ? parents[o.parent] : '',
-        labels, hasMore: more > 0, more: '+' + more,
+        labelNames, labels: tagged.labels, rest: tagged.rest, hasMore: !!tagged.more, more: tagged.more, moreLabel: tagged.rest.length + ' more: ' + tagged.rest.map((l) => l.name).join(', '), moreOpen, pickerOpen,
+        moreStyle: chipBase + ' padding: 0 7px; color: var(--fg-muted); font-variant-numeric: tabular-nums;' + (moreOpen ? ' background: var(--fill-selected);' : ''),
+        cardLabels: card.labels.map(onCard), hasCardLabels: card.labels.length > 0, cardHasMore: !!card.more, cardMore: card.more, cardMoreLabel: card.rest.map((l) => l.name).join(', '), hasCardMeta: !!(o.blocked || o.subs || due), isCard: true, isGap: false, gapStyle: '',
+        cardStyle: 'display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 10px; border-radius: var(--radius-inner); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); text-decoration: none; color: var(--fg);',
         isBlocked: !!o.blocked, blocked: String(o.blocked || ''), blockedLabel: 'Blocked by ' + (o.blocked || 0) + ' open Task' + (o.blocked > 1 ? 's' : ''),
         hasSubs: !!o.subs, ring: o.subs ? ringOf(o.subs) : { text: '', label: '', solid: '', light: '' }, tipOpen: tipState && num === 40,
         level: '1', canExpand: false, expanded: 'false', toggleLabel: '', toggleStyle: '', chevron: '',
         hasDue: !!due, due: due ? due[0] : '',
-        dueStyle: 'height: 20px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; box-sizing: border-box; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 12px; color: ' + (due && due[1] ? 'var(--status-attention)' : 'var(--fg-muted)') + ';',
+        dueStyle: 'height: 20px; display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; font-size: 12px; font-variant-numeric: tabular-nums; color: ' + (due && due[1] ? 'var(--status-attention)' : 'var(--fg-muted)') + ';',
         hasProject: !!project, project: project?.name ?? '', projectIcon: project?.icon ?? '', projectIconStyle: project?.iconStyle ?? '',
         ownerLetter: owner ? people[owner] : '', ownerLabel: owner ? 'Owner: ' + owner : 'Unassigned',
         ownerStyle: 'width: 20px; height: 20px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 11px; font-weight: 600; ' + (owner ? 'background: var(--fill-strong); color: var(--fg);' : 'border: 1px dashed var(--fg-subtle);'),
@@ -586,49 +704,58 @@ class Component extends DCLogic {
         hasBot: !!bot, botLabel: bot ? 'Bot: ' + bot + (o.pending ? ', waiting for its owner to accept' : '') : '', botDots: bot ? botDots(bots[bot]) : '', botFill: bot ? 'fill: var(--fg-bot-' + bots[bot] + ')' : '',
         botWrap: o.pending ? 'opacity: .4;' : '',
         time, mine: owner === 'You',
-        aria: (o.pendingNum ? 'New Task, number pending' : id) + ' ' + title + ', ' + S[status][0] + ', ' + PRIO[o.prio || 'none'] + (project ? ', Project: ' + project.name : ''),
+        aria: (o.pendingNum ? 'New Task, number pending' : id) + ' ' + title + ', ' + S[status][0] + ', ' + PRIO[o.prio || 'none'] + (project ? ', Project: ' + project.name : '') + (labelNames.length ? ', Labels: ' + labelNames.join(', ') : ''),
         selected, checked: String(selected),
-        checkStyle: 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); ' + (selected ? 'background: var(--accent); color: var(--fg-on-accent);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);'),
-        rowStyle: 'position: relative; height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (selected ? ' background: var(--fill-selected);' : '')
+        hasCheck: bulk || isActive, checkStyle: 'position: absolute; top: 10px; left: 10px; ' + checkBox(selected),
+        rowStyle: 'position: relative; height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 40px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (selected || pickerOpen ? ' background: var(--fill-selected);' : moreOpen ? ' background: var(--fill-hover);' : '')
       };
     };
 
-    // Sample Tasks: PAY-40 is a parent with four sub-tasks; PAY-41 and PAY-45 are its sub-tasks; PAY-44 is blocked by PAY-39
+    // Sample Tasks: PAY-40 is a parent with four sub-tasks; PAY-41 and PAY-45 are its sub-tasks; PAY-44 is blocked by PAY-39. PAY-41 has the same status, priority, owner, due date, and labels as on DeskTaskDetail; the labels come from LABELS_OF
     const tasks = [
-      task(41, 'review', 'Fix Safari pay click', 'Mei', 'Ada', '18m', { project: 'payments', prio: 'urgent', parent: 40, labels: ['Bug', 'Safari'] }),
-      task(36, 'review', 'Retry webhook deliveries with backoff', 'You', 'PR acceptance', '3h', { prio: 'high', labels: ['Infra'] }),
-      task(38, 'changes', 'Update pricing copy', 'You', '', '1h', { prio: 'medium', labels: ['Copy'], due: ['Dec 5', true] }),
-      task(40, 'progress', 'Safari checkout fixes', 'Mei', '', '18m', { project: 'payments', prio: 'high', labels: ['Safari', 'Checkout', 'Bug'], subs: [2, 1, 4] }),
-      task(39, 'progress', 'Refund flow for partial captures', 'Leen', 'Ada', '4m', { project: 'payments', prio: 'high', labels: ['Checkout'] }),
-      task(43, 'progress', 'Move invoices to the new PDF renderer', 'Mei', '', '1d', { prio: 'low', labels: ['Infra'] }),
-      task(45, 'planned', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { project: 'payments', prio: 'medium', parent: 40, labels: ['Safari'] }),
-      task(46, 'planned', 'Apple Pay on web checkout', 'You', '', '5h', { project: 'payments', prio: 'high', labels: ['Checkout'], due: ['Dec 8', false] }),
-      task(44, 'planned', 'Reconcile failed payouts', 'Mei', 'Iris', '20m', { project: 'payouts', prio: 'medium', pending: true, blocked: 1, labels: ['Payouts'] }),
-      task(42, 'planned', 'Remove the legacy coupon table', 'Mei', '', '3d', { prio: 'low', labels: ['Infra'] }),
-      task(48, 'backlog', 'Saved cards for returning customers', '', '', '2d', { project: 'payments', labels: ['Checkout'] }),
-      task(49, 'backlog', 'Audit payout CSV export', 'You', '', '6d', { project: 'payouts', prio: 'low', blocked: 1, labels: ['Payouts'] })
+      task(36, 'review', 'Retry webhook deliveries with backoff', 'You', 'PR acceptance', '3h', { prio: 'urgent' }),
+      task(41, 'review', 'Fix Safari pay click', 'Mei', 'Ada', '18m', { project: 'payments', prio: 'high', parent: 40, due: ['Dec 12', false] }),
+      task(38, 'changes', 'Update pricing copy', 'You', '', '1h', { prio: 'medium', due: ['Dec 5', true] }),
+      task(40, 'progress', 'Safari checkout fixes', 'Mei', '', '18m', { project: 'payments', prio: 'high', subs: [2, 1, 4] }),
+      task(39, 'progress', 'Refund flow for partial captures', 'Leen', 'Ada', '4m', { project: 'payments', prio: 'high' }),
+      task(43, 'progress', 'Move invoices to the new PDF renderer', 'Mei', '', '1d', { prio: 'high' }),
+      task(46, 'planned', 'Apple Pay on web checkout', 'You', '', '5h', { project: 'payments', prio: 'high', due: ['Dec 8', false] }),
+      task(45, 'planned', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { project: 'payments', prio: 'medium', parent: 40 }),
+      task(44, 'planned', 'Reconcile failed payouts', 'Mei', 'Iris', '20m', { project: 'payouts', prio: 'medium', pending: true, blocked: 1 }),
+      task(42, 'planned', 'Remove the legacy coupon table', 'Mei', '', '3d', { prio: 'low' }),
+      task(48, 'backlog', 'Saved cards for returning customers', '', '', '2d', { project: 'payments' }),
+      task(49, 'backlog', 'Audit payout CSV export', 'You', '', '6d', { project: 'payouts', prio: 'low', blocked: 1 })
     ];
     if (subtaskMode) {
       const drop = (num) => tasks.splice(tasks.findIndex((t) => t.n === num), 1);
       drop(41); drop(45); drop(39); drop(43);
       tasks.unshift(
-        task(41, 'review', 'Fix Safari pay click', 'Mei', 'Ada', '18m', { prio: 'high', parent: 40, labels: ['Bug', 'Safari'], subs: [1, 1, 3] }),
+        task(41, 'review', 'Fix Safari pay click', 'Mei', 'Ada', '18m', { prio: 'high', parent: 40, subs: [1, 1, 3], due: ['Dec 12', false] }),
         task(51, 'progress', 'Replace the passive click listener on the pay button', 'You', '', '12m', { prio: 'high', parent: 41, subs: [0, 1, 1] }),
         task(56, 'progress', 'Rebind the listener after the pay window closes', 'Mei', '', '12m', { prio: 'high', parent: 51, subs: [0, 1, 1] }),
         task(57, 'progress', 'Cover the rebind with a WebKit test', 'You', '', '9m', { prio: 'high', parent: 56 }));
       tasks.push(
-        task(39, 'progress', 'Refund flow for partial captures', 'Leen', 'Ada', '4m', { prio: 'high', labels: ['Checkout'], subs: [1, 1, 2] }),
-        task(43, 'progress', 'Move invoices to the new PDF renderer', 'Mei', '', '1d', { prio: 'high', labels: ['Infra'], subs: [0, 0, 1] }),
+        task(39, 'progress', 'Refund flow for partial captures', 'Leen', 'Ada', '4m', { prio: 'high', subs: [1, 1, 2] }),
+        task(43, 'progress', 'Move invoices to the new PDF renderer', 'Mei', '', '1d', { prio: 'high', subs: [0, 0, 1] }),
         task(60, 'progress', 'Refund one line of an order', 'Leen', '', '1h', { prio: 'high', parent: 39 }),
-        task(61, 'planned', 'Keep the old invoice numbers when a PDF is generated again', 'You', '', '1d', { prio: 'medium', parent: 43, labels: ['Infra'] }),
-        task(45, 'planned', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { prio: 'medium', parent: 40, labels: ['Safari'] }),
+        task(61, 'planned', 'Keep the old invoice numbers when a PDF is generated again', 'You', '', '1d', { prio: 'medium', parent: 43 }),
+        task(45, 'planned', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { prio: 'medium', parent: 40 }),
         task(52, 'planned', 'Add a VoiceOver label with the price', 'You', '', '2h', { prio: 'medium', parent: 41 }));
       // PAY-40 was just deleted with everything below it, so none of its rows are left
       if (state === 'parent-deleted') [40, 41, 51, 56, 57, 45, 52].forEach(drop);
     }
-    if (pendingNumber) tasks.splice(6, 0, task(50, 'planned', 'Show the card brand while typing', 'You', '', 'now', { prio: 'medium', labels: ['Checkout'], pendingNum: true }));
+    if (pendingNumber) tasks.splice(6, 0, task(50, 'planned', 'Show the card brand while typing', 'You', '', 'now', { prio: 'medium', pendingNum: true }));
     // Undo toast: PAY-38 was just moved to Accepted, so it already left Changes requested and joined the folded Accepted count
-    const listed = tasks.filter((task) => (!undoToast || task.num !== workspace.key + '-38') && (!projectFilter || task.project === projects.payments.name));
+    const FILTER = {
+      'filter-any': ['any of', ['Bug', 'Checkout'], (names) => names.includes('Bug') || names.includes('Checkout')],
+      'filter-all': ['all of', ['Bug', 'Safari'], (names) => names.includes('Bug') && names.includes('Safari')],
+      'filter-none': ['none of', ['Safari', 'Stripe v2'], (names) => !names.includes('Safari') && !names.includes('Stripe v2')],
+      'filter-group': ['any of', ['Type'], (names) => names.some((n) => GROUPS.Type.includes(n))],
+      'filter-no-labels': ['', [''], (names) => !names.length],
+      'filter-search': ['any of', ['Payouts'], (names) => names.includes('Payouts')],
+      'filter-empty': ['all of', ['Bug', 'Copy'], () => false]
+    }[state];
+    const listed = tasks.filter((task) => (!FILTER || FILTER[2](task.labelNames)) && (!undoToast || task.num !== workspace.key + '-38') && (!projectFilter || task.project === projects.payments.name));
     // One group per status category. Nested puts a row under its parent when both are in the group; otherwise the row stands alone with the parent's title. Every Task is placed exactly once
     const CATEGORY = [['Started', S.progress[1], ['review', 'changes', 'progress']], ['Unstarted', S.planned[1], ['planned']], ['Backlog', S.backlog[1], ['backlog']]];
     const LEVEL = ['urgent', 'high', 'medium', 'low', 'none'].map((p) => 'Priority: ' + PRIO[p]);
@@ -642,18 +769,28 @@ class Component extends DCLogic {
         const indent = Math.min(depth, 3) * 24;
         return [{ ...t, hasParent: t.hasParent && !depth, level: String(depth + 1), canExpand: kids.length > 0, expanded: String(open), toggleLabel: (open ? 'Collapse ' : 'Expand ') + t.title,
           chevron: open ? '' : 'transform: rotate(-90deg);',
-          toggleStyle: 'position: absolute; top: 8px; left: ' + (indent - 1) + 'px; width: 14px; height: 20px; display: grid; place-items: center; color: var(--fg-subtle);',
-          rowStyle: t.rowStyle + ' padding-left: ' + (12 + indent) + 'px;' }, ...(open ? kids.flatMap((k) => walk(k, depth + 1)) : [])];
+          toggleStyle: 'position: absolute; top: 8px; left: ' + (indent + 26) + 'px; width: 14px; height: 20px; display: grid; place-items: center; color: var(--fg-subtle);',
+          rowStyle: t.rowStyle + ' padding-left: ' + (40 + indent) + 'px;' }, ...(open ? kids.flatMap((k) => walk(k, depth + 1)) : [])];
       };
       return all.filter((t) => !t.parentNum || !inGroup(t.parentNum)).toSorted(byPriority).flatMap((t) => walk(t, 0));
     };
     const treeGroups = CATEGORY.map(([label, s, statuses]) => {
       const all = listed.filter((t) => statuses.includes(t.status) && (!mine || t.mine) && (subtaskMode !== 'hidden' || !t.parentNum));
-      return { label, s, hasStatus: true, hasProject: false, total: all.length, count: String(all.length), rows: subtaskMode === 'nested' ? place(all) : all.toSorted(byPriority) };
+      return { label, s, hasStatus: true, hasProject: false, hasDot: false, note: '', total: all.length, count: String(all.length), rows: subtaskMode === 'nested' ? place(all) : all.toSorted(byPriority) };
     }).filter((group) => group.total);
-    const groups = subtaskMode ? treeGroups : projectGroup
+    // Grouped by label, rows and cards leave out the label their group or column already names
+    const without = (t, name) => { const names = t.labelNames.filter((n) => n !== name), list = names.slice(0, 2), rest = names.slice(2), card = names.slice(0, 3), cardRest = names.slice(3);
+      return { ...t, labels: list.map(lab), rest: rest.map(lab), hasMore: !!rest.length, more: '+' + rest.length, moreLabel: rest.length + ' more: ' + rest.join(', '), cardLabels: card.map(lab).map(onCard), hasCardLabels: !!card.length, cardHasMore: !!cardRest.length, cardMore: '+' + cardRest.length, cardMoreLabel: cardRest.join(', ') }; };
+    const byLabel = (scope) => {
+      const names = scope === 'Label' ? inOrder(Object.keys(LABELS)) : GROUPS[scope];
+      const bare = { name: scope === 'Label' ? 'No labels' : 'No ' + scope, rows: tasks.filter((t) => !t.labelNames.some((n) => names.includes(n))) };
+      return [...names.map((name) => ({ name, rows: tasks.filter((t) => t.labelNames.includes(name)).map((t) => without(t, name)) })), bare].filter((g) => g.rows.length);
+    };
+    const groupNote = (name) => ARCHIVED.includes(name) ? 'Archived' : Object.keys(GROUPS).find((g) => GROUPS[g].includes(name)) ?? '';
+    const labelGroups = labelGroup ? byLabel(labelGroup).map(({ name, rows }) => ({ label: name, hasStatus: false, hasProject: false, hasDot: true, dot: dotStyle(name, 10), note: labelGroup === 'Label' ? groupNote(name) : '', rows, count: String(rows.length) })) : [];
+    const groups = (labelGroup ? labelGroups : subtaskMode ? treeGroups : projectGroup
       ? [...Object.values(projects), { name: 'No Project' }].map((project) => {
-          const rows = listed.filter((task) => task.project === (project.icon ? project.name : ''));
+          const rows = listed.filter((task) => task.project === (project.icon ? project.name : '')).map((task) => ({ ...task, hasProject: false }));
           return { label: project.name, hasStatus: false, hasProject: !!project.icon, icon: project.icon ?? '', iconStyle: project.iconStyle ?? '', rows, count: String(rows.length) };
         })
       : ['review', 'changes', 'progress', 'planned', 'backlog']
@@ -661,54 +798,118 @@ class Component extends DCLogic {
             const rows = listed.filter((task) => task.status === st && (!mine || task.mine));
             return { label: S[st][0], s: S[st][1], hasStatus: true, hasProject: false, rows, count: String(rows.length) };
           })
-          .filter((group) => group.rows.length);
-    const open = groups.reduce((n, g) => n + (g.total ?? g.rows.length), 0);
+          .filter((group) => group.rows.length))
+      .map((g) => { const n = g.rows.filter((row) => row.selected).length, all = n > 0 && n === g.rows.length;
+        return { hasDot: false, dot: '', note: '', ...g, checked: n && !all ? 'mixed' : String(all), isChecked: n > 0, checkIcon: all ? 'M3.5 8.5 6.5 11.5 12.5 4.5' : 'M4 8h8', checkStyle: 'position: absolute; top: 8px; left: 10px; ' + checkBox(n > 0),
+          labelStyle: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (ARCHIVED.includes(g.label) ? ' color: var(--fg-subtle);' : '') }; });
+    // Every Task counts once, also when it is under several labels
+    const open = labelGroup ? tasks.length : groups.reduce((n, g) => n + (g.total ?? g.rows.length), 0);
     // The 12 Accepted include PAY-33, PAY-34 and PAY-50 under PAY-40 and one sub-task of PAY-39, and one of the 3 Canceled is PAY-47, so the folded counts follow Hidden and the deletion too
     const acceptedCount = mine ? 4 : undoToast ? 13 : subtaskMode === 'hidden' ? 8 : state === 'parent-deleted' ? 9 : 12;
     const canceledCount = subtaskMode === 'hidden' || state === 'parent-deleted' ? 2 : 3;
-    const folded = (showProjects ? [] : [['accepted', String(acceptedCount)], ['canceled', String(canceledCount)], ['duplicate', '1']])
+    const folded = (showProjects || labelGroup || FILTER ? [] : [['accepted', String(acceptedCount)], ['canceled', String(canceledCount)], ['duplicate', '1']])
       .filter(([st]) => isBoard || st !== 'duplicate')
       .map(([st, count]) => ({ label: st === 'canceled' && !isBoard ? 'Canceled and Duplicate' : S[st][0], s: S[st][1], count: st === 'canceled' && !isBoard ? String(canceledCount + 1) : count }));
 
-    // Kanban columns follow category order: Backlog, Planned, then the Started statuses by position
-    const columns = ['backlog', 'planned', 'progress', 'review', 'changes']
-      .map((st, i) => { const cards = tasks.filter((t) => t.status === st);
-        return { label: S[st][0], s: S[st][1], cards, count: String(cards.length),
-          addStyle: (i === 0 ? 'display: grid;' : 'display: none;') + ' width: 22px; height: 22px; flex: none; margin-left: auto; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle);' }; });
+    // Kanban columns follow category order: Backlog, Planned, then the Started statuses by position; or one per label, with No labels last and always in view
+    const flexColumn = 'flex: 1 0 188px; min-width: 0;', labelColumn = 'width: 236px; flex: none;';
+    const column = (label, cards, o) => ({ label, cards, count: String(cards.length), hasStatus: false, s: S.planned[1], hasDot: false, dot: '', hasSlot: false, slot: '', ...o,
+      style: o.size + ' display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--fill-faint);' + (o.extra ?? ''),
+      addStyle: (o.hovered ? 'display: grid;' : 'display: none;') + ' width: 22px; height: 22px; flex: none; margin-left: auto; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle);' });
+    const gap = (height) => ({ isCard: false, isGap: true, gapStyle: 'height: ' + height + 'px; box-sizing: border-box; border-radius: var(--radius-inner); background: var(--fill-faint); box-shadow: inset 0 0 0 1px var(--line-hair);' });
+    // Dragging between label columns: the card leaves a gap where it was, the column under it is outlined, and the slot names the change
+    const DRAG = { 'label-board-drag': { num: 44, from: 'Bug', to: 'Improvement', slot: 'Swap Bug for Improvement', gap: 121, left: 544, top: 238, scroll: 0 },
+      'label-board-drag-off': { num: 38, from: 'Copy', to: 'No labels', slot: 'Remove Copy', gap: 121, left: 884, top: 276, scroll: -854 } }[state];
+    const lifted = (t) => ({ ...t, cardStyle: t.cardStyle.replace(/box-shadow:[^;]*;[^;]*;/, '') + ' position: absolute; z-index: 5; top: ' + DRAG.top + 'px; left: ' + DRAG.left + 'px; width: 224px; box-sizing: border-box; background: var(--surface-float); box-shadow: var(--elevation-lift); transform: rotate(2deg); text-decoration: none; cursor: grabbing;' });
+    const pinnedColumn = ' position: sticky; right: 0; z-index: 1; margin-left: auto; background: linear-gradient(var(--fill-faint), var(--fill-faint)), var(--surface-card);';
+    const outlined = ' outline: 1px solid var(--accent); outline-offset: -1px;';
+    const columns = labelBoard
+      ? byLabel('Label').map(({ name, rows }, i) => { const target = DRAG?.to === name, last = name === 'No labels';
+          return column(name, rows.flatMap((t) => DRAG && DRAG.num === t.n && DRAG.from === name ? [gap(DRAG.gap), lifted(t)] : [t]),
+            { count: String(rows.length), size: labelColumn, hasDot: true, dot: dotStyle(name, 10), hovered: !DRAG && i === 0, hasSlot: target, slot: target ? DRAG.slot : '',
+              extra: (last ? pinnedColumn : '') + (target ? outlined : '') + (last ? ' box-shadow: -8px 0 0 var(--surface-card), -9px 0 0 var(--line-hair);' : '') + (i === 0 && DRAG ? ' margin-left: ' + DRAG.scroll + 'px;' : '') }); })
+      : ['backlog', 'planned', 'progress', 'review', 'changes'].map((st, i) => column(S[st][0], tasks.filter((t) => t.status === st), { size: flexColumn, hasStatus: true, s: S[st][1], hovered: i === 0 }));
 
     const seg = (on) => 'height: 24px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);');
     const iconSeg = (on) => 'width: 28px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); ' + (on ? 'background: var(--fill-segment-on); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);');
-    const chip = 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 11px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; background: var(--fill-regular);';
-    const filters = ['Owner', 'Bot', 'Status', 'Priority', 'Labels'].map((label) => ({ label, aria: label, expanded: 'false', style: chip }));
-    if (showProjects) filters.push({
-      label: projectFilter ? 'Project: Payments v2' : 'Project', aria: projectFilter ? 'Project: Payments v2' : 'Project',
-      expanded: 'false', style: chip + (projectFilter ? 'background: var(--fill-selected);' : '')
-    });
+    const chip = 'height: 26px; flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 11px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; background: var(--fill-regular); color: var(--fg-muted);';
+    const idle = (label) => ({ label, isIdle: true, isOn: false, style: chip, aria: label, expanded: false, hasOperator: false, operator: '', values: [] });
+    const applied = (label, operator, values, expanded) => ({ ...idle(label), isIdle: false, isOn: true, hasOperator: !!operator, operator, values, expanded, aria: label + ' ' + operator + ' ' + values.map((v) => v.name).join(', ') });
+    const filterOpen = ['filter-any', 'filter-none', 'filter-group', 'filter-search'].includes(state);
+    const filterValue = (name) => name === 'Type' ? { name: 'Type', hasDot: false, dot: '' } : { name: name || 'No labels', hasDot: true, dot: dotStyle(name, 8) };
+    const filters = ['Owner', 'Bot', 'Status', 'Priority', 'Labels', ...(showProjects ? ['Project'] : [])]
+      .map((label) => label === 'Labels' && FILTER ? applied('Labels', FILTER[0], FILTER[1].map(filterValue), filterOpen) : label === 'Project' && projectFilter ? applied('Project', '', [{ name: 'Payments v2', hasDot: false, dot: '' }], false) : idle(label))
+      .filter((f) => !narrow || f.isOn);
+
+    // Labels filter menu: No labels first, then each group as a row with its labels, the other labels, and archived ones at the end
+    const filterQuery = state === 'filter-search' ? 'pay' : '';
+    const tally = (test) => String(tasks.filter((t) => test(t.labelNames)).length);
+    const split = (text, hit) => { const i = hit ? text.toLowerCase().indexOf(hit) : -1; return i < 0 ? [text, '', ''] : [text.slice(0, i), text.slice(i, i + hit.length), text.slice(i + hit.length)]; };
+    const picked = FILTER ? FILTER[1] : [];
+    const lit = { 'filter-any': 'Checkout', 'filter-none': 'Stripe v2', 'filter-group': 'Type', 'filter-search': 'Payouts' }[state];
+    const title = (name) => ({ isTitle: true, isRow: false, name });
+    const option = (name, count, o) => { o = o || {};
+      const isOn = picked.includes(name) || !!(o.within && picked.includes(o.within)), [pre, hit, post] = split(name || 'No labels', filterQuery), [matchPre, matchHit, matchPost] = split(o.match || '', filterQuery);
+      return { isTitle: false, isRow: true, isOn, checked: String(isOn), pre, hit, post, hasMatch: !!o.match, matchPre, matchHit, matchPost, count, hasDot: !o.isGroup, dot: o.isGroup ? '' : dotStyle(name, 8),
+        aria: (o.isGroup ? 'Any ' + name + ' label' : name || 'No labels') + ', ' + count + ' Tasks',
+        mark: 'flex: none; ' + checkBox(isOn) + (o.within && picked.includes(o.within) ? ' opacity: .45;' : ''),
+        nameStyle: (o.match ? 'flex: none;' : 'flex: 1; min-width: 0;') + ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' + (o.isGroup ? ' font-weight: 600;' : '') + (ARCHIVED.includes(name) ? ' color: var(--fg-subtle);' : ''),
+        style: 'min-height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-radius: var(--radius-row);' + (o.isGroup || name === '' ? ' margin-top: ' + (o.isGroup ? 6 : 0) + 'px;' : '') + (lit === name ? ' background: var(--fill-selected);' : '') }; };
+    const labelOption = (name, o) => option(name, tally((names) => names.includes(name)), o);
+    const grouped = Object.values(GROUPS).flat();
+    const filterRows = filterQuery
+      ? [labelOption('Payouts'), labelOption('Checkout', { match: 'The cart, the payment form, and the pay button.' }), labelOption('Safari', { match: '… including the Apple Pay sheet.' })]
+      : [option('', tally((names) => !names.length)),
+          ...Object.entries(GROUPS).flatMap(([group, names]) => [option(group, tally((own) => own.some((n) => names.includes(n))), { isGroup: true }), ...names.map((n) => labelOption(n, { within: group }))]),
+          title('Other labels'), ...Object.keys(LABELS).filter((n) => !grouped.includes(n) && !ARCHIVED.includes(n)).sort((a, b) => a.localeCompare(b)).map((n) => labelOption(n)),
+          title('Archived'), ...ARCHIVED.map((n) => labelOption(n))];
 
     // Menus on the shared Workspace top bar (DeskWorkspaceBar): the Workspace switcher and members menu states
     const barMenu = state === 'switcher' ? 'workspaces' : state === 'switcherDeleted' ? 'recentlyDeleted' : state === 'members' ? 'members' : 'closed';
 
     // Display options popover rows (decision 0073)
-    const menu = (label, value, openMenu) => ({ expanded: String(!!openMenu), label, value });
-    const displayRows = [projectGroup ? menu('Group by', 'Project') : menu('Grouping', subtaskMode ? 'Status category' : 'Status'), menu('Ordering', 'Priority'), menu('Sub-tasks', 'Nested', state === 'sub-tasks-display'), menu('Completed Tasks', 'All')];
+    const item = (label, isOn, hint) => ({ isItem: true, isTitle: false, label, hint: hint ?? '', hasHint: !!hint, isOn, on: String(isOn), labelStyle: hint ? 'font-weight: 500;' : '',
+      style: 'width: 100%; min-height: ' + (hint ? 44 : 32) + 'px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--radius-row); color: inherit; font: inherit; text-align: left; background: ' + (isOn ? 'var(--fill-hover)' : 'transparent') + ';' });
+    const heading = (label) => ({ ...item(label, false), isItem: false, isTitle: true });
+    const menu = (label, value, options, menuWidth) => ({ label, value, isMenu: true, isSwitch: false, isOpen: !!options, expanded: String(!!options), menu: options ?? [], menuWidth: menuWidth ?? '200px',
+      btn: 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border: 0; border-radius: var(--radius-inner); background: ' + (options ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: inherit; font: inherit; font-size: 12px; font-weight: 500;' });
+    const toggle = (label) => ({ ...menu(label, ''), isMenu: false, isSwitch: true });
+    const SUBTASK_OPTIONS = [item('Nested', true, 'Indented under their parent'), item('Flat', false, "One row each, with the parent's title"), item('Hidden', false, 'Only top-level Tasks')];
+    const GROUPINGS = [...['Status', 'Priority', 'Owner', 'Project', 'Label'].map((name) => item(name, name === 'Label')), item('No grouping', false), heading('One label group'), ...Object.keys(GROUPS).map((name) => item(name, false))];
+    const displayRows = labelGroup
+      ? [menu('Grouping', 'Label', GROUPINGS), menu('Ordering', 'Priority'), toggle('Show completed')]
+      : [menu('Grouping', projectGroup ? 'Project' : subtaskMode ? 'Status category' : 'Status'), menu('Ordering', 'Priority'), menu('Sub-tasks', 'Nested', state === 'sub-tasks-display' ? SUBTASK_OPTIONS : undefined, '268px'), menu('Completed Tasks', 'All')];
     const displayProps = [['Priority', true], ['Labels', true], ['Due date', true], ['Sub-task progress', true], ['Links', false], ['Owner', true], ['Bot', true], ['Updated', true]]
       .map(([label, on]) => ({ label, on: String(on),
         style: 'height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-selected); color: var(--fg-on-popover); font-weight: 500;' : 'background: transparent; color: var(--fg-subtle); box-shadow: inset 0 0 0 1px var(--line-overlay);') }));
-    const popSeg = (on) => 'height: 26px; padding: 0; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);');
-
     // Bulk bar actions with their shortcuts (decision 0073)
-    const bulkBtn = (label, key, danger) => ({ label, key, style: 'height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: transparent; font: inherit; font-size: 13px; color: ' + (danger ? 'var(--danger)' : 'inherit') + ';' });
-    const bulkActions = [bulkBtn('Status', 'S'), bulkBtn('Priority', 'P'), bulkBtn('Labels', 'L'), bulkBtn('Owner', 'A'), bulkBtn('Move to another Workspace', ''), bulkBtn('Delete', 'Meta+Backspace', true)];
+    const DISC = 'M8 4.6a3.4 3.4 0 0 1 0 6.8z';
+    const bulkActions = [['Status', 'S', 'M8 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', DISC], ['Priority', 'P', 'M0 0', 'M2 9.500h3v4H2zM6.500 6.500h3v7h-3zM11 3h3v10.500h-3z'], ['Labels', 'L', 'M2.5 3.5v4l6 6 5-5-6-6h-4z', 'M5.500 4.500a1 1 0 1 1 0 2 1 1 0 0 1 0-2z'], ['Owner', 'A', 'M8 3a2.600 2.600 0 1 1 0 5.200A2.600 2.600 0 0 1 8 3zM3.200 13.500a4.800 4.800 0 0 1 9.600 0', 'M0 0']]
+      .map(([label, key, icon, fill]) => { const isOpen = state === 'bulk-labels' && label === 'Labels';
+        return { label, key, icon, fill, isOpen, expanded: String(isOpen), style: 'height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; color: inherit; background: ' + (isOpen ? 'var(--fill-selected)' : 'transparent') + ';' }; });
+
+    // Notices with the copy of decisions 0124, 0145, and 0147
+    const NOTICE = {
+      'undo-toast': ['PAY-38 moved to Accepted'], 'parent-deleted': ['PAY-40 and 10 sub-tasks deleted'],
+      'labels-changed': ['PAY-41 labels changed'], 'labels-changed-many': ['Labels changed on 8 Tasks'],
+      'label-not-added': ['Triage was not added to PAY-41', 'Mei deleted it. Your other changes were saved.', false],
+      'labels-undo-refused': ['Could not undo', 'Mei changed labels on PAY-41 after you did. Nothing was changed.', false]
+    }[state];
 
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       showWorkspaceBar: !isStatus, barOffline: offlinePending, barGuest: guest, showViewSwitch: !guest,
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 1100px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
       tipRows: [['accepted', 2], ['review', 1], ['planned', 1], ['canceled', 1]].map(([st, n]) => ({ s: S[st][1], name: st === 'canceled' ? 'Canceled, not counted' : S[st][0], count: String(n), style: 'display: flex; align-items: center; gap: 8px;' + (st === 'canceled' ? ' color: var(--fg-subtle);' : '') })),
-      subtaskMenuOpen: state === 'sub-tasks-display', subtaskModes: [['Nested', 'Indented under their parent'], ['Flat', "One row each, with the parent's title"], ['Hidden', 'Only top-level Tasks']]
-        .map(([label, hint], i) => ({ label, hint, isOn: i === 0, on: String(i === 0), style: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 0; border-radius: var(--radius-row); color: inherit; font: inherit; text-align: left; background: ' + (i === 0 ? 'var(--fill-hover)' : 'transparent') + ';' })),
       // Deleting a parent from its page closes the page, so the notice shows here
-      hasToast: undoToast || state === 'parent-deleted', toastText: state === 'parent-deleted' ? 'PAY-40 and 10 sub-tasks deleted' : 'PAY-38 moved to Accepted', isStatus, statusSwitcher: rawState === 'noWorkspaces', statusPlainTitle: isStatus && rawState !== 'noWorkspaces',
+      hasToast: !!NOTICE, toastText: NOTICE?.[0] ?? '', toastDetail: NOTICE?.[1] ?? '', hasToastDetail: !!NOTICE?.[1], toastUndo: NOTICE?.[2] !== false,
+      toastStyle: 'position: absolute; z-index: 4; bottom: ' + (bulk ? 76 : 20) + 'px; left: 0; right: 0; width: fit-content; margin: 0 auto; max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);',
+      filterQuery, noFilterQuery: !filterQuery, hasFilterQuery: !!filterQuery, filterRows, filterScrolled: state === 'filter-none', filterViewport: filterQuery ? '' : 'height: 350px;',
+      filterListStyle: 'box-sizing: border-box; padding: 0 4px 4px;' + (state === 'filter-none' ? ' position: absolute; left: 0; right: 0; bottom: 0;' : ''),
+      operators: ['any of', 'all of', 'none of'].map((label) => { const on = !!FILTER && FILTER[0] === label; return { label, checked: String(on), style: 'height: 24px; padding: 0; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);') }; }),
+      closedHidden: !!labelGroup, isNoMatch: state === 'filter-empty',
+      columnsClip: 'overflow: hidden;' + (labelBoard ? ' clip-path: inset(0 round 0 var(--radius-card) var(--radius-card) 0);' : ''), collapsed: folded, hasCollapsed: !labelBoard,
+       isStatus, statusSwitcher: rawState === 'noWorkspaces', statusPlainTitle: isStatus && rawState !== 'noWorkspaces',
       isLoading: rawState === 'loading', skeletonRows: [62, 48, 70, 40, 56, 44].map((w) => ({ bar: 'height: 10px; width: ' + w + '%; border-radius: var(--radius-capsule); background: var(--fill-regular);' })),
       hasStatusMessage: Boolean(status), statusTitle: status ? status.title : '', statusHint: status ? status.hint : '',
       iconLayers: Boolean(status && status.icon === 'layers'), iconOffline: Boolean(status && status.icon === 'offline'), iconAlert: Boolean(status && status.icon === 'alert'),
@@ -719,15 +920,14 @@ class Component extends DCLogic {
       tabName: tab === 'tasks' ? 'Tasks' : tab === 'documents' ? 'Documents' : 'Designs',
       isPlaceholder: !onTasks && !isStatus, placeholderTitle: tab === 'documents' ? 'No Documents yet' : 'No Designs yet',
       placeholderHint: tab === 'documents' ? 'Documents are shared notes your Bots can read.' : 'Designs are generated by Bots and refined by members.',
-      hasTasks: onTasks && !isEmpty && !isStatus && !firstLoad, isEmpty, isList: onTasks && !isEmpty && !isStatus && !isBoard && !firstLoad, isFirstLoad: onTasks && firstLoad, isBoard, bulk, groups, folded, columns, filters,
+      hasTasks: onTasks && !isEmpty && !isStatus && !firstLoad, isEmpty, isList: onTasks && !isEmpty && !isStatus && !isBoard && !firstLoad && state !== 'filter-empty', isFirstLoad: onTasks && firstLoad, isBoard, bulk, groups, folded, columns, filters,
       openCount: (isBoard ? tasks.length : open) + ' open',
       mineChecked: String(mine), allChecked: String(!mine), mineSeg: seg(mine), allSeg: seg(!mine),
       listChecked: String(!isBoard), boardChecked: String(isBoard), listSeg: iconSeg(!isBoard), boardSeg: iconSeg(isBoard),
-      filterBtn: 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; background: transparent; color: var(--fg-muted);',
-      displayOpen, displayExpanded: String(displayOpen), displayRows, displayProps, popListSeg: popSeg(!isBoard), popBoardSeg: popSeg(isBoard),
-      displayBtn: 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; color: var(--fg); background: ' + (displayOpen ? 'var(--fill-selected)' : 'var(--fill-regular)') + ';',
-      labelChip: 'height: 20px; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px 0 6px; box-sizing: border-box; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 12px; color: var(--fg-muted); white-space: nowrap;',
-      metaChip: 'height: 20px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; box-sizing: border-box; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 12px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',
+      filterBtn: 'height: 26px; flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; background: transparent; color: var(--fg-muted);',
+      displayOpen, displayExpanded: String(displayOpen), displayRows, displayProps,
+      displayBtn: 'height: 26px; flex: none; margin-left: 4px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; color: var(--fg); background: ' + (displayOpen ? 'var(--fill-selected)' : 'var(--fill-regular)') + ';',
+      metaChip: 'height: 20px; display: inline-flex; align-items: center; gap: 4px; flex: none; margin-right: 4px; font-size: 12px; color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums;',
       bulkActions
     };
   }
