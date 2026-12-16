@@ -18,8 +18,8 @@ Unified interactive DecisionCard rendered inside Bot conversations, Inbox attent
 
 ## Variants
 
-- `question`: 1–3 quick option capsule buttons + free-text quoted reply.
-- `guardrail`: amber attention outline (`ring-status-attention-ring`), amber tint rule box (`bg-status-attention-dim`), terminal command block (`bg-surface-terminal`), and `"Open terminal"`, `"Decline with note…"`, `"Approve ⌘⏎"` actions.
+- `question`: 1–3 quick options as 32px `fill-faint` rows (`radius-row`, `fill-hover` on hover, no outline; decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)) + free-text quoted reply.
+- `guardrail`: amber attention outline (`ring-status-attention-ring`), neutral rule box (`bg-fill-faint`; the header and ring carry the alert, decision 0148), terminal command block (`bg-surface-terminal`), and `"Open terminal"`, `"Decline with note…"`, `"Approve ⌘⏎"` actions.
 - `error` (`failed`): danger header, failure summary, `"Tried so far"` bullet list, log link, and `"Cancel task"`, `"Try another approach…"`, `"Open terminal"` actions.
 - `delivery`: review summary, acceptance criteria checklist (filled green check for met, dashed circle for unverified), check chips, clickable QA screenshots/recordings thumbnail grid, authenticated live preview strip (`ready` | `unavailable` with reason | `asleep` with `"Wake and preview"`), clickable read-only change list (`+N −M`, `binary`/`oversized` markers, `"N more files"`), and `"Request changes…"`, `"Approve merge ⌘⏎"` (guarded against bare `Enter` under the main-branch Guardrail).
 - `setting`: inline Bot configuration prompt with secondary `"Later"` and primary confirm buttons.
@@ -44,11 +44,10 @@ Unified interactive DecisionCard rendered inside Bot conversations, Inbox attent
 
 - `surface-card`: default card background surface
 - `surface-card-dim`: stale/expired muted card surface and recessed inner wells
-- `surface-popover`: elevated secondary action capsule fill
+- `fill-regular` / `fill-strong`: secondary action capsule fill / hover, no outline or shadow (decision 0148)
 - `surface-terminal`: command preview well inside Guardrail cards
 - `line-hair`: hairline border and divider color
 - `status-attention-ring`: amber outline on open Guardrail cards
-- `status-attention-dim`: soft amber fill for Guardrail rule trigger banner
 - `fill-faint`: stale notice banner background
 - `fill-chip`: passive check/tag chip fill
 - `fg`: primary card text

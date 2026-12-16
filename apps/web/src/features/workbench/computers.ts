@@ -44,6 +44,8 @@ export interface Computer {
   approvalCode: string | undefined;
   /** Most recently read directory; undefined if never read. */
   directory: TerminalDirectory | undefined;
+  /** Last time the account's computer list saw it online (remote computers only); null if never. */
+  lastSeenAt?: Date | null | undefined;
   /** True when this environment is a managed Sigo Cloud environment. */
   isCloud?: boolean | undefined;
   /** Managed Cloud environment runtime state (`running`, `hibernated`, `waking`). */
@@ -159,6 +161,7 @@ export function useComputers(
           id: env.environmentId,
           name: env.name,
           online: env.state === "running" && !cloudUsage.data?.exhausted,
+          lastSeenAt: null,
         }))
     : [];
   const remotes = [...baseRemotes, ...extraCloudRemotes];
@@ -237,7 +240,7 @@ export function useComputers(
       approvalCode: undefined,
       directory: localDirectory,
     });
-  remotes.forEach(({ id, name, online }, index) => {
+  remotes.forEach(({ id, name, online, lastSeenAt }, index) => {
     const stream = remoteStreams[index];
     const inMain = id === remoteInMain;
     const cloudEnv = cloudById.get(id);
@@ -264,6 +267,7 @@ export function useComputers(
       status: resolvedStatus,
       approvalCode: stream?.approval?.waiting.code,
       directory,
+      lastSeenAt,
       ...(cloudEnv && {
         isCloud: true,
         cloudState: cloudEnv.state,

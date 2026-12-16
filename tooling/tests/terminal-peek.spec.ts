@@ -364,7 +364,9 @@ async function verifyNested(
       const child = page.getByRole("link", { name: /nested-helper/ });
       const nested = page.getByRole("dialog", { name: "nested-helper peek" });
       await expect(child).toBeVisible();
-      const indent = async (row: Locator) => (await row.boundingBox())?.x ?? 0;
+      // Rows span the sidebar; a nested row starts its title deeper (decision 0149).
+      const indent = async (row: Locator) =>
+        (await row.locator("[data-slot=inbox-title]").boundingBox())?.x ?? 0;
       expect(await indent(child)).toBeGreaterThan(await indent(helper));
       await openObserving(helper, peek);
       const before = await probe();

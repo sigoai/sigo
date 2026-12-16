@@ -135,9 +135,10 @@ test("desktop and local browser share one Host daemon for control arbitration an
     await seedTerminalKeyboardCalibration(page, new URL(localUrl.href).origin);
     await page.goto(localUrl.href);
     await expect(page.getByRole("region", { name: "Tab bar" })).toBeVisible({ timeout: 20_000 });
+    // An online computer's header names its status for screen readers only (decision 0149).
     await expect(
-      page.locator('[data-slot="computer-spaces"] [data-slot="status-dot"][title="Online"]'),
-    ).toBeVisible({ timeout: 20_000 });
+      page.locator('[data-slot="computer-spaces"]').getByText("Online", { exact: true }),
+    ).toBeAttached({ timeout: 20_000 });
 
     // Single writer for Inbox marks: marking read over loopback proto mux is reflected as read when desktop queries via Unix socket protocol.
     const loopbackOwner = await localOwnerFetch(join(root, "state"), localUrl.origin);

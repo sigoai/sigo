@@ -1,4 +1,5 @@
 // One conversation entry at phone size (IOSChat board, decisions 0089, 0094, 0102).
+import { chatToolGroupSummary } from "@sigo/conversations/headless";
 import { useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
@@ -19,6 +20,8 @@ const NOTICE_ICONS: Record<Notice["tone"], IconName> = {
   done: "checkmark-circle-outline",
   failed: "close-circle-outline",
   stopped: "pause-circle-outline",
+  hook: "flash-outline",
+  blocked: "ban-outline",
 };
 
 function Divider({ label, onPress }: { readonly label: string; readonly onPress?: () => void }) {
@@ -46,10 +49,10 @@ function NoticeRow({ notice }: { readonly notice: Notice }) {
   const color =
     notice.tone === "done"
       ? colors[statusColor("done")]
-      : notice.tone === "failed"
+      : notice.tone === "failed" || notice.tone === "blocked"
         ? colors.danger
         : colors.fgMuted;
-  const detail = [notice.detail, notice.time].filter(Boolean).join(" · ");
+  const detail = [notice.command, notice.detail, notice.time].filter(Boolean).join(" · ");
   return (
     <View accessibilityLabel={notice.text} className="gap-[4px]">
       <View className="flex-row items-center gap-[9px]">
@@ -174,8 +177,9 @@ export function ChatEntryView({
               {entry.command}
             </Text>
           </View>
+          {/* What it printed, cut at 8 lines (decision 0150). */}
           {entry.output && (
-            <Text numberOfLines={1} className="ml-[24px] text-label text-fg-subtle">
+            <Text numberOfLines={8} className="ml-[24px] font-mono text-label text-fg-subtle">
               {entry.output}
             </Text>
           )}
@@ -185,38 +189,35 @@ export function ChatEntryView({
       return <NoticeRow notice={entry} />;
     case "subagent":
       return <ChatSubagentGroup agent={entry.agent} onResult={onResult} inStream />;
-    case "work":
-      return (
-        <Folded label={entry.label}>
-          {entry.entries.map((inner) => (
-            <ChatEntryView
-              key={inner.id}
-              entry={inner}
-              onResult={onResult}
-              onOpenDiff={onOpenDiff}
-              readImage={readImage}
-            />
-          ))}
-        </Folded>
-      );
     case "compaction":
       return (
         <View className="gap-[8px]">
           <Divider
-            label={entry.time ? `Context compacted · ${entry.time}` : "Context compacted"}
+            label={[
+              "Context compacted",
+              entry.tokens && `from ${Math.round(entry.tokens / 1000)}k tokens`,
+              entry.time,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             onPress={() => setCompactionOpen(!compactionOpen)}
           />
           {compactionOpen && <Text className="text-body text-fg-muted">{entry.text}</Text>}
         </View>
       );
-    case "tools":
-      return (
+    case "tools": {
+      const rows = (
         <View className="-mx-[8px]">
           {entry.tools.map((tool) => (
             <ChatToolRow key={tool.id} tool={tool} onOpenDiff={onOpenDiff} />
           ))}
         </View>
       );
+      if (!entry.fold) return rows;
+      // A run of two or more calls is one line in its place, the same rule as web (decisions 0101, 0150).
+      const { label, outcome } = chatToolGroupSummary(entry.tools);
+      return <Folded label={outcome ? `${label} ${outcome}` : label}>{rows}</Folded>;
+    }
     case "plan":
       return (
         <Folded label={entry.current ? `${entry.label} · ${entry.current}` : entry.label}>

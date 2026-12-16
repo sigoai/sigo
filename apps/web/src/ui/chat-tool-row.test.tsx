@@ -26,21 +26,74 @@ describe("ChatToolRow", () => {
     expect(screen.getByText("Exit 1")).toHaveClass("text-danger");
   });
 
-  test("shows status on the kind icon, never as a mark at the end of the row", () => {
+  test("starts with its verb; a running call ends with a spinner, a failed one shows only its outcome in danger", () => {
     const row = (status: ChatTool["status"]) => {
+      const failed = status === "failed";
       const { container, unmount } = render(
-        <ChatToolRow tool={{ id: "c", kind: "command", label: "pnpm test", status }} />,
+        <ChatToolRow
+          tool={{
+            id: "c",
+            kind: "command",
+            label: status === "running" ? "Running" : "Ran",
+            command: "pnpm test",
+            status,
+            ...(failed && { outcome: "Exit 1", summary: "3 tests failed" }),
+          }}
+        />,
       );
-      // The chevron comes first; the kind icon (or the spinner in its place) second.
-      const icon = container.querySelectorAll("svg")[1]?.getAttribute("class") ?? "";
-      const dot = container.querySelector(".size-1\\.5");
+      // Decision 0148: no chevron or kind icon before the words.
+      // Wrapper, then the row, then its first part.
+      const line = container.firstElementChild?.firstElementChild;
+      const result = {
+        first: line?.firstElementChild?.textContent,
+        spinner: container.querySelector(".animate-spin") !== null,
+        // Decision 0151: the call's own words stay quiet.
+        commandDanger: screen.getByText("pnpm test").classList.contains("text-danger"),
+        dangers: [...container.querySelectorAll(".text-danger")].map((node) => node.textContent),
+      };
       unmount();
-      return { icon, dot };
+      return result;
     };
-    expect(row("running").icon).toContain("animate-spin");
-    expect(row("failed").icon).toContain("text-danger");
-    expect(row("done").icon).toContain("text-fg-muted");
-    expect(row("done").dot).toBeNull();
+    expect(row("running")).toEqual({
+      first: "Running",
+      spinner: true,
+      commandDanger: false,
+      dangers: [],
+    });
+    expect(row("failed")).toEqual({
+      first: "Ran",
+      spinner: false,
+      commandDanger: false,
+      dangers: ["Exit 1"],
+    });
+    expect(row("done")).toEqual({
+      first: "Ran",
+      spinner: false,
+      commandDanger: false,
+      dangers: [],
+    });
+  });
+
+  test("puts a failure's outcome after the command, or after the summary of any other call", () => {
+    const words = (tool: ChatTool) => {
+      const { container, unmount } = render(<ChatToolRow tool={tool} />);
+      const text = container.firstElementChild?.firstElementChild?.textContent;
+      unmount();
+      return text;
+    };
+    const failed = { id: "c", status: "failed", outcome: "Exit 1" } as const;
+    expect(
+      words({
+        ...failed,
+        kind: "command",
+        label: "Ran",
+        command: "pnpm test",
+        summary: "3 tests failed",
+      }),
+    ).toBe("Ranpnpm testExit 1 · 3 tests failed, failed");
+    expect(
+      words({ ...failed, kind: "file", label: "Read", summary: "a.ts", outcome: "File not found" }),
+    ).toBe("Reada.ts · File not found, failed");
   });
 
   test("cuts a long body at twelve lines until Show all", () => {

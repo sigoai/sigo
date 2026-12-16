@@ -3,7 +3,7 @@
 # Component · ChatAgentSettings chat agent settings (ChatAgentSettings)
 
 - Source: [ChatAgentSettings.dc.html](../ChatAgentSettings.dc.html)
-- Source hash: `sha256:9bec427e68242553`
+- Source hash: `sha256:b83412f76e2b8f53`
 - Page title: Component · Chat agent settings
 - Group: Shared components
 - Preview size: 640 × 600

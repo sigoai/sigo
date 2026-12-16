@@ -144,9 +144,11 @@ test("Space 行显示所在检出的分支和 ↓N，切分支、cwd 变化后�
 
     // Repository Space: checkout branch and behind 2; on-disk worktree has no Space, so sidebar shows only these Spaces.
     const sigo = row(sidebar, "sigo");
-    await expect(sigo.locator('[data-slot="space-branch"]')).toHaveText("main", {
+    await expect(sigo).toHaveAttribute("data-branch", "main", {
       timeout: 20_000,
     });
+    // The default branch is left out of the row (decision 0149); other branches show.
+    await expect(sigo.locator('[data-slot="space-branch"]')).toHaveCount(0);
     await expect(sigo.locator('[data-slot="space-behind"]')).toHaveText("↓2");
     await expect(sigo.locator('[data-slot="space-behind"]')).toHaveAttribute(
       "title",

@@ -82,9 +82,11 @@ export {
   useChatBackground,
   type ChatBackgroundItem,
 } from "./chat-background.ts";
-export { mentionParts, sentImages } from "./chat-attachments.ts";
-export { shortDuration, startsTurn, toChatEntries, workedFor } from "./chat-entries.ts";
-export { chatStep } from "./chat-step.ts";
+export { mentionParts, sentImages } from "../display/chat-attachments.ts";
+export { shortDuration, startsTurn, toChatEntries, workedFor } from "../display/chat-entries.ts";
+export { undoMessage } from "../display/chat-changes.ts";
+export { chatToolGroupSummary, splitLiveRun } from "../display/chat-groups.ts";
+export { chatStep } from "../display/chat-step.ts";
 export {
   chatAnswerKeys,
   chatAsked,

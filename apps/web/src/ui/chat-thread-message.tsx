@@ -1,10 +1,11 @@
 import { mentionParts, sentImages, type ChatEntry } from "@sigo/conversations/headless";
-import { Copy, File, ImageIcon } from "lucide-react";
+import { Check, Copy, File, ImageIcon } from "lucide-react";
 import type * as React from "react";
 
 import type { EntryRenderers } from "./chat-thread-types.ts";
 import type { ChatToolOpen } from "./chat-tool-row.tsx";
 import { cn } from "./lib/utils.ts";
+import { useCopied } from "./use-copied.ts";
 
 /**
  * A message's time and Copy (decision 0102), shown while the message is hovered or holds focus. The row keeps its
@@ -159,24 +160,31 @@ export function MessageActions({
   /** `end` under the user's bubble (time first), `start` under the agent's message (Copy first). */
   side: "start" | "end";
 }) {
+  const [copied, copy] = useCopied();
   if (!time && !onCopy) return null;
   const timeLabel = time && <span className="px-1.5">{time}</span>;
   return (
     <div
       data-slot="message-actions"
       className={cn(
-        "flex h-6 items-center gap-0.5 text-caption text-fg-subtle opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100",
+        "flex h-7 items-center gap-0.5 text-label text-fg-subtle opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100",
+        // The check keeps the row shown until it goes back to Copy.
+        copied && "opacity-100",
         side === "end" && "flex-row-reverse",
       )}
     >
       {onCopy && (
         <button
           type="button"
-          aria-label="Copy message"
-          onClick={() => onCopy(text)}
-          className="flex size-6 cursor-pointer items-center justify-center rounded-row border-0 bg-transparent p-0 text-fg-subtle hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+          aria-label={copied ? "Copied" : "Copy message"}
+          onClick={() => copy(() => onCopy(text))}
+          className="flex size-7 cursor-pointer items-center justify-center rounded-row border-0 bg-transparent p-0 text-fg-subtle transition-colors hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
         >
-          <Copy aria-hidden="true" className="size-3" strokeWidth={1.5} />
+          {copied ? (
+            <Check aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
+          ) : (
+            <Copy aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+          )}
         </button>
       )}
       {timeLabel}

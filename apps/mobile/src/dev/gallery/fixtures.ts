@@ -308,7 +308,7 @@ export const CHAT_THREAD_SUBAGENTS = [
       tools: [
         { id: "r1", label: "Read", summary: "ChatThread.tsx", status: "done" },
         { id: "r2", label: "Read", summary: "IOSChat.dc.html", status: "done" },
-        { id: "r3", label: "rg -n toolRow", summary: "6 matches", status: "done", mono: true },
+        { id: "r3", label: "Ran", command: "rg -n toolRow", summary: "6 matches", status: "done" },
         { id: "r4", label: "Read", summary: "ChatComposer.tsx", status: "done" },
       ],
       result: "No mismatches in the tool rows.",

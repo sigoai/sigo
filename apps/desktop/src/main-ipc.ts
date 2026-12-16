@@ -9,7 +9,11 @@ import { clipboardFileId, terminalClipboardMode } from "./clipboard-files.ts";
 import { computerServiceActionSchema } from "./computer-service.ts";
 import { registerDaemonProtoIpc } from "./daemon-ipc.ts";
 import { externalLinkTarget } from "./external-links.ts";
-import { openLocalFileInEditor, revealLocalFileInFolder } from "./local-file-actions.ts";
+import {
+  openLocalFileInEditor,
+  openLocalFolder,
+  revealLocalFileInFolder,
+} from "./local-file-actions.ts";
 import { accountChannels, loginItemChannels, relayChannels } from "./main-constants.ts";
 import type { WorkbenchIpcGuard } from "./main-ipc-guard.ts";
 import type { DesktopServices, DesktopWindow } from "./main-services.ts";
@@ -153,6 +157,10 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
   ipcMain.handle("desktop-file-reveal", (event, rawPath: unknown) => {
     guard.assertWorkbench(event);
     return revealLocalFileInFolder(rawPath, shell);
+  });
+  ipcMain.handle("desktop-folder-open", (event, rawPath: unknown) => {
+    guard.assertWorkbench(event);
+    return openLocalFolder(rawPath, shell);
   });
   ipcMain.handle(accountChannels.state, (event) => {
     guard.assertWorkbench(event);

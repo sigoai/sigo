@@ -65,7 +65,7 @@ const FORBIDDEN_CONTENT_RULES = [
     label: "dangerous sandbox override",
     pattern: new RegExp(["danger-", "full-access"].join("")),
     // Chat names Codex's profile as a choice the user can pick (decision 0114); nothing runs with it by default.
-    allow: [/^contexts\/conversations\/src\/server\/codex-settings\.ts$/],
+    allow: [/^contexts\/conversations\/src\/server\/agents\/codex\/codex-settings\.ts$/],
   },
 ];
 

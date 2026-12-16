@@ -11,11 +11,11 @@ The conversation's background work above the composer: background subagents, bac
 
 - Root: `section` named `Background work`, margin 0 / 12 / 8, flat like the task board: `surface-card`, a 1px inset `line-hair` ring, `radius-card`, no elevation, text 14 / 22 (`body-lg`). It rises in with the first item and leaves with the last (`presence.rise`).
 - Row (one `li` per item, padding 0 / 12; from the second on, a `line-hair` divider inset 12px on both sides, `INSET_GROUP_DIVIDER_CLASS`): a `button` padded 8 / 0 with two lines 2px apart, and for a failed item a 24px round dismiss button beside it (`×`, `fg-subtle`, `fill-hover` on hover).
-  - Line 1 (22px, gap 8): the bare 14px mark (subagent, terminal or monitor, `fg-subtle`; `danger` when failed), the name in `fg` 600 (the subagent's type, `Command`, or `Monitor`), the description in `fg-muted`, truncated, then the facts in 12px `fg-subtle` with tabular figures (`danger` when failed), a 6px `status-active` dot while it runs, a 12px `status-done` check once finished, and a 10px chevron (none on a failed row).
-  - Line 2: the latest action in 12 / 18 mono `fg-subtle`, truncated, indented 22px under the name: a subagent's latest call (`Bash sed -n 20,30p …`), a command, a monitor's script, or how it failed.
+  - Line 1 (22px, gap 8): no mark (decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)); the name in `fg` 500 (the subagent's type, `Command`, or `Monitor`), the description in the lighter `fg-subtle`, truncated, then the facts in 12px `fg-subtle` with tabular figures (`danger` when failed), a 12px `fg-subtle` spinner while it runs, a 12px `status-done` check once finished, and a 10px chevron (none on a failed row).
+  - Line 2: the latest action in 12 / 18 mono `fg-subtle`, truncated, under the name: a subagent's latest call (`Bash sed -n 20,30p …`), a command, a monitor's script, or how it failed.
   - Open: the row's details under it, 8px from the next divider: a subagent's nested tools and result (as its group opens to), or a command's or monitor's code surface and footer (as its tool row opens to).
-- Folded: with three or more running items, one 36px summary `button` (padding 0 / 12, gap 10): a 16px box holding the running dot, `N running in the background` in `fg` 500 and a chevron pointing up. Open, the chevron points down and the rows follow under a divider, at most 176px tall (about three rows), the rest scrolling.
-- `ChatBackgroundStartRow`: the stream's row where a background subagent started, a 28px tool row (12px, `radius-row`): chevron, the 13px subagent mark in `fg-subtle`, `Started in background` in `fg-muted`, `<type> · <task>` in `fg-subtle`, truncated, and the running dot while it runs. It opens to the subagent's nested tools and result.
+- Folded: with three or more running items, one 36px summary `button` (padding 0 / 12, gap 10): `N running in the background` in `fg` 500, a 12px spinner and a chevron pointing up. Open, the chevron points down and the rows follow under a divider, at most 176px tall (about three rows), the rest scrolling.
+- `ChatBackgroundStartRow`: the stream's row where a background subagent started, a tool line (14 / 20 `fg-subtle`, words first): `Started in background` (`danger` when it failed), `<type> · <task>`, truncated, a spinner while it runs and the chevron. It opens to the subagent's nested tools and result.
 
 ## Variants
 
@@ -52,12 +52,11 @@ Only `status=open` with `activity` agents or collapsed draws the strip; the othe
 - `surface-card`: strip fill
 - `line-hair`: ring and row dividers
 - `radius-card`: strip corners
-- `radius-capsule`: running dot, dismiss button
+- `radius-capsule`: dismiss button
 - `radius-row`: stream row
 - `fg`: name, summary row text
 - `fg-muted`: description, `Started in background`
-- `fg-subtle`: marks, facts, latest action, chevrons, dismiss icon
-- `status-active`: running dot
+- `fg-subtle`: descriptions, facts, latest action, spinners, chevrons, dismiss icon
 - `status-done`: finished check
 - `danger`: failed mark and `Failed`
 - `fill-hover`: dismiss hover, open stream row
@@ -75,7 +74,7 @@ Only `status=open` with `activity` agents or collapsed draws the strip; the othe
 - Do not put a background subagent's live progress back in the turn's calls; the stream keeps one row where it started.
 - Do not show work that ended before the thread saw it run, and do not take a failed row away on a timer.
 - Do not count finished or failed rows toward folding.
-- Do not write literal color values; the running dot goes through `statusTone`.
+- Do not write literal color values; the finished check goes through `statusTone`.
 
 ## Deviations
 

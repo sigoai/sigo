@@ -555,16 +555,17 @@ test.describe("Web repository projection through the Host daemon", () => {
     await linked.confirmDevices(page);
     const evidence = process.env.SIGO_EVIDENCE_DIR ?? root;
 
-    // Both Spaces sit in the main checkout: each shows branch and ↓N; worktrees on disk without a Space no longer render child rows (SIGO-198).
+    // Both Spaces sit in the main checkout: each shows ↓N and leaves out its default branch (decision 0149); worktrees on
+    // disk without a Space no longer render child rows (SIGO-198).
     const spaces = page.locator('[data-slot="sidebar-spaces"]');
     const current = spaceRow(spaces, "beta").first();
-    await expect(current.locator('[data-slot="space-branch"]')).toHaveText("main", {
-      timeout: 30_000,
-    });
+    await expect(current).toHaveAttribute("data-branch", "main", { timeout: 30_000 });
+    await expect(current.locator('[data-slot="space-branch"]')).toHaveCount(0);
     await expect(current.locator('[data-slot="space-behind"]')).toHaveText("↓1");
     await expect(spaces.locator('[data-slot="worktree-row"]')).toHaveCount(0);
     const two = spaceRow(spaces, "beta-two");
-    await expect(two.locator('[data-slot="space-branch"]')).toHaveText("main");
+    await expect(two).toHaveAttribute("data-branch", "main");
+    await expect(two.locator('[data-slot="space-branch"]')).toHaveCount(0);
     await expect(two.locator('[data-slot="space-behind"]')).toHaveText("↓1");
     // Web opens one computer per page: no "Filter by computer" control.
     await expect(
@@ -578,9 +579,10 @@ test.describe("Web repository projection through the Host daemon", () => {
         name: "Status bar",
       }),
     ).toHaveCount(0);
+    // An online computer's header names its status for screen readers only (decision 0149).
     await expect(
-      spaces.locator('[data-slot="computer-spaces"] [data-slot="status-dot"]').first(),
-    ).toHaveAttribute("title", "Online");
+      spaces.locator('[data-slot="computer-spaces"]').first().getByText("Online", { exact: true }),
+    ).toBeAttached();
     await expect(page.locator('[data-slot="pane-card"]').first()).toContainText("beta · main");
     await page.screenshot({
       path: join(evidence, "web-space-repository.png"),

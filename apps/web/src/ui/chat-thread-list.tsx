@@ -102,7 +102,7 @@ export function ChatMessageList({
       >
         {/* mt-auto pins messages to the bottom while still allowing scrolling to the top when content overflows.
             The list scrolls edge to edge; its content is one centred column, at most 720 with gutters (decision 0096). */}
-        <div className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-5 px-5 pt-5 pb-4 text-body-xl">
+        <div className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-4 px-5 pt-5 pb-4 text-body-xl">
           {loadingOlder && (
             <div
               role="status"

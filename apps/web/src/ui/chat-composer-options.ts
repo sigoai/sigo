@@ -53,6 +53,8 @@ export interface ChatComposerOptions {
    * and comes back when a composer with the same key mounts, such as after switching tabs.
    */
   draftKey?: string | undefined;
+  /** Starts with the `+` menu open, as the ChatComposer board's `plus` state draws it (Gallery). */
+  plusMenuOpen?: boolean | undefined;
 }
 
 /** Props the composer uses from the surrounding thread (a waiting request, or a refused send reason). */

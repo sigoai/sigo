@@ -527,6 +527,8 @@ describe("PaneChatBody", () => {
     expect(figure.querySelector("pre")?.textContent).toBe("const x = 1;");
     fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("const x = 1;"));
+    // Copied shows on the button itself, not in a toast (decision 0148).
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy());
     expect(document.querySelector("script")).toBeNull();
     expect(document.querySelector("img")).toBeNull();
     expect(screen.getByText("leak")).toBeTruthy();
