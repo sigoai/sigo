@@ -2394,6 +2394,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "libc",
+ "proptest",
  "serde",
  "serde_json",
  "sha2",
