@@ -20,6 +20,43 @@ export function workspacesErrorStatus(error: unknown, online: boolean): Workspac
   return problem === "unreachable" && !online ? "offline" : "loadError";
 }
 
+export function resolveWorkspacesViewStatus({
+  hasActiveWorkspace,
+  paused,
+  isError,
+  error,
+  online,
+  isSuccess,
+}: {
+  readonly hasActiveWorkspace: boolean;
+  readonly paused: boolean;
+  readonly isError: boolean;
+  readonly error: unknown;
+  readonly online: boolean;
+  readonly isSuccess: boolean;
+}): WorkspacesStatusKind | undefined {
+  if (hasActiveWorkspace) return undefined;
+  if (paused) return "offline";
+  if (isError) return workspacesErrorStatus(error, online);
+  return isSuccess ? "noWorkspaces" : undefined;
+}
+
+export function applyWorkspaceRoleOverride<
+  T extends { readonly id: string; readonly role: string; readonly membersCanInvite: boolean },
+>(
+  base: T | undefined,
+  override: { readonly workspaceId: string; readonly role: T["role"] } | undefined,
+) {
+  if (!base || !override || override.workspaceId !== base.id || override.role === base.role) {
+    return base;
+  }
+  return {
+    ...base,
+    role: override.role,
+    canInvite: override.role === "owner" || (override.role === "member" && base.membersCanInvite),
+  };
+}
+
 const COPY: Record<WorkspacesStatusKind, { title: string; hint: string; icon: ReactNode }> = {
   noWorkspaces: {
     title: "Create your first Workspace",

@@ -276,6 +276,7 @@ describe("createTasksWorkspaceModule", () => {
       ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
 
       // API/Bot create (`descriptionSource: "markdown"`) may supply initial descriptionMarkdown + reserved fields.
+      const link = "sigo://explainer/01941234-5678-7abc-8def-0123456789ab";
       const created2 = await h.kernel.executeMutation({
         accountId: "owner-1",
         mutationId: "m-2",
@@ -287,13 +288,11 @@ describe("createTasksWorkspaceModule", () => {
           ownerId: "owner-1",
           dueDate: "2026-12-20",
           descriptionSource: "markdown",
-          descriptionMarkdown:
-            "- [ ] Acceptance check [Sensitive diagram](sigo://explainer/01941234-5678-7abc-8def-0123456789ab)",
+          descriptionMarkdown: `- [ ] Acceptance check [Sensitive diagram](${link})`,
           parentTaskId: "task-1",
         },
       });
-      const parsed2 = createTaskResultSchema.parse(created2.result);
-      expect(parsed2.task).toMatchObject({
+      expect(createTaskResultSchema.parse(created2.result).task).toMatchObject({
         number: 2,
         identifier: "PAY-2",
         statusId: "status_planned",
@@ -301,8 +300,7 @@ describe("createTasksWorkspaceModule", () => {
         ownerId: "owner-1",
         dueDate: "2026-12-20",
         descriptionSource: "markdown",
-        descriptionMarkdown:
-          "- [ ] Acceptance check [Private Explainer](sigo://explainer/01941234-5678-7abc-8def-0123456789ab)",
+        descriptionMarkdown: `- [ ] Acceptance check [Private Explainer](${link})`,
         projectId: null,
         parentTaskId: "task-1",
       });

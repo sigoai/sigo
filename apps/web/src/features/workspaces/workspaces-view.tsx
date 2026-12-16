@@ -65,10 +65,10 @@ import {
   type WorkspaceSettingsPage,
 } from "./workspaces-links.ts";
 import {
-  workspacesErrorStatus,
+  applyWorkspaceRoleOverride,
+  resolveWorkspacesViewStatus,
   WorkspacesLoading,
   WorkspacesStatus,
-  type WorkspacesStatusKind,
 } from "./workspaces-status.tsx";
 import { WorkspacesTasksSyncGate } from "./workspaces-tasks-sync-gate.tsx";
 
@@ -215,20 +215,7 @@ function SignedInWorkspacesView({
   }
 
   const baseWorkspace = detail.data && detail.data.id === current?.id ? detail.data : current;
-  const effectiveLiveRole =
-    baseWorkspace && liveRoleOverride?.workspaceId === baseWorkspace.id
-      ? liveRoleOverride.role
-      : undefined;
-  const activeWorkspace =
-    baseWorkspace && effectiveLiveRole && effectiveLiveRole !== baseWorkspace.role
-      ? {
-          ...baseWorkspace,
-          role: effectiveLiveRole,
-          canInvite:
-            effectiveLiveRole === "owner" ||
-            (effectiveLiveRole === "member" && baseWorkspace.membersCanInvite),
-        }
-      : baseWorkspace;
+  const activeWorkspace = applyWorkspaceRoleOverride(baseWorkspace, liveRoleOverride);
   const linkedDocument = resource?.kind === "document" ? resource : undefined;
   const projectReference = resource?.kind === "project" ? resource.id : undefined;
   const showDocuments = Boolean(linkedDocument || (!resource && tab === "documents"));
@@ -243,15 +230,14 @@ function SignedInWorkspacesView({
         : "Tasks";
   const members = membersQuery.data ?? [];
   const paused = workspaces.fetchStatus === "paused";
-  const status: WorkspacesStatusKind | undefined = activeWorkspace
-    ? undefined
-    : paused
-      ? "offline"
-      : workspaces.isError
-        ? workspacesErrorStatus(workspaces.error, onlineManager.isOnline())
-        : workspaces.isSuccess && !activeWorkspace
-          ? "noWorkspaces"
-          : undefined;
+  const status = resolveWorkspacesViewStatus({
+    hasActiveWorkspace: Boolean(activeWorkspace),
+    paused,
+    isError: workspaces.isError,
+    error: workspaces.error,
+    online: onlineManager.isOnline(),
+    isSuccess: workspaces.isSuccess,
+  });
 
   const content = (
     <div data-slot="workspaces-view" className="workspaces-view flex-1">
