@@ -17,6 +17,7 @@ import {
 } from "../contract/task-labels.ts";
 import { taskLabelNameKey } from "../domain/task-labels.ts";
 import { readTaskLabels, writeTaskLabelLifecycle } from "./task-label-records.ts";
+import { recordTaskLabelRestore } from "./task-label-restore-undo.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 
 function readLabel(labels: readonly TaskLabelRow[], id: string): TaskLabelRow {
@@ -125,18 +126,28 @@ export function handleRestoreTaskLabel(
     label.archivedAt === null
       ? label
       : writeTaskLabelLifecycle(ctx, { ...label, archivedAt: null });
+  const restoredFromArchivedAt =
+    taskId && labelOperationId && label.archivedAt !== null ? label.archivedAt : undefined;
   if (taskId !== undefined) {
     applyTaskUpdate(
       ctx,
       { id: taskId, addLabelIds: [id], labelOperationId },
       {
+        ...(restoredFromArchivedAt !== undefined && { guardLabelId: id }),
         onLabelChanges: (changes) => {
           labelChanges = changes;
         },
       },
     );
   }
-  return { label: restored, ...(labelOperationId && labelChanges && { labelChanges }) };
+  if (labelOperationId && restoredFromArchivedAt !== undefined) {
+    recordTaskLabelRestore(ctx, labelOperationId, id, restoredFromArchivedAt);
+  }
+  return {
+    label: restored,
+    ...(labelOperationId && labelChanges && { labelChanges }),
+    ...(restoredFromArchivedAt !== undefined && { restoredFromArchivedAt }),
+  };
 }
 
 export function handleUndoTaskLabelLifecycle(

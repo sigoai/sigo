@@ -9,7 +9,11 @@ import {
   type TaskLabelRow,
   type TaskLabelChanges,
 } from "../contract/task-labels.ts";
-import { planTaskLabelEdits, type TaskLabelDiff } from "../domain/task-label-diff.ts";
+import {
+  diffTaskLabelAssignments,
+  planTaskLabelEdits,
+  type TaskLabelDiff,
+} from "../domain/task-label-diff.ts";
 import { resolveTaskLabels } from "../domain/task-labels.ts";
 import {
   readTaskLabelGroups,
@@ -30,6 +34,7 @@ export interface TaskLabelBatchPlan {
 }
 
 export interface TaskLabelWriteOptions {
+  readonly guardLabelId?: string | undefined;
   readonly onLabelChanges?: ((changes: TaskLabelChanges) => void) | undefined;
   readonly batch?: TaskLabelBatchPlan | undefined;
   readonly skippedLabels?: SkippedTaskLabel[] | undefined;
@@ -45,7 +50,7 @@ export function applyTaskLabelDiff(
   task: { readonly id: string; readonly identifier: string },
   currentIds: readonly string[],
   input: LabelDiff,
-  { onLabelChanges, batch, skippedLabels }: TaskLabelWriteOptions = {},
+  { onLabelChanges, guardLabelId, batch, skippedLabels }: TaskLabelWriteOptions = {},
 ): string[] | null {
   if (!batch && !input.addLabelIds?.length && !input.removeLabelIds?.length) return null;
 
@@ -83,6 +88,7 @@ export function applyTaskLabelDiff(
   return writeTaskLabelAssignments(ctx, task.id, currentIds, nextIds, labels, {
     operationId: input.labelOperationId,
     onLabelChanges,
+    guardLabelId,
     taskRef: batch && task.identifier,
   });
 }
@@ -96,6 +102,7 @@ export function writeTaskLabelAssignments(
   labels: ReadonlyMap<string, TaskLabelRow>,
   options?: {
     readonly operationId?: string | undefined;
+    readonly guardLabelId?: string | undefined;
     readonly taskRef?: string | undefined;
     readonly onLabelChanges?: ((changes: TaskLabelChanges) => void) | undefined;
   },
@@ -109,13 +116,15 @@ export function writeTaskLabelAssignments(
         : TASK_LABEL_LIMIT_MESSAGE,
     );
   }
-  const next = new Set(nextIds);
-  const current = new Set(currentIds);
-  const removed = currentIds.filter((id) => !next.has(id));
-  const added = nextIds.filter((id) => !current.has(id));
-  if (removed.length === 0 && added.length === 0) return null;
-  const changes = { added, removed };
-  recordTaskLabelWrites(ctx, taskId, currentIds, nextIds, changes, labels, options?.operationId);
+  const changes = diffTaskLabelAssignments(currentIds, nextIds);
+  const { added, removed } = changes;
+  if (added.length || removed.length || options?.guardLabelId) {
+    recordTaskLabelWrites(ctx, taskId, currentIds, nextIds, changes, labels, {
+      operationId: options?.operationId,
+      guardLabelId: options?.guardLabelId,
+    });
+  }
+  if (!added.length && !removed.length) return null;
   for (const id of removed) {
     ctx.tx.run("DELETE FROM task_label_assignments WHERE task_id = ? AND label_id = ?", taskId, id);
   }

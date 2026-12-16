@@ -1,5 +1,6 @@
 import {
   buildTaskLabelIndex,
+  taskLabelMembership,
   compareGroupedTaskLabels,
   type TaskCategoryGroup,
   type TaskLabelGroupRow,
@@ -38,20 +39,23 @@ function groupTasksByLabel(
     if (bucket) bucket.push(task);
     else buckets.set(labelId, [task]);
   }
-  // Match each Task once per resolved label. Merged references can resolve to the same label.
-  const assigned = new Set<string>();
   for (const group of groups) {
     if (group.isClosed && !showCompleted) continue;
     for (const task of group.tasks) {
-      assigned.clear();
-      for (const id of task.labelIds) {
-        const label = index.get(id);
-        if (label && (!scope || label.groupId === scope.id) && !assigned.has(label.id)) {
-          assigned.add(label.id);
-          add(label.id, task);
-        }
+      const ids = task.labelIds;
+      // A single reference can use the same canonical index without allocating a membership set.
+      const only = ids.length === 1 ? index.get(ids[0] ?? "") : undefined;
+      if (ids.length === 1) {
+        add(only && (!scope || only.groupId === scope.id) ? only.id : null, task);
+        continue;
       }
-      if (assigned.size === 0) add(null, task);
+      let assigned = false;
+      for (const id of taskLabelMembership(ids, index)) {
+        if (typeof id !== "string" || (scope && index.get(id)?.groupId !== scope.id)) continue;
+        add(id, task);
+        assigned = true;
+      }
+      if (!assigned) add(null, task);
     }
   }
 
@@ -95,6 +99,7 @@ export function useTaskLabelSections(
   showCompleted: boolean,
   includeEmpty: boolean,
 ) {
+  // Retain the 10,000-Task partition across focus and scroll updates from TanStack Virtual.
   return useMemo(
     () =>
       enabled

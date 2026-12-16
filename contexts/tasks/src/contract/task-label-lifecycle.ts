@@ -43,9 +43,11 @@ export const taskLabelLifecycleResultSchema: z.ZodObject<{
   label: typeof taskLabelRowSchema;
   taskCount: z.ZodOptional<z.ZodNumber>;
   labelChanges: z.ZodOptional<typeof taskLabelChangesSchema>;
+  restoredFromArchivedAt: z.ZodOptional<z.ZodNumber>;
 }> = z.object({
   label: taskLabelRowSchema,
   taskCount: z.number().int().nonnegative().optional(),
   labelChanges: taskLabelChangesSchema.optional(),
+  restoredFromArchivedAt: z.number().int().nonnegative().optional(),
 });
 export type TaskLabelLifecycleResult = z.infer<typeof taskLabelLifecycleResultSchema>;

@@ -64,7 +64,10 @@ function canRestoreName(session: WorkspaceSyncSession, nameKey: string): boolean
 export function restoreTaskLabelOptimistically(
   session: WorkspaceSyncSession,
   input: z.input<typeof restoreTaskLabelInputSchema>,
-  onLabelChanges?: (changes: TaskLabelChanges | undefined) => void,
+  onLabelChanges?: (
+    changes: TaskLabelChanges | undefined,
+    result: TaskLabelLifecycleResult,
+  ) => void,
 ): Promise<TaskLabelLifecycleResult> {
   const { id, taskId, name } = input;
   const now = Date.now();
@@ -108,7 +111,7 @@ export function restoreTaskLabelOptimistically(
     })
     .then(({ result }) => {
       const parsed = taskLabelLifecycleResultSchema.parse(result);
-      onLabelChanges?.(parsed.labelChanges);
+      onLabelChanges?.(parsed.labelChanges, parsed);
       return parsed;
     });
 }

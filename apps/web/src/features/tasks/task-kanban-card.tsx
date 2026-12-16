@@ -1,13 +1,12 @@
 import {
   classifyTaskDueDate,
   shouldShowDueDateInRow,
-  resolveTaskLabels,
   type SubTaskProgress,
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { Calendar as CalendarIcon } from "lucide-react";
-import type { DragEventHandler, ReactNode } from "react";
+import { useState, type DragEventHandler, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
@@ -17,8 +16,7 @@ import {
   TaskPriorityIcon,
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
-import { TaskLabelChip } from "./task-label-chip.tsx";
-import { MoreTaskLabels, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
+import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import { TaskStatusPicker } from "./task-pickers.tsx";
 
@@ -59,11 +57,7 @@ export function TaskKanbanCard({
     task.dueDate && shouldShowDueDateInRow(task.dueDate, now)
       ? formatShortDueDate(task.dueDate)
       : null;
-  const assigned = labels
-    ? resolveTaskLabels(task.labelIds, labels.byId, labels.groups).filter(
-        ({ id }) => id !== excludedLabelId,
-      )
-    : [];
+  const [labelsOpen, setLabelsOpen] = useState(false);
   return (
     <article
       draggable={canMutate}
@@ -103,17 +97,36 @@ export function TaskKanbanCard({
           event.preventDefault();
           onOpen();
         }}
+        aria-keyshortcuts={canMutate && labels ? "L" : undefined}
+        onKeyDown={(event) => {
+          if (
+            canMutate &&
+            labels &&
+            event.key.toLowerCase() === "l" &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            setLabelsOpen(true);
+          }
+        }}
         className="line-clamp-2 text-body font-medium text-fg no-underline outline-none before:absolute before:inset-0 before:rounded-inner before:content-[''] focus-visible:before:ring-2 focus-visible:before:ring-line-focus"
       >
         {task.title}
       </a>
-      {assigned.length > 0 && (
-        <div className="relative z-10 flex flex-wrap items-center gap-1">
-          {assigned.slice(0, 3).map((label) => (
-            <TaskLabelChip key={label.id} label={label} />
-          ))}
-          {assigned.length > 3 && <MoreTaskLabels labels={assigned.slice(3)} />}
-        </div>
+      {labels && (
+        <TaskLabelControls
+          task={task}
+          labels={labels}
+          mode="card"
+          canMutate={canMutate}
+          excludedLabelId={excludedLabelId}
+          open={labelsOpen}
+          onOpenChange={setLabelsOpen}
+        />
       )}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         <SubTaskProgressChip

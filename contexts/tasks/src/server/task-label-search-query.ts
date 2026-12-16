@@ -35,8 +35,7 @@ export function handleSearchTaskLabelsQuery(
   for (const label of labels) {
     if (!isCanonicalTaskLabel(label) || label.archivedAt !== null) continue;
     const groupName = label.groupId === null ? undefined : groups.get(label.groupId);
-    const match =
-      matchText(query, label.name) ?? (groupName ? matchText(query, groupName) : undefined);
+    const match = matchText(query, label.name);
     if (match)
       matches.push({
         labelId: label.id,

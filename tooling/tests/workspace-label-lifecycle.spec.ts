@@ -116,12 +116,27 @@ async function verifyLifecycle(browser: Browser, platform: ProjectPlatform) {
     await search.press("Escape");
     await expect(page.getByRole("button", { name: "Refunds", exact: true })).toHaveCount(2);
     await page.locator('[data-slot="task-toast"]').getByRole("button", { name: /^Undo/ }).click();
-    await expect(page.getByRole("button", { name: "Refunds", exact: true })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Refunds (archived)", exact: true })).toHaveCount(
+      1,
+    );
+    await openPicker(linked);
+    await search.fill("Refunds");
+    await restore.click();
+    await search.press("Escape");
+    const undoRestore = page
+      .locator('[data-slot="task-toast"]')
+      .getByRole("button", { name: /^Undo/ });
+    await undoRestore.click();
+    await expect(page.getByRole("button", { name: "Refunds (archived)", exact: true })).toHaveCount(
+      1,
+    );
+
     await openPicker(other);
-    await expect(picker.getByRole("option", { name: "Refunds", exact: true })).toBeVisible();
-    await picker.getByRole("option", { name: "Refunds", exact: true }).click();
+    await search.fill("Refunds");
+    await restore.click();
     await search.press("Escape");
     await expect(page.getByRole("button", { name: "Refunds", exact: true })).toHaveCount(2);
+    await expect(other).toBeFocused();
 
     await openSettings();
     await action("Refunds", "Delete");

@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 
 import {
   LIST_TASK_EVENTS_QUERY,
+  SEARCH_TASK_LABELS_QUERY,
   resolveTaskLabels,
   taskLabelRowSchema,
   taskRowSchema,
@@ -82,6 +83,8 @@ async function fixture() {
     },
     broadcasts,
     events,
+    searchLabels: (query: string) =>
+      kernel.query({ accountId: "member", type: SEARCH_TASK_LABELS_QUERY, payload: query }),
     snapshot,
     tasks,
     effective,
@@ -300,6 +303,121 @@ it("counts archived labels against the Workspace restore limit", async () => {
     await expect(f.mutate("taskLabels.restore", { id: "triage" })).rejects.toThrow(
       "This Workspace has 500 labels, the most it can have.",
     );
+  } finally {
+    f.store.close();
+  }
+});
+
+it("undoes the original archive date and all picker assignments together", async () => {
+  const f = await fixture();
+  try {
+    await f.createLabel("triage", "Triage");
+    await f.createLabel("refunds", "Refunds");
+    await f.createTask("issue", ["triage"]);
+    const archive = await f.mutate("taskLabels.archive", { id: "triage" });
+    const original = taskLabelRowSchema.parse(archive.changes[0]?.payload);
+    const events = await f.events("issue");
+    f.advance(1000);
+
+    const restore = { id: "triage", taskId: "issue", labelOperationId: "picker" };
+    await f.mutate("taskLabels.restore", restore, "member", "restore-triage");
+    await f.mutate("taskLabels.restore", restore, "member", "restore-triage");
+    expect(await f.events("issue")).toEqual(events);
+    await f.mutate("tasks.update", {
+      id: "issue",
+      addLabelIds: ["refunds"],
+      labelOperationId: "picker",
+    });
+    f.advance(1000);
+
+    const undo = await f.mutate(
+      "tasks.undoLabels",
+      { operationId: "picker" },
+      "member",
+      "undo-picker",
+    );
+    expect(
+      undo.changes.find(({ collection }) => collection === "task_labels")?.payload,
+    ).toMatchObject({
+      id: "triage",
+      archivedAt: original.archivedAt,
+    });
+    expect((await f.tasks())[0]?.labelIds).toEqual(["triage"]);
+    await expect(
+      f.mutate("tasks.undoLabels", { operationId: "picker" }, "member", "undo-picker"),
+    ).resolves.toMatchObject({ result: undo.result });
+  } finally {
+    f.store.close();
+  }
+});
+
+it("refuses the whole picker Undo following a concurrent catalog edit", async () => {
+  const f = await fixture();
+  try {
+    await f.createLabel("triage", "Triage");
+    await f.createLabel("refunds", "Refunds");
+    await f.createTask("issue", []);
+    await f.mutate("taskLabels.archive", { id: "triage" });
+    await f.mutate("taskLabels.restore", {
+      id: "triage",
+      taskId: "issue",
+      labelOperationId: "picker",
+    });
+    await f.mutate("tasks.update", {
+      id: "issue",
+      addLabelIds: ["refunds"],
+      labelOperationId: "picker",
+    });
+    await f.mutate("taskLabels.update", { id: "triage", description: "Edited by Mei" }, "owner");
+    const before = await f.snapshot();
+
+    await expect(f.mutate("tasks.undoLabels", { operationId: "picker" })).rejects.toThrow(
+      "Mei changed Triage after you did. Nothing was changed.",
+    );
+    expect(await f.snapshot()).toEqual(before);
+  } finally {
+    f.store.close();
+  }
+});
+
+it("refuses to rearchive a label after its previously unchanged assignment was removed", async () => {
+  const f = await fixture();
+  try {
+    await f.createLabel("triage", "Triage");
+    await f.createTask("issue", ["triage"]);
+    await f.mutate("taskLabels.archive", { id: "triage" });
+    await f.mutate("taskLabels.restore", {
+      id: "triage",
+      taskId: "issue",
+      labelOperationId: "picker",
+    });
+    await f.mutate("tasks.update", { id: "issue", removeLabelIds: ["triage"] }, "owner");
+    const before = await f.snapshot();
+    await expect(f.mutate("tasks.undoLabels", { operationId: "picker" })).rejects.toThrow(
+      "Mei changed labels on PAY-1 after you did. Nothing was changed.",
+    );
+    expect(await f.snapshot()).toEqual(before);
+  } finally {
+    f.store.close();
+  }
+});
+
+it("finds active label names and retains group metadata without matching its name", async () => {
+  const f = await fixture();
+  try {
+    await f.mutate("taskLabelGroups.edit", {
+      kind: "create",
+      id: "area",
+      name: "Area",
+      selection: "many",
+    });
+    await f.mutate("taskLabels.create", { id: "checkout", name: "Checkout", groupId: "area" });
+    await f.mutate("taskLabels.create", { id: "checklists", name: "Checklists", groupId: "area" });
+    await f.mutate("taskLabels.archive", { id: "checklists" });
+    await expect(f.searchLabels("Area")).resolves.toEqual([]);
+    await expect(f.searchLabels("check")).resolves.toMatchObject([
+      { labelId: "checkout", name: "Checkout", groupName: "Area" },
+    ]);
   } finally {
     f.store.close();
   }

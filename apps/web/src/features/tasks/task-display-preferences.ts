@@ -54,6 +54,7 @@ export function useTaskDisplayPreferences() {
   const collapsedTaskIds = useStore(taskDisplay, (state) => state.collapsedTaskIds);
   return {
     subTasks,
+    // Stable identity keeps the collection query from reprojecting 10,000 Tasks on toolbar renders.
     collapsedTaskIds: useMemo(() => new Set(collapsedTaskIds), [collapsedTaskIds]),
     setSubTasks: (subTasks: SubTaskDisplayMode) => {
       taskDisplay.update((current) => ({ ...current, subTasks }));
@@ -82,6 +83,7 @@ export function useSavedTaskLabelFilter(
     taskDisplay,
     (state) => state.labelFilters[key] ?? EMPTY_TASK_LABEL_FILTER,
   );
+  // The filter normalization effect subscribes to this setter for the current storage key.
   const setValue = useCallback(
     (filter: TaskLabelFilter) => {
       taskDisplay.update((current) => {
@@ -127,9 +129,8 @@ export function useTaskGrouping(
     : undefined;
   const labelGroup = groupId === undefined ? undefined : groups.get(groupId);
   const grouping = groupId !== undefined && !labelGroup ? "status" : storedGrouping;
-  const availableLabelGroups = useMemo(
-    () => [...groups.values()].sort((left, right) => left.name.localeCompare(right.name)),
-    [groups],
+  const availableLabelGroups = [...groups.values()].sort((left, right) =>
+    left.name.localeCompare(right.name),
   );
   return {
     grouping,

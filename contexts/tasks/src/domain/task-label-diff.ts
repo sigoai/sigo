@@ -1,8 +1,21 @@
+import type { TaskLabelChanges } from "../contract/task-labels.ts";
 import { resolveTaskLabel, traceTaskLabel, type TaskLabelReference } from "./task-labels.ts";
 
 export interface TaskLabelDiff {
   readonly addLabelIds?: readonly string[] | undefined;
   readonly removeLabelIds?: readonly string[] | undefined;
+}
+
+export function diffTaskLabelAssignments(
+  before: readonly string[],
+  after: readonly string[],
+): TaskLabelChanges {
+  const previous = new Set(before);
+  const next = new Set(after);
+  return {
+    added: after.filter((id) => !previous.has(id)),
+    removed: before.filter((id) => !next.has(id)),
+  };
 }
 
 export function planTaskLabelDiff(

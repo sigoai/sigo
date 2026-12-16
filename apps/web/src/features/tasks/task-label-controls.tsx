@@ -8,6 +8,8 @@ import {
 import {
   resolveTaskLabel,
   resolveTaskLabels,
+  suggestTaskLabelIds,
+  type TaskLabelSuggestionContext,
   type TaskLabelGroupRow,
   type TaskLabelRow,
   type TaskRow,
@@ -29,7 +31,6 @@ import { taskLabelRecentStore } from "./task-draft-storage.ts";
 import { TASK_LABEL_CHIP_CLASS, TaskLabelChip, TaskLabelDot } from "./task-label-chip.tsx";
 import { startTaskLabelEdit, type TaskLabelEdit } from "./task-label-edit.ts";
 import { TaskLabelPicker } from "./task-label-picker.tsx";
-import { suggestTaskLabelIds, type TaskLabelSuggestionContext } from "./task-label-suggestions.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export interface WorkspaceTaskLabels {
@@ -53,6 +54,7 @@ export function useWorkspaceTaskLabels(): WorkspaceTaskLabels {
     session,
     taskLabelGroupsCollectionDescriptor,
   );
+  // The list query uses this map as part of its canonical filter index identity.
   const groups = useMemo(() => new Map(groupRows.map((group) => [group.id, group])), [groupRows]);
 
   const recent = taskLabelRecentStore(serviceOrigin, workspace.id, currentAccountId);
@@ -113,7 +115,7 @@ export function TaskLabelControls({
   readonly task: TaskRow;
   readonly labels: WorkspaceTaskLabels;
   readonly canMutate: boolean;
-  readonly mode: "row" | "wide" | "narrow";
+  readonly mode: "row" | "card" | "wide" | "narrow";
   readonly excludedLabelId?: string | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -132,12 +134,14 @@ export function TaskLabelControls({
   const assigned = resolveTaskLabels(task.labelIds, labels.byId, labels.groups);
   const isRow = mode === "row";
   const isWide = mode === "wide";
+  const isCard = mode === "card";
   const displayLabels = excludedLabelId
     ? assigned.filter(({ id }) => id !== excludedLabelId)
     : assigned;
-  const shown = isRow ? displayLabels.slice(0, 2) : displayLabels;
-  const extra = isRow ? displayLabels.slice(2) : [];
-  if (shown.length === 0 && !canMutate) return null;
+  const limit = isRow ? 2 : isCard ? 3 : displayLabels.length;
+  const shown = displayLabels.slice(0, limit);
+  const extra = displayLabels.slice(limit);
+  if (shown.length === 0 && (!canMutate || (isCard && !open))) return null;
 
   function openFrom(button: HTMLButtonElement) {
     opener.current = button;
@@ -158,11 +162,12 @@ export function TaskLabelControls({
     <TaskLabelChip
       key={label.id}
       label={label}
-      narrow={!isRow}
+      narrow={!isRow && !isCard}
+      showTooltip={canMutate}
       {...(canMutate && { open, onClick: openFrom })}
     />
   ));
-  const changeButton = canMutate && !isRow && (
+  const changeButton = canMutate && !isCard && (
     <button
       type="button"
       aria-label="Change labels"
@@ -174,7 +179,8 @@ export function TaskLabelControls({
       className={cn(
         "inline-flex h-6.5 cursor-pointer items-center justify-center gap-1.5 rounded-inner border-0 bg-transparent px-2 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
         isWide && "size-7",
-        !isWide && TASK_LABEL_CHIP_CLASS,
+        mode === "narrow" && TASK_LABEL_CHIP_CLASS,
+        isRow && "size-5 flex-none px-0",
       )}
     >
       {isWide ? (
@@ -194,7 +200,7 @@ export function TaskLabelControls({
         isRow && "shrink-2",
         !isRow && "flex-wrap",
         isWide && "w-full flex-col items-stretch gap-1",
-        isRow && shown.length === 0 && "absolute end-14 size-0",
+        isCard && "pointer-events-none relative z-10 gap-1 [&_button]:pointer-events-auto",
       )}
     >
       {isWide && (
@@ -204,11 +210,11 @@ export function TaskLabelControls({
         </span>
       )}
       {isWide ? <span className="flex min-w-0 flex-wrap gap-1.5">{chips}</span> : chips}
+      {extra.length > 0 && <MoreTaskLabels labels={extra} canMutate={canMutate} />}
       {!isWide && changeButton}
-      {extra.length > 0 && <MoreTaskLabels labels={extra} />}
     </span>
   );
-  if (!canMutate || (isRow && shown.length === 0 && !open)) return body;
+  if (!canMutate) return body;
   return (
     <Popover open={open} onOpenChange={changeOpen}>
       <PopoverAnchor asChild>{body}</PopoverAnchor>
@@ -280,7 +286,28 @@ function finishTaskLabelEdit(edit: { current: TaskLabelEdit | null }): void {
   current?.finish();
 }
 
-export function MoreTaskLabels({ labels }: { readonly labels: readonly TaskLabelRow[] }) {
+function MoreTaskLabels({
+  labels,
+  canMutate,
+}: {
+  readonly labels: readonly TaskLabelRow[];
+  readonly canMutate: boolean;
+}) {
+  const count = "+" + labels.length;
+  const description =
+    labels.length +
+    " more: " +
+    labels
+      .map(({ name, archivedAt }) => (archivedAt === null ? name : name + " (archived)"))
+      .join(", ");
+  if (!canMutate) {
+    return (
+      <span className={cn(TASK_LABEL_CHIP_CLASS, "h-5 flex-none px-1.5 tabular-nums")}>
+        <span aria-hidden="true">{count}</span>
+        <span className="sr-only">{description}</span>
+      </span>
+    );
+  }
   return (
     <HoverCard openDelay={0} closeDelay={0}>
       <HoverCardTrigger asChild>
@@ -291,7 +318,7 @@ export function MoreTaskLabels({ labels }: { readonly labels: readonly TaskLabel
             "h-5 flex-none cursor-default px-1.5 tabular-nums outline-none hover:bg-fill-selected focus-visible:ring-2 focus-visible:ring-line-focus",
           )}
         >
-          +{labels.length}
+          {count}
         </button>
       </HoverCardTrigger>
       <HoverCardContent align="end" className="w-auto max-w-70 min-w-33 px-3 py-1.5">

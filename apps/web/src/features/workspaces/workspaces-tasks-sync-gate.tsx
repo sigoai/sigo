@@ -11,6 +11,7 @@ export function WorkspacesTasksSyncGate({
   workspace,
   members,
   taskCreationEnabled,
+  linkedLabelId,
   api,
   queryClient,
   onRoleChanged,
@@ -20,6 +21,7 @@ export function WorkspacesTasksSyncGate({
   readonly workspace: Workspace | undefined;
   readonly members: readonly WorkspaceMember[];
   readonly taskCreationEnabled: boolean;
+  readonly linkedLabelId: string | undefined;
   readonly api: WorkspacesApi;
   readonly queryClient: QueryClient;
   readonly onManageLabels: () => void;
@@ -31,6 +33,7 @@ export function WorkspacesTasksSyncGate({
       workspace={workspace}
       members={members}
       taskCreationEnabled={taskCreationEnabled}
+      linkedLabelId={linkedLabelId}
       onRoleChanged={onRoleChanged}
       onManageLabels={onManageLabels}
       onAccessRevoked={() => {

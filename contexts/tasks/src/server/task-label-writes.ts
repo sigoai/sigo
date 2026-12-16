@@ -14,12 +14,14 @@ const scopeSchema: z.ZodType<{
   before: string[];
   after: string[];
   version: number;
+  observedAt?: number | undefined;
   conflict?: Actor | undefined;
 }> = z.object({
   id: z.string(),
   before: z.array(z.string()),
   after: z.array(z.string()),
   version: z.number().int(),
+  observedAt: z.number().int().optional(),
   conflict: actorSchema.optional(),
 });
 const scopesSchema = z.array(scopeSchema);
@@ -106,7 +108,7 @@ function staleScope(
   const references = new Set([scope.id, ...scope.before, ...scope.after]);
   for (const id of references) {
     const rawWrite = readVersion(ctx, taskId, id, "raw");
-    if (rawWrite && rawWrite.version > scope.version) return rawWrite;
+    if (rawWrite && rawWrite.version > (scope.observedAt ?? scope.version)) return rawWrite;
     if (resolveTaskLabel(id, labels)?.id !== scope.id) {
       const actorId = labels.get(id)?.updatedBy;
       return { actorId: actorId ?? "", actorName: null };
@@ -129,13 +131,31 @@ export function recordTaskLabelWrites(
   nextIds: readonly string[],
   changes: TaskLabelChanges,
   labels: LabelMap,
-  operationId?: string,
+  {
+    operationId,
+    guardLabelId,
+  }: {
+    readonly operationId?: string | undefined;
+    readonly guardLabelId?: string | undefined;
+  },
 ): void {
   const changedIds = [...changes.added, ...changes.removed];
   const scopes = new Set(changedIds.map((id) => scopeId(id, labels)));
   const version = ctx.nextCounter("task_label_assignment_version");
   if (operationId !== undefined) {
-    recordUndoTarget(ctx, operationId, taskId, currentIds, nextIds, labels, scopes, version);
+    let initializeGuard = false;
+    const touched = new Map<string, Pick<Scope, "version" | "observedAt">>(
+      [...scopes].map((id) => [id, { version }]),
+    );
+    if (guardLabelId !== undefined && !touched.has(guardLabelId)) {
+      const existing = readVersion(ctx, taskId, guardLabelId, "canonical");
+      touched.set(guardLabelId, { version: existing?.version ?? version, observedAt: version });
+      initializeGuard = existing === undefined;
+    }
+    recordUndoTarget(ctx, operationId, taskId, currentIds, nextIds, labels, touched);
+    if (guardLabelId !== undefined && initializeGuard) {
+      writeVersion(ctx, taskId, guardLabelId, "canonical", version);
+    }
   }
   for (const id of changedIds) writeVersion(ctx, taskId, id, "raw", version);
   for (const id of scopes) writeVersion(ctx, taskId, id, "canonical", version);
@@ -148,8 +168,7 @@ function recordUndoTarget(
   currentIds: readonly string[],
   nextIds: readonly string[],
   labels: LabelMap,
-  touched: ReadonlySet<string>,
-  version: number,
+  touched: ReadonlyMap<string, Pick<Scope, "version" | "observedAt">>,
 ): void {
   if (readOperation(ctx, operationId)?.undone) {
     throw new WorkspaceStoreError("CONFLICT", "This label change has already been undone.");
@@ -167,14 +186,14 @@ function recordUndoTarget(
     taskId,
   );
   const scopes = new Map(parseTargetScopes(existing).map((scope) => [scope.id, scope]));
-  for (const id of touched) {
+  for (const [id, write] of touched) {
     const previous = scopes.get(id);
     const conflict = previous && staleScope(ctx, taskId, previous, currentIds, labels);
     scopes.set(id, {
       id,
       before: previous?.before ?? scopeMembers(currentIds, id, labels),
       after: scopeMembers(nextIds, id, labels),
-      version,
+      ...write,
       ...(conflict && { conflict }),
     });
   }

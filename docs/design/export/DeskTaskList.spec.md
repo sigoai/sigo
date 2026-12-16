@@ -54,9 +54,9 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks, state=label-not-added, width=wide / narrow, platform=web | web | partial | 1 |
 | tab=tasks, state=label-group / label-group-type / label-display / label-board / label-board-drag / label-board-drag-on / label-board-drag-off, width=wide / narrow, platform=web | web | partial | 1 |
 | tab=tasks, state=label-picker / labels-more / labels-more-focus / labels-more-card / labels-changed / labels-undo-refused / filter-all / filter-none / filter-combined / filter-group / filter-no-labels / filter-search / filter-closed / filter-empty, width=wide / narrow, platform=web | web | not-started | 0 |
-| tab=tasks, state=label-picker / labels-more-focus, platform=web, width=wide | web | partial | 0 |
+| tab=tasks, state=label-picker / labels-more-focus, platform=web, width=wide | web | partial | 1 |
 | tab=tasks, state=bulk-labels / labels-changed-many, width=wide / narrow, platform=web | web | partial | 0 |
-| tab=tasks, state=label-picker / labels-more-focus, platform=desktop, width=wide | desktop | partial | 0 |
+| tab=tasks, state=label-picker / labels-more-focus, platform=desktop, width=wide | desktop | partial | 1 |
 | tab=tasks, state=bulk-labels / labels-changed-many, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):

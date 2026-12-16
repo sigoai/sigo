@@ -11059,7 +11059,17 @@
         "component": "apps/web/src/features/tasks/task-list-row.tsx#TaskListRow"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail"
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-picker|labels-more-focus"
+          },
+          "what": "Editable rows show a Change labels button beside the label chips",
+          "reason": "DD0147 gives every editable row a direct picker control, including rows that have no label chip to activate.",
+          "ticket": "SIGO-940"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -11141,7 +11151,17 @@
         "component": "apps/web/src/features/tasks/task-list-row.tsx#TaskListRow"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop"
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail in Electron @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-picker|labels-more-focus"
+          },
+          "what": "Editable rows show a Change labels button beside the label chips",
+          "reason": "DD0147 gives every editable row a direct picker control, including rows that have no label chip to activate.",
+          "ticket": "SIGO-940"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",

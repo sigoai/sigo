@@ -118,9 +118,6 @@ function TaskListLoaded({
     linkedLabelId,
     labels,
   });
-  useEffect(() => {
-    if (linkedLabelId !== undefined) setTaskProjectFilterId(undefined);
-  }, [linkedLabelId, setTaskProjectFilterId]);
   const { grouping, labelGroup, groupByLabel, availableLabelGroups, showCompleted, saveGrouping } =
     useTaskGrouping(currentAccountId, workspace.id, fixedProjectId, labels.groups);
   const display = useTaskDisplayPreferences();
@@ -130,6 +127,7 @@ function TaskListLoaded({
   );
   const projectId = fixedProjectId ?? filterId;
   const isProjectList = fixedProjectId !== undefined;
+  // The filtered collection reads filter identity to retain its projection on row focus.
   const displayFilters = useMemo(
     () => ({
       ...filters,
@@ -176,6 +174,7 @@ function TaskListLoaded({
   const { tasksById, progressByParent, statusById } = filtered;
   const hasFilters = hasActiveTaskFilters(displayFilters);
   const onlyClosed = hasFilters && filtered.totalCount > 0 && filtered.openCount === 0;
+  // Keep the virtual row projection stable across selection and picker state changes.
   const expandedClosed = useMemo(
     () =>
       new Set(

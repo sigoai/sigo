@@ -1,11 +1,17 @@
 import {
   createTaskLabelOptimistically,
   restoreTaskLabelOptimistically,
+  taskLabelsCollectionDescriptor,
   tasksCollectionDescriptor,
+  type TaskLabelRestorePreview,
   undoTaskLabelsOptimistically,
   updateTaskOptimistically,
 } from "@sigo/tasks/client";
-import type { TaskLabelChanges, TaskRow } from "@sigo/tasks/contract";
+import {
+  diffTaskLabelAssignments,
+  type TaskLabelChanges,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { uuidv7 } from "@sigo/workspaces/contract";
 
@@ -41,13 +47,21 @@ export function startTaskLabelEdit({
 }): TaskLabelEdit {
   const labelOperationId = uuidv7();
   const tasks = session.getCollection(tasksCollectionDescriptor);
-  const steps: { changes: TaskLabelChanges; pending: boolean }[] = [];
+  const steps: {
+    changes: TaskLabelChanges;
+    restored: TaskLabelRestorePreview | undefined;
+    pending: boolean;
+  }[] = [];
   let closed = false;
   let unregister: (() => void) | undefined;
 
   function updateNotice() {
     if (!closed) return;
-    if (steps.some(({ changes }) => changes.added.length || changes.removed.length)) {
+    if (
+      steps.some(
+        ({ changes, restored }) => restored || changes.added.length || changes.removed.length,
+      )
+    ) {
       unregister ??= recordWorkspaceUndo(
         labelOperationId,
         formatTaskRef(task, workspaceKey) + " labels changed",
@@ -55,6 +69,7 @@ export function startTaskLabelEdit({
           void undoTaskLabelsOptimistically(session, {
             operationId: labelOperationId,
             changes: [{ id: task.id, ...combineChanges(steps.map(({ changes }) => changes)) }],
+            restored: steps.flatMap(({ restored }) => (restored ? [restored] : [])),
           }).catch(() => {
             // Workspace sync reports the rejection and removes the optimistic inverse.
           });
@@ -66,25 +81,26 @@ export function startTaskLabelEdit({
   }
 
   function write(
-    start: (report: (changes: TaskLabelChanges | undefined) => void) => Promise<unknown>,
+    start: (
+      report: (changes: TaskLabelChanges | undefined, restored?: TaskLabelRestorePreview) => void,
+    ) => Promise<unknown>,
+    restored?: TaskLabelRestorePreview,
   ) {
-    const before = new Set(tasks.get(task.id)?.labelIds);
-    const step = { changes: NO_CHANGES, pending: true };
+    const before = tasks.get(task.id)?.labelIds ?? [];
+    const step = { changes: NO_CHANGES, restored, pending: true };
     steps.push(step);
-    const confirmed = start((changes) => {
+    const confirmed = start((changes, receipt) => {
       step.changes = changes ?? NO_CHANGES;
+      step.restored = receipt;
       step.pending = false;
       updateNotice();
     });
-    const after = new Set(tasks.get(task.id)?.labelIds);
-    step.changes = {
-      added: [...after].filter((id) => !before.has(id)),
-      removed: [...before].filter((id) => !after.has(id)),
-    };
+    step.changes = diffTaskLabelAssignments(before, tasks.get(task.id)?.labelIds ?? []);
     recordRecent(step.changes.added);
     void confirmed.catch(() => {
       // Workspace sync reports each rejected write. A rejected step contributes no inverse.
       step.changes = NO_CHANGES;
+      step.restored = undefined;
       step.pending = false;
       updateNotice();
     });
@@ -127,12 +143,21 @@ export function startTaskLabelEdit({
       );
     },
     restore(id) {
-      write((onLabelChanges) =>
-        restoreTaskLabelOptimistically(
-          session,
-          { id, taskId: task.id, labelOperationId },
-          onLabelChanges,
-        ),
+      const label = session.getCollection(taskLabelsCollectionDescriptor).get(id);
+      write(
+        (report) =>
+          restoreTaskLabelOptimistically(
+            session,
+            { id, taskId: task.id, labelOperationId },
+            (changes, { label: confirmed, restoredFromArchivedAt }) =>
+              report(
+                changes,
+                restoredFromArchivedAt === undefined
+                  ? undefined
+                  : { label: confirmed, archivedAt: restoredFromArchivedAt },
+              ),
+          ),
+        label?.archivedAt != null ? { label, archivedAt: label.archivedAt } : undefined,
       );
     },
     finish() {

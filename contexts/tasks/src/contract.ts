@@ -188,3 +188,10 @@ export {
   type TaskLabelDiff,
 } from "./domain/task-label-diff.ts";
 export * from "./contract/task-label-lifecycle.ts";
+
+export {
+  suggestTaskLabelIds,
+  type TaskLabelSuggestionContext,
+} from "./domain/task-label-suggestions.ts";
+
+export { diffTaskLabelAssignments } from "./domain/task-label-diff.ts";

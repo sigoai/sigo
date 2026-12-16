@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { suggestTaskLabelIds } from "./task-label-suggestions.ts";
+import { suggestTaskLabelIds } from "./contract.ts";
 
 describe("local Task label suggestions", () => {
   const labels = [
@@ -83,6 +83,32 @@ describe("local Task label suggestions", () => {
         title: "Fix the vendor review",
       }),
     ).toEqual([]);
+  });
+
+  it("counts a merge source and target on the same peer as one vote", () => {
+    const vocabulary = [
+      ...labels,
+      {
+        id: "old",
+        name: "Checkouts",
+        nameKey: "checkouts",
+        archivedAt: null,
+        deletedAt: null,
+        mergedIntoId: "checkout",
+      },
+    ];
+    const peer = {
+      id: "peer",
+      title: "Adjust currencies",
+      projectId: "pay",
+      deletedAt: null,
+      labelIds: ["old", "checkout"],
+    };
+    const context = { title: "Audit invoice policy", projectId: "pay" };
+    expect(suggestTaskLabelIds(vocabulary, [peer], context)).toEqual([]);
+    expect(
+      suggestTaskLabelIds(vocabulary, [peer, { ...peer, id: "other", labelIds: ["old"] }], context),
+    ).toEqual(["checkout"]);
   });
 
   it("requires repeated evidence for a Project-only suggestion", () => {

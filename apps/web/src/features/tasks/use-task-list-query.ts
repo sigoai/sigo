@@ -42,6 +42,7 @@ export function useTaskListQuery(
   },
 ) {
   const { subTasks, collapsedTaskIds } = display;
+  // useFilteredWorkspaceTasks keys the collection selector on the list and filter inputs.
   const list = useMemo(
     () =>
       groupByLabel
@@ -66,21 +67,20 @@ export function useTaskListQuery(
     now,
   });
   const { tasks, statuses } = filtered;
+  // Both projections scan the cached replica (10,000 Tasks in the acceptance fixture).
   const tasksById = useMemo(() => {
     const result = new Map<string, TaskRow>();
     for (const task of tasks) if (task.deletedAt === null) result.set(task.id, task);
     return result;
   }, [tasks]);
   const progressByParent = useMemo(() => selectSubTaskProgress(tasks, statuses), [tasks, statuses]);
-  const statusById = useMemo(
-    () => new Map(statuses.map((status) => [status.id, status])),
-    [statuses],
-  );
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
   return { ...filtered, tasksById, progressByParent, statusById };
 }
 
 export function useTaskListProjects(session: WorkspaceSyncSession, filter: string | undefined) {
   const { items } = useWorkspaceProjects(session);
+  // The projects index is an identity dependency of the flattened virtual Task rows.
   const projects = useMemo(() => sortWorkspaceProjects(items.filter(isActiveProject)), [items]);
   const projectsById = useMemo(
     () => new Map(projects.map((project) => [project.id, project])),

@@ -19,7 +19,11 @@ import {
   type TaskLabelChanges,
   type TaskRow,
 } from "../contract.ts";
-import { planTaskLabelDiff, type TaskLabelDiff } from "../domain/task-label-diff.ts";
+import {
+  diffTaskLabelAssignments,
+  planTaskLabelDiff,
+  type TaskLabelDiff,
+} from "../domain/task-label-diff.ts";
 import { resolveTaskLabel, resolveTaskLabels, taskLabelNameKey } from "../domain/task-labels.ts";
 import {
   taskLabelGroupsCollectionDescriptor,
@@ -59,10 +63,7 @@ export function optimisticTaskLabelDiff(
 ): WorkspaceOptimisticOp[] {
   if (!input.addLabelIds?.length && !input.removeLabelIds?.length) return [];
   const next = previewTaskLabelIds(session, task.labelIds, input, extraLabel);
-  const currentSet = new Set(task.labelIds);
-  const nextSet = new Set(next);
-  const add = next.filter((id) => !currentSet.has(id));
-  const remove = task.labelIds.filter((id) => !nextSet.has(id));
+  const { added: add, removed: remove } = diffTaskLabelAssignments(task.labelIds, next);
   if (add.length === 0 && remove.length === 0) return [];
   return [{ collection: TASKS_COLLECTION, op: "set", id: task.id, field: "labelIds", add, remove }];
 }
@@ -172,12 +173,18 @@ export function updateTaskLabelOptimistically(
     .then(({ result }) => taskLabelRowSchema.parse(result));
 }
 
+export interface TaskLabelRestorePreview {
+  readonly label: TaskLabelRow;
+  readonly archivedAt: number;
+}
+
 export function undoTaskLabelsOptimistically(
   session: WorkspaceSyncSession,
   input: {
     readonly operationId: string;
     readonly mutationId?: string;
     readonly changes?: readonly (TaskLabelChanges & { readonly id: string })[];
+    readonly restored?: readonly TaskLabelRestorePreview[];
   },
 ): Promise<void> {
   const tasks = session.getCollection(tasksCollectionDescriptor);
@@ -188,10 +195,11 @@ export function undoTaskLabelsOptimistically(
       .map((label) => [label.id, label]),
   );
   const optimistic: WorkspaceOptimisticOp[] = [];
+  let canPreview = true;
   for (const { id, added, removed } of input.changes ?? []) {
     const task = tasks.get(id);
     if (!task || task.deletedAt !== null || !canPreviewUndo(task, { added, removed }, labels)) {
-      optimistic.length = 0;
+      canPreview = false;
       break;
     }
     if (!added.length && !removed.length) continue;
@@ -204,14 +212,41 @@ export function undoTaskLabelsOptimistically(
       remove: added,
     });
   }
+  for (const { label, archivedAt } of input.restored ?? []) {
+    const current = labels.get(label.id);
+    if (!current || !sameRestoredLabel(current, label)) {
+      canPreview = false;
+      break;
+    }
+    optimistic.push({
+      collection: TASK_LABELS_COLLECTION,
+      op: "patch",
+      id: label.id,
+      patch: { archivedAt },
+    });
+  }
   return session
     .mutate({
       type: UNDO_TASK_LABELS_MUTATION,
       mutationId: input.mutationId ?? uuidv7(),
       payload: { operationId: input.operationId },
-      optimistic,
+      optimistic: canPreview ? optimistic : [],
     })
     .then(() => undefined);
+}
+
+function sameRestoredLabel(current: TaskLabelRow, expected: TaskLabelRow): boolean {
+  return (
+    current.archivedAt === null &&
+    current.deletedAt === null &&
+    current.mergedIntoId === null &&
+    current.updatedAt === expected.updatedAt &&
+    current.updatedBy === expected.updatedBy &&
+    current.name === expected.name &&
+    current.description === expected.description &&
+    current.color === expected.color &&
+    current.groupId === expected.groupId
+  );
 }
 
 function canPreviewUndo(

@@ -1,9 +1,7 @@
-import {
-  compareTaskLabels,
-  resolveTaskLabel,
-  type TaskLabelRow,
-  type TaskRow,
-} from "@sigo/tasks/contract";
+import type { TaskLabelRow } from "../contract/task-labels.ts";
+import type { TaskRow } from "../contract/tasks.ts";
+import { buildTaskLabelIndex, taskLabelMembership } from "./task-label-filter.ts";
+import { compareTaskLabels } from "./task-labels.ts";
 
 type SuggestionTask = Pick<TaskRow, "id" | "title" | "projectId" | "deletedAt" | "labelIds">;
 type SuggestionLabel = Pick<
@@ -74,21 +72,13 @@ export function suggestTaskLabelIds(
 ): readonly string[] {
   const title = normalize(context.title);
   if (!title) return [];
-  const selected = new Set(context.selectedIds);
+  const index = buildTaskLabelIndex(labels);
+  const selected = taskLabelMembership(context.selectedIds, index);
   const scores = new Map<string, { direct: number; similar: number; project: number }>();
   const available = labels.filter(
     ({ id, archivedAt, deletedAt, mergedIntoId }) =>
       archivedAt === null && deletedAt === null && mergedIntoId === null && !selected.has(id),
   );
-  const aliases = new Map<string, string>();
-  if (labels.some(({ mergedIntoId }) => mergedIntoId !== null)) {
-    const byId = new Map(labels.map((label) => [label.id, label]));
-    for (const label of labels) {
-      if (label.mergedIntoId === null) continue;
-      const canonical = resolveTaskLabel(label.id, byId);
-      if (canonical) aliases.set(label.id, canonical.id);
-    }
-  }
   for (const label of available) {
     const name = normalize(label.name);
     const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(name);
@@ -112,8 +102,9 @@ export function suggestTaskLabelIds(
     }
     // A single shared term needs repetition. Cap the contribution of near-duplicates.
     const similarity = overlap > 1 ? 4 + Math.min(overlap, 4) : overlap;
-    for (const id of task.labelIds) {
-      const score = scores.get(aliases.get(id) ?? id);
+    for (const id of taskLabelMembership(task.labelIds, index)) {
+      if (typeof id !== "string") continue;
+      const score = scores.get(id);
       if (!score) continue;
       if (isParent) score.direct += 8;
       if (inProject) score.project++;

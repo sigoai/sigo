@@ -30,9 +30,11 @@ export function TaskLabelChip({
   narrow = false,
   open,
   onClick,
+  showTooltip = true,
 }: {
   readonly label: TaskLabelRow;
   readonly narrow?: boolean;
+  readonly showTooltip?: boolean;
   readonly open?: boolean;
   readonly onClick?: (button: HTMLButtonElement) => void;
 }) {
@@ -50,7 +52,7 @@ export function TaskLabelChip({
   );
   if (!onClick)
     return (
-      <span className={className} title={label.name}>
+      <span className={className} title={showTooltip ? label.name : undefined}>
         {content}
         {archived && <span className="sr-only">, archived</span>}
       </span>

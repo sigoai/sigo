@@ -70,6 +70,7 @@ export function useTaskLabelPaletteSource({
   );
   const workspaceId = bridge?.workspace.id;
   const workspaceName = bridge?.workspace.name;
+  // Typing in the palette must reuse the open counts from the 10,000-Task replica.
   const localItems = useMemo(() => {
     if (workspaceId === undefined || workspaceName === undefined || labels.length === 0)
       return EMPTY;

@@ -161,6 +161,7 @@ function TaskLabelFilterPicker({
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState<string>();
   const key = taskLabelNameKey(query);
+  // Keep the sorted vocabulary stable as TanStack Virtual moves focus through 500 options.
   const { visible, firstArchivedId } = useMemo(() => {
     const matchingLabels = labels
       .filter(

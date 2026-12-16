@@ -414,6 +414,8 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     await expect(labelRows.last()).toContainText("BugsPayments0 open TasksLabel");
     await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-similar" });
 
+    await search.fill("Type");
+    await expect(palette.getByText("No results found", { exact: true })).toBeVisible();
     await search.fill("needs reproduction");
     const fullName = "Needs reproduction on a physical iPhone or iPad";
     await expect(labelRows.first()).toHaveAccessibleName(new RegExp(fullName));
@@ -443,6 +445,9 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     await search.fill("checkout");
     await expect(labelRows).toHaveCount(1);
     await expect(labelRows.first()).toContainText("CheckoutPayments · Area3 open TasksLabel");
+    await search.fill("Area");
+    await expect(labelRows).toHaveCount(0);
+    await search.fill("checkout");
     const taskRows = palette.locator('[data-kind="task"]');
     await expect(taskRows).toHaveCount(2);
     await expect(taskRows.nth(0)).toContainText(

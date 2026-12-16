@@ -80,3 +80,23 @@ export const taskLabelGroupsSql: string = `
     PRIMARY KEY (actor_id, operation_id)
   ) WITHOUT ROWID;
 `;
+
+export const taskLabelRestoreUndoSql: string = `
+  ALTER TABLE task_labels ADD COLUMN catalog_version INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TRIGGER task_label_catalog_version AFTER UPDATE OF updated_at ON task_labels
+  BEGIN
+    UPDATE task_labels SET catalog_version = OLD.catalog_version + 1 WHERE id = NEW.id;
+  END;
+
+  CREATE TABLE task_label_undo_restores (
+    actor_id TEXT NOT NULL,
+    operation_id TEXT NOT NULL,
+    label_id TEXT NOT NULL,
+    archived_at INTEGER NOT NULL,
+    catalog_version INTEGER NOT NULL,
+    PRIMARY KEY (actor_id, operation_id, label_id),
+    FOREIGN KEY (actor_id, operation_id)
+      REFERENCES task_label_undo_operations (actor_id, operation_id) ON DELETE CASCADE
+  ) WITHOUT ROWID;
+`;

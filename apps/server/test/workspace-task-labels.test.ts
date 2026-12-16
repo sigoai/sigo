@@ -418,16 +418,7 @@ it("searches unopened Workspace labels, with alias-aware open counts and current
     const groupEndpoint = new URL("/v1/workspaces/tasks/labels/search?q=Type", service.origin);
     expect(
       await (await accountFetch(service, guest.sessionToken)(new Request(groupEndpoint))).json(),
-    ).toEqual({
-      hits: [
-        expect.objectContaining({
-          workspaceId: payments.id,
-          labelId: "bug",
-          groupName: "Type",
-          openCount: 1,
-        }),
-      ],
-    });
+    ).toEqual({ hits: [] });
     const left = await service.fetch(`/v1/workspaces/${payments.id}/leave`, {
       method: "POST",
       headers: {

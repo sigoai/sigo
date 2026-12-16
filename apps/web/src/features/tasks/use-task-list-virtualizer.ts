@@ -14,6 +14,7 @@ export function useTaskListVirtualizer(
   groupedByLabel: boolean,
 ) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  // TanStack Virtual caches measurements using the identity of these callbacks.
   const getItemKey = useCallback(
     (index: number) => {
       const item = flatItems[index];

@@ -9,7 +9,11 @@ import {
   type TaskLabelRow,
   type TaskRow,
 } from "../contract.ts";
-import { planTaskLabelEdits, type TaskLabelDiff } from "../domain/task-label-diff.ts";
+import {
+  diffTaskLabelAssignments,
+  planTaskLabelEdits,
+  type TaskLabelDiff,
+} from "../domain/task-label-diff.ts";
 import type { TaskBulkMutationHandle } from "./task-bulk-mutations.ts";
 import {
   taskLabelGroupsCollectionDescriptor,
@@ -45,10 +49,7 @@ export function updateTaskBatchLabels(
   }));
   const draft = selected.flatMap((task) => {
     const { nextIds } = planTaskLabelEdits(task.labelIds, edits, labels, groups);
-    const next = new Set(nextIds);
-    const current = new Set(task.labelIds);
-    const added = nextIds.filter((id) => !current.has(id));
-    const removed = task.labelIds.filter((id) => !next.has(id));
+    const { added, removed } = diffTaskLabelAssignments(task.labelIds, nextIds);
     if (added.length === 0 && removed.length === 0) return [];
     optimistic.push({
       collection: TASKS_COLLECTION,

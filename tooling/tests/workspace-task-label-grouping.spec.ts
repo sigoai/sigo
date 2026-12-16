@@ -99,6 +99,7 @@ async function verifyTaskLabelGrouping(browser: Browser, platform: ProjectPlatfo
     const page = await fixture.openMember();
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const list = page.getByRole("region", { name: "Task groups" });
+    await expect(list.getByRole("link", { name: /^PAY-4 Safari checkout fixes,/ })).toBeVisible();
     await chooseGrouping(page, "Label");
     await expect(list.getByRole("heading", { name: /Bug\s*4/ })).toBeVisible();
     await expect(page.getByText("12 open", { exact: true })).toBeVisible();
@@ -216,12 +217,27 @@ async function verifyTaskLabelGrouping(browser: Browser, platform: ProjectPlatfo
 
     await chooseGrouping(page, "Status");
     const statusCard = card("In progress", "Refund flow for partial captures");
+    const labelButton = statusCard.getByRole("button", { name: "Checkout", exact: true });
+    await labelButton.click();
+    const picker = page.getByRole("dialog", { name: "Labels", exact: true });
+    await expect(picker.getByRole("combobox")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(labelButton).toBeFocused();
     const overflow = statusCard.getByRole("button", { name: "+1", exact: true });
     await expect(overflow).toBeVisible();
     await overflow.focus();
     await expect(page.getByRole("list", { name: "Additional labels" })).toHaveText("Refund");
 
     await page.getByRole("radio", { name: "List" }).click();
+    const emptyRow = page.getByRole("link", { name: /Remove the legacy coupon table/ });
+    const changeLabels = page
+      .locator('[data-slot="task-row"]')
+      .filter({ has: emptyRow })
+      .getByRole("button", { name: "Change labels" });
+    await changeLabels.click();
+    await expect(picker.getByRole("combobox")).toBeFocused();
+    await page.keyboard.press("Escape");
+
     await chooseGrouping(page, "Type");
     await page.reload();
     await expect(list.getByRole("heading", { name: /No Type/ })).toBeVisible();
@@ -237,6 +253,16 @@ async function verifyTaskLabelGrouping(browser: Browser, platform: ProjectPlatfo
     await expect(
       guest.getByRole("button", { name: /^Move .* to another label column$/ }),
     ).toHaveCount(0);
+    await chooseGrouping(guest, "Status");
+    const guestCard = guest
+      .getByRole("article")
+      .filter({ hasText: "Refund flow for partial captures" });
+    await expect(guestCard.getByRole("button", { name: "+1" })).toHaveCount(0);
+    const passiveOverflow = guestCard.getByText("+1", { exact: true });
+    await expect(passiveOverflow).toBeVisible();
+    await passiveOverflow.hover({ force: true });
+    await expect(guest.getByRole("list", { name: "Additional labels" })).toHaveCount(0);
+    await expect(guestCard.getByText("1 more: Refund")).toBeAttached();
   } finally {
     await fixture.dispose();
   }

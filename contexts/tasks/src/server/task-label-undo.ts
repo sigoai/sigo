@@ -4,7 +4,8 @@ import { TASK_LABEL_LIMIT, undoTaskLabelsInputSchema } from "../contract/task-la
 import type { TaskRow } from "../contract/tasks.ts";
 import { resolveTaskLabels } from "../domain/task-labels.ts";
 import { writeTaskLabelAssignments } from "./task-label-assignments.ts";
-import { readTaskLabels } from "./task-label-records.ts";
+import { readTaskLabels, writeTaskLabelLifecycle } from "./task-label-records.ts";
+import { planTaskLabelRestoreUndo } from "./task-label-restore-undo.ts";
 import {
   completeTaskLabelUndo,
   planTaskLabelUndo,
@@ -22,6 +23,7 @@ export function handleUndoTaskLabels(
   const { operationId } = parsed.data;
   const targets = readTaskLabelUndoTargets(ctx, operationId);
   const labels = new Map(readTaskLabels(ctx.tx).map((label) => [label.id, label]));
+  const archives = planTaskLabelRestoreUndo(ctx, operationId, labels);
   const plans = targets.map(({ taskId, scopes }) => {
     const row = readStoredTask(ctx.tx, taskId);
     if (!row || row.deleted_at !== null) {
@@ -49,6 +51,7 @@ export function handleUndoTaskLabels(
     emitTask(ctx, updated);
     tasks.push(updated);
   }
+  for (const label of archives) writeTaskLabelLifecycle(ctx, label);
   completeTaskLabelUndo(ctx, operationId);
   return { tasks };
 }

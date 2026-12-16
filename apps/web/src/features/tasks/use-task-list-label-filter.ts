@@ -30,6 +30,7 @@ export function useTaskListLabelFilter({
     open ||
     linkedLabelId !== undefined ||
     value.any.length + value.all.length + value.none.length > 0;
+  // useFilteredWorkspaceTasks keys its collection selector on this canonical index.
   const index = useMemo(
     () =>
       needsIndex && labels.isReady
@@ -37,6 +38,7 @@ export function useTaskListLabelFilter({
         : undefined,
     [needsIndex, labels.isReady, labels.vocabulary, labels.groups],
   );
+  // Retain the stored selection projection as the toolbar and virtual rows update.
   const normalized = useMemo(() => index && normalizeTaskLabelFilter(value, index), [index, value]);
   useEffect(() => {
     if (

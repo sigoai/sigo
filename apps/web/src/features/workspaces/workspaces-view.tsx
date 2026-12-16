@@ -395,6 +395,7 @@ function SignedInWorkspacesView({
       workspace={activeWorkspace}
       members={members}
       taskCreationEnabled={activeTab === "Tasks"}
+      linkedLabelId={activeWorkspace?.id === requested ? taskLabel : undefined}
       api={api}
       queryClient={queryClient}
       onManageLabels={() => void navigate(workspaceSettingsLink("labels"))}

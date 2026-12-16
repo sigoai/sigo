@@ -118,6 +118,7 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     return labels.length > 0 || !query ? [{ group, labels }] : [];
   });
   const ungrouped = matching.filter(({ groupId }) => groupId === null || !groupsById.has(groupId));
+  // Keep the 10,000-Task usage count off the path for rename inputs and menu focus.
   const counts = useMemo(() => countWorkspaceLabels(labels, tasks), [labels, tasks]);
   const mergeAction = useWorkspaceLabelMerge(session, counts);
   const memberNames = new Map(members.map(({ accountId, name }) => [accountId, name]));

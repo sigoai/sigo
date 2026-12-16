@@ -58,6 +58,7 @@ export function useTaskListRows({
   readonly selectedTaskId: string | null;
   readonly members: readonly { readonly accountId: string; readonly name: string }[];
 }) {
+  // TanStack Virtual needs stable row data across focus updates to reuse its measurements.
   const { flatItems, firstTask } = useMemo(() => {
     const flatItems: VirtualListItem[] = labelSections
       ? flattenLabelSections(labelSections)
