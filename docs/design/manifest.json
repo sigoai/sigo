@@ -10274,8 +10274,8 @@
           "state": {
             "view": "mine|older|card-menu|shared"
           },
-          "what": "Thumbnail and repository metadata",
-          "reason": "Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search.",
+          "what": "Repository metadata and recovery thumbnails",
+          "reason": "Publication supplies no repository metadata. Deleted entries use title placeholders because preview access resumes on recovery.",
           "ticket": "SIGO-904"
         },
         {
@@ -10320,8 +10320,8 @@
           "state": {
             "view": "mine|older|card-menu|shared"
           },
-          "what": "Thumbnail and repository metadata",
-          "reason": "Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search.",
+          "what": "Repository metadata and recovery thumbnails",
+          "reason": "Publication supplies no repository metadata. Deleted entries use title placeholders because preview access resumes on recovery.",
           "ticket": "SIGO-904"
         },
         {

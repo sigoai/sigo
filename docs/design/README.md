@@ -1151,7 +1151,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 ### Desktop · Explainer list (DeskExplainerList)
 
 - Repository filter. Reason: The list searches titles and content. The publication contract does not supply repository metadata for filtering. (SIGO-904 · Desktop view=search, Web view=search)
-- Thumbnail and repository metadata. Reason: Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search. (SIGO-904 · Desktop view=mine / older / card-menu / shared, Web view=mine / older / card-menu / shared)
+- Repository metadata and recovery thumbnails. Reason: Publication supplies no repository metadata. Deleted entries use title placeholders because preview access resumes on recovery. (SIGO-904 · Desktop view=mine / older / card-menu / shared, Web view=mine / older / card-menu / shared)
 - Example illustration. Reason: The empty state illustrates example pages with token-styled previews. (SIGO-942 · Desktop view=empty, Web view=empty)
 - Workspace tab order. Reason: The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available. (SIGO-907 · Desktop view=workspace, Web view=workspace)
 

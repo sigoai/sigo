@@ -426,7 +426,10 @@ test("opens the Account's private Explainers through the Desktop proxy @desktop"
     await window.getByRole("link", { name: "Explainers", exact: true }).press("Enter");
     await expect(window.getByRole("link", { name: /How retry works/ })).toBeVisible();
     await captureDesignStates(window, "mine");
-    await window.getByRole("link", { name: /How retry works/ }).press("Enter");
+    await window.getByRole("textbox", { name: "Search titles and text" }).fill("request ID");
+    const results = window.getByRole("list", { name: "Search results" });
+    await expect(results.locator("mark")).toHaveText("request ID");
+    await results.getByRole("link", { name: /How retry works/ }).press("Enter");
     await expect(window.getByText("Only you", { exact: true })).toBeVisible();
     const heading = content(window).getByRole("heading", { name: "How retry works" });
     await expect(heading).toHaveCSS("color", "rgb(46, 139, 87)");
