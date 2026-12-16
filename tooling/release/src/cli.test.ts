@@ -74,6 +74,20 @@ beforeAll(() => {
   digest = JSON.parse(pack.stdout).digest;
 });
 
+it("preserves the Browser Run binding only in staged and production API configs", () => {
+  for (const target of ["server", "web", "relay"]) {
+    const extracted = spawnSync("tar", ["-xOzf", artifact, `apps/${target}/wrangler.json`], {
+      encoding: "utf8",
+    });
+    expect(extracted.status).toBe(0);
+    const config = JSON.parse(extracted.stdout);
+    const browser = target === "server" ? { binding: "EXPLAINER_BROWSER" } : undefined;
+    expect(config.browser).toBeUndefined();
+    expect(config.env.staging.browser).toEqual(browser);
+    expect(config.env.production.browser).toEqual(browser);
+  }
+});
+
 afterAll(() => {
   rmSync(artifactDirectory, { recursive: true, force: true });
 });

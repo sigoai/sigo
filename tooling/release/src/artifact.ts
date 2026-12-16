@@ -101,6 +101,7 @@ const wranglerEnvironmentSchema = z.strictObject({
       }),
     )
     .optional(),
+  browser: z.strictObject({ binding: z.literal("EXPLAINER_BROWSER") }).optional(),
   r2_buckets: z.array(z.strictObject({ binding: z.string(), bucket_name: z.string() })).optional(),
   // Cloudflare Email Service binding without address restrictions (ADR-0052).
   send_email: z.array(z.strictObject({ name: z.string() })).optional(),
@@ -149,11 +150,19 @@ const wranglerConfigSchema = wranglerEnvironmentSchema.extend({
   }),
 });
 
-function validateConfig(input: unknown, runtimeVars: boolean) {
+function validateConfig(input: unknown, target: (typeof TARGETS)[number]) {
   const config = wranglerConfigSchema.parse(input);
+  if (
+    config.browser ||
+    (target.name !== "server" && (config.env.staging.browser || config.env.production.browser))
+  ) {
+    throw new Error("Browser Run is supported only for Official Service API environments");
+  }
   for (const settings of [config, config.env.staging, config.env.production]) {
-    if (runtimeVars && settings.assets) throw new Error("Unexpected Worker assets configuration");
-    if (!runtimeVars && settings.main) throw new Error("The Web release must be assets-only");
+    if (target.runtimeVars && settings.assets)
+      throw new Error("Unexpected Worker assets configuration");
+    if (!target.runtimeVars && settings.main)
+      throw new Error("The Web release must be assets-only");
   }
   return config;
 }
@@ -174,7 +183,7 @@ function checkLayout(directory: string, sha: string) {
   }
   for (const target of TARGETS) {
     const app = join(directory, target.directory);
-    const config = validateConfig(json(join(app, "wrangler.json")), target.runtimeVars);
+    const config = validateConfig(json(join(app, "wrangler.json")), target);
     if (target.runtimeVars) {
       if (
         config.main !== "dist/index.js" ||
@@ -223,7 +232,7 @@ export async function packArtifact(workspace: string, archive: string, sha: stri
       mkdirSync(destination, { recursive: true });
       const config = validateConfig(
         JSON5.parse(readFileSync(join(source, "wrangler.jsonc"), "utf8")),
-        target.runtimeVars,
+        target,
       );
       if (target.runtimeVars) {
         config.main = "dist/index.js";
