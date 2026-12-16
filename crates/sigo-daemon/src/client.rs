@@ -193,9 +193,12 @@ impl LocalDaemonClient {
 
     pub async fn native_explainer(
         &self,
-        request: &sigo_protocol::conversations::v1::NativeExplainerRequest,
+        request: &sigo_protocol::conversations::v1::NativeExplainerServiceExecuteRequest,
         timeout: Duration,
-    ) -> Result<sigo_protocol::conversations::v1::NativeExplainerResponse, LocalClientError> {
+    ) -> Result<
+        sigo_protocol::conversations::v1::NativeExplainerServiceExecuteResponse,
+        LocalClientError,
+    > {
         let options = RpcCallOptions {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()

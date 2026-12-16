@@ -5,7 +5,8 @@ use prost::Message;
 use serde_json::{Value, json};
 use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::conversations::v1::{
-    ConversationTerminalRef, NativeExplainerAction, NativeExplainerRequest, NativeExplainerResponse,
+    ConversationTerminalRef, NativeExplainerAction, NativeExplainerServiceExecuteRequest,
+    NativeExplainerServiceExecuteResponse,
 };
 use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, METHOD_NATIVE_EXPLAINER_EXECUTE};
 use sigo_service_client::signing::EnvironmentSigner;
@@ -36,7 +37,7 @@ pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: S
                     "Explainer commands require a native Unix socket.",
                 ));
             }
-            let request = NativeExplainerRequest::decode(body.as_slice())
+            let request = NativeExplainerServiceExecuteRequest::decode(body.as_slice())
                 .map_err(|_| invalid("Invalid Explainer command."))?;
             let action = NativeExplainerAction::try_from(request.action)
                 .map_err(|_| invalid("Invalid Explainer action."))?;
@@ -47,7 +48,7 @@ pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: S
                 return Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer());
             }
             let result = execute(&state, service, request, action, context, peer).await?;
-            Ok(NativeExplainerResponse {
+            Ok(NativeExplainerServiceExecuteResponse {
                 result_json: result.to_string().into_bytes(),
             }
             .encode_to_vec())
@@ -65,7 +66,10 @@ struct NativeExplainerService {
 }
 
 impl NativeExplainerService {
-    fn new(state_dir: &Path, request: &NativeExplainerRequest) -> Result<Self, Trailer> {
+    fn new(
+        state_dir: &Path,
+        request: &NativeExplainerServiceExecuteRequest,
+    ) -> Result<Self, Trailer> {
         let scope = account_link_scope(state_dir);
         let link = read_environment_snapshot(state_dir)
             .ok()
@@ -103,7 +107,7 @@ impl NativeExplainerService {
 async fn execute(
     state: &DaemonRpcState,
     service: NativeExplainerService,
-    request: NativeExplainerRequest,
+    request: NativeExplainerServiceExecuteRequest,
     action: NativeExplainerAction,
     context: AgentContext,
     peer: &PeerCredentials,

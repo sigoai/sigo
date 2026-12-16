@@ -62,7 +62,13 @@ it("authenticates native actor reads and durable requests, and binds approval to
       title: "Architecture",
       html: "<p>Read the source.</p>",
       sourceNote: "Private note.",
-      origin: { repository: { root: "/private/repo", commit: "abc123".padEnd(40, "a") } },
+      origin: {
+        repository: {
+          root: "/private/repo",
+          commit: "abc123".padEnd(40, "a"),
+          sourceFiles: ["src/one.ts", "src/two.ts"],
+        },
+      },
     };
     const published = await web("", draft);
     expect(published.status).toBe(201);
@@ -85,10 +91,70 @@ it("authenticates native actor reads and durable requests, and binds approval to
       html: expect.stringContaining("Read the source."),
       version: 1,
       receiptId: expect.any(String),
-      provenance: { authorship: "ai", changedFiles: null, commit: draft.origin.repository.commit },
+      provenance: {
+        authorship: "ai",
+        changedFiles: null,
+        commit: draft.origin.repository.commit,
+        guidance: "Check the current code before relying on this Explainer.",
+      },
     });
+    const comparedAt = Date.now() + 100;
+    const comparisonPath = `${base}/${id}/versions/1/source-comparison`;
+    const recordComparison = (body: object) =>
+      service.fetch(comparisonPath, {
+        method: "PUT",
+        headers: {
+          Origin: "https://web.test",
+          Authorization: `Bearer ${owner.sessionToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    expect(
+      (
+        await recordComparison({
+          baselineCommit: draft.origin.repository.commit,
+          branch: "main",
+          comparedAt,
+          targetCommit: "b".repeat(40),
+          total: 2,
+          changes: [],
+        })
+      ).status,
+    ).toBe(200);
+    expect(await (await signed(read)).json()).toMatchObject({
+      version: 1,
+      provenance: { authorship: "ai", changedFiles: 0, commit: draft.origin.repository.commit },
+    });
+    expect(
+      (
+        await recordComparison({
+          baselineCommit: draft.origin.repository.commit,
+          branch: "main",
+          comparedAt: comparedAt + 100,
+          targetCommit: "c".repeat(40),
+          total: 2,
+          changes: [{ path: "src/one.ts", kind: "modified", newPath: null, added: 3, removed: 1 }],
+        })
+      ).status,
+    ).toBe(200);
+    expect(await (await signed(read)).json()).toMatchObject({
+      version: 1,
+      provenance: { authorship: "ai", changedFiles: 1, commit: draft.origin.repository.commit },
+    });
+    const pat = await created(service, owner.sessionToken, { name: "Agent", expiresInDays: 7 });
+    expect((await web("/search?q=Architecture", undefined, pat.token)).status).toBe(403);
+    expect(await (await web("/search?q=Architecture")).json()).toMatchObject({
+      hits: [{ id, version: 1 }],
+    });
+    expect((await web(`/${id}/read-receipts`, undefined, pat.token)).status).toBe(403);
+    expect((await web(`/${id}/read-receipts`, undefined, legacy)).status).toBe(403);
     expect(await (await web(`/${id}/read-receipts`)).json()).toMatchObject({
-      items: [{ id, version: 1, actor: read.actor }],
+      items: [
+        { id, version: 1, actor: read.actor },
+        { id, version: 1, actor: read.actor },
+        { id, version: 1, actor: read.actor },
+      ],
     });
 
     const reviewPath = `/${id}/public-link`;
@@ -101,6 +167,10 @@ it("authenticates native actor reads and durable requests, and binds approval to
     const unbound = await web(reviewPath, { action: "approve", ...unaffiliated });
     expect(unbound.status).toBe(409);
     expect((await web("", { ...draft, id, html: "<p>New draft.</p>" })).status).toBe(201);
+    expect(await (await signed(read)).json()).toMatchObject({
+      version: 2,
+      provenance: { authorship: "ai", changedFiles: null, commit: draft.origin.repository.commit },
+    });
     const second = { ...first, version: 2, requestId: crypto.randomUUID() };
     expect((await signed(second)).status).toBe(200);
     await service.restart();
@@ -111,7 +181,6 @@ it("authenticates native actor reads and durable requests, and binds approval to
     expect((await review({ requestId: first.requestId, version: 1 })).status).toBe(409);
     expect((await review(key, legacy, "sigo://")).status).toBe(403);
     expect(await (await review(key, legacy)).json()).toEqual({ code: "APP_SESSION_REQUIRED" });
-    const pat = await created(service, owner.sessionToken, { name: "Agent", expiresInDays: 7 });
     expect((await review(key, pat.token)).status).toBe(403);
 
     const pair = async (issuer: string) => {

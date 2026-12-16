@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
-use sigo_protocol::conversations::v1::{NativeExplainerAction, NativeExplainerRequest};
+use sigo_protocol::conversations::v1::{
+    NativeExplainerAction, NativeExplainerServiceExecuteRequest,
+};
 use url::Url;
 use uuid::Uuid;
 
@@ -45,7 +47,7 @@ pub(crate) fn run(
             let client = LocalDaemonClient::connect(&state_dir, TIMEOUT)
                 .await
                 .map_err(cli_error)?;
-            let mut request = NativeExplainerRequest {
+            let mut request = NativeExplainerServiceExecuteRequest {
                 action: action as i32,
                 id,
                 version,
@@ -95,7 +97,7 @@ pub(crate) fn run(
 
 async fn call(
     client: &LocalDaemonClient,
-    request: &NativeExplainerRequest,
+    request: &NativeExplainerServiceExecuteRequest,
 ) -> Result<Value, CliError> {
     let response = client
         .native_explainer(request, TIMEOUT)
@@ -235,4 +237,68 @@ fn cli_error(error: LocalClientError) -> CliError {
         "Could not reach the Computer service.",
         "sigo status",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use url::Url;
+
+    use super::{explainer_id, view_text};
+
+    #[test]
+    fn agent_view_text_starts_with_ai_provenance_and_code_check_guidance() {
+        let commit = "a".repeat(40);
+        let rendered = view_text(&json!({
+            "html": "<h1>Plan</h1>\x1b[31m",
+            "provenance": {
+                "authorship": "ai",
+                "commit": commit,
+                "changedFiles": 3,
+                "guidance": "Check the current code before relying on this Explainer."
+            }
+        }));
+        assert_eq!(
+            rendered,
+            format!(
+                "This Explainer was written by AI.\nSource commit: {commit}\nChanged source files: 3\nCheck the current code before relying on this Explainer.\n\n<h1>Plan</h1>[31m"
+            )
+        );
+    }
+
+    #[test]
+    fn agent_view_text_reports_unavailable_provenance_and_human_view_returns_plain_html() {
+        let agent = view_text(&json!({
+            "html": "<p>Body</p>",
+            "provenance": {
+                "authorship": "ai",
+                "commit": null,
+                "changedFiles": null
+            }
+        }));
+        assert!(agent.starts_with(
+            "This Explainer was written by AI.\nSource commit: unavailable\nChanged source files: unavailable\nCheck the current code before relying on this Explainer.\n\n"
+        ));
+        let human = view_text(&json!({ "html": "<p>Body</p>" }));
+        assert_eq!(human, "<p>Body</p>");
+    }
+
+    #[test]
+    fn explainer_id_accepts_uuid_or_matching_private_service_link() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        let web = Url::parse("https://app.sigo.sh").expect("web url");
+        let service = "https://api.sigo.sh";
+        assert_eq!(explainer_id(id, Some(&web), service).expect("uuid"), id);
+        let link =
+            format!("https://app.sigo.sh/?explainers={id}&service=https%3A%2F%2Fapi.sigo.sh");
+        assert_eq!(
+            explainer_id(&link, Some(&web), service).expect("private link"),
+            id
+        );
+        let wrong_service =
+            format!("https://app.sigo.sh/?explainers={id}&service=https%3A%2F%2Fevil.example");
+        assert!(explainer_id(&wrong_service, Some(&web), service).is_err());
+        let wrong_origin = format!("https://evil.example/?explainers={id}");
+        assert!(explainer_id(&wrong_origin, Some(&web), service).is_err());
+    }
 }

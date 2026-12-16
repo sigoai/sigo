@@ -64,6 +64,7 @@ test("reviews exact Explainer Requests from a real agent terminal without taking
       Authorization: `Bearer ${owner.sessionToken}`,
       "Content-Type": "application/json",
     };
+    const commit = "a".repeat(40);
     const post = async (title: string, id?: string) => {
       const result = await service!.fetch("/v1/explainers", {
         method: "POST",
@@ -73,6 +74,13 @@ test("reviews exact Explainer Requests from a real agent terminal without taking
           title,
           html: `<h1>${title}</h1>`,
           sourceNote: "Architecture fixture.",
+          origin: {
+            repository: {
+              root: "/private/repo",
+              commit,
+              sourceFiles: ["src/one.ts", "src/two.ts"],
+            },
+          },
         }),
       });
       expect(result.status).toBe(201);
@@ -87,11 +95,33 @@ test("reviews exact Explainer Requests from a real agent terminal without taking
     expect(JSON.parse(view.stdout)).toMatchObject({ result: { title: "Ordinary CLI draft" } });
     const shared = await call("explainer", "share", own.id, "--workspace", workspaceId);
     expect(shared.code, shared.output).toBe(0);
+    const publicReviewUrl = await call("explainer", "share", own.id, "--public");
+    expect(publicReviewUrl.code, publicReviewUrl.output).toBe(0);
+    expect(JSON.parse(publicReviewUrl.stdout)).toMatchObject({
+      type: "explainer_public_review",
+      explainer: { id: own.id, version: 1, review: true },
+    });
     const deleted = await call("explainer", "delete", own.id, "--yes");
     expect(deleted.code, deleted.output).toBe(0);
 
     const first = await post("Architecture draft");
     await post("Current architecture", first.id);
+    const comparison = await service.fetch(
+      `/v1/explainers/${first.id}/versions/2/source-comparison`,
+      {
+        method: "PUT",
+        headers: auth,
+        body: JSON.stringify({
+          baselineCommit: commit,
+          branch: "main",
+          comparedAt: Date.now() + 100,
+          targetCommit: "b".repeat(40),
+          total: 2,
+          changes: [{ path: "src/one.ts", kind: "modified", newPath: null, added: 2, removed: 1 }],
+        }),
+      },
+    );
+    expect(comparison.status).toBe(200);
     const instruction = join(root, "instruction.json");
     const receipt = join(root, "receipt.json");
     const isolatedToken = join(root, "native-test-token");
@@ -107,7 +137,7 @@ tty.setraw(sys.stdin.fileno())
 os.write(1, b"\\x1b]7501;state=working:app=codex\\x1b\\\\")
 os.write(1, b"Ready to read\\r\\n")
 env = dict(os.environ)
-env["SIGO_STATE_DIR"] = ${JSON.stringify(cliEnv.SIGO_STATE_DIR)}
+env["SIGO_STATE_DIR"] = ${JSON.stringify(local.env["SIGO_STATE_DIR"] ?? "")}
 env["SIGO_SERVICE_ORIGIN"] = ${JSON.stringify(service.origin.origin)}
 env["SIGO_TOKEN"] = Path(${JSON.stringify(isolatedToken)}).read_text()
 instruction = Path(${JSON.stringify(instruction)})
@@ -127,7 +157,7 @@ while True:
     if instruction.exists():
         argv = json.loads(instruction.read_text())
         instruction.unlink()
-        run = subprocess.run([${JSON.stringify(compiledSigo())}, "explainer", *argv, "--json"],
+        run = subprocess.run([${JSON.stringify(compiledSigo())}, "explainer", *argv],
                              env=env, capture_output=True, text=True)
         temporary = receipt.with_suffix(".tmp")
         temporary.write_text(json.dumps(dict(code=run.returncode, stdout=run.stdout, stderr=run.stderr)))
@@ -165,15 +195,49 @@ while True:
       await expect.poll(() => existsSync(receipt)).toBe(true);
       return cliResult.parse(JSON.parse(readFileSync(receipt, "utf8")));
     }
-    expect((await inAgent("list")).code).not.toBe(0);
-    const agentRead = await inAgent("view", first.id);
+    expect((await inAgent("list", "--json")).code).not.toBe(0);
+    const agentTextRead = await inAgent("view", first.id);
+    expect(agentTextRead.code, agentTextRead.stdout + agentTextRead.stderr).toBe(0);
+    expect(agentTextRead.stdout).toContain("This Explainer was written by AI.");
+    expect(agentTextRead.stdout).toContain(`Source commit: ${commit}`);
+    expect(agentTextRead.stdout).toContain("Changed source files: 1");
+    expect(agentTextRead.stdout).toContain(
+      "Check the current code before relying on this Explainer.",
+    );
+    expect(agentTextRead.stdout).toContain("<h1>Current architecture</h1>");
+    const agentRead = await inAgent("view", first.id, "--json");
     expect(agentRead.code, agentRead.stdout + agentRead.stderr).toBe(0);
     expect(JSON.parse(agentRead.stdout)).toMatchObject({
-      result: { id: first.id, version: 2, provenance: { authorship: "ai" } },
+      result: {
+        id: first.id,
+        version: 2,
+        provenance: {
+          authorship: "ai",
+          commit,
+          changedFiles: 1,
+          guidance: "Check the current code before relying on this Explainer.",
+        },
+      },
+    });
+    const receiptsResponse = await service.fetch(`/v1/explainers/${first.id}/read-receipts`, {
+      headers: auth,
+    });
+    expect(receiptsResponse.status).toBe(200);
+    expect(await receiptsResponse.json()).toMatchObject({
+      items: [
+        { id: first.id, version: 2, actor: { kind: "native", agent: "codex" } },
+        { id: first.id, version: 2, actor: { kind: "native", agent: "codex" } },
+      ],
     });
 
+    const inbox = page.locator('[data-slot="sidebar-inbox"]');
+    const inboxToggle = inbox.getByRole("button", { name: "Inbox", exact: true });
+    const ensureInboxOpen = async () => {
+      if ((await inboxToggle.getAttribute("aria-expanded")) === "false") await inboxToggle.click();
+    };
+
     await expect(input).toBeFocused();
-    const share = await inAgent("share", first.id, "--workspace", workspaceId);
+    const share = await inAgent("share", first.id, "--workspace", workspaceId, "--json");
     expect(share.code, share.stdout + share.stderr).toBe(6);
     await expect(
       corner.getByRole("heading", { name: "Codex wants to share this with Payments" }),
@@ -182,6 +246,8 @@ while True:
     expect(probe().grid).toEqual(baselineGrid);
     await input.fill("b");
     await expect.poll(() => probe().keys).toBe("6162");
+    await ensureInboxOpen();
+    await expect(inbox.getByText("Codex wants to share this with Payments")).toBeVisible();
     await recordDesignShot(page, {
       board: "DeskExplainerEntry",
       state: { view: "share-request" },
@@ -198,7 +264,7 @@ while True:
       .toMatchObject({ workspaceId });
 
     await input.focus({ timeout: 15_000 });
-    const request = await inAgent("share", first.id, "--public");
+    const request = await inAgent("share", first.id, "--public", "--json");
     expect(request.code, request.stdout + request.stderr).toBe(6);
     await expect(
       corner.getByRole("heading", { name: "Codex wants to make v2 public" }),
@@ -210,9 +276,7 @@ while True:
       state: { view: "public-request" },
       theme,
     });
-    const inbox = page.locator('[data-slot="sidebar-inbox"]');
-    const inboxToggle = inbox.getByRole("button", { name: "Inbox", exact: true });
-    if ((await inboxToggle.getAttribute("aria-expanded")) === "false") await inboxToggle.click();
+    await ensureInboxOpen();
     await expect(inbox.getByText("Codex wants to make v2 public")).toBeVisible();
     await inbox.getByRole("button", { name: "Review…" }).click();
     const publicDialog = page.getByRole("dialog", { name: "Make this page public" });
@@ -224,13 +288,15 @@ while True:
     await expect(corner).toHaveCount(0);
 
     await input.focus({ timeout: 15_000 });
-    const deletion = await inAgent("delete", first.id, "--yes");
+    const deletion = await inAgent("delete", first.id, "--yes", "--json");
     expect(deletion.code, deletion.stdout + deletion.stderr).toBe(6);
     await expect(
       corner.getByRole("heading", { name: "Codex wants to delete this Explainer" }),
     ).toBeVisible();
     await expect(input).toBeFocused();
     expect(probe().grid).toEqual(baselineGrid);
+    await ensureInboxOpen();
+    await expect(inbox.getByText("Codex wants to delete this Explainer")).toBeVisible();
     await recordDesignShot(page, {
       board: "DeskExplainerEntry",
       state: { view: "delete-request" },

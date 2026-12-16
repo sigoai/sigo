@@ -547,7 +547,7 @@ impl OperationApprovals {
         let now = now_unix_ms();
 
         enum Claimed {
-            Immediate(OperationApproval),
+            Immediate(Box<OperationApproval>),
             Missing,
             Execute {
                 exec: ExecuteFn,
@@ -562,12 +562,12 @@ impl OperationApprovals {
             }
             let entry = guard.records.get_mut(id)?;
             if entry.view.state != OperationApprovalState::Pending {
-                Claimed::Immediate(entry.view.clone())
+                Claimed::Immediate(Box::new(entry.view.clone()))
             } else if entry.view.expires_at <= now {
                 let view = self
                     .settle_locked(&mut guard, id, OperationApprovalState::Expired, None)
                     .expect("entry exists");
-                Claimed::Immediate(view)
+                Claimed::Immediate(Box::new(view))
             } else if decision == OperationApprovalDecision::Decline {
                 let view = self
                     .settle_locked(
@@ -577,7 +577,7 @@ impl OperationApprovals {
                         Some(actor.clone()),
                     )
                     .expect("entry exists");
-                Claimed::Immediate(view)
+                Claimed::Immediate(Box::new(view))
             } else if let Some(exec) = entry.execute.take() {
                 // Claim synchronously before the first await and discard the executable closure.
                 if let Some(timer) = entry.timer.take() {
@@ -598,7 +598,7 @@ impl OperationApprovals {
             Claimed::Missing => None,
             Claimed::Immediate(view) => {
                 self.bump_version();
-                Some(view)
+                Some(*view)
             }
             Claimed::Execute {
                 exec,

@@ -14,7 +14,7 @@ service ConversationsService {
 // Native owner-only CLI procedures. The daemon can attribute Unix socket peers
 // to a terminal and signs the Service request only after admission.
 service NativeExplainerService {
-  rpc Execute(NativeExplainerRequest) returns (NativeExplainerResponse);
+  rpc Execute(NativeExplainerServiceExecuteRequest) returns (NativeExplainerServiceExecuteResponse);
 }
 
 enum NativeExplainerAction {
@@ -26,7 +26,7 @@ enum NativeExplainerAction {
   NATIVE_EXPLAINER_ACTION_PUBLIC = 5;
 }
 
-message NativeExplainerRequest {
+message NativeExplainerServiceExecuteRequest {
   NativeExplainerAction action = 1;
   optional string id = 2;
   optional uint32 version = 3;
@@ -36,7 +36,7 @@ message NativeExplainerRequest {
   bool confirmed = 7;
 }
 
-message NativeExplainerResponse {
+message NativeExplainerServiceExecuteResponse {
   bytes result_json = 1;
 }
 
