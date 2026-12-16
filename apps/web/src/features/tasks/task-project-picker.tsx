@@ -1,5 +1,6 @@
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { Folder } from "lucide-react";
+import type { ReactNode } from "react";
 
 import {
   cn,
@@ -69,24 +70,30 @@ export function TaskProjectOptions({
 
 export function TaskProjectPicker({
   className,
+  trigger,
   ...options
-}: TaskProjectOptionsProps & { readonly className?: string }) {
+}: TaskProjectOptionsProps & {
+  readonly className?: string | undefined;
+  readonly trigger?: ReactNode;
+}) {
   const project = options.projects.find(({ id }) => id === options.projectId);
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={project ? `Project: ${project.name}` : "Project"}
-          data-slot="task-project-picker"
-          className={cn(
-            "inline-flex h-6.5 max-w-full cursor-pointer items-center gap-1.5 rounded-capsule border border-line-hair bg-transparent px-2 text-label text-fg outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
-            project === undefined && "text-fg-muted",
-            className,
-          )}
-        >
-          <TaskProjectLabel project={project} fallback="Project" />
-        </button>
+        {trigger ?? (
+          <button
+            type="button"
+            aria-label={project ? `Project: ${project.name}` : "Project"}
+            data-slot="task-project-picker"
+            className={cn(
+              "inline-flex h-6.5 max-w-full cursor-pointer items-center gap-1.5 rounded-capsule border border-line-hair bg-transparent px-2 text-label text-fg outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
+              project === undefined && "text-fg-muted",
+              className,
+            )}
+          >
+            <TaskProjectLabel project={project} fallback="Project" />
+          </button>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent aria-label="Select Project" align="start">
         <TaskProjectOptions {...options} projectId={project?.id ?? null} />

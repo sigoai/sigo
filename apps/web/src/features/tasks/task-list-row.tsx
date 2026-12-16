@@ -222,7 +222,7 @@ export function TaskListRow({
           onSelectRow();
           onOpenTask();
         }}
-        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-body-lg text-fg no-underline outline-none focus-visible:underline"
+        className="flex min-h-6 min-w-6 flex-1 items-center gap-1.5 overflow-hidden text-body-lg text-fg no-underline outline-none focus-visible:underline"
       >
         {parent && (
           <>
@@ -236,7 +236,11 @@ export function TaskListRow({
         <span className="min-w-0 truncate">{task.title}</span>
       </a>
 
-      <SubTaskProgressChip progress={hierarchy?.progress} largeTarget />
+      <SubTaskProgressChip
+        progress={hierarchy?.progress}
+        appearance="plain"
+        readOnly={!canMutate}
+      />
 
       {/* Due date badge (shown only within 7 days or overdue; picker still opens via Shift+D) */}
       {canMutate ? (
@@ -258,7 +262,7 @@ export function TaskListRow({
                   onSelectRow();
                 }}
                 className={cn(
-                  "inline-flex h-5 flex-none cursor-pointer items-center gap-1 rounded-capsule border-0 bg-transparent px-1.5 text-label ring-1 ring-line-hair outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
+                  "inline-flex h-5 flex-none cursor-pointer items-center gap-1 rounded-inner border-0 bg-transparent px-1 text-label outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
                   dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
                 )}
               >
@@ -275,7 +279,7 @@ export function TaskListRow({
         <span
           title="Due date"
           className={cn(
-            "inline-flex h-5 flex-none items-center gap-1 rounded-capsule px-1.5 text-label ring-1 ring-line-hair",
+            "inline-flex h-5 flex-none items-center gap-1 px-1 text-label",
             dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
           )}
         >

@@ -41,6 +41,7 @@ export function flattenGroups(
 export function flattenProjects(
   groups: readonly TaskCategoryGroup[],
   projects: ReadonlyMap<string, WorkspaceProject>,
+  expandedClosed?: ReadonlySet<TaskStatusCategory>,
 ): VirtualListItem[] {
   const grouped = new Map<string | null, { count: number; rows: TaskListPresentationRow[] }>();
   function projectBucket(task: TaskRow) {
@@ -52,6 +53,7 @@ export function flattenProjects(
     return bucket;
   }
   for (const group of groups) {
+    if (group.isClosed && expandedClosed) continue;
     for (const task of group.tasks) projectBucket(task).count += 1;
     for (const row of group.listRows ?? []) projectBucket(row.task).rows.push(row);
   }
@@ -61,6 +63,14 @@ export function flattenProjects(
     if (!bucket) continue;
     items.push({ kind: "project-header", project, count: bucket.count });
     for (const row of bucket.rows) items.push({ kind: "task", ...row });
+  }
+  if (expandedClosed) {
+    items.push(
+      ...flattenGroups(
+        groups.filter((group) => group.isClosed),
+        expandedClosed,
+      ),
+    );
   }
   return items;
 }

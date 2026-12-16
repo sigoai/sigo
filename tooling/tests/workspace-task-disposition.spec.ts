@@ -175,7 +175,7 @@ async function verifyDisposition(browser: Browser, platform: ProjectPlatform) {
     await page.keyboard.press(`${projectMod}+z`);
     await expect.poll(() => statusOf(fixture, parent)).toBe("status_planned");
 
-    await card.getByRole("button", { name: /Safari checkout fixes/ }).click();
+    await card.getByRole("link", { name: /Safari checkout fixes/ }).click();
     await section.getByRole("button", { name: "Hide completed" }).click();
     await section.getByRole("button", { name: "Sub-tasks", exact: true }).click();
     await expect(prompt).toHaveCount(0);

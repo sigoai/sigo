@@ -556,54 +556,6 @@
     },
     {
       "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-project__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-project__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-project__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-project__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-project-menu__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-project-menu__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-project-menu__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-desktop__state-project-menu__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
       "file": "platform-desktop__state-sub-task__width-narrow.dark.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
       "status": "over-threshold"
@@ -624,54 +576,6 @@
       "board": "DeskTaskDetail",
       "file": "platform-desktop__state-sub-task__width-wide.light.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-web__state-project__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-web__state-project__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-web__state-project__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-web__state-project__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-web__state-project-menu__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-web__state-project-menu__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-web__state-project-menu__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskDetail",
-      "file": "platform-web__state-project-menu__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
       "status": "over-threshold"
     },
     {
@@ -700,18 +604,6 @@
     },
     {
       "board": "DeskTaskList",
-      "file": "platform-desktop__tab-tasks__state-project-filter.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskList",
-      "file": "platform-desktop__tab-tasks__state-project-filter.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskList",
       "file": "platform-desktop__tab-tasks__state-project-group.dark.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
       "status": "over-threshold"
@@ -720,18 +612,6 @@
       "board": "DeskTaskList",
       "file": "platform-desktop__tab-tasks__state-project-group.light.png",
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Project Tasks and scoped capture in Electron @desktop",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskList",
-      "file": "platform-web__tab-tasks__state-project-filter.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskTaskList",
-      "file": "platform-web__tab-tasks__state-project-filter.light.png",
-      "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
       "status": "over-threshold"
     },
     {

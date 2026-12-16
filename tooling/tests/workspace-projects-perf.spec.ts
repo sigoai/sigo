@@ -158,7 +158,7 @@ async function verifyProjectPerformance(
     await expect(taskCountVisible("4,?000")).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await filters.getByRole("button", { name: "Clear", exact: true }).click();
+    await filters.getByRole("button", { name: "Clear the Project filter", exact: true }).click();
     await expect(taskCountVisible("7,?000")).toBeVisible();
     await filters.getByRole("button", { name: "Display", exact: true }).click();
     const groupByProject = page.getByRole("menuitemradio", { name: "Project", exact: true });

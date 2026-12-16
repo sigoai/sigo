@@ -2,7 +2,11 @@ import { expect, test, type Browser } from "@playwright/test";
 
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
-import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
+import {
+  projectViewport,
+  startProjectAcceptance,
+  type ProjectPlatform,
+} from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 
 async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
@@ -28,11 +32,13 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
       payload: { id: payoutsId, name: "Instant payouts", status: "paused", icon: "bolt" },
     });
     const rootTaskId = crypto.randomUUID();
+    const today = new Date().toISOString().slice(0, 10);
     for (const payload of [
-      { id: rootTaskId, title: "Fix Safari pay click" },
+      { id: rootTaskId, title: "Fix Safari pay click", dueDate: today },
       { id: crypto.randomUUID(), title: "Check fees", parentTaskId: rootTaskId },
       { id: crypto.randomUUID(), title: "Reconcile failed payouts", projectId: payoutsId },
       { id: crypto.randomUUID(), title: "Update pricing copy" },
+      { id: crypto.randomUUID(), title: "Previous payment release", statusId: "status_accepted" },
     ]) {
       await client.mutate({ mutationId: crypto.randomUUID(), type: CREATE_TASK_MUTATION, payload });
     }
@@ -153,16 +159,49 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     await expect(rootLink).toBeVisible();
     await expect(taskLink("Update pricing copy")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await captureProjectDesign(page, platform, "DeskTaskList", {
-      tab: "tasks",
-      state: "project-filter",
-    });
+    const projectChip = filters.getByRole("button", { name: "Project Payments v2" });
+    await expect(projectChip).toBeVisible();
+    await page.setViewportSize({ ...projectViewport, width: 1100 });
+    await expect(projectChip).toBeVisible();
+    await expect(filters.getByRole("button", { name: "Priority", exact: true })).toBeHidden();
+    await filters.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Priority", exact: true }).press("ArrowRight");
+    await expect(page.getByRole("menuitem", { name: "High", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.setViewportSize(projectViewport);
+    await filters.getByText(/\d open/).click();
+    await captureProjectDesign(
+      page,
+      platform,
+      "DeskTaskList",
+      { tab: "tasks", state: "project-filter" },
+      ["wide", "narrow"],
+    );
 
     await page.getByRole("button", { name: "New Task", exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
     await captureProjectDesign(page, platform, "DeskNewTask", { state: "project" });
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
-    await filters.getByRole("button", { name: "Clear", exact: true }).click();
+    await filters.getByRole("button", { name: "Clear the Project filter", exact: true }).click();
+    await filters.getByRole("radio", { name: "Kanban" }).click();
+    const acceptedColumn = page.getByRole("button", { name: /Accepted\s*1\s*Task/ });
+    await expect(acceptedColumn).toHaveAttribute("aria-expanded", "false");
+    await acceptedColumn.press("Enter");
+    const accepted = page.getByRole("region", { name: "Accepted", exact: true });
+    await expect(accepted.getByRole("link", { name: /Previous payment release/ })).toBeVisible();
+    await acceptedColumn.click();
+    await expect(accepted).toHaveCount(0);
+    const card = page.getByRole("article").filter({ has: taskLink("Fix Safari pay click") });
+    await expect(card.getByTitle("Due date")).toHaveCSS("border-top-width", "0px");
+    await expect(card.locator("a button, a a")).toHaveCount(0);
+    await filters.getByText(/\d open/).click();
+    await captureProjectDesign(page, platform, "DeskTaskList", { tab: "tasks", state: "board" }, [
+      "wide",
+      "narrow",
+    ]);
+    await filters.getByRole("radio", { name: "List" }).click();
+
     await filters.getByRole("button", { name: "Display" }).click();
     await page.getByRole("menuitemradio", { name: "Project", exact: true }).click();
     await expect(page.getByRole("heading", { name: /^Payments v2 / })).toBeVisible();

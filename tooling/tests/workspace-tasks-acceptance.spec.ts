@@ -614,7 +614,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       await expect(
         ownerPage.getByText("2000 open").or(ownerPage.getByText("2,000 open")),
       ).toBeVisible();
-      await ownerPage.getByRole("button", { name: "Clear" }).click();
+      await ownerPage.getByRole("button", { name: "Clear the Priority filter" }).click();
       await expect(
         ownerPage.getByText("7000 open").or(ownerPage.getByText("7,000 open")),
       ).toBeVisible();
