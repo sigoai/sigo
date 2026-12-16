@@ -4,12 +4,24 @@ import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { TASK_SYNC_COLLECTIONS } from "@sigo/tasks/client";
 import {
+  ARCHIVE_TASK_LABEL_MUTATION,
+  RESTORE_TASK_LABEL_MUTATION,
+  restoreTaskLabelInputSchema,
+  DELETE_TASK_LABEL_MUTATION,
+  UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
   CREATE_TASK_MUTATION,
+  CREATE_TASK_LABEL_MUTATION,
+  UPDATE_TASK_LABEL_MUTATION,
+  MERGE_TASK_LABEL_MUTATION,
+  UNDO_TASK_LABEL_MERGE_MUTATION,
+  createTaskLabelInputSchema,
   CREATE_MANY_TASKS_MUTATION,
   createManyTasksResultSchema,
   type CreateTaskResult,
   RESTORE_TASK_MUTATION,
   UNDO_TASK_DISPOSITION_MUTATION,
+  UNDO_TASK_BULK_MUTATION,
+  UNDO_TASK_LABELS_MUTATION,
   createTaskResultSchema,
   taskParentRecoveryNotice,
   restoreTaskResultSchema,
@@ -41,6 +53,7 @@ import {
   clearPendingNewTaskCollabIds,
   rememberSyncedWorkspaceId,
 } from "./task-draft-storage.ts";
+import { taskLabelReplayNotice } from "./task-label-replay-notice.ts";
 import {
   TOAST_AUTO_DISMISS_MS,
   createSyncTokenProvider,
@@ -99,7 +112,7 @@ export function useWorkspaceSyncState({
   );
   const activeState = useStore(store, (state) => state);
 
-  function showToast(notice: Omit<TaskToastNotice, "id">): void {
+  function showToast(notice: Omit<TaskToastNotice, "id">): () => void {
     if (toastTimerRef.current !== null) {
       clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
@@ -113,6 +126,9 @@ export function useWorkspaceSyncState({
         store.setState({ toastNotice: null });
       }
     }, TOAST_AUTO_DISMISS_MS);
+    return () => {
+      if (store.getState().toastNotice?.id === id) dismissToast();
+    };
   }
 
   function dismissToast(): void {
@@ -141,16 +157,45 @@ export function useWorkspaceSyncState({
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
     undoStackRef.current.remove(rejection.mutationId);
+    if (
+      [
+        UPDATE_TASK_LABEL_MUTATION,
+        MERGE_TASK_LABEL_MUTATION,
+        UNDO_TASK_LABEL_MERGE_MUTATION,
+        ARCHIVE_TASK_LABEL_MUTATION,
+        DELETE_TASK_LABEL_MUTATION,
+        UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
+      ].some((type) => type === rejection.type)
+    )
+      return;
+    if (rejection.type === RESTORE_TASK_LABEL_MUTATION) {
+      const restore = restoreTaskLabelInputSchema.safeParse(rejection.payload);
+      if (restore.success && !restore.data.taskId) return;
+    }
+    if (rejection.type === CREATE_TASK_LABEL_MUTATION) {
+      const create = createTaskLabelInputSchema.safeParse(rejection.payload);
+      if (create.success && create.data.color && !create.data.taskId) return;
+    }
+    const labelUndoConflict =
+      rejection.type === UNDO_TASK_LABELS_MUTATION && rejection.code === "CONFLICT";
     const copy =
-      rejection.type === UNDO_TASK_DISPOSITION_MUTATION && rejection.code === "CONFLICT"
+      labelUndoConflict ||
+      rejection.type === UNDO_TASK_BULK_MUTATION ||
+      (rejection.type === UNDO_TASK_DISPOSITION_MUTATION && rejection.code === "CONFLICT")
         ? { message: "Could not undo", detail: rejection.reason }
         : (formatTaskMoveRejection(rejection) ?? {
             message: formatMutationRejectionMessage(rejection),
           });
-    showToast({ kind: "rejected", ...copy, undoable: false });
+    showToast({ kind: labelUndoConflict ? "info" : "rejected", ...copy, undoable: false });
   });
 
   const handleAcknowledged = useEffectEvent((type: string, result: unknown) => {
+    const skippedNotice = taskLabelReplayNotice(type, result);
+    if (skippedNotice) {
+      showToast(skippedNotice);
+      return;
+    }
+
     const recoveringBatch = type === CREATE_MANY_TASKS_MUTATION;
     const isRestore = type === RESTORE_TASK_MUTATION;
     let recovered: CreateTaskResult[];

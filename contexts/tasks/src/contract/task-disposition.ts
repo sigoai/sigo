@@ -1,12 +1,18 @@
 import { z } from "zod";
 
+import {
+  createBatchTaskLabelSchema,
+  skippedTaskLabelsSchema,
+  taskLabelChangesSchema,
+  WORKSPACE_TASK_LABEL_LIMIT,
+} from "./task-labels.ts";
 import { taskIdSchema, taskRowSchema, updateTaskInputSchema } from "./tasks.ts";
 
 export const UPDATE_MANY_TASKS_MUTATION = "tasks.updateMany";
 export const UNDO_TASK_DISPOSITION_MUTATION = "tasks.undoDisposition";
 export const TASK_UPDATE_MANY_LIMIT = 500;
 
-const taskIdsSchema: z.ZodArray<z.ZodString> = z
+export const taskBatchIdsSchema: z.ZodArray<z.ZodString> = z
   .array(taskIdSchema)
   .min(1)
   .max(TASK_UPDATE_MANY_LIMIT);
@@ -19,20 +25,34 @@ const parentOperationSchema: z.ZodObject<{
   operationId: operationIdSchema,
 });
 
+const taskBatchLabelEditSchema: z.ZodObject<
+  Pick<typeof updateTaskInputSchema.shape, "addLabelIds" | "removeLabelIds">,
+  z.core.$strict
+> = updateTaskInputSchema.pick({
+  addLabelIds: true,
+  removeLabelIds: true,
+});
+
 export const updateManyTasksInputSchema: z.ZodObject<{
-  ids: typeof taskIdsSchema;
+  ids: typeof taskBatchIdsSchema;
   patch: z.ZodObject<Omit<typeof updateTaskInputSchema.shape, "id">>;
+  labelEdits: z.ZodOptional<z.ZodArray<typeof taskBatchLabelEditSchema>>;
+  createLabels: z.ZodOptional<z.ZodArray<typeof createBatchTaskLabelSchema>>;
+  undoable: z.ZodOptional<z.ZodLiteral<true>>;
   closeDescendantsOf: z.ZodOptional<typeof parentOperationSchema>;
 }> = z.strictObject({
-  ids: taskIdsSchema,
+  ids: taskBatchIdsSchema,
   patch: updateTaskInputSchema.omit({ id: true }),
+  labelEdits: z.array(taskBatchLabelEditSchema).min(1).max(WORKSPACE_TASK_LABEL_LIMIT).optional(),
+  createLabels: z.array(createBatchTaskLabelSchema).max(WORKSPACE_TASK_LABEL_LIMIT).optional(),
+  undoable: z.literal(true).optional(),
   closeDescendantsOf: parentOperationSchema.optional(),
 });
 
 const descendantsOperationSchema: z.ZodObject<{
-  ids: typeof taskIdsSchema;
+  ids: typeof taskBatchIdsSchema;
   operationId: z.ZodString;
-}> = z.strictObject({ ids: taskIdsSchema, operationId: operationIdSchema });
+}> = z.strictObject({ ids: taskBatchIdsSchema, operationId: operationIdSchema });
 
 export const undoTaskDispositionInputSchema: z.ZodObject<{
   parent: typeof parentOperationSchema;
@@ -42,9 +62,19 @@ export const undoTaskDispositionInputSchema: z.ZodObject<{
   descendants: descendantsOperationSchema.optional(),
 });
 
+const taskBatchLabelChangesSchema: z.ZodObject<
+  typeof taskLabelChangesSchema.shape & { id: typeof taskIdSchema }
+> = taskLabelChangesSchema.extend({ id: taskIdSchema });
+
 export const taskBatchUpdateResultSchema: z.ZodObject<{
   tasks: z.ZodArray<typeof taskRowSchema>;
-}> = z.object({ tasks: z.array(taskRowSchema) });
+  labelChanges: z.ZodOptional<z.ZodArray<typeof taskBatchLabelChangesSchema>>;
+  skippedLabels: z.ZodOptional<typeof skippedTaskLabelsSchema>;
+}> = z.object({
+  tasks: z.array(taskRowSchema),
+  skippedLabels: skippedTaskLabelsSchema.optional(),
+  labelChanges: z.array(taskBatchLabelChangesSchema).optional(),
+});
 
 export type TaskBatchUpdateResult = z.infer<typeof taskBatchUpdateResultSchema>;
 

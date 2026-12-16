@@ -50,7 +50,7 @@ export interface TaskSearchSource {
   readonly routeKey: (taskId: string) => string | undefined;
 }
 
-function useDebounced(value: string, delayMs: number): string {
+export function useDebouncedSearch(value: string, delayMs: number): string {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(value), delayMs);
@@ -79,7 +79,7 @@ export function useTaskSearchSource(input: TaskSearchSourceInput): TaskSearchSou
   const transport = useAccountTransport();
   const workspaces = useCachedWorkspaceList();
   const normalized = normalizeQuery(input.query);
-  const settled = useDebounced(input.open ? normalized : "", TASK_SEARCH_DEBOUNCE_MS);
+  const settled = useDebouncedSearch(input.open ? normalized : "", TASK_SEARCH_DEBOUNCE_MS);
   const memberIds = workspaces?.map(({ id }) => id).toSorted() ?? [];
   // Authorization version: a membership change makes earlier answers stale.
   const authorization = workspaces ? memberIds.join(",") : "uncached";

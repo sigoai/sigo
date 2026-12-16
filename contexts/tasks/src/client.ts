@@ -1,6 +1,8 @@
 export {
   TASK_SYNC_COLLECTIONS,
   taskCompletionsCollectionDescriptor,
+  taskLabelsCollectionDescriptor,
+  taskLabelGroupsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
 } from "./client/task-collections.ts";
@@ -27,6 +29,7 @@ export {
 
 export {
   searchWorkspaceTasks,
+  searchWorkspaceTaskLabels,
   TaskSearchError,
   type SearchWorkspaceTasksOptions,
 } from "./task-search-client.ts";
@@ -37,9 +40,33 @@ export {
   type CreateTasksOptimisticallyHandle,
   type CreateTasksOptimisticallyInput,
 } from "./client/task-create-batch.ts";
+export {
+  deleteTaskBatch,
+  updateTaskBatch,
+  type TaskBulkMutationHandle,
+} from "./client/task-bulk-mutations.ts";
+export { updateTaskBatchLabels } from "./client/task-bulk-label-mutations.ts";
 export { taskDeletionRows } from "./domain/task-subtree.ts";
 
 export {
   closeTaskDescendantsOptimistically,
   undoTaskDispositionOptimistically,
 } from "./client/task-disposition-mutations.ts";
+
+export {
+  createTaskLabelOptimistically,
+  updateTaskLabelOptimistically,
+  undoTaskLabelsOptimistically,
+  type TaskLabelRestorePreview,
+  type CreateTaskLabelOptimisticallyInput,
+} from "./client/task-label-mutations.ts";
+export {
+  mergeTaskLabelOptimistically,
+  undoTaskLabelMergeOptimistically,
+} from "./client/task-label-merge.ts";
+export { editTaskLabelGroupsOptimistically } from "./client/task-label-groups.ts";
+export {
+  editTaskLabelLifecycleOptimistically,
+  restoreTaskLabelOptimistically,
+  undoTaskLabelLifecycleOptimistically,
+} from "./client/task-label-lifecycle.ts";

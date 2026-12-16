@@ -3,6 +3,7 @@ import {
   type CommandPlatform,
   type ItemAction,
   type PaletteHome,
+  type PaletteItem,
   type PaletteResult,
   type PaletteSectionGroup,
   type Scope,
@@ -12,6 +13,7 @@ import { Button, CommandEmpty, CommandGroup } from "../../ui/index.ts";
 import { actionPanelChord, chordLabel } from "./palette-chords.ts";
 import type { ComputerPaletteSource } from "./palette-items.ts";
 import { PaletteResultRow } from "./palette-result-row.tsx";
+import { WORKBENCH_COMMANDS } from "./workbench-commands.ts";
 
 // Result rendering of the Command palette (DeskPalette `empty`, `results`, `spaces`, `spaces-switching`, `inside`): the
 // list groups and the footer hints. The palette decides what is shown; these components only lay it out.
@@ -96,7 +98,7 @@ export function PaletteFooter({
   switching,
   spacesHint,
   actionsOpen,
-  hasSelection,
+  selectedItem,
   alternate,
   escape,
   onKeyboardShortcuts,
@@ -106,13 +108,17 @@ export function PaletteFooter({
   switching: boolean;
   spacesHint: string | undefined;
   actionsOpen: boolean;
-  hasSelection: boolean;
+  selectedItem: PaletteItem | undefined;
   /** The selected item's alternate open, when it has one now. */
   alternate: ItemAction | undefined;
   /** What `Esc` does now. */
   escape: string;
   onKeyboardShortcuts: () => void;
 }) {
+  const isLabel = selectedItem?.ref.kind === "label";
+  const primaryTitle = isLabel
+    ? WORKBENCH_COMMANDS.get(selectedItem.primaryCommand)?.title
+    : "Open";
   return (
     <div
       data-slot="palette-footer"
@@ -130,13 +136,19 @@ export function PaletteFooter({
         <span>↵ Choose</span>
       ) : (
         <>
-          {hasSelection && <span>↵ Open</span>}
+          {selectedItem && (
+            <span>
+              ↵ <span>{primaryTitle}</span>
+            </span>
+          )}
           {alternate && (
             <span>
               {chordLabel(alternate.bindings[platform][0] ?? "", platform)} {alternate.title}
             </span>
           )}
-          {hasSelection && <span>{chordLabel(actionPanelChord(platform), platform)} Actions</span>}
+          {selectedItem && !isLabel && (
+            <span>{chordLabel(actionPanelChord(platform), platform)} Actions</span>
+          )}
         </>
       )}
       <span className="flex-1" />

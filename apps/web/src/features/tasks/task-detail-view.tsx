@@ -31,6 +31,7 @@ export type {
 import { TaskDetailTitle } from "./task-detail-title.tsx";
 import { taskAncestors } from "./task-detail-tree.ts";
 import { formatShortDueDate } from "./task-glyphs.tsx";
+import { TaskLabelControls, useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentPicker } from "./task-parent-picker.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
@@ -81,6 +82,7 @@ export function TaskDetailView({
     dismissToast,
   } = useWorkspaceTasksSession();
 
+  const labels = useWorkspaceTaskLabels();
   const statusesQuery = useWorkspaceTaskStatuses(session);
   const { items: projectRows } = useWorkspaceProjects(session);
   const { items: taskRows } = useWorkspaceTasks(session);
@@ -229,7 +231,18 @@ export function TaskDetailView({
 
   const createdEventActorName = eventsOverride?.find((ev) => ev.kind === "created")?.actorName;
 
+  const labelControls = (
+    <TaskLabelControls
+      task={task}
+      labels={labels}
+      canMutate={canMutate}
+      mode={isNarrow ? "narrow" : "wide"}
+      open={activePicker === "labels"}
+      onOpenChange={(open) => setActivePicker(open ? "labels" : null)}
+    />
+  );
   const propertiesProps = {
+    labelControls,
     task,
     statuses,
     members,
@@ -376,6 +389,7 @@ export function TaskDetailView({
                   void queueNewTaskCollabSync(handle.id, description, handle.confirmed);
                 }
               }}
+              labels={labels}
               onCreateBatch={createTaskBatch}
               getToken={getAuthToken}
             />

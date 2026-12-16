@@ -10,7 +10,6 @@ import {
   createTaskInputSchema,
   formatTaskIdentifier,
   resolveSubTaskDefaults,
-  updateTaskInputSchema,
   type CreateTaskInput,
   type CreateTaskResult,
   type TaskEventKind,
@@ -18,8 +17,13 @@ import {
   type UpdateTaskInput,
   type TaskStatusRow,
 } from "../contract.ts";
+import {
+  applyTaskLabelDiff,
+  assignNewTaskLabels,
+  type TaskLabelWriteOptions,
+} from "./task-label-assignments.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
-import { recordTaskStatusWrite } from "./task-status-writes.ts";
+import { recordTaskFieldWrite } from "./task-status-writes.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   assertActiveProject,
@@ -159,7 +163,7 @@ export function createTask(
     ctx.now,
   );
 
-  const creationEventId = recordTaskEvent(ctx.tx, {
+  const creationEventId = recordTaskEvent(ctx, {
     taskId: input.id,
     kind: "created",
     actorAccountId: ctx.actorAccountId,
@@ -176,6 +180,7 @@ export function createTask(
     recordParentChange(ctx, input.id, null, parentTaskId);
   }
 
+  const { labelIds, skippedLabels } = assignNewTaskLabels(ctx, input, identifier);
   const task: TaskRow = {
     id: input.id,
     number,
@@ -190,6 +195,7 @@ export function createTask(
     projectId,
     parentTaskId,
     sortKey,
+    labelIds,
     createdBy: ctx.actorAccountId,
     createdAt: ctx.now,
     updatedAt: ctx.now,
@@ -204,28 +210,24 @@ export function createTask(
     startProjectForTask(ctx, task.projectId);
   }
 
-  return { task, ...(recovery && { recovery }) };
+  return { task, ...(recovery && { recovery }), ...(skippedLabels.length && { skippedLabels }) };
 }
 
-export function handleUpdateTask(
+export function applyTaskUpdate(
   ctx: WorkspaceMutationContext,
-  rawPayload: unknown,
-): { task: TaskRow } {
-  const parsed = updateTaskInputSchema.safeParse(rawPayload);
-  if (!parsed.success) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid update task input.");
-  }
-  return { task: applyTaskUpdate(ctx, parsed.data) };
-}
-
-export function applyTaskUpdate(ctx: WorkspaceMutationContext, input: UpdateTaskInput): TaskRow {
+  input: UpdateTaskInput,
+  labels?: TaskLabelWriteOptions,
+): TaskRow {
   const hasField =
+    labels?.batch !== undefined ||
     input.title !== undefined ||
     input.statusId !== undefined ||
     input.priority !== undefined ||
     input.ownerId !== undefined ||
     input.dueDate !== undefined ||
-    input.projectId !== undefined;
+    input.projectId !== undefined ||
+    input.addLabelIds !== undefined ||
+    input.removeLabelIds !== undefined;
   if (!hasField) {
     throw new WorkspaceStoreError(
       "INVALID_MUTATION",
@@ -334,8 +336,16 @@ export function applyTaskUpdate(ctx: WorkspaceMutationContext, input: UpdateTask
         nextProjectId !== null ? (readActiveProject(ctx.tx, nextProjectId)?.name ?? null) : null,
     });
   }
-  if (events.length === 0) {
-    return toTaskRow(existing, ctx.workspaceKey, previousProjectId);
+  const taskBeforeUpdate = toTaskRow(existing, ctx.workspaceKey, previousProjectId);
+  const changedLabelIds = applyTaskLabelDiff(
+    ctx,
+    { id: existing.id, identifier: formatTaskIdentifier(ctx.workspaceKey, existing.number) },
+    taskBeforeUpdate.labelIds,
+    input,
+    labels,
+  );
+  if (events.length === 0 && changedLabelIds === null) {
+    return taskBeforeUpdate;
   }
 
   ctx.tx.run(
@@ -354,11 +364,15 @@ export function applyTaskUpdate(ctx: WorkspaceMutationContext, input: UpdateTask
   );
 
   if (nextStatusId !== existing.status_id)
-    recordTaskStatusWrite(ctx, existing.id, existing.status_id);
+    recordTaskFieldWrite(ctx, existing.id, "statusId", existing.status_id);
+  if (nextPriority !== existing.priority)
+    recordTaskFieldWrite(ctx, existing.id, "priority", existing.priority);
+  if (nextOwnerId !== existing.owner_id)
+    recordTaskFieldWrite(ctx, existing.id, "ownerId", existing.owner_id);
 
   const previousCategory = nextStatusRow && readStatusById(ctx.tx, existing.status_id)?.category;
   for (const ev of events) {
-    const eventId = recordTaskEvent(ctx.tx, {
+    const eventId = recordTaskEvent(ctx, {
       taskId: existing.id,
       kind: ev.kind,
       actorAccountId: ctx.actorAccountId,
@@ -388,6 +402,7 @@ export function applyTaskUpdate(ctx: WorkspaceMutationContext, input: UpdateTask
     due_date: nextDueDate,
     project_id: parentTaskId === null ? nextProjectId : null,
     updated_at: ctx.now,
+    label_ids: changedLabelIds === null ? existing.label_ids : JSON.stringify(changedLabelIds),
   };
   const task = toTaskRow(updated, ctx.workspaceKey, nextProjectId);
 

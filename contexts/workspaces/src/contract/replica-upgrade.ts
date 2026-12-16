@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { WorkspaceMutateInput } from "../sync-contract.ts";
 
-export const WORKSPACE_REPLICA_SCHEMA_VERSION: number = 2;
+export const WORKSPACE_REPLICA_SCHEMA_VERSION: number = 4;
 export const LEGACY_TASK_MOVE_MESSAGE: string =
   "An older Task change needs review because it edits several fields. Open the Task and reapply any missing changes.";
 
@@ -36,18 +36,21 @@ export function upgradeWorkspaceOutboxMutation(
   };
 }
 
-/** Gives old cached rows provisional order until the current snapshot replaces them. */
+/** Gives old Task rows provisional order and an empty label set until the current snapshot arrives. */
 export function upgradeCachedWorkspaceRow(
   collection: string,
   row: Record<string, unknown>,
 ): Record<string, unknown> {
-  if (collection !== "tasks" || Object.hasOwn(row, "sortKey")) return row;
+  if (collection !== "tasks") return row;
   const number = row["number"];
   return {
     ...row,
-    sortKey:
-      row["parentTaskId"] === null
-        ? null
-        : `a${String(typeof number === "number" ? number : 0).padStart(20, "0")}V`,
+    ...(!Object.hasOwn(row, "sortKey") && {
+      sortKey:
+        row["parentTaskId"] === null
+          ? null
+          : `a${String(typeof number === "number" ? number : 0).padStart(20, "0")}V`,
+    }),
+    ...(!Object.hasOwn(row, "labelIds") && { labelIds: [] }),
   };
 }

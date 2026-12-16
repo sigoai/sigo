@@ -7,11 +7,14 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Calendar as CalendarIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { formatTaskDetailRelativeTime } from "./task-detail-helpers.ts";
 import {
   DetailProjectProperty,
+  DetailPropertyValue,
+  WIDE_ROW_VALUE_CLASS,
   NARROW_CHIP_CLASS,
   resolveCreatorLabel,
   WIDE_ROW_TRIGGER_CLASS,
@@ -32,9 +35,10 @@ import {
 // Task Detail Properties column (wide viewport) and folded chips row (narrow viewport)
 // matching DeskTaskDetail (`planned`, `owner-cleared`, `guest`, `width=narrow`; Decision 0066, 0072, 0124).
 
-export type DetailPickerKind = "status" | "priority" | "owner" | "dueDate";
+export type DetailPickerKind = "status" | "priority" | "owner" | "dueDate" | "labels";
 
 export interface TaskDetailPropertiesProps {
+  readonly labelControls: ReactNode;
   readonly task: TaskRow;
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
@@ -68,6 +72,7 @@ export function TaskDetailPropertiesSidebar({
   onChangeOwner,
   onChangeDueDate,
   creatorFallbackName,
+  labelControls,
   ...projectProps
 }: TaskDetailPropertiesProps) {
   const currentStatus = statuses.find((status) => status.id === task.statusId) ?? statuses[0];
@@ -86,112 +91,122 @@ export function TaskDetailPropertiesSidebar({
     onActivePickerChange(open ? kind : activePicker === kind ? null : activePicker);
   };
 
+  const statusValue = (
+    <DetailPropertyValue glyph={<TaskStatusGlyph status={currentStatus} />}>
+      {statusLabel}
+    </DetailPropertyValue>
+  );
+  const priorityValue = (
+    <DetailPropertyValue
+      glyph={<TaskPriorityIcon priority={task.priority} withRole={false} />}
+      subdued={task.priority === "none"}
+    >
+      {priorityLabel}
+    </DetailPropertyValue>
+  );
+  const ownerValue = (
+    <DetailPropertyValue
+      glyph={<TaskOwnerAvatar name={ownerMember?.name} size="xs" withRole={false} />}
+      subdued={!ownerMember}
+    >
+      {ownerLabel}
+    </DetailPropertyValue>
+  );
+  const dueValue = (
+    <DetailPropertyValue
+      glyph={<CalendarIcon className="size-3.5 text-fg-muted" strokeWidth={1.5} />}
+      subdued={!task.dueDate}
+    >
+      {dueLabel}
+    </DetailPropertyValue>
+  );
+
   return (
     <aside
       aria-label="Properties"
       data-slot="task-detail-properties"
-      className="flex w-74 flex-none flex-col pt-3 pr-6 pl-2"
+      className="flex w-74 flex-none flex-col pt-2.5 pr-5 pl-2"
     >
-      {/* Status */}
-      <div className="flex min-h-8 items-center gap-3 py-1">
-        <span className="w-19 flex-none text-label leading-5 text-fg-subtle">Status</span>
-        <span className="min-w-0 flex-1">
+      <DetailPropertyRow label="Status">
+        {canMutate ? (
           <TaskStatusPicker
             value={task.statusId}
             statuses={statuses}
-            readOnly={!canMutate}
             open={activePicker === "status"}
             onOpenChange={setOpen("status")}
             onChange={onChangeStatus}
-            className="text-body"
             trigger={
               <button
                 type="button"
                 aria-label={`Status: ${statusLabel}`}
                 className={WIDE_ROW_TRIGGER_CLASS}
               >
-                <TaskStatusGlyph status={currentStatus} />
-                <span className="truncate">{statusLabel}</span>
+                {statusValue}
               </button>
             }
           />
-        </span>
-      </div>
+        ) : (
+          <span className={WIDE_ROW_VALUE_CLASS}>{statusValue}</span>
+        )}
+      </DetailPropertyRow>
 
-      <div className="flex min-h-8 items-center gap-3 py-1">
-        <span className="w-19 flex-none text-label leading-5 text-fg-subtle">Project</span>
-        <span className="min-w-0 flex-1">
-          <DetailProjectProperty task={task} canMutate={canMutate} {...projectProps} />
-        </span>
-      </div>
-
-      {/* Priority */}
-      <div className="flex min-h-8 items-center gap-3 py-1">
-        <span className="w-19 flex-none text-label leading-5 text-fg-subtle">Priority</span>
-        <span className="min-w-0 flex-1">
+      <DetailPropertyRow label="Priority">
+        {canMutate ? (
           <TaskPriorityPicker
             value={task.priority}
-            readOnly={!canMutate}
             open={activePicker === "priority"}
             onOpenChange={setOpen("priority")}
             onChange={onChangePriority}
-            className="text-body"
             trigger={
               <button
                 type="button"
                 aria-label={`Priority: ${priorityLabel}`}
                 className={WIDE_ROW_TRIGGER_CLASS}
               >
-                <TaskPriorityIcon priority={task.priority} withRole={false} />
-                <span className={cn("truncate", task.priority === "none" && "text-fg-subtle")}>
-                  {priorityLabel}
-                </span>
+                {priorityValue}
               </button>
             }
           />
-        </span>
-      </div>
+        ) : (
+          <span className={WIDE_ROW_VALUE_CLASS}>{priorityValue}</span>
+        )}
+      </DetailPropertyRow>
 
-      {/* Owner */}
-      <div className="flex min-h-8 items-center gap-3 py-1">
-        <span className="w-19 flex-none text-label leading-5 text-fg-subtle">Owner</span>
-        <span className="min-w-0 flex-1">
+      <DetailPropertyRow label="Owner">
+        {canMutate ? (
           <TaskOwnerPicker
             value={task.ownerId}
             members={members}
-            readOnly={!canMutate}
             open={activePicker === "owner"}
             onOpenChange={setOpen("owner")}
             onChange={onChangeOwner}
-            className={cn("text-body", !ownerMember && "text-fg-subtle")}
             trigger={
               <button
                 type="button"
                 aria-label={`Owner: ${ownerLabel}`}
                 className={WIDE_ROW_TRIGGER_CLASS}
               >
-                <TaskOwnerAvatar name={ownerMember?.name} size="sm" withRole={false} />
-                <span className={cn("truncate", !ownerMember && "text-fg-subtle")}>
-                  {ownerLabel}
-                </span>
+                {ownerValue}
               </button>
             }
           />
-        </span>
-      </div>
+        ) : (
+          <span className={WIDE_ROW_VALUE_CLASS}>{ownerValue}</span>
+        )}
+      </DetailPropertyRow>
 
-      {/* Due date */}
-      <div className="flex min-h-8 items-center gap-3 py-1">
-        <span className="w-19 flex-none text-label leading-5 text-fg-subtle">Due date</span>
-        <span className="min-w-0 flex-1">
+      <DetailPropertyRow label="Project">
+        <DetailProjectProperty task={task} canMutate={canMutate} {...projectProps} wide />
+      </DetailPropertyRow>
+
+      <DetailPropertyRow label="Due date">
+        {canMutate ? (
           <TaskDueDatePicker
             value={task.dueDate}
-            readOnly={!canMutate}
+            now={now}
             open={activePicker === "dueDate"}
             onOpenChange={setOpen("dueDate")}
             onChange={onChangeDueDate}
-            now={now}
-            className="text-body"
             trigger={
               <button
                 type="button"
@@ -201,35 +216,43 @@ export function TaskDetailPropertiesSidebar({
                   dueUrgency === "overdue" && "text-status-attention",
                 )}
               >
-                <CalendarIcon
-                  aria-hidden="true"
-                  className={cn(
-                    "size-3.5 flex-none",
-                    dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
-                  )}
-                  strokeWidth={1.5}
-                />
-                <span className={cn("truncate", !task.dueDate && "text-fg-subtle")}>
-                  {dueLabel}
-                </span>
+                {dueValue}
               </button>
             }
           />
-        </span>
-      </div>
+        ) : (
+          <span
+            className={cn(
+              WIDE_ROW_VALUE_CLASS,
+              dueUrgency === "overdue" && "text-status-attention",
+            )}
+          >
+            {dueValue}
+          </span>
+        )}
+      </DetailPropertyRow>
 
-      {/* Created & Updated metadata */}
-      <div className="mt-2 flex min-h-8 items-center gap-3 border-t border-line-hair pt-3 pb-1">
-        <span className="w-19 flex-none text-label leading-5 text-fg-subtle">Created</span>
-        <span className="min-w-0 flex-1 truncate text-body leading-5 text-fg">{createdLabel}</span>
-      </div>
-      <div className="flex min-h-8 items-center gap-3 py-1">
-        <span className="w-19 flex-none text-label leading-5 text-fg-subtle">Updated</span>
-        <span className="min-w-0 flex-1 truncate text-body leading-5 text-fg tabular-nums">
-          {updatedLabel}
-        </span>
+      {labelControls}
+      <div className="mt-2 border-t border-line-hair pt-3 text-label leading-5 text-fg-subtle">
+        <p className="m-0">Created {createdLabel}</p>
+        <p className="m-0">Updated {updatedLabel}</p>
       </div>
     </aside>
+  );
+}
+
+function DetailPropertyRow({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-8 items-start">
+      <span className="w-18 flex-none text-label leading-7 text-fg-subtle">{label}</span>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
   );
 }
 
@@ -247,6 +270,7 @@ export function TaskDetailPropertyChips({
   onChangeOwner,
   onChangeDueDate,
   creatorFallbackName: _creatorFallbackName,
+  labelControls,
   ...projectProps
 }: TaskDetailPropertiesProps) {
   const currentStatus = statuses.find((status) => status.id === task.statusId) ?? statuses[0];
@@ -293,6 +317,7 @@ export function TaskDetailPropertyChips({
             Due {dueShort}
           </li>
         )}
+        <li className="contents">{labelControls}</li>
       </ul>
     );
   }
@@ -321,9 +346,6 @@ export function TaskDetailPropertyChips({
             </button>
           }
         />
-      </li>
-      <li className="inline-flex items-center">
-        <DetailProjectProperty task={task} canMutate {...projectProps} />
       </li>
       <li>
         <TaskPriorityPicker
@@ -358,6 +380,9 @@ export function TaskDetailPropertyChips({
           }
         />
       </li>
+      <li className="inline-flex items-center">
+        <DetailProjectProperty task={task} canMutate {...projectProps} />
+      </li>
       <li>
         <TaskDueDatePicker
           value={task.dueDate}
@@ -379,6 +404,7 @@ export function TaskDetailPropertyChips({
           }
         />
       </li>
+      <li className="contents">{labelControls}</li>
     </ul>
   );
 }

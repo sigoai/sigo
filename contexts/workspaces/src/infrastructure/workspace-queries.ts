@@ -101,6 +101,7 @@ export async function listWorkspaces(
 /** A live Workspace the Account is an active member of, with what a cross-Workspace read needs to reach its store. */
 export interface MemberWorkspaceRoster {
   readonly id: string;
+  readonly name: string;
   readonly rosterVersion: number;
   readonly joinedAt: number;
 }
@@ -114,6 +115,7 @@ export async function listMemberWorkspaceRosters(
     .select({
       id: workspaces.id,
       rosterVersion: workspaces.rosterVersion,
+      name: workspaces.name,
       joinedAt: workspaceMemberships.joinedAt,
     })
     .from(workspaceMemberships)

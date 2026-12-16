@@ -9,8 +9,8 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
-import { Check, ChevronDown, ListFilter, X } from "lucide-react";
-import { useState } from "react";
+import { Check, Columns3, List, ListFilter } from "lucide-react";
+import { useRef } from "react";
 
 import {
   cn,
@@ -18,23 +18,21 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  DropdownMenuPortal,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
 } from "../../ui/index.ts";
 import { TaskDisplayMenu } from "./task-display-menu.tsx";
+import { TaskFilterButton, type FilterChoice } from "./task-filter-button.tsx";
 import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
-import {
-  DUE_DATE_OPTIONS,
-  FILTER_CHIP_CLASS,
-  hasActiveTaskFilters,
-  toggleInArray,
-} from "./task-list-filters.ts";
-import { TaskProjectPicker } from "./task-project-picker.tsx";
-
-// Task list header (`My tasks` / `All tasks`) and filter bar (`Owner`, `Status`, `Priority`, `Due date`)
-// matching DeskTaskList and Decision 0124 v1 scope.
+import { TaskLabelFilterButton, type TaskLabelFilterOptions } from "./task-label-filter.tsx";
+import { type TaskGrouping } from "./task-label-grouping.ts";
+import { DUE_DATE_OPTIONS, FILTER_CHIP_CLASS, toggleInArray } from "./task-list-filters.ts";
+import { TaskProjectOptions } from "./task-project-picker.tsx";
 
 export { hasActiveTaskFilters } from "./task-list-filters.ts";
 
-export type TaskGrouping = "status" | "project";
 export type TaskLayout = "list" | "kanban";
 
 export interface TaskListToolbarProps {
@@ -48,12 +46,16 @@ export interface TaskListToolbarProps {
   readonly openCount: number;
   readonly projects: readonly WorkspaceProject[];
   readonly grouping: TaskGrouping;
+  readonly labelGroups?: Parameters<typeof TaskDisplayMenu>[0]["groups"];
+  readonly showCompleted?: boolean | undefined;
+  readonly onShowCompletedChange?: ((next: boolean) => void) | undefined;
   readonly onGroupingChange: (grouping: TaskGrouping) => void;
   readonly isProjectList: boolean;
   readonly layout: TaskLayout;
   readonly subTasks: SubTaskDisplayMode;
   readonly onSubTasksChange: (mode: SubTaskDisplayMode) => void;
   readonly onLayoutChange: (layout: TaskLayout) => void;
+  readonly labelFilter?: TaskLabelFilterOptions | undefined;
 }
 
 export function TaskListToolbar({
@@ -67,328 +69,320 @@ export function TaskListToolbar({
   openCount,
   projects,
   grouping,
+  labelGroups,
+  showCompleted,
+  onShowCompletedChange,
   onGroupingChange,
   isProjectList,
   layout,
   subTasks,
   onSubTasksChange,
   onLayoutChange,
+  labelFilter,
 }: TaskListToolbarProps) {
-  const [projectFiltersOpen, setProjectFiltersOpen] = useState(false);
-  const eligibleOwners = members.filter((member) => canBeTaskOwner(member.role));
-  const ownerCount = filters.ownerIds?.length ?? 0;
-  const statusCount = filters.statusIds?.length ?? 0;
-  const priorityCount = filters.priorities?.length ?? 0;
+  const openedFromMenu = useRef(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const ownerNames = (filters.ownerIds ?? []).map((id) =>
+    id === null
+      ? "Unassigned"
+      : (members.find((member) => member.accountId === id)?.name ?? "Former member"),
+  );
+  const statusNames = (filters.statusIds ?? []).map(
+    (id) => statuses.find((status) => status.id === id)?.name ?? id,
+  );
+  const priorityNames = (filters.priorities ?? []).map(
+    (priority) => TASK_PRIORITY_LABELS[priority],
+  );
   const activeDueOption = DUE_DATE_OPTIONS.find((item) => item.value === filters.dueDate);
-  const filtersActive = hasActiveTaskFilters(filters);
+  const projectName = projects.find((project) => project.id === filters.projectIds?.[0])?.name;
+  const eligibleOwners = members.filter((member) => canBeTaskOwner(member.role));
+
+  const choices: FilterChoice[] = [
+    {
+      name: "Owner",
+      summary: ownerNames.join(", "),
+      clear: () => onFiltersChange({ ...filters, ownerIds: undefined }),
+      items: (
+        <>
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault();
+              onFiltersChange({
+                ...filters,
+                ownerIds: toggleInArray<string | null>(filters.ownerIds, null),
+              });
+            }}
+            className="flex items-center gap-2"
+          >
+            <TaskOwnerAvatar name={null} size="xs" withRole={false} />
+            <span className="flex-1 text-fg-muted">Unassigned</span>
+            {filters.ownerIds?.includes(null) && (
+              <Check aria-hidden="true" className="size-3.5 text-accent" />
+            )}
+          </DropdownMenuItem>
+          {eligibleOwners.map((member) => {
+            const selected = filters.ownerIds?.includes(member.accountId) ?? false;
+            return (
+              <DropdownMenuItem
+                key={member.accountId}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  onFiltersChange({
+                    ...filters,
+                    ownerIds: toggleInArray<string | null>(filters.ownerIds, member.accountId),
+                  });
+                }}
+                className="flex items-center gap-2"
+              >
+                <TaskOwnerAvatar name={member.name} size="xs" withRole={false} />
+                <span className="flex-1 truncate">
+                  {member.name}
+                  {member.you ? " (you)" : ""}
+                </span>
+                {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
+              </DropdownMenuItem>
+            );
+          })}
+        </>
+      ),
+    },
+    {
+      name: "Status",
+      summary: statusNames.join(", "),
+      clear: () => onFiltersChange({ ...filters, statusIds: undefined }),
+      items: (
+        <>
+          {statuses.map((status) => {
+            const selected = filters.statusIds?.includes(status.id) ?? false;
+            return (
+              <DropdownMenuItem
+                key={status.id}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  onFiltersChange({
+                    ...filters,
+                    statusIds: toggleInArray(filters.statusIds, status.id),
+                  });
+                }}
+                className="flex items-center gap-2"
+              >
+                <TaskStatusGlyph status={status} size="sm" />
+                <span className="flex-1 truncate">{status.name}</span>
+                {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
+              </DropdownMenuItem>
+            );
+          })}
+        </>
+      ),
+    },
+    {
+      name: "Priority",
+      summary: priorityNames.join(", "),
+      clear: () => onFiltersChange({ ...filters, priorities: undefined }),
+      items: (
+        <>
+          {TASK_PRIORITIES.map((priority: TaskPriority) => {
+            const selected = filters.priorities?.includes(priority) ?? false;
+            return (
+              <DropdownMenuItem
+                key={priority}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  onFiltersChange({
+                    ...filters,
+                    priorities: toggleInArray(filters.priorities, priority),
+                  });
+                }}
+                className="flex items-center gap-2"
+              >
+                <TaskPriorityIcon priority={priority} size="sm" withRole={false} />
+                <span className="flex-1">{TASK_PRIORITY_LABELS[priority]}</span>
+                {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
+              </DropdownMenuItem>
+            );
+          })}
+        </>
+      ),
+    },
+    {
+      name: "Due date",
+      summary: activeDueOption?.label,
+      clear: () => onFiltersChange({ ...filters, dueDate: undefined }),
+      items: (
+        <>
+          {DUE_DATE_OPTIONS.map((option) => {
+            const selected = filters.dueDate === option.value;
+            return (
+              <DropdownMenuItem
+                key={option.value}
+                onSelect={() => {
+                  onFiltersChange({
+                    ...filters,
+                    dueDate: selected ? undefined : option.value,
+                  });
+                }}
+                className="flex items-center gap-2"
+              >
+                <span className="flex-1">{option.label}</span>
+                {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
+              </DropdownMenuItem>
+            );
+          })}
+        </>
+      ),
+    },
+  ];
+  if (!isProjectList && projects.length > 0) {
+    choices.push({
+      name: "Project",
+      summary: projectName,
+      clear: () => onFiltersChange({ ...filters, projectIds: undefined }),
+      items: (
+        <TaskProjectOptions
+          projects={projects}
+          projectId={filters.projectIds?.[0] ?? null}
+          onChange={(id) => onFiltersChange({ ...filters, projectIds: id ? [id] : undefined })}
+          emptyLabel="Any Project"
+          keepOpenOnSelect
+        />
+      ),
+    });
+  }
 
   return (
-    <>
+    <div className="@container">
       <header
         data-slot="task-list-header"
-        className="flex h-11 flex-none items-center gap-3 pr-3 pl-4"
+        role="toolbar"
+        aria-label="Filters"
+        className="flex h-12 min-w-0 flex-none items-center gap-1.5 pr-3 pl-4"
       >
         {showViewSwitch && (
-          <div
-            role="radiogroup"
-            aria-label="View"
-            className="flex h-7 items-center gap-0.5 rounded-capsule bg-fill-segment p-0.5"
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={scope === "mine"}
-              onClick={() => onScopeChange("mine")}
-              className={cn(
-                "h-6 cursor-pointer rounded-capsule border-0 px-3 text-label outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-                scope === "mine"
-                  ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-transparent text-fg-muted hover:text-fg",
-              )}
-            >
-              My tasks
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={scope === "all"}
-              onClick={() => onScopeChange("all")}
-              className={cn(
-                "h-6 cursor-pointer rounded-capsule border-0 px-3 text-label outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-                scope === "all"
-                  ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-transparent text-fg-muted hover:text-fg",
-              )}
-            >
-              All tasks
-            </button>
+          <div role="radiogroup" aria-label="View" className={cn(SEGMENT_GROUP_CLASS, "mr-1.5")}>
+            {(["mine", "all"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={scope === option}
+                onClick={() => onScopeChange(option)}
+                className={segmentClass(scope === option, "px-3")}
+              >
+                {option === "mine" ? "My tasks" : "All tasks"}
+              </button>
+            ))}
           </div>
         )}
-        <div
-          role="radiogroup"
-          aria-label="Layout"
-          className="flex h-7 items-center gap-0.5 rounded-capsule bg-fill-segment p-0.5"
-        >
-          {(["list", "kanban"] as const).map((option) => (
+        <div className="flex min-w-0 items-center gap-1.5">
+          {choices.map((choice) => (
+            <TaskFilterButton key={choice.name} choice={choice} />
+          ))}
+          {labelFilter && (
+            <TaskLabelFilterButton
+              options={labelFilter}
+              restoreFocus={() => {
+                if (!openedFromMenu.current) return false;
+                openedFromMenu.current = false;
+                menuTrigger.current?.focus();
+                return true;
+              }}
+            />
+          )}
+        </div>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
             <button
-              key={option}
+              type="button"
+              ref={menuTrigger}
+              className={cn(
+                FILTER_CHIP_CLASS,
+                "flex-none bg-transparent text-fg-muted hover:bg-fill-hover",
+              )}
+            >
+              <ListFilter aria-hidden="true" className="size-3.5" />
+              Filter
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="start"
+            aria-label="Filter Tasks"
+            onCloseAutoFocus={(event) => {
+              if (openedFromMenu.current) event.preventDefault();
+            }}
+          >
+            {choices.map((choice) => (
+              <DropdownMenuSub key={choice.name}>
+                <DropdownMenuSubTrigger>{choice.name}</DropdownMenuSubTrigger>
+                <DropdownMenuPortal>
+                  <DropdownMenuSubContent aria-label={`Filter by ${choice.name.toLowerCase()}`}>
+                    {choice.items}
+                  </DropdownMenuSubContent>
+                </DropdownMenuPortal>
+              </DropdownMenuSub>
+            ))}
+            {labelFilter && (
+              <DropdownMenuItem
+                onSelect={() => {
+                  openedFromMenu.current = true;
+                  labelFilter.onOpenChange(true);
+                }}
+              >
+                Labels
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <span className="flex-1" />
+        <span className="hidden flex-none px-1.5 text-label text-fg-subtle tabular-nums @min-[38rem]:inline">
+          {String(openCount)} open
+        </span>
+        <div role="radiogroup" aria-label="Layout" className={SEGMENT_GROUP_CLASS}>
+          {(
+            [
+              { id: "list", name: "List", Icon: List },
+              { id: "kanban", name: "Kanban", Icon: Columns3 },
+            ] as const
+          ).map(({ id, name, Icon }) => (
+            <button
+              key={id}
               type="button"
               role="radio"
-              aria-checked={layout === option}
-              className={cn(
-                "h-6 cursor-pointer rounded-capsule border-0 px-2.5 text-label outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
-                layout === option
-                  ? "bg-fill-segment-on font-semibold text-fg"
-                  : "bg-transparent text-fg-muted hover:text-fg",
-              )}
-              onClick={() => onLayoutChange(option)}
+              aria-checked={layout === id}
+              aria-label={name}
+              title={name}
+              onClick={() => onLayoutChange(id)}
+              className={segmentClass(layout === id, "grid w-7 place-items-center p-0")}
             >
-              {option === "list" ? "List" : "Kanban"}
+              <Icon aria-hidden="true" className="size-3.5" />
             </button>
           ))}
         </div>
-        {isProjectList && (
-          <button
-            type="button"
-            aria-expanded={projectFiltersOpen}
-            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-inner border-0 bg-transparent px-2.5 text-label text-fg-muted hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
-            onClick={() => setProjectFiltersOpen(!projectFiltersOpen)}
-          >
-            <ListFilter aria-hidden="true" className="size-3.5" />
-            Filter
-          </button>
-        )}
-        {isProjectList && (
-          <TaskDisplayMenu
-            subTasks={subTasks}
-            onSubTasksChange={onSubTasksChange}
-            onGroupingChange={onGroupingChange}
-          />
-        )}
+        <TaskDisplayMenu
+          grouping={grouping === "project" && layout === "kanban" ? "status" : grouping}
+          groups={labelGroups}
+          showProject={
+            !isProjectList && layout === "list" && (projects.length > 0 || grouping === "project")
+          }
+          showCompleted={showCompleted}
+          onShowCompletedChange={onShowCompletedChange}
+          onGroupingChange={onGroupingChange}
+          subTasks={subTasks}
+          onSubTasksChange={onSubTasksChange}
+        />
       </header>
-      <div
-        role="toolbar"
-        aria-label="Filters"
-        className={cn(
-          "flex h-10 flex-none items-center gap-1.5 pr-3 pl-4",
-          isProjectList && !projectFiltersOpen && "hidden",
-        )}
-      >
-        {/* Owner filter */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className={cn(
-                FILTER_CHIP_CLASS,
-                ownerCount > 0
-                  ? "bg-fill-selected font-medium text-fg"
-                  : "bg-fill-regular text-fg-subtle hover:bg-fill-strong hover:text-fg",
-              )}
-            >
-              <span>{ownerCount > 0 ? `Owner (${String(ownerCount)})` : "Owner"}</span>
-              <ChevronDown aria-hidden="true" className="size-2.5 text-fg-subtle" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" aria-label="Filter by owner" className="w-56">
-            <DropdownMenuItem
-              onSelect={(event) => {
-                event.preventDefault();
-                onFiltersChange({
-                  ...filters,
-                  ownerIds: toggleInArray<string | null>(filters.ownerIds, null),
-                });
-              }}
-              className="flex items-center gap-2"
-            >
-              <TaskOwnerAvatar name={null} size="xs" withRole={false} />
-              <span className="flex-1 text-fg-muted">Unassigned</span>
-              {filters.ownerIds?.includes(null) && (
-                <Check aria-hidden="true" className="size-3.5 text-accent" />
-              )}
-            </DropdownMenuItem>
-            {eligibleOwners.map((member) => {
-              const selected = filters.ownerIds?.includes(member.accountId) ?? false;
-              return (
-                <DropdownMenuItem
-                  key={member.accountId}
-                  onSelect={(event) => {
-                    event.preventDefault();
-                    onFiltersChange({
-                      ...filters,
-                      ownerIds: toggleInArray<string | null>(filters.ownerIds, member.accountId),
-                    });
-                  }}
-                  className="flex items-center gap-2"
-                >
-                  <TaskOwnerAvatar name={member.name} size="xs" withRole={false} />
-                  <span className="flex-1 truncate">
-                    {member.name}
-                    {member.you ? " (you)" : ""}
-                  </span>
-                  {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
+    </div>
+  );
+}
 
-        {/* Status filter */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className={cn(
-                FILTER_CHIP_CLASS,
-                statusCount > 0
-                  ? "bg-fill-selected font-medium text-fg"
-                  : "bg-fill-regular text-fg-subtle hover:bg-fill-strong hover:text-fg",
-              )}
-            >
-              <span>{statusCount > 0 ? `Status (${String(statusCount)})` : "Status"}</span>
-              <ChevronDown aria-hidden="true" className="size-2.5 text-fg-subtle" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" aria-label="Filter by status" className="w-52">
-            {statuses.map((status) => {
-              const selected = filters.statusIds?.includes(status.id) ?? false;
-              return (
-                <DropdownMenuItem
-                  key={status.id}
-                  onSelect={(event) => {
-                    event.preventDefault();
-                    onFiltersChange({
-                      ...filters,
-                      statusIds: toggleInArray(filters.statusIds, status.id),
-                    });
-                  }}
-                  className="flex items-center gap-2"
-                >
-                  <TaskStatusGlyph status={status} size="sm" />
-                  <span className="flex-1 truncate">{status.name}</span>
-                  {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
+const SEGMENT_GROUP_CLASS =
+  "flex h-7 flex-none items-center gap-0.5 rounded-capsule bg-fill-segment p-0.5";
 
-        {/* Priority filter */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className={cn(
-                FILTER_CHIP_CLASS,
-                priorityCount > 0
-                  ? "bg-fill-selected font-medium text-fg"
-                  : "bg-fill-regular text-fg-subtle hover:bg-fill-strong hover:text-fg",
-              )}
-            >
-              <span>{priorityCount > 0 ? `Priority (${String(priorityCount)})` : "Priority"}</span>
-              <ChevronDown aria-hidden="true" className="size-2.5 text-fg-subtle" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" aria-label="Filter by priority" className="w-44">
-            {TASK_PRIORITIES.map((priority: TaskPriority) => {
-              const selected = filters.priorities?.includes(priority) ?? false;
-              return (
-                <DropdownMenuItem
-                  key={priority}
-                  onSelect={(event) => {
-                    event.preventDefault();
-                    onFiltersChange({
-                      ...filters,
-                      priorities: toggleInArray(filters.priorities, priority),
-                    });
-                  }}
-                  className="flex items-center gap-2"
-                >
-                  <TaskPriorityIcon priority={priority} size="sm" withRole={false} />
-                  <span className="flex-1">{TASK_PRIORITY_LABELS[priority]}</span>
-                  {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        {/* Due date filter */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className={cn(
-                FILTER_CHIP_CLASS,
-                activeDueOption
-                  ? "bg-fill-selected font-medium text-fg"
-                  : "bg-fill-regular text-fg-subtle hover:bg-fill-strong hover:text-fg",
-              )}
-            >
-              <span>{activeDueOption ? activeDueOption.label : "Due date"}</span>
-              <ChevronDown aria-hidden="true" className="size-2.5 text-fg-subtle" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" aria-label="Filter by due date" className="w-48">
-            {DUE_DATE_OPTIONS.map((option) => {
-              const selected = filters.dueDate === option.value;
-              return (
-                <DropdownMenuItem
-                  key={option.value}
-                  onSelect={() => {
-                    onFiltersChange({
-                      ...filters,
-                      dueDate: selected ? undefined : option.value,
-                    });
-                  }}
-                  className="flex items-center gap-2"
-                >
-                  <span className="flex-1">{option.label}</span>
-                  {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        {!isProjectList && projects.length > 0 && (
-          <TaskProjectPicker
-            projects={projects}
-            projectId={filters.projectIds?.[0] ?? null}
-            onChange={(id) => onFiltersChange({ ...filters, projectIds: id ? [id] : undefined })}
-            emptyLabel="Any Project"
-            keepOpenOnSelect
-          />
-        )}
-
-        {filtersActive && (
-          <button
-            type="button"
-            onClick={() => onFiltersChange({})}
-            className="inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-capsule border-0 bg-transparent px-2 text-label text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
-          >
-            <X aria-hidden="true" className="size-3" />
-            <span>Clear</span>
-          </button>
-        )}
-
-        <span className="flex-1" />
-        <span className="pr-1 text-label text-fg-subtle tabular-nums">
-          {String(openCount)} open
-        </span>
-        {!isProjectList && (
-          <TaskDisplayMenu
-            grouping={
-              layout === "list" && (projects.length > 0 || grouping === "project")
-                ? grouping
-                : undefined
-            }
-            onGroupingChange={onGroupingChange}
-            subTasks={subTasks}
-            onSubTasksChange={onSubTasksChange}
-          />
-        )}
-      </div>
-    </>
+function segmentClass(active: boolean, className: string) {
+  return cn(
+    "h-6 cursor-pointer rounded-capsule border-0 text-label outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+    active
+      ? "bg-fill-segment-on font-semibold text-fg"
+      : "bg-transparent text-fg-muted hover:text-fg",
+    className,
   );
 }

@@ -22,6 +22,8 @@ const seedTasksInputSchema = z.object({
   ownerAccountIds: z.array(z.string().min(1)).min(1),
   projectId: z.uuid().optional(),
   nested: z.boolean().optional(),
+  labels: z.boolean().optional(),
+  extraLabels: z.number().int().min(0).max(498).optional(),
 });
 
 const STATUS_CYCLE = [
@@ -50,6 +52,8 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
     readonly ownerAccountIds: readonly string[];
     readonly projectId?: string | undefined;
     readonly nested?: boolean | undefined;
+    readonly labels?: boolean | undefined;
+    readonly extraLabels?: number | undefined;
   }): Promise<{ readonly seeded: number; readonly seq: number }> {
     await this.syncRosterFromD1(input.workspaceId);
     const now = Date.now();
@@ -57,6 +61,42 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
 
     this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
+      if (input.labels) {
+        for (const [id, name, color, target] of [
+          ["perf-checkout", "Checkout", "label-violet", null],
+          ["perf-checkouts", "Checkouts", "label-violet", "perf-checkout"],
+          ["perf-safari", "Safari", "label-blue", null],
+        ] as const) {
+          sql.exec(
+            `INSERT INTO task_labels (id, name, name_key, color, merged_into_id, created_by, updated_by, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id,
+            name,
+            name.toLowerCase(),
+            color,
+            target,
+            primaryOwner,
+            primaryOwner,
+            now,
+            now,
+          );
+        }
+      }
+      const extraLabels = input.extraLabels ?? 0;
+      for (let index = 0; index < extraLabels; index += 1) {
+        const name = `Vocabulary ${String(index).padStart(3, "0")}`;
+        sql.exec(
+          `INSERT INTO task_labels (id, name, name_key, color, created_by, updated_by, created_at, updated_at)
+           VALUES (?, ?, ?, 'label-violet', ?, ?, ?, ?)`,
+          `perf-vocabulary-${index}`,
+          name,
+          name.toLowerCase(),
+          primaryOwner,
+          primaryOwner,
+          now,
+          now,
+        );
+      }
       for (let index = 1; index <= input.count; index += 1) {
         const statusId = STATUS_CYCLE[(index - 1) % STATUS_CYCLE.length] ?? "status_planned";
         const priority = PRIORITY_CYCLE[(index - 1) % PRIORITY_CYCLE.length] ?? "none";
@@ -103,6 +143,21 @@ export class WorkspaceStore extends BaseServerWorkspaceStore {
           ts,
           ts,
         );
+        if (input.labels && (index % 10 === 1 || index % 10 === 8)) {
+          sql.exec(
+            "INSERT INTO task_label_assignments (task_id, label_id) VALUES (?, 'perf-checkout'), (?, 'perf-checkouts'), (?, 'perf-safari')",
+            id,
+            id,
+            id,
+          );
+        }
+        if (extraLabels > 0) {
+          sql.exec(
+            "INSERT INTO task_label_assignments (task_id, label_id) VALUES (?, ?)",
+            id,
+            `perf-vocabulary-${index % extraLabels}`,
+          );
+        }
         if (input.projectId && statusId === "status_accepted") {
           sql.exec(
             `INSERT OR REPLACE INTO task_events (id, task_id, kind, actor_account_id, actor_name, to_value, created_at)

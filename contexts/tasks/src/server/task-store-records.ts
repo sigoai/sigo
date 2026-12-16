@@ -28,11 +28,12 @@ import {
   toTaskRow,
   type StoredTaskRow,
 } from "./task-store-schema.ts";
+import type { TaskEventContext } from "./task-write-attribution.ts";
 
 // Stored Task reads, lifecycle emission, and parent/project validation (SIGO-652).
 
 export function recordTaskEvent(
-  tx: SqliteExecutor,
+  { tx, taskWriteAttribution }: TaskEventContext,
   event: {
     readonly taskId: string;
     readonly kind: TaskEventKind;
@@ -51,8 +52,9 @@ export function recordTaskEvent(
   tx.run(
     `INSERT INTO task_events (
        id, task_id, kind, actor_account_id, actor_name,
-       from_value, to_value, previous_owner_name, next_owner_name, note, created_at, payload_json
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       from_value, to_value, previous_owner_name, next_owner_name, note, created_at, payload_json,
+       via, reason
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     event.taskId,
     event.kind,
@@ -65,6 +67,8 @@ export function recordTaskEvent(
     event.note,
     event.createdAt,
     event.payload ? JSON.stringify(event.payload) : null,
+    taskWriteAttribution?.via ?? null,
+    taskWriteAttribution?.reason ?? null,
   );
   return id;
 }
@@ -262,7 +266,7 @@ export function recordParentChange(
       identifier: formatTaskIdentifier(ctx.workspaceKey, row.number),
       title: row.title,
     };
-  recordTaskEvent(ctx.tx, {
+  recordTaskEvent(ctx, {
     taskId: id,
     kind: "parent_task_changed",
     actorAccountId: ctx.actorAccountId,

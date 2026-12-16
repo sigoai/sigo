@@ -25,7 +25,9 @@ interface UseTaskDetailActionsOptions {
   readonly newTaskOpen: boolean;
   readonly menuOpen: boolean;
   readonly activePicker: string | null;
-  readonly setActivePicker: (picker: "status" | "priority" | "owner" | "dueDate") => void;
+  readonly setActivePicker: (
+    picker: "status" | "priority" | "owner" | "dueDate" | "labels",
+  ) => void;
   readonly openNewTask: () => void;
   readonly onOpenSubTasks: () => void;
   readonly onDeleteTask: () => void;
@@ -127,6 +129,11 @@ export function useTaskDetailActions({
     if (lower === "c" && !event.shiftKey) {
       event.preventDefault();
       openNewTask();
+      return;
+    }
+    if (lower === "l" && !event.shiftKey) {
+      event.preventDefault();
+      setActivePicker("labels");
       return;
     }
     if (lower === "s" && !event.shiftKey) {

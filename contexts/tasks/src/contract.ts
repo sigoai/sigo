@@ -1,7 +1,10 @@
 export * from "./contract/tasks.ts";
+export * from "./contract/task-labels.ts";
+export * from "./contract/task-label-merge.ts";
 export * from "./contract/task-context.ts";
 export * from "./contract/deleted-tasks.ts";
 export * from "./contract/task-disposition.ts";
+export * from "./contract/task-bulk.ts";
 
 export {
   TASK_DUE_SOON_DAYS,
@@ -134,3 +137,61 @@ export {
   selectTaskDisposition,
   selectVisibleSubTasks,
 } from "./domain/task-subtree.ts";
+
+export {
+  areTaskLabelNamesSimilar,
+  compareGroupedTaskLabels,
+  compareTaskLabels,
+  resolveTaskLabel,
+  resolveTaskLabels,
+  taskLabelNameKey,
+  type TaskLabelReference,
+} from "./domain/task-labels.ts";
+
+export {
+  TASK_WRITE_REASON_LIMIT,
+  taskWriteAttributionSchema,
+  type TaskWriteAttribution,
+} from "./domain/task-write-attribution.ts";
+export { mergeTaskLabelActivity, type TaskActivityEvent } from "./domain/task-activity.ts";
+
+export {
+  EMPTY_TASK_LABEL_FILTER,
+  TASK_LABEL_MATCH_MODES,
+  buildTaskLabelIndex,
+  countOpenTaskLabels,
+  normalizeTaskLabelFilter,
+  taskLabelMembership,
+  taskLabelFilterOptionKey,
+  type TaskLabelFilter,
+  type TaskLabelFilterOption,
+  type TaskLabelGroupFilterOption,
+  type TaskLabelIndex,
+  type TaskLabelMatchMode,
+} from "./domain/task-label-filter.ts";
+
+export {
+  OPEN_LABEL_TASKS_COMMAND,
+  SEARCH_TASK_LABELS_QUERY,
+  TASK_LABEL_SEARCH_PATH,
+  taskLabelPaletteItem,
+  taskLabelSearchQuerySchema,
+  taskLabelSearchResponseSchema,
+  workspaceLabelSearchResultSchema,
+  type TaskLabelSearchHit,
+} from "./task-label-search.ts";
+
+export * from "./contract/task-label-groups.ts";
+export {
+  planTaskLabelDiff,
+  planTaskLabelEdits,
+  type TaskLabelDiff,
+} from "./domain/task-label-diff.ts";
+export * from "./contract/task-label-lifecycle.ts";
+
+export {
+  suggestTaskLabelIds,
+  type TaskLabelSuggestionContext,
+} from "./domain/task-label-suggestions.ts";
+
+export { diffTaskLabelAssignments } from "./domain/task-label-diff.ts";

@@ -1,4 +1,8 @@
-import type { TaskDueDateFilter, TaskListFilters } from "@sigo/tasks/contract";
+import {
+  TASK_LABEL_MATCH_MODES,
+  type TaskDueDateFilter,
+  type TaskListFilters,
+} from "@sigo/tasks/contract";
 
 export const FILTER_CHIP_CLASS =
   "inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-capsule border-0 pr-2.5 pl-2.75 text-label outline-none focus-visible:ring-2 focus-visible:ring-line-focus";
@@ -30,6 +34,7 @@ export function hasActiveTaskFilters(filters: TaskListFilters): boolean {
     (filters.priorities !== undefined && filters.priorities.length > 0) ||
     (filters.ownerIds !== undefined && filters.ownerIds.length > 0) ||
     filters.dueDate !== undefined ||
-    Boolean(filters.projectIds?.length)
+    Boolean(filters.projectIds?.length) ||
+    TASK_LABEL_MATCH_MODES.some((mode) => Boolean(filters.labels?.[mode].length))
   );
 }

@@ -9,19 +9,20 @@ import { z } from "zod";
 // The shared Workspaces view (ADR-0033, decision 0069) opens over the workbench main area through the `workspaces` search param,
 // so the sidebar and the open computer stay mounted. `?workspaces=open` shows the first Workspace; `?workspaces=<id>` a given one.
 // Kept apart from `space`, which names the local Space in the workbench. `workspaceSettings` opens the Workspace
-// settings dialog (decision 0074) for the shown Workspace on its General or Members page.
+// settings dialog (decision 0074) for the shown Workspace on the selected settings page.
 
 /** `workspaces` value that opens the view without naming a Workspace. */
 export const WORKSPACES_OPEN = "open";
 
-/** Workspace settings pages that can be opened; Statuses and Labels arrive with later tickets. */
-export const WORKSPACE_SETTINGS_PAGES = ["general", "members"] as const;
+/** Workspace settings pages that can be opened; Statuses arrive with later tickets. */
+export const WORKSPACE_SETTINGS_PAGES = ["general", "members", "labels"] as const;
 export type WorkspaceSettingsPage = (typeof WORKSPACE_SETTINGS_PAGES)[number];
 
 function withoutWorkspaceContent(previous: Record<string, unknown>): Record<string, unknown> {
   const {
     workspaceSettings: _workspaceSettings,
     task: _task,
+    taskLabel: _taskLabel,
     document: _document,
     design: _design,
     project: _project,
@@ -44,6 +45,7 @@ export const workspaceBrowserSearchSchema = z.object({
   workspaces: workspaceSearchId,
   workspaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
   task: workspaceSearchId,
+  taskLabel: z.string().min(1).max(64).optional().catch(undefined),
   document: workspaceSearchId,
   project: workspaceSearchId,
   tab: z.enum(["projects", "documents"]).optional().catch(undefined),
@@ -66,6 +68,29 @@ export function workspacesLink(workspaceId: string = WORKSPACES_OPEN) {
       ...withoutWorkspaceContent(previous),
       workspaces: workspaceId,
     }),
+  } as const;
+}
+
+/** Opens All tasks with one label applied, clearing the previous Workspace view. */
+export function workspaceLabelTasksLink(workspaceId: string, labelId: string) {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => ({
+      ...withoutWorkspaceContent(previous),
+      workspaces: workspaceId,
+      taskLabel: labelId,
+    }),
+  } as const;
+}
+
+export function clearWorkspaceLabelTasksLink() {
+  return {
+    to: ".",
+    search: (previous: Record<string, unknown>) => {
+      const { taskLabel: _taskLabel, ...rest } = previous;
+      return rest;
+    },
+    replace: true,
   } as const;
 }
 
@@ -107,6 +132,10 @@ export function taskLink(workspaceId: string, taskKey: string) {
     search: (previous: Record<string, unknown>) => ({
       ...withoutWorkspaceContent(previous),
       ...workspaceBrowserSearch(workspaceId, { kind: "task", id: taskKey }),
+      ...(previous.workspaces === workspaceId &&
+        typeof previous.taskLabel === "string" && {
+          taskLabel: previous.taskLabel,
+        }),
     }),
   } as const;
 }

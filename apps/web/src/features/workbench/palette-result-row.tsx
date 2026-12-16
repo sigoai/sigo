@@ -1,5 +1,6 @@
 import type { BotSummary } from "@sigo/bots/contract";
 import type { PaletteItemStatus, PaletteResult } from "@sigo/commands";
+import { TASK_LABEL_COLORS } from "@sigo/tasks/contract";
 import { ChevronRight, Hash } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -10,7 +11,9 @@ import {
   InitialTile,
   StatusDot,
   type Status,
+  cn,
 } from "../../ui/index.ts";
+import { TaskLabelDot } from "../tasks/task-label-chip.tsx";
 import { TaskParentTitle } from "../tasks/task-parent-title.tsx";
 
 // One row of the Command palette Results list (DeskPalette `results`, decision 0130): lead tile, title with matched
@@ -77,6 +80,16 @@ function Lead({ result, bot }: { result: PaletteResult; bot: BotSummary | undefi
       ) : (
         <InitialTile name={result.item.title} />
       );
+    case "label": {
+      const color = TASK_LABEL_COLORS.find(
+        (token) => token === result.item.accessories?.label?.color,
+      );
+      return (
+        <span className="grid w-5.5 flex-none place-items-center">
+          {color && <TaskLabelDot color={color} />}
+        </span>
+      );
+    }
     case "task":
       return (
         <GlyphTile>
@@ -114,6 +127,7 @@ export function PaletteResultRow({
 }) {
   const { item, kind, highlight, subtitleMatch, id } = result;
   const status = item.accessories?.agentState;
+  const label = item.accessories?.label;
   const parent = item.accessories?.parent;
   const shortcuts = item.accessories?.shortcut ?? [];
   // The current Space is last in the Spaces Scope and says so (decision 0130).
@@ -140,7 +154,11 @@ export function PaletteResultRow({
             />
           </>
         )}
-        <span data-slot="palette-title" className="truncate font-medium">
+        <span
+          data-slot="palette-title"
+          className={cn("truncate font-medium", label && "max-w-[32ch] min-w-0")}
+          title={label ? item.title : undefined}
+        >
           <Highlighted text={item.title} positions={highlight} />
         </span>
         {(subtitleMatch || subtitle) && (
@@ -156,6 +174,11 @@ export function PaletteResultRow({
           </span>
         )}
       </span>
+      {label && (
+        <span className="flex-none text-label text-fg-subtle tabular-nums group-data-[selected=true]:text-fg-muted">
+          {label.openCount} {label.openCount === 1 ? "open Task" : "open Tasks"}
+        </span>
+      )}
       {status && <StatusDot status={STATUS_DOT[status]} variant="dot" />}
       {showKind && (
         <span

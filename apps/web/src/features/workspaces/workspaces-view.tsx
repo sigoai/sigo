@@ -49,6 +49,7 @@ import {
   WorkspacesForeignProjectError,
 } from "./workspaces-foreign-state.tsx";
 import {
+  clearWorkspaceLabelTasksLink,
   closeTaskLink,
   closeWorkspacesLink,
   documentLink,
@@ -73,30 +74,17 @@ import { WorkspacesTasksSyncGate } from "./workspaces-tasks-sync-gate.tsx";
 // the inset card below it. When the currently open Workspace loses access (`NOT_FOUND`), the view switches to
 // DeskWorkspaceNoAccess `removed` state without disclosing whether the member was removed or the Workspace was deleted.
 
-export function WorkspacesView({
-  requested,
-  settings,
-  resource,
-  tab,
-}: {
-  requested: string;
-  /** Workspace settings page open over the view, if any. */
-  settings: WorkspaceSettingsPage | undefined;
-  /** Linked Task, Document, or Design inside the requested Workspace, if any. */
-  resource?: WorkspaceBrowserResource | undefined;
-  tab?: "projects" | "documents" | undefined;
-}) {
+interface WorkspacesViewProps {
+  readonly requested: string;
+  readonly settings: WorkspaceSettingsPage | undefined;
+  readonly resource?: WorkspaceBrowserResource | undefined;
+  readonly tab?: "projects" | "documents" | undefined;
+  readonly taskLabel?: string | undefined;
+}
+
+export function WorkspacesView(props: WorkspacesViewProps) {
   const api = useWorkspacesApi();
-  if (!api) return null;
-  return (
-    <SignedInWorkspacesView
-      api={api}
-      requested={requested}
-      settings={settings}
-      resource={resource}
-      tab={tab}
-    />
-  );
+  return api ? <SignedInWorkspacesView api={api} {...props} /> : null;
 }
 
 function SignedInWorkspacesView({
@@ -105,13 +93,8 @@ function SignedInWorkspacesView({
   settings,
   resource,
   tab,
-}: {
-  api: NonNullable<ReturnType<typeof useWorkspacesApi>>;
-  requested: string;
-  settings: WorkspaceSettingsPage | undefined;
-  resource: WorkspaceBrowserResource | undefined;
-  tab: "projects" | "documents" | undefined;
-}) {
+  taskLabel,
+}: WorkspacesViewProps & { readonly api: NonNullable<ReturnType<typeof useWorkspacesApi>> }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { service } = useAccountScope();
@@ -368,6 +351,10 @@ function SignedInWorkspacesView({
           <WorkspaceTasksCardContent
             key={activeWorkspace.id}
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
+            linkedLabelId={activeWorkspace.id === requested ? taskLabel : undefined}
+            onClearLinkedLabel={
+              taskLabel ? () => void navigate(clearWorkspaceLabelTasksLink()) : undefined
+            }
             onOpenTask={(taskKey) => void navigate(taskLink(activeWorkspace.id, taskKey))}
             onOpenProject={(project) => void navigate(projectLink(activeWorkspace.id, project))}
             onCloseTask={() => void navigate(closeTaskLink())}
@@ -408,8 +395,10 @@ function SignedInWorkspacesView({
       workspace={activeWorkspace}
       members={members}
       taskCreationEnabled={activeTab === "Tasks"}
+      linkedLabelId={activeWorkspace?.id === requested ? taskLabel : undefined}
       api={api}
       queryClient={queryClient}
+      onManageLabels={() => void navigate(workspaceSettingsLink("labels"))}
       onRoleChanged={(nextRole) => {
         if (!activeWorkspace) return;
         setLiveRoleOverride({ workspaceId: activeWorkspace.id, role: nextRole });

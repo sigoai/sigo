@@ -18,6 +18,7 @@ const ITEM_KIND_LABELS: Readonly<Record<ItemKind, string>> = {
   bot: "Bot",
   "bot-conversation": "Conversation",
   task: "Task",
+  label: "Label",
   project: "Project",
   workspace: "Workspace",
   document: "Document",

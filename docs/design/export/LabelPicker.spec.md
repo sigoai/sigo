@@ -27,35 +27,43 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / groups / search / search-group / create / create-new / restore / empty / full / selection / merge | desktop | not-started | 0 |
-| state=open / groups / search / search-group / create / create-new / restore / empty / full / selection / merge | web | not-started | 0 |
+| state=empty / groups / search-group | desktop | partial | 0 |
+| state=restore | desktop | partial | 0 |
+| state=merge | desktop | partial | 0 |
+| state=empty / groups / search-group | web | partial | 0 |
+| state=restore | web | partial | 0 |
+| state=merge | web | partial | 0 |
+| state=open / search / create / create-new / full | web | partial | 0 |
+| state=selection | web | partial | 0 |
+| state=open / search / create / create-new / full | desktop | partial | 0 |
+| state=selection | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render LabelPicker` into `docs/design/export/LabelPicker/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| state=open | dark | `LabelPicker/state-open.dark.png` |
-| state=open | light | `LabelPicker/state-open.light.png` |
+| state=empty | dark | `LabelPicker/state-empty.dark.png` |
+| state=empty | light | `LabelPicker/state-empty.light.png` |
 | state=groups | dark | `LabelPicker/state-groups.dark.png` |
 | state=groups | light | `LabelPicker/state-groups.light.png` |
-| state=search | dark | `LabelPicker/state-search.dark.png` |
-| state=search | light | `LabelPicker/state-search.light.png` |
 | state=search-group | dark | `LabelPicker/state-search-group.dark.png` |
 | state=search-group | light | `LabelPicker/state-search-group.light.png` |
+| state=restore | dark | `LabelPicker/state-restore.dark.png` |
+| state=restore | light | `LabelPicker/state-restore.light.png` |
+| state=merge | dark | `LabelPicker/state-merge.dark.png` |
+| state=merge | light | `LabelPicker/state-merge.light.png` |
+| state=open | dark | `LabelPicker/state-open.dark.png` |
+| state=open | light | `LabelPicker/state-open.light.png` |
+| state=search | dark | `LabelPicker/state-search.dark.png` |
+| state=search | light | `LabelPicker/state-search.light.png` |
 | state=create | dark | `LabelPicker/state-create.dark.png` |
 | state=create | light | `LabelPicker/state-create.light.png` |
 | state=create-new | dark | `LabelPicker/state-create-new.dark.png` |
 | state=create-new | light | `LabelPicker/state-create-new.light.png` |
-| state=restore | dark | `LabelPicker/state-restore.dark.png` |
-| state=restore | light | `LabelPicker/state-restore.light.png` |
-| state=empty | dark | `LabelPicker/state-empty.dark.png` |
-| state=empty | light | `LabelPicker/state-empty.light.png` |
 | state=full | dark | `LabelPicker/state-full.dark.png` |
 | state=full | light | `LabelPicker/state-full.light.png` |
 | state=selection | dark | `LabelPicker/state-selection.dark.png` |
 | state=selection | light | `LabelPicker/state-selection.light.png` |
-| state=merge | dark | `LabelPicker/state-merge.dark.png` |
-| state=merge | light | `LabelPicker/state-merge.light.png` |
 
 ## Shared components
 

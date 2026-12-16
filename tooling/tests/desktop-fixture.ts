@@ -202,6 +202,7 @@ export async function signInDesktop(
   window: Page,
   service: TestService,
   github: ReturnType<typeof fakeGitHub>,
+  activation: "pointer" | "keyboard" = "pointer",
 ) {
   // Account section lives in Settings -> Account and devices.
   let account = window.getByRole("region", { name: "Account" });
@@ -209,7 +210,9 @@ export async function signInDesktop(
     await window.goto(new URL("/?settings=account", window.url()).href);
     account = window.getByRole("region", { name: "Account" });
   }
-  await account.getByRole("button", { name: "Sign in" }).click();
+  const signIn = account.getByRole("button", { name: "Sign in" });
+  if (activation === "keyboard") await signIn.press("Enter");
+  else await signIn.click();
   await expect(account).toContainText("Finish signing in in your browser");
   const opened = await app.evaluate(() => Reflect.get(globalThis, "openedUrls") as string[]);
   const signInUrl = opened.at(-1);

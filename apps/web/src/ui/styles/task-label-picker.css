@@ -1,0 +1,138 @@
+/* Fixed board geometry for this popover, independent of the shell's root font size. */
+.task-label-picker-panel {
+  width: 320px;
+  border-width: 0;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The board uses the token scale at 16px. Keep those proportions with the shell's 15px root. */
+.task-label-picker-panel .text-label,
+.task-label-picker-panel .task-label-picker-add-starter {
+  font-size: calc(var(--text-label) * 16 / 15);
+}
+
+.task-label-picker-panel .text-body {
+  font-size: calc(var(--text-body) * 16 / 15);
+}
+
+.task-label-picker-panel .text-body-lg {
+  font-size: calc(var(--text-body-lg) * 16 / 15);
+}
+
+.task-label-picker-field {
+  height: 44px;
+  column-gap: 8px;
+  padding-inline: 14px 12px;
+  border-bottom-width: 0;
+  box-shadow: inset 0 -0.5px 0 var(--line-overlay-divider);
+}
+
+.task-label-picker-key {
+  width: 20px;
+  height: 20px;
+}
+
+.task-label-picker-list {
+  max-height: 334px;
+  overflow-y: auto;
+}
+
+.task-label-picker-list-inset {
+  padding: 4px;
+}
+
+.task-label-picker-list-preview {
+  height: 334px;
+}
+
+.task-label-picker-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.task-label-picker-list::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-capsule);
+  background: var(--fill-scrollbar-hover);
+}
+
+.task-label-picker-row {
+  min-height: 32px;
+  column-gap: 10px;
+  padding-inline: 10px;
+  line-height: 18px;
+}
+
+.task-label-picker-heading {
+  padding: 10px 10px 4px;
+  line-height: 16px;
+}
+
+.task-label-picker-mark {
+  width: 16px;
+  height: 16px;
+  border-width: 1.5px;
+}
+
+.task-label-picker-selection-dot {
+  width: 6px;
+  height: 6px;
+}
+
+.task-label-picker-row [data-slot="task-label-dot"],
+.task-label-picker-starter [data-slot="task-label-dot"] {
+  width: 8px;
+  height: 8px;
+}
+
+.task-label-picker-count {
+  min-width: 22px;
+}
+
+.task-label-picker-divider {
+  height: 0.5px;
+  margin: 4px 10px;
+}
+
+.task-label-picker-empty {
+  gap: 12px;
+  padding: 16px 14px;
+}
+
+.task-label-picker-empty-copy {
+  gap: 4px;
+  line-height: 18px;
+}
+
+.task-label-picker-starters,
+.task-label-picker-starter {
+  gap: 6px;
+}
+
+.task-label-picker-starter {
+  height: 24px;
+  padding-inline: 8px 9px;
+  box-shadow: inset 0 0 0 0.5px var(--line-control);
+}
+
+.task-label-picker-add-starter {
+  height: 30px;
+  padding-inline: 14px;
+}
+
+.task-label-picker-description {
+  height: 48px;
+  padding-inline: 14px;
+  border-top-width: 0;
+  box-shadow: inset 0 0.5px 0 var(--line-overlay-divider);
+  line-height: 16px;
+}
+
+.task-label-picker-footer {
+  padding: 4px;
+  border-top-width: 0;
+  box-shadow: inset 0 0.5px 0 var(--line-overlay-divider);
+}
+
+.task-label-picker-footer-row {
+  min-height: 30px;
+}

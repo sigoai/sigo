@@ -6,17 +6,13 @@ import type {
   SyncCollectionDescriptor,
 } from "./sync-collections.ts";
 
-const internalCollectionByFacade = new WeakMap<
-  object,
-  Collection<Record<string, unknown>, string>
->();
 const internalStateByFacade = new WeakMap<object, InternalCollectionState>();
 
 /** @internal Supports React bindings without exposing TanStack DB through the collection API. */
 export function getInternalTanStackCollection(
   collection: object,
 ): Collection<Record<string, unknown>, string> | undefined {
-  return internalCollectionByFacade.get(collection);
+  return internalStateByFacade.get(collection)?.tanstack;
 }
 
 /** @internal Reads readiness without exposing the backing collection. */
@@ -94,7 +90,6 @@ export function createTypedFacade<T extends Record<string, unknown>>(
       state.applyOptimistic(mutationId, { op: "delete", id }),
     clearOptimistic: (mutationId) => state.clearOptimistic(mutationId),
   };
-  internalCollectionByFacade.set(facade, state.tanstack);
   internalStateByFacade.set(facade, state);
   return facade;
 }
