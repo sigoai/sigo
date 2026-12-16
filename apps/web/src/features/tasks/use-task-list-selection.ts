@@ -20,10 +20,16 @@ export function useTaskListSelection(
 ) {
   const [selection, setSelection] = useState(emptySelection);
   const tasks = new Map<string, TaskRow>();
-  for (const group of groups) {
-    for (const task of group.tasks) tasks.set(task.id, task);
+  const hasSelection = enabled && selection.ids.size > 0;
+  if (hasSelection) {
+    for (const group of groups) {
+      for (const task of group.tasks) {
+        if (selection.ids.has(task.id)) tasks.set(task.id, task);
+      }
+      if (tasks.size === selection.ids.size) break;
+    }
   }
-  const ids = enabled
+  const ids = hasSelection
     ? new Set([...selection.ids].filter((id) => tasks.has(id)))
     : emptySelection.ids;
   if (ids.size !== selection.ids.size) setSelection({ ...selection, ids });

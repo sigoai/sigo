@@ -365,17 +365,17 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     const match = hasSearch ? matchTaskSearch(task, normalizedSearch, searchTokens) : null;
     if (hasSearch && match === null) continue;
 
-    const open = !isStatusCategoryClosed(category);
-    const countLabels = open && countLabelOptions;
-    if (labelIndex && (countLabels || matchesLabels)) {
-      const membership = taskLabelMembership(task.labelIds, labelIndex);
-      if (countLabels) addTaskLabelCounts(labelCounts, membership);
-      if (matchesLabels && !matchesLabels(membership)) continue;
+    if (labelIndex) {
+      const countLabels = countLabelOptions && !isStatusCategoryClosed(category);
+      if (countLabels || matchesLabels) {
+        const membership = taskLabelMembership(task.labelIds, labelIndex);
+        if (countLabels) addTaskLabelCounts(labelCounts, membership);
+        if (matchesLabels && !matchesLabels(membership)) continue;
+      }
     }
     if (match) matchesByTaskId.set(task.id, match);
     buckets[category].push(task);
     totalCount += 1;
-    if (open) openCount += 1;
   }
 
   const includeEmptyOpenGroups = options.includeEmptyOpenGroups ?? false;
@@ -386,6 +386,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     if (!category) continue;
     const bucket = buckets[category];
     const closed = isStatusCategoryClosed(category);
+    if (!closed) openCount += bucket.length;
     if (bucket.length === 0 && (closed || !includeEmptyOpenGroups)) {
       continue;
     }
