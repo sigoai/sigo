@@ -70,6 +70,7 @@ function ExplainersContent({
       {requested === EXPLAINER_LIST ? (
         <ExplainerList
           replica={replica}
+          access={access}
           standalone={standalone}
           onDelete={setDeleteTarget}
           onRestore={restore}

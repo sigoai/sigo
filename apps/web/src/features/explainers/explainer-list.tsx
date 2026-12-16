@@ -9,6 +9,13 @@ import {
   ExplainerListMenu,
   RecentlyDeletedExplainers,
 } from "./explainer-deletion.tsx";
+import {
+  ExplainerSearchField,
+  ExplainerSearchResults,
+  ExplainerThumbnail,
+  useExplainerSearch,
+  type ExplainerAccess,
+} from "./explainer-discovery.tsx";
 import { closeExplainerLink, explainerLink } from "./explainer-links.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
 
@@ -26,10 +33,11 @@ function UpdatedDate({ timestamp }: { timestamp: number }) {
 
 type ExplainerItems = {
   items: readonly ExplainerSummary[];
+  access: ExplainerAccess;
   onDelete: ((item: ExplainerSummary) => void) | undefined;
 };
 
-function ExplainerCards({ items, onDelete }: ExplainerItems) {
+function ExplainerCards({ items, onDelete, access }: ExplainerItems) {
   return (
     <ul
       aria-label="Mine"
@@ -41,14 +49,7 @@ function ExplainerCards({ items, onDelete }: ExplainerItems) {
             {...explainerLink(item.id)}
             className="group block rounded-card text-fg no-underline focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
           >
-            <span
-              aria-hidden="true"
-              className="flex h-explainer-preview-h items-end overflow-hidden rounded-card bg-fill-faint p-page-x ring-1 ring-line group-hover:ring-line-focus"
-            >
-              <span className="line-clamp-4 text-display-sm leading-7.5 font-semibold tracking-tight text-balance wrap-anywhere">
-                {item.title}
-              </span>
-            </span>
+            <ExplainerThumbnail item={item} access={access} />
             <span className="block truncate px-0.5 pt-3 text-body-lg font-semibold">
               {item.title}
             </span>
@@ -67,7 +68,7 @@ function ExplainerCards({ items, onDelete }: ExplainerItems) {
   );
 }
 
-function ExplainerRows({ items, onDelete }: ExplainerItems) {
+function ExplainerRows({ items, onDelete, access }: ExplainerItems) {
   return (
     <ul aria-label="Older" className="m-0 list-none p-0">
       {items.map((item) => (
@@ -79,12 +80,7 @@ function ExplainerRows({ items, onDelete }: ExplainerItems) {
               onDelete && "pe-12",
             )}
           >
-            <span
-              aria-hidden="true"
-              className="flex h-11.5 w-19 shrink-0 items-end overflow-hidden rounded-inner bg-surface-ground p-1.5 text-body-sm font-semibold ring-1 ring-line"
-            >
-              <span className="truncate">{item.title}</span>
-            </span>
+            <ExplainerThumbnail item={item} access={access} compact />
             <span className="min-w-0 flex-1 truncate text-body-lg font-medium">{item.title}</span>
             <UpdatedDate timestamp={item.updatedAt} />
           </Link>
@@ -155,17 +151,25 @@ function EmptyExplainers() {
 
 export function ExplainerList({
   replica,
+  access,
   standalone,
   onDelete,
   onRestore,
   restoring,
 }: {
   replica: ReturnType<typeof useExplainerReplica>;
+  access: ExplainerAccess;
   standalone: boolean;
   onDelete: (item: ExplainerSummary) => void;
   onRestore: (item: ExplainerSummary) => void;
   restoring: boolean;
 }) {
+  const [text, setText] = useState("");
+  const search = useExplainerSearch(
+    access,
+    text,
+    replica?.rows.map(({ id, version, deletedAt }) => [id, version, deletedAt]),
+  );
   const [olderOpen, setOlderOpen] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -219,6 +223,7 @@ export function ExplainerList({
             Offline
           </span>
         )}
+        {!showDeleted && <ExplainerSearchField value={text} onChange={setText} />}
         <ExplainerListMenu onRecentlyDeleted={() => setShowDeleted(true)} />
       </header>
       <main
@@ -233,9 +238,13 @@ export function ExplainerList({
             onRestore={onRestore}
             onBack={() => setShowDeleted(false)}
           />
+        ) : text.trim() ? (
+          <ExplainerSearchResults search={search} access={access} items={items} />
         ) : items.length > 0 ? (
           <>
-            {recent.length > 0 && <ExplainerCards items={recent} onDelete={deleteAction} />}
+            {recent.length > 0 && (
+              <ExplainerCards items={recent} access={access} onDelete={deleteAction} />
+            )}
             {older.length > 0 && (
               <>
                 <button
@@ -251,7 +260,9 @@ export function ExplainerList({
                   Older
                   <span className="text-body-sm font-normal">{older.length}</span>
                 </button>
-                {olderOpen && <ExplainerRows items={older} onDelete={deleteAction} />}
+                {olderOpen && (
+                  <ExplainerRows items={older} access={access} onDelete={deleteAction} />
+                )}
               </>
             )}
           </>

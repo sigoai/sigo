@@ -8,6 +8,7 @@ export const ITEM_KINDS = [
   "project",
   "workspace",
   "document",
+  "explainer",
   "computer",
   "settings-page",
   "command",
@@ -39,6 +40,7 @@ export type ItemRef =
   | { readonly kind: "project"; readonly workspaceId: string; readonly projectId: string }
   | { readonly kind: "workspace"; readonly workspaceId: string }
   | { readonly kind: "document"; readonly workspaceId: string; readonly documentId: string }
+  | { readonly kind: "explainer"; readonly accountId: string; readonly explainerId: string }
   | { readonly kind: "computer"; readonly environmentId: string }
   | { readonly kind: "settings-page"; readonly pageId: string }
   | { readonly kind: "command"; readonly commandId: string };
@@ -62,6 +64,8 @@ function refIds(ref: ItemRef): readonly string[] {
       return [ref.workspaceId];
     case "document":
       return [ref.workspaceId, ref.documentId];
+    case "explainer":
+      return [ref.accountId, ref.explainerId];
     case "computer":
       return [ref.environmentId];
     case "settings-page":

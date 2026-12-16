@@ -1,3 +1,5 @@
+import { EXPLAINER_SEARCH_BRIDGE } from "./reader-search-bridge.ts";
+
 // This program is the only script admitted by the static reader's CSP. Keep the byte-for-byte
 // hash in the Workbench response policies in sync with the source.
 export const EXPLAINER_READER_BRIDGE: string = `(() => {
@@ -34,6 +36,7 @@ export const EXPLAINER_READER_BRIDGE: string = `(() => {
   addEventListener("load", () => {
     document.fonts.ready.then(() => {
       scrollTo(0, Number(document.querySelector("meta[name=sigo-position]").content));
+${EXPLAINER_SEARCH_BRIDGE}
       reportPosition();
       addEventListener("scroll", reportPosition, { passive: true });
     });
@@ -47,4 +50,4 @@ export const EXPLAINER_READER_BRIDGE: string = `(() => {
   });
 })();`;
 
-export const EXPLAINER_READER_HASH = "sha256-U+rD7KRn5X4f6dBITINQZcpBgZLDj3lxaxTb9PoEGPk=";
+export const EXPLAINER_READER_HASH = "sha256-WPeUFhWMfedsHYFcFr+IubjHLXCaIaNPk2LjCsD5axU=";

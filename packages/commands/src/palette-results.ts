@@ -21,6 +21,7 @@ const ITEM_KIND_LABELS: Readonly<Record<ItemKind, string>> = {
   project: "Project",
   workspace: "Workspace",
   document: "Document",
+  explainer: "Explainer",
   computer: "Computer",
   "settings-page": "Settings",
   command: "Command",

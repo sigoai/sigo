@@ -40,12 +40,16 @@ export function isExplainerProxyPath(
   method: "GET" | "POST" | "PUT" | "DELETE",
 ): boolean {
   if (method === "GET" && path === "/v1/explainers/availability") return true;
+  if (method === "GET" && /^\/v1\/explainers\/search\?q=[^&#]+$/.test(path)) return true;
   const match = /^\/v1\/explainers\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(.*)$/i.exec(path);
   if (!match) return false;
   const suffix = match[1];
   switch (method) {
     case "GET":
-      return suffix === "/history" || /^\/versions\/[1-9][0-9]*$/.test(suffix ?? "");
+      return (
+        suffix === "/history" ||
+        /^\/versions\/[1-9][0-9]*(?:\/thumbnail(?:\?width=(?:desktop|phone))?)?$/.test(suffix ?? "")
+      );
     case "POST":
       return (
         suffix === "/open" ||

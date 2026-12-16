@@ -7,6 +7,16 @@ import {
 } from "@orpc/contract";
 import { z } from "zod";
 
+import {
+  explainerPublishReceiptSchema,
+  explainerSearchInputSchema,
+  explainerSearchResultSchema,
+  explainerThumbnailInputSchema,
+  explainerThumbnailSchema,
+} from "./search-contract.ts";
+
+export * from "./search-contract.ts";
+
 export const EXPLAINERS_PATH = "/v1/explainers";
 export const EXPLAINER_COLLECTION = "explainers";
 export const EXPLAINER_RETENTION_MS: number = 30 * 24 * 60 * 60 * 1000;
@@ -16,6 +26,7 @@ export type ExplainerSummary = {
   id: string;
   title: string;
   version: number;
+  thumbnail?: number | undefined;
   createdAt: number;
   updatedAt: number;
   lastUsedAt?: number | undefined;
@@ -26,6 +37,7 @@ export const explainerSummarySchema: z.ZodType<ExplainerSummary, ExplainerSummar
   id: z.uuid(),
   title: z.string(),
   version: z.number().int().positive(),
+  thumbnail: z.union([z.literal(0), z.literal(1)]).optional(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
   lastUsedAt: z.number().int().nonnegative().optional(),
@@ -173,7 +185,9 @@ type Procedure<
 
 export type ExplainersContract = {
   list: Procedure<Schema<unknown, unknown>, typeof explainerListSchema>;
-  publish: Procedure<typeof publishSchema, typeof explainerVersionKeySchema>;
+  publish: Procedure<typeof publishSchema, typeof explainerPublishReceiptSchema>;
+  search: Procedure<typeof explainerSearchInputSchema, typeof explainerSearchResultSchema>;
+  thumbnail: Procedure<typeof explainerThumbnailInputSchema, typeof explainerThumbnailSchema>;
   version: Procedure<typeof versionRouteSchema, typeof explainerVersionSchema>;
   open: Procedure<typeof idRouteSchema, typeof explainerSummarySchema>;
   delete: Procedure<typeof idRouteSchema, typeof explainerSummarySchema>;
@@ -188,7 +202,7 @@ export const explainersContract: ExplainersContract = {
   publish: api
     .route({ method: "POST", path: "/", successStatus: 201 })
     .input(publishSchema)
-    .output(explainerVersionKeySchema),
+    .output(explainerPublishReceiptSchema),
   open: api
     .route({ method: "POST", path: "/{id}/open" })
     .input(idRouteSchema)
@@ -209,6 +223,14 @@ export const explainersContract: ExplainersContract = {
     .route({ method: "POST", path: "/{id}/versions/{version}/restore", successStatus: 201 })
     .input(restoreVersionSchema)
     .output(explainerVersionKeySchema),
+  search: api
+    .route({ method: "GET", path: "/search" })
+    .input(explainerSearchInputSchema)
+    .output(explainerSearchResultSchema),
+  thumbnail: api
+    .route({ method: "GET", path: "/{id}/versions/{version}/thumbnail" })
+    .input(explainerThumbnailInputSchema)
+    .output(explainerThumbnailSchema),
   version: api
     .route({ method: "GET", path: "/{id}/versions/{version}" })
     .input(versionRouteSchema)

@@ -6,13 +6,16 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
-import { signInAs, startAccountSite } from "./account-fixture.ts";
+import { signInAs, startAccountSite, startLocalService } from "./account-fixture.ts";
+import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
+import { readLocalEnvironmentId, signInLocalOwner } from "./local-environment.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
 const enabled = { SIGO_EXPLAINERS_ENABLED: "true" };
@@ -42,14 +45,21 @@ type ExplainerView =
   | "delete-confirm"
   | "after-delete"
   | "recently-deleted"
-  | "older";
+  | "older"
+  | "search";
 
 async function captureDesignStates(page: Page, view: ExplainerView) {
   if (!process.env.SIGO_DESIGN_SHOTS) return;
   await page.setViewportSize({ width: 1440, height: 900 });
-  const list = ["mine", "empty", "card-menu", "after-delete", "recently-deleted", "older"].includes(
-    view,
-  );
+  const list = [
+    "mine",
+    "empty",
+    "card-menu",
+    "after-delete",
+    "recently-deleted",
+    "older",
+    "search",
+  ].includes(view);
   const board = list ? "DeskExplainerList" : "DeskExplainerReader";
   await page.evaluate(axeSource);
   for (const theme of ["light", "dark"] as const) {
@@ -531,5 +541,103 @@ test("opens a 30-day-old Explainer from Older and returns it to Mine", async ({ 
     await expect(page.getByRole("list", { name: "Mine" }).getByRole("link")).toContainText(title);
   } finally {
     await site.dispose();
+  }
+});
+
+test("finds Explainer body matches and scrolls the isolated reader to the text", async ({
+  page,
+}) => {
+  const site = await startAccountSite({ bindings: enabled });
+  try {
+    const owner = await createTestAccount(await site.service.d1());
+    await signInAs(page, site.service, owner.sessionToken);
+    await publish(site.service, owner.sessionToken, {
+      title: "Routing strategy",
+      html: '<h1>Request handling</h1><div style="height:1000px"></div><p>控制流和重试策略</p>',
+    });
+    await page.goto(site.entry);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    const search = page.getByRole("textbox", { name: "Search titles and text" });
+    await search.fill("重试");
+    const row = page.getByRole("list", { name: "Search results" }).getByRole("link");
+    await expect(row).toContainText("Routing strategy");
+    await expect(row.locator("mark")).toHaveText("重试");
+    await captureDesignStates(page, "search");
+    await row.click();
+    const body = content(page).locator("body");
+    await expect
+      .poll(() => body.evaluate((node) => node.ownerDocument.defaultView?.scrollY))
+      .toBeGreaterThan(200);
+    await expect
+      .poll(() =>
+        body.evaluate((node) =>
+          node.ownerDocument.defaultView?.CSS.highlights.has("explainer-search"),
+        ),
+      )
+      .toBe(true);
+  } finally {
+    await site.dispose();
+  }
+});
+
+test("opens an Explainer body hit from the Command palette", async ({ context, page }) => {
+  const root = mkdtempSync(join(tmpdir(), "sigo-explainer-palette-"));
+  const core = await startCore(join(root, "core"), "explainer-palette");
+  let stop: (() => Promise<void>) | undefined;
+  let service: TestService | undefined;
+  try {
+    const stateDirectory = join(root, "state");
+    const started = await startHostDaemon({
+      host: "cli",
+      port: 0,
+      webAssets: new URL("../../apps/web/dist", import.meta.url).pathname,
+      stateDirectory,
+      coreSockets: [core.socketPath],
+    });
+    if (started.kind !== "started") throw new Error("Expected Host daemon to start.");
+    stop = () => started.hostDaemon.stop();
+    const origin = started.hostDaemon.localWorkbenchUrl().origin;
+    const environmentId = await readLocalEnvironmentId(origin);
+    ({ service } = await startLocalService({ webOrigin: origin, bindings: enabled }));
+    const owner = await createTestAccount(await service.d1());
+    await publish(service, owner.sessionToken, {
+      title: "Queue internals",
+      html: '<h1>Queue internals</h1><div style="height:1000px"></div><p>控制流和重试策略</p>',
+    });
+    await signInLocalOwner(context, stateDirectory, origin);
+    await signInAs(page, service, owner.sessionToken);
+    const url = new URL(`/computers/${environmentId}`, origin);
+    url.searchParams.set("service", service.origin.origin);
+    await page.goto(url.href);
+    await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await palette.getByRole("combobox").fill("重试");
+    const hit = palette.getByRole("option", { name: /Queue internals/ });
+    await expect(hit).toContainText("Explainer");
+    await expect(hit).toContainText("重试");
+    if (process.env.SIGO_DESIGN_SHOTS) {
+      for (const theme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: theme });
+        await expect(page.locator("html")).toHaveClass(
+          theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b).*$/,
+        );
+        await recordDesignShot(page, {
+          board: "DeskExplainerEntry",
+          state: { view: "search" },
+          theme,
+        });
+      }
+    }
+    await hit.click();
+    await expect(palette).toHaveCount(0);
+    const body = content(page).locator("body");
+    await expect
+      .poll(() => body.evaluate((node) => node.ownerDocument.defaultView?.scrollY))
+      .toBeGreaterThan(200);
+  } finally {
+    await stop?.();
+    await service?.dispose();
+    await core.stop();
+    rmSync(root, { recursive: true, force: true });
   }
 });

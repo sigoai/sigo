@@ -149,6 +149,7 @@ export function CommandPalette({
     items: usePaletteItemHandlers({
       closeForNavigation,
       routeKey: sources.routeKey,
+      explainerLinkFor: sources.explainerLinkFor,
     }),
   });
   const actions = new Map<string, PresentedAction>(

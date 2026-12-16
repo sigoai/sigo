@@ -341,3 +341,43 @@ it("records reopening independently of version publication", async () => {
   const list = await service.fetch(base, { headers });
   expect(await list.json()).toMatchObject({ items: [{ id, version: 1, ...activity }] });
 });
+
+it("searches the latest private title and body including Chinese when preview rendering is unavailable", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const d1 = await service.d1();
+  const owner = await createTestAccount(d1);
+  const stranger = await createTestAccount(d1);
+  const headers = {
+    Authorization: `Bearer ${owner.sessionToken}`,
+    "Content-Type": "application/json",
+  };
+  const publish = (title: string, html: string, id?: string) =>
+    service!.fetch(base, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ id, title, html, sourceNote }),
+    });
+  const search = async (q: string, token = owner.sessionToken) => {
+    const reply = await service!.fetch(`${base}/search?q=${encodeURIComponent(q)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(reply.status).toBe(200);
+    return reply.json();
+  };
+
+  const firstReply = await publish("系统架构", "<p>离线同步</p><script>hiddenmarker</script>");
+  expect(firstReply.status).toBe(201);
+  const first = publication.parse(await firstReply.json());
+  expect(await search("架构")).toMatchObject({ hits: [{ ...first, title: "系统架构" }] });
+  expect(await search("同步")).toMatchObject({ hits: [{ ...first, match: "同步" }] });
+  expect(await search("hiddenmarker")).toEqual({ hits: [] });
+  expect(await search("同步", stranger.sessionToken)).toEqual({ hits: [] });
+  expect(
+    (await service.fetch(`${base}/${first.id}/versions/1/thumbnail`, { headers })).status,
+  ).toBe(404);
+  expect((await publish("系统架构", "<p>重试策略</p>", first.id)).status).toBe(201);
+  expect(await search("同步")).toEqual({ hits: [] });
+  expect(await search("策略")).toMatchObject({
+    hits: [{ id: first.id, version: 2, match: "策略" }],
+  });
+});

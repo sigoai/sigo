@@ -1,5 +1,9 @@
 import { EXPLAINER_RETENTION_MS, type ExplainerHistoryDays } from "@sigo/explainers/contract";
-import { ExplainerKernel, handleExplainersRequest } from "@sigo/explainers/server";
+import {
+  ExplainerKernel,
+  handleExplainersRequest,
+  type ExplainerRenderer,
+} from "@sigo/explainers/server";
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -10,25 +14,34 @@ const day = 24 * 60 * 60 * 1000;
 const start = Date.UTC(2026, 11, 1);
 const idSchema = z.object({ id: z.uuid() });
 
-function fixture() {
+function fixture(render?: ExplainerRenderer) {
   const store = openNodeSqliteStore(":memory:");
   const objects = new Map<string, string>();
+  const thumbnails = new Map<string, ArrayBuffer>();
   const kernel = new ExplainerKernel(
     {
       async put(key, data) {
-        objects.set(key, new TextDecoder().decode(data));
+        if (key.endsWith(".png")) thumbnails.set(key, data);
+        else objects.set(key, new TextDecoder().decode(data));
       },
       async get(key) {
         return objects.get(key);
       },
+      async getThumbnail(key) {
+        return thumbnails.get(key);
+      },
       async delete(keys) {
-        for (const key of keys) objects.delete(key);
+        for (const key of keys) {
+          objects.delete(key);
+          thumbnails.delete(key);
+        }
       },
       async purgePrefix(prefix) {
         for (const key of objects.keys()) if (key.startsWith(prefix)) objects.delete(key);
+        for (const key of thumbnails.keys()) if (key.startsWith(prefix)) thumbnails.delete(key);
       },
     },
-    { store },
+    { store, render },
   );
   let days: ExplainerHistoryDays = 7;
   const request = (path: string, method = "GET", input?: object) =>
@@ -42,6 +55,8 @@ function fixture() {
       }),
       {
         list: async () => kernel.list(),
+        search: (query) => kernel.search(query),
+        thumbnail: (input) => kernel.thumbnail(input, days),
         recordUse: (id) => kernel.recordUse(id),
         delete: (id) => kernel.delete(id),
         recover: (input) => kernel.recover(input),
@@ -54,6 +69,7 @@ function fixture() {
   return {
     request,
     objects,
+    thumbnails,
     setDays: (value: ExplainerHistoryDays) => {
       days = value;
     },
@@ -125,6 +141,52 @@ it("removes expired page and thumbnail objects while preserving unused Explainer
       lastUsedAt: start + EXPLAINER_RETENTION_MS,
       updatedAt: start,
     });
+  } finally {
+    vi.useRealTimers();
+    dispose();
+  }
+});
+
+it("keeps rendered thumbnails and the phone warning immutable across publication retries", async () => {
+  const render = vi.fn<ExplainerRenderer>(async (source) => {
+    expect(source).toContain('name="color-scheme" content="only light"');
+    expect(source).not.toContain("unsafeAuthoredScript");
+    expect(source).toContain("connect-src 'none'");
+    return {
+      desktop: Uint8Array.of(1, 2, 3).buffer,
+      phone: Uint8Array.of(4, 5, 6).buffer,
+      text: "Rendered retry guide",
+      overflow: true,
+    };
+  });
+  const { request, thumbnails, alarm, dispose } = fixture(render);
+  const input = {
+    title: "Retry guide",
+    html: '<meta name="color-scheme" content="only light"><p>Fallback text</p><script>unsafeAuthoredScript()</script>',
+    sourceNote: "Based on the retry guide.",
+    publishId: crypto.randomUUID(),
+  };
+  try {
+    vi.setSystemTime(start);
+    const published = await request("", "POST", input);
+    expect(published.status).toBe(201);
+    const receipt = await published.json();
+    const { id } = idSchema.parse(receipt);
+    expect(receipt).toEqual({ id, version: 1, warning: "PHONE_HORIZONTAL_OVERFLOW" });
+    expect(await (await request("", "POST", input)).json()).toEqual(receipt);
+    expect(render).toHaveBeenCalledTimes(1);
+    const thumbnail = (width: string) => request(`/${id}/versions/1/thumbnail?width=${width}`);
+    expect(await (await thumbnail("desktop")).json()).toEqual({ png: "AQID" });
+    expect(await (await thumbnail("phone")).json()).toEqual({ png: "BAUG" });
+    expect(await (await request("/search?q=rendered")).json()).toMatchObject({
+      hits: [{ id, version: 1 }],
+    });
+    await request(`/${id}`, "DELETE");
+    expect((await thumbnail("desktop")).status).toBe(404);
+    expect(await (await request("/search?q=rendered")).json()).toEqual({ hits: [] });
+    vi.setSystemTime(start + EXPLAINER_RETENTION_MS);
+    await alarm();
+    expect(thumbnails.size).toBe(0);
   } finally {
     vi.useRealTimers();
     dispose();

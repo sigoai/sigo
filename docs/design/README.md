@@ -1137,10 +1137,10 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 
 ### Desktop · Explainer list (DeskExplainerList)
 
-- Thumbnail and repository metadata. Reason: Private summaries and recovery rows use the title fallback. Thumbnails and repository tools arrive with Explainer search. (SIGO-904 · Desktop view=mine / older / card-menu / recently-deleted, Web view=mine / older / card-menu / recently-deleted)
+- Repository metadata and recovery thumbnails. Reason: Publication currently supplies no repository metadata. Recoverable entries display title placeholders until recovery restores access to their preview. (SIGO-904 · Desktop view=mine / older / card-menu / recently-deleted, Web view=mine / older / card-menu / recently-deleted)
 - Shared collection entry and example illustration. Reason: The personal list shows Mine while sharing is unavailable. The empty state illustrates example pages with token-styled previews. (SIGO-942 · Desktop view=empty, Web view=empty)
 - Shared collection. Reason: Shared with me and the Workspace tab arrive with Workspace sharing. (SIGO-907 · Desktop view=shared / workspace, Web view=shared / workspace)
-- Search. Reason: Search and repository filtering arrive with thumbnails. (SIGO-904 · Desktop view=search, Web view=search)
+- Repository filter. Reason: The list searches titles and content. The publication contract does not supply repository metadata for filtering. (SIGO-904 · Desktop view=search, Web view=search)
 
 ### Desktop · Explainer reader (DeskExplainerReader)
 

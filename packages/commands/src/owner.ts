@@ -6,7 +6,8 @@ import type { ItemRef } from "./item-ref.ts";
 export type PaletteOwner =
   | { readonly kind: "environment"; readonly environmentId: string }
   | { readonly kind: "workspace"; readonly workspaceId: string }
-  | { readonly kind: "account" };
+  | { readonly kind: "account" }
+  | { readonly kind: "explainer-account"; readonly accountId: string };
 
 /** Serialized PaletteOwner, e.g. `environment:<id>`, `workspace:<id>`, or `account`. */
 export type OwnerKey = string;
@@ -20,6 +21,8 @@ export function ownerKey(owner: PaletteOwner): OwnerKey {
       return `environment:${owner.environmentId}`;
     case "workspace":
       return `workspace:${owner.workspaceId}`;
+    case "explainer-account":
+      return `explainer-account:${owner.accountId}`;
     case "account":
       return "account";
   }
@@ -29,6 +32,7 @@ export function ownerKey(owner: PaletteOwner): OwnerKey {
 export interface OwnerAuthorization {
   readonly environmentIds: readonly string[];
   readonly workspaceIds: readonly string[];
+  readonly explainerAccountId?: string | undefined;
 }
 
 /**
@@ -45,6 +49,11 @@ export function authorizeOwners(authorization: OwnerAuthorization): IsOwnerAutho
       ownerKey({ kind: "workspace", workspaceId }),
     ),
   ]);
+  if (authorization.explainerAccountId) {
+    allowed.add(
+      ownerKey({ kind: "explainer-account", accountId: authorization.explainerAccountId }),
+    );
+  }
   return (owner) => allowed.has(owner);
 }
 
@@ -62,6 +71,8 @@ export function itemOwner(ref: ItemRef): OwnerKey {
     case "workspace":
     case "document":
       return ownerKey({ kind: "workspace", workspaceId: ref.workspaceId });
+    case "explainer":
+      return ownerKey({ kind: "explainer-account", accountId: ref.accountId });
     case "settings-page":
     case "command":
       return ownerKey({ kind: "account" });

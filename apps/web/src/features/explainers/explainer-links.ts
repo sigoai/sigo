@@ -1,3 +1,4 @@
+import type { ExplainerSearchHit } from "@sigo/explainers/contract";
 import { z } from "zod";
 
 export const EXPLAINER_LIST = "list";
@@ -26,4 +27,52 @@ export function closeExplainerLink() {
     to: ".",
     search: (previous: Record<string, unknown>) => ({ ...previous, explainers: undefined }),
   } as const;
+}
+
+const explainerMatchStateSchema = z.object({
+  accountId: z.string(),
+  origin: z.string(),
+  id: z.uuid(),
+  version: z.number().int().positive(),
+  text: z.string().max(240),
+});
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    explainerMatch?: z.infer<typeof explainerMatchStateSchema> | undefined;
+  }
+}
+
+export function explainerMatchLink(
+  hit: ExplainerSearchHit,
+  access: { origin?: string | undefined; accountId?: string | undefined },
+) {
+  return {
+    ...explainerLink(hit.id),
+    state: (previous: object) => ({
+      ...previous,
+      explainerMatch:
+        hit.matchedIn === "body" && access.accountId && access.origin
+          ? {
+              accountId: access.accountId,
+              origin: access.origin,
+              id: hit.id,
+              version: hit.version,
+              text: hit.match,
+            }
+          : undefined,
+    }),
+  };
+}
+
+export function readExplainerMatch(
+  state: unknown,
+  id: string,
+  access: { origin?: string | undefined; accountId?: string | undefined },
+) {
+  const result = z.object({ explainerMatch: explainerMatchStateSchema }).safeParse(state);
+  const match = result.data?.explainerMatch;
+  return match?.id === id && match.origin === access.origin && match.accountId === access.accountId
+    ? match
+    : undefined;
 }

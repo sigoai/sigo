@@ -12,12 +12,14 @@ export function ExplainerContentFrame({
   version,
   source,
   changeOrder,
+  searchMatch,
   inactive = false,
 }: {
   html: string;
   version: number;
   source?: string;
   changeOrder?: number;
+  searchMatch?: string | undefined;
   inactive?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -41,8 +43,11 @@ export function ExplainerContentFrame({
   }, []);
 
   useEffect(() => {
-    setDocument({ version, source: staticExplainerDocument(html, lastPosition.current) });
-  }, [html, version]);
+    setDocument({
+      version,
+      source: staticExplainerDocument(html, lastPosition.current, searchMatch),
+    });
+  }, [html, version, searchMatch]);
 
   useEffect(() => {
     if (changeOrder !== undefined)

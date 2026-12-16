@@ -53,6 +53,7 @@
   "env": {
     "production": {
       "name": "sigo-server",
+      "browser": { "binding": "EXPLAINER_BROWSER" },
       "routes": [{ "pattern": "api.sigo.sh", "custom_domain": true }],
       "vars": {
         "SIGO_WEB_ORIGIN": "https://sigo.sh",
@@ -90,6 +91,7 @@
     },
     "staging": {
       "name": "sigo-server-staging",
+      "browser": { "binding": "EXPLAINER_BROWSER" },
       "routes": [{ "pattern": "api.staging.sigo.sh", "custom_domain": true }],
       "vars": {
         "SIGO_WEB_ORIGIN": "https://staging.sigo.sh",

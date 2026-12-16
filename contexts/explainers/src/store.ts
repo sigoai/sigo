@@ -14,16 +14,26 @@ import {
   type ExplainerSummary,
   type ExplainerVersion,
   type ExplainerVersionKey,
+  type ExplainerPublishReceipt,
+  type ExplainerSearchResult,
+  type ExplainerThumbnail,
+  type ExplainerThumbnailInput,
 } from "./contract.ts";
 import type { ExplainerResult, ValidatedPublication } from "./server.ts";
-import { publicationDigest } from "./store-publication.ts";
+import { thumbnailKey, type ExplainerRenderer, encodeThumbnail } from "./store-preview.ts";
+import { commitExplainerPublication, STAGED_CONTENT_ALARM } from "./store-publication.ts";
 import { purgeExpiredExplainers, readExplainerHistory, versionVisible } from "./store-retention.ts";
 import { explainerMigrations, summaryColumns } from "./store-schema.ts";
+import {
+  backfillExplainerSearch,
+  explainerSearchMigrations,
+  searchExplainers,
+} from "./store-search.ts";
 
 const HOUR = 60 * 60 * 1000;
 
 const DELETED_CONTENT_ALARM = "deleted-content";
-const STAGED_CONTENT_ALARM = "staged-content";
+const SEARCH_BACKFILL_ALARM = "search-backfill";
 
 const versionRowSchema = z.object({
   title: z.string(),
@@ -34,11 +44,10 @@ const versionRowSchema = z.object({
 });
 
 const stagedRowSchema = z.object({ key: z.string() });
-const receiptSchema = z.object({ id: z.uuid(), version: z.number().int(), digest: z.string() });
-
 export interface ExplainerContent {
   put(key: string, html: ArrayBuffer): Promise<void>;
   get(key: string): Promise<string | undefined>;
+  getThumbnail?(key: string): Promise<ArrayBuffer | undefined>;
   delete(keys: string[]): Promise<void>;
   purgePrefix(prefix: string): Promise<void>;
 }
@@ -49,17 +58,21 @@ export class ExplainerKernel {
   private readonly sync: SyncStore;
   private readonly sqlite: SqliteStore;
   private readonly content: ExplainerContent;
+  private readonly render: ExplainerRenderer | undefined;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(
     content: ExplainerContent,
-    options: Pick<SyncStoreOptions, "store" | "onBroadcastChanges" | "alarmScheduler">,
+    options: Pick<SyncStoreOptions, "store" | "onBroadcastChanges" | "alarmScheduler"> & {
+      render?: ExplainerRenderer | undefined;
+    },
   ) {
     this.content = content;
+    this.render = options.render;
     this.sqlite = options.store;
     this.sync = new SyncStore({
       ...options,
-      migrations: [explainerMigrations],
+      migrations: [explainerMigrations, explainerSearchMigrations],
       changeLogRetentionMs: EXPLAINER_RETENTION_MS,
       mutationRetentionMs: EXPLAINER_RETENTION_MS,
     });
@@ -68,94 +81,80 @@ export class ExplainerKernel {
   publish(
     accountId: string,
     input: ValidatedPublication,
-  ): ExplainerResultPromise<ExplainerVersionKey> {
+  ): ExplainerResultPromise<ExplainerPublishReceipt> {
     return this.exclusive(() => this.publishVersion(accountId, input));
   }
 
   private async publishVersion(
     accountId: string,
     input: ValidatedPublication,
-  ): ExplainerResultPromise<ExplainerVersionKey> {
+  ): ExplainerResultPromise<ExplainerPublishReceipt> {
     this.sync.ensureMigrated();
     if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
-    if (input.id && this.getSummary(input.id)?.deletedAt != null)
-      return { ok: false, code: "NOT_FOUND" };
-    const digest = input.publishId ? await publicationDigest(input) : undefined;
-    if (input.publishId) {
-      const stored = this.sqlite.get(
-        "SELECT id, version, publish_digest AS digest FROM explainer_versions WHERE publish_id = ?",
-        input.publishId,
-      );
-      if (stored) {
-        const receipt = receiptSchema.parse(stored);
-        if (this.getSummary(receipt.id)?.deletedAt != null) return { ok: false, code: "NOT_FOUND" };
-        return receipt.digest === digest
-          ? { ok: true, value: { id: receipt.id, version: receipt.version } }
-          : { ok: false, code: "PUBLISH_ID_CONFLICT" };
-      }
-    }
-    const previous = input.id ? this.getSummary(input.id) : undefined;
-    if (input.id && (!previous || previous.deletedAt != null))
-      return { ok: false, code: "NOT_FOUND" };
-    const id = previous?.id ?? crypto.randomUUID();
-    const version = (previous?.version ?? 0) + 1;
-    const now = Date.now();
-    const key = `${accountId}/${id}/${crypto.randomUUID()}.html`;
-    // Reserve the immutable object key and schedule cleanup before sending anything to R2.
-    await this.sync.write(now, (context) => {
-      const { tx } = context;
-      tx.run("INSERT INTO explainer_staged_content VALUES (?)", key);
-      if (!this.sync.hasAlarm(STAGED_CONTENT_ALARM, tx))
-        context.scheduleAlarm(STAGED_CONTENT_ALARM, now + HOUR);
+    return commitExplainerPublication({
+      accountId,
+      input,
+      content: this.content,
+      sqlite: this.sqlite,
+      sync: this.sync,
+      getSummary: (id) => this.getSummary(id),
+      render: this.render,
     });
+  }
+
+  search(query: string): ExplainerResultPromise<ExplainerSearchResult> {
+    return this.exclusive(async () => {
+      this.sync.ensureMigrated();
+      if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
+      await this.fillSearchIndex();
+      return { ok: true, value: searchExplainers(this.sqlite, query) };
+    });
+  }
+
+  private async fillSearchIndex(): Promise<void> {
+    const pending = await backfillExplainerSearch(this.sqlite, (key) => this.content.get(key));
+    if (pending && !this.sync.hasAlarm(SEARCH_BACKFILL_ALARM)) {
+      const now = Date.now();
+      await this.sync.write(now, (context) =>
+        context.scheduleAlarm(SEARCH_BACKFILL_ALARM, now + HOUR),
+      );
+    }
+  }
+
+  async thumbnail(
+    { id, version, width }: ExplainerThumbnailInput,
+    days: ExplainerHistoryDays,
+  ): ExplainerResultPromise<ExplainerThumbnail> {
+    this.sync.ensureMigrated();
+    if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
+    const row = this.sqlite.get(
+      `SELECT v.object_key AS key, v.published_at AS publishedAt
+       FROM explainer_versions v JOIN explainersearch_versions p USING (id, version)
+       WHERE v.id = ? AND v.version = ? AND CASE ? WHEN 'phone' THEN p.phone ELSE p.desktop END = 1`,
+      id,
+      version,
+      width,
+    );
+    if (!row) return { ok: false, code: "NOT_FOUND" };
+    const { key, publishedAt } = z.object({ key: z.string(), publishedAt: z.number() }).parse(row);
+    const visible = () => {
+      const latest = this.getSummary(id);
+      return (
+        latest &&
+        latest.deletedAt == null &&
+        versionVisible({ version, publishedAt }, latest.version, days, Date.now())
+      );
+    };
+    if (!visible()) return { ok: false, code: "NOT_FOUND" };
     try {
-      await this.content.put(key, input.html);
+      const bytes = await this.content.getThumbnail?.(thumbnailKey(key, width));
+      if (bytes && !this.isDeleting() && visible()) {
+        return { ok: true, value: { png: encodeThumbnail(bytes) } };
+      }
+      return { ok: false, code: "NOT_FOUND" };
     } catch {
       return { ok: false, code: "STORAGE_UNAVAILABLE" };
     }
-
-    await this.sync.write(now, (context) => {
-      const { tx } = context;
-      const createdAt = previous?.createdAt ?? now;
-      tx.run(
-        `INSERT INTO explainer_summaries (id, title, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET title = excluded.title, version = excluded.version, updated_at = excluded.updated_at`,
-        id,
-        input.title,
-        version,
-        createdAt,
-        now,
-      );
-      tx.run(
-        `INSERT INTO explainer_versions (id, version, title, source_note, bytes, published_at, object_key, publish_id, publish_digest, reason)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        id,
-        version,
-        input.title,
-        input.sourceNote,
-        input.html.byteLength,
-        now,
-        key,
-        input.publishId ?? null,
-        digest ?? null,
-        input.reason ?? null,
-      );
-      tx.run("DELETE FROM explainer_staged_content WHERE object_key = ?", key);
-      context.emitChange({
-        collection: EXPLAINER_COLLECTION,
-        op: "upsert",
-        entityId: id,
-        payload: {
-          id,
-          title: input.title,
-          version,
-          createdAt,
-          updatedAt: now,
-          lastUsedAt: previous?.lastUsedAt ?? createdAt,
-        },
-      });
-    });
-    return { ok: true, value: { id, version } };
   }
 
   history(id: string, days: ExplainerHistoryDays): ExplainerResult<ExplainerHistory> {
@@ -179,7 +178,7 @@ export class ExplainerKernel {
       return this.publishVersion(accountId, {
         id,
         title: prior.value.title,
-        html: new TextEncoder().encode(prior.value.html).buffer,
+        html: new Uint8Array(new TextEncoder().encode(prior.value.html)).buffer,
         sourceNote: prior.value.sourceNote,
         reason: `Restored from v${version}`,
       });
@@ -369,9 +368,13 @@ export class ExplainerKernel {
           now,
         );
       }
-      await this.sync.processAlarms(now, due, ({ owner }) =>
-        owner === DELETED_CONTENT_ALARM ? nextDeletion : undefined,
-      );
+      const searchPending =
+        due.some(({ owner }) => owner === SEARCH_BACKFILL_ALARM) &&
+        (await backfillExplainerSearch(this.sqlite, (key) => this.content.get(key)));
+      await this.sync.processAlarms(now, due, ({ owner }) => {
+        if (owner === DELETED_CONTENT_ALARM) return nextDeletion;
+        if (owner === SEARCH_BACKFILL_ALARM && searchPending) return now + HOUR;
+      });
     });
   }
 

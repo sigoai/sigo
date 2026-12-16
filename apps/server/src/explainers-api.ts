@@ -1,4 +1,4 @@
-import { DESKTOP_WORKBENCH_ORIGIN } from "@sigo/accounts/contract";
+import { DESKTOP_WORKBENCH_ORIGIN, isPersonalAccessTokenBearer } from "@sigo/accounts/contract";
 import {
   accountAcceptsRegistration,
   WebCors,
@@ -9,6 +9,7 @@ import {
 import { getOrInitAccountPlan } from "@sigo/cloud-environments/server";
 import {
   EXPLAINER_AVAILABILITY_PATH,
+  EXPLAINER_SEARCH_PATH,
   EXPLAINER_SYNC_PATH,
   EXPLAINER_SYNC_PROTOCOL,
   EXPLAINERS_PATH,
@@ -96,6 +97,10 @@ export async function handleExplainersApi(
     return stores.getByName(accountId).fetch(request);
   }
 
+  const bearer = /^Bearer (.+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
+  if (pathname === EXPLAINER_SEARCH_PATH && bearer && isPersonalAccessTokenBearer(bearer))
+    return respond(new Response(null, { status: 403 }));
+
   const accountId = await accounts.authenticate(request);
   if (!accountId || !(await accountIsActive(accountId))) {
     return respond(
@@ -134,6 +139,8 @@ export async function handleExplainersApi(
   return respond(
     await handleExplainersRequest(boundedRequest, {
       list: () => store.list(),
+      search: (query) => store.search(query),
+      thumbnail: async (input) => store.thumbnail(input, await historyDays(accountId)),
       recordUse: (id) => store.recordUse(id),
       delete: (id) => store.delete(id),
       recover: (input) => store.recover(input),

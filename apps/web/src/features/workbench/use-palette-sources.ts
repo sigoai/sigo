@@ -3,6 +3,7 @@ import {
   itemRefKey,
   mergePaletteItems,
   type IsOwnerAuthorized,
+  type ItemRefOf,
   type PaletteItem,
   type PaletteMemory,
   type Scope,
@@ -10,6 +11,10 @@ import {
 
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
 import { useDocumentSearchSource } from "../documents/index.ts";
+import { useExplainerAccess } from "../explainers/explainer-availability.ts";
+import { useExplainerSearch } from "../explainers/explainer-discovery.tsx";
+import { explainerMatchLink } from "../explainers/explainer-links.ts";
+import { canUseWebLease } from "../security/access-scopes.ts";
 import { settingsPaletteItems, settingsSections } from "../settings/settings-links.ts";
 import { useTaskPaletteSource, useTaskSearchSource } from "../tasks/index.ts";
 import { useWorkspacePaletteItems } from "../workspaces/workspace-palette-items.ts";
@@ -42,6 +47,9 @@ export interface PaletteSources {
   readonly boostWorkspaceId: string | undefined;
   /** Route key of a Task this device knows, locally or from the current search response. */
   readonly routeKey: (taskId: string) => string | undefined;
+  readonly explainerLinkFor: (
+    ref: ItemRefOf<"explainer">,
+  ) => ReturnType<typeof explainerMatchLink> | undefined;
   readonly bot: ComputerPaletteSource["bot"];
   readonly inside: ComputerPaletteSource["inside"];
 }
@@ -57,6 +65,23 @@ export function usePaletteSources(input: PaletteSourcesInput): PaletteSources {
   const memberships = useCachedWorkspaceMembershipList();
   // Tasks and Documents of Workspaces (local MiniSearch offline + remote FTS5/Task search while typing).
   const taskSearch = useTaskSearchSource({ open, query, scope, accountId, memory });
+  const explainerAccess = useExplainerAccess();
+  const explainerAccount = explainerAccess.enabled ? explainerAccess.accountId : undefined;
+  const explainerScope = !scope || (scope.kind === "items" && scope.itemKind === "explainer");
+  const explainerSearch = useExplainerSearch(explainerAccess, open && explainerScope ? query : "");
+  const explainers: PaletteItem[] = explainerAccount
+    ? explainerSearch.hits.map((hit, position) => ({
+        ref: { kind: "explainer", accountId: explainerAccount, explainerId: hit.id },
+        title: hit.title,
+        ...(hit.matchedIn === "body" && {
+          subtitleTerms: [hit.before + hit.match + hit.after],
+        }),
+        searchTerms: [],
+        fallbackMatch: { tier: "fuzzy", score: 1 / (position + 1) },
+        primaryCommand: "open-explainer",
+        enterable: false,
+      }))
+    : [];
   const documentSearch = useDocumentSearchSource({ open, query, scope, accountId, memory });
   // When full-text Document search matches a Document, supersede its bare title-only local entry so
   // its match snippet and body fallback ranking tier are preserved.
@@ -71,6 +96,7 @@ export function usePaletteSources(input: PaletteSourcesInput): PaletteSources {
           ...tasks.items,
           ...baseWorkspaceItems,
           ...documentSearch.items,
+          ...explainers,
           ...settingsPaletteItems(settingsSections({ local, tokens })),
         ],
         taskSearch.items,
@@ -85,9 +111,20 @@ export function usePaletteSources(input: PaletteSourcesInput): PaletteSources {
       environmentIds: computerItems.environmentIds,
       // Until the Workspace list is cached, the search responses (checked by the service) vouch for their Workspaces.
       workspaceIds: memberships ?? vouchedWorkspaceIds,
+      explainerAccountId: explainerAccount,
     }),
     boostWorkspaceId: tasks.workspaceId,
     routeKey: (taskId) => tasks.routeKey(taskId) ?? taskSearch.routeKey(taskId),
+    explainerLinkFor: (ref) => {
+      if (
+        ref.accountId !== explainerAccount ||
+        !explainerAccess.lease ||
+        !canUseWebLease(explainerAccess.lease)
+      )
+        return undefined;
+      const hit = explainerSearch.hits.find(({ id }) => id === ref.explainerId);
+      return hit ? explainerMatchLink(hit, explainerAccess) : undefined;
+    },
     bot: computerItems.bot,
     inside: computerItems.inside,
   };

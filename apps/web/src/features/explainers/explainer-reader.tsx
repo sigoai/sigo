@@ -3,7 +3,7 @@ import {
   type ExplainerSummary,
   type ExplainerVersion,
 } from "@sigo/explainers/contract";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { ChevronLeft, CloudOff, FileText, LockKeyhole } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
@@ -19,6 +19,7 @@ import {
   useRestoreExplainerVersion,
 } from "./explainer-lifecycle.ts";
 import { explainerLink } from "./explainer-links.ts";
+import { readExplainerMatch } from "./explainer-links.ts";
 import { ExplainerReaderActions } from "./explainer-reader-actions.tsx";
 import { useExplainerBody } from "./use-explainer-body.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
@@ -57,6 +58,8 @@ export function ExplainerReader({
   onRestore: (item: ExplainerSummary) => void;
   restoring: boolean;
 }) {
+  const routeState = useLocation({ select: (location) => location.state });
+  const match = readExplainerMatch(routeState, id, access);
   const deleted = summary?.deletedAt != null;
   const [restoredVersion, setRestoredVersion] = useState(0);
   const version = !deleted && summary ? Math.max(summary.version, restoredVersion) : undefined;
@@ -66,7 +69,12 @@ export function ExplainerReader({
   const [selected, setSelected] = useState<ExplainerVersion>();
   if (!selected && latest) setSelected(latest);
   const [historyMode, setHistoryMode] = useState<"read" | "compare">();
-  const [earlierVersion, setEarlierVersion] = useState<number>();
+  const [earlierSelection, setEarlierVersion] = useState<number | null>();
+  const earlierVersion =
+    earlierSelection === null
+      ? undefined
+      : (earlierSelection ??
+        (match && version !== undefined && match.version < version ? match.version : undefined));
   const [compare, setCompare] = useState<ExplainerVersion>();
   const [compareVersion, setCompareVersion] = useState<number>();
   const compareQuery = useExplainerBody(access, id, deleted ? undefined : compareVersion, true);
@@ -80,7 +88,7 @@ export function ExplainerReader({
       : undefined;
   if (deleted || result?.kind === "denied") {
     if (selected) setSelected(undefined);
-    if (earlierVersion) setEarlierVersion(undefined);
+    if (earlierVersion) setEarlierVersion(null);
     if (compare) setCompare(undefined);
     if (compareVersion) setCompareVersion(undefined);
   }
@@ -107,7 +115,7 @@ export function ExplainerReader({
   }, [reportsOpen]);
 
   function showLatest() {
-    setEarlierVersion(undefined);
+    setEarlierVersion(null);
     setSelected(latest);
   }
   function restoreEarlier() {
@@ -116,7 +124,7 @@ export function ExplainerReader({
       { version: chosen.version, latestVersion: version },
       {
         onSuccess: ({ version: created }) => {
-          setEarlierVersion(undefined);
+          setEarlierVersion(null);
           setRestoredVersion(created);
           setSelected(undefined);
         },
@@ -247,6 +255,7 @@ export function ExplainerReader({
               !offline && (
                 <EarlierExplainerVersion
                   version={chosen.version}
+                  publishedAt={chosen.publishedAt}
                   latest={version}
                   restoring={restoreVersion.isPending}
                   onBack={showLatest}
@@ -259,6 +268,7 @@ export function ExplainerReader({
               html={displayed.html}
               version={displayed.version}
               inactive={comparing}
+              searchMatch={match?.version === displayed.version ? match.text : undefined}
             />
             {earlierVersion !== undefined && !chosen && !comparing && (
               <div

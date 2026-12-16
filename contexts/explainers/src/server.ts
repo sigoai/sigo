@@ -11,12 +11,17 @@ import {
   type RecoverExplainer,
   type RestoreExplainerVersion,
   type ExplainerList,
+  type ExplainerPublishReceipt,
+  type ExplainerSearchResult,
+  type ExplainerThumbnail,
+  type ExplainerThumbnailInput,
   type ExplainerVersion,
   type ExplainerVersionKey,
   type PublishExplainer,
 } from "./contract.ts";
 import { externalExplainerResource } from "./publish-html.ts";
 
+export type { ExplainerRenderer } from "./store-preview.ts";
 export { ExplainerKernel, type ExplainerContent } from "./store.ts";
 export {
   explainerInitialSyncEvents,
@@ -35,7 +40,9 @@ export interface ValidatedPublication extends Omit<PublishExplainer, "sourceNote
 
 interface ExplainerApi {
   list(): Promise<ExplainerResult<ExplainerList>>;
-  publish(input: ValidatedPublication): Promise<ExplainerResult<ExplainerVersionKey>>;
+  publish(input: ValidatedPublication): Promise<ExplainerResult<ExplainerPublishReceipt>>;
+  search(query: string): Promise<ExplainerResult<ExplainerSearchResult>>;
+  thumbnail(input: ExplainerThumbnailInput): Promise<ExplainerResult<ExplainerThumbnail>>;
   version(key: ExplainerVersionKey): Promise<ExplainerResult<ExplainerVersion>>;
   recordUse(id: string): Promise<ExplainerResult<ExplainerSummary>>;
   delete(id: string): Promise<ExplainerResult<ExplainerSummary>>;
@@ -67,6 +74,16 @@ const router = os.router({
       html: new Uint8Array(html).buffer,
       sourceNote,
     });
+    if (!result.ok) throw errors[result.code]();
+    return result.value;
+  }),
+  search: os.search.handler(async ({ input, context, errors }) => {
+    const result = await context.search(input.q);
+    if (!result.ok) throw errors[result.code]();
+    return result.value;
+  }),
+  thumbnail: os.thumbnail.handler(async ({ input, context, errors }) => {
+    const result = await context.thumbnail(input);
     if (!result.ok) throw errors[result.code]();
     return result.value;
   }),

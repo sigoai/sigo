@@ -1,6 +1,6 @@
 import type { BotSummary } from "@sigo/bots/contract";
 import type { PaletteItemStatus, PaletteResult } from "@sigo/commands";
-import { ChevronRight, Hash } from "lucide-react";
+import { ChevronRight, FileText, Hash } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -81,6 +81,12 @@ function Lead({ result, bot }: { result: PaletteResult; bot: BotSummary | undefi
       return (
         <GlyphTile>
           <Hash className="size-3.5" />
+        </GlyphTile>
+      );
+    case "explainer":
+      return (
+        <GlyphTile>
+          <FileText className="size-3.5" />
         </GlyphTile>
       );
     case "command":

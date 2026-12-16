@@ -3,6 +3,10 @@ import { RPCHandler } from "@orpc/server/websocket";
 import {
   EXPLAINER_SYNC_PROTOCOL,
   type ExplainerList,
+  type ExplainerPublishReceipt,
+  type ExplainerSearchResult,
+  type ExplainerThumbnail,
+  type ExplainerThumbnailInput,
   type ExplainerHistory,
   type ExplainerHistoryDays,
   type ExplainerSummary,
@@ -23,6 +27,7 @@ import { openDurableObjectSqliteStore } from "@sigo/sqlite-store";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
+import { createExplainerBrowserRenderer } from "./explainer-browser-renderer.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage, durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
 
@@ -34,6 +39,9 @@ function privateContent(bucket: R2Bucket): ExplainerContent {
     },
     async get(key) {
       return (await bucket.get(key))?.text();
+    },
+    async getThumbnail(key) {
+      return (await bucket.get(key))?.arrayBuffer();
     },
     delete: (keys) => bucket.delete(keys),
     async purgePrefix(prefix) {
@@ -54,17 +62,23 @@ function readAttachment(socket: WebSocket): Attachment | null {
   return parsed.success ? parsed.data : null;
 }
 
-export class ExplainerStore extends DurableObject<{ EXPLAINER_CONTENT: R2Bucket }> {
+interface ExplainerStoreEnv {
+  EXPLAINER_CONTENT: R2Bucket;
+  EXPLAINER_BROWSER?: Parameters<typeof createExplainerBrowserRenderer>[0];
+}
+
+export class ExplainerStore extends DurableObject<ExplainerStoreEnv> {
   private readonly kernel: ExplainerKernel;
   private readonly sockets: SyncSocketTransport<Attachment>;
   private readonly rpc = new RPCHandler(explainerSyncRouter, {
     plugins: [new HibernationPlugin()],
   });
 
-  constructor(ctx: DurableObjectState, env: { EXPLAINER_CONTENT: R2Bucket }) {
+  constructor(ctx: DurableObjectState, env: ExplainerStoreEnv) {
     super(ctx, env);
     this.sockets = new SyncSocketTransport(ctx, readAttachment);
     this.kernel = new ExplainerKernel(privateContent(env.EXPLAINER_CONTENT), {
+      render: env.EXPLAINER_BROWSER && createExplainerBrowserRenderer(env.EXPLAINER_BROWSER),
       store: openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage)),
       alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
       onBroadcastChanges: (changes) =>
@@ -72,8 +86,19 @@ export class ExplainerStore extends DurableObject<{ EXPLAINER_CONTENT: R2Bucket 
     });
   }
 
-  publish(input: ValidatedPublication): Promise<ExplainerResult<ExplainerVersionKey>> {
+  publish(input: ValidatedPublication): Promise<ExplainerResult<ExplainerPublishReceipt>> {
     return this.kernel.publish(this.accountId(), input);
+  }
+
+  async search(query: string): Promise<ExplainerResult<ExplainerSearchResult>> {
+    return this.kernel.search(query);
+  }
+
+  thumbnail(
+    input: ExplainerThumbnailInput,
+    days: ExplainerHistoryDays,
+  ): Promise<ExplainerResult<ExplainerThumbnail>> {
+    return this.kernel.thumbnail(input, days);
   }
 
   async list(): Promise<ExplainerResult<ExplainerList>> {

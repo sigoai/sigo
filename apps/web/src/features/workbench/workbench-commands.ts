@@ -66,6 +66,7 @@ export interface PaletteItemHandlers {
   readonly openBotConversation: (ref: ItemRefOf<"bot-conversation">) => void;
   readonly openWorkspace: (ref: ItemRefOf<"workspace">) => void;
   readonly openProject: (ref: ItemRefOf<"project">) => void;
+  readonly openExplainer?: (ref: ItemRefOf<"explainer">) => void | false;
   readonly openDocument: (ref: ItemRefOf<"document">) => void;
   /** Shows the computer's Spaces and Inbox in the sidebar (the sidebar computer filter). */
   readonly openComputer: (ref: ItemRefOf<"computer">) => void;
@@ -257,7 +258,7 @@ function favoriteCommand(kind: ItemKind): WorkbenchCommand {
 function openCommand<Kind extends ItemKind>(
   id: string,
   subject: Kind,
-  open: (items: PaletteItemHandlers, ref: ItemRefOf<Kind>) => void,
+  open: (items: PaletteItemHandlers, ref: ItemRefOf<Kind>) => void | false,
 ): WorkbenchCommand {
   const command: AnySubjectCommand = {
     id,
@@ -269,7 +270,7 @@ function openCommand<Kind extends ItemKind>(
     run: (context, ref) => {
       // The registry only passes a subject whose kind matches `subject`.
       if (!context.items || ref.kind !== subject) return false;
-      open(context.items, ref as ItemRefOf<Kind>);
+      return open(context.items, ref as ItemRefOf<Kind>);
     },
   };
   return command;
@@ -328,12 +329,13 @@ const ITEM_COMMANDS: readonly WorkbenchCommand[] = [
   ),
   openCommand(OPEN_WORKSPACE_COMMAND, "workspace", (items, ref) => items.openWorkspace(ref)),
   openCommand(OPEN_PROJECT_COMMAND, "project", (items, ref) => items.openProject(ref)),
+  openCommand("open-explainer", "explainer", (items, ref) => items.openExplainer?.(ref)),
   openCommand(OPEN_DOCUMENT_COMMAND, "document", (items, ref) => items.openDocument(ref)),
   openCommand(OPEN_COMPUTER_COMMAND, "computer", (items, ref) => items.openComputer(ref)),
   openCommand(OPEN_SETTINGS_PAGE_COMMAND, "settings-page", (items, ref) =>
     items.openSettingsPage(ref),
   ),
-  ...ITEM_KINDS.map(favoriteCommand),
+  ...ITEM_KINDS.filter((kind) => kind !== "explainer").map(favoriteCommand),
 ];
 
 // Every id with a default binding entry is a Command; keymap only binds keys to these ids.

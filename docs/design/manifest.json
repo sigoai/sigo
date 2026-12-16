@@ -10134,8 +10134,8 @@
           "state": {
             "view": "mine|older|card-menu|recently-deleted"
           },
-          "what": "Thumbnail and repository metadata",
-          "reason": "Private summaries and recovery rows use the title fallback. Thumbnails and repository tools arrive with Explainer search.",
+          "what": "Repository metadata and recovery thumbnails",
+          "reason": "Publication currently supplies no repository metadata. Recoverable entries display title placeholders until recovery restores access to their preview.",
           "ticket": "SIGO-904"
         },
         {
@@ -10158,8 +10158,8 @@
           "state": {
             "view": "search"
           },
-          "what": "Search",
-          "reason": "Search and repository filtering arrive with thumbnails.",
+          "what": "Repository filter",
+          "reason": "The list searches titles and content. The publication contract does not supply repository metadata for filtering.",
           "ticket": "SIGO-904"
         }
       ]
@@ -10180,8 +10180,8 @@
           "state": {
             "view": "mine|older|card-menu|recently-deleted"
           },
-          "what": "Thumbnail and repository metadata",
-          "reason": "Private summaries and recovery rows use the title fallback. Thumbnails and repository tools arrive with Explainer search.",
+          "what": "Repository metadata and recovery thumbnails",
+          "reason": "Publication currently supplies no repository metadata. Recoverable entries display title placeholders until recovery restores access to their preview.",
           "ticket": "SIGO-904"
         },
         {
@@ -10204,8 +10204,8 @@
           "state": {
             "view": "search"
           },
-          "what": "Search",
-          "reason": "Search and repository filtering arrive with thumbnails.",
+          "what": "Repository filter",
+          "reason": "The list searches titles and content. The publication contract does not supply repository metadata for filtering.",
           "ticket": "SIGO-904"
         }
       ]

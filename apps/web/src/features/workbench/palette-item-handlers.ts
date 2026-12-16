@@ -8,6 +8,7 @@ import { useComputerFilter } from "./computer-filter-preference.ts";
 import { usePaletteFavorites } from "./palette-favorites.ts";
 import { useSplitBeside } from "./pane-requests.ts";
 import { useOpenScene } from "./use-open-scene.ts";
+import type { PaletteSources } from "./use-palette-sources.ts";
 import { FAVORITE_COMMAND_PREFIX, type PaletteItemHandlers } from "./workbench-commands.ts";
 
 // What the Command palette's item Commands delegate to (ADR-0065, SIGO-741). Opening closes the palette first so
@@ -21,8 +22,10 @@ export function isNavigation(id: string): boolean {
 export function usePaletteItemHandlers({
   closeForNavigation,
   routeKey,
+  explainerLinkFor,
 }: {
   closeForNavigation: () => void;
+  explainerLinkFor: PaletteSources["explainerLinkFor"];
   /** Route key of a cached Task, if this device knows it. */
   routeKey: (taskId: string) => string | undefined;
 }): PaletteItemHandlers {
@@ -74,6 +77,12 @@ export function usePaletteItemHandlers({
       void navigate(
         workspaceResourceLink(ref.workspaceId, { kind: "document", id: ref.documentId }),
       );
+    },
+    openExplainer: (ref) => {
+      const link = explainerLinkFor(ref);
+      if (!link) return false;
+      closeForNavigation();
+      void navigate(link);
     },
     openComputer: (ref) => {
       closeForNavigation();

@@ -220,14 +220,20 @@ export function comparedExplainerDocument(
 }
 
 /** Builds a static preview using allowlisted markup and the trusted reader bridge. */
-export function staticExplainerDocument(html: string, y: number): string {
-  return readerDocument(renderStaticNodes(parse(html, { scriptingEnabled: false }).childNodes), y);
+export function staticExplainerDocument(html: string, y: number, match?: string): string {
+  return readerDocument(
+    renderStaticNodes(parse(html, { scriptingEnabled: false }).childNodes),
+    y,
+    undefined,
+    match,
+  );
 }
 
 function readerDocument(
   { markup, htmlAttributes, bodyAttributes, colorScheme }: StaticDocument,
   y: number,
   colors?: ExplainerComparisonColors,
+  match?: string,
 ): string {
   const policy = [
     "default-src 'none'",
@@ -244,8 +250,9 @@ function readerDocument(
   const colorSchemeMeta = colorScheme
     ? `<meta name="color-scheme"${attr("content", colorScheme)}>`
     : "";
+  const searchMeta = match ? `<meta name="sigo-search-match"${attr("content", match)}>` : "";
   const diffMeta = colors
     ? `<meta name="sigo-diff-added"${attr("content", colors.added)}><meta name="sigo-diff-removed"${attr("content", colors.removed)}>`
     : "";
-  return `<!doctype html><html${htmlAttributes}><head><meta charset="utf-8">${colorSchemeMeta}${diffMeta}<meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="sigo-position" content="${position}"></head><body${bodyAttributes}>${markup}<script>${EXPLAINER_READER_BRIDGE}</script></body></html>`;
+  return `<!doctype html><html${htmlAttributes}><head><meta charset="utf-8">${colorSchemeMeta}${diffMeta}${searchMeta}<meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="sigo-position" content="${position}"></head><body${bodyAttributes}>${markup}<script>${EXPLAINER_READER_BRIDGE}</script></body></html>`;
 }
