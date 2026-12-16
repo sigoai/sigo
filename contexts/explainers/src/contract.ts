@@ -7,6 +7,7 @@ import {
 } from "@orpc/contract";
 import { z } from "zod";
 
+import { explainerOriginSchema, type ExplainerOrigin } from "./origin-contract.ts";
 import {
   explainerPublishReceiptSchema,
   explainerSearchInputSchema,
@@ -16,6 +17,7 @@ import {
 } from "./search-contract.ts";
 
 export * from "./search-contract.ts";
+export { explainerOriginSchema, type ExplainerOrigin } from "./origin-contract.ts";
 
 export const EXPLAINERS_PATH = "/v1/explainers";
 export const EXPLAINER_COLLECTION = "explainers";
@@ -51,16 +53,28 @@ export interface PublishExplainer {
   html: string;
   sourceNote?: string | undefined;
   reason?: string | undefined;
+  origin?: ExplainerOrigin | undefined;
+  fileKey?: string | undefined;
 }
 
-const publishSchema: z.ZodType<PublishExplainer, PublishExplainer> = z.object({
-  publishId: z.uuid().optional(),
-  id: z.uuid().optional(),
-  title: z.string().trim().min(1).max(240),
-  html: z.string().min(1),
-  sourceNote: z.string().optional(),
-  reason: z.string().trim().min(1).max(500).optional(),
-});
+const publishSchema: z.ZodType<PublishExplainer, PublishExplainer> = z
+  .object({
+    publishId: z.uuid().optional(),
+    id: z.uuid().optional(),
+    title: z.string().trim().min(1).max(240),
+    html: z.string().min(1),
+    sourceNote: z.string().optional(),
+    reason: z.string().trim().min(1).max(500).optional(),
+    origin: explainerOriginSchema.optional(),
+    fileKey: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+  })
+  .refine(
+    ({ origin, fileKey }) =>
+      !fileKey || Boolean(origin?.environmentId && origin.terminal && origin.conversation),
+  );
 
 export interface ExplainerVersionKey {
   id: string;
@@ -79,6 +93,7 @@ export interface ExplainerVersion extends ExplainerVersionKey {
   publishedAt: number;
   html: string;
   sourceNote: string;
+  origin?: ExplainerOrigin | undefined;
 }
 
 export const explainerVersionSchema: z.ZodType<ExplainerVersion, ExplainerVersion> = z.object({
@@ -89,6 +104,7 @@ export const explainerVersionSchema: z.ZodType<ExplainerVersion, ExplainerVersio
   publishedAt: z.number().int().nonnegative(),
   html: z.string(),
   sourceNote: z.string(),
+  origin: explainerOriginSchema.optional(),
 });
 
 export interface RecoverExplainer {

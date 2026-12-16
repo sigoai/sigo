@@ -41,11 +41,39 @@ async function publicationDigest(input: ValidatedPublication): Promise<string> {
           input.sourceNote,
           html,
           ...(input.reason ? [input.reason] : []),
+          ...(input.origin || input.fileKey
+            ? [{ origin: input.origin, fileKey: input.fileKey }]
+            : []),
         ]),
       ),
     ),
   );
 }
+
+function publicationFileKey({
+  fileKey,
+  origin,
+  retainComputerOrigin,
+}: ValidatedPublication): string | undefined {
+  const conversation = origin?.conversation;
+  if (!retainComputerOrigin || !fileKey || !origin?.environmentId || !conversation)
+    return undefined;
+  return JSON.stringify([origin.environmentId, conversation.agent, conversation.id, fileKey]);
+}
+
+function existingPublication(
+  sqlite: SqliteStore,
+  fileKey: string | undefined,
+  getSummary: (id: string) => ExplainerSummary | undefined,
+): ExplainerSummary | undefined {
+  if (!fileKey) return undefined;
+  const row = sqlite.get("SELECT id FROM explainer_publication_files WHERE key = ?", fileKey);
+  if (!row) return undefined;
+  const previous = getSummary(publicationIdSchema.parse(row).id);
+  return previous?.deletedAt == null ? previous : undefined;
+}
+
+const publicationIdSchema = z.object({ id: z.uuid() });
 
 const receiptSchema = z.object({
   id: z.uuid(),
@@ -97,7 +125,13 @@ export async function commitExplainerPublication({
         : { ok: false, code: "PUBLISH_ID_CONFLICT" };
     }
   }
-  const previous = input.id ? getSummary(input.id) : undefined;
+  const fileKey = publicationFileKey(input);
+  const origin = input.retainComputerOrigin
+    ? input.origin
+    : input.origin?.repository && { repository: input.origin.repository };
+  const previous = input.id
+    ? getSummary(input.id)
+    : existingPublication(sqlite, fileKey, getSummary);
   if (input.id && (!previous || previous.deletedAt != null))
     return { ok: false, code: "NOT_FOUND" };
   const id = previous?.id ?? crypto.randomUUID();
@@ -152,8 +186,8 @@ export async function commitExplainerPublication({
       now,
     );
     tx.run(
-      `INSERT INTO explainer_versions (id, version, title, source_note, bytes, published_at, object_key, publish_id, publish_digest, reason)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO explainer_versions (id, version, title, source_note, bytes, published_at, object_key, publish_id, publish_digest, reason, origin)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       version,
       input.title,
@@ -164,7 +198,16 @@ export async function commitExplainerPublication({
       input.publishId ?? null,
       digest ?? null,
       input.reason ?? null,
+      origin ? JSON.stringify(origin) : null,
     );
+    if (fileKey) {
+      tx.run(
+        `INSERT INTO explainer_publication_files VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET id = excluded.id`,
+        fileKey,
+        id,
+      );
+    }
     const hasDesktop = storedThumbnails.some(({ width }) => width === "desktop");
     tx.run(
       "INSERT INTO explainersearch_versions VALUES (?, ?, ?, ?, ?)",

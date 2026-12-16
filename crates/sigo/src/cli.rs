@@ -7,8 +7,8 @@ use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
 use crate::{
-    account, agent, api, chat, computer, daemon, device, doctor, document, inbox, project, status,
-    task, terminal, terminal_attach, update, version, workbench, workspace,
+    account, agent, api, chat, computer, daemon, device, doctor, document, explainer, inbox,
+    project, status, task, terminal, terminal_attach, update, version, workbench, workspace,
 };
 
 #[derive(Debug, Parser)]
@@ -67,6 +67,11 @@ enum Command {
     Document {
         #[command(subcommand)]
         command: DocumentCommand,
+    },
+    /// Publish private Explainers.
+    Explainer {
+        #[command(subcommand)]
+        command: ExplainerCommand,
     },
     /// Read and write Workspace Projects.
     Project {
@@ -488,6 +493,24 @@ enum DocumentCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum ExplainerCommand {
+    /// Publish a self-contained HTML file to your private Explainer list.
+    Publish {
+        /// Path to the UTF-8 HTML file, up to 16 MiB.
+        file: std::path::PathBuf,
+        /// Required note on what you relied on, ruled out, and were unsure about.
+        #[arg(long)]
+        source_note: Option<String>,
+        /// Title for the Explainer. Defaults to the file name without its extension.
+        #[arg(long)]
+        title: Option<String>,
+        /// ID of an existing Explainer to update.
+        #[arg(long)]
+        id: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum ProjectCommand {
     /// List Projects from the local replica.
     List {
@@ -856,6 +879,20 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             } => document::run_edit(
                 selector,
                 document::DocumentEditOptions { workspace, stdin },
+                output,
+            ),
+        },
+        Command::Explainer { command } => match command {
+            ExplainerCommand::Publish {
+                file,
+                source_note,
+                title,
+                id,
+            } => explainer::run_publish(
+                &file,
+                source_note.as_deref(),
+                title.as_deref(),
+                id.as_deref(),
                 output,
             ),
         },

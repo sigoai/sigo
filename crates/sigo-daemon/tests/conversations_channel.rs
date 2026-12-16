@@ -24,7 +24,7 @@ use sigo_daemon::conversations::register_conversations_handlers_for_caller;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::layout::LayoutManager;
 use sigo_daemon::paths::ensure_private_socket_dir;
-use sigo_daemon::peer::PeerCredentials;
+use sigo_daemon::peer::{PeerCredentials, identify_unix_peer, read_process_identity};
 use sigo_daemon::relay_link::RelayState;
 use sigo_daemon::rpc_server::DaemonRpcState;
 use sigo_daemon::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
@@ -32,14 +32,15 @@ use sigo_daemon::streams::TerminalStreamManager;
 use sigo_daemon::supervisor::SupervisionRegistry;
 use sigo_daemon::workspace_replica::WorkspaceReplicaManager;
 use sigo_daemon::worktree::WorktreeManager;
-use sigo_protocol::METHOD_CONVERSATIONS_CHANNEL;
 use sigo_protocol::conversations::v1::{
     ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation, ConfigFailureReason,
-    ConversationTerminalRef, ImageCancel, ImageSlice, ListCommands, LoadOlder, MessageKind,
-    NoticeTone, OpenConversation, ReadSuggestion, SendMessage, SetConfig, StopTurn,
-    UnavailableReason, channel_request, channel_response, conversation_entry,
+    ConversationTerminalRef, GetCallerContextRequest, GetCallerContextResponse, ImageCancel,
+    ImageSlice, ListCommands, LoadOlder, MessageKind, NoticeTone, OpenConversation, ReadSuggestion,
+    SendMessage, SetConfig, StopTurn, UnavailableReason, channel_request, channel_response,
+    conversation_entry,
 };
 use sigo_protocol::environment::v1::CoreSourceKind;
+use sigo_protocol::{METHOD_CONVERSATIONS_CHANNEL, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Mutex;
@@ -411,6 +412,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     // Spawn mock herdr-core with Claude, Codex, and Plain terminals.
     let core_socket = root.join("mock-core.sock");
     let rule = "─".repeat(40);
+    let publisher = read_process_identity(std::process::id()).unwrap();
     let mock_core = Arc::new(MockCoreState {
         core_id: "core-mock-1".to_owned(),
         terminals: Mutex::new(vec![
@@ -443,6 +445,20 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
                 "status": { "state": "working", "app": "codex" }
             }),
             json!({
+                "address": "t-publisher",
+                "state": "live",
+                "pid": publisher.pid,
+                "created_ms": publisher.started_at_ms,
+                "cwd": "/work/app",
+                "cols": 80,
+                "rows": 24,
+                "screen": "exact",
+                "reported": true,
+                "labels": { "sigo.codex-chat": codex_token },
+                "foreground": { "pid": publisher.pid, "name": "codex", "cwd": "/work/app" },
+                "status": { "state": "working", "app": "codex" }
+            }),
+            json!({
                 "address": "t-plain",
                 "state": "live",
                 "pid": 1003,
@@ -466,11 +482,31 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     let core_handle = spawn_mock_core(core_socket.clone(), Arc::clone(&mock_core)).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
+    let publisher_account = "publisher-test-account";
+    let publisher_service = "https://publisher.test";
+    sigo_daemon::account_link::load_or_create_environment_id(&state_dir).unwrap();
+    let environment_db = rusqlite::Connection::open(state_dir.join("environment.sqlite")).unwrap();
+    environment_db
+        .execute_batch(
+            "CREATE TABLE account_link (
+            singleton INTEGER PRIMARY KEY, service TEXT NOT NULL, account_id TEXT NOT NULL,
+            linked_at INTEGER NOT NULL, unlinked_at INTEGER
+        );",
+        )
+        .unwrap();
+    environment_db
+        .execute(
+            "INSERT INTO account_link VALUES (1, ?1, ?2, 1, NULL)",
+            [publisher_service, publisher_account],
+        )
+        .unwrap();
+    drop(environment_db);
     let rpc_state = build_rpc_state(state_dir.clone(), core_socket);
     let env_id = rpc_state.environment_id();
 
     // 1. Local owner channel test: open, append, older, send, suggestion, stop, image_cancel, image, codex hooks.
     let (server_sock, client_sock) = UnixStream::pair().unwrap();
+    let peer = identify_unix_peer(&server_sock).unwrap();
     let server_session = MuxSession::open_local_unix(
         server_sock,
         SessionRole::Responder,
@@ -487,16 +523,31 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     register_conversations_handlers_for_caller(
         &server,
         Arc::clone(&rpc_state),
-        SessionCaller::Local(PeerCredentials {
-            uid: 501,
-            pid: 1,
-            start_time_us: 1,
-            is_local_owner: true,
-            origin: sigo_daemon::peer::PeerOrigin::UnixSocket,
-        }),
+        SessionCaller::Local(peer),
     );
     let dispatch = server.spawn_dispatch();
     let client = RpcClient::new(client_session);
+
+    let context: GetCallerContextResponse = client
+        .unary(
+            METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
+            &GetCallerContextRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(context.environment_id, env_id);
+    assert_eq!(context.account_id.as_deref(), Some(publisher_account));
+    assert_eq!(context.service_origin.as_deref(), Some(publisher_service));
+    let terminal = context
+        .terminal
+        .expect("native caller matches the reported pane");
+    assert_eq!(terminal.address, "t-publisher");
+    let conversation = context
+        .conversation
+        .expect("Codex report confirms the conversation");
+    assert_eq!(conversation.agent, "codex");
+    assert_eq!(conversation.id, codex_session);
 
     let mut call = client
         .open_call(METHOD_CONVERSATIONS_CHANNEL, RpcCallOptions::default())

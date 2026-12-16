@@ -21,20 +21,28 @@ use herdr_client::types::{
     TerminalInterruptParams, TerminalKeysParams, TerminalReadParams, TerminalSendParams,
     TerminalState,
 };
-use sigo_channel::rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, Trailer};
-use sigo_protocol::METHOD_CONVERSATIONS_CHANNEL;
+use prost::Message as _;
+use sigo_channel::rpc::{
+    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
+};
 use sigo_protocol::conversations::v1::{
-    AnswerFailedEvent, AnswerFailureReason, AnsweredEvent, ChannelEndReason, ChannelErrorCode,
-    ChannelRequest, ChannelResponse, CommandsEvent, ConfigEvent, ConfigFailedEvent,
-    ConfigFailureReason, ConfigSetEvent, ConversationEntry, ConversationTerminalRef, EndEvent,
-    EntriesEvent, ErrorEvent, ImageFailureReason, MessageKind, NotStartedEvent, OlderEvent,
+    AnswerFailedEvent, AnswerFailureReason, AnsweredEvent, CallerConversation, ChannelEndReason,
+    ChannelErrorCode, ChannelRequest, ChannelResponse, CommandsEvent, ConfigEvent,
+    ConfigFailedEvent, ConfigFailureReason, ConfigSetEvent, ConversationEntry,
+    ConversationTerminalRef, EndEvent, EntriesEvent, ErrorEvent, GetCallerContextRequest,
+    GetCallerContextResponse, ImageFailureReason, MessageKind, NotStartedEvent, OlderEvent,
     OpenedEvent, SendFailedEvent, SendFailureReason, SentEvent, StopFailedEvent, StopFailureReason,
     StoppedEvent, SuggestionEvent, UnavailableEvent, UnavailableReason, channel_request,
     channel_response, conversation_entry,
 };
+use sigo_protocol::{
+    DOMAIN_CODE_PERMISSION_DENIED, METHOD_CONVERSATIONS_CHANNEL,
+    METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
+};
 use tokio::sync::{mpsc, watch};
 
 use crate::access::SessionCaller;
+use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
 use crate::agents::inbox_service::resolve_caller_holder;
 use crate::agents::projection::ANSWER_KEY_PAUSE_MS;
 use crate::chat_bridge::bridge_agent_for_app;
@@ -58,7 +66,8 @@ use crate::conversations::{
     CONVERSATIONS_MAX_SUBSCRIPTIONS, CONVERSATIONS_OLDER_PAGE_COUNT,
     CONVERSATIONS_OPEN_LATEST_COUNT, is_valid_answer_keys, is_valid_conversation_message_text,
 };
-use crate::peer::PeerCredentials;
+use crate::peer::{PeerCredentials, PeerOrigin};
+use crate::relay_link::read_environment_snapshot;
 use crate::rpc_server::DaemonRpcState;
 
 const NOT_STARTED_POLL_INTERVAL: Duration = Duration::from_millis(1000);
@@ -95,6 +104,7 @@ pub fn register_conversations_handlers_for_caller(
     state: Arc<DaemonRpcState>,
     caller: SessionCaller,
 ) {
+    register_caller_context(server, Arc::clone(&state), caller.clone());
     server.handle(
         METHOD_CONVERSATIONS_CHANNEL,
         Arc::new(move |req, resp, ctx| {
@@ -105,6 +115,100 @@ pub fn register_conversations_handlers_for_caller(
             )
         }),
     );
+}
+
+fn register_caller_context(server: &RpcServer, state: Arc<DaemonRpcState>, caller: SessionCaller) {
+    server.handle_unary_bytes(
+        METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
+        move |body, _ctx| {
+            let state = Arc::clone(&state);
+            let caller = caller.clone();
+            async move {
+                let peer = caller.require_owner_peer()?;
+                if peer.origin != PeerOrigin::UnixSocket {
+                    return Err(Trailer::error(
+                        StatusCode::PermissionDenied,
+                        DOMAIN_CODE_PERMISSION_DENIED,
+                        "Caller context requires a native Unix socket.",
+                    ));
+                }
+                GetCallerContextRequest::decode(body.as_slice()).map_err(|_| {
+                    Trailer::error(
+                        StatusCode::InvalidArgument,
+                        "",
+                        "Invalid caller context request.",
+                    )
+                })?;
+                let Some(link) = read_environment_snapshot(&state.state_dir)
+                    .ok()
+                    .flatten()
+                    .filter(|link| link.unlinked_at.is_none())
+                else {
+                    return Ok(GetCallerContextResponse::default().encode_to_vec());
+                };
+                let environment_id = link.environment_id;
+                let mut response = GetCallerContextResponse {
+                    environment_id: environment_id.clone(),
+                    terminal: None,
+                    conversation: None,
+                    account_id: Some(link.account_id),
+                    service_origin: Some(link.service_origin),
+                };
+                if let AgentContext::Agent(pane) =
+                    classify_native_caller(peer, &state.streams, &environment_id).await
+                {
+                    let terminal = ConversationTerminalRef {
+                        environment_id,
+                        core_id: pane.terminal.core_id.clone(),
+                        address: pane.terminal.address.clone(),
+                    };
+                    response.conversation = caller_conversation(&state, &pane, &terminal).await;
+                    response.terminal = Some(terminal);
+                }
+                Ok(response.encode_to_vec())
+            }
+        },
+    );
+}
+
+async fn caller_conversation(
+    state: &DaemonRpcState,
+    pane: &CallerPane,
+    terminal: &ConversationTerminalRef,
+) -> Option<CallerConversation> {
+    let facts = resolve_terminal_facts(state, terminal).await?;
+    let agent = facts.app?;
+    if facts.remote_machine
+        || pane.agent.as_ref() != Some(&agent)
+        || pane.foreground_pid != facts.pid
+    {
+        return None;
+    }
+    let id = match agent.as_str() {
+        CLAUDE_CODE_APP => {
+            let pid = facts.pid?;
+            tokio::task::spawn_blocking(move || {
+                resolve_claude_conversation(&resolve_claude_home(), Some(pid))
+            })
+            .await
+            .ok()?
+            .ok()?
+            .session_id
+        }
+        CODEX_APP => {
+            let path = codex_report_path(
+                &state.state_dir.join("codex-chat"),
+                facts.codex_chat.as_deref()?,
+            )?;
+            tokio::task::spawn_blocking(move || resolve_codex_conversation(&path))
+                .await
+                .ok()?
+                .ok()?
+                .session_id
+        }
+        _ => return None,
+    };
+    Some(CallerConversation { agent, id })
 }
 
 fn caller_may_control(state: &DaemonRpcState, caller: &SessionCaller) -> bool {

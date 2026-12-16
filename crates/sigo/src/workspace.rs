@@ -1339,7 +1339,7 @@ fn official_web_origin_for_service(service_origin: &str) -> Option<&'static str>
     }
 }
 
-async fn resolve_service_web_origin(service: &ServiceOrigin) -> Option<String> {
+pub(crate) async fn resolve_service_web_origin(service: &ServiceOrigin) -> Option<String> {
     if let Some(official) = official_web_origin_for_service(service.as_str()) {
         return Some(official.to_owned());
     }

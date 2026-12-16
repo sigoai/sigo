@@ -11,18 +11,21 @@ use sigo_channel::carrier::{
 use sigo_channel::error::{MuxError, RpcError};
 use sigo_channel::rpc::{RpcCallOptions, RpcClient, StatusCode};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
 use sigo_daemon::loopback::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, LOCAL_CREDENTIAL_FILE,
     LOCAL_OWNER_KEY_FILE, issue_local_owner_token, now_unix_ms, read_local_owner_info,
 };
+use sigo_protocol::conversations::v1::{GetCallerContextRequest, GetCallerContextResponse};
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, StreamEnvironmentRequest,
     StreamEnvironmentResponse,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STREAM,
+    DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
+    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STREAM,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -288,6 +291,32 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
             .all(|f| !f.contains('_')),
         "feature names must use hyphens to match environmentHelloSchema"
     );
+
+    let browser_context = client
+        .unary::<_, GetCallerContextResponse>(
+            METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
+            &GetCallerContextRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        browser_context,
+        RpcError::Status { status, .. } if status == StatusCode::PermissionDenied as i32
+    ));
+    let native_client = LocalDaemonClient::connect(&state, Duration::from_secs(3))
+        .await
+        .unwrap();
+    let context = native_client
+        .caller_context(Duration::from_secs(3))
+        .await
+        .unwrap();
+    native_client.close();
+    assert!(context.environment_id.is_empty());
+    assert!(context.account_id.is_none());
+    assert!(context.service_origin.is_none());
+    assert!(context.terminal.is_none());
+    assert!(context.conversation.is_none());
 
     // StreamEnvironment returns Unavailable + core_unavailable when no core is reachable.
     let mut call = client

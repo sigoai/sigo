@@ -1,0 +1,114 @@
+//! Account-owned Explainer publication.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{ServiceClient, ServiceError, ServiceResult};
+
+pub const MAX_EXPLAINER_HTML_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishExplainer<'a> {
+    pub publish_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<&'a str>,
+    pub title: &'a str,
+    pub html: &'a str,
+    pub source_note: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<&'a ExplainerOrigin>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_key: Option<&'a str>,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExplainerOrigin {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<ExplainerTerminal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<ExplainerConversation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<ExplainerRepository>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExplainerTerminal {
+    pub core_id: String,
+    pub address: String,
+}
+
+#[derive(Serialize)]
+pub struct ExplainerConversation {
+    pub agent: String,
+    pub id: String,
+}
+
+#[derive(Serialize)]
+pub struct ExplainerRepository {
+    pub root: String,
+    pub commit: String,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ExplainerPublication {
+    pub id: String,
+    pub version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<ExplainerPublishWarning>,
+}
+
+#[derive(Copy, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ExplainerPublishWarning {
+    PhoneHorizontalOverflow,
+}
+
+#[derive(Deserialize)]
+struct ErrorResponse {
+    code: String,
+}
+
+impl ServiceClient {
+    pub async fn publish_explainer(
+        &self,
+        bearer: &str,
+        input: &PublishExplainer<'_>,
+    ) -> ServiceResult<ExplainerPublication> {
+        let response = self
+            .http()
+            .post(self.endpoint("/v1/explainers")?)
+            .bearer_auth(bearer)
+            .json(input)
+            .send()
+            .await?;
+        match response.status().as_u16() {
+            201 => {
+                let receipt: ExplainerPublication = response.json().await?;
+                if uuid::Uuid::parse_str(&receipt.id).is_err() || receipt.version == 0 {
+                    return Err(ServiceError::InvalidResponse(
+                        "Invalid Explainer receipt".into(),
+                    ));
+                }
+                Ok(receipt)
+            }
+            401 => Err(ServiceError::Unauthorized),
+            429 => Err(ServiceError::RateLimited),
+            status => {
+                let code = response
+                    .json::<ErrorResponse>()
+                    .await
+                    .ok()
+                    .map(|error| error.code);
+                Err(ServiceError::Status {
+                    status,
+                    code,
+                    message: None,
+                })
+            }
+        }
+    }
+}

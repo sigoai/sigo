@@ -15,6 +15,7 @@ use sigo_protocol::access::v1::{
     RestoreOwnerDeviceResponse, RevokeOwnerDeviceRequest, RevokeOwnerDeviceResponse,
     SetOwnerPolicyRequest, SetOwnerPolicyResponse,
 };
+use sigo_protocol::conversations::v1::{GetCallerContextRequest, GetCallerContextResponse};
 use sigo_protocol::environment::v1::{
     CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ConnectRemoteComputerRequest,
     ConnectRemoteComputerResponse, DiagnosticsRequest, DiagnosticsResponse,
@@ -46,12 +47,12 @@ use sigo_protocol::workspaces::v1::{
 use sigo_protocol::{
     DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_AGENT_LIST, METHOD_AGENT_REPLY,
     METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
-    METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_ENVIRONMENT_DIAGNOSTICS,
-    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_OWNER_ACCESS_APPROVE_DEVICE,
-    METHOD_OWNER_ACCESS_CONFIRM_DEVICE, METHOD_OWNER_ACCESS_DENY_DEVICE,
-    METHOD_OWNER_ACCESS_LIST_DEVICES, METHOD_OWNER_ACCESS_RESTORE_DEVICE,
-    METHOD_OWNER_ACCESS_REVOKE_DEVICE, METHOD_OWNER_ACCESS_SET_POLICY,
-    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_REMOTE_COMPUTER_CONNECT,
+    METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
+    METHOD_ENVIRONMENT_DIAGNOSTICS, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
+    METHOD_OWNER_ACCESS_APPROVE_DEVICE, METHOD_OWNER_ACCESS_CONFIRM_DEVICE,
+    METHOD_OWNER_ACCESS_DENY_DEVICE, METHOD_OWNER_ACCESS_LIST_DEVICES,
+    METHOD_OWNER_ACCESS_RESTORE_DEVICE, METHOD_OWNER_ACCESS_REVOKE_DEVICE,
+    METHOD_OWNER_ACCESS_SET_POLICY, METHOD_REMOTE_COMPUTER_ATTACH, METHOD_REMOTE_COMPUTER_CONNECT,
     METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM, METHOD_REMOTE_COMPUTER_LIST_AGENTS,
     METHOD_REMOTE_COMPUTER_LIST_DEVICES, METHOD_REMOTE_COMPUTER_REPLY_AGENT,
     METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT, METHOD_REMOTE_COMPUTER_STOP_AGENT,
@@ -150,6 +151,25 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(METHOD_ENVIRONMENT_HELLO, &req, opts)
+            .await
+            .map_err(map_rpc_error)
+    }
+
+    /// Resolves the terminal and conversation of this native caller when available.
+    pub async fn caller_context(
+        &self,
+        timeout: Duration,
+    ) -> Result<GetCallerContextResponse, LocalClientError> {
+        let options = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(
+                METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
+                &GetCallerContextRequest {},
+                options,
+            )
             .await
             .map_err(map_rpc_error)
     }

@@ -48,6 +48,17 @@ export const explainerMigrations: NamespaceMigrationSet = {
         CREATE INDEX explainer_deleted_idx ON explainer_summaries (deleted_at) WHERE deleted_at IS NOT NULL;
       `,
     },
+    {
+      version: 3,
+      name: "record_explainer_publication_origin",
+      sql: `
+        ALTER TABLE explainer_versions ADD COLUMN origin TEXT;
+        CREATE TABLE explainer_publication_files (
+          key TEXT PRIMARY KEY,
+          id TEXT NOT NULL REFERENCES explainer_summaries(id) ON DELETE CASCADE
+        );
+      `,
+    },
   ],
 };
 

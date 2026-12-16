@@ -213,7 +213,12 @@ export async function handleExplainersApi(
       recordUse: (id) => store.recordUse(id),
       delete: (id) => store.delete(id),
       recover: (input) => store.recover(input),
-      publish: (input) => store.publish(input),
+      async publish(input) {
+        const environmentId = input.origin?.environmentId;
+        const retainComputerOrigin =
+          environmentId !== undefined && (await isActiveAccountLink(db, environmentId, accountId));
+        return store.publish({ ...input, retainComputerOrigin });
+      },
       version: async (key) => store.version(key, await historyDays(accountId)),
       history: async (id) => store.history(id, await historyDays(accountId)),
       restoreVersion: async (input) => store.restoreVersion(input, await historyDays(accountId)),

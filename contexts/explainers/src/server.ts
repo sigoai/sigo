@@ -37,6 +37,7 @@ export type ExplainerResult<T> =
 export interface ValidatedPublication extends Omit<PublishExplainer, "sourceNote" | "html"> {
   sourceNote: string;
   html: ArrayBuffer;
+  retainComputerOrigin?: boolean;
 }
 
 interface ExplainerApi {

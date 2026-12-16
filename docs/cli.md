@@ -92,6 +92,20 @@ Run `sigo document list`, then `sigo document view <document>` to print its Mark
 
 `sigo document edit <document>` opens the current body in `$EDITOR` (default `vi`). Pipe Markdown to the command or pass `--stdin` to read standard input. Body edits require a Service connection. The editor works from a live base and saves changed blocks. Concurrent changes to other blocks are preserved. Blocks that cannot be represented in Markdown stay in the Document. A same-block conflict offers **Keep mine** and **Keep theirs** in a terminal. A non-interactive conflict returns exit status 8 with no partial save.
 
+## Explainers
+
+Publish a self-contained UTF-8 HTML file with `sigo explainer publish`. The file can be up to 16 MiB. Include a source note describing what you relied on, what you ruled out, and what you were unsure about.
+
+```sh
+sigo explainer publish ./replica-design.html \
+  --title "Replica design" \
+  --source-note "Based on the sync contract. Excludes initial bootstrap. The effect of long offline intervals is uncertain."
+```
+
+The command prints a private reader URL. Use `--json` to receive an `explainer_publish` record with the Explainer `id`, `version`, `url`, and any `warning`. Publish the same file again from the same recognized conversation to update that Explainer. Use `--id <explainer-id>` to update an existing Explainer explicitly. When Sigo cannot identify the conversation, a publish without `--id` creates a new Explainer. The owner can read the source note and recorded origin through the private version API.
+
+For a personal `/show-me` skill, edit the instructions in your own skill directory. Keep its HTML generation step. After writing the file, have the agent run `sigo explainer publish <file> --source-note "<note>"` and return the printed URL. Run it in the agent's Terminal from the source checkout so Sigo can record the repository and commit. Have the skill keep the output file path stable for revisions within one conversation, or pass the returned ID with `--id` to revise the same Explainer from elsewhere.
+
 ## Inbox and agents
 
 Run `sigo inbox` for agents that need you, or `sigo agent list` for all reporting agents. The list uses the workbench states Needs you, In progress, Done, Idle, and Error. Inbox includes blocked agents and agents in Error. Use `--computer <computer>` to limit the list to one Computer. Local commands work without Account sign-in. Other Computers require a same-Account Computer link and their device approval. List output reports Computers it could not inspect.

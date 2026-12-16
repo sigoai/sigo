@@ -35,6 +35,7 @@ async function publish(account: TestAccount, title: string, id?: string) {
     title,
     html: `<h1>${title}</h1>`,
     sourceNote: "The owner's private source note",
+    origin: { repository: { root: "/private-checkout", commit: "a".repeat(40) } },
   });
   expect(response.status).toBe(201);
   return z.object({ id: z.uuid() }).parse(await response.json()).id;
@@ -149,7 +150,9 @@ it("shares the live version with Workspace members and Guests until the Workspac
     version: 2,
     html: "<h1>Revised design</h1>",
   });
-  expect(await (await signedIn(guest, path)).text()).not.toContain("sourceNote");
+  const guestVersion = await (await signedIn(guest, path)).text();
+  expect(guestVersion).not.toContain("sourceNote");
+  expect(guestVersion).not.toContain("/private-checkout");
   expect((await signedIn(guest, `/${id}/versions/2`)).status).toBe(404);
   expect(await (await signedIn(guest, `${path}?version=1`)).json()).toMatchObject({
     version: 1,

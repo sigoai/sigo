@@ -284,3 +284,32 @@ fn account_commands_enforce_exit_codes_and_local_validation() {
 
     let _ = std::fs::remove_dir_all(&temp);
 }
+
+#[test]
+fn explainer_publish_help_and_missing_source_note_follow_cli_contract() {
+    let help = sigo_bin()
+        .args(["explainer", "publish", "--help", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(help.status.code(), Some(0));
+    let help: serde_json::Value = serde_json::from_slice(&help.stdout).unwrap();
+    assert_eq!(help["type"], "help");
+    let text = help["text"].as_str().unwrap();
+    assert!(text.contains("--source-note"));
+    assert!(text.contains("--id"));
+
+    let missing = sigo_bin()
+        .args(["explainer", "publish", "never-read.html", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(missing.stderr.is_empty());
+    let error: serde_json::Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(error["schemaVersion"], 1);
+    assert_eq!(error["type"], "error");
+    assert_eq!(error["error"]["code"], "usage");
+    let message = error["error"]["message"].as_str().unwrap();
+    assert!(message.contains("relied on"));
+    assert!(message.contains("ruled out"));
+    assert!(message.contains("unsure"));
+}

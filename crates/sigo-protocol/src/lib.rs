@@ -195,6 +195,8 @@ pub const METHOD_CONNECTORS_MCP_REMOVE: &str =
 /// Fully qualified RPC method paths for `sigo.conversations.v1.ConversationsService`.
 pub const METHOD_CONVERSATIONS_CHANNEL: &str =
     "/sigo.conversations.v1.ConversationsService/Channel";
+pub const METHOD_CONVERSATIONS_GET_CALLER_CONTEXT: &str =
+    "/sigo.conversations.v1.ConversationsService/GetCallerContext";
 
 /// Fully qualified RPC method paths for `sigo.model_access.v1.ModelAccessService` (served by `sigo-runtime`).
 pub const METHOD_MODEL_ACCESS_GET_OVERVIEW: &str =

@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
@@ -16,6 +15,7 @@ import { signInAs, startAccountSite, startLocalService } from "./account-fixture
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
+import { runHostDaemon } from "./host-daemon-fixture.ts";
 import { readLocalEnvironmentId, signInLocalOwner } from "./local-environment.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
@@ -628,16 +628,22 @@ test("opens an Explainer body hit from the Command palette", async ({ context, p
   let service: TestService | undefined;
   try {
     const stateDirectory = join(root, "state");
-    const started = await startHostDaemon({
-      host: "cli",
-      port: 0,
-      webAssets: new URL("../../apps/web/dist", import.meta.url).pathname,
-      stateDirectory,
-      coreSockets: [core.socketPath],
-    });
-    if (started.kind !== "started") throw new Error("Expected Host daemon to start.");
-    stop = () => started.hostDaemon.stop();
-    const origin = started.hostDaemon.localWorkbenchUrl().origin;
+    const daemon = runHostDaemon(
+      {
+        PATH: process.env.PATH,
+        HOME: root,
+        XDG_CONFIG_HOME: join(root, "config"),
+        XDG_DATA_HOME: join(root, "data"),
+        XDG_STATE_HOME: join(root, "cache"),
+        SIGO_STATE_DIR: stateDirectory,
+        SIGO_PORT: "0",
+        SIGO_WEB_ASSETS: new URL("../../apps/web/dist", import.meta.url).pathname,
+        HC_SOCKET: core.socketPath,
+      },
+      15_000,
+    );
+    stop = daemon.stop;
+    const origin = await daemon.origin;
     const environmentId = await readLocalEnvironmentId(origin);
     ({ service } = await startLocalService({ webOrigin: origin, bindings: enabled }));
     const owner = await createTestAccount(await service.d1());

@@ -232,6 +232,8 @@ export class ExplainerKernel {
         title: prior.value.title,
         html: new Uint8Array(new TextEncoder().encode(prior.value.html)).buffer,
         sourceNote: prior.value.sourceNote,
+        origin: prior.value.origin,
+        retainComputerOrigin: true,
         reason: `Restored from v${version}`,
       });
     });

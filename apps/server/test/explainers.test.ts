@@ -3,9 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { linkEnvironment } from "@sigo/relay/server";
 import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
 
+import { openDatabase } from "../src/database.ts";
 import { createTestAccount } from "./accounts.ts";
 import { startService, type TestService } from "./service.ts";
 
@@ -70,6 +72,112 @@ it("publishes immutable versions and keeps another Account's reads indistinguish
     expect(foreign.status).toBe(404);
     expect(await foreign.text()).toBe(await missing.text());
   }
+});
+
+it("reuses a file within the same conversation and scopes the mapping to the Account", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const d1 = await service.d1();
+  const owner = await createTestAccount(d1);
+  const other = await createTestAccount(d1);
+  const origin = {
+    environmentId: randomUUID(),
+    terminal: { coreId: "core-1", address: "t1" },
+    conversation: { agent: "codex", id: "conversation-1" },
+    repository: { root: "/checkout", commit: "a".repeat(40) },
+  };
+  expect(
+    await linkEnvironment(openDatabase(d1), {
+      environmentId: origin.environmentId,
+      accountId: owner.accountId,
+      publicKey: "explainer-publication-test",
+    }),
+  ).toBe("linked");
+  const fileKey = "b".repeat(64);
+  const publish = (
+    sessionToken: string,
+    input: {
+      origin?: typeof origin | Partial<typeof origin>;
+      fileKey?: string;
+      publishId?: string;
+      id?: string;
+    },
+  ) =>
+    service!.fetch(base, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${sessionToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ title: "Same title", html: firstHtml, sourceNote, ...input }),
+    });
+  const send = async (input: Parameters<typeof publish>[1], token = owner.sessionToken) => {
+    const response = await publish(token, input);
+    expect(response.status).toBe(201);
+    return publication.parse(await response.json());
+  };
+
+  const publishId = randomUUID();
+  const first = await send({ origin, fileKey, publishId });
+  expect(await send({ origin, fileKey, publishId })).toEqual(first);
+  expect(await send({ origin, fileKey })).toEqual({ id: first.id, version: 2 });
+
+  const differentFile = await send({ origin, fileKey: "c".repeat(64) });
+  const differentConversation = await send({
+    origin: { ...origin, conversation: { agent: "codex", id: "conversation-2" } },
+    fileKey,
+  });
+  const unknownOrigin = { environmentId: origin.environmentId, repository: origin.repository };
+  const unknown = await send({ origin: unknownOrigin });
+  const unknownAgain = await send({ origin: unknownOrigin });
+  const foreign = await send({ origin, fileKey }, other.sessionToken);
+  const foreignAgain = await send({ origin, fileKey }, other.sessionToken);
+  const foreignVersion = await service.fetch(`${base}/${foreign.id}/versions/1`, {
+    headers: { Authorization: `Bearer ${other.sessionToken}` },
+  });
+  const ownerVersion = z.object({ origin: z.unknown() });
+  expect(ownerVersion.parse(await foreignVersion.json()).origin).toEqual({
+    repository: origin.repository,
+  });
+  expect(
+    new Set(
+      [
+        first,
+        differentFile,
+        differentConversation,
+        unknown,
+        unknownAgain,
+        foreign,
+        foreignAgain,
+      ].map(({ id }) => id),
+    ).size,
+  ).toBe(7);
+
+  expect(await send({ id: differentFile.id, origin, fileKey })).toEqual({
+    id: differentFile.id,
+    version: 2,
+  });
+  expect(await send({ origin, fileKey })).toEqual({ id: differentFile.id, version: 3 });
+
+  const conflict = await publish(owner.sessionToken, {
+    origin,
+    fileKey: "c".repeat(64),
+    publishId,
+  });
+  expect(conflict.status).toBe(409);
+  const versionPath = `${base}/${first.id}/versions/1`;
+  const read = (token: string) =>
+    service!.fetch(versionPath, { headers: { Authorization: `Bearer ${token}` } });
+  expect(await (await read(owner.sessionToken)).json()).toMatchObject({ origin, sourceNote });
+  expect((await read(other.sessionToken)).status).toBe(404);
+  expect((await publish(other.sessionToken, { id: first.id, origin, fileKey })).status).toBe(404);
+  await d1
+    .prepare("UPDATE environment_links SET unlinking = 1 WHERE environment_id = ?")
+    .bind(origin.environmentId)
+    .run();
+  expect(await send({ origin, fileKey, publishId })).toEqual(first);
+  const unlinked = await send({ origin, fileKey });
+  expect(unlinked.id).not.toBe(differentFile.id);
+  expect(unlinked.version).toBe(1);
 });
 
 it("refuses a missing source note, oversized UTF-8 HTML and external resources by name", async () => {

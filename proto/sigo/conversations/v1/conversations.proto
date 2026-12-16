@@ -7,12 +7,29 @@ package sigo.conversations.v1;
 // (ADR-0012, ADR-0072, SIGO-845).
 service ConversationsService {
   rpc Channel(stream ChannelRequest) returns (stream ChannelResponse);
+  // Resolves the native Unix socket caller. Available only to the local owner.
+  rpc GetCallerContext(GetCallerContextRequest) returns (GetCallerContextResponse);
 }
 
 message ConversationTerminalRef {
   string environment_id = 1;
   string core_id = 2;
   string address = 3;
+}
+
+message GetCallerContextRequest {}
+
+message CallerConversation {
+  string agent = 1;
+  string id = 2;
+}
+
+message GetCallerContextResponse {
+  string environment_id = 1;
+  optional ConversationTerminalRef terminal = 2;
+  optional CallerConversation conversation = 3;
+  optional string account_id = 4;
+  optional string service_origin = 5;
 }
 
 message TopicCursor {

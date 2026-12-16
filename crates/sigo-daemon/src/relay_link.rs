@@ -165,19 +165,18 @@ pub fn read_environment_snapshot(
     let conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(2))
         .map_err(|err| err.to_string())?;
 
-    let environment_id: Option<String> = conn
-        .query_row("SELECT id FROM environment WHERE singleton = 1", [], |r| {
-            r.get(0)
-        })
-        .ok();
-
-    let link: Option<(String, String, i64, Option<i64>)> = conn
+    let link = conn
         .query_row(
-            "SELECT service, account_id, linked_at, unlinked_at FROM account_link WHERE singleton = 1",
+            "SELECT environment.id, service, account_id, linked_at, unlinked_at
+             FROM environment JOIN account_link USING (singleton)
+             WHERE singleton = 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .ok();
+    let Some((environment_id, service_origin, account_id, linked_at, unlinked_at)) = link else {
+        return Ok(None);
+    };
 
     let identity_pkcs8: Option<Vec<u8>> = conn
         .query_row(
@@ -188,13 +187,6 @@ pub fn read_environment_snapshot(
         .ok();
 
     let trusted_devices = read_trusted_device_count(state_dir, &conn);
-
-    let Some((service_origin, account_id, linked_at, unlinked_at)) = link else {
-        return Ok(None);
-    };
-    let Some(environment_id) = environment_id else {
-        return Ok(None);
-    };
 
     Ok(Some(LinkedEnvironmentSnapshot {
         environment_id,

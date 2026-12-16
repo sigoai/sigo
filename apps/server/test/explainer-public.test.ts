@@ -190,6 +190,7 @@ it("requires review of the current version before making an Explainer public", a
     title: "Replica design",
     html: "<details><summary>Details</summary><p>Immutable version</p></details>",
     sourceNote: "Based on the published source.",
+    origin: { repository: { root: "/private-checkout", commit: "a".repeat(40) } },
   };
   const published = await post("", input);
   const { id } = z.object({ id: z.uuid() }).parse(await published.json());
@@ -243,7 +244,10 @@ it("requires review of the current version before making an Explainer public", a
   expect((await publicPage(id)).status).toBe(404);
   const direct = await publicPage(v2.slug, "/content/2");
   expect(direct.headers.get("Content-Security-Policy")).toContain("sandbox allow-scripts");
-  expect(await direct.text()).toContain("Immutable version");
+  const content = await direct.text();
+  expect(content).toContain("Immutable version");
+  expect(content).not.toContain("Based on the published source.");
+  expect(content).not.toContain("/private-checkout");
   await post("", {
     ...input,
     id,
