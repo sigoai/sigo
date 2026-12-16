@@ -157,7 +157,7 @@ async function signFollowUp(
   return { ...input, publicKey, signature: normalizeFollowUpSignature(signature) };
 }
 
-async function resolveVersionOrigin(
+export async function resolveVersionOrigin(
   access: AccountFollowUpAccess,
   id: string,
   version: number,
@@ -170,7 +170,8 @@ async function resolveVersionOrigin(
       signal: AbortSignal.any([access.lease.signal, AbortSignal.timeout(8_000)]),
     }),
   );
-  if (!response.ok) return undefined;
+  if (!response.ok)
+    throw new Error("Couldn't verify the source version for this follow-up. Try again.");
   return explainerVersionSchema.parse(await response.json()).origin;
 }
 

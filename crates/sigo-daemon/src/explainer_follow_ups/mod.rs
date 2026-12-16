@@ -147,6 +147,9 @@ async fn tick(state: &DaemonRpcState) -> Result<(), Box<dyn std::error::Error + 
             result?;
         }
     }
+    if !state.allow_remote_writes {
+        return Ok(());
+    }
     if let Some(job) = client
         .pull_explainer_follow_up(&link.environment_id, &signer)
         .await?
@@ -164,6 +167,9 @@ async fn deliver(
     scope: &str,
     job: FollowUpJob,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    if !state.allow_remote_writes {
+        return Ok(());
+    }
     let intent = &job.intent;
     if intent.environment_id != link.environment_id
         || Uuid::parse_str(&intent.id).is_err()
@@ -613,4 +619,96 @@ async fn check_repository(source: &Provenance) -> bool {
                         Path::new(root) == source.repo && commit == source.commit
                     })
             })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aws_lc_rs::rand::SystemRandom;
+    use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
+    use sigo_service_client::explainer_delivery::FollowUpLaunch;
+
+    #[tokio::test]
+    async fn deliver_skips_queued_follow_up_and_preserves_capability_when_remote_writes_disabled() {
+        let base =
+            std::env::temp_dir().join(format!("sigo-followup-rw-disabled-{}", Uuid::new_v4()));
+        let state_dir = base.join("state");
+        fs::create_dir_all(&state_dir).unwrap();
+        let state = crate::files::rpc::tests::make_test_rpc_state(&state_dir);
+        assert!(!state.allow_remote_writes);
+
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
+        let signer = EnvironmentSigner::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let client = ServiceClient::with_timeout(
+            ServiceOrigin::parse("http://127.0.0.1:1").unwrap(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        let link = LinkedEnvironmentSnapshot {
+            environment_id: "test-environment".into(),
+            account_id: "test-account".into(),
+            service_origin: "http://127.0.0.1:1".into(),
+            linked_at: 1000,
+            unlinked_at: None,
+            identity_pkcs8: None,
+            trusted_devices: 1,
+        };
+        let scope = ledger::scope(&link);
+        let mut job: FollowUpJob =
+            serde_json::from_str(include_str!("proof-fixture.json")).unwrap();
+        let capability = Uuid::new_v4().to_string();
+        let repo_id = "a".repeat(64);
+        let commit = "b".repeat(40);
+        let intent_digest = proof::authorization_digest(&link.account_id, &job.intent);
+        job.intent.launch = Some(FollowUpLaunch {
+            capability: capability.clone(),
+            repository_identity: repo_id.clone(),
+            commit: commit.clone(),
+            agent: "codex".into(),
+        });
+        {
+            let mut db = ledger::open(&state_dir).unwrap();
+            ledger::authorize(
+                &mut db,
+                &scope,
+                &capability,
+                "device-a",
+                &intent_digest,
+                &repo_id,
+                &commit,
+                "codex",
+                &Provenance {
+                    repo: PathBuf::from("/tmp/repo-b"),
+                    commit: commit.clone(),
+                    agent: "codex".into(),
+                    core: "core-b".into(),
+                },
+            )
+            .unwrap();
+        }
+
+        deliver(&state, &client, &signer, &link, &scope, job)
+            .await
+            .unwrap();
+
+        let mut db = ledger::open(&state_dir).unwrap();
+        assert!(ledger::outstanding(&db, &scope).unwrap().is_empty());
+        assert!(
+            ledger::consume_authorization(
+                &mut db,
+                &scope,
+                &capability,
+                "device-a",
+                &intent_digest,
+                &repo_id,
+                &commit,
+                "codex",
+            )
+            .unwrap()
+            .is_some()
+        );
+        drop(db);
+        let _ = fs::remove_dir_all(&base);
+    }
 }

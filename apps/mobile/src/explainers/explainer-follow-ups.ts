@@ -34,7 +34,7 @@ import {
 
 const authorizationErrorSchema = z.object({ code: z.string() });
 
-async function resolveMobileVersionOrigin(
+export async function resolveMobileVersionOrigin(
   access: MobileExplainerAccess,
   id: string,
   version: number,
@@ -47,7 +47,8 @@ async function resolveMobileVersionOrigin(
     `${EXPLAINERS_PATH}/${id}/versions/${version}`,
     { signal },
   );
-  if (!response.ok) return undefined;
+  if (!response.ok)
+    throw new Error("Could not verify the source version for this follow-up. Try again.");
   return explainerVersionSchema.parse(await response.json()).origin;
 }
 

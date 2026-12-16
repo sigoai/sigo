@@ -686,8 +686,13 @@ subprocess.run([
         trusted.dispose();
         revokedChannel.dispose();
 
-        // Restart Computer B to prove the locally persisted capability survives daemon restart.
-        await fixture.restartDestination(destHost, fixtureHost, credentialInput);
+        // Restart Computer B with SIGO_ALLOW_REMOTE_WRITES=0: it must NOT pull or consume the
+        // persisted capability while remote writes are disabled.
+        await fixture.restartDestination(
+          { ...destHost, SIGO_ALLOW_REMOTE_WRITES: "0" },
+          fixtureHost,
+          credentialInput,
+        );
 
         const launchPayload: FollowUpLaunch = {
           capability,
@@ -706,6 +711,18 @@ subprocess.run([
           requiresRetargetAuthorization: true,
         });
         expect(retargetedBody).not.toHaveProperty("launch");
+
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        expect(await current()).toMatchObject({
+          followUpId,
+          revision: 2,
+          status: "waiting",
+        });
+        expect(existsSync(join(destTemp, "dest-starts.jsonl"))).toBe(false);
+
+        // Restart Computer B with remote writes enabled: the persisted capability survives
+        // restarts and delivers the queued retargeted v2 follow-up.
+        await fixture.restartDestination(destHost, fixtureHost, credentialInput);
 
         await expect.poll(current, { timeout: 30_000 }).toMatchObject({
           status: "answered",

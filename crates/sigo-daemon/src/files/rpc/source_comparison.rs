@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -51,13 +51,7 @@ pub(super) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: S
             let limit = Arc::clone(&limit);
             async move {
                 let request = decode::<AuthorizeFollowUpRequest>(&body)?;
-                let Some(relay) = caller.relay_context() else {
-                    return Err(Trailer::error(
-                        StatusCode::PermissionDenied,
-                        DOMAIN_CODE_PERMISSION_DENIED,
-                        "Follow-up authorization requires a trusted remote device.",
-                    ));
-                };
+                let relay = caller.require_trusted_relay_device(&state.access)?.clone();
                 if !state.allow_remote_writes {
                     return Err(Trailer::error(
                         StatusCode::PermissionDenied,
@@ -102,7 +96,7 @@ pub(super) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: S
                                 .await
                                 {
                                     Ok(canonical_root) => {
-                                        if !machine.access.store().is_trusted(&device_id) {
+                                        if !relay.is_active_trusted(&machine.access) {
                                             return Err(FilesError {
                                                 status: StatusCode::Unauthenticated,
                                                 code: DOMAIN_CODE_DEVICE_REVOKED,
@@ -133,6 +127,9 @@ pub(super) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: S
                                         })?;
                                         return Ok(AuthorizeFollowUpResponse { capability }
                                             .encode_to_vec());
+                                    }
+                                    Err(SourceError::Cancelled) => {
+                                        return Err(files_error(SourceError::Cancelled));
                                     }
                                     Err(SourceError::RepositoryUnavailable) => {}
                                     Err(err) => unavailable = err,
@@ -320,6 +317,46 @@ fn validate_authorization_request(request: &AuthorizeFollowUpRequest) -> Result<
     Ok(())
 }
 
+fn merge_authorization_checkouts(
+    default_core_id: &str,
+    registered: Vec<PathBuf>,
+    live_core_paths: Vec<(String, BTreeSet<PathBuf>)>,
+) -> Vec<(String, PathBuf)> {
+    let mut seen = HashSet::new();
+    let mut candidates = Vec::new();
+    let mut live_by_path: BTreeMap<PathBuf, String> = BTreeMap::new();
+    for (core_id, paths) in live_core_paths {
+        for path in paths {
+            if path.is_absolute() {
+                live_by_path.entry(path).or_insert_with(|| core_id.clone());
+            }
+        }
+    }
+    // Prioritize locally registered checkouts first so >= MAX_ROOTS open terminals or Spaces
+    // cannot starve them, while keeping the live core owning the checkout when present.
+    for path in registered {
+        if path.is_absolute() && seen.insert(path.clone()) {
+            let core_id = live_by_path
+                .get(&path)
+                .cloned()
+                .unwrap_or_else(|| default_core_id.to_owned());
+            candidates.push((core_id, path));
+            if candidates.len() >= MAX_ROOTS {
+                return candidates;
+            }
+        }
+    }
+    for (path, core_id) in live_by_path {
+        if seen.insert(path.clone()) {
+            candidates.push((core_id, path));
+            if candidates.len() >= MAX_ROOTS {
+                break;
+            }
+        }
+    }
+    candidates
+}
+
 async fn authorization_checkouts(
     state: &DaemonRpcState,
     cancel: &mut watch::Receiver<bool>,
@@ -331,8 +368,8 @@ async fn authorization_checkouts(
             "No live core is available on this Computer.",
         ));
     };
-    let mut seen = HashSet::new();
-    let mut candidates = Vec::new();
+    let registered = registered_checkouts(&state.state_dir, MAX_ROOTS, cancel).await;
+    let mut live_core_paths = Vec::new();
     for (core_id, _, session) in cores.into_iter().take(MAX_CORES) {
         let Ok(list) = session
             .terminal_list(TerminalListParams {
@@ -355,29 +392,19 @@ async fn authorization_checkouts(
             .collect();
         let layout = FilesManager::read_layout_value(&session, None).await;
         let space_cwds: Vec<_> = space_places(layout.as_ref(), &cwds).into_values().collect();
-        for path in space_cwds
+        let paths: BTreeSet<PathBuf> = space_cwds
             .into_iter()
             .chain(cwds.into_values())
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
-        {
-            if seen.insert(path.clone()) {
-                candidates.push((core_id.clone(), path));
-                if candidates.len() >= MAX_ROOTS {
-                    return Ok(candidates);
-                }
-            }
-        }
+            .collect();
+        live_core_paths.push((core_id, paths));
     }
-    for path in registered_checkouts(&state.state_dir, MAX_ROOTS, cancel).await {
-        if seen.insert(path.clone()) {
-            candidates.push((default_core_id.clone(), path));
-            if candidates.len() >= MAX_ROOTS {
-                break;
-            }
-        }
-    }
-    Ok(candidates)
+    Ok(merge_authorization_checkouts(
+        &default_core_id,
+        registered,
+        live_core_paths,
+    ))
 }
 
 fn checked_origin(origin: Option<SourceComparisonOrigin>) -> Result<SourceOrigin, Trailer> {
@@ -462,4 +489,204 @@ async fn checkouts(
         .chain(roots)
         .take(MAX_ROOTS)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    use sigo_channel::error::RpcError;
+    use sigo_channel::rpc::RpcClient;
+    use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+    use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED};
+    use tokio::net::UnixStream;
+
+    use crate::access::RelayDeviceContext;
+    use crate::paths::ensure_private_socket_dir;
+
+    #[test]
+    fn merge_authorization_checkouts_prioritizes_registered_over_many_live_cwds_deterministically()
+    {
+        let mut live_a = BTreeSet::new();
+        for idx in 0..10 {
+            live_a.insert(PathBuf::from(format!("/tmp/unrelated-{idx:02}")));
+        }
+        let mut live_b = BTreeSet::new();
+        live_b.insert(PathBuf::from("/tmp/registered-open"));
+        live_b.insert(PathBuf::from("/tmp/unrelated-00"));
+
+        let merged = merge_authorization_checkouts(
+            "core-a",
+            vec![
+                PathBuf::from("/tmp/registered-closed"),
+                PathBuf::from("/tmp/registered-open"),
+            ],
+            vec![("core-a".into(), live_a), ("core-b".into(), live_b)],
+        );
+
+        assert_eq!(merged.len(), MAX_ROOTS);
+        assert_eq!(
+            merged[0],
+            ("core-a".into(), PathBuf::from("/tmp/registered-closed"))
+        );
+        assert_eq!(
+            merged[1],
+            ("core-b".into(), PathBuf::from("/tmp/registered-open"))
+        );
+        assert_eq!(
+            merged[2..],
+            [
+                ("core-a".into(), PathBuf::from("/tmp/unrelated-00")),
+                ("core-a".into(), PathBuf::from("/tmp/unrelated-01")),
+                ("core-a".into(), PathBuf::from("/tmp/unrelated-02")),
+                ("core-a".into(), PathBuf::from("/tmp/unrelated-03")),
+                ("core-a".into(), PathBuf::from("/tmp/unrelated-04")),
+                ("core-a".into(), PathBuf::from("/tmp/unrelated-05")),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn authorize_follow_up_rejects_untrusted_relay_before_remote_write_gate_and_after_logout()
+    {
+        let base =
+            PathBuf::from("/tmp").join(format!("sigo-auth-followup-{}", uuid::Uuid::new_v4()));
+        let state_dir = base.join("state");
+        ensure_private_socket_dir(&state_dir).unwrap();
+        let state = super::super::tests::make_test_rpc_state(&state_dir);
+        assert!(!state.allow_remote_writes);
+
+        // 1. An untrusted/pending Relay device must get session_required (Unauthenticated),
+        //    never probing allow_remote_writes (PermissionDenied).
+        let (untrusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
+            "pending-device".to_owned(),
+            [9u8; sigo_channel::limits::POINT_SIZE],
+            "env-key".to_owned(),
+            None,
+            None,
+            None,
+        );
+        let (server_sock, client_sock) = UnixStream::pair().unwrap();
+        let server = RpcServer::new(
+            MuxSession::open_local_unix(
+                server_sock,
+                SessionRole::Responder,
+                SessionOptions::default(),
+            )
+            .unwrap(),
+        );
+        register(
+            &server,
+            Arc::clone(&state),
+            SessionCaller::Relay(Arc::clone(&untrusted_ctx)),
+        );
+        let dispatch = server.spawn_dispatch();
+        let client = RpcClient::new(
+            MuxSession::open_local_unix(
+                client_sock,
+                SessionRole::Initiator,
+                SessionOptions::default(),
+            )
+            .unwrap(),
+        );
+        let request = AuthorizeFollowUpRequest {
+            operation_id: "op-1".into(),
+            account_id: "acct".into(),
+            intent_digest: "A".repeat(43),
+            repository_identity: "a".repeat(64),
+            commit: "b".repeat(40),
+            agent: "codex".into(),
+        };
+        let err = client
+            .unary::<_, AuthorizeFollowUpResponse>(
+                METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP,
+                &request,
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            RpcError::Status { status, ref domain_code, .. }
+                if status == StatusCode::Unauthenticated as i32
+                    && domain_code == DOMAIN_CODE_SESSION_REQUIRED
+        ));
+        drop(client);
+        dispatch.abort();
+
+        // 2. A trusted Relay device gets PermissionDenied on allow_remote_writes = false,
+        //    and after Logout it immediately drops back to session_required.
+        let device_id = "trusted-device-1";
+        let (ticket, _) = state.access.store().issue_ticket().unwrap();
+        state.access.redeem_channel_ticket(device_id, &ticket, None);
+        let watch = state.access.watch_device(device_id);
+        let added_at = state.access.store().device_enrollment(device_id).unwrap();
+        let (trusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
+            device_id.to_owned(),
+            [8u8; sigo_channel::limits::POINT_SIZE],
+            "env-key".to_owned(),
+            None,
+            None,
+            Some((watch, added_at)),
+        );
+        let (server_sock, client_sock) = UnixStream::pair().unwrap();
+        let server = RpcServer::new(
+            MuxSession::open_local_unix(
+                server_sock,
+                SessionRole::Responder,
+                SessionOptions::default(),
+            )
+            .unwrap(),
+        );
+        register(
+            &server,
+            Arc::clone(&state),
+            SessionCaller::Relay(Arc::clone(&trusted_ctx)),
+        );
+        let dispatch = server.spawn_dispatch();
+        let client = RpcClient::new(
+            MuxSession::open_local_unix(
+                client_sock,
+                SessionRole::Initiator,
+                SessionOptions::default(),
+            )
+            .unwrap(),
+        );
+        let err = client
+            .unary::<_, AuthorizeFollowUpResponse>(
+                METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP,
+                &request,
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            RpcError::Status { status, ref domain_code, .. }
+                if status == StatusCode::PermissionDenied as i32
+                    && domain_code == DOMAIN_CODE_PERMISSION_DENIED
+        ));
+
+        assert!(trusted_ctx.logout(&state.access));
+        assert!(!trusted_ctx.is_active_trusted(&state.access));
+        let err = client
+            .unary::<_, AuthorizeFollowUpResponse>(
+                METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP,
+                &request,
+                Default::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            RpcError::Status { status, ref domain_code, .. }
+                if status == StatusCode::Unauthenticated as i32
+                    && domain_code == DOMAIN_CODE_SESSION_REQUIRED
+        ));
+
+        drop(client);
+        dispatch.abort();
+        let _ = fs::remove_dir_all(&base);
+    }
 }
