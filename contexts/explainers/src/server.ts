@@ -6,6 +6,10 @@ import {
   explainersContract,
   MAX_EXPLAINER_HTML_BYTES,
   type ExplainerErrorCode,
+  type ExplainerHistory,
+  type ExplainerSummary,
+  type RecoverExplainer,
+  type RestoreExplainerVersion,
   type ExplainerList,
   type ExplainerVersion,
   type ExplainerVersionKey,
@@ -33,6 +37,11 @@ interface ExplainerApi {
   list(): Promise<ExplainerResult<ExplainerList>>;
   publish(input: ValidatedPublication): Promise<ExplainerResult<ExplainerVersionKey>>;
   version(key: ExplainerVersionKey): Promise<ExplainerResult<ExplainerVersion>>;
+  recordUse(id: string): Promise<ExplainerResult<ExplainerSummary>>;
+  delete(id: string): Promise<ExplainerResult<ExplainerSummary>>;
+  recover(input: RecoverExplainer): Promise<ExplainerResult<ExplainerSummary>>;
+  history(id: string): Promise<ExplainerResult<ExplainerHistory>>;
+  restoreVersion(input: RestoreExplainerVersion): Promise<ExplainerResult<ExplainerVersionKey>>;
 }
 
 const os = implement(explainersContract).$context<ExplainerApi>();
@@ -61,6 +70,31 @@ const router = os.router({
     if (!result.ok) throw errors[result.code]();
     return result.value;
   }),
+  open: os.open.handler(async ({ input, context, errors }) => {
+    const result = await context.recordUse(input.id);
+    if (!result.ok) throw errors[result.code]();
+    return result.value;
+  }),
+  delete: os.delete.handler(async ({ input, context, errors }) => {
+    const result = await context.delete(input.id);
+    if (!result.ok) throw errors[result.code]();
+    return result.value;
+  }),
+  recover: os.recover.handler(async ({ input, context, errors }) => {
+    const result = await context.recover(input);
+    if (!result.ok) throw errors[result.code]();
+    return result.value;
+  }),
+  history: os.history.handler(async ({ input, context, errors }) => {
+    const result = await context.history(input.id);
+    if (!result.ok) throw errors[result.code]();
+    return result.value;
+  }),
+  restoreVersion: os.restoreVersion.handler(async ({ input, context, errors }) => {
+    const result = await context.restoreVersion(input);
+    if (!result.ok) throw errors[result.code]();
+    return result.value;
+  }),
   version: os.version.handler(async ({ input, context, errors }) => {
     const result = await context.version(input);
     if (!result.ok) throw errors[result.code]();
@@ -78,5 +112,6 @@ export async function handleExplainersRequest(
   const error = new ORPCError("NOT_FOUND");
   return Response.json(error.toJSON(), { status: error.status });
 }
+export { handleFollowUpRequest } from "./follow-up-api.ts";
 
 export type { ExplainerShareProjection } from "./share-store.ts";

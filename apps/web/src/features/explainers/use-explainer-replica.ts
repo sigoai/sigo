@@ -1,11 +1,15 @@
-import { explainerCollection, openExplainerSyncSession } from "@sigo/explainers/client";
+import {
+  explainerCollection,
+  openExplainerSyncSession,
+  retainExplainerBodies,
+} from "@sigo/explainers/client";
 import type { ExplainerSummary } from "@sigo/explainers/contract";
 import type { SyncStatus } from "@sigo/sync-client";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { canUseWebLease, webAccess } from "../security/access-scopes.ts";
+import { canUseWebLease, webAccess, withWebSnapshotLock } from "../security/access-scopes.ts";
 import { probeExplainerAvailability, type useExplainerAccess } from "./explainer-availability.ts";
 
 type Access = ReturnType<typeof useExplainerAccess>;
@@ -46,13 +50,30 @@ export function useExplainerReplica(access: Access) {
       },
     });
     const collection = session.getCollection(explainerCollection);
+    let activeIds: ReadonlySet<string> | undefined;
     const publishState = () => {
       if (cancelled || !canUseWebLease(lease)) return;
       const status = session.getStatus();
+      const rows = collection.list();
+      if (status === "synced") {
+        const next = new Set(rows.filter(({ deletedAt }) => deletedAt == null).map(({ id }) => id));
+        if (
+          !activeIds ||
+          next.size !== activeIds.size ||
+          [...next].some((id) => !activeIds?.has(id))
+        ) {
+          activeIds = next;
+          void withWebSnapshotLock(origin, async () => {
+            if (!cancelled && canUseWebLease(lease) && activeIds === next) {
+              await retainExplainerBodies({ origin, accountId }, next);
+            }
+          }).catch(() => undefined);
+        }
+      }
       setState({
         lease,
         accountId,
-        rows: collection.list(),
+        rows,
         status,
         loaded: session.getScopeKey() !== "" || status === "synced",
       });

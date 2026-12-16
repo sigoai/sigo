@@ -1,0 +1,128 @@
+import { diffArrays } from "diff";
+import { defaultTreeAdapter as tree, parse, type DefaultTreeAdapterTypes as Tree } from "parse5";
+
+type PassageNode = Tree.Element | Tree.TextNode;
+const passages = new Set(
+  "h1 h2 h3 h4 h5 h6 p pre svg img picture hr caption figcaption dt dd a b code em span strong small".split(
+    " ",
+  ),
+);
+const containers = new Set(
+  "html body main article section aside nav header footer div figure details summary ul ol li dl table tbody thead tfoot tr td th blockquote noscript".split(
+    " ",
+  ),
+);
+
+function readPassages(document: Tree.Document): PassageNode[] {
+  const result: PassageNode[] = [];
+  const stack = document.childNodes.toReversed();
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node) continue;
+    if (tree.isTextNode(node)) {
+      if (node.value.trim()) result.push(node);
+    } else if (tree.isElementNode(node)) {
+      if (passages.has(node.tagName)) result.push(node);
+      else if (containers.has(node.tagName)) {
+        for (let i = node.childNodes.length - 1; i >= 0; i -= 1) {
+          const child = node.childNodes[i];
+          if (child) stack.push(child);
+        }
+      }
+    }
+  }
+  return result;
+}
+
+function identity(node: PassageNode): string {
+  const chunks: string[] = [];
+  const stack: (Tree.ChildNode | string)[] = [node];
+  while (stack.length) {
+    const item = stack.pop();
+    if (typeof item === "string") {
+      chunks.push(item);
+    } else if (item && tree.isTextNode(item)) {
+      chunks.push(JSON.stringify(item.value));
+    } else if (
+      item &&
+      tree.isElementNode(item) &&
+      item.tagName !== "script" &&
+      item.tagName !== "style"
+    ) {
+      chunks.push(`<${item.tagName}${JSON.stringify(item.attrs)}>`);
+      stack.push(`</${item.tagName}>`);
+      for (let index = item.childNodes.length - 1; index >= 0; index -= 1) {
+        const child = item.childNodes[index];
+        if (child) stack.push(child);
+      }
+    }
+  }
+  return chunks.join("");
+}
+
+export interface PassageChange {
+  order: number;
+  kind: "added" | "removed";
+  node: PassageNode;
+}
+
+export interface ComparedPassages {
+  document: Tree.Document;
+  before: Map<PassageNode, PassageChange[]>;
+  added: Map<PassageNode, PassageChange>;
+  trailing: PassageChange[];
+  additionCount: number;
+  removalCount: number;
+}
+
+export function comparePassages(earlierHtml: string, laterHtml: string): ComparedPassages {
+  const earlier = readPassages(parse(earlierHtml, { scriptingEnabled: false }));
+  const document = parse(laterHtml, { scriptingEnabled: false });
+  const later = readPassages(document);
+  const diff = diffArrays(earlier.map(identity), later.map(identity), {
+    maxEditLength: 1000,
+    timeout: 100,
+  }) ?? [
+    { removed: true, count: earlier.length },
+    { added: true, count: later.length },
+  ];
+  const before = new Map<PassageNode, PassageChange[]>();
+  const added = new Map<PassageNode, PassageChange>();
+  const trailing: PassageChange[] = [];
+  let order = 0;
+  let oldIndex = 0;
+  let newIndex = 0;
+  let removalCount = 0;
+  for (const part of diff) {
+    if (part.removed) {
+      const next = later[newIndex];
+      const marks = earlier.slice(oldIndex, oldIndex + part.count).map((node) => ({
+        order: ++order,
+        kind: "removed" as const,
+        node,
+      }));
+      if (next) before.set(next, marks);
+      else trailing.push(...marks);
+      oldIndex += part.count;
+      removalCount += part.count;
+    } else if (part.added) {
+      for (const node of later.slice(newIndex, newIndex + part.count)) {
+        added.set(node, { order: ++order, kind: "added", node });
+      }
+      newIndex += part.count;
+    } else {
+      oldIndex += part.count;
+      newIndex += part.count;
+    }
+  }
+  return { document, before, added, trailing, additionCount: added.size, removalCount };
+}
+
+export function changesAtNode(
+  passage: ComparedPassages | undefined,
+  node: Tree.ChildNode,
+): { before: PassageChange[] | undefined; added: PassageChange | undefined } | undefined {
+  return passage && (tree.isElementNode(node) || tree.isTextNode(node))
+    ? { before: passage.before.get(node), added: passage.added.get(node) }
+    : undefined;
+}

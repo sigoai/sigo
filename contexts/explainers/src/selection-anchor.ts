@@ -1,37 +1,17 @@
-interface TextScope {
-  readonly kind: "text";
-  readonly path: string;
-  readonly text: string;
-}
+import {
+  MAX_EXPLAINER_QUOTE_LENGTH,
+  type SelectionAnchor,
+  type SelectionLocation,
+  type SelectionPage,
+} from "./selection-contract.ts";
 
-interface TextLocation {
-  readonly kind: "text";
-  readonly path: string;
-  readonly start: number;
-  readonly end: number;
-}
-
-interface SvgLocation {
-  readonly kind: "svg";
-  readonly path: string;
-}
-
-interface QuoteContext {
-  readonly quote: string;
-  readonly prefix: string;
-  readonly suffix: string;
-}
-
-interface SvgPart extends SvgLocation, QuoteContext {
-  readonly key: string | null;
-}
-
-type Location = TextLocation | SvgLocation;
-type Page = readonly (TextScope | SvgPart)[];
-type Anchor = ((TextLocation & QuoteContext) | SvgPart) & { readonly uniqueAtCapture: boolean };
+type TextLocation = Extract<SelectionLocation, { kind: "text" }>;
+type SvgLocation = Extract<SelectionLocation, { kind: "svg" }>;
+type SvgPart = Extract<SelectionPage[number], { kind: "svg" }>;
+type QuoteContext = Pick<SelectionAnchor, "quote" | "prefix" | "suffix">;
 
 type Resolution =
-  | { readonly status: "same" | "moved"; readonly location: Location }
+  | { readonly status: "same" | "moved"; readonly location: SelectionLocation }
   | { readonly status: "missing" };
 
 const CONTEXT_LENGTH = 32;
@@ -49,7 +29,7 @@ function textContext(
 }
 
 function* matchingTextLocations(
-  page: Page,
+  page: readonly SelectionPage[number][],
   { quote, prefix, suffix }: Pick<QuoteContext, "quote" | "prefix" | "suffix">,
 ): Generator<TextLocation> {
   if (!quote) return;
@@ -68,7 +48,10 @@ function* matchingTextLocations(
   }
 }
 
-function* matchingSvgLocations(page: Page, anchor: SvgPart): Generator<SvgLocation> {
+function* matchingSvgLocations(
+  page: readonly SelectionPage[number][],
+  anchor: SvgPart,
+): Generator<SvgLocation> {
   if (!anchor.key || !anchor.quote.trim()) return;
   for (const part of page) {
     if (
@@ -83,16 +66,20 @@ function* matchingSvgLocations(page: Page, anchor: SvgPart): Generator<SvgLocati
   }
 }
 
-function uniqueLocation<T extends Location>(matches: Generator<T>): T | undefined {
+function uniqueLocation<T extends SelectionLocation>(matches: Generator<T>): T | undefined {
   const first = matches.next();
   if (first.done || !matches.next().done) return undefined;
   return first.value;
 }
 
-export function captureAnchor(page: Page, location: Location): Anchor | undefined {
+export function captureAnchor(
+  page: readonly SelectionPage[number][],
+  location: SelectionLocation,
+): SelectionAnchor | undefined {
   const target = page.find(({ kind, path }) => kind === location.kind && path === location.path);
   if (!target) return undefined;
   if (target.kind === "svg") {
+    if (!target.quote.trim() || target.quote.length > MAX_EXPLAINER_QUOTE_LENGTH) return undefined;
     return {
       ...target,
       uniqueAtCapture: uniqueLocation(matchingSvgLocations(page, target)) !== undefined,
@@ -104,7 +91,12 @@ export function captureAnchor(page: Page, location: Location): Anchor | undefine
   if (!Number.isInteger(start) || !Number.isInteger(end)) return undefined;
   if (start < 0 || end <= start || end > target.text.length) return undefined;
   const quote = target.text.slice(start, end);
-  if (quote.trim() === "" || /[\uD800-\uDFFF]/u.test(quote)) return undefined;
+  if (
+    quote.length > MAX_EXPLAINER_QUOTE_LENGTH ||
+    quote.trim() === "" ||
+    /[\uD800-\uDFFF]/u.test(quote)
+  )
+    return undefined;
 
   const reference = { quote, ...textContext(target.text, start, end) };
   return {
@@ -114,7 +106,10 @@ export function captureAnchor(page: Page, location: Location): Anchor | undefine
   };
 }
 
-export function resolveAnchor(anchor: Anchor, page: Page): Resolution {
+export function resolveAnchor(
+  anchor: SelectionAnchor,
+  page: readonly SelectionPage[number][],
+): Resolution {
   if (!anchor.uniqueAtCapture) return { status: "missing" };
   if (anchor.kind === "text" && !anchor.prefix.trim() && !anchor.suffix.trim()) {
     return { status: "missing" };
@@ -130,4 +125,22 @@ export function resolveAnchor(anchor: Anchor, page: Page): Resolution {
     location.path === anchor.path &&
     (anchor.kind !== "text" || (location.kind === "text" && location.start === anchor.start));
   return { status: same ? "same" : "moved", location };
+}
+
+/** The immutable source version can display a known occurrence even when relocation is ambiguous. */
+export function locateSelectionAnchor(
+  anchor: SelectionAnchor,
+  page: readonly SelectionPage[number][],
+  isSourceVersion: boolean,
+): SelectionLocation | undefined {
+  if (isSourceVersion) {
+    const captured = captureAnchor(page, anchor);
+    if (captured?.quote === anchor.quote) {
+      return anchor.kind === "text"
+        ? { kind: "text", path: anchor.path, start: anchor.start, end: anchor.end }
+        : { kind: "svg", path: anchor.path };
+    }
+  }
+  const resolution = resolveAnchor(anchor, page);
+  return resolution.status === "missing" ? undefined : resolution.location;
 }

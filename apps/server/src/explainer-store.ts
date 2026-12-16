@@ -2,8 +2,18 @@ import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler } from "@orpc/server/websocket";
 import {
   EXPLAINER_SYNC_PROTOCOL,
+  type FollowUp,
+  type FollowUpList,
+  type FollowUpResult,
+  type SignedFollowUp,
+  type WithdrawFollowUp,
   type ExplainerList,
   type ExplainerShare,
+  type ExplainerHistory,
+  type ExplainerHistoryDays,
+  type ExplainerSummary,
+  type RecoverExplainer,
+  type RestoreExplainerVersion,
   type ExplainerVersion,
   type ExplainerVersionKey,
 } from "@sigo/explainers/contract";
@@ -38,6 +48,13 @@ function privateContent(bucket: R2Bucket): ExplainerContent {
       return (await bucket.get(key))?.text();
     },
     delete: (keys) => bucket.delete(keys),
+    async purgePrefix(prefix) {
+      while (true) {
+        const page = await bucket.list({ prefix, limit: 1000 });
+        if (page.objects.length === 0) return;
+        await bucket.delete(page.objects.map(({ key }) => key));
+      }
+    },
   };
 }
 
@@ -72,22 +89,16 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
     });
   }
 
-  private accountId(): string {
-    const accountId = this.ctx.id.name;
-    if (!accountId) throw new Error("ExplainerStore requires an Account name");
-    return accountId;
-  }
-
   publish(input: ValidatedPublication): Promise<ExplainerResult<ExplainerVersionKey>> {
     return this.kernel.publish(this.accountId(), input);
   }
 
   share(id: string) {
-    return this.kernel.share(id);
+    return this.kernel.sharing.share(id);
   }
 
   shareTargets() {
-    return this.kernel.shareTargets();
+    return this.kernel.sharing.targets();
   }
 
   updateShare(
@@ -95,18 +106,24 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
     target: Pick<ExplainerShare, "workspaceId" | "projectId"> | null,
     expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId">,
   ) {
-    return this.kernel.updateShare(id, target, expectedEntry);
+    return this.kernel.sharing.update(id, target, expectedEntry);
   }
 
   sharedSummary(id: string, workspaceId: string, entryId: string) {
-    return this.kernel.sharedSummary(id, workspaceId, entryId);
+    return this.kernel.sharing.summary(id, workspaceId, entryId);
   }
 
-  async sharedVersion(id: string, workspaceId: string, entryId: string, version?: number) {
-    const summary = this.kernel.sharedSummary(id, workspaceId, entryId);
+  async sharedVersion(
+    id: string,
+    workspaceId: string,
+    entryId: string,
+    days: ExplainerHistoryDays,
+    version?: number,
+  ) {
+    const summary = this.kernel.sharing.summary(id, workspaceId, entryId);
     if (!summary) return null;
-    const content = await this.kernel.version({ id, version: version ?? summary.version });
-    const latest = this.kernel.sharedSummary(id, workspaceId, entryId);
+    const content = await this.kernel.version({ id, version: version ?? summary.version }, days);
+    const latest = this.kernel.sharing.summary(id, workspaceId, entryId);
     if (!latest) return null;
     if (!content.ok) return content.code === "STORAGE_UNAVAILABLE" ? "unavailable" : null;
     return {
@@ -122,13 +139,66 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
     return this.kernel.list();
   }
 
-  version(key: ExplainerVersionKey): Promise<ExplainerResult<ExplainerVersion>> {
-    return this.kernel.version(key);
+  version(
+    key: ExplainerVersionKey,
+    days: ExplainerHistoryDays,
+  ): Promise<ExplainerResult<ExplainerVersion>> {
+    return this.kernel.version(key, days);
+  }
+
+  async history(
+    id: string,
+    days: ExplainerHistoryDays,
+  ): Promise<ExplainerResult<ExplainerHistory>> {
+    return this.kernel.history(id, days);
+  }
+
+  restoreVersion(
+    input: RestoreExplainerVersion,
+    days: ExplainerHistoryDays,
+  ): Promise<ExplainerResult<ExplainerVersionKey>> {
+    return this.kernel.restoreVersion(this.accountId(), input, days);
+  }
+
+  recordUse(id: string): Promise<ExplainerResult<ExplainerSummary>> {
+    return this.kernel.recordUse(id);
+  }
+
+  delete(id: string): Promise<ExplainerResult<ExplainerSummary>> {
+    return this.kernel.delete(id);
+  }
+
+  recover(input: RecoverExplainer): Promise<ExplainerResult<ExplainerSummary>> {
+    return this.kernel.recover(input);
+  }
+
+  private accountId(): string {
+    const accountId = this.ctx.id.name;
+    if (!accountId) throw new Error("ExplainerStore requires an Account name");
+    return accountId;
+  }
+
+  async listFollowUps(id: string): Promise<FollowUpResult<FollowUpList>> {
+    return this.kernel.listFollowUps(id);
+  }
+
+  enqueueFollowUp(
+    input: SignedFollowUp,
+    retarget: boolean,
+    days: ExplainerHistoryDays,
+  ): Promise<FollowUpResult<FollowUp>> {
+    const accountId = this.ctx.id.name;
+    if (!accountId) throw new Error("ExplainerStore requires an Account name");
+    return this.kernel.enqueueFollowUp(accountId, input, retarget, days);
+  }
+
+  withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
+    return this.kernel.withdrawFollowUp(input);
   }
 
   async purge(): Promise<void> {
     for (const socket of this.ctx.getWebSockets()) socket.close(4403, "account_deleted");
-    await this.kernel.purge();
+    await this.kernel.purge(this.accountId());
   }
 
   override fetch(request: Request): Response {
@@ -171,6 +241,6 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
   }
 
   override async alarm(): Promise<void> {
-    await this.kernel.alarm();
+    await this.kernel.alarm(this.accountId());
   }
 }

@@ -5,6 +5,12 @@ import {
   type DefaultTreeAdapterTypes,
 } from "parse5";
 
+import {
+  changesAtNode,
+  comparePassages,
+  type ComparedPassages,
+  type PassageChange,
+} from "./compare-passages.ts";
 import { EXPLAINER_READER_BRIDGE, EXPLAINER_READER_HASH } from "./reader-bridge.ts";
 
 const HTML_TAGS = new Set(
@@ -106,7 +112,16 @@ interface StaticDocument {
   colorScheme: string;
 }
 
-function renderStaticNodes(nodes: readonly Node[]): StaticDocument {
+function changeMarker({ order, kind }: PassageChange): string {
+  const tag = kind === "added" ? "ins" : "del";
+  return `<${tag} data-sigo-change="${order}" data-sigo-change-kind="${kind}">`;
+}
+
+function removedMarkup(change: PassageChange): string {
+  return changeMarker(change) + renderStaticNodes([change.node]).markup + "</del>";
+}
+
+function renderStaticNodes(nodes: readonly Node[], comparison?: ComparedPassages): StaticDocument {
   const pieces: string[] = [];
   const stack: (Node | string)[] = nodes.toReversed();
   let htmlAttributes = "";
@@ -118,6 +133,12 @@ function renderStaticNodes(nodes: readonly Node[]): StaticDocument {
     if (typeof node === "string") {
       pieces.push(node);
       continue;
+    }
+    const marks = changesAtNode(comparison, node);
+    for (const removed of marks?.before ?? []) pieces.push(removedMarkup(removed));
+    if (marks?.added) {
+      pieces.push(changeMarker(marks.added));
+      stack.push("</ins>");
     }
     if (tree.isTextNode(node)) {
       pieces.push(escape(node.value));
@@ -176,14 +197,38 @@ function renderStaticNodes(nodes: readonly Node[]): StaticDocument {
       }
     }
   }
+  if (comparison) for (const change of comparison.trailing) pieces.push(removedMarkup(change));
   return { markup: pieces.join(""), htmlAttributes, bodyAttributes, colorScheme };
+}
+
+export interface ExplainerComparisonColors {
+  added: string;
+  removed: string;
+}
+
+export function comparedExplainerDocument(
+  earlier: string,
+  later: string,
+  colors: ExplainerComparisonColors,
+): { source: string; added: number; removed: number } {
+  const passages = comparePassages(earlier, later);
+  return {
+    source: readerDocument(renderStaticNodes(passages.document.childNodes, passages), 0, colors),
+    added: passages.additionCount,
+    removed: passages.removalCount,
+  };
 }
 
 /** Builds a static preview using allowlisted markup and the trusted reader bridge. */
 export function staticExplainerDocument(html: string, y: number): string {
-  const { markup, htmlAttributes, bodyAttributes, colorScheme } = renderStaticNodes(
-    parse(html, { scriptingEnabled: false }).childNodes,
-  );
+  return readerDocument(renderStaticNodes(parse(html, { scriptingEnabled: false }).childNodes), y);
+}
+
+function readerDocument(
+  { markup, htmlAttributes, bodyAttributes, colorScheme }: StaticDocument,
+  y: number,
+  colors?: ExplainerComparisonColors,
+): string {
   const policy = [
     "default-src 'none'",
     `script-src '${EXPLAINER_READER_HASH}'`,
@@ -199,5 +244,8 @@ export function staticExplainerDocument(html: string, y: number): string {
   const colorSchemeMeta = colorScheme
     ? `<meta name="color-scheme"${attr("content", colorScheme)}>`
     : "";
-  return `<!doctype html><html${htmlAttributes}><head><meta charset="utf-8">${colorSchemeMeta}<meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="sigo-position" content="${position}"></head><body${bodyAttributes}>${markup}<script>${EXPLAINER_READER_BRIDGE}</script></body></html>`;
+  const diffMeta = colors
+    ? `<meta name="sigo-diff-added"${attr("content", colors.added)}><meta name="sigo-diff-removed"${attr("content", colors.removed)}>`
+    : "";
+  return `<!doctype html><html${htmlAttributes}><head><meta charset="utf-8">${colorSchemeMeta}${diffMeta}<meta http-equiv="Content-Security-Policy" content="${policy}"><meta http-equiv="x-dns-prefetch-control" content="off"><meta name="sigo-position" content="${position}"></head><body${bodyAttributes}>${markup}<script>${EXPLAINER_READER_BRIDGE}</script></body></html>`;
 }

@@ -105,3 +105,21 @@ export async function eraseExplainerBodies(origin: string, accountId?: string): 
     db.close();
   }
 }
+
+export async function retainExplainerBodies(
+  scope: ExplainerCacheScope,
+  activeIds: ReadonlySet<string>,
+): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
+  const db = await openCache();
+  try {
+    const tx = db.transaction("versions", "readwrite");
+    const keys = await tx.store.index("account").getAllKeys([scope.origin, scope.accountId]);
+    await Promise.all(
+      keys.filter(([, , id]) => !activeIds.has(id)).map((key) => tx.store.delete(key)),
+    );
+    await tx.done;
+  } finally {
+    db.close();
+  }
+}

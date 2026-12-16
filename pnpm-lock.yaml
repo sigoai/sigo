@@ -1276,6 +1276,9 @@ importers:
       '@sigo/sync-store':
         specifier: workspace:*
         version: link:../../packages/sync-store
+      diff:
+        specifier: ^9.0.0
+        version: 9.0.0
       idb:
         specifier: 8.0.4
         version: 8.0.4

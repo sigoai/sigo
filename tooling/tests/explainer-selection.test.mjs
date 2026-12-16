@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { captureAnchor, resolveAnchor } from "../spikes/explainer-selection/anchor.ts";
+import { captureAnchor, resolveAnchor } from "../../contexts/explainers/src/selection-anchor.ts";
 
 function elementPath(element) {
   if (element.localName === "body") return "";

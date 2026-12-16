@@ -154,11 +154,28 @@ it("shares the live version with Workspace members and Guests until the Workspac
   expect(next.entryId).not.toBe(entryId);
   await signedIn(author, `/${id}/share`, { workspaceId: null });
   expect((await signedIn(guest, `/shared/${workspaceId}/${next.entryId}`)).status).toBe(404);
-  const ownerShare = await signedIn(owner, `/${await publish(owner, "Owner's page")}/share`, {
+  const ownerId = await publish(owner, "Owner's page");
+  const ownerShare = await signedIn(owner, `/${ownerId}/share`, {
     workspaceId,
   });
   expect(ownerShare.status).toBe(200);
   const ownerEntry = z.object({ entryId: z.uuid() }).parse(await ownerShare.json());
+  const ownerPath = `/shared/${workspaceId}/${ownerEntry.entryId}`;
+  const deleted = await service.fetch(`${base}/${ownerId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${owner.sessionToken}` },
+  });
+  expect(deleted.status).toBe(200);
+  const { deletedAt } = z.object({ deletedAt: z.number() }).parse(await deleted.json());
+  expect((await signedIn(guest, ownerPath)).status).toBe(404);
+  expect(await (await signedIn(owner, `/${ownerId}/share`)).json()).toBeNull();
+  expect((await signedIn(owner, `/${ownerId}/restore`, { deletedAt })).status).toBe(200);
+  expect((await signedIn(guest, ownerPath)).status).toBe(404);
+
+  const newShare = await signedIn(owner, `/${ownerId}/share`, { workspaceId });
+  const currentEntry = z.object({ entryId: z.uuid() }).parse(await newShare.json());
+  const currentPath = `/shared/${workspaceId}/${currentEntry.entryId}`;
+  expect((await signedIn(guest, currentPath)).status).toBe(200);
   await d1.batch([
     d1
       .prepare("DELETE FROM workspace_memberships WHERE workspace_id = ? AND account_id = ?")
@@ -167,5 +184,5 @@ it("shares the live version with Workspace members and Guests until the Workspac
       .prepare("UPDATE workspaces SET roster_version = roster_version + 1 WHERE id = ?")
       .bind(workspaceId),
   ]);
-  expect((await signedIn(guest, `/shared/${workspaceId}/${ownerEntry.entryId}`)).status).toBe(404);
+  expect((await signedIn(guest, currentPath)).status).toBe(404);
 });

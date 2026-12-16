@@ -1,13 +1,55 @@
 import { explainerExternalLink, staticExplainerDocument } from "@sigo/explainers/client";
+import {
+  selectionLocationSchema,
+  selectionPageSchema,
+  selectionRectSchema,
+  type SelectionLocation,
+  type SelectionPage,
+  type SelectionRect,
+} from "@sigo/explainers/contract";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 const frameMessageSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("explainer-position"), y: z.number().finite().nonnegative() }),
   z.object({ kind: z.literal("explainer-link"), url: z.string().max(4096) }),
+  z.object({ kind: z.literal("explainer-selection-page"), page: selectionPageSchema }),
+  z.object({
+    kind: z.literal("explainer-selection"),
+    location: selectionLocationSchema,
+    rect: selectionRectSchema,
+  }),
+  z.object({ kind: z.literal("explainer-selection-position"), rect: selectionRectSchema }),
+  z.object({ kind: z.literal("explainer-selection-clear") }),
 ]);
 
-export function ExplainerContentFrame({ html, version }: { html: string; version: number }) {
+export interface ExplainerFrameSelection {
+  version: number;
+  location: SelectionLocation;
+  rect: SelectionRect;
+}
+
+export function ExplainerContentFrame({
+  html,
+  version,
+  source,
+  changeOrder,
+  inactive = false,
+  marks,
+  onPage,
+  onSelection,
+  onMove,
+}: {
+  html: string;
+  version: number;
+  source?: string;
+  changeOrder?: number;
+  inactive?: boolean;
+  marks?: SelectionLocation[];
+  onPage?: (model: { version: number; page: SelectionPage }) => void;
+  onSelection?: (selection: ExplainerFrameSelection | undefined) => void;
+  onMove?: (rect: SelectionRect) => void;
+}) {
   const frame = useRef<HTMLIFrameElement>(null);
   const lastPosition = useRef(0);
   const [document, setDocument] = useState<{ version: number; source: string }>();
@@ -17,31 +59,69 @@ export function ExplainerContentFrame({ html, version }: { html: string; version
       if (event.origin !== "null" || event.source !== frame.current?.contentWindow) return;
       const parsed = frameMessageSchema.safeParse(event.data);
       if (!parsed.success) return;
-      if (parsed.data.kind === "explainer-position") {
-        lastPosition.current = parsed.data.y;
-      } else {
-        const href = explainerExternalLink(parsed.data.url);
-        if (href) window.open(href, "_blank", "noopener,noreferrer");
+      const message = parsed.data;
+      switch (message.kind) {
+        case "explainer-position":
+          lastPosition.current = message.y;
+          break;
+        case "explainer-link": {
+          const href = explainerExternalLink(message.url);
+          if (href) window.open(href, "_blank", "noopener,noreferrer");
+          break;
+        }
+        case "explainer-selection-page":
+          if (document?.version === version) onPage?.({ version, page: message.page });
+          break;
+        case "explainer-selection":
+          if (document?.version === version)
+            onSelection?.({ version, location: message.location, rect: message.rect });
+          break;
+        case "explainer-selection-position":
+          if (document?.version === version) onMove?.(message.rect);
+          break;
+        case "explainer-selection-clear":
+          onSelection?.(undefined);
       }
     }
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, []);
+  }, [document?.version, version, onMove, onPage, onSelection]);
 
   useEffect(() => {
     setDocument({ version, source: staticExplainerDocument(html, lastPosition.current) });
   }, [html, version]);
 
-  if (!document) return null;
+  useEffect(() => {
+    if (document?.version === version && marks)
+      frame.current?.contentWindow?.postMessage({ kind: "explainer-marks", locations: marks }, "*");
+  }, [document?.version, version, marks]);
+
+  useEffect(() => {
+    if (changeOrder !== undefined)
+      frame.current?.contentWindow?.postMessage(
+        { kind: "explainer-change", order: changeOrder },
+        "*",
+      );
+  }, [changeOrder]);
+
+  if (!source && !document) return null;
   return (
     <iframe
-      key={document.version}
+      key={document?.version ?? version}
       ref={frame}
-      title="Explainer content"
+      title={inactive ? "Stored reading position" : "Explainer content"}
+      hidden={inactive}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      srcDoc={document.source}
-      className="min-h-0 w-full flex-1 border-0 bg-surface-ground"
+      srcDoc={source ?? document?.source}
+      onLoad={() => {
+        if (changeOrder !== undefined)
+          frame.current?.contentWindow?.postMessage(
+            { kind: "explainer-change", order: changeOrder },
+            "*",
+          );
+      }}
+      className={inactive ? "hidden" : "min-h-0 w-full flex-1 border-0 bg-surface-ground"}
     />
   );
 }

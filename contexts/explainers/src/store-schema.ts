@@ -1,0 +1,62 @@
+import type { NamespaceMigrationSet, SqliteExecutor } from "@sigo/sqlite-store";
+
+import { explainerSummarySchema, type ExplainerSummary } from "./contract.ts";
+
+export const explainerMigrations: NamespaceMigrationSet = {
+  namespace: "explainer",
+  prefix: "explainer_",
+  migrations: [
+    {
+      version: 1,
+      name: "create_explainers",
+      sql: `
+      CREATE TABLE explainer_summaries (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE explainer_versions (
+        id TEXT NOT NULL REFERENCES explainer_summaries(id),
+        version INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        source_note TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        published_at INTEGER NOT NULL,
+        object_key TEXT NOT NULL,
+          publish_id TEXT UNIQUE,
+          publish_digest TEXT,
+        PRIMARY KEY (id, version)
+      );
+      CREATE TABLE explainer_staged_content (
+        object_key TEXT PRIMARY KEY
+      );
+      CREATE TABLE explainer_lifecycle (
+        deleting INTEGER NOT NULL
+      );
+    `,
+    },
+    {
+      version: 2,
+      name: "add_explainer_lifecycle_and_history",
+      sql: `
+        ALTER TABLE explainer_versions ADD COLUMN reason TEXT;
+        ALTER TABLE explainer_summaries ADD COLUMN last_used_at INTEGER;
+        ALTER TABLE explainer_summaries ADD COLUMN deleted_at INTEGER;
+        CREATE INDEX explainer_deleted_idx ON explainer_summaries (deleted_at) WHERE deleted_at IS NOT NULL;
+      `,
+    },
+  ],
+};
+
+export const summaryColumns =
+  "id, title, version, created_at AS createdAt, updated_at AS updatedAt, COALESCE(last_used_at, created_at) AS lastUsedAt, deleted_at AS deletedAt";
+
+export function readExplainerSummary(
+  sqlite: SqliteExecutor,
+  id: string,
+): ExplainerSummary | undefined {
+  const row = sqlite.get(`SELECT ${summaryColumns} FROM explainer_summaries WHERE id = ?`, id);
+  return row ? explainerSummarySchema.parse(row) : undefined;
+}

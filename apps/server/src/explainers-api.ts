@@ -6,14 +6,17 @@ import {
   type AccountServiceConfig,
   type RateLimitRule,
 } from "@sigo/accounts/server";
+import { getOrInitAccountPlan } from "@sigo/cloud-environments/server";
 import {
   EXPLAINER_AVAILABILITY_PATH,
   EXPLAINER_SYNC_PATH,
   EXPLAINER_SYNC_PROTOCOL,
   EXPLAINERS_PATH,
+  FOLLOW_UPS_PATH_PATTERN,
   MAX_EXPLAINER_HTML_BYTES,
+  type ExplainerHistoryDays,
 } from "@sigo/explainers/contract";
-import { handleExplainersRequest } from "@sigo/explainers/server";
+import { handleExplainersRequest, handleFollowUpRequest } from "@sigo/explainers/server";
 import { sql } from "drizzle-orm";
 
 import {
@@ -21,7 +24,7 @@ import {
   isAllowedAccountSyncOrigin,
   readWebSocketCredential,
 } from "./account-sync-auth.ts";
-import { readBoundedText } from "./cloud-api-support.ts";
+import { isActiveAccountLink, readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
 import { handleExplainerSharing } from "./explainer-sharing-api.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
@@ -69,7 +72,7 @@ export async function handleExplainersApi(
   if (!deps.enabled) return respond(new Response(null, { status: 404 }));
   if (request.method === "OPTIONS") {
     return cors.preflight(request, {
-      methods: "GET, POST",
+      methods: "GET, POST, DELETE",
       headers: "Authorization, Content-Type",
     });
   }
@@ -115,12 +118,36 @@ export async function handleExplainersApi(
     stores,
     accountId,
     workspaceStore: deps.workspaceStore,
+    historyDays,
   });
   if (sharing) return respond(sharing);
 
+  const store = stores.getByName(accountId);
+  if (FOLLOW_UPS_PATH_PATTERN.test(pathname)) {
+    let followUpRequest = request;
+    if (request.method === "POST") {
+      const body = await readBoundedText(request, 48 * 1024);
+      if (body === undefined)
+        return respond(Response.json({ code: "PAYLOAD_TOO_LARGE" }, { status: 413 }));
+      followUpRequest = new Request(request, { method: "POST", body });
+    }
+    return respond(
+      await handleFollowUpRequest(followUpRequest, {
+        list: (id) => store.listFollowUps(id),
+        async enqueue(input, retarget) {
+          if (!(await isActiveAccountLink(db, input.environmentId, accountId)))
+            return { ok: false, code: "COMPUTER_UNAVAILABLE" };
+          return store.enqueueFollowUp(input, retarget, await historyDays(accountId));
+        },
+        withdraw: (input) => store.withdrawFollowUp(input),
+      }),
+    );
+  }
+
   let boundedRequest = request;
-  if (request.method === "POST" && pathname === EXPLAINERS_PATH) {
-    const body = await readBoundedText(request, MAX_JSON_PUBLICATION_BYTES);
+  if (request.method === "POST") {
+    const limit = pathname === EXPLAINERS_PATH ? MAX_JSON_PUBLICATION_BYTES : 4096;
+    const body = await readBoundedText(request, limit);
     if (body === undefined) {
       return respond(
         Response.json(
@@ -132,14 +159,22 @@ export async function handleExplainersApi(
         ),
       );
     }
-    boundedRequest = new Request(request, { method: "POST", body });
+    boundedRequest = new Request(request, { method: "POST", body: body || null });
   }
-  const store = stores.getByName(accountId);
+  async function historyDays(id: string): Promise<ExplainerHistoryDays> {
+    const { plan } = await getOrInitAccountPlan(db, id);
+    return plan === "max" ? null : plan === "pro" ? 90 : 7;
+  }
   return respond(
     await handleExplainersRequest(boundedRequest, {
       list: () => store.list(),
+      recordUse: (id) => store.recordUse(id),
+      delete: (id) => store.delete(id),
+      recover: (input) => store.recover(input),
       publish: (input) => store.publish(input),
-      version: (key) => store.version(key),
+      version: async (key) => store.version(key, await historyDays(accountId)),
+      history: async (id) => store.history(id, await historyDays(accountId)),
+      restoreVersion: async (input) => store.restoreVersion(input, await historyDays(accountId)),
     }),
   );
 }

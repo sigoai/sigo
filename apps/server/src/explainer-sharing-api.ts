@@ -4,6 +4,7 @@ import {
   explainerShareInputSchema,
   EXPLAINERS_PATH,
   EXPLAINER_SHARE_AUDIENCES_PATH,
+  type ExplainerHistoryDays,
 } from "@sigo/explainers/contract";
 import { findWorkspace, listMemberWorkspaceRosters, listWorkspaces } from "@sigo/workspaces/server";
 import { z } from "zod";
@@ -26,6 +27,7 @@ interface SharingDeps {
   stores: DurableObjectNamespace<ExplainerStore>;
   workspaceStore: DurableObjectNamespace<WorkspaceStore>;
   accountId: string;
+  historyDays: (accountId: string) => Promise<ExplainerHistoryDays>;
 }
 
 type Route =
@@ -228,7 +230,13 @@ async function sharedEntry(
       return gone();
     return new Response(null, { status: 204 });
   }
-  const value = await store.sharedVersion(entry.id, workspaceId, entryId, key?.data);
+  const value = await store.sharedVersion(
+    entry.id,
+    workspaceId,
+    entryId,
+    await deps.historyDays(entry.authorId),
+    key?.data,
+  );
   if (
     !value ||
     !(await findWorkspace(deps.db, deps.accountId, workspaceId)) ||

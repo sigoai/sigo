@@ -1,86 +1,30 @@
-import type { ExplainerSummary, ExplainerVersion } from "@sigo/explainers/contract";
-import { Link } from "@tanstack/react-router";
-import { ChevronLeft, CloudOff, Ellipsis, FileText, LockKeyhole } from "lucide-react";
-import { useRef, useState } from "react";
-
 import {
-  Button,
-  buttonVariants,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-  Skeleton,
-} from "../../ui/index.ts";
+  EXPLAINER_RETENTION_MS,
+  type ExplainerSummary,
+  type ExplainerVersion,
+} from "@sigo/explainers/contract";
+import { Link } from "@tanstack/react-router";
+import { ChevronLeft, CloudOff, FileText } from "lucide-react";
+import { useEffect, useEffectEvent, useState } from "react";
+
+import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
-import { ExplainerContentFrame } from "./explainer-content-frame.tsx";
+import { ExplainerComparison } from "./explainer-comparison.tsx";
+import { explainerShortDate } from "./explainer-deletion.tsx";
+import { ExplainerDiscussionContent } from "./explainer-discussion-content.tsx";
+import { DiscussionButton } from "./explainer-discussion.tsx";
+import { EarlierExplainerVersion, ExplainerHistory } from "./explainer-history.tsx";
+import {
+  reportExplainerOpened,
+  useExplainerHistory,
+  useRestoreExplainerVersion,
+} from "./explainer-lifecycle.ts";
 import { explainerLink } from "./explainer-links.ts";
+import { ExplainerReaderActions } from "./explainer-reader-actions.tsx";
 import { ExplainerSharePopover } from "./explainer-share-popover.tsx";
 import { useExplainerBody } from "./use-explainer-body.ts";
+import { useExplainerDiscussion } from "./use-explainer-discussion.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
-
-function ReaderActions({ sourceNote }: { sourceNote: string }) {
-  const [noteOpen, setNoteOpen] = useState(false);
-  const more = useRef<HTMLButtonElement>(null);
-  return (
-    <Popover open={noteOpen} onOpenChange={setNoteOpen}>
-      <DropdownMenu modal={false}>
-        <PopoverAnchor asChild>
-          <DropdownMenuTrigger asChild>
-            <Button
-              ref={more}
-              type="button"
-              size="small"
-              variant="ghost"
-              iconOnly
-              className="size-7.5 text-fg-muted"
-              aria-label="More actions"
-            >
-              <Ellipsis aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-        </PopoverAnchor>
-        <DropdownMenuContent
-          align="end"
-          aria-label="Explainer actions"
-          className="w-62"
-          onCloseAutoFocus={(event) => {
-            if (noteOpen) event.preventDefault();
-          }}
-        >
-          <DropdownMenuItem onSelect={() => setNoteOpen(true)}>
-            <FileText className="size-4" aria-hidden="true" />
-            Source note
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <PopoverContent
-        align="end"
-        aria-label="Source note"
-        className="w-100 max-w-[calc(100vw-2rem)] p-4"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          more.current?.focus();
-        }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="m-0 text-body-lg font-semibold">Source note</h2>
-          <span className="flex items-center gap-1.5 text-body-sm text-fg-muted">
-            <LockKeyhole className="size-3.25" aria-hidden="true" />
-            Only you
-          </span>
-        </div>
-        <p className="mt-2.5 mb-0 max-h-72 overflow-y-auto text-body wrap-anywhere whitespace-pre-wrap">
-          {sourceNote}
-        </p>
-      </PopoverContent>
-    </Popover>
-  );
-}
 
 function OpeningExplainer() {
   return (
@@ -104,27 +48,89 @@ export function ExplainerReader({
   summary,
   replica,
   access,
+  onDelete,
+  onRestore,
+  restoring,
 }: {
   id: string;
   summary: ExplainerSummary | undefined;
   replica: ReturnType<typeof useExplainerReplica>;
   access: ReturnType<typeof useExplainerAccess>;
+  onDelete: (item: ExplainerSummary) => void;
+  onRestore: (item: ExplainerSummary) => void;
+  restoring: boolean;
 }) {
-  const query = useExplainerBody(access, id, summary?.version);
+  const deleted = summary?.deletedAt != null;
+  const [restoredVersion, setRestoredVersion] = useState(0);
+  const version = !deleted && summary ? Math.max(summary.version, restoredVersion) : undefined;
+  const query = useExplainerBody(access, id, version);
   const result = query.data;
   const latest = result?.kind === "loaded" ? result.body : undefined;
   const [selected, setSelected] = useState<ExplainerVersion>();
   if (!selected && latest) setSelected(latest);
-  const displayed = selected ?? latest;
-  const ready = latest && displayed && latest.version > displayed.version ? latest : undefined;
+  const [historyMode, setHistoryMode] = useState<"read" | "compare">();
+  const [earlierVersion, setEarlierVersion] = useState<number>();
+  const [compare, setCompare] = useState<ExplainerVersion>();
+  const [compareVersion, setCompareVersion] = useState<number>();
+  const compareQuery = useExplainerBody(access, id, deleted ? undefined : compareVersion, true);
+  const compareBase = compareQuery.data?.kind === "loaded" ? compareQuery.data.body : undefined;
+  const history = useExplainerHistory(access, id, version);
+  const earlier = useExplainerBody(access, id, deleted ? undefined : earlierVersion, true);
+  const earlierBody = earlier.data?.kind === "loaded" ? earlier.data.body : undefined;
+  const chosen =
+    earlierBody && history.data?.versions.some((item) => item.version === earlierBody.version)
+      ? earlierBody
+      : undefined;
+  if (deleted || result?.kind === "denied") {
+    if (selected) setSelected(undefined);
+    if (earlierVersion) setEarlierVersion(undefined);
+    if (compare) setCompare(undefined);
+    if (compareVersion) setCompareVersion(undefined);
+  }
+  const displayed =
+    !deleted && summary && result?.kind !== "denied" ? (chosen ?? selected ?? latest) : undefined;
+  const ready =
+    !chosen && latest && displayed && latest.version > displayed.version ? latest : undefined;
+  const discussion = useExplainerDiscussion(access, id, displayed);
   const offline =
     result?.kind === "offline" ||
     replica?.status === "disconnected" ||
     (result?.kind === "loaded" && result.cached);
   const title = displayed?.title ?? summary?.title ?? "Explainer";
-  const version = displayed?.version;
   const loading =
-    !displayed && (summary ? query.isFetching || query.isPending : !offline && !replica?.loaded);
+    !displayed &&
+    !deleted &&
+    (summary ? query.isFetching || query.isPending : !offline && !replica?.loaded);
+  const restoreVersion = useRestoreExplainerVersion(access, id);
+  const reportsOpen = Boolean(displayed && !offline && replica?.status === "synced");
+  const reportOpen = useEffectEvent(
+    () => void reportExplainerOpened(access, id).catch(() => undefined),
+  );
+  useEffect(() => {
+    if (reportsOpen) reportOpen();
+  }, [reportsOpen]);
+
+  function showLatest() {
+    setEarlierVersion(undefined);
+    setSelected(latest);
+  }
+  function restoreEarlier() {
+    if (!chosen || !version) return;
+    restoreVersion.mutate(
+      { version: chosen.version, latestVersion: version },
+      {
+        onSuccess: ({ version: created }) => {
+          setEarlierVersion(undefined);
+          setRestoredVersion(created);
+          setSelected(undefined);
+        },
+      },
+    );
+  }
+
+  const viewingEarlier = chosen && version && chosen.version < version;
+  const comparing = Boolean(displayed && compare && !offline);
+  const comparisonBase = compareVersion ? compareBase : displayed;
   return (
     <section aria-label="Explainer reader" className="flex min-h-0 flex-1 flex-col">
       <header
@@ -158,9 +164,29 @@ export function ExplainerReader({
             {title}
           </h1>
         </nav>
-        {version && (
-          <span className="ms-1 shrink-0 px-2.5 text-body-sm text-fg-muted">v{version}</span>
-        )}
+        {displayed &&
+          (offline ? (
+            <span className="ms-1 shrink-0 px-2.5 text-body-sm text-fg-muted">
+              v{displayed.version}
+            </span>
+          ) : (
+            <ExplainerHistory
+              displayed={displayed.version}
+              history={history.data}
+              open={historyMode !== undefined}
+              onOpenChange={(open) => setHistoryMode(open ? "read" : undefined)}
+              error={history.isError}
+              onRetry={() => void history.refetch()}
+              onSelect={(selectedVersion) => {
+                if (historyMode === "compare" && latest && selectedVersion !== latest.version) {
+                  setCompareVersion(selectedVersion);
+                  setCompare(latest);
+                } else if (selectedVersion === latest?.version) showLatest();
+                else setEarlierVersion(selectedVersion);
+                setHistoryMode(undefined);
+              }}
+            />
+          ))}
         <span className="flex-1" />
         {offline && (
           <span
@@ -174,21 +200,102 @@ export function ExplainerReader({
         )}
         {displayed && (
           <>
+            <DiscussionButton
+              count={discussion.items.length}
+              open={discussion.open}
+              toggle={discussion.toggle}
+            />
             <ExplainerSharePopover id={id} access={access} />
-            <ReaderActions sourceNote={displayed.sourceNote} />
+            <ExplainerReaderActions
+              sourceNote={displayed.sourceNote}
+              onDelete={summary && !offline ? () => onDelete(summary) : undefined}
+              onCompare={
+                !offline && (history.data?.versions.length ?? 0) > 1
+                  ? () => setHistoryMode("compare")
+                  : undefined
+              }
+            />
           </>
         )}
       </header>
-      <div className="ring-hairline relative flex min-h-0 flex-1 overflow-hidden rounded-panel bg-surface-card shadow-rest ring-line-hair">
+      <div className="ring-hairline relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card shadow-rest ring-line-hair">
         {displayed ? (
           <>
-            <ExplainerContentFrame html={displayed.html} version={displayed.version} />
-            {ready && (
+            {comparing && compare && comparisonBase ? (
+              <ExplainerComparison
+                key={`${comparisonBase.version}:${compare.version}`}
+                first={comparisonBase.version < compare.version ? comparisonBase : compare}
+                second={comparisonBase.version < compare.version ? compare : comparisonBase}
+                onDone={() => {
+                  setCompare(undefined);
+                  setCompareVersion(undefined);
+                }}
+              />
+            ) : comparing ? (
+              <p role="status" className="m-3 text-body text-fg-muted">
+                {compareQuery.isFetching
+                  ? "Opening versions"
+                  : "Could not open the earlier version."}
+                <Button
+                  type="button"
+                  size="small"
+                  onClick={() => {
+                    setCompare(undefined);
+                    setCompareVersion(undefined);
+                  }}
+                >
+                  Done
+                </Button>
+              </p>
+            ) : (
+              viewingEarlier &&
+              version &&
+              !offline && (
+                <EarlierExplainerVersion
+                  version={chosen.version}
+                  publishedAt={chosen.publishedAt}
+                  latest={version}
+                  restoring={restoreVersion.isPending}
+                  onBack={showLatest}
+                  onCompare={() => setCompare(latest)}
+                  onRestore={restoreEarlier}
+                />
+              )
+            )}
+            <ExplainerDiscussionContent
+              displayed={displayed}
+              discussion={discussion}
+              inactive={comparing}
+            />
+            {earlierVersion !== undefined && !chosen && !comparing && (
+              <div
+                role="status"
+                className="absolute end-3 top-3 rounded-capsule bg-surface-popover px-3 py-1.5 text-body-sm text-fg-on-popover shadow-overlay"
+              >
+                {earlier.isFetching || !earlier.data
+                  ? `Opening v${earlierVersion}`
+                  : "Could not open that version."}
+                <Button type="button" size="small" onClick={showLatest}>
+                  Back
+                </Button>
+              </div>
+            )}
+            {ready && !comparing && (
               <div className="absolute start-1/2 top-3 flex h-9 -translate-x-1/2 items-center gap-2.5 rounded-capsule bg-surface-popover ps-3.5 pe-1.5 text-body font-medium text-fg-on-popover shadow-overlay ring-1 ring-line-overlay">
                 <span role="status" className="flex items-center gap-2.5 whitespace-nowrap">
                   <span aria-hidden="true" className="size-1.5 rounded-capsule bg-accent" />v
                   {ready.version} is ready
                 </span>
+                {!offline && (
+                  <Button
+                    size="small"
+                    variant="ghost"
+                    type="button"
+                    onClick={() => setCompare(ready)}
+                  >
+                    What changed
+                  </Button>
+                )}
                 <Button
                   size="small"
                   variant="accent"
@@ -200,6 +307,24 @@ export function ExplainerReader({
               </div>
             )}
           </>
+        ) : summary?.deletedAt != null ? (
+          <div className="grid flex-1 place-content-center justify-items-center gap-1 p-8 text-center">
+            <FileText aria-hidden="true" className="size-6 text-fg-subtle" />
+            <h2 className="mt-2 mb-0 text-body-xl font-semibold">This Explainer was deleted</h2>
+            <p className="m-0 mb-3 text-body text-fg-muted">
+              You can restore it until{" "}
+              {explainerShortDate(summary.deletedAt + EXPLAINER_RETENTION_MS)}.
+            </p>
+            <Button
+              type="button"
+              size="small"
+              loading={restoring}
+              disabled={offline}
+              onClick={() => onRestore(summary)}
+            >
+              Restore
+            </Button>
+          </div>
         ) : loading ? (
           <OpeningExplainer />
         ) : (

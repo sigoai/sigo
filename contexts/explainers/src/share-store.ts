@@ -1,9 +1,10 @@
-import type { NamespaceMigrationSet, SqliteExecutor } from "@sigo/sqlite-store";
-import type { SyncWriteContext } from "@sigo/sync-store";
+import type { NamespaceMigrationSet, SqliteExecutor, SqliteStore } from "@sigo/sqlite-store";
+import type { SyncStore, SyncWriteContext } from "@sigo/sync-store";
 import { z } from "zod";
 
 import type { ExplainerSummary } from "./contract.ts";
 import { explainerShareSchema, type ExplainerShare } from "./share-contract.ts";
+import { markExplainerUsed } from "./store-lifecycle.ts";
 
 export const SHARE_PROJECTION_ALARM = "workspace-sharing";
 
@@ -147,4 +148,96 @@ export async function flushExplainerShareProjections(
     }
   }
   return tx.get("SELECT sequence FROM sharing_outbox LIMIT 1") !== undefined;
+}
+
+interface SharingOptions {
+  sqlite: SqliteStore;
+  sync: SyncStore;
+  current: (id: string) => ExplainerSummary | undefined;
+  exclusive: <T>(operation: () => Promise<T>) => Promise<T>;
+  project: (projection: ExplainerShareProjection) => Promise<void>;
+}
+
+export class ExplainerSharing {
+  private readonly options: SharingOptions;
+
+  constructor(options: SharingOptions) {
+    this.options = options;
+  }
+
+  share(id: string): ExplainerShare | null {
+    const { sync, sqlite, current } = this.options;
+    sync.ensureMigrated();
+    return current(id) ? readExplainerShare(sqlite, id) : null;
+  }
+
+  targets(): { id: string; workspaceId: string }[] {
+    const { sync, sqlite, current } = this.options;
+    sync.ensureMigrated();
+    return readExplainerShareTargets(sqlite).filter(({ id }) => current(id));
+  }
+
+  update(
+    id: string,
+    target: Pick<ExplainerShare, "workspaceId" | "projectId"> | null,
+    expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId">,
+  ): Promise<ExplainerShare | null | "not_found" | "conflict" | "pending"> {
+    const { sync, sqlite, current, exclusive } = this.options;
+    return exclusive(async () => {
+      sync.ensureMigrated();
+      const summary = current(id);
+      if (!summary) return "not_found";
+      const existing = readExplainerShare(sqlite, id);
+      if (
+        expectedEntry &&
+        (existing?.entryId !== expectedEntry.entryId ||
+          existing.workspaceId !== expectedEntry.workspaceId)
+      )
+        return "not_found";
+      if (target && existing && existing.workspaceId !== target.workspaceId) return "conflict";
+      const next = target ? { ...target, entryId: existing?.entryId ?? crypto.randomUUID() } : null;
+      const now = Date.now();
+      await sync.write(now, (context) => {
+        if (next) {
+          saveExplainerShare(context, summary, next);
+          markExplainerUsed(context, summary, now);
+        } else if (existing) stopExplainerShare(context, id, existing);
+      });
+      await this.flush();
+      return next &&
+        sqlite.get("SELECT sequence FROM sharing_outbox WHERE entry_id = ?", next.entryId)
+        ? "pending"
+        : next;
+    });
+  }
+
+  summary(id: string, workspaceId: string, entryId: string): ExplainerSummary | null {
+    const share = this.share(id);
+    return share?.workspaceId === workspaceId && share.entryId === entryId
+      ? (this.options.current(id) ?? null)
+      : null;
+  }
+
+  flush(): Promise<boolean> {
+    return flushExplainerShareProjections(this.options.sqlite, this.options.project);
+  }
+
+  async stopAll(): Promise<void> {
+    const { sqlite, sync } = this.options;
+    await sync.write(Date.now(), (context) => {
+      for (const { id } of readExplainerShareTargets(sqlite)) {
+        const share = readExplainerShare(context.tx, id);
+        if (share) stopExplainerShare(context, id, share);
+      }
+    });
+  }
+
+  async retryAfterPurge(): Promise<void> {
+    if (await this.flush()) {
+      const now = Date.now();
+      await this.options.sync.write(now, (context) =>
+        context.scheduleAlarm(SHARE_PROJECTION_ALARM, now + 30_000),
+      );
+    }
+  }
 }

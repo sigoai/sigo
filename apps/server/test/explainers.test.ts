@@ -231,3 +231,113 @@ it("deletes all stored versions through the Account deletion path", async () => 
   const version = await service.fetch(`${base}/${published.id}/versions/1`, { headers });
   expect(version.status).toBe(401);
 });
+
+it("lists version reasons and restores an earlier version as a new immutable version", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const owner = await createTestAccount(await service.d1());
+  const headers = {
+    Authorization: `Bearer ${owner.sessionToken}`,
+    "Content-Type": "application/json",
+  };
+  const publish = (html: string, id?: string, reason?: string) =>
+    service!.fetch(base, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ title: "Replica design", html, sourceNote, id, reason }),
+    });
+  const first = publication.parse(await (await publish(firstHtml)).json());
+  await publish(secondHtml, first.id, "Explain reconnection");
+  const path = `${base}/${first.id}`;
+  const history = () => service!.fetch(`${path}/history`, { headers });
+  expect(await (await history()).json()).toMatchObject({
+    hidden: 0,
+    days: 7,
+    versions: [
+      { version: 2, reason: "Explain reconnection", publishedAt: expect.any(Number) },
+      { version: 1, reason: "First publication", publishedAt: expect.any(Number) },
+    ],
+  });
+  const restore = () =>
+    service!.fetch(`${path}/versions/1/restore`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ latestVersion: 2 }),
+    });
+  const restored = await restore();
+  expect(restored.status).toBe(201);
+  expect(await restored.json()).toEqual({ id: first.id, version: 3 });
+  expect((await restore()).status).toBe(409);
+  expect(await (await history()).json()).toMatchObject({
+    versions: [{ version: 3, reason: "Restored from v1" }, { version: 2 }, { version: 1 }],
+  });
+  for (const [version, html] of [
+    [1, firstHtml],
+    [2, secondHtml],
+    [3, firstHtml],
+  ] as const) {
+    const result = await service.fetch(`${path}/versions/${version}`, { headers });
+    expect(await result.json()).toMatchObject({ version, html, sourceNote });
+  }
+});
+
+it("hides a deleted Explainer and recovers the same versions for its owner", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const d1 = await service.d1();
+  const owner = await createTestAccount(d1);
+  const stranger = await createTestAccount(d1);
+  const headers = {
+    Authorization: `Bearer ${owner.sessionToken}`,
+    "Content-Type": "application/json",
+  };
+  const publish = (id?: string) =>
+    service!.fetch(base, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ id, title: "Layer lifecycle", html: firstHtml, sourceNote }),
+    });
+  const { id } = publication.parse(await (await publish()).json());
+  const path = `${base}/${id}`;
+  const removed = await service.fetch(path, { method: "DELETE", headers });
+  expect(removed.status).toBe(200);
+  const { deletedAt } = z.object({ deletedAt: z.number() }).parse(await removed.json());
+  const restore = (token: string, timestamp: number) =>
+    service!.fetch(`${path}/restore`, {
+      method: "POST",
+      headers: { ...headers, Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ deletedAt: timestamp }),
+    });
+  expect((await service.fetch(`${path}/history`, { headers })).status).toBe(404);
+  expect((await service.fetch(`${path}/versions/1`, { headers })).status).toBe(404);
+  expect((await publish(id)).status).toBe(404);
+  expect(await (await service.fetch(base, { headers })).json()).toMatchObject({ items: [] });
+  expect((await restore(stranger.sessionToken, deletedAt)).status).toBe(404);
+  expect((await restore(owner.sessionToken, deletedAt - 1)).status).toBe(409);
+  expect((await restore(owner.sessionToken, deletedAt)).status).toBe(200);
+  expect(await (await service.fetch(`${path}/versions/1`, { headers })).json()).toMatchObject({
+    id,
+    version: 1,
+    html: firstHtml,
+  });
+});
+
+it("records reopening independently of version publication", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const owner = await createTestAccount(await service.d1());
+  const headers = {
+    Authorization: `Bearer ${owner.sessionToken}`,
+    "Content-Type": "application/json",
+  };
+  const created = await service.fetch(base, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ title: "Activity", html: firstHtml, sourceNote }),
+  });
+  const { id } = publication.parse(await created.json());
+  const opened = await service.fetch(`${base}/${id}/open`, { method: "POST", headers });
+  expect(opened.status).toBe(200);
+  const item = z.object({ updatedAt: z.number(), lastUsedAt: z.number() });
+  const activity = item.parse(await opened.json());
+  expect(activity.lastUsedAt).toBeGreaterThan(activity.updatedAt);
+  const list = await service.fetch(base, { headers });
+  expect(await list.json()).toMatchObject({ items: [{ id, version: 1, ...activity }] });
+});

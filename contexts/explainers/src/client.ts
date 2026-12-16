@@ -105,7 +105,13 @@ export function openExplainerSyncSession(options: OpenExplainerSyncOptions): Syn
 export {
   eraseExplainerBodies,
   readExplainerBody,
+  retainExplainerBodies,
   writeExplainerBody,
   type ExplainerCacheScope,
 } from "./body-cache.ts";
-export { explainerExternalLink, staticExplainerDocument } from "./reader-document.ts";
+export {
+  comparedExplainerDocument,
+  explainerExternalLink,
+  staticExplainerDocument,
+} from "./reader-document.ts";
+export { captureAnchor, locateSelectionAnchor, resolveAnchor } from "./selection-anchor.ts";
