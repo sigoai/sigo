@@ -23,7 +23,9 @@ import {
 } from "./account-sync-auth.ts";
 import { readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
+import { handleExplainerSharing } from "./explainer-sharing-api.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
+import type { WorkspaceStore } from "./workspace-store.ts";
 import { rateLimitedResponse } from "./workspaces-api-shared.ts";
 
 // Allow JSON escaping on the wire in addition to the HTML byte limit enforced by the contract.
@@ -42,6 +44,7 @@ export async function handleExplainersApi(
     accounts: AccountService;
     config: AccountServiceConfig;
     stores: DurableObjectNamespace<ExplainerStore>;
+    workspaceStore: DurableObjectNamespace<WorkspaceStore>;
     enabled: boolean;
   },
 ): Promise<Response> {
@@ -106,6 +109,14 @@ export async function handleExplainersApi(
 
   if (request.method === "GET" && pathname === EXPLAINER_AVAILABILITY_PATH)
     return respond(new Response(null, { status: 204 }));
+
+  const sharing = await handleExplainerSharing(request, {
+    db,
+    stores,
+    accountId,
+    workspaceStore: deps.workspaceStore,
+  });
+  if (sharing) return respond(sharing);
 
   let boundedRequest = request;
   if (request.method === "POST" && pathname === EXPLAINERS_PATH) {

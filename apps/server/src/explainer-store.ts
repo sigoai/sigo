@@ -3,6 +3,7 @@ import { RPCHandler } from "@orpc/server/websocket";
 import {
   EXPLAINER_SYNC_PROTOCOL,
   type ExplainerList,
+  type ExplainerShare,
   type ExplainerVersion,
   type ExplainerVersionKey,
 } from "@sigo/explainers/contract";
@@ -20,6 +21,12 @@ import { z } from "zod";
 
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage, durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
+import type { WorkspaceStore } from "./workspace-store.ts";
+
+interface ExplainerStoreBindings {
+  EXPLAINER_CONTENT: R2Bucket;
+  WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
+}
 
 function privateContent(bucket: R2Bucket): ExplainerContent {
   return {
@@ -42,28 +49,73 @@ function readAttachment(socket: WebSocket): Attachment | null {
   return parsed.success ? parsed.data : null;
 }
 
-export class ExplainerStore extends DurableObject<{ EXPLAINER_CONTENT: R2Bucket }> {
+export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
   private readonly kernel: ExplainerKernel;
   private readonly sockets: SyncSocketTransport<Attachment>;
   private readonly rpc = new RPCHandler(explainerSyncRouter, {
     plugins: [new HibernationPlugin()],
   });
 
-  constructor(ctx: DurableObjectState, env: { EXPLAINER_CONTENT: R2Bucket }) {
+  constructor(ctx: DurableObjectState, env: ExplainerStoreBindings) {
     super(ctx, env);
     this.sockets = new SyncSocketTransport(ctx, readAttachment);
     this.kernel = new ExplainerKernel(privateContent(env.EXPLAINER_CONTENT), {
       store: openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage)),
       alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
+      projectShare: (projection) =>
+        env.WORKSPACE_STORE.getByName(projection.workspaceId).projectExplainerShare(
+          this.accountId(),
+          projection,
+        ),
       onBroadcastChanges: (changes) =>
         this.sockets.broadcast(changes.map((change) => ({ type: "delta", change }))),
     });
   }
 
-  publish(input: ValidatedPublication): Promise<ExplainerResult<ExplainerVersionKey>> {
+  private accountId(): string {
     const accountId = this.ctx.id.name;
     if (!accountId) throw new Error("ExplainerStore requires an Account name");
-    return this.kernel.publish(accountId, input);
+    return accountId;
+  }
+
+  publish(input: ValidatedPublication): Promise<ExplainerResult<ExplainerVersionKey>> {
+    return this.kernel.publish(this.accountId(), input);
+  }
+
+  share(id: string) {
+    return this.kernel.share(id);
+  }
+
+  shareTargets() {
+    return this.kernel.shareTargets();
+  }
+
+  updateShare(
+    id: string,
+    target: Pick<ExplainerShare, "workspaceId" | "projectId"> | null,
+    expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId">,
+  ) {
+    return this.kernel.updateShare(id, target, expectedEntry);
+  }
+
+  sharedSummary(id: string, workspaceId: string, entryId: string) {
+    return this.kernel.sharedSummary(id, workspaceId, entryId);
+  }
+
+  async sharedVersion(id: string, workspaceId: string, entryId: string, version?: number) {
+    const summary = this.kernel.sharedSummary(id, workspaceId, entryId);
+    if (!summary) return null;
+    const content = await this.kernel.version({ id, version: version ?? summary.version });
+    const latest = this.kernel.sharedSummary(id, workspaceId, entryId);
+    if (!latest) return null;
+    if (!content.ok) return content.code === "STORAGE_UNAVAILABLE" ? "unavailable" : null;
+    return {
+      html: content.value.html,
+      title: content.value.title,
+      version: content.value.version,
+      updatedAt: content.value.publishedAt,
+      latestVersion: latest.version,
+    };
   }
 
   async list(): Promise<ExplainerResult<ExplainerList>> {

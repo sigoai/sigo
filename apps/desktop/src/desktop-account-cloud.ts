@@ -93,10 +93,7 @@ export class DesktopAccountCloud {
     const service = this.#host.service();
     const session = this.#host.session();
     if (!service) return undefined;
-    if (
-      !isAccountProxyPath(input.path) &&
-      !(input.method === "GET" && isExplainerProxyPath(input.path))
-    ) {
+    if (!isAccountProxyPath(input.path) && !isExplainerProxyPath(input.path, input.method)) {
       throw new Error("Unsupported cloud API path.");
     }
     if (!session && !isPublicAccountProxyPath(input.path)) return undefined;

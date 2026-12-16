@@ -1,0 +1,171 @@
+import { randomUUID } from "node:crypto";
+
+import { createWorkspaceHttpClient } from "@sigo/workspaces/client";
+import { CREATE_PROJECT_MUTATION } from "@sigo/workspaces/contract";
+import { afterEach, expect, it } from "vitest";
+import { z } from "zod";
+
+import { createTestAccount, type TestAccount } from "./accounts.ts";
+import { startService, type TestService } from "./service.ts";
+import { addWorkspaceMember, seedWorkspaces } from "./workspaces.ts";
+
+let service: TestService | undefined;
+const base = "/v1/explainers";
+const workspaceId = randomUUID();
+const otherWorkspaceId = randomUUID();
+
+afterEach(async () => {
+  await service?.dispose();
+  service = undefined;
+});
+
+async function signedIn(account: TestAccount, path: string, input?: unknown) {
+  return service!.fetch(base + path, {
+    headers: {
+      Authorization: `Bearer ${account.sessionToken}`,
+      "Content-Type": "application/json",
+    },
+    ...(input === undefined ? {} : { method: "POST", body: JSON.stringify(input) }),
+  });
+}
+
+async function publish(account: TestAccount, title: string, id?: string) {
+  const response = await signedIn(account, "", {
+    id,
+    title,
+    html: `<h1>${title}</h1>`,
+    sourceNote: "The owner's private source note",
+  });
+  expect(response.status).toBe(201);
+  return z.object({ id: z.uuid() }).parse(await response.json()).id;
+}
+
+function workspaceClient(account: TestAccount) {
+  return createWorkspaceHttpClient({
+    serviceOrigin: service!.origin.href,
+    workspaceId,
+    getToken: () => account.sessionToken,
+    fetch: async (input) => {
+      const request = input instanceof Request ? input : new Request(input);
+      const url = new URL(request.url);
+      return service!.fetch(url.pathname + url.search, {
+        method: request.method,
+        headers: Object.fromEntries(request.headers),
+        body: await request.text(),
+      });
+    },
+  });
+}
+
+it("shares the live version with Workspace members and Guests until the Workspace Owner or author removes it", async () => {
+  service = await startService({ bindings: { SIGO_EXPLAINERS_ENABLED: "true" } });
+  const d1 = await service.d1();
+  const [owner, author, guest, outsider] = await Promise.all([
+    createTestAccount(d1),
+    createTestAccount(d1),
+    createTestAccount(d1),
+    createTestAccount(d1),
+  ]);
+  await seedWorkspaces(d1, owner, [
+    { id: workspaceId, name: "Payments", key: "PAY" },
+    { id: otherWorkspaceId, name: "Other", key: "OTH" },
+  ]);
+  await addWorkspaceMember(d1, workspaceId, author);
+  await addWorkspaceMember(d1, otherWorkspaceId, author);
+  await addWorkspaceMember(d1, workspaceId, guest, { role: "guest" });
+  const projectId = randomUUID();
+  await workspaceClient(owner).mutate({
+    mutationId: randomUUID(),
+    type: CREATE_PROJECT_MUTATION,
+    payload: {
+      id: projectId,
+      name: "Checkout",
+      summary: "Checkout changes",
+      status: "in_progress",
+    },
+  });
+  const beforeShare = await workspaceClient(guest).pull({ sinceSeq: 0 });
+  const id = await publish(author, "Replica design");
+  const guestId = await publish(guest, "My page");
+  expect((await signedIn(guest, `/${guestId}/share`, { workspaceId })).status).toBe(403);
+  const share = await signedIn(author, `/${id}/share`, { workspaceId, projectId });
+  expect(share.status).toBe(200);
+  const { entryId } = z.object({ entryId: z.uuid() }).parse(await share.json());
+  const path = `/shared/${workspaceId}/${entryId}`;
+  const snapshot = await workspaceClient(guest).pull({ sinceSeq: 0 });
+  const delta = await workspaceClient(guest).pull({ sinceSeq: beforeShare.seq });
+  expect(snapshot.mode).toBe("snapshot");
+  expect(delta.mode).toBe("delta");
+  const rows =
+    snapshot.mode === "snapshot"
+      ? snapshot.collections.find(({ collection }) => collection === "explainerShares")?.items
+      : undefined;
+  const changes =
+    delta.mode === "delta"
+      ? delta.changes.filter(({ collection }) => collection === "explainerShares")
+      : [];
+  expect(rows).toEqual([
+    {
+      id: entryId,
+      entryId,
+      title: "Replica design",
+      authorId: author.accountId,
+      version: 1,
+      projectId,
+      updatedAt: expect.any(Number),
+    },
+  ]);
+  expect(changes).toMatchObject([{ op: "upsert", entityId: entryId, payload: rows?.[0] }]);
+  expect(JSON.stringify(rows)).not.toContain(id);
+  expect(JSON.stringify(changes)).not.toContain(id);
+  expect((await signedIn(author, `/${id}/share`, { workspaceId: otherWorkspaceId })).status).toBe(
+    409,
+  );
+  expect((await signedIn(outsider, path)).status).toBe(404);
+  expect(await (await signedIn(author, "/shared")).json()).toEqual({ items: [] });
+  expect(await (await signedIn(guest, "/shared")).json()).toMatchObject({
+    items: [{ entryId, title: "Replica design", version: 1, authorName: expect.any(String) }],
+  });
+
+  await publish(author, "Revised design", id);
+  const current = await signedIn(guest, path);
+  expect(current.status).toBe(200);
+  expect(current.headers.get("Cache-Control")).toBe("no-store");
+  expect(await current.json()).toMatchObject({
+    entryId,
+    version: 2,
+    html: "<h1>Revised design</h1>",
+  });
+  expect(await (await signedIn(guest, path)).text()).not.toContain("sourceNote");
+  expect((await signedIn(guest, `/${id}/versions/2`)).status).toBe(404);
+  expect(await (await signedIn(guest, `${path}?version=1`)).json()).toMatchObject({
+    version: 1,
+    latestVersion: 2,
+    projectId,
+  });
+
+  expect((await signedIn(guest, path, {})).status).toBe(403);
+  expect((await signedIn(owner, path, {})).status).toBe(204);
+  expect(await (await signedIn(guest, path)).json()).toEqual({ code: "NOT_SHARED" });
+  expect((await signedIn(author, `/${id}/versions/2`)).status).toBe(200);
+
+  const sharedAgain = await signedIn(author, `/${id}/share`, { workspaceId });
+  const next = z.object({ entryId: z.uuid() }).parse(await sharedAgain.json());
+  expect(next.entryId).not.toBe(entryId);
+  await signedIn(author, `/${id}/share`, { workspaceId: null });
+  expect((await signedIn(guest, `/shared/${workspaceId}/${next.entryId}`)).status).toBe(404);
+  const ownerShare = await signedIn(owner, `/${await publish(owner, "Owner's page")}/share`, {
+    workspaceId,
+  });
+  expect(ownerShare.status).toBe(200);
+  const ownerEntry = z.object({ entryId: z.uuid() }).parse(await ownerShare.json());
+  await d1.batch([
+    d1
+      .prepare("DELETE FROM workspace_memberships WHERE workspace_id = ? AND account_id = ?")
+      .bind(workspaceId, guest.accountId),
+    d1
+      .prepare("UPDATE workspaces SET roster_version = roster_version + 1 WHERE id = ?")
+      .bind(workspaceId),
+  ]);
+  expect((await signedIn(guest, `/shared/${workspaceId}/${ownerEntry.entryId}`)).status).toBe(404);
+});

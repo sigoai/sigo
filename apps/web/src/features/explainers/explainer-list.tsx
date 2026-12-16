@@ -1,12 +1,26 @@
 import type { ExplainerSummary } from "@sigo/explainers/contract";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, CloudOff, Copy, LockKeyhole } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, CloudOff, Copy, LockKeyhole } from "lucide-react";
 import { useState } from "react";
 
-import { Button, buttonVariants, cn, toast } from "../../ui/index.ts";
+import {
+  Button,
+  buttonVariants,
+  cn,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  toast,
+} from "../../ui/index.ts";
+import type { useExplainerAccess } from "./explainer-availability.ts";
 import { closeExplainerLink, explainerLink } from "./explainer-links.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
+import { useExplainerShareAudiences } from "./use-explainer-sharing.ts";
+import { WorkspaceExplainerList } from "./workspace-explainer-list.tsx";
 
+const LIST_PANEL_CLASS =
+  "ring-hairline @container m-0 min-h-0 max-w-none flex-1 overflow-y-auto rounded-panel bg-surface-card px-4 py-section-gap shadow-rest ring-line-hair sm:px-explainer-grid-inset";
 const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
 const EMPTY_ROWS: readonly ExplainerSummary[] = [];
 const EXAMPLE_PROMPT = "Explain how sign-in works in this repo";
@@ -20,7 +34,13 @@ function UpdatedDate({ timestamp }: { timestamp: number }) {
   );
 }
 
-function ExplainerCards({ items }: { items: readonly ExplainerSummary[] }) {
+function ExplainerCards({
+  items,
+  audiences,
+}: {
+  items: readonly ExplainerSummary[];
+  audiences: ReadonlyMap<string, string> | undefined;
+}) {
   return (
     <ul
       aria-label="Mine"
@@ -45,10 +65,16 @@ function ExplainerCards({ items }: { items: readonly ExplainerSummary[] }) {
             </span>
             <span className="mt-0.5 flex items-center justify-between gap-2 px-0.5">
               <UpdatedDate timestamp={item.updatedAt} />
-              <span className="flex items-center gap-1.5 text-body-sm text-fg-muted">
-                <LockKeyhole className="size-3.5" aria-hidden="true" />
-                Only you
-              </span>
+              {audiences && (
+                <span className="flex items-center gap-1.5 text-body-sm text-fg-muted">
+                  {audiences.has(item.id) ? (
+                    <Building2 className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <LockKeyhole className="size-3.5" aria-hidden="true" />
+                  )}
+                  {audiences.get(item.id) ?? "Only you"}
+                </span>
+              )}
             </span>
           </Link>
         </li>
@@ -142,10 +168,17 @@ function EmptyExplainers() {
 export function ExplainerList({
   replica,
   standalone,
+  access,
 }: {
   replica: ReturnType<typeof useExplainerReplica>;
   standalone: boolean;
+  access: ReturnType<typeof useExplainerAccess>;
 }) {
+  const [audience, setAudience] = useState("mine");
+  const shares = useExplainerShareAudiences(access, audience === "mine");
+  const audiences = shares.isSuccess
+    ? new Map(shares.data.map(({ id, workspaceName }) => [id, workspaceName]))
+    : undefined;
   const [olderOpen, setOlderOpen] = useState(false);
   const [cutoff] = useState(() => Date.now() - RECENT_MS);
   const items = (replica?.rows ?? EMPTY_ROWS).toSorted((a, b) => b.updatedAt - a.updatedAt);
@@ -154,7 +187,7 @@ export function ExplainerList({
   const offline = replica?.status === "disconnected";
 
   return (
-    <>
+    <Tabs value={audience} onValueChange={setAudience} className="min-h-0 flex-1 gap-0">
       <header
         data-slot="explainer-list-bar"
         className="flex h-explainer-bar-h shrink-0 items-center gap-2 ps-2"
@@ -173,11 +206,10 @@ export function ExplainerList({
             </Link>
           )}
           <h1 className="m-0 me-2 text-body-lg font-semibold">Explainers</h1>
-          <div className="flex h-7.5 items-center gap-0.5 rounded-capsule bg-fill-segment p-0.5">
-            <span className="flex h-full items-center rounded-capsule bg-fill-segment-on px-3 text-body font-medium">
-              Mine
-            </span>
-          </div>
+          <TabsList aria-label="Explainer audience" className="h-7.5">
+            <TabsTrigger value="mine">Mine</TabsTrigger>
+            <TabsTrigger value="shared">Shared with me</TabsTrigger>
+          </TabsList>
         </div>
         {offline && (
           <span
@@ -189,13 +221,10 @@ export function ExplainerList({
           </span>
         )}
       </header>
-      <main
-        aria-label="Explainers"
-        className="ring-hairline @container m-0 min-h-0 max-w-none flex-1 overflow-y-auto rounded-panel bg-surface-card px-4 py-section-gap shadow-rest ring-line-hair sm:px-explainer-grid-inset"
-      >
+      <TabsContent value="mine" className={LIST_PANEL_CLASS}>
         {items.length > 0 ? (
           <>
-            {recent.length > 0 && <ExplainerCards items={recent} />}
+            {recent.length > 0 && <ExplainerCards items={recent} audiences={audiences} />}
             {older.length > 0 && (
               <>
                 <button
@@ -225,7 +254,10 @@ export function ExplainerList({
             {offline ? "Your Explainers are unavailable offline." : "Loading Explainers"}
           </p>
         )}
-      </main>
-    </>
+      </TabsContent>
+      <TabsContent value="shared" className={LIST_PANEL_CLASS}>
+        <WorkspaceExplainerList access={access} />
+      </TabsContent>
+    </Tabs>
   );
 }

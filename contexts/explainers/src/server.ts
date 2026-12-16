@@ -78,3 +78,5 @@ export async function handleExplainersRequest(
   const error = new ORPCError("NOT_FOUND");
   return Response.json(error.toJSON(), { status: error.status });
 }
+
+export type { ExplainerShareProjection } from "./share-store.ts";

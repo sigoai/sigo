@@ -5,6 +5,7 @@ import { readAccountProfiles } from "@sigo/accounts/server";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
 import type { CollabRevisionDetail, CollabRevisionSummary } from "@sigo/collab/schema";
 import type { CollabAttachmentRefStore, CollabRevisionStore } from "@sigo/collab/server";
+import type { ExplainerShareProjection } from "@sigo/explainers/server";
 import { openDurableObjectSqliteStore, type SqliteStore } from "@sigo/sqlite-store";
 import { readTaskDescriptionConversion } from "@sigo/tasks/server";
 import {
@@ -32,6 +33,7 @@ import {
 import { openDatabase } from "./database.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage } from "./sync-store-durable-object.ts";
+import { applyWorkspaceExplainerProjection } from "./workspace-explainer-sharing.ts";
 import {
   applyCollabBodySnapshot,
   evaluateCollabAdmission,
@@ -216,12 +218,24 @@ export class WorkspaceStore extends DurableObject<WorkspaceStoreBindings> {
     }
   }
 
+  async projectExplainerShare(
+    authorId: string,
+    projection: ExplainerShareProjection,
+  ): Promise<void> {
+    await this.ensureReady(projection.workspaceId);
+    if (projection.payload && !this.kernel.getMemberRole(authorId)) return;
+    await this.kernel.writeSystemContent((context) =>
+      applyWorkspaceExplainerProjection(context, authorId, projection),
+    );
+  }
+
   /** Query member role and canonical key for peer DOs (e.g. `CollabRoom` in SIGO-651). */
   async getMemberState(
     workspaceId: string,
     accountId: string,
+    expectedRosterVersion?: number,
   ): Promise<{ readonly role: WorkspaceRole; readonly workspaceKey: string } | null> {
-    await this.ensureReady(workspaceId);
+    await this.ensureReady(workspaceId, expectedRosterVersion);
     const role = this.kernel.getMemberRole(accountId);
     if (!role) return null;
     return { role, workspaceKey: this.kernel.getWorkspaceKey() };

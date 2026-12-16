@@ -137,3 +137,5 @@ export const explainersContract: ExplainersContract = {
 export function isExplainersPath(pathname: string): boolean {
   return pathname === EXPLAINERS_PATH || pathname.startsWith(EXPLAINERS_PATH + "/");
 }
+
+export * from "./share-contract.ts";

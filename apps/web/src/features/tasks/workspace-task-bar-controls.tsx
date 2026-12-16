@@ -29,30 +29,40 @@ export function WorkspaceTabsPill({
   workspaceName,
   tab,
   onTabChange,
+  explainersEnabled,
 }: {
   readonly workspaceName: string;
-  readonly tab: "Tasks" | "Documents" | "Projects";
-  readonly onTabChange: (tab: "Tasks" | "Projects" | "Documents") => void;
+  readonly tab: "Tasks" | "Documents" | "Projects" | "Explainers";
+  readonly explainersEnabled?: boolean;
+  readonly onTabChange: (tab: "Tasks" | "Projects" | "Documents" | "Explainers") => void;
 }) {
   return (
     <Tabs
       value={tab}
       activationMode="manual"
       onValueChange={(next) => {
-        if (next === "Tasks" || next === "Projects" || next === "Documents") onTabChange(next);
+        if (
+          next === "Tasks" ||
+          next === "Projects" ||
+          next === "Documents" ||
+          next === "Explainers"
+        )
+          onTabChange(next);
       }}
     >
       <TabsList aria-label={`${workspaceName} tabs`} className="h-8.5 min-w-0 gap-0.5 p-0.75">
-        {(["Tasks", "Projects", "Documents"] as const).map((label) => (
-          <TabsTrigger
-            key={label}
-            value={label}
-            aria-controls="workspace-content-panel"
-            className="h-7 px-3 data-[state=active]:bg-fill-segment-on data-[state=active]:font-semibold"
-          >
-            {label}
-          </TabsTrigger>
-        ))}
+        {(["Tasks", "Projects", "Documents", "Explainers"] as const)
+          .filter((item) => explainersEnabled || item !== "Explainers")
+          .map((label) => (
+            <TabsTrigger
+              key={label}
+              value={label}
+              aria-controls="workspace-content-panel"
+              className="h-7 px-3 data-[state=active]:bg-fill-segment-on data-[state=active]:font-semibold"
+            >
+              {label}
+            </TabsTrigger>
+          ))}
       </TabsList>
     </Tabs>
   );

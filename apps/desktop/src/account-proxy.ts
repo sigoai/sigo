@@ -35,9 +35,19 @@ export function isAccountProxyPath(path: string): boolean {
 }
 
 /** Explainer reads may carry the Account bearer. Publishing is available through the external API. */
-export function isExplainerProxyPath(path: string): boolean {
+export function isExplainerProxyPath(path: string, method = "GET"): boolean {
+  const ownerShare = /^\/v1\/explainers\/[0-9a-f-]{36}\/share(?:\?projects=[a-z0-9%_-]+)?$/i;
+  const sharedEntry = /^\/v1\/explainers\/shared\/[a-z0-9%_-]+\/[0-9a-f-]{36}$/i;
+  if (method === "POST")
+    return (ownerShare.test(path) || sharedEntry.test(path)) && !path.includes("?");
+  if (method !== "GET") return false;
+  const sharedRead =
+    /^\/v1\/explainers\/shared(?:\/[a-z0-9%_-]+(?:\/[0-9a-f-]{36}(?:\?(?:version|known)=[1-9][0-9]*)?)?)?$/i;
   return (
     path === "/v1/explainers/availability" ||
+    path === "/v1/explainers/sharing-audiences" ||
+    ownerShare.test(path) ||
+    sharedRead.test(path) ||
     /^\/v1\/explainers\/[0-9a-f-]{36}\/versions\/[1-9][0-9]*$/i.test(path)
   );
 }

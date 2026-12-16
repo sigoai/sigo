@@ -19,6 +19,7 @@ import {
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { ExplainerContentFrame } from "./explainer-content-frame.tsx";
 import { explainerLink } from "./explainer-links.ts";
+import { ExplainerSharePopover } from "./explainer-share-popover.tsx";
 import { useExplainerBody } from "./use-explainer-body.ts";
 import type { useExplainerReplica } from "./use-explainer-replica.ts";
 
@@ -173,10 +174,7 @@ export function ExplainerReader({
         )}
         {displayed && (
           <>
-            <span className="flex h-7.5 shrink-0 items-center gap-1.5 rounded-capsule bg-fill-regular px-3 text-body text-fg-muted">
-              <LockKeyhole className="size-3.5" aria-hidden="true" />
-              Only you
-            </span>
+            <ExplainerSharePopover id={id} access={access} />
             <ReaderActions sourceNote={displayed.sourceNote} />
           </>
         )}

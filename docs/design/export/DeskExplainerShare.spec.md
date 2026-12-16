@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=private / choose-workspace / no-workspace / workspace / public / both / public-behind / copied / link-menu / stop-sharing / turn-off / reset / taken-down | desktop | not-started | 0 |
-| view=private / choose-workspace / no-workspace / workspace / public / both / public-behind / copied / link-menu / stop-sharing / turn-off / reset / taken-down | web | not-started | 0 |
+| view=private / choose-workspace / no-workspace / workspace / public / both / public-behind / copied / link-menu / stop-sharing / turn-off / reset / taken-down | desktop | partial | 1 |
+| view=private / choose-workspace / no-workspace / workspace / public / both / public-behind / copied / link-menu / stop-sharing / turn-off / reset / taken-down | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskExplainerShare` into `docs/design/export/DeskExplainerShare/`, 2×, not committed):
 

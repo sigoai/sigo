@@ -10106,8 +10106,37 @@
         "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|workspace-copy|copy-menu|no-longer-shared"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "no-longer-shared"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
+        },
+        {
+          "state": {
+            "view": "workspace-copy|copy-menu"
+          },
+          "what": "Workspace-owned copies",
+          "reason": "A Workspace keeps a copy when the author leaves in the follow-up for membership changes.",
+          "ticket": "SIGO-911"
+        },
+        {
+          "state": {
+            "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task"
+          },
+          "what": "Document and Task mentions",
+          "reason": "Explainer mentions arrive in their own ticket.",
+          "ticket": "SIGO-912"
+        }
+      ]
     },
     {
       "board": "DeskExplainerWorkspace",
@@ -10115,8 +10144,37 @@
         "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task|workspace-copy|copy-menu|no-longer-shared"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/workspace-explainer-view.tsx#WorkspaceExplainerView"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#shares a live Explainer with Workspace members and revokes their open reader",
+      "exceptions": [
+        {
+          "state": {
+            "view": "no-longer-shared"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
+        },
+        {
+          "state": {
+            "view": "workspace-copy|copy-menu"
+          },
+          "what": "Workspace-owned copies",
+          "reason": "A Workspace keeps a copy when the author leaves in the follow-up for membership changes.",
+          "ticket": "SIGO-911"
+        },
+        {
+          "state": {
+            "view": "mention-picker|mention-share|mention-preview|mention-private|mention-task"
+          },
+          "what": "Document and Task mentions",
+          "reason": "Explainer mentions arrive in their own ticket.",
+          "ticket": "SIGO-912"
+        }
+      ]
     },
     {
       "board": "DeskExplainerList",
@@ -10132,7 +10190,7 @@
       "exceptions": [
         {
           "state": {
-            "view": "mine|older|card-menu"
+            "view": "mine|older|card-menu|shared"
           },
           "what": "Thumbnail and repository metadata",
           "reason": "Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search.",
@@ -10142,17 +10200,9 @@
           "state": {
             "view": "empty"
           },
-          "what": "Shared collection entry and example illustration",
-          "reason": "The personal list shows Mine while sharing is unavailable. The empty state illustrates example pages with token-styled previews.",
+          "what": "Example illustration",
+          "reason": "The empty state illustrates example pages with token-styled previews.",
           "ticket": "SIGO-942"
-        },
-        {
-          "state": {
-            "view": "shared|workspace"
-          },
-          "what": "Shared collection",
-          "reason": "Shared with me and the Workspace tab arrive with Workspace sharing.",
-          "ticket": "SIGO-907"
         },
         {
           "state": {
@@ -10169,6 +10219,14 @@
           "what": "Search",
           "reason": "Search and repository filtering arrive with thumbnails.",
           "ticket": "SIGO-904"
+        },
+        {
+          "state": {
+            "view": "workspace"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
         }
       ]
     },
@@ -10186,7 +10244,7 @@
       "exceptions": [
         {
           "state": {
-            "view": "mine|older|card-menu"
+            "view": "mine|older|card-menu|shared"
           },
           "what": "Thumbnail and repository metadata",
           "reason": "Private summaries display the title treatment and available date and audience. Thumbnails and repository tools arrive with Explainer search.",
@@ -10196,17 +10254,9 @@
           "state": {
             "view": "empty"
           },
-          "what": "Shared collection entry and example illustration",
-          "reason": "The personal list shows Mine while sharing is unavailable. The empty state illustrates example pages with token-styled previews.",
+          "what": "Example illustration",
+          "reason": "The empty state illustrates example pages with token-styled previews.",
           "ticket": "SIGO-942"
-        },
-        {
-          "state": {
-            "view": "shared|workspace"
-          },
-          "what": "Shared collection",
-          "reason": "Shared with me and the Workspace tab arrive with Workspace sharing.",
-          "ticket": "SIGO-907"
         },
         {
           "state": {
@@ -10223,6 +10273,14 @@
           "what": "Search",
           "reason": "Search and repository filtering arrive with thumbnails.",
           "ticket": "SIGO-904"
+        },
+        {
+          "state": {
+            "view": "workspace"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
         }
       ]
     },
@@ -10245,14 +10303,6 @@
           "what": "Reader actions",
           "reason": "The private reader shows the current version and audience without version history or Share controls. More opens the private source note. The version notice offers Show.",
           "ticket": "SIGO-942"
-        },
-        {
-          "state": {
-            "view": "shared|member"
-          },
-          "what": "Shared reader",
-          "reason": "Workspace audience and the Workspace header arrive with Workspace sharing.",
-          "ticket": "SIGO-907"
         },
         {
           "state": {
@@ -10285,6 +10335,14 @@
           "what": "Find in page",
           "reason": "Find in page follows the private reading slice.",
           "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "member"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
         }
       ]
     },
@@ -10307,14 +10365,6 @@
           "what": "Reader actions",
           "reason": "The private reader shows the current version and audience without version history or Share controls. More opens the private source note. The version notice offers Show.",
           "ticket": "SIGO-942"
-        },
-        {
-          "state": {
-            "view": "shared|member"
-          },
-          "what": "Shared reader",
-          "reason": "Workspace audience and the Workspace header arrive with Workspace sharing.",
-          "ticket": "SIGO-907"
         },
         {
           "state": {
@@ -10347,6 +10397,14 @@
           "what": "Find in page",
           "reason": "Find in page follows the private reading slice.",
           "ticket": "SIGO-942"
+        },
+        {
+          "state": {
+            "view": "member"
+          },
+          "what": "Workspace tab order",
+          "reason": "The current Workspace shell has Tasks, Projects, and Documents. Explainers follows Documents until a functional Designs tab is available.",
+          "ticket": "SIGO-907"
         }
       ]
     },
@@ -10374,8 +10432,21 @@
         "view": "private|choose-workspace|no-workspace|workspace|public|both|public-behind|copied|link-menu|stop-sharing|turn-off|reset|taken-down"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-share-popover.tsx#ExplainerSharePopover"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#opens the Account's private Explainers through the Desktop proxy @desktop",
+      "exceptions": [
+        {
+          "state": {
+            "view": "public|both|public-behind|link-menu|turn-off|reset|taken-down"
+          },
+          "what": "Public link controls",
+          "reason": "The Share panel contains the Workspace row. Public link controls arrive with public link approval.",
+          "ticket": "SIGO-906"
+        }
+      ]
     },
     {
       "board": "DeskExplainerShare",
@@ -10383,8 +10454,21 @@
         "view": "private|choose-workspace|no-workspace|workspace|public|both|public-behind|copied|link-menu|stop-sharing|turn-off|reset|taken-down"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/explainers/explainer-share-popover.tsx#ExplainerSharePopover"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/explainers.spec.ts#shares a live Explainer with Workspace members and revokes their open reader",
+      "exceptions": [
+        {
+          "state": {
+            "view": "public|both|public-behind|link-menu|turn-off|reset|taken-down"
+          },
+          "what": "Public link controls",
+          "reason": "The Share panel contains the Workspace row. Public link controls arrive with public link approval.",
+          "ticket": "SIGO-906"
+        }
+      ]
     },
     {
       "board": "DeskExplainerPublicReview",

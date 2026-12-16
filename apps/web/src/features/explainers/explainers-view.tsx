@@ -31,7 +31,7 @@ export function ExplainersView({
       className={cn("workbench-cover flex-1 pe-2 pb-2", standalone ? "ps-2" : "ps-3")}
     >
       {requested === EXPLAINER_LIST ? (
-        <ExplainerList replica={replica} standalone={standalone} />
+        <ExplainerList access={access} replica={replica} standalone={standalone} />
       ) : (
         <ExplainerReader
           key={JSON.stringify([access.origin, access.accountId, requested])}

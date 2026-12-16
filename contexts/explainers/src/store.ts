@@ -11,6 +11,18 @@ import {
   type ExplainerVersionKey,
 } from "./contract.ts";
 import type { ExplainerResult, ValidatedPublication } from "./server.ts";
+import type { ExplainerShare } from "./share-contract.ts";
+import {
+  explainerSharingMigrations,
+  flushExplainerShareProjections,
+  readExplainerShare,
+  readExplainerShareTargets,
+  refreshExplainerShare,
+  saveExplainerShare,
+  SHARE_PROJECTION_ALARM,
+  stopExplainerShare,
+  type ExplainerShareProjection,
+} from "./share-store.ts";
 
 const HOUR = 60 * 60 * 1000;
 const RETENTION_MS = 30 * 24 * HOUR;
@@ -93,17 +105,21 @@ export class ExplainerKernel {
   private readonly sync: SyncStore;
   private readonly sqlite: SqliteStore;
   private readonly content: ExplainerContent;
+  private readonly projectShare: (projection: ExplainerShareProjection) => Promise<void>;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(
     content: ExplainerContent,
-    options: Pick<SyncStoreOptions, "store" | "onBroadcastChanges" | "alarmScheduler">,
+    options: Pick<SyncStoreOptions, "store" | "onBroadcastChanges" | "alarmScheduler"> & {
+      projectShare: (projection: ExplainerShareProjection) => Promise<void>;
+    },
   ) {
     this.content = content;
     this.sqlite = options.store;
+    this.projectShare = options.projectShare;
     this.sync = new SyncStore({
       ...options,
-      migrations: [migrations],
+      migrations: [migrations, explainerSharingMigrations],
       changeLogRetentionMs: RETENTION_MS,
       mutationRetentionMs: RETENTION_MS,
     });
@@ -113,7 +129,11 @@ export class ExplainerKernel {
     accountId: string,
     input: ValidatedPublication,
   ): ExplainerResultPromise<ExplainerVersionKey> {
-    return this.exclusive(() => this.publishVersion(accountId, input));
+    return this.exclusive(async () => {
+      const result = await this.publishVersion(accountId, input);
+      if (result.ok) await this.flushShares();
+      return result;
+    });
   }
 
   private async publishVersion(
@@ -186,6 +206,13 @@ export class ExplainerKernel {
         digest ?? null,
       );
       tx.run("DELETE FROM explainer_staged_content WHERE object_key = ?", key);
+      refreshExplainerShare(context, {
+        id,
+        title: input.title,
+        version,
+        createdAt,
+        updatedAt: now,
+      });
       context.emitChange({
         collection: EXPLAINER_COLLECTION,
         op: "upsert",
@@ -215,6 +242,62 @@ export class ExplainerKernel {
       return { ok: false, code: "STORAGE_UNAVAILABLE" };
     }
     return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  }
+
+  summary(id: string): ExplainerSummary | null {
+    this.sync.ensureMigrated();
+    if (this.isDeleting()) return null;
+    const row = this.sqlite.get(
+      "SELECT id, title, version, created_at AS createdAt, updated_at AS updatedAt FROM explainer_summaries WHERE id = ?",
+      id,
+    );
+    return row ? explainerSummarySchema.parse(row) : null;
+  }
+
+  share(id: string): ExplainerShare | null {
+    return this.summary(id) ? readExplainerShare(this.sqlite, id) : null;
+  }
+
+  shareTargets(): { id: string; workspaceId: string }[] {
+    this.sync.ensureMigrated();
+    return this.isDeleting() ? [] : readExplainerShareTargets(this.sqlite);
+  }
+
+  updateShare(
+    id: string,
+    target: Pick<ExplainerShare, "workspaceId" | "projectId"> | null,
+    expectedEntry?: Pick<ExplainerShare, "workspaceId" | "entryId">,
+  ): Promise<ExplainerShare | null | "not_found" | "conflict" | "pending"> {
+    return this.exclusive(async () => {
+      const summary = this.summary(id);
+      if (!summary) return "not_found";
+      const existing = this.share(id);
+      if (
+        expectedEntry &&
+        (existing?.entryId !== expectedEntry.entryId ||
+          existing.workspaceId !== expectedEntry.workspaceId)
+      )
+        return "not_found";
+      if (target && existing && existing.workspaceId !== target.workspaceId) return "conflict";
+      const next = target ? { ...target, entryId: existing?.entryId ?? crypto.randomUUID() } : null;
+      await this.sync.write(Date.now(), (context) => {
+        if (next) saveExplainerShare(context, summary, next);
+        else if (existing) stopExplainerShare(context, id, existing);
+      });
+      const pending = await this.flushShares();
+      return next && pending ? "pending" : next;
+    });
+  }
+
+  sharedSummary(id: string, workspaceId: string, entryId: string): ExplainerSummary | null {
+    const share = this.share(id);
+    return share?.workspaceId === workspaceId && share.entryId === entryId
+      ? this.summary(id)
+      : null;
+  }
+
+  private async flushShares(): Promise<boolean> {
+    return flushExplainerShareProjections(this.sqlite, this.projectShare);
   }
 
   list(): ExplainerResult<ExplainerList> {
@@ -266,7 +349,11 @@ export class ExplainerKernel {
       if (due.some(({ owner }) => owner === STAGED_CONTENT_ALARM)) {
         await this.cleanStagedContent();
       }
-      await this.sync.processAlarms(now, due);
+      const pending =
+        due.some(({ owner }) => owner === SHARE_PROJECTION_ALARM) && (await this.flushShares());
+      await this.sync.processAlarms(now, due, ({ owner }) =>
+        owner === SHARE_PROJECTION_ALARM && pending ? now + 30_000 : undefined,
+      );
     });
   }
 
@@ -278,6 +365,8 @@ export class ExplainerKernel {
       const keys = this.sqlite.all("SELECT object_key AS key FROM explainer_versions");
       await this.deleteObjects(keys.map((row) => stagedRowSchema.parse(row).key));
       this.sqlite.transaction((tx) => {
+        tx.run("DELETE FROM sharing_outbox");
+        tx.run("DELETE FROM sharing_entries");
         tx.run("DELETE FROM explainer_versions");
         tx.run("DELETE FROM explainer_summaries");
         this.sync.clearHistory(tx);

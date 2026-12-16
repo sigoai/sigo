@@ -10,6 +10,7 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
+import { addWorkspaceMember, seedWorkspaces } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
@@ -72,6 +73,18 @@ async function captureDesignStates(page: Page, view: ExplainerView) {
     });
     expect(violations, `${board} ${view} ${theme} accessibility`).toEqual([]);
   }
+}
+
+async function captureSharing(page: Page, board: string, view: string) {
+  if (!process.env.SIGO_DESIGN_SHOTS) return;
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect(page.locator("html")).toHaveClass(
+      theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b).*$/,
+    );
+    await recordDesignShot(page, { board, state: { view }, theme });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
 }
 
 async function publish(
@@ -365,6 +378,17 @@ test("opens the Account's private Explainers through the Desktop proxy @desktop"
     site = await startAccountSite({ github, bindings: enabled });
     const { service } = site;
     const token = await signInOnWeb(service, github);
+    const headers = { Authorization: `Bearer ${token}` };
+    const user = z
+      .object({ user: z.object({ id: z.string(), name: z.string(), email: z.string() }) })
+      .parse(await (await service.fetch("/api/auth/get-session", { headers })).json()).user;
+    const d1 = await service.d1();
+    const workspaceId = crypto.randomUUID();
+    await seedWorkspaces(
+      d1,
+      { accountId: user.id, name: user.name, email: user.email, sessionToken: token },
+      [{ id: workspaceId, name: "Payments", key: "PAY" }],
+    );
     await publish(service, token, {
       title: "How retry works",
       html: "<style>h1 { color: seagreen }</style><h1>How retry works</h1><p>Use the same request ID.</p><script>document.body.dataset.scriptRan = 'yes'</script>",
@@ -389,9 +413,105 @@ test("opens the Account's private Explainers through the Desktop proxy @desktop"
     expect(await heading.evaluate((element) => element.ownerDocument.defaultView?.origin)).toBe(
       "null",
     );
+    await window.getByRole("button", { name: "Share · Only you" }).click();
+    const panel = window.getByRole("dialog", { name: "Share" });
+    await panel.getByRole("combobox", { name: "Workspace" }).selectOption(workspaceId);
+    await panel.getByRole("switch", { name: "Share with Payments" }).click();
+    await expect(panel.getByRole("button", { name: "Copy link" })).toBeVisible();
+    await expect(window.getByRole("button", { name: "Share · Payments" })).toBeVisible();
+    await captureSharing(window, "DeskExplainerShare", "workspace");
+    await panel.getByRole("switch", { name: "Share with Payments" }).click();
+    await panel.getByRole("button", { name: "Stop sharing" }).click();
+    await expect(window.getByRole("button", { name: "Share · Only you" })).toBeVisible();
   } finally {
     await app?.close();
     await site?.dispose();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("shares a live Explainer with Workspace members and revokes their open reader", async ({
+  browser,
+  page,
+}) => {
+  const site = await startAccountSite({ bindings: enabled });
+  const memberContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 2,
+  });
+  const memberPage = await memberContext.newPage();
+  try {
+    const { service, entry } = site;
+    const d1 = await service.d1();
+    const author = await createTestAccount(d1);
+    const member = await createTestAccount(d1);
+    const workspaceId = crypto.randomUUID();
+    await seedWorkspaces(d1, author, [{ id: workspaceId, name: "Payments", key: "PAY" }]);
+    await addWorkspaceMember(d1, workspaceId, member);
+    const first = await publish(service, author.sessionToken, {
+      title: "Retry contract",
+      html: "<h1>Original retry contract</h1>",
+    });
+    await signInAs(page, service, author.sessionToken);
+    await signInAs(memberPage, service, member.sessionToken);
+    const ownerUrl = new URL(entry);
+    ownerUrl.searchParams.set("explainers", first.id);
+    const memberUrl = new URL(entry);
+    memberUrl.searchParams.set("workspaces", workspaceId);
+    memberUrl.searchParams.set("tab", "explainers");
+    await Promise.all([page.goto(ownerUrl.href), memberPage.goto(memberUrl.href)]);
+    await expect(memberPage.getByText("No Explainers shared in this Workspace")).toBeVisible();
+    await page.getByRole("button", { name: "Share · Only you" }).click();
+    const panel = page.getByRole("dialog", { name: "Share" });
+    await expect(panel).toBeVisible();
+    await captureSharing(page, "DeskExplainerShare", "private");
+    await panel.getByRole("combobox", { name: "Workspace" }).selectOption(workspaceId);
+    await panel.getByRole("switch", { name: "Share with Payments" }).click();
+    await expect(page.getByRole("button", { name: "Share · Payments" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Copy link" })).toBeVisible();
+    await captureSharing(page, "DeskExplainerShare", "workspace");
+
+    await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toBeVisible();
+    await captureSharing(memberPage, "DeskExplainerList", "workspace");
+    const personal = new URL(entry);
+    personal.searchParams.set("explainers", "list");
+    await memberPage.goto(personal.href);
+    await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toHaveCount(0);
+    await memberPage.getByRole("tab", { name: "Shared with me" }).click();
+    await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toBeVisible();
+    await captureSharing(memberPage, "DeskExplainerList", "shared");
+    await memberPage.getByRole("link", { name: /Retry contract/ }).click();
+    await expect(
+      content(memberPage).getByRole("heading", { name: "Original retry contract" }),
+    ).toBeVisible();
+    await expect(memberPage.getByRole("button", { name: "More actions" })).toHaveCount(0);
+    await expect(memberPage.getByText("Based on the server retry contract.")).toHaveCount(0);
+    await captureSharing(memberPage, "DeskExplainerReader", "member");
+    await publish(service, author.sessionToken, {
+      id: first.id,
+      title: "Retry contract",
+      html: "<h1>Revised retry contract</h1>",
+    });
+    await expect(
+      content(memberPage).getByRole("heading", { name: "Original retry contract" }),
+    ).toBeVisible();
+    await memberPage.getByRole("button", { name: /v2 is ready/ }).click();
+    await expect(
+      content(memberPage).getByRole("heading", { name: "Revised retry contract" }),
+    ).toBeVisible();
+
+    await panel.getByRole("switch", { name: "Share with Payments" }).click();
+    await expect(panel.getByText("Members will lose access.", { exact: false })).toBeVisible();
+    await captureSharing(page, "DeskExplainerShare", "stop-sharing");
+    await panel.getByRole("button", { name: "Stop sharing" }).click();
+    await expect(memberPage.getByRole("heading", { name: "No longer shared" })).toBeVisible();
+    await expect(memberPage.locator('iframe[title="Explainer content"]')).toHaveCount(0);
+    await memberPage.reload();
+    await expect(memberPage.getByRole("heading", { name: "No longer shared" })).toBeVisible();
+    await captureSharing(memberPage, "DeskExplainerWorkspace", "no-longer-shared");
+    await expect(page.getByRole("button", { name: "Share · Only you" })).toBeVisible();
+  } finally {
+    await memberContext.close();
+    await site.dispose();
   }
 });

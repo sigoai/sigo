@@ -205,6 +205,7 @@ async function routeAccount(
       accounts,
       config,
       stores: env.EXPLAINER_STORE,
+      workspaceStore: env.WORKSPACE_STORE,
       enabled: env.SIGO_EXPLAINERS_ENABLED === "true",
     });
   }

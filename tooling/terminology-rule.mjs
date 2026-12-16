@@ -47,8 +47,10 @@ const WORKSPACE_HOME = [
   /^apps\/web\/src\/features\/workspaces\//,
   /^apps\/web\/src\/features\/tasks\//,
   /^apps\/web\/src\/features\/documents\//,
+  /^apps\/web\/src\/features\/explainers\/(?:explainer-share-popover|workspace-explainer-view|workspace-explainer-list)\.tsx$/,
   /^apps\/mobile\/src\/workspaces\//,
   /^apps\/server\/src\/workspaces-api(?:-.+)?\.ts$/,
+  /^apps\/server\/src\/workspace-explainer-sharing\.ts$/,
   /^apps\/server\/src\/workspace-store(?:-.+)?\.ts$/,
   /^apps\/server\/src\/collab-room\.ts$/,
   /^apps\/server\/src\/collab-rooms-module\.ts$/,
@@ -60,6 +62,10 @@ const WORKSPACE_HOME = [
  * Add a path only when the file genuinely talks about the shared container.
  */
 const WORKSPACE_CONSUMERS = [
+  // Explainer sharing relates Account-owned pages to one Workspace (ADR-0075).
+  /^contexts\/explainers\/src\/(?:store|share-contract|share-store)\.ts$/,
+  /^apps\/server\/src\/(?:explainer-sharing-api|explainer-store|explainers-api)\.ts$/,
+  /^apps\/web\/src\/features\/explainers\/(?:explainer-list|explainer-share-replica|use-explainer-sharing)\.tsx?$/,
   /^contexts\/accounts\/src\/(?:client|contract)\.ts$/,
   /^contexts\/accounts\/src\/infrastructure\/auth\.ts$/,
   /^contexts\/notifications\/src\//,

@@ -35,6 +35,7 @@ import {
   type WorkspaceRosterMemberInfo,
   type WorkspaceStoreKernelOptions,
   type WorkspaceStoreKernelRuntime,
+  type WorkspaceSystemTxContext,
 } from "./workspace-store-kernel-types.ts";
 import { createRoomsRegistry } from "./workspace-store-rooms.ts";
 
@@ -315,6 +316,11 @@ export class WorkspaceStoreKernel {
       }
     });
     return true;
+  }
+
+  async writeSystemContent(fn: (context: WorkspaceSystemTxContext) => void): Promise<void> {
+    if (!this.getWorkspaceId() || this.isDeleted()) return;
+    await this.createHookContext(this.now()).runSystemTransaction(fn);
   }
 
   private createHookContext(now: number): WorkspaceHookContext {
