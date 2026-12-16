@@ -439,6 +439,8 @@ class Component extends DCLogic {
     const menuItems = [
       // View includes Changes, which is opened from the pane menu.
       menuItem('view', 'View', 'Terminal · Chat · Changes'),
+      // Chat view (decision 0149): Normal or Detailed for this pane; Ctrl+O switches while Chat has focus
+      ...(isChat ? [menuItem('chatView', 'Chat view', 'Normal · Detailed')] : []),
       { isItem: false, divider: true, label: '', kbd: '', style: '' },
       menuItem('splitRight', 'Split right', '⌘D'),
       menuItem('splitDown', 'Split down', '⇧⌘D'),

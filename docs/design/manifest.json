@@ -1587,6 +1587,15 @@
     {
       "board": "ChatBlocks",
       "state": {
+        "block": "detailed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
         "block": "markdown"
       },
       "platform": "web",
@@ -1688,6 +1697,15 @@
       "board": "ChatBlocks",
       "state": {
         "block": "messages"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "ChatBlocks",
+      "state": {
+        "block": "detailed"
       },
       "platform": "web",
       "target": {},
