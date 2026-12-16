@@ -2,6 +2,7 @@ import {
   TASK_LABEL_COLORS,
   updateTaskLabelInputSchema,
   type TaskLabelColor,
+  type TaskLabelRow,
 } from "@sigo/tasks/contract";
 import { useId, useState } from "react";
 
@@ -63,12 +64,14 @@ export function WorkspaceLabelEditor({
   focusDescription,
   findDuplicate,
   onCancel,
+  onMerge,
   onSave,
 }: {
   readonly initial: LabelFields;
   readonly creating: boolean;
   readonly focusDescription: boolean;
-  readonly findDuplicate: (name: string) => string | undefined;
+  readonly findDuplicate: (name: string) => TaskLabelRow | undefined;
+  readonly onMerge?: ((target: TaskLabelRow) => void) | undefined;
   readonly onCancel: () => void;
   readonly onSave: (fields: LabelFields) => void;
 }) {
@@ -114,9 +117,21 @@ export function WorkspaceLabelEditor({
         />
       </div>
       {duplicate && (
-        <span id={nameErrorId} role="alert" className="text-label text-danger">
-          {duplicate} already exists.
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span id={nameErrorId} role="alert" className="text-label text-danger">
+            {duplicate.name} already exists.
+          </span>
+          {onMerge && duplicate.archivedAt === null && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              onClick={() => onMerge(duplicate)}
+            >
+              Merge into {duplicate.name}
+            </Button>
+          )}
+        </div>
       )}
       <label className="flex flex-col gap-1.5 text-label font-medium text-fg-muted">
         When to use it

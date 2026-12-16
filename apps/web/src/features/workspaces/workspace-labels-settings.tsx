@@ -20,24 +20,16 @@ import {
   useWorkspaceSyncCollection,
 } from "@sigo/workspaces/headless";
 import { Link } from "@tanstack/react-router";
-import { Ellipsis, Plus, Search, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Plus, Search, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 
-import {
-  Button,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  Input,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "../../ui/index.ts";
+import { Button, cn, Input, Popover, PopoverContent, PopoverTrigger } from "../../ui/index.ts";
 import {
   formatTaskDetailDate,
+  isEditableShortcutTarget,
+  isTaskComposingKey,
   TaskLabelDot,
+  TaskUndoToast,
   useOptionalWorkspaceTasksSession,
   type WorkspaceTasksContextValue,
 } from "../tasks/index.ts";
@@ -47,6 +39,7 @@ import {
   WorkspaceLabelEditor,
   type LabelFields,
 } from "./workspace-label-editor.tsx";
+import { useWorkspaceLabelMerge, WorkspaceLabelActions } from "./workspace-label-merge.tsx";
 import { workspaceLabelTasksLink } from "./workspaces-links.ts";
 
 const CELL_BUTTON =
@@ -84,6 +77,7 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
   const [editor, setEditor] = useState<Editor | null>(null);
   const [colorOpen, setColorOpen] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const sectionRef = useRef<HTMLElement>(null);
   const canonical = labels.filter(isCanonicalTaskLabel);
   const active = canonical.filter((label) => label.archivedAt === null);
   const query = filter.trim();
@@ -104,6 +98,7 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     }
     return next;
   }, [labels, tasks]);
+  const mergeAction = useWorkspaceLabelMerge(session, counts);
   const memberNames = new Map(members.map(({ accountId, name }) => [accountId, name]));
   const atCapacity = canonical.length >= WORKSPACE_TASK_LABEL_LIMIT;
 
@@ -154,6 +149,13 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     });
   }
 
+  function merge(source: TaskLabelRow, target: TaskLabelRow) {
+    sectionRef.current?.focus();
+    setEditor(null);
+    setNotice("");
+    mergeAction.merge(source, target);
+  }
+
   const editForm = editor && (
     <WorkspaceLabelEditor
       key={editor.label?.id ?? "create"}
@@ -163,7 +165,14 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
       findDuplicate={(name) =>
         canonical.find(
           (label) => label.id !== editor.label?.id && label.nameKey === taskLabelNameKey(name),
-        )?.name
+        )
+      }
+      onMerge={
+        editor.label
+          ? (target) => {
+              if (editor.label) merge(editor.label, target);
+            }
+          : undefined
       }
       onCancel={() => setEditor(null)}
       onSave={saveEditor}
@@ -178,7 +187,19 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
     );
 
   return (
-    <section aria-label="Workspace labels" className="flex flex-col gap-1.5">
+    <section
+      ref={sectionRef}
+      tabIndex={-1}
+      aria-label="Workspace labels"
+      className="flex flex-col gap-1.5 outline-none"
+      onKeyDown={(event) => {
+        if (!mergeAction.undo || event.defaultPrevented || isTaskComposingKey(event)) return;
+        if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+        if (event.key.toLowerCase() !== "z" || isEditableShortcutTarget(event.target)) return;
+        event.preventDefault();
+        mergeAction.undo();
+      }}
+    >
       <div className="flex items-center justify-end gap-2">
         <div className="relative max-w-44 min-w-0 flex-1">
           <Search
@@ -308,28 +329,14 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
                         {author && author + ", "}
                         {formatTaskDetailDate(label.updatedAt)}
                       </time>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="small"
-                            iconOnly
-                            aria-label={`Actions for ${label.name}`}
-                            className="size-6"
-                          >
-                            <Ellipsis aria-hidden="true" className="size-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => editorFor(false)}>
-                            Rename
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => setColorOpen(label.id)}>
-                            Change color
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <WorkspaceLabelActions
+                        label={label}
+                        activeLabels={active}
+                        taskCount={count}
+                        onRename={() => editorFor(false)}
+                        onColor={() => setColorOpen(label.id)}
+                        onMerge={(target) => merge(label, target)}
+                      />
                     </div>
                   )}
                 </li>
@@ -355,6 +362,13 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
             </Button>
           )}
         </div>
+      )}
+      {mergeAction.notice && (
+        <TaskUndoToast
+          notice={mergeAction.notice}
+          onUndo={() => mergeAction.undo?.()}
+          onDismiss={mergeAction.dismiss}
+        />
       )}
       {notice && (
         <div

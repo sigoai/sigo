@@ -7504,7 +7504,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "suggested|no-suggestions|label-picker" },
+          "state": {
+            "state": "suggested|no-suggestions|label-picker"
+          },
           "what": "The shared New Task form retains its existing placement, Project control, and footer. The board also shows an overflow and GitHub Issue import control.",
           "reason": "The labels feature adds the fixed row and picker to the existing capture flow. The rest of the New Task form remains governed by the capture flow scope.",
           "ticket": "SIGO-647"
@@ -7526,7 +7528,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "suggested|no-suggestions|label-picker" },
+          "state": {
+            "state": "suggested|no-suggestions|label-picker"
+          },
           "what": "The shared New Task form retains its existing placement, Project control, and footer. The board also shows an overflow and GitHub Issue import control.",
           "reason": "The labels feature adds the fixed row and picker to the existing capture flow. The rest of the New Task form remains governed by the capture flow scope.",
           "ticket": "SIGO-647"
@@ -7644,7 +7648,7 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "active|filter|no-match|create|edit|name-taken|color|menu|empty",
+        "state": "active|filter|no-match|create|edit|color|menu|empty",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -7674,11 +7678,11 @@
         },
         {
           "state": {
-            "state": "menu|name-taken",
+            "state": "menu",
             "platform": "desktop"
           },
-          "what": "The row menu and duplicate-name warning omit merge, group, and lifecycle actions.",
-          "reason": "The label vocabulary settings exposes working edit actions while the remaining actions are added in separate tickets.",
+          "what": "The row menu omits group and lifecycle actions.",
+          "reason": "Group moves and label lifecycle actions arrive in SIGO-935 and SIGO-937.",
           "ticket": "SIGO-934"
         }
       ]
@@ -7686,7 +7690,31 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "move-to-group|merge|group-menu|new-group|archived|deleted|restore-name|merged|label-archived|label-deleted|group-one|group-deleted|undo-refused",
+        "state": "name-taken",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "name-taken",
+            "platform": "desktop"
+          },
+          "what": "The settings show the active vocabulary without lifecycle tabs or groups.",
+          "reason": "The complete settings surface depends on group and lifecycle controls.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "move-to-group|group-menu|new-group|archived|deleted|restore-name|label-archived|label-deleted|group-one|group-deleted",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -7696,7 +7724,31 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "active|filter|no-match|create|edit|name-taken|color|menu|empty",
+        "state": "merge|merged|undo-refused",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "merge|merged|undo-refused",
+            "platform": "desktop"
+          },
+          "what": "The settings show the active vocabulary without lifecycle tabs or groups.",
+          "reason": "The complete settings surface depends on group and lifecycle controls.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "active|filter|no-match|create|edit|color|menu|empty",
         "platform": "web"
       },
       "platform": "web",
@@ -7726,11 +7778,11 @@
         },
         {
           "state": {
-            "state": "menu|name-taken",
+            "state": "menu",
             "platform": "web"
           },
-          "what": "The row menu and duplicate-name warning omit merge, group, and lifecycle actions.",
-          "reason": "The label vocabulary settings exposes working edit actions while the remaining actions are added in separate tickets.",
+          "what": "The row menu omits group and lifecycle actions.",
+          "reason": "Group moves and label lifecycle actions arrive in SIGO-935 and SIGO-937.",
           "ticket": "SIGO-934"
         }
       ]
@@ -7738,12 +7790,60 @@
     {
       "board": "DeskWorkspaceLabels",
       "state": {
-        "state": "move-to-group|merge|group-menu|new-group|archived|deleted|restore-name|merged|label-archived|label-deleted|group-one|group-deleted|undo-refused",
+        "state": "name-taken",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "name-taken",
+            "platform": "web"
+          },
+          "what": "The settings show the active vocabulary without lifecycle tabs or groups.",
+          "reason": "The complete settings surface depends on group and lifecycle controls.",
+          "ticket": "SIGO-937"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "move-to-group|group-menu|new-group|archived|deleted|restore-name|label-archived|label-deleted|group-one|group-deleted",
         "platform": "web"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceLabels",
+      "state": {
+        "state": "merge|merged|undo-refused",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-labels-settings.tsx#WorkspaceLabelsSettings"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "merge|merged|undo-refused",
+            "platform": "web"
+          },
+          "what": "The settings show the active vocabulary without lifecycle tabs or groups.",
+          "reason": "The complete settings surface depends on group and lifecycle controls.",
+          "ticket": "SIGO-937"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceGeneral",
@@ -8170,7 +8270,7 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "groups|search-group|restore|selection|merge"
+        "state": "groups|search-group|restore|selection"
       },
       "platform": "desktop",
       "target": {},
@@ -8179,11 +8279,55 @@
     {
       "board": "LabelPicker",
       "state": {
-        "state": "groups|search-group|restore|selection|merge"
+        "state": "merge"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings in Electron @desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "merge"
+          },
+          "what": "The merge picker has a flat list below Suggested.",
+          "reason": "Group sections and selection cues follow the shared group picker updates.",
+          "ticket": "SIGO-935"
+        }
+      ]
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "groups|search-group|restore|selection"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "LabelPicker",
+      "state": {
+        "state": "merge"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-label-picker.tsx#TaskLabelPicker"
+      },
+      "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "merge"
+          },
+          "what": "The merge picker has a flat list below Suggested.",
+          "reason": "Group sections and selection cues follow the shared group picker updates.",
+          "ticket": "SIGO-935"
+        }
+      ]
     },
     {
       "board": "DeskProjectList",

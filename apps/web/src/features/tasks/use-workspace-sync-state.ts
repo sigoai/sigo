@@ -7,6 +7,8 @@ import {
   CREATE_TASK_MUTATION,
   CREATE_TASK_LABEL_MUTATION,
   UPDATE_TASK_LABEL_MUTATION,
+  MERGE_TASK_LABEL_MUTATION,
+  UNDO_TASK_LABEL_MERGE_MUTATION,
   createTaskLabelInputSchema,
   CREATE_MANY_TASKS_MUTATION,
   createManyTasksResultSchema,
@@ -149,7 +151,12 @@ export function useWorkspaceSyncState({
 
   const handleRejected = useEffectEvent((rejection: WorkspaceMutationRejection) => {
     undoStackRef.current.remove(rejection.mutationId);
-    if (rejection.type === UPDATE_TASK_LABEL_MUTATION) return;
+    if (
+      [UPDATE_TASK_LABEL_MUTATION, MERGE_TASK_LABEL_MUTATION, UNDO_TASK_LABEL_MERGE_MUTATION].some(
+        (type) => type === rejection.type,
+      )
+    )
+      return;
     if (rejection.type === CREATE_TASK_LABEL_MUTATION) {
       const create = createTaskLabelInputSchema.safeParse(rejection.payload);
       if (create.success && create.data.color && !create.data.taskId) return;
