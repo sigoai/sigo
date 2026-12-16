@@ -179,7 +179,7 @@ export class ExplainerKernel {
       return this.publishVersion(accountId, {
         id,
         title: prior.value.title,
-        html: new TextEncoder().encode(prior.value.html).buffer,
+        html: new Uint8Array(new TextEncoder().encode(prior.value.html)).buffer,
         sourceNote: prior.value.sourceNote,
         reason: `Restored from v${version}`,
       });
