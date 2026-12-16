@@ -23,7 +23,7 @@ import { supportsLiquidGlass } from "../../foundation/liquidGlass.ts";
 import { useSheetPresence } from "../sheet-presence/sheetPresence.ts";
 import { nativeSheetCoversScreen, SHEET_CONTENT_BOTTOM_PX } from "./nativeSheetMetrics.ts";
 import {
-  SheetHeaderSlot,
+  SheetContentSlot,
   SheetScopeContext,
   SheetScrollableClaims,
   useSheetScope,
@@ -49,6 +49,7 @@ const LARGE_DETENTS = [1];
 const TWO_DETENTS = [0.55, 1];
 const LARGE_CONTENT_STYLE = { flex: 1 } as const;
 const HEADER_OPTIONS = { position: "absolute" } as const;
+const FOOTER_OPTIONS = { position: "absolute", avoidKeyboard: true } as const;
 const SCROLLABLE_OPTIONS = { topScrollEdgeEffect: "soft" } as const;
 
 export function Sheet<T>({
@@ -66,7 +67,9 @@ export function Sheet<T>({
   const sheetRef = useRef<TrueSheet>(null);
   const [host] = useState(() => ({}));
   const [scrollables] = useState(() => new SheetScrollableClaims());
-  const [headerSlot] = useState(() => new SheetHeaderSlot());
+  const [headerSlot] = useState(() => new SheetContentSlot());
+  const [footerSlot] = useState(() => new SheetContentSlot());
+  const footer = useStore(footerSlot.store, ({ content }) => content);
   const scrollableRef = useStore(scrollables.store, ({ ref }) => ref);
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
@@ -106,6 +109,7 @@ export function Sheet<T>({
     cancel: controller.cancel,
     claimScrollable: scrollables.claim,
     publishHeader: headerSlot.publish,
+    publishFooter: footerSlot.publish,
   };
   const headerBackground = supportsLiquidGlass(Platform) ? "transparent" : colors.surfaceCanvas;
 
@@ -128,6 +132,16 @@ export function Sheet<T>({
         </SheetScopeContext>
       }
       headerOptions={HEADER_OPTIONS}
+      {...(footer != null && {
+        footer: (
+          <SheetScopeContext value={scope}>
+            <SheetBodyBoundary key={presentation} onCaught={handleBoundaryError}>
+              {footer}
+            </SheetBodyBoundary>
+          </SheetScopeContext>
+        ),
+        footerOptions: FOOTER_OPTIONS,
+      })}
       grabber={size === "two-detent"}
       {...(Platform.OS === "android" && { backgroundColor: colors.surfaceCanvas })}
       backgroundStyle={{ backgroundColor: colors.surfaceCanvas }}
@@ -175,10 +189,10 @@ function SheetHeaderOutlet({
   slot,
   background,
 }: {
-  readonly slot: SheetHeaderSlot;
+  readonly slot: SheetContentSlot;
   readonly background: ColorValue;
 }) {
-  const header = useStore(slot.store, ({ header }) => header);
+  const header = useStore(slot.store, ({ content }) => content);
   if (header == null) return null;
   return <View style={{ backgroundColor: background }}>{header}</View>;
 }

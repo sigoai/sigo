@@ -10,7 +10,7 @@ import { useState } from "react";
 import { Keyboard, Text, TextInput, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Segmented, SheetHeader, SheetScrollView } from "../ui/index.ts";
+import { Button, Segmented, SheetFooter, SheetHeader, SheetScrollView } from "../ui/index.ts";
 import type { useMobileExplainerComments } from "./explainer-comments.ts";
 import type { FollowUpComputer } from "./explainer-follow-up-device.ts";
 import type { useMobileFollowUps } from "./explainer-follow-ups.ts";
@@ -100,7 +100,7 @@ export function ExplainerDiscussion({
       </Text>
       <SheetScrollView
         className="flex-1"
-        contentContainerClassName="grow gap-4 px-4 pb-4"
+        contentContainerClassName="gap-4 px-4 pb-4"
         keyboardShouldPersistTaps="handled"
       >
         {currentError && <Text className="text-body text-danger">Could not load discussion.</Text>}
@@ -167,8 +167,10 @@ export function ExplainerDiscussion({
             {error}
           </Text>
         )}
-        {isComments && (reply || anchor) && (
-          <View className="-mx-4 -mb-4 mt-auto gap-2 border-t border-line-hair bg-surface-card px-4 pb-6 pt-4">
+      </SheetScrollView>
+      {isComments && (reply || anchor) && (
+        <SheetFooter>
+          <View className="gap-2 border-t border-line-hair bg-surface-card p-4">
             {anchor && <Quote anchor={anchor} />}
             <View className="flex-row items-end gap-2">
               <TextInput
@@ -197,8 +199,8 @@ export function ExplainerDiscussion({
               </Button>
             </View>
           </View>
-        )}
-      </SheetScrollView>
+        </SheetFooter>
+      )}
     </>
   );
 }

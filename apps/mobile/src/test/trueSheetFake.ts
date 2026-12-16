@@ -7,6 +7,9 @@ import { Component, createElement, type ReactNode } from "react";
 interface FakeProps {
   readonly children?: ReactNode;
   readonly header?: ReactNode;
+  readonly footer?: ReactNode;
+  readonly footerOptions?: { readonly position?: string; readonly avoidKeyboard?: boolean };
+  readonly scrollableRef?: { readonly current: unknown };
   readonly testID?: string;
   readonly detents?: readonly unknown[];
   readonly onDidPresent?: (event: { nativeEvent: unknown }) => void;
@@ -152,9 +155,16 @@ class FakeTrueSheet extends Component<FakeProps, { mounted: boolean }> {
   override render(): ReactNode {
     return createElement(
       "TrueSheet",
-      { testID: this.props.testID, detents: this.props.detents },
+      {
+        testID: this.props.testID,
+        detents: this.props.detents,
+        scrollableRef: this.props.scrollableRef,
+      },
       this.state.mounted ? this.props.header : null,
       this.state.mounted ? this.props.children : null,
+      this.state.mounted && this.props.footer
+        ? createElement("TrueSheetFooter", this.props.footerOptions, this.props.footer)
+        : null,
     );
   }
 }

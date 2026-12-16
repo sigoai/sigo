@@ -1,11 +1,13 @@
 import type { SelectionAnchor } from "@sigo/explainers/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, createElement, type Ref } from "react";
+import { act, createElement, useEffect, type Ref } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { SheetScopeContext } from "../ui/infra/sheet/sheetScope.ts";
+import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
+import { Sheet } from "../ui/infra/sheet/Sheet.tsx";
+import { useSheet } from "../ui/infra/sheet/useSheet.ts";
 import { useMobileExplainerComments } from "./explainer-comments.ts";
 import { useExplainerBody } from "./explainer-data.ts";
 import { ExplainerDiscussion } from "./explainer-discussion.tsx";
@@ -17,6 +19,7 @@ vi.mock("react-native", async () => {
   const { createElement, useImperativeHandle } = await import("react");
   return {
     Keyboard: { dismiss: vi.fn() },
+    Platform: { OS: "android" },
     ScrollView: ({ ref, ...props }: Record<string, unknown> & { ref?: Ref<object> }) => {
       useImperativeHandle(ref, () => nativeScroll);
       return createElement("ScrollView", props);
@@ -26,12 +29,16 @@ vi.mock("react-native", async () => {
     View: "View",
   };
 });
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 24, bottom: 24, left: 0, right: 0 }),
+}));
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({ fgMuted: "gray" }),
 }));
 vi.mock("../ui/index.ts", async () => {
+  const { SheetFooter } = await import("../ui/infra/sheet/SheetFooter.tsx");
   const { SheetScrollView } = await import("../ui/infra/sheet/SheetScrollView.tsx");
-  return { Button: "Button", SheetHeader: "SheetHeader", SheetScrollView };
+  return { Button: "Button", SheetFooter, SheetHeader: "SheetHeader", SheetScrollView };
 });
 
 const snapshots = vi.hoisted(() => ({
@@ -276,7 +283,7 @@ it("reads shared discussion through the Workspace comments endpoint", async () =
   }
 });
 
-it("keeps the comment field and its working Post action inside the claimed sheet scroll view", async () => {
+it("puts the comment field and Post action in the keyboard-aware native sheet footer", async () => {
   const access = {
     service: new URL("https://sigo.example"),
     accountId: "account",
@@ -294,7 +301,7 @@ it("keeps the comment field and its working Post action inside the claimed sheet
     uniqueAtCapture: true,
   };
   const posted: unknown[] = [];
-  const claimScrollable = vi.fn(() => () => undefined);
+  let controller: ReturnType<typeof useSheet<void>> | undefined;
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     if (init.method === "GET") return Response.json({ items: [] });
     posted.push(JSON.parse(String(init.body)));
@@ -302,53 +309,60 @@ it("keeps the comment field and its working Post action inside the claimed sheet
   });
 
   function Discussion() {
+    const sheet = useSheet();
+    useEffect(() => {
+      controller = sheet;
+    }, [sheet]);
     const comments = useMobileExplainerComments(access, target);
     return (
-      <ExplainerDiscussion
-        subject={{ tab: "comments", anchor }}
-        comments={comments}
-        computers={[]}
-        version={2}
-        workspace="Payments"
-        onRetarget={() => undefined}
-      />
+      <Sheet controller={sheet} size="large">
+        <ExplainerDiscussion
+          subject={{ tab: "comments", anchor }}
+          comments={comments}
+          computers={[]}
+          version={2}
+          workspace="Payments"
+          onRetarget={() => undefined}
+        />
+      </Sheet>
     );
   }
 
   const root = createRoot();
   const client = createTestQueryClient();
   const scroll = () => root.container.queryAll((node) => node.type === "ScrollView")[0];
+  const footer = () => root.container.queryAll((node) => node.type === "TrueSheetFooter")[0];
   const post = () =>
-    scroll()?.queryAll((node) => node.props.accessibilityLabel === "Post comment")[0];
+    footer()?.queryAll((node) => node.props.accessibilityLabel === "Post comment")[0];
   try {
     await act(async () =>
       root.render(
         <QueryClientProvider client={client}>
-          <SheetScopeContext
-            value={{
-              id: "discussion",
-              cancel: () => undefined,
-              claimScrollable,
-              publishHeader: () => () => undefined,
-            }}
-          >
+          <SheetPresenceProvider>
             <Discussion />
-          </SheetScopeContext>
+          </SheetPresenceProvider>
         </QueryClientProvider>,
       ),
     );
-    expect(claimScrollable).toHaveBeenCalledExactlyOnceWith(nativeScroll);
+    expect(footer()).toBeUndefined();
+    if (!controller) throw new Error("Missing discussion sheet");
+    await act(async () => {
+      void controller?.present();
+    });
+    expect(footer()?.props).toMatchObject({ position: "absolute", avoidKeyboard: true });
+    const sheet = root.container.queryAll((node) => node.type === "TrueSheet")[0];
+    expect(sheet?.props.scrollableRef?.current).toBe(nativeScroll);
     expect(scroll()?.props.keyboardShouldPersistTaps).toBe("handled");
-    const change = scroll()?.queryAll((node) => node.props.accessibilityLabel === "Your comment")[0]
+    const change = footer()?.queryAll((node) => node.props.accessibilityLabel === "Your comment")[0]
       ?.props.onChangeText;
-    if (typeof change !== "function") throw new Error("Missing scrollable comment field");
+    if (typeof change !== "function") throw new Error("Missing footer comment field");
     expect(post()?.props.disabled).toBe(true);
     await act(async () => change("  Visible draft  "));
     expect(post()?.props.disabled).toBe(false);
     const press = post()?.props.onPress;
-    if (typeof press !== "function") throw new Error("Missing scrollable Post action");
+    if (typeof press !== "function") throw new Error("Missing footer Post action");
     await act(async () => press());
-    await settle(() => expect(post()).toBeUndefined());
+    await settle(() => expect(footer()).toBeUndefined());
     expect(posted).toEqual([
       { kind: "create", id: expect.any(String), version: 2, anchor, text: "Visible draft" },
     ]);

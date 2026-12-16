@@ -245,6 +245,7 @@ export { useSheet, useSheetWith, type SubjectSheet } from "./infra/sheet/useShee
 export { useSheetBodyAlive } from "./infra/sheet/useSheetBodyAlive.ts";
 export type { SheetController, SheetOutcome } from "./infra/sheet/sheetSession.ts";
 export { SheetScrollView, type SheetScrollViewProps } from "./infra/sheet/SheetScrollView.tsx";
+export { SheetFooter } from "./infra/sheet/SheetFooter.tsx";
 export { SheetFlashList, type SheetFlashListProps } from "./infra/sheet/SheetFlashList.tsx";
 export { useIsSheetOpen, useIsSheetOccludingScreen } from "./infra/sheet-presence/sheetPresence.ts";
 export { sheetBodyListMaxHeight } from "./infra/sheet/nativeSheetMetrics.ts";

@@ -15,6 +15,8 @@ export interface SheetScope {
   readonly claimScrollable: (scrollable: SheetScrollable) => () => void;
   /** Render a top bar into the native header slot; returns a release callback. Stable reference. */
   readonly publishHeader: (header: ReactNode) => () => void;
+  /** Render content into the keyboard-aware native footer slot. */
+  readonly publishFooter: (footer: ReactNode) => () => void;
 }
 
 export const SheetScopeContext = createContext<SheetScope | null>(null);
@@ -51,19 +53,19 @@ export class SheetScrollableClaims {
   }
 }
 
-/** Header slot for a sheet: `SheetHeader` in the body publishes to it and `<Sheet>` renders into the native header slot. */
-export class SheetHeaderSlot {
-  readonly store = createStore<{ header: ReactNode }>(() => ({ header: null }));
+/** A body declaration publishes content that the sheet renders in a separate native slot. */
+export class SheetContentSlot {
+  readonly store = createStore<{ content: ReactNode }>(() => ({ content: null }));
   private owner: object | null = null;
 
-  readonly publish = (header: ReactNode): (() => void) => {
+  readonly publish = (content: ReactNode): (() => void) => {
     const owner = {};
     this.owner = owner;
-    this.store.setState({ header });
+    this.store.setState({ content });
     return () => {
       if (this.owner !== owner) return;
       this.owner = null;
-      this.store.setState({ header: null });
+      this.store.setState({ content: null });
     };
   };
 }
