@@ -1,7 +1,11 @@
 import { serialize } from "parse5";
 
 import type { ExplainerVersion } from "./contract.ts";
-import type { PublicLinkReview, PublicReviewComparison } from "./public-link-contract.ts";
+import type {
+  PublicExplainerCopy,
+  PublicLinkReview,
+  PublicReviewComparison,
+} from "./public-link-contract.ts";
 import { checkPublicReview } from "./public-review-check.ts";
 import {
   publicExplainerDocument,
@@ -10,6 +14,19 @@ import {
 } from "./reader-document.ts";
 
 export const PROOF_PREFIX = "public-review-v1:";
+
+export function matchesPublicReviewCopy(
+  copy: PublicExplainerCopy,
+  version: ExplainerVersion,
+  byline: string | null,
+): boolean {
+  return (
+    copy.version === version.version &&
+    copy.title === version.title &&
+    copy.publishedAt === version.publishedAt &&
+    copy.byline === byline
+  );
+}
 
 export async function reviewDigest(
   version: ExplainerVersion,

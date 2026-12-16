@@ -19,7 +19,12 @@ import {
   type PublicRemovalReceipt,
 } from "./public-removal-store.ts";
 import { checkPublicReview } from "./public-review-check.ts";
-import { buildPublicReview, PROOF_PREFIX, reviewDigest } from "./public-review-preview.ts";
+import {
+  buildPublicReview,
+  matchesPublicReviewCopy,
+  PROOF_PREFIX,
+  reviewDigest,
+} from "./public-review-preview.ts";
 import { publicExplainerDocument } from "./reader-document.ts";
 import type { ExplainerResult } from "./server.ts";
 
@@ -278,7 +283,7 @@ export class ExplainerPublicLinks {
     try {
       const scan = checkPublicReview(source.value.html, source.value.title, byline);
       if (scan.blocked) return { ok: false, code: "PUBLIC_REVIEW_BLOCKED" };
-      if (copy && !this.matchesVersion(copy, source.value, byline))
+      if (copy && !matchesPublicReviewCopy(copy, source.value, byline))
         return { ok: false, code: "VERSION_CONFLICT" };
       return { ok: true, value: await reviewDigest(source.value, byline, copy?.html) };
     } catch {
@@ -389,7 +394,7 @@ export class ExplainerPublicLinks {
       const copy = row.previousSlug
         ? ((await this.bucket.get(row.previousSlug)) ?? (await this.bucket.get(row.slug)))
         : this.copy(version.value, row.byline);
-      if (!copy || !this.matchesVersion(copy, version.value, row.byline)) return false;
+      if (!copy || !matchesPublicReviewCopy(copy, version.value, row.byline)) return false;
       if ((await reviewDigest(version.value, row.byline, copy.html)) !== row.digest)
         return row.previousSlug ? false : this.revoke(row.id, true);
       await this.bucket.put(row.slug, copy, row.id);
@@ -402,19 +407,6 @@ export class ExplainerPublicLinks {
       row.id,
     );
     return true;
-  }
-
-  private matchesVersion(
-    copy: PublicExplainerCopy,
-    version: ExplainerVersion,
-    byline: string | null,
-  ) {
-    return (
-      copy.version === version.version &&
-      copy.title === version.title &&
-      copy.publishedAt === version.publishedAt &&
-      copy.byline === byline
-    );
   }
 
   private copy(version: ExplainerVersion, byline: string | null): PublicExplainerCopy {
